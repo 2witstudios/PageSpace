@@ -1,0 +1,69 @@
+import { appendFileSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+/**
+ * The local bridge's own log: what the worker said and why it stopped,
+ * kept on disk so a bridge that died days ago can still be explained.
+ * Size-bounded (rotated) and redacted line by line, so it never holds
+ * a key, token or signature even if one reaches a message.
+ */
+export type BridgeLog = { write: (line: string) => void };
+
+type Options = {
+  dir: string;
+  file?: string;
+  /** The largest any one file grows to. */
+  maxBytes?: number;
+  /** How many files are kept, the current one included. */
+  maxFiles?: number;
+  now?: () => Date;
+};
+
+const REDACTED = '[redacted]';
+const SECRET_PATTERNS: ReadonlyArray<[RegExp, string]> = [
+  [/-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/g, REDACTED],
+  [/\b(Bearer)\s+[^\s"',]+/gi, `$1 ${REDACTED}`],
+  // A value named like a secret: privateKey=…, "token":"…", signature: …
+  [/\b(\w*(?:token|key|secret|signature|password|cookie|credential)\w*)("?\s*[:=]\s*"?)([^\s"',}]+)/gi, `$1$2${REDACTED}`],
+  // Anything long and opaque enough to be key material (identifiers here are at most 28 characters).
+  [/[A-Za-z0-9+_-]{32,}={0,2}/g, REDACTED],
+];
+
+export function redactBridgeLogLine(line: string): string {
+  return SECRET_PATTERNS.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), line);
+}
+
+export function createBridgeLog({ dir, file = 'local-bridge.log', maxBytes = 1_000_000, maxFiles = 3, now = () => new Date() }: Options): BridgeLog {
+  const path = join(dir, file);
+  let size: number | undefined;
+
+  const rotate = () => {
+    rmSync(`${path}.${maxFiles - 1}`, { force: true });
+    for (let index = maxFiles - 2; index >= 1; index -= 1) {
+      try { renameSync(`${path}.${index}`, `${path}.${index + 1}`); } catch { /* not there yet */ }
+    }
+    if (maxFiles > 1) renameSync(path, `${path}.1`);
+    else rmSync(path, { force: true });
+    size = 0;
+  };
+
+  return {
+    write(line) {
+      try {
+        const text = `${now().toISOString()} ${redactBridgeLogLine(line.replace(/\n+$/, ''))}`.slice(0, maxBytes - 1);
+        const entry = `${text}\n`;
+        const bytes = Buffer.byteLength(entry);
+        if (size === undefined) {
+          mkdirSync(dir, { recursive: true, mode: 0o700 });
+          size = (() => { try { return statSync(path).size; } catch { return 0; } })();
+        }
+        if (size > 0 && size + bytes > maxBytes) rotate();
+        appendFileSync(path, entry, { mode: 0o600 });
+        size = (size ?? 0) + bytes;
+      } catch {
+        // Logging must never take the bridge down; the next write tries again.
+        size = undefined;
+      }
+    },
+  };
+}

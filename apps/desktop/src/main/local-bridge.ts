@@ -18,6 +18,7 @@ import { APP_IDENTITY } from '../shared/current-app-identity';
 import { getAppOrigin } from './app-url';
 import { getOrLoadSession } from './auth-session';
 import { bridgeConsent, bridgeKeychain, localBridgeNativeExecutable, stopNativeBridgeTools, windowsBridgeRootId } from './local-bridge-native';
+import { createBridgeLog, type BridgeLog } from './local-bridge-log';
 import { createPermissionDialogs, parseDesktopConsent, windowsBridgeConsent, bridgeConsentDialog } from './local-bridge-permission-dialog';
 import { windowsBridgeKey } from './local-bridge-windows';
 import { logger } from './logger';
@@ -62,6 +63,13 @@ const RESTART_INITIAL_MS = 1_000;
 const RESTART_MAX_MS = 60_000;
 /** Connected this long, a worker counts as healthy: its exit restarts at the shortest delay. */
 const RESTART_STABLE_MS = 60_000;
+let bridgeLogFile: BridgeLog | undefined;
+
+/** One line in the bridge's log on disk (rotated and redacted there), tagged with the computer it is about. */
+function bridgeLog(envId: string, line: string) {
+  bridgeLogFile ??= createBridgeLog({ dir: app.getPath('logs') });
+  bridgeLogFile.write(`[env ${envId.slice(-6)}] ${line}`);
+}
 let generation = 0;
 let suspensions = 0;
 let pairingInProgress = false;
@@ -470,7 +478,7 @@ function restartDelay(attempt: number) {
  * nor encrypted storage: the worker's machine key decides whether it may
  * connect.
  */
-function scheduleRestart(envId: string, pairing: SavedPairing) {
+function scheduleRestart(envId: string, pairing: SavedPairing): number {
   const attempt = failures.get(envId) ?? 0;
   failures.set(envId, attempt + 1);
   const delay = restartDelay(attempt);
@@ -485,14 +493,15 @@ function scheduleRestart(envId: string, pairing: SavedPairing) {
     }
     try {
       launchWorker(envId, pairing);
-    } catch {
-      logger.warn('Could not restart a local bridge worker', {});
-      scheduleRestart(envId, pairing);
+    } catch (error) {
+      const retryIn = scheduleRestart(envId, pairing);
+      bridgeLog(envId, `could not start the worker (${error instanceof Error ? error.message : String(error)}); restarting in ${retryIn} ms`);
     }
     updateMenu();
   }, delay);
   timer.unref?.();
   restarts.set(envId, timer);
+  return delay;
 }
 
 /** An explicit stop: no restart is waiting, and the next start begins the backoff over. */
@@ -509,7 +518,8 @@ function launchWorker(envId: string, pairing: SavedPairing) {
     cwd: dirname(path),
     execPath: process.execPath,
     execArgv: [],
-    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    // stderr carries the worker's diagnostics into the bridge log; stdout stays unused.
+    stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     env: {
       HOME: process.env.HOME, PATH: process.env.PATH, TMPDIR: process.env.TMPDIR,
       USER: process.env.USER, SHELL: process.env.SHELL, LANG: process.env.LANG,
@@ -531,50 +541,72 @@ function launchWorker(envId: string, pairing: SavedPairing) {
   // whenever that login signed out, expired or refreshed.
   const active: Running = { child, status: 'Reconnecting' };
   running.set(envId, active);
+  bridgeLog(envId, `worker started (pid ${child.pid ?? 'none'})`);
+  let pendingOutput = '';
+  child.stderr?.setEncoding('utf8');
+  child.stderr?.on('data', (chunk: string) => {
+    const lines = (pendingOutput + chunk).split('\n');
+    pendingOutput = lines.pop() ?? '';
+    // A line that never ends is still kept, in pieces, rather than held in memory.
+    if (pendingOutput.length > 16_384) {
+      lines.push(pendingOutput);
+      pendingOutput = '';
+    }
+    for (const line of lines) if (line.trim()) bridgeLog(envId, `worker: ${line}`);
+  });
   let connectedAt: number | undefined;
   /** Why this worker must not come back, once it has said so. */
-  let terminal = false;
+  let terminal: string | undefined;
   let gone = false;
-  const onGone = () => {
+  const onGone = (code: number | null = null, signal: NodeJS.Signals | null = null) => {
     if (gone) return;
     gone = true;
+    if (pendingOutput.trim()) bridgeLog(envId, `worker: ${pendingOutput}`);
+    const exited = `worker exited (code ${code ?? 'none'}, signal ${signal ?? 'none'})`;
     // Stopped on purpose (Disconnect, removal, sign-out, quit): the stop already took it out of `running`.
-    if (running.get(envId) !== active) return;
+    if (running.get(envId) !== active) {
+      bridgeLog(envId, `${exited}; stopped${terminal ? `: ${terminal}` : ''}`);
+      return;
+    }
     running.delete(envId);
-    if (!terminal) {
+    if (terminal) {
+      bridgeLog(envId, `${exited}; not restarting: ${terminal}`);
+    } else {
       // A worker that held its connection for a while was healthy: its exit starts the backoff over.
       if (connectedAt !== undefined && Date.now() - connectedAt >= RESTART_STABLE_MS) failures.delete(envId);
-      scheduleRestart(envId, pairing);
+      bridgeLog(envId, `${exited}; restarting in ${scheduleRestart(envId, pairing)} ms`);
     }
     updateMenu();
   };
   child.on('message', (status: unknown) => {
     if (running.get(envId) !== active) return;
+    if (typeof status === 'string' && /^[a-z_]{1,32}$/.test(status)) bridgeLog(envId, `status ${status}`);
     if (status === 'connected' || status === 'reconnecting') {
       if (status === 'connected') connectedAt ??= Date.now();
       active.status = status === 'connected' ? 'Connected' : 'Reconnecting';
       updateMenu();
     }
     if (status === 'revoked') {
-      terminal = true;
+      terminal = 'revoked';
       void removeEnrollment(envId);
     }
     if (status === 'folder_unavailable') {
-      terminal = true;
+      terminal = 'folder_unavailable';
       void stopBridge(envId);
       showError(new PairingError('The approved folder moved or was replaced. Connect again to choose a folder.', 409));
     }
     if (status === 'superseded') {
-      terminal = true;
+      terminal = 'superseded';
       void stopBridge(envId);
       showError(new PairingError('Another PageSpace connection took over this computer. Choose Reconnect from the PageSpace menu to connect it here again.', 409));
     }
   });
   // A worker that never started emits 'error' and may not emit 'close'; `onGone` runs once either way.
-  child.on('error', () => {
+  child.on('error', (error) => {
+    bridgeLog(envId, `worker error: ${error.message}`);
     if (child.pid === undefined) onGone();
   });
-  child.once('close', onGone);
+  child.once('close', (code: number | null, signal: NodeJS.Signals | null) => onGone(code, signal));
   // The access level alone decides what this computer may do (LEN-7): PageSpace sends it to the worker as a
   // signed update on connect. The worker carries the machine key and the pinned server key — nothing about the owner.
   child.send({

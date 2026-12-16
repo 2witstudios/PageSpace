@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -359,6 +360,7 @@ function connectedWorker() {
   });
   const worker = () => {
     const child = Object.assign(new EventEmitter(), {
+      stderr: new PassThrough(),
       send: vi.fn(),
       kill: vi.fn(() => { queueMicrotask(() => child.emit('close')); return true; }),
     });
@@ -772,6 +774,41 @@ describe('Keep-alive — a paired computer stays connected while Desktop runs', 
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(deps.fork).toHaveBeenCalledOnce();
     expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected');
+  });
+
+
+  test('why a worker stopped is kept in a rotating log on disk — its diagnostics, exit and restart — and never its key or the login', async () => {
+    const { child, state } = await pairedAndConnected();
+    expect(deps.fork.mock.calls[0][2]).toEqual(expect.objectContaining({ stdio: ['ignore', 'ignore', 'pipe', 'ipc'] }));
+    const { privateKey } = JSON.parse(state.saved());
+
+    child.stderr.write('[env connect] connect failed: getaddrinfo ENOTFOUND pagespace.test\n[env connect] disconn');
+    child.stderr.write('ected (1006)\n');
+    await vi.advanceTimersByTimeAsync(0);
+    child.emit('close', 1, null);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    const log = await readFile(join(deps.basePath, 'local-bridge.log'), 'utf8');
+    expect(log).toContain('connect failed: getaddrinfo ENOTFOUND pagespace.test');
+    expect(log).toContain('disconnected (1006)');
+    expect(log).toMatch(/xxxxxx.*connected/);
+    expect(log).toMatch(/xxxxxx.*exited \(code 1, signal none\); restarting in 1000 ms/);
+    expect(log).toMatch(/xxxxxx.*worker started/);
+    expect(log).not.toContain(privateKey);
+    expect(log).not.toContain('host-session');
+  });
+
+  test.each([
+    ['revoked', 'revoked'],
+    ['superseded', 'superseded'],
+  ])('a worker that stops for good says why in the log (%s)', async (status, reason) => {
+    const { child } = await pairedAndConnected();
+    child.emit('message', status);
+    child.emit('close', 1, null);
+    await vi.advanceTimersByTimeAsync(0);
+    const log = await readFile(join(deps.basePath, 'local-bridge.log'), 'utf8');
+    expect(log).toMatch(new RegExp(`xxxxxx.*${reason}`));
+    expect(log).not.toMatch(/restarting in/);
   });
 
 });
