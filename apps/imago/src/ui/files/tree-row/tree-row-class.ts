@@ -49,4 +49,4 @@ export const treeCheckboxClass = 'size-4 flex-none cursor-pointer accent-accent-
  * screen has no hover, so there it always shows.
  */
 export const treeRowActionsClass =
-  'flex-none opacity-0 transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100';
+  'flex-none opacity-0 transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100 touch:opacity-100';

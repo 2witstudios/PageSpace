@@ -525,15 +525,19 @@ describe('imago theme selection and motion', () => {
 });
 
 describe('the touch-screen field floor', () => {
-  /** Every custom property the coarse-pointer block sets on fields, and its font-size. */
-  const coarseFields = (): Map<string, string> => {
+  /**
+   * What the compiled sheet sets on fields under one touch gate: the coarse-pointer media query
+   * (iPhone, Android) or the data-pointer stamp on <html> (desktop-class iPad, the iOS app).
+   */
+  const coarseFields = (css: Root, gate: 'media' | 'stamp'): Map<string, string> => {
     const decls = new Map<string, string>();
-    postcss.parse(readFileSync(stylesheet, 'utf8')).walkAtRules('media', (media) => {
-      if (media.params !== '(pointer: coarse)') return;
-      media.walkRules((rule) => {
-        const selectors = rule.selectors;
-        if (!selectors.includes('textarea') || !selectors.includes('[data-mention-overlay]')) return;
-        rule.walkDecls((decl) => {
+    css.walkRules((rule) => {
+      if (!rule.selector.includes('textarea') || !rule.selector.includes('[data-mention-overlay]')) return;
+      rule.each((node) => {
+        const media = node.type === 'atrule' && node.name === 'media' && node.params === '(pointer: coarse)';
+        const stamped = node.type === 'rule' && /\[data-pointer=["']coarse["']\]/.test(node.selector);
+        if (gate === 'media' ? !media : !stamped) return;
+        (node as AtRule | Rule).walkDecls((decl) => {
           decls.set(decl.prop, decl.value);
         });
       });
@@ -541,22 +545,79 @@ describe('the touch-screen field floor', () => {
     return decls;
   };
 
-  test('fields never drop below 16px, and still scale with the text-size setting', () => {
-    const floor = coarseFields();
+  test('fields never drop below 16px, and still scale with the text-size setting', async () => {
+    const css = await compile([]);
     const sizes = ['--text-2xs', '--text-xs', '--text-sm', '--text-base', '--text-chat'];
 
+    for (const gate of ['media', 'stamp'] as const) {
+      const floor = coarseFields(css, gate);
+      assert({
+        given: `the type tokens the touch-screen block redefines on fields (${gate} gate)`,
+        should: 'floor each at 16px over its own rem value, so a larger root size still enlarges it',
+        actual: sizes.map((name) => floor.get(name)),
+        expected: sizes.map((name) => `max(16px, ${imagoTokens.get(name)})`),
+      });
+
+      assert({
+        given: `a field with no size utility (${gate} gate)`,
+        should: 'inherit at least 16px',
+        actual: floor.get('font-size'),
+        expected: 'max(16px, 1em)',
+      });
+    }
+  });
+});
+
+describe('the touch and mouse variants', () => {
+  /**
+   * Each place a class's declarations land: the selectors and media queries between the class
+   * rule and the declaration, joined (Tailwind emits nested CSS here).
+   */
+  const gatesOf = (css: Root, escaped: string): { readonly selector: string; readonly media: string | null }[] => {
+    const found: { selector: string; media: string | null }[] = [];
+    css.walkRules((rule) => {
+      if (!rule.selector.includes(escaped)) return;
+      rule.walkDecls((decl) => {
+        const selectors: string[] = [];
+        let media: string | null = null;
+        for (let node = decl.parent; node !== undefined && node !== rule.parent; node = node.parent) {
+          if (node.type === 'rule') selectors.unshift((node as Rule).selector);
+          if (node.type === 'atrule' && (node as AtRule).name === 'media') media = (node as AtRule).params;
+        }
+        found.push({ selector: selectors.join(' '), media });
+      });
+    });
+    return found;
+  };
+
+  test('touch: applies on a coarse pointer and on a stamped desktop-class iPad', async () => {
+    const css = await compile(['touch:opacity-100']);
+    const gates = gatesOf(css, 'touch\\:opacity-100');
+
     assert({
-      given: 'the type tokens the touch-screen block redefines on fields',
-      should: 'floor each at 16px over its own rem value, so a larger root size still enlarges it',
-      actual: sizes.map((name) => floor.get(name)),
-      expected: sizes.map((name) => `max(16px, ${imagoTokens.get(name)})`),
+      given: 'a touch: utility',
+      should: 'apply under the coarse-pointer media query (no script needed on iPhone)',
+      actual: gates.some((gate) => gate.media === '(pointer: coarse)'),
+      expected: true,
     });
 
     assert({
-      given: 'a field with no size utility',
-      should: 'inherit at least 16px',
-      actual: floor.get('font-size'),
-      expected: 'max(16px, 1em)',
+      given: 'a touch: utility',
+      should: 'also apply under <html data-pointer="coarse">, which an iPad in desktop mode needs',
+      actual: gates.some((gate) => /\[data-pointer=["']coarse["']\]/.test(gate.selector)),
+      expected: true,
+    });
+  });
+
+  test('mouse: applies to a fine pointer only when the page is not stamped as touch', async () => {
+    const css = await compile(['mouse:opacity-100']);
+    const gates = gatesOf(css, 'mouse\\:opacity-100');
+
+    assert({
+      given: 'a mouse: utility',
+      should: 'sit under the fine-pointer media query and exclude a page stamped data-pointer="coarse"',
+      actual: gates.some((gate) => gate.media === '(pointer: fine)' && /:not\(.*\[data-pointer=["']coarse["']\]/.test(gate.selector)),
+      expected: true,
     });
   });
 });

@@ -50,4 +50,4 @@ export const spineDividerClass = 'my-2 h-px w-spine-divider flex-none bg-spine-a
  * applies to a fine pointer, so a tap on touch does not leave the label up.
  */
 export const railTooltipClass =
-  'pointer-events-none invisible fixed top-0 left-0 z-popover -translate-y-1/2 rounded-md border border-hairline bg-surface-raised px-2 py-1 text-2xs whitespace-nowrap text-ink opacity-0 shadow-2 transition-opacity duration-120 ease-standard pointer-fine:group-hover:visible pointer-fine:group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100';
+  'pointer-events-none invisible fixed top-0 left-0 z-popover -translate-y-1/2 rounded-md border border-hairline bg-surface-raised px-2 py-1 text-2xs whitespace-nowrap text-ink opacity-0 shadow-2 transition-opacity duration-120 ease-standard mouse:group-hover:visible mouse:group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100';
