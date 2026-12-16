@@ -272,6 +272,41 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommandDefinition[] = [
     requiredTools: ['replace_lines', 'insert_content', 'create_page'],
   },
   {
+    trigger: 'sandbox-environment',
+    kind: 'skill',
+    description:
+      'Runs code in the sandbox (bash, files, terminals): what persists in /workspace and what a fresh sandbox loses, long installs/builds/tests/scrapers via spawn_shell or a nohup background job you poll instead of a blocking bash, the 120s/200s timeouts, paths, telling a plan limit from a real failure, and a triage ladder before saying "I can\'t". Use when running scripts, installing packages, building or testing code, processing files, or when a bash call fails, times out, or finds an empty workspace.',
+    requiredTools: ['bash', 'spawn_shell'],
+  },
+  {
+    trigger: 'github-workflow',
+    kind: 'skill',
+    description:
+      'Does GitHub work through the credentialed git_*/gh_* tools (bash has no GitHub credentials): cloning with cwd, branching before committing, pushing, opening and updating pull requests, reviewing a PR from its server-side diff, reading CI, issues, and following a repo\'s own CLAUDE.md/AGENTS.md rules. Use when the user mentions a repo, branch, commit, pull request, code review, CI failure, or GitHub issue.',
+    requiredTools: ['git_clone', 'git_push', 'gh_pr_create', 'gh_pr_diff'],
+  },
+  {
+    trigger: 'local-computer',
+    kind: 'skill',
+    description:
+      'Works on the person\'s own computer through a connected local environment: finding it with list_environments, addressing it by a copied id, paths on a real machine, the owner-approval pause (request_env_approval), paused/disconnected/policy refusals, and how the person connects a computer (PageSpace Desktop or pagespace env enroll/connect). Use when the user asks to do something on their computer, laptop, local files, local repo, or desktop apps, or asks whether you can reach their machine.',
+    requiredTools: ['list_environments', 'request_env_approval'],
+  },
+  {
+    trigger: 'agent-handoff',
+    kind: 'skill',
+    description:
+      'Delegates and parallelizes work with workers and other agents: spawn_session (placement, isolated sandboxes, running under another agent), send_session, read_session, kill_session, list_sessions, checking a target agent has the tools before handing off, writing a self-contained brief, and verifying the result. Use when the user asks to delegate, hand off, run things in parallel, fan out research, ask another agent, or check on a worker.',
+    requiredTools: ['spawn_session', 'send_session', 'list_sessions'],
+  },
+  {
+    trigger: 'automation-scheduling',
+    kind: 'skill',
+    description:
+      'Acts later instead of only now: schedule_wakeup to check back in this conversation, watch to react when pages, folders or task lists change, create_workflow for recurring cron agent runs, and set_task_trigger / set_calendar_trigger for runs on a due date, task completion, or event time — with when to use which and how to write instructions for a run that starts cold. Use when the user asks for a reminder, follow-up, check back later, recurring report, schedule, automation, or something to happen when X changes.',
+    requiredTools: ['schedule_wakeup', 'watch', 'create_workflow', 'set_task_trigger', 'set_calendar_trigger'],
+  },
+  {
     // Not a skill and never model-facing: the composer's send interception
     // (ChatInput) and the detached /api/ai/btw stream are the whole feature.
     // `clientHandled` makes the picker insert literal `/btw ` text — a chip

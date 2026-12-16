@@ -1,0 +1,6 @@
+- **Agents know how to use their machines, GitHub, your computer, other agents and schedules.** Five new built-in skills load when an agent holds the matching tools:
+  - **sandbox-environment**: what survives in the sandbox and what a fresh one loses, running long installs, builds and tests in a terminal instead of hitting the bash timeout, and telling a plan limit from a real failure.
+  - **github-workflow**: GitHub work through the connected-account git and gh tools, because bash has no GitHub credentials. Also covers branching before committing, reviewing a pull request from its real diff, and following the repo's own rules.
+  - **local-computer**: finding and using a computer you connected, the approval step, and what to do when it's paused or disconnected. Agents can also tell you how to connect one.
+  - **agent-handoff**: starting workers and handing work to other agents, after checking they have the tools the job needs.
+  - **automation-scheduling**: choosing between check-back wakeups, change watches, recurring workflows, and task or calendar triggers.
