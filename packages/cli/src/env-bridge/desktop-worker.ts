@@ -99,7 +99,8 @@ export function runDesktopWorker() {
         onStatus: (status) => { if (process.connected) process.send?.(status); },
       },
     });
-    const context = { stderr: { write: () => {} }, env: process.env, isTTY: false };
+    // Desktop pipes stderr into its rotating bridge log, so why a worker stopped survives the worker.
+    const context = { stderr: { write: (chunk: string) => process.stderr.write(chunk) }, env: process.env, isTTY: false };
     void connect(context, { args: [credential.enrollmentId], flags: { host } })
       .then((code) => { if (code !== 0) process.exit(code); })
       .catch(() => process.exit(1));
