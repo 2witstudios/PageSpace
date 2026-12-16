@@ -60,7 +60,7 @@ describe('core skills', () => {
     // Built-in descriptions are the catalog's standing cost on every turn.
     expect(skill.description.length).toBeLessThanOrEqual(420);
     // Trigger formula: what it does + when to use it.
-    expect(skill.description).toMatch(/Use (when|before|whenever|after|at)/);
+    expect(skill.description).toContain('Use when');
   });
 
   it.each(CORE_SKILLS)('%s body stays tight (an SOP, not a manual)', (trigger) => {
