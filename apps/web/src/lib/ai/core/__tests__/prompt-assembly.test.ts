@@ -21,6 +21,26 @@ describe('buildVolatileTurnContext', () => {
     });
   });
 
+  describe('given a skill suggestion line', () => {
+    it('places it after the command catalog and before the invoked command', () => {
+      expect(
+        buildVolatileTurnContext({
+          timestampPrompt: 'TIME',
+          mentionPrompt: '',
+          commandCatalogPrompt: 'CATALOG',
+          skillSuggestionPrompt: 'SUGGEST',
+          commandPrompt: 'COMMAND',
+        }),
+      ).toBe('TIME\n\nCATALOG\n\nSUGGEST\n\nCOMMAND');
+    });
+
+    it('omits an empty suggestion', () => {
+      expect(
+        buildVolatileTurnContext({ timestampPrompt: 'TIME', mentionPrompt: '', commandPrompt: '', skillSuggestionPrompt: '' }),
+      ).toBe('TIME');
+    });
+  });
+
   describe('given empty sections', () => {
     it('omits empty fragments', () => {
       expect(

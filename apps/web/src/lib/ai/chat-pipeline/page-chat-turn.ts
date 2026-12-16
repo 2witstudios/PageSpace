@@ -131,6 +131,7 @@ import { convertMCPToolsToAISDKSchemas, parseMCPToolName, sanitizeToolNamesForPr
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
 import { applyToolExposureMode, ALWAYS_UPFRONT_TOOLS } from '@/lib/ai/tools/tool-exposure';
 import { buildBuiltinSkillCatalog, listEligibleSkills } from '@/lib/ai/core/skill-catalog';
+import { skillSuggestionForTurn } from '@/lib/ai/core/skill-router';
 import { buildNonCoreToolNamesPrompt } from '@/lib/ai/core/system-prompt';
 import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
 import { loadUserCommandCatalog, type UserCommandCatalog } from '@/lib/commands/command-catalog-loader';
@@ -2013,6 +2014,15 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       tools: filteredTools,
     });
     turnTimer.mark('history_prepared');
+    // Skill router: this turn's 0–2 "Suggested skills" line. Once per turn, from the
+    // turn-start messages, so every step of the tool loop sends it byte-identical.
+    const skillSuggestionPrompt = skillSuggestionForTurn({
+      userText: userMessageContent,
+      toolNames: allowedToolNames,
+      commandCatalog: userCommandCatalog,
+      messages: modelMessages,
+      contextPageType: turnLocation?.currentPage?.type,
+    });
 
     loggers.ai.debug('AI Chat API: Tools configured for Page AI', { toolCount: Object.keys(filteredTools).length });
     loggers.ai.info('AI Chat API: Starting streamText for Page AI', { model: currentModel, pageName: page.title });
@@ -2136,6 +2146,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
                 environmentPrompt: envApproval.environmentPrompt,
                 mentionPrompt: mentionSystemPrompt,
                 commandCatalogPrompt: userCommandCatalog.catalogPrompt,
+                skillSuggestionPrompt,
                 commandPrompt: commandSystemPrompt,
               }),
             );

@@ -103,6 +103,7 @@ import { readRegenerateTarget, supersedeForRegenerate, visionRefusalFor } from '
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { buildBuiltinSkillCatalog } from '@/lib/ai/core/skill-catalog';
+import { skillSuggestionForTurn } from '@/lib/ai/core/skill-router';
 import {
   buildAgentSystemPrompt,
   buildVolatileTurnContext,
@@ -1302,6 +1303,15 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
         // last user message so the system prefix stays byte-stable and provider prefix
         // caches survive. One definition, so the abort-billing prompt estimate prices
         // exactly what the provider was sent.
+        // Skill router: this turn's 0–2 "Suggested skills" line. Once per turn, from the
+        // turn-start messages, so every step of the tool loop sends it byte-identical.
+        const skillSuggestionPrompt = skillSuggestionForTurn({
+          userText: userMessageContent,
+          toolNames: availableToolNames,
+          commandCatalog: userCommandCatalog,
+          messages: modelMessages,
+          contextPageType: locationContext?.currentPage?.type,
+        });
         const toSentMessages = (messages: ModelMessage[]): ModelMessage[] =>
           appendTurnContextToLastUserMessage(
             messages,
@@ -1311,6 +1321,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
               environmentPrompt: envApproval.environmentPrompt,
               mentionPrompt: mentionSystemPrompt,
               commandCatalogPrompt: userCommandCatalog.catalogPrompt,
+              skillSuggestionPrompt,
               commandPrompt: commandSystemPrompt,
             }),
           );

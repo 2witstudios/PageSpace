@@ -288,6 +288,12 @@ export interface VolatileTurnContextInput {
    */
   commandCatalogPrompt?: string;
   /**
+   * "Suggested skills: load_skill(...)" — the skill router's pick for THIS
+   * turn (skill-router.ts). Volatile by nature: it follows the user's words.
+   * Computed once per turn so every step of the tool loop sends it unchanged.
+   */
+  skillSuggestionPrompt?: string;
+  /**
    * The user's current page/drive, rebuilt fresh every turn (see
    * location-prompt.ts). Lives here — not the stable system prompt — so a
    * turn where only the user's location changed doesn't bust the provider
@@ -320,6 +326,7 @@ export function buildVolatileTurnContext(input: VolatileTurnContextInput): strin
   if (input.environmentPrompt?.trim()) parts.push(input.environmentPrompt.trim());
   if (input.mentionPrompt.trim()) parts.push(input.mentionPrompt.trim());
   if (input.commandCatalogPrompt?.trim()) parts.push(input.commandCatalogPrompt.trim());
+  if (input.skillSuggestionPrompt?.trim()) parts.push(input.skillSuggestionPrompt.trim());
   if (input.commandPrompt.trim()) parts.push(input.commandPrompt.trim());
 
   return parts.join('\n\n');
