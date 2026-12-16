@@ -200,7 +200,11 @@ export const buildVoiceCallContext = async (
   // keys would drop the task-management, delegation and automation guidance for
   // exactly the capabilities the discovery catalog goes on to advertise.
   const { allowedToolNames } = exposure;
-  const skillCatalog = buildBuiltinSkillCatalog(allowedToolNames);
+  // Names only: the session context is shared with the audio for the whole
+  // call, and the skill catalog is the documented block to cut before the tool
+  // catalog. tool_search (whose corpus has every eligible skill) supplies the
+  // description on the turn that needs one.
+  const skillCatalog = buildBuiltinSkillCatalog(allowedToolNames, { compact: true });
 
   const [activePlan, personalization] = await Promise.all([
     request.conversationId

@@ -279,42 +279,42 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommandDefinition[] = [
     trigger: 'pagespace-world-model',
     kind: 'skill',
     description:
-      "Maps everything PageSpace gives you: drives and page types, tasks, channels, other agents and worker sessions, cloud sandboxes, the user's own connected computer, accounts and integrations, scheduling, self-authored skills and publishing; which tool or skill to reach for, and how to build what is missing. Use when starting open-ended work, when unsure what you can do, or before deciding something is impossible.",
+      "Maps everything PageSpace gives you (pages, tasks, channels, agents, sandboxes, the user's computer, accounts, scheduling, self-made skills, publishing) and how to build what is missing. Use when starting open-ended work, unsure what you can do, or about to call something impossible.",
     requiredTools: ['list_drives', 'list_pages', 'read_page', 'create_page'],
   },
   {
     trigger: 'deferred-tool-calling',
     kind: 'skill',
     description:
-      'Calls tools through tool_search and execute_tool correctly: load the schema with "select:" before first use, copy exact parameter names, fix only the key a validation error names, and change approach after two identical failures. Use when making the first execute_tool call to any tool, or when a tool call fails validation or errors twice.',
+      "Calls tools through tool_search/execute_tool correctly: \"select:\" the schema first, exact parameter names, fix only the key an error names, change approach after two identical failures. Use when first calling a tool via execute_tool or after a tool call fails.",
     requiredTools: ['list_drives', 'list_pages', 'read_page', 'create_page'],
   },
   {
     trigger: 'check-before-refusing',
     kind: 'skill',
     description:
-      'Checks your real reach before saying "I can\'t": tool list, tool_search, skills, accounts, connected computers and other agents; tells a missing tool from a permission, plan limit or transient error; looks ids up instead of asking. Use when about to decline, call a tool missing or broken, ask the user for an id, or record a limitation in memory.',
+      "Checks your real reach before saying \"I can't\": tools, tool_search, skills, accounts, computers, agents; reads errors correctly; looks ids up instead of asking. Use when about to decline, call a tool broken, ask the user for an id, or note a limitation in memory.",
     requiredTools: ['list_drives', 'list_pages', 'read_page', 'create_page'],
   },
   {
     trigger: 'verify-before-done',
     kind: 'skill',
     description:
-      'Proves work landed before reporting it: read back what you wrote, cite only ids that tool results returned, back counts with results, keep tasks open while a check fails, and put deliverables on the page rather than in chat. Use when about to say done, complete a task, or summarise work that wrote pages, files, tasks or messages.',
+      "Proves work landed before reporting it: read back writes, cite only returned ids, back counts with results, keep tasks open while a check fails. Use when about to say done, complete a task, or summarise work that wrote pages, files, tasks or messages.",
     requiredTools: ['create_page', 'replace_lines', 'insert_content', 'edit_sheet_cells', 'update_task'],
   },
   {
     trigger: 'safe-page-editing',
     kind: 'skill',
     description:
-      'Edits pages without clobbering them: read before write, one write per page at a time, fresh line numbers and expectedTotalLines for replace_lines, whole-element replaces on HTML and CANVAS, duplicate checks before create_page, copy_content instead of retyping. Use when editing, creating, moving or duplicating pages, or after a stale-line or "changed since it was read" error.',
+      "Edits pages without clobbering them: read first, one write per page at a time, fresh line numbers, whole-element HTML/CANVAS replaces, no duplicate pages. Use when editing, creating, moving or duplicating pages, or after a stale-line or \"changed since it was read\" error.",
     requiredTools: ['replace_lines', 'insert_content', 'create_page', 'copy_content', 'move_page'],
   },
   {
     trigger: 'find-anything',
     kind: 'skill',
     description:
-      'Finds pages, files, messages, agents and past conversations when the first search misses: list_pages, glob_search, regex_search and multi_drive_search in turn, type filters, other drives, the trash and old conversations, and keeping pageId and driveId apart. Use when a search comes back empty, something "isn\'t there", or before asking the user where something is.',
+      "Finds pages, files, agents and past conversations when a search misses: escalating searches, type filters, other drives, the trash and old conversations. Use when a search comes back empty, something \"isn't there\", or before asking the user where something is.",
     requiredTools: ['list_pages', 'glob_search', 'regex_search', 'multi_drive_search'],
   },
   {

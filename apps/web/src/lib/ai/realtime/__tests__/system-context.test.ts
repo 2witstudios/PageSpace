@@ -28,6 +28,8 @@ const promptOf = async (
 ): Promise<string> => (await buildVoiceCallContext(deps, request)).instructions;
 import { buildPageSpaceTools } from '../../core/ai-tools';
 import { buildRealtimeToolExposure } from '../tools';
+import { BUILTIN_SKILLS } from '@pagespace/lib/commands/command-core';
+import { listEligibleSkills } from '../../core/skill-catalog';
 
 const fakeTool = (description = 'A tool.'): Tool =>
   ({
@@ -251,6 +253,21 @@ describe('buildVoiceSystemContext — reaching the tools it is holding', () => {
     expect(tools.map((t) => t.name).sort()).toEqual(['list_pages', 'read_page']);
     expect(instructions).not.toContain('tool_search');
     expect(instructions).not.toContain('execute_tool');
+  });
+
+  it('should list skills by NAME only — tool_search carries their descriptions', async () => {
+    // Every built-in skill description in the stable prompt is paid for by
+    // the audio for the whole call, and the skill set keeps growing. On a call
+    // the catalog is names only; tool_search (whose corpus has the skills, see
+    // below) answers "what does this one cover".
+    const { deps: d } = deps({ buildTools: () => buildPageSpaceTools() });
+
+    const { instructions: prompt } = await buildVoiceCallContext(d, { userId: 'u1' });
+    const eligible = listEligibleSkills(buildRealtimeToolExposure(buildPageSpaceTools()).allowedToolNames);
+
+    expect(eligible.length).toBeGreaterThan(0);
+    for (const skill of eligible) expect(prompt, skill.name).toContain(skill.name);
+    for (const skill of BUILTIN_SKILLS) expect(prompt, skill.trigger).not.toContain(skill.description);
   });
 
   it('should let tool_search resolve a skill the prompt advertises', async () => {

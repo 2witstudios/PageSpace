@@ -141,3 +141,28 @@ describe('commandsToSearchEntries', () => {
     expect(entries).toEqual([{ name: 'standup', description: 'Line1 Line2' }]);
   });
 });
+
+describe('buildBuiltinSkillCatalog — compact (voice)', () => {
+  it('lists every eligible skill by name without its description', () => {
+    const catalog = buildBuiltinSkillCatalog(ALL_SKILL_TOOLS, { compact: true });
+    expect(catalog).toContain('SKILLS:');
+    expect(catalog).toContain('load_skill');
+    expect(catalog).toContain('tool_search');
+    for (const skill of BUILTIN_SKILLS) {
+      expect(catalog).toContain(skill.trigger);
+      expect(catalog).not.toContain(skill.description);
+    }
+  });
+
+  it('stays small however many skills are added (names only)', () => {
+    const full = buildBuiltinSkillCatalog(ALL_SKILL_TOOLS);
+    const compact = buildBuiltinSkillCatalog(ALL_SKILL_TOOLS, { compact: true });
+    const names = BUILTIN_SKILLS.map((s) => s.trigger).join(', ').length;
+    expect(compact.length).toBeLessThan(names + 300);
+    expect(compact.length).toBeLessThan(full.length / 3);
+  });
+
+  it('is empty when no skill is eligible, same as the full catalog', () => {
+    expect(buildBuiltinSkillCatalog(['load_skill'], { compact: true })).toBe('');
+  });
+});

@@ -58,7 +58,7 @@ describe('core skills', () => {
   it.each(CORE_SKILLS)('%s description stays short: it rides every system prompt', (trigger) => {
     const skill = BUILTIN_SKILLS.find((s) => s.trigger === trigger)!;
     // Built-in descriptions are the catalog's standing cost on every turn.
-    expect(skill.description.length).toBeLessThanOrEqual(420);
+    expect(skill.description.length).toBeLessThanOrEqual(300);
     // Trigger formula: what it does + when to use it.
     expect(skill.description).toContain('Use when');
   });
