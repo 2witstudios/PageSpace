@@ -30,6 +30,7 @@ import { EmptyMiddle } from '../empty-middle/empty-middle';
 import { PageHead } from '../../files/page-head/page-head';
 import { ConversationHead } from '../../messages/dm-head/conversation-head';
 import { AppBanner } from '../banners/app-banner';
+import { useNativeLinks } from '../native-links/use-native-links';
 import { TabBar } from '../tabs/tab-bar';
 import { sectionPath } from '../tabs/tabs-model';
 import type { Columns } from '../stage/columns';
@@ -222,6 +223,8 @@ export function Shell({ initialDrives, ...props }: ShellProps) {
 function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>) {
   const pathname = usePathname() ?? '/';
   const router = useRouter();
+  // The native app: new-tab links route in place or open in the in-app browser, never Safari.
+  useNativeLinks();
   const collapsedSections = useUiState(selectCollapsed);
   const imagoCollapsed = useUiState(selectImagoCollapsed);
   const imagoClosed = useUiState(selectImagoClosed);
