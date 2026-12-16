@@ -2,7 +2,7 @@ import { describe, test, expect } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { accountNav, activeNavHref, driveSettingsNav, type NavContext } from './settings-nav';
 
-const cloud: NavContext = { isDesktop: false, showBilling: true, isNative: false, onPrem: false, hasOrganizations: false };
+const cloud: NavContext = { isDesktop: false, billingChannel: 'stripe', isNative: false, onPrem: false, hasOrganizations: false };
 const labels = (groups: ReturnType<typeof accountNav>) => groups.map((group) => [group.label, group.items.map((item) => item.label)]);
 
 describe('driveSettingsNav() (IMC-1.11)', () => {
@@ -77,7 +77,7 @@ describe('accountNav()', () => {
   });
 
   test('gates on a web on-prem build without billing or memberships', () => {
-    const groups = accountNav({ ...cloud, onPrem: true, showBilling: false });
+    const groups = accountNav({ ...cloud, onPrem: true, billingChannel: 'none' });
     assert({
       given: 'web, on-prem, no billing, no organizations',
       should: 'retain Wallets and Create, dropping Plan, Billing, Organizations, Integrations, Google Calendar and Local MCP',
@@ -86,6 +86,26 @@ describe('accountNav()', () => {
         ['Usage', 'Wallets', 'Storage', 'Drives', 'Create organization', 'Backups', 'Trash'],
         ['Connections', 'MCP', 'Local environments'],
       ],
+    });
+  });
+
+  test('the iOS app with StoreKit', () => {
+    const plan = accountNav({ ...cloud, isNative: true, billingChannel: 'apple' })[2]?.items.map((item) => item.label);
+    assert({
+      given: 'the Apple billing channel (App Store guideline 3.1.1)',
+      should: 'keep Plan, which sells through In-App Purchase, and drop Billing, which is Stripe',
+      actual: [plan?.includes('Plan'), plan?.includes('Billing')],
+      expected: [true, false],
+    });
+  });
+
+  test('an iOS binary without StoreKit', () => {
+    const plan = accountNav({ ...cloud, isNative: true, billingChannel: 'none' })[2]?.items.map((item) => item.label);
+    assert({
+      given: 'a cloud build where no store may sell',
+      should: 'drop both Plan and Billing',
+      actual: [plan?.includes('Plan'), plan?.includes('Billing')],
+      expected: [false, false],
     });
   });
 
