@@ -54,9 +54,27 @@ export function listEligibleSkills(availableTools?: readonly string[]): SkillSea
  * skill is eligible (or load_skill is absent) — the section disappears
  * entirely rather than advertising an empty list.
  */
-export function buildBuiltinSkillCatalog(availableTools?: readonly string[]): string {
+export function buildBuiltinSkillCatalog(
+  availableTools?: readonly string[],
+  { compact = false }: { compact?: boolean } = {}
+): string {
   const skills = listEligibleSkills(availableTools);
   if (skills.length === 0) return '';
+
+  // Compact: names only. For a surface whose prompt is paid for continuously
+  // (a voice call shares its context with the audio), every description is a
+  // standing cost that grows with each skill added. tool_search's corpus holds
+  // the same skills with their descriptions, so nothing becomes unreachable;
+  // the model just looks a description up on the turn that needs it.
+  if (compact) {
+    return [
+      '',
+      '',
+      'SKILLS:',
+      'Loadable playbooks. BEFORE non-trivial work in one of these areas, call load_skill with the name; tool_search a topic to see what each covers:',
+      skills.map((skill) => skill.name).join(', '),
+    ].join('\n');
+  }
 
   const lines = [
     '',

@@ -505,3 +505,37 @@ describe('buildInlineInstructions — FOLLOW-UPS (SLP-1)', () => {
     expect(buildInlineInstructions(['read_page'])).not.toContain('FOLLOW-UPS:');
   });
 });
+
+describe('buildInlineInstructions — core skill pointers', () => {
+  const PLAIN_AGENT = [
+    'load_skill', 'list_drives', 'list_pages', 'read_page', 'create_page',
+    'replace_lines', 'insert_content', 'glob_search', 'regex_search', 'multi_drive_search',
+  ];
+  const WITHOUT_LOADER = PLAIN_AGENT.filter((t) => t !== 'load_skill');
+
+  it('given the skills are loadable, should point at each one where its failure happens', () => {
+    const out = buildInlineInstructions(PLAIN_AGENT);
+    expect(out).toContain('load the safe-page-editing skill');
+    expect(out).toContain('load the check-before-refusing skill');
+    expect(out).toContain('load the pagespace-world-model skill');
+    expect(out).toContain('load the find-anything skill');
+    expect(out).toContain('load the verify-before-done skill');
+  });
+
+  it('given no load_skill, should never point at a skill', () => {
+    const out = buildInlineInstructions(WITHOUT_LOADER);
+    for (const trigger of ['safe-page-editing', 'check-before-refusing', 'pagespace-world-model', 'find-anything', 'verify-before-done']) {
+      expect(out, trigger).not.toContain(trigger);
+    }
+  });
+
+  it('given the admin viewer sentinel, should keep the pointer-free text', () => {
+    expect(buildInlineInstructions(undefined)).not.toContain('pagespace-world-model');
+  });
+
+  it('given the global assistant, should carry the same pointers', () => {
+    const out = buildGlobalAssistantInstructions(PLAIN_AGENT);
+    expect(out).toContain('load the pagespace-world-model skill');
+    expect(out).toContain('load the find-anything skill');
+  });
+});

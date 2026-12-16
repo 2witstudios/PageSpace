@@ -271,6 +271,52 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommandDefinition[] = [
       'Writes and edits DOCUMENT and CODE pages: HTML versus markdown content modes, line-numbered reading with precise line-range edits, inserting content relative to headings, and linking pages or people with @mentions. Use when the user asks to write, draft, restructure, or edit documents, notes, or long-form content.',
     requiredTools: ['replace_lines', 'insert_content', 'create_page'],
   },
+  // Core skills: the agent's world model plus the tool-mechanics SOPs that an
+  // audit of 556 real agent conversations found agents getting wrong.
+  // requiredTools are the base workspace tools, so every ordinary agent with
+  // load_skill is offered them.
+  {
+    trigger: 'pagespace-world-model',
+    kind: 'skill',
+    description:
+      "Maps everything PageSpace gives you (pages, tasks, channels, agents, sandboxes, the user's computer, accounts, scheduling, self-made skills, publishing) and how to build what is missing. Use when starting open-ended work, unsure what you can do, or about to call something impossible.",
+    requiredTools: ['list_drives', 'list_pages', 'read_page', 'create_page'],
+  },
+  {
+    trigger: 'deferred-tool-calling',
+    kind: 'skill',
+    description:
+      "Calls tools through tool_search/execute_tool correctly: \"select:\" the schema first, exact parameter names, fix only the key an error names, change approach after two identical failures. Use when first calling a tool via execute_tool or after a tool call fails.",
+    requiredTools: ['list_drives', 'list_pages', 'read_page', 'create_page'],
+  },
+  {
+    trigger: 'check-before-refusing',
+    kind: 'skill',
+    description:
+      "Checks your real reach before saying \"I can't\": tools, tool_search, skills, accounts, computers, agents; reads errors correctly; looks ids up instead of asking. Use when about to decline, call a tool broken, ask the user for an id, or note a limitation in memory.",
+    requiredTools: ['list_drives', 'list_pages', 'read_page', 'create_page'],
+  },
+  {
+    trigger: 'verify-before-done',
+    kind: 'skill',
+    description:
+      "Proves work landed before reporting it: read back writes, cite only returned ids, back counts with results, keep tasks open while a check fails. Use when about to say done, complete a task, or summarise work that wrote pages, files, tasks or messages.",
+    requiredTools: ['create_page', 'replace_lines', 'insert_content', 'edit_sheet_cells', 'update_task'],
+  },
+  {
+    trigger: 'safe-page-editing',
+    kind: 'skill',
+    description:
+      "Edits pages without clobbering them: read first, one write per page at a time, fresh line numbers, whole-element HTML/CANVAS replaces, no duplicate pages. Use when editing, creating, moving or duplicating pages, or after a stale-line or \"changed since it was read\" error.",
+    requiredTools: ['replace_lines', 'insert_content', 'create_page', 'copy_content', 'move_page'],
+  },
+  {
+    trigger: 'find-anything',
+    kind: 'skill',
+    description:
+      "Finds pages, files, agents and past conversations when a search misses: escalating searches, type filters, other drives, the trash and old conversations. Use when a search comes back empty, something \"isn't there\", or before asking the user where something is.",
+    requiredTools: ['list_pages', 'glob_search', 'regex_search', 'multi_drive_search'],
+  },
   {
     trigger: 'sandbox-environment',
     kind: 'skill',

@@ -15,11 +15,36 @@ import { BUILTIN_SKILLS, isSkillEligible } from '@pagespace/lib/commands/command
 // Shared sections — identical in both page-context and global-assistant flows
 // ---------------------------------------------------------------------------
 
-const WORKSPACE_RULES = `WORKSPACE RULES:
-• Any page type can contain any other - organize for user needs, not type conventions
-• Always read before write. FILE pages are read-only (uploads).
-• Provide both driveId and driveSlug for operations.
-• Before creating a page, list_pages its destination to check for existing duplicates`;
+/**
+ * WORKSPACE RULES. Two bullets point at core skills (see command-core's core
+ * skills block) only when that skill's pointer is usable — the same
+ * isSkillEligible discipline as PAGE TYPES, so the stable prompt never names a
+ * skill the catalog doesn't advertise. The reach bullet exists because the
+ * audit's second-biggest failure was a false "I can't" from an agent holding
+ * the tool: the pointer sits where that decision is made.
+ */
+function buildWorkspaceRules(availableTools?: string[]): string {
+  const readBeforeWrite = skillPointerUsable(availableTools, 'safe-page-editing')
+    ? '• Always read before write, one write per page at a time. FILE pages are read-only (uploads). Before multi-step or HTML/CANVAS edits, load the safe-page-editing skill.'
+    : '• Always read before write. FILE pages are read-only (uploads).';
+  const lines = [
+    'WORKSPACE RULES:',
+    '• Any page type can contain any other - organize for user needs, not type conventions',
+    readBeforeWrite,
+    '• Provide both driveId and driveSlug for operations.',
+    '• Before creating a page, list_pages its destination to check for existing duplicates',
+  ];
+  const canCheck = skillPointerUsable(availableTools, 'check-before-refusing');
+  const canMap = skillPointerUsable(availableTools, 'pagespace-world-model');
+  if (canCheck && canMap) {
+    lines.push("• Before telling the user something can't be done, load the check-before-refusing skill; for the map of everything you can reach (sandboxes, the user's computer, accounts, other agents, scheduling, self-made skills) and how to build what's missing, load the pagespace-world-model skill");
+  } else if (canCheck) {
+    lines.push("• Before telling the user something can't be done, load the check-before-refusing skill");
+  } else if (canMap) {
+    lines.push("• For the map of everything you can reach and how to build what's missing, load the pagespace-world-model skill");
+  }
+  return lines.join('\n');
+}
 
 /**
  * PAGE TYPES section. The DOCUMENT/SHEET/CANVAS/TASK_LIST bullets each have
@@ -296,15 +321,27 @@ function buildFollowUps(availableTools?: string[]): string {
   return `FOLLOW-UPS:\n${lines.join('\n')}`;
 }
 
-const SEARCH = `SEARCH:
+const SEARCH_BASE = `SEARCH:
 • list_pages returns one level at a time (ls-style) — navigate with parentId to drill into folders; use recursive: true for a full subtree dump
 • Escalate: list_pages (structure) → glob_search (name pattern) → regex_search (content) → multi_drive_search (location unknown)
 • When a task needs domain expertise, check list_agents — a workspace agent may already know the answer better than a page search will
 • Try at least two angles before declaring something not found; a single failed search is not "not found"
 • For external knowledge or a user-provided URL: web_search to discover, web_fetch to read a specific page`;
 
-const AFTER_TOOLS = `AFTER TOOLS:
-Provide a brief summary of what was done. Suggest logical next steps when appropriate.`;
+function buildSearch(availableTools?: string[]): string {
+  if (!skillPointerUsable(availableTools, 'find-anything')) return SEARCH_BASE;
+  return SEARCH_BASE.replace(
+    'a single failed search is not "not found"',
+    'a single failed search is not "not found" — when it still misses, load the find-anything skill (other drives, type filters, trash, old conversations)'
+  );
+}
+
+const AFTER_TOOLS_BASE = 'AFTER TOOLS:\nProvide a brief summary of what was done. Suggest logical next steps when appropriate.';
+
+function buildAfterTools(availableTools?: string[]): string {
+  if (!skillPointerUsable(availableTools, 'verify-before-done')) return AFTER_TOOLS_BASE;
+  return `${AFTER_TOOLS_BASE}\nClaim only what a tool result shows. Before reporting multi-step work as done, load the verify-before-done skill.`;
+}
 
 /** Guidance for the ask_user tool. Exported so the Global Assistant route (which
  * builds its own bespoke system prompt rather than calling buildInlineInstructions)
@@ -366,15 +403,15 @@ export function buildInlineInstructions(availableTools?: string[]): string {
   const includeFollowUps = hasAny(availableTools, ['schedule_wakeup', 'watch']);
 
   const sections = [
-    WORKSPACE_RULES,
+    buildWorkspaceRules(availableTools),
     buildPageTypes(availableTools),
     includeTaskManagement ? buildTaskManagement(availableTools) : null,
     includeAgents ? buildAgents(availableTools) : null,
     includeAutomation ? buildAutomation(availableTools) : null,
     includeFollowUps ? buildFollowUps(availableTools) : null,
-    includeSearch ? SEARCH : null,
+    includeSearch ? buildSearch(availableTools) : null,
     includeAskUser ? ASK_USER_SECTION : null,
-    AFTER_TOOLS,
+    buildAfterTools(availableTools),
     buildMentions(),
   ].filter(Boolean);
 
@@ -391,7 +428,7 @@ export function buildInlineInstructions(availableTools?: string[]): string {
  */
 export function buildGlobalAssistantInstructions(availableTools?: string[]): string {
   return `
-${WORKSPACE_RULES}
+${buildWorkspaceRules(availableTools)}
 
 ${buildPageTypes(availableTools)}
 
@@ -401,9 +438,9 @@ ${buildAgents(availableTools)}
 
 ${buildAutomation(availableTools)}
 
-${SEARCH}
+${buildSearch(availableTools)}
 
-${AFTER_TOOLS}
+${buildAfterTools(availableTools)}
 
 ${buildMentions()}`;
 }
