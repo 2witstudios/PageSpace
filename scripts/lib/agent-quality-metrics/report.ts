@@ -31,11 +31,20 @@ function format(value: number | null, kind: MetricSpec['kind']): string {
   return kind === 'percent' ? `${(value * 100).toFixed(1)}%` : value.toFixed(2);
 }
 
+/**
+ * A value made safe for one markdown table cell. Backslashes first, so the
+ * escape added for a pipe cannot itself be undone by a backslash in the input;
+ * line breaks would end the row, so they become spaces.
+ */
+function escapeCell(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ');
+}
+
 function groupTable(groups: GroupMetrics[]): string {
   const header = `| Group | Convs | Tool calls | ${METRICS.map((m) => m.label).join(' | ')} |`;
   const divider = `|${' --- |'.repeat(METRICS.length + 3)}`;
   const rows = groups.map(
-    (g) => `| ${g.key.replace(/\|/g, '\\|')} | ${g.conversations} | ${g.totals.toolCalls} | ${METRICS.map((m) => format(g.rates[m.key], m.kind)).join(' | ')} |`,
+    (g) => `| ${escapeCell(g.key)} | ${g.conversations} | ${g.totals.toolCalls} | ${METRICS.map((m) => format(g.rates[m.key], m.kind)).join(' | ')} |`,
   );
   return [header, divider, ...rows].join('\n');
 }
@@ -85,7 +94,7 @@ function evidence(report: Report, limit = 5): string {
     .map(([label, score]) => {
       const top = report.conversations.filter((r) => score(r) > 0).sort((a, b) => score(b) - score(a)).slice(0, limit);
       if (top.length === 0) return `- **${label}:** none`;
-      return `- **${label}:** ${top.map((r) => `\`${r.id}\` (${r.agentKey}, ${score(r)})`).join(', ')}`;
+      return `- **${label}:** ${top.map((r) => `\`${r.id}\` (${escapeCell(r.agentKey)}, ${score(r)})`).join(', ')}`;
     })
     .join('\n');
 }

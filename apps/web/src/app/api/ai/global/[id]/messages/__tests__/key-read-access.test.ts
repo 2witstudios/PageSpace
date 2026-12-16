@@ -28,7 +28,12 @@ vi.mock('@pagespace/db/db', () => ({
 }));
 vi.mock('@pagespace/db/operators', () => ({ eq: vi.fn(), and: vi.fn(), desc: vi.fn(), ne: vi.fn(), sql: vi.fn() }));
 vi.mock('@pagespace/db/schema/conversations', () => ({ conversations: {}, messages: {} }));
-vi.mock('@/lib/auth', () => ({ authenticateRequestWithOptions: vi.fn(), isAuthError: vi.fn(() => false) }));
+vi.mock('@/lib/auth', async (importOriginal) => ({
+  // The scope predicates stay real: these tests exercise the actual account-level gate.
+  ...(await importOriginal<typeof import('@/lib/auth')>()),
+  authenticateRequestWithOptions: vi.fn(),
+  isAuthError: vi.fn(() => false),
+}));
 vi.mock('@/lib/auth/request-actor', () => ({ actorFromAuth: vi.fn(() => ({})), deniedResponse: vi.fn((_a, _c, r) => r) }));
 vi.mock('@pagespace/lib/permissions/conversation-access', () => ({ canAccessConversation: vi.fn().mockResolvedValue(true) }));
 vi.mock('@/lib/ai/core/message-utils', () => ({

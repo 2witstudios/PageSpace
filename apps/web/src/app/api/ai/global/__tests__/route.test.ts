@@ -20,7 +20,9 @@ vi.mock('@/lib/repositories/global-conversation-repository', () => ({
 }));
 
 // Mock auth (boundary)
-vi.mock('@/lib/auth', () => ({
+vi.mock('@/lib/auth', async (importOriginal) => ({
+  // The scope predicates stay real: the key-access tests exercise the actual account-level gate.
+  ...(await importOriginal<typeof import('@/lib/auth')>()),
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(),
 }));

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import type { AuthResult } from './index';
+import { isDriveScopedPrincipal, isManageKeysOnly, isScopedOAuthAuth, type AuthResult } from './index';
 
 /**
  * Admit a read of the caller's OWN account-wide data (global-assistant
@@ -9,23 +9,20 @@ import type { AuthResult } from './index';
  * A drive-scoped key is a grant to specific drives, and a global-assistant
  * transcript belongs to no drive: it can quote any of the user's drives, so a
  * key limited to one of them must not read it. A manage-keys-only token has no
- * content access at all. Both are refused rather than filtered, so the caller
- * learns why instead of seeing an empty history.
+ * content access at all, and a dispatched service worker is never the account.
+ * All are refused rather than filtered, so the caller learns why instead of
+ * seeing an empty history.
  *
- * Pure over the auth result (no I/O), so routes that mock `@/lib/auth` can
- * still exercise it for real.
+ * Reads the key's drive scope ONLY through the ledgered predicates
+ * (`isDriveScopedPrincipal`, `isScopedOAuthAuth`, `isManageKeysOnly`; see
+ * packages/lib/src/__tests__/seams/key-scope-reads.seam.test.ts): this
+ * function decides nothing from the raw scope itself.
  */
 export function refuseUnlessAccountLevel(auth: AuthResult): NextResponse | null {
-  switch (auth.tokenType) {
-    case 'session':
-      return null;
-    case 'mcp':
-      return auth.allowedDriveIds.length === 0 ? null : refusal();
-    case 'oauth':
-      return auth.scopes.account && !auth.scopes.manageKeys && auth.allowedDriveIds.length === 0 ? null : refusal();
-    case 'service':
-      return refusal();
-  }
+  if (auth.tokenType === 'session') return null;
+  if (auth.tokenType === 'service') return refusal();
+  if (isManageKeysOnly(auth) || isScopedOAuthAuth(auth) || isDriveScopedPrincipal(auth)) return refusal();
+  return null;
 }
 
 function refusal(): NextResponse {

@@ -305,6 +305,12 @@ describe('aggregate', () => {
     expect(delta.find((d) => d.metric === 'toolErrorRate')?.delta).toBeCloseTo(-1 / 2);
   });
 
+  it('escapes agent names so a pipe, backslash or newline cannot break a table cell', () => {
+    const odd = transcript([user('hi'), assistant('hello')], { id: 'c9', agentTitle: 'A\\|B\nC', agentId: 'x' });
+    const md = renderMarkdown(buildReport([odd], { generatedAt: 'x' }));
+    expect(md).toContain('| A\\\\\\|B C (x) |');
+  });
+
   it('renders a markdown report with the overall table and each breakdown', () => {
     const md = renderMarkdown(buildReport([a, b], { generatedAt: '2026-12-15T00:00:00.000Z' }));
     expect(md).toContain('# Agent quality metrics');
