@@ -1,0 +1,1 @@
+- **Imago on a phone matches the rest of the app in light mode.** The phone layout's background is now the app's own very light blue instead of a warm cream, with cool greys for panels, borders and text. Your chat bubbles and the message box stay white, so they stand out against it. Dark mode is unchanged.
