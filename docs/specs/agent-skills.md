@@ -109,6 +109,18 @@ code it describes:
 | `spreadsheets` | SheetDoc format, complete formula function table, cross-sheet refs (incl. the stored-error quirk), `#ERROR`/`#CYCLE` semantics |
 | `task-management` | linked TASK_LIST child pages, status slug groups, `SUBTASKS_INCOMPLETE` do-not-retry, agent assignees, triggers |
 | `writing-documents` | HTML vs markdown content modes, line-numbered read→edit workflow, `inserted: false` pitfall, mention syntax |
+| `pagespace-world-model` | the agent's whole reach (drives, page types, tasks, channels, agents/sessions, cloud sandbox, the user's connected computer, accounts/integrations, scheduling, self-authored skills via `create_command`, publishing), which tool or skill per area, and the check → compose → build → save ladder |
+| `deferred-tool-calling` | `execute_tool` envelope, `select:` before first use, exact param names, silently dropped optional keys, per-error recovery, two identical failures ⇒ change approach |
+| `check-before-refusing` | reach checks before "I can't", reading errors (unknown tool / not permitted / plan limit / timeout), never record a negative capability in Agent Memory, look ids up instead of asking |
+| `verify-before-done` | read back writes, ids only from tool results, counts backed by results, gates must pass, deliverable on the page, closing message shape |
+| `safe-page-editing` | duplicate check before `create_page`, sequential writes per page, `endLine` + `expectedTotalLines`, whole-element HTML/CANVAS replaces, refusal handling, restore before move |
+| `find-anything` | search escalation ladder, type filters, other drives, trash + `restore_page`, conversations, id hygiene |
+
+The core six (world model + mechanics) come from an audit of 556 real agent
+conversations. Their requiredTools are the base workspace tools, so every
+agent with `load_skill` is offered them, and inline-instructions points at
+each one where its failure happens (WORKSPACE RULES, SEARCH, AFTER TOOLS),
+gated by the same `isSkillEligible` check as the PAGE TYPES pointers.
 
 Descriptions follow the trigger formula (third person, what + when, user
 vocabulary front-loaded) and pass `validateCommandDescription`. Where a

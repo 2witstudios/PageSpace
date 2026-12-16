@@ -18,6 +18,12 @@ import { GITHUB_WORKFLOW_SKILL_BODY } from './bodies/github-workflow';
 import { LOCAL_COMPUTER_SKILL_BODY } from './bodies/local-computer';
 import { AGENT_HANDOFF_SKILL_BODY } from './bodies/agent-handoff';
 import { AUTOMATION_SCHEDULING_SKILL_BODY } from './bodies/automation-scheduling';
+import { PAGESPACE_WORLD_MODEL_SKILL_BODY } from './bodies/pagespace-world-model';
+import { DEFERRED_TOOL_CALLING_SKILL_BODY } from './bodies/deferred-tool-calling';
+import { CHECK_BEFORE_REFUSING_SKILL_BODY } from './bodies/check-before-refusing';
+import { VERIFY_BEFORE_DONE_SKILL_BODY } from './bodies/verify-before-done';
+import { SAFE_PAGE_EDITING_SKILL_BODY } from './bodies/safe-page-editing';
+import { FIND_ANYTHING_SKILL_BODY } from './bodies/find-anything';
 
 const SKILL_BODIES: Readonly<Record<string, string>> = {
   'canvas-websites': CANVAS_WEBSITES_SKILL_BODY,
@@ -29,6 +35,12 @@ const SKILL_BODIES: Readonly<Record<string, string>> = {
   'local-computer': LOCAL_COMPUTER_SKILL_BODY,
   'agent-handoff': AGENT_HANDOFF_SKILL_BODY,
   'automation-scheduling': AUTOMATION_SCHEDULING_SKILL_BODY,
+  'pagespace-world-model': PAGESPACE_WORLD_MODEL_SKILL_BODY,
+  'deferred-tool-calling': DEFERRED_TOOL_CALLING_SKILL_BODY,
+  'check-before-refusing': CHECK_BEFORE_REFUSING_SKILL_BODY,
+  'verify-before-done': VERIFY_BEFORE_DONE_SKILL_BODY,
+  'safe-page-editing': SAFE_PAGE_EDITING_SKILL_BODY,
+  'find-anything': FIND_ANYTHING_SKILL_BODY,
 };
 
 /** The instruction body for a builtin skill trigger, or null when unknown. */

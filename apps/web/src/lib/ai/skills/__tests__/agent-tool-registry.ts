@@ -13,11 +13,23 @@ import type { Tool } from 'ai';
 import { z } from 'zod';
 import { buildPageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { envApprovalTools } from '@/lib/ai/tools/env-approval-tools';
+import { createBrowserTools } from '@/lib/ai/tools/browser-tools';
 import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
 import { FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { buildIntegrationToolName } from '@pagespace/lib/integrations/converter/ai-sdk';
 import { builtinProviderList } from '@pagespace/lib/integrations/providers/builtin-providers';
 import { DENIAL_MESSAGES } from '@pagespace/lib/services/sandbox/tool-runners';
+
+/**
+ * The browser tools, built by their real factory. `buildPageSpaceTools` adds
+ * them only when a browser substrate and signing key are configured, so they
+ * are absent in tests. Only the schemas are read here: the deps refuse, so no
+ * tool built this way can run.
+ */
+function browserToolsForSchemaChecks(): Record<string, Tool> {
+  const refuse = () => Promise.reject(new Error('browser tools are built for schema checks only'));
+  return createBrowserTools({ resolveContext: refuse, gate: refuse, operate: refuse, login: refuse });
+}
 
 /**
  * Registry tools with their input schemas: the code-execution registry plus
@@ -27,6 +39,7 @@ import { DENIAL_MESSAGES } from '@pagespace/lib/services/sandbox/tool-runners';
 export const AGENT_TOOLS: Readonly<Record<string, Tool>> = {
   ...buildPageSpaceTools({ codeExecutionEnabled: true }),
   ...envApprovalTools,
+  ...browserToolsForSchemaChecks(),
 };
 
 /**
