@@ -5,7 +5,7 @@ import {
   validateCommandTrigger,
 } from '@pagespace/lib/commands/command-core';
 import { getSkillBody } from '../skill-bodies';
-import { WORKSPACE_TOOL_NAMES } from '@/lib/ai/core/ai-tools';
+import { KNOWN_AGENT_TOOL_NAMES, KNOWN_NON_TOOL_IDENTIFIERS } from './agent-tool-registry';
 
 /**
  * Size guards follow the Agent Skills authoring guidance: a body is a
@@ -30,8 +30,10 @@ describe('skill bodies', () => {
     // stops being surfaced, with nothing to notice. Nothing else checks this:
     // the registry lives in packages/lib, which cannot import the apps/web tool
     // registry, so the cross-check has to happen here (same reason as
-    // starter-skill-tool-references.test.ts).
-    const known = new Set(WORKSPACE_TOOL_NAMES);
+    // starter-skill-tool-references.test.ts). Checked against every tool an
+    // agent can hold (compute, session and injected tools included), not the
+    // public workspace subset: the compute skills gate on `bash` and git.
+    const known = KNOWN_AGENT_TOOL_NAMES;
     const stale = BUILTIN_SKILLS.flatMap((skill) =>
       (skill.requiredTools ?? [])
         .filter((tool) => !known.has(tool))
@@ -48,9 +50,13 @@ describe('skill bodies', () => {
     // FIELD names in the same style, listed here so they are not mistaken
     // for tools (same device as starter-skill-tool-references.test.ts).
     const NOT_TOOLS = new Set(['in_progress', 'in_review', 'due_date']);
-    const known = new Set(WORKSPACE_TOOL_NAMES);
+    const known = KNOWN_AGENT_TOOL_NAMES;
     const mentioned = [...new Set([...getSkillBody(trigger)!.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]))];
-    const unknown = mentioned.filter((name) => !known.has(name) && !NOT_TOOLS.has(name));
+    // Parameter names and sandbox refusal reasons are derived vocabulary
+    // (agent-tool-registry.ts), so the compute skills can name them.
+    const unknown = mentioned.filter(
+      (name) => !known.has(name) && !NOT_TOOLS.has(name) && !KNOWN_NON_TOOL_IDENTIFIERS.has(name),
+    );
     expect(unknown, `${trigger} names tools that do not exist: ${unknown.join(', ')}`).toEqual([]);
   });
 
