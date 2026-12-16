@@ -1,4 +1,6 @@
 import { tool, stepCountIs } from 'ai';
+import { withCallableTools } from '@/lib/ai/core/callable-tool-surface';
+import { loadCallableToolsForTurn, recordCallableToolRun } from './callable-tool-tools-runtime';
 import { finishTool, FINISH_TOOL_NAME } from './finish-tool';
 import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { z } from 'zod';
@@ -793,13 +795,18 @@ export async function executeAskAgent(
         // `tool-filtering.ts` says it plainly: the switch gates BOTH at listing
         // time and at request time, and hiding a tool from a picker is not a
         // gate. One surface may not answer differently from the others.
-        const agentTools = filterToolsForSandboxEnablement(
-          filterToolsForMcpScope(
-            filterToolsForAgent(targetAgent.enabledTools as string[] | null),
-            isMcpScoped(executionContext),
-          ),
-          Boolean(targetAgent.sandboxEnabled),
-        );
+        const agentTools = await withCallableTools({
+          tools: filterToolsForSandboxEnablement(
+            filterToolsForMcpScope(
+              filterToolsForAgent(targetAgent.enabledTools as string[] | null),
+              isMcpScoped(executionContext),
+            ),
+            Boolean(targetAgent.sandboxEnabled),
+          ) as ToolSet,
+          allowlist: (targetAgent.enabledTools as string[] | null) ?? null,
+          load: () => loadCallableToolsForTurn(toolActor(executionContext), targetAgent.driveId),
+          recordRun: recordCallableToolRun,
+        });
 
         // try/catch: resolver failures degrade to built-in tools only rather than hard-failing the call
         let integrationTools: Record<string, unknown> = {};

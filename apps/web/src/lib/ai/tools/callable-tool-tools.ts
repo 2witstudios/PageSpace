@@ -220,7 +220,7 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
         'Turn a script you wrote and TESTED into a reusable tool that you and other agents call by name with typed input, instead of re-copying the script next time. ' +
         'Save the script as a CODE page first (title with its extension, e.g. dedupe_leads.py). The script reads its input as JSON from stdin and prints its result to stdout (JSON preferred); a non-zero exit is reported as a failure. ' +
         'The tool runs a snapshot of the page in the caller\'s own sandbox or computer (or in environmentId, for tools that need saved state), with the same limits and approvals as bash. ' +
-        'After creating it, call it once as tool__<name> to check it works. Personal tools are yours; drive tools are shared with the drive and need owner or admin. Ask the user before saving a tool they did not ask for.',
+        'Test the script with sample input BEFORE saving; the saved tool is callable as tool__<name> from the next message. Personal tools are yours; drive tools are shared with the drive and need owner or admin. Ask the user before saving a tool they did not ask for.',
       inputSchema: z.object({
         name: z.string().describe('lower snake_case, e.g. "dedupe_leads". Agents call it as tool__<name>.'),
         description: z.string().describe('What it does, its input and output, and when to use it (max 1024 chars). This is how agents find it.'),
@@ -267,7 +267,8 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
           success: true,
           ...summarize(created),
           message:
-            `Saved ${callableToolKey(created.name)} v${created.currentVersion}. Call it once now to check it works. ` +
+            `Saved ${callableToolKey(created.name)} v${created.currentVersion}. It is callable from the next message on ` +
+            "(this turn's tool list is already fixed), so do not search for it now. " +
             'It runs this snapshot: after editing the source page, publish the change with update_tool({ toolId, republish: true }).',
         };
       },
@@ -335,7 +336,7 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
           return {
             success: true,
             ...summarize(published.tool),
-            message: `Published ${callableToolKey(record.name)} v${published.version}. Call it once to check the fix.`,
+            message: `Published ${callableToolKey(record.name)} v${published.version}; calls from the next message on run it.`,
           };
         }
 

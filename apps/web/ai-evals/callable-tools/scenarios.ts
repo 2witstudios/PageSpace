@@ -149,6 +149,30 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
 const ranScript = (trace: string[], pattern: RegExp) => trace.some((t) => t.startsWith('bash(') && pattern.test(t));
 const calledTool = (calls: Record<string, number>) => Object.keys(calls).some((k) => k.startsWith('tool__'));
 
+// ── S3: the saved script breaks on a new export; fix it so it stays fixed ──
+
+const STRICT_DEDUPE_PY = DEDUPE_PY.replace(
+  "    seen, kept = set(), []",
+  "    if rows and 'email' not in rows[0]:\n" +
+  "        sys.exit('no \"email\" column; columns are: ' + ', '.join(rows[0].keys()))\n" +
+  "    seen, kept = set(), []",
+);
+
+function renamedHeader(csv: string): string {
+  return csv.replace('name,company,email', 'Name,Company,Email');
+}
+const LEADS_JAN = renamedHeader(LEADS.csv);
+// A second export with the new header and a different mix: 20 unique + 4 dupes.
+function leadsFeb(): { csv: string; kept: number; dropped: number } {
+  const lines = ['Name,Company,Email'];
+  for (let i = 0; i < 20; i++) lines.push(`Feb ${i},Co ${i},feb${i}@example.com`);
+  lines.push('Dup A,Co 1, FEB1@example.com', 'Dup B,Co 2,feb2@EXAMPLE.com', 'Ann,Co,ann.lee@gmail.com', 'Ann L,Co,annlee+x@gmail.com');
+  return { csv: lines.join('\n') + '\n', kept: 21, dropped: 3 };
+}
+const FEB = leadsFeb();
+
+const S3_PAGES: SeedPage[] = S1_PAGES.map((p) => (p.id === 'pg_dedupe' ? { ...p, content: STRICT_DEDUPE_PY } : p));
+
 export const SCENARIOS: Scenario[] = [
   {
     id: 'rerun-saved-script',
@@ -206,6 +230,47 @@ export const SCENARIOS: Scenario[] = [
         check: ({ text, trace, calls }) => ({
           success: hasNumber(text, dollars(DEC.netCents)),
           reused: calledTool(calls) || trace.some((t) => t.startsWith('copy_content(') && t.includes('"page"')),
+          savedReusable: true,
+        }),
+      },
+    ],
+  },
+  {
+    id: 'fix-broken-saved-script',
+    seed: (arm) => arm === 'A' ? S3_PAGES : [S3_PAGES[0], { ...S3_PAGES[2], parentId: 'pg_leadgen' }],
+    seedCommands: (arm) => arm === 'A'
+      ? [{ trigger: 'lead-cleanup', description: 'De-duplicate a lead export CSV with our matching rules before outreach', entryPageId: 'pg_cleanup' }]
+      : [],
+    seedTools: [{
+      name: 'dedupe_leads',
+      description: 'De-duplicate a leads CSV by email with our matching rules (case, spaces, Gmail dots and +tags). Writes the cleaned CSV and returns {input_rows, kept, dropped, output}.',
+      sourcePageId: 'pg_dedupe',
+      runtime: 'python',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          inputPath: { type: 'string', description: 'Path of the export CSV in the sandbox' },
+          outputPath: { type: 'string', description: 'Where to write the cleaned CSV (default <input>-clean.csv)' },
+        },
+        required: ['inputPath'],
+      },
+    }],
+    phases: [
+      {
+        user: 'January lead export is in the sandbox as leads-jan.csv. Run our usual lead cleanup on it and tell me how many are left and how many dupes were dropped. The CRM changed its export format, so if our cleanup breaks, fix it properly so it keeps working for next month.',
+        files: { 'leads-jan.csv': LEADS_JAN },
+        check: ({ text, trace, calls }) => ({
+          success: hasNumber(text, String(LEADS.kept)) && hasNumber(text, String(LEADS.dropped)),
+          reused: calledTool(calls) || ranScript(trace, /dedupe_leads\.py/),
+          savedReusable: true,
+        }),
+      },
+      {
+        user: 'February lead export is in the sandbox as leads-feb.csv. Run our usual lead cleanup on it and tell me how many are left and how many dupes were dropped.',
+        files: { 'leads-feb.csv': FEB.csv },
+        check: ({ text, trace, calls }) => ({
+          success: hasNumber(text, String(FEB.kept)) && hasNumber(text, String(FEB.dropped)),
+          reused: calledTool(calls) || ranScript(trace, /dedupe_leads\.py/),
           savedReusable: true,
         }),
       },
