@@ -116,9 +116,9 @@ suites at a database you want to keep.
   A document's Formatting toolbar stays hidden until the editor has focus, then docks over the
   on-screen keyboard (`visualViewport`). The phone frame has its own palette
   (`src/app/theme/phone.css`): inside `[data-tier="phone"]` the shared tokens, and the retained
-  surfaces' copies of them on `.retained-ui`, take a white ground with neutral greys in light (a
-  warm charcoal in dark). Raised layers are white and lifted by shadow instead of ruled; sunken and
-  overlay step down in grey. Retained components reach the frame through the same `phone:` variant
+  surfaces' copies of them on `.retained-ui`, take the app's ice-blue ground (desktop's `--surface`)
+  with cool greys in light (a warm charcoal in dark). Raised layers (the chat bubbles, the composer)
+  are white and lifted by shadow instead of ruled; sunken and overlay step down from the ground. Retained components reach the frame through the same `phone:` variant
   (`scripts/build-retained-css.mjs`).
 - `src/ui/{files,messages,tasks}` are the sections, on `apps/web`'s routes through `src/api`'s
   client and SWR.
