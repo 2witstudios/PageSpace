@@ -2262,7 +2262,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
                 ? async ({ usage }) => { onStepFinishForCredits(usage); }
                 : undefined,
               experimental_context: toolExecutionContext,
-              // Unparseable execute_tool arguments, and deferred tools called directly, become
+              // Unparseable execute_tool arguments become
               // readable execute_tool results instead of redacted tool errors (see execute-tool-envelope.ts).
               experimental_repairToolCall: repairDeferredToolCall,
               maxRetries: 20, // Increase from default 2 to 20 for better handling of rate limits

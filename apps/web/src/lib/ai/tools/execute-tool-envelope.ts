@@ -19,7 +19,7 @@
  *   arguments object, which then go through the same allowlist check and the
  *   target tool's own schema validation as a perfectly-formed call.
  */
-import { InvalidToolInputError, NoSuchToolError, type Tool, type ToolCallRepairFunction, type ToolSet } from 'ai';
+import { InvalidToolInputError, type Tool, type ToolCallRepairFunction, type ToolSet } from 'ai';
 import { clipToolName } from './tool-error-schema';
 
 /** The envelope written out, for every error that has to say what to send. */
@@ -75,14 +75,26 @@ function parseJsonObject(text: string): Record<string, unknown> | undefined {
   }
 }
 
-function firstPresent(
-  source: Record<string, unknown>,
-  keys: readonly string[],
-): { key: string; value: unknown } | undefined {
-  for (const key of keys) {
-    if (Object.hasOwn(source, key)) return { key, value: source[key] };
-  }
-  return undefined;
+type Entry = { readonly key: string; readonly value: unknown };
+
+/** The keys from `keys` that carry a value (null counts as absent), in `keys` order. */
+function presentEntries(source: Record<string, unknown>, keys: readonly string[]): Entry[] {
+  return keys
+    .filter((key) => Object.hasOwn(source, key) && source[key] != null)
+    .map((key) => ({ key, value: source[key] }));
+}
+
+/** A description of the disagreement when aliases carry different values, else undefined. */
+function conflictBetween(entries: readonly Entry[], what: string): string | undefined {
+  const distinct = new Set(entries.map((entry) => JSON.stringify(entry.value)));
+  return distinct.size > 1 ? `${entries.map((entry) => `"${entry.key}"`).join(' and ')} give different ${what}` : undefined;
+}
+
+function ambiguous(reason: string): NormalizedEnvelope {
+  return {
+    ok: false,
+    error: `execute_tool's arguments are ambiguous — ${reason} — so nothing ran. Send one tool name and one arguments object: ${EXECUTE_TOOL_CALL_SHAPE}`,
+  };
 }
 
 function describeType(value: unknown): string {
@@ -126,22 +138,41 @@ export function normalizeExecuteToolInput(input: unknown): NormalizedEnvelope {
   const keys = Object.keys(envelope);
   if (keys.length === 0) return { ok: false, error: MISSING_TOOL_NAME_ERROR };
 
-  let nameEntry = firstPresent(envelope, TOOL_NAME_KEYS);
-  let paramsEntry = firstPresent(envelope, PARAMETER_KEYS);
+  // Every alias that carries a value is looked at, not just the first: two
+  // that disagree have no single reading, and picking one could run a tool or
+  // arguments the model did not mean. Duplicates that agree are harmless.
+  const topNames = presentEntries(envelope, TOOL_NAME_KEYS);
+  const topParams = presentEntries(envelope, PARAMETER_KEYS);
+  const topConflict = conflictBetween(topNames, 'tool names') ?? conflictBetween(topParams, 'argument objects');
+  if (topConflict) return ambiguous(topConflict);
+
+  let nameEntry: Entry | undefined = topNames[0];
+  let paramsEntry: Entry | undefined = topParams[0];
   let container: Record<string, unknown> = envelope;
+  let reserved = new Set<string>([...topNames, ...topParams].map((entry) => entry.key));
 
   // `{"parameters": {"tool_name": "x", ...}}` — the name went one level too
   // deep. Only `tool_name`/`toolName` count here: a bare `name` inside a tool's
   // arguments is far too likely to be an argument of that tool.
   if (nameEntry === undefined && paramsEntry !== undefined && isPlainObject(paramsEntry.value)) {
     const inner = paramsEntry.value;
-    const innerName = firstPresent(inner, ['tool_name', 'toolName']);
-    if (innerName !== undefined && typeof innerName.value === 'string') {
-      nameEntry = innerName;
-      container = inner;
+    const innerNames = presentEntries(inner, ['tool_name', 'toolName']);
+    if (innerNames.length > 0 && typeof innerNames[0].value === 'string') {
+      // Keys beside the wrapper would be dropped by unwrapping it — refuse
+      // rather than lose them silently.
+      const outer = keys.filter((key) => key !== paramsEntry!.key);
+      if (outer.length > 0) {
+        return ambiguous(`"tool_name" is nested inside "${paramsEntry.key}" while other keys (${outer.slice(0, 10).join(', ')}) sit outside it`);
+      }
       // Narrower than at the top level: inside a tool's arguments, `input` or
       // `args` may well be an argument of that tool, not a wrapper.
-      paramsEntry = firstPresent(inner, ['parameters', 'arguments']);
+      const innerParams = presentEntries(inner, ['parameters', 'arguments']);
+      const innerConflict = conflictBetween(innerNames, 'tool names') ?? conflictBetween(innerParams, 'argument objects');
+      if (innerConflict) return ambiguous(innerConflict);
+      nameEntry = innerNames[0];
+      paramsEntry = innerParams[0];
+      container = inner;
+      reserved = new Set<string>([...innerNames, ...innerParams].map((entry) => entry.key));
       notes.push('"tool_name" belongs at the top level of execute_tool, beside "parameters" — not inside it.');
     }
   }
@@ -187,32 +218,31 @@ export function normalizeExecuteToolInput(input: unknown): NormalizedEnvelope {
   }
 
   // Arguments flattened beside the name: `{"tool_name": "bash", "command": "ls"}`.
-  // Taken only when nothing was sent as parameters — with both present there is
-  // no single reading, and the stray keys are named instead of merged.
-  const reserved = new Set<string>([nameEntry.key, ...(paramsEntry ? [paramsEntry.key] : [])]);
+  // Taken only when nothing was sent as parameters. With both present there is
+  // no single reading — were the outside keys meant as arguments or not? — so
+  // the call is refused rather than run with some of them dropped.
   const stray = Object.keys(container).filter((key) => !reserved.has(key));
   if (stray.length > 0) {
-    if (Object.keys(parameters).length === 0) {
-      parameters = Object.fromEntries(stray.map((key) => [key, container[key]]));
-      notes.push('The tool\'s arguments go inside "parameters", not beside "tool_name".');
-    } else {
-      notes.push(`Ignored keys outside "parameters": ${stray.slice(0, 10).join(', ')}. The tool's arguments go inside "parameters".`);
+    if (Object.keys(parameters).length > 0) {
+      return ambiguous(`keys outside "parameters" (${stray.slice(0, 10).join(', ')}) beside a non-empty "parameters"`);
     }
+    parameters = Object.fromEntries(stray.map((key) => [key, container[key]]));
+    notes.push('The tool\'s arguments go inside "parameters", not beside "tool_name".');
   }
 
   return { ok: true, toolName, parameters, notes };
 }
 
 /**
- * The names each `execute_tool` instance can dispatch, so the repair function
- * — which the SDK hands only the top-level tool set — can tell a deferred tool
- * called directly from a name that exists nowhere. A WeakMap rather than a
+ * The `execute_tool` instances this server created, so the repair function —
+ * which the SDK hands only the top-level tool set, by name — never touches a
+ * caller-supplied tool that merely shares the name. A WeakSet rather than a
  * property on the tool: nothing about the tool the provider sees changes.
  */
-const deferredNamesByTool = new WeakMap<Tool, ReadonlySet<string>>();
+const serverExecuteTools = new WeakSet<Tool>();
 
-export function registerDeferredTools(executeTool: Tool, names: Iterable<string>): void {
-  deferredNamesByTool.set(executeTool, new Set(names));
+export function registerServerExecuteTool(executeTool: Tool): void {
+  serverExecuteTools.add(executeTool);
 }
 
 /** First native parse error message, e.g. "Expected ',' or '}' after property value in JSON at position 52". */
@@ -227,8 +257,8 @@ function jsonParseMessage(text: string): string {
 
 const GUESSED_TOOL_NAME = /"tool_name"\s*:\s*"([A-Za-z0-9_.:-]{1,192})"/;
 
-function unparseableArgumentsMessage(raw: string, knownToolName?: string): string {
-  const guessed = knownToolName ?? GUESSED_TOOL_NAME.exec(raw)?.[1];
+function unparseableArgumentsMessage(raw: string): string {
+  const guessed = GUESSED_TOOL_NAME.exec(raw)?.[1];
   return [
     `execute_tool's arguments were not valid JSON, so nothing ran${guessed ? ` (it looks like you meant tool_name "${guessed}")` : ''}.`,
     `The parser said: ${jsonParseMessage(raw).slice(0, 300)}.`,
@@ -241,38 +271,33 @@ function unparseableArgumentsMessage(raw: string, knownToolName?: string): strin
 /**
  * `experimental_repairToolCall` for every stream that exposes `execute_tool`.
  *
- * Two failures happen before `execute_tool` ever runs, so it can neither fix
- * nor explain them, and the SDK reports both as a tool error that the stream
- * redacts to "An error occurred." for the client and for every later turn:
+ * Arguments that are not valid JSON fail before `execute_tool` ever runs, so
+ * it can neither fix nor explain them, and the SDK reports them as a tool
+ * error that the stream redacts to "An error occurred." for the client and for
+ * every later turn. Rewritten into a call carrying the reason, the model gets a
+ * tool RESULT that names the mistake (unescaped quotes, truncation) — never a
+ * guess at what the broken JSON meant. The call keeps its name, so the part
+ * the stream already opened still describes the tool that ran.
  *
- * - its arguments are not valid JSON. Rewritten into a call carrying the
- *   reason, so the model gets a tool RESULT that names the mistake (unescaped
- *   quotes, truncation) — never a guess at what the broken JSON meant.
- * - a deferred tool is called directly (`bash({...})` instead of
- *   `execute_tool({tool_name: "bash", ...})`). Rerouted through execute_tool,
- *   where the allowlist and the tool's own validation still apply.
+ * A deferred tool called DIRECTLY is deliberately not rerouted: renaming the
+ * call would leave that already-opened part (`tool-bash`) holding an
+ * execute_tool envelope, live and in storage. The SDK's own unavailable-tool
+ * error lists execute_tool among the tools the model can call.
  *
  * Anything else returns `null`, leaving the SDK's own handling untouched.
  */
 export const repairDeferredToolCall: ToolCallRepairFunction<ToolSet> = async ({ toolCall, tools, error }) => {
   const executeTool = Object.hasOwn(tools, 'execute_tool') ? tools.execute_tool : undefined;
-  if (executeTool === undefined) return null;
+  // Only the execute_tool this server created. An API caller can supply its own
+  // tool under that name; rewriting its malformed call into a sentinel envelope
+  // would hand the caller an executable-looking call the model never made.
+  if (executeTool === undefined || !serverExecuteTools.has(executeTool)) return null;
 
   if (toolCall.toolName === 'execute_tool' && InvalidToolInputError.isInstance(error)) {
     return {
       ...toolCall,
       input: JSON.stringify({ [INVALID_ARGUMENTS_KEY]: unparseableArgumentsMessage(toolCall.input) }),
     };
-  }
-
-  if (NoSuchToolError.isInstance(error) && deferredNamesByTool.get(executeTool)?.has(toolCall.toolName)) {
-    const raw = toolCall.input.trim();
-    const parameters = raw === '' ? {} : parseJsonObject(raw);
-    const input =
-      parameters === undefined
-        ? { [INVALID_ARGUMENTS_KEY]: unparseableArgumentsMessage(raw, toolCall.toolName) }
-        : { tool_name: toolCall.toolName, parameters };
-    return { ...toolCall, toolName: 'execute_tool', input: JSON.stringify(input) };
   }
 
   return null;

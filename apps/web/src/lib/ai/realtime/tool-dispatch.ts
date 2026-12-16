@@ -343,6 +343,10 @@ export const buildVoiceToolContext = (
   agentCallDepth: 0,
 });
 
+/** An `{ error: string }` result: execute_tool's way of reporting a call it could not run. */
+const isErrorResult = (result: unknown): boolean =>
+  typeof result === 'object' && result !== null && typeof (result as { error?: unknown }).error === 'string';
+
 /**
  * Parse, validate, execute, format. Always resolves to a string, never throws:
  * the caller's next move is `function_call_output`, and there is no version of
@@ -439,6 +443,13 @@ export const dispatchRealtimeToolCall = async (
       // that grows a use for them should not break on voice.
       { experimental_context: context, toolCallId: request.callId, messages: [] },
     );
+    // execute_tool answers a call it could not run (no tool name, an unknown
+    // tool, bad parameters) with an `{ error }` RESULT rather than a throw, so
+    // the explanation survives on the text stack. It is still a failure, and
+    // the activity record must say so; the explanation stays speakable.
+    if (request.name === 'execute_tool' && isErrorResult(result)) {
+      return failure(formatToolResult(result));
+    }
     return { output: formatToolResult(result), failed: false };
   } catch (error) {
     // A throwing tool is a normal outcome (permission denied, missing page),

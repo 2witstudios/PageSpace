@@ -753,7 +753,7 @@ export async function POST(request: Request): Promise<Response> {
         mcpAllowedDriveIds: getAllowedDriveIds(authResult),
         mcpTokenId: isMCPAuthResult(authResult) ? authResult.tokenId : undefined,
       },
-      // Unparseable execute_tool arguments, and deferred tools called directly, become
+      // Unparseable execute_tool arguments become
       // readable execute_tool results instead of redacted tool errors (see execute-tool-envelope.ts).
       experimental_repairToolCall: repairDeferredToolCall,
       maxRetries: 20,

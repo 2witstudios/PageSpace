@@ -7,7 +7,8 @@ import {
   formatInvalidParametersError,
   formatUnknownToolError,
 } from './tool-error-schema';
-import { normalizeExecuteToolInput, registerDeferredTools } from './execute-tool-envelope';
+import { createHash } from 'node:crypto';
+import { normalizeExecuteToolInput, registerServerExecuteTool } from './execute-tool-envelope';
 
 export { MISSING_TOOL_NAME_ERROR } from './execute-tool-envelope';
 
@@ -73,8 +74,12 @@ export const EXECUTE_TOOL_INPUT_JSON_SCHEMA: ExecuteToolInputJsonSchema = {
 
 /** Distinct failing calls remembered per execute_tool instance for the repeat warning. */
 const MAX_REMEMBERED_FAILURES = 200;
-/** Longest failure signature kept; longer calls are compared by their prefix. */
-const MAX_SIGNATURE_CHARS = 8_000;
+/**
+ * A failing call's identity for the repeat warning: a digest of the WHOLE call,
+ * so memory stays bounded however large the call was, while two calls that
+ * differ anywhere — even past a long shared prefix — never share a count.
+ */
+const signatureKey = (signature: string): string => createHash('sha256').update(signature).digest('hex');
 
 export interface ExecuteToolOptions {
   /**
@@ -108,7 +113,7 @@ export function createExecuteTool(allowedTools: ToolSet, options: ExecuteToolOpt
    * anything, so the repeat says so in as many words.
    */
   const fail = (signature: string, message: string) => {
-    const key = signature.slice(0, MAX_SIGNATURE_CHARS);
+    const key = signatureKey(signature);
     const count = (failures.get(key) ?? 0) + 1;
     if (!failures.has(key) && failures.size >= MAX_REMEMBERED_FAILURES) {
       const oldest = failures.keys().next().value;
@@ -209,6 +214,6 @@ export function createExecuteTool(allowedTools: ToolSet, options: ExecuteToolOpt
       return withNote(result, notes);
     },
   };
-  registerDeferredTools(tool, Object.keys(allowedTools));
+  registerServerExecuteTool(tool);
   return tool;
 }

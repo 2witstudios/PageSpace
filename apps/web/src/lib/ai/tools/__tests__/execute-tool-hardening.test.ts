@@ -115,6 +115,40 @@ describe('execute_tool — unwrapping obvious shape mistakes', () => {
     });
   }
 
+  const ambiguous: [string, unknown][] = [
+    ['two argument keys with different values', { name: 'list_calendar_events', arguments: PARAMS, params: { startDate: 'x', endDate: 'y' } }],
+    ['two name keys with different values', { tool_name: 'list_calendar_events', name: 'other_tool', parameters: PARAMS }],
+    ['stray keys beside non-empty parameters', { tool_name: 'list_calendar_events', parameters: PARAMS, startDate: 'other' }],
+    ['outer keys around a nested tool_name', { parameters: { tool_name: 'list_calendar_events', parameters: PARAMS }, endDate: 'other' }],
+  ];
+  for (const [given, input] of ambiguous) {
+    it(`refuses ${given}`, async () => {
+      calls.length = 0;
+      const result = await run(input);
+      assert({
+        given,
+        should: 'refuse before dispatch, naming the ambiguity and the shape',
+        actual: {
+          ran: calls.length,
+          ambiguous: result.error?.includes('ambiguous') ?? false,
+          shape: result.error?.includes('execute_tool({"tool_name"') ?? false,
+        },
+        expected: { ran: 0, ambiguous: true, shape: true },
+      });
+    });
+  }
+
+  it('accepts a duplicated key that agrees with itself', async () => {
+    calls.length = 0;
+    const result = await run({ tool_name: 'list_calendar_events', name: 'list_calendar_events', parameters: PARAMS });
+    assert({
+      given: 'tool_name and name naming the same tool',
+      should: 'run it',
+      actual: { error: result.error, ran: calls[0] },
+      expected: { error: undefined, ran: PARAMS },
+    });
+  });
+
   it('says what it unwrapped, so the model learns the right shape', async () => {
     const result = await run({ parameters: { tool_name: 'list_calendar_events', parameters: PARAMS } });
     assert({
@@ -208,6 +242,26 @@ describe('execute_tool — instructive errors', () => {
   });
 });
 
+describe('execute_tool — repeat warning keys', () => {
+  it('treats calls that differ only past a long shared prefix as different calls', async () => {
+    const t = createExecuteTool({
+      list_calendar_events: {
+        ...calendarTool,
+        inputSchema: z.object({ padding: z.string(), startDate: z.string(), endDate: z.string() }),
+      },
+    });
+    const padding = 'x'.repeat(8_100);
+    await run({ tool_name: 'list_calendar_events', parameters: { padding, startDate: 1, endDate: 2 } }, {}, t);
+    const corrected = await run({ tool_name: 'list_calendar_events', parameters: { padding, startDate: '2026-01-01', endDate: 2 } }, {}, t);
+    assert({
+      given: 'a second call that corrected an argument after an 8,100-character shared prefix',
+      should: 'not be reported as an exact repeat',
+      actual: corrected.error?.includes('already failed') ?? false,
+      expected: false,
+    });
+  });
+});
+
 describe('execute_tool — tools that are not deferred', () => {
   it('runs tool_search when it is routed through execute_tool, and says how to call it', async () => {
     const result = await run({ tool_name: 'tool_search', parameters: { query: 'select:list_calendar_events' } });
@@ -271,18 +325,41 @@ describe('repairDeferredToolCall', () => {
     });
   });
 
-  it('reroutes a deferred tool called directly through execute_tool', async () => {
-    const input = JSON.stringify(PARAMS);
+  it('does not rename a deferred tool called directly', async () => {
+    // Renaming the call would leave the part the stream already opened as
+    // `tool-list_calendar_events` holding an execute_tool envelope, live and in
+    // storage. The SDK's own unavailable-tool error names execute_tool instead.
     const repaired = await repair(
       'list_calendar_events',
-      input,
+      JSON.stringify(PARAMS),
       new NoSuchToolError({ toolName: 'list_calendar_events', availableTools: Object.keys(tools) }),
     );
     assert({
       given: 'a direct call to a tool that is only reachable via execute_tool',
-      should: 'rewrite it as the equivalent execute_tool call',
-      actual: repaired && { toolName: repaired.toolName, input: JSON.parse(repaired.input) },
-      expected: { toolName: 'execute_tool', input: { tool_name: 'list_calendar_events', parameters: PARAMS } },
+      should: 'decline to repair it',
+      actual: repaired,
+      expected: null,
+    });
+  });
+
+  it('leaves a caller-defined execute_tool alone', async () => {
+    // An API caller may supply its own execute_tool (no server execute). Turning
+    // its malformed call into a sentinel envelope would hand the caller an
+    // "executable" call the model never made.
+    const raw = '{"tool_name": "x", "parameters": {"a": "b"c"}}';
+    const repaired = await repairDeferredToolCall({
+      toolCall: { ...base, toolName: 'execute_tool', input: raw },
+      tools: { execute_tool: { description: 'client tool', inputSchema: z.object({}) } },
+      error: new InvalidToolInputError({ toolName: 'execute_tool', toolInput: raw, cause: new Error('bad json') }),
+      system: undefined,
+      messages: [],
+      inputSchema: async () => ({}),
+    });
+    assert({
+      given: 'malformed JSON for an execute_tool the server did not create',
+      should: 'decline to repair it',
+      actual: repaired,
+      expected: null,
     });
   });
 
