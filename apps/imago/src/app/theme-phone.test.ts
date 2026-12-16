@@ -33,17 +33,48 @@ describe('the phone palette', () => {
     });
   });
 
-  test('a warm ground, a white raised layer', () => {
+  test('a white ground in light', () => {
     const root = declsOf(':root');
     assert({
       given: 'the ground, the raised layer and the ink',
-      should: 'be a warm stone, white and a warm near-black in light, with warm darks',
+      should: 'be white, white and a neutral near-black in light, keeping the warm darks',
       actual: [root['--phone-ground'], root['--phone-raised'], root['--phone-ink']],
       expected: [
-        'light-dark(oklch(0.968 0.006 85), oklch(0.185 0.004 75))',
+        'light-dark(oklch(1 0 0), oklch(0.185 0.004 75))',
         'light-dark(oklch(1 0 0), oklch(0.235 0.005 75))',
-        'light-dark(oklch(0.2 0.006 80), oklch(0.96 0.004 85))',
+        'light-dark(oklch(0.2 0 0), oklch(0.96 0.004 85))',
       ],
+    });
+  });
+
+  test('every light colour is neutral', () => {
+    const root = declsOf(':root');
+    /** The chroma of a light-dark() pair's light oklch(L C H [/ A]). */
+    const lightChroma = (value: string): number => {
+      const match = /^light-dark\(oklch\(([\d.]+) ([\d.]+)/.exec(value);
+      return match ? Number(match[2]) : Number.NaN;
+    };
+    assert({
+      given: 'the light value of every phone :root colour',
+      should: 'carry no hue (zero chroma)',
+      actual: Object.entries(root)
+        .filter(([name]) => name !== '--phone-lift' && name !== '--phone-float')
+        .filter(([, value]) => lightChroma(value) !== 0)
+        .map(([name]) => name),
+      expected: [],
+    });
+  });
+
+  test('raised, sunken and overlay stay apart on the white ground', () => {
+    const root = declsOf(':root');
+    /** The lightness of a light-dark() pair's light oklch(). */
+    const lightL = (value: string): number => Number(/^light-dark\(oklch\(([\d.]+)/.exec(value)?.[1]);
+    const [raised, sunken, overlay] = [root['--phone-raised'], root['--phone-sunken'], root['--phone-overlay']].map(lightL);
+    assert({
+      given: 'the light lightness of the raised, sunken and overlay layers',
+      should: 'step down by at least 0.03 each, raised the lightest',
+      actual: raised - sunken >= 0.03 && sunken - overlay >= 0.03,
+      expected: true,
     });
   });
 
