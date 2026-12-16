@@ -7,6 +7,7 @@ import { layoutFor } from './workspace-layout';
 import { stageFor, type HideableSection } from '../stage/stage';
 import type { ViewportTier } from '../viewport/viewport-tier';
 import { renderShell } from './shell.render';
+import { shellFrameClass } from './shell-class';
 
 type Imago = { readonly imagoCollapsed?: boolean; readonly imagoClosed?: boolean };
 
@@ -163,8 +164,8 @@ describe('renderShell()', () => {
   test('the frame', () => {
     assert({
       given: 'the shell',
-      should: 'fill the viewport on the spine’s blue rather than float in it',
-      actual: markup('/drive-1').includes('class="flex h-dvh w-full overflow-hidden bg-spine"'),
+      should: 'fill the viewport on the spine’s blue rather than float in it, inset from the safe areas',
+      actual: markup('/drive-1').includes(`class="${shellFrameClass}"`),
       expected: true,
     });
   });

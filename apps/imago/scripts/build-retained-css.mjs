@@ -95,6 +95,14 @@ const fieldFloor = ['--text-2xs', '--text-xs', '--text-sm', '--text-base', '--te
 const scoped = postcss.atRule({ name: 'scope', params: '(.retained-ui)' });
 const output = postcss.root();
 root.walkRules(rule => {
+  // Classic's iOS-app document layout (`.capacitor-ios body { position: fixed; … }` and its
+  // scroll-lock twin) pins <body>. Rescoped, `body` would become `:scope` and pin every
+  // .retained-ui surface over the screen once Imago stamps capacitor-ios on <html>. Imago's
+  // frame owns the document (it pads itself by the safe areas), so these rules are not carried.
+  if (/\.capacitor-ios\s+body\b/.test(rule.selector)) {
+    rule.remove();
+    return;
+  }
   rule.selector = rule.selector.replace(/:root\b/g, ':scope').replace(/\bhtml\b/g, ':scope').replace(/\bbody\b/g, ':scope');
   if (rule.selector === '.dark') rule.selector = ':scope.dark';
 });

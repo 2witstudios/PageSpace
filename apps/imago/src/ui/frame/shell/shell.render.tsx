@@ -4,7 +4,7 @@ import { Pane } from '../pane/pane';
 import type { ViewportTier } from '../viewport/viewport-tier';
 import { phoneMainClass, phoneShellClass } from '../phone/phone-shell-class';
 import type { KeyboardFrameBox } from '../phone/phone-keyboard-frame';
-import { columnsRowClass, railClass, scrimClass, shellClass, stageSheetClass } from './shell-class';
+import { columnsRowClass, railClass, scrimClass, shellFrameClass, stageSheetClass } from './shell-class';
 import type { layoutFor } from './workspace-layout';
 
 export type ShellRenderProps = {
@@ -47,7 +47,7 @@ export function renderShell(props: ShellRenderProps): ReactNode {
     <div
       ref={props.frameRef}
       onFocusCapture={props.onFocusCapture}
-      className={phone ? phoneShellClass : shellClass}
+      className={phone ? phoneShellClass : shellFrameClass}
       style={keyboard === null ? undefined : { top: keyboard.top, height: keyboard.height }}
       data-section={stage.section}
       data-list={workspace.list.list}

@@ -163,3 +163,31 @@ describe('shell classes against the theme', () => {
     });
   });
 });
+
+describe('the frame’s safe areas above a phone', () => {
+  test('the frame clears the status bar and home indicator on every tier', async () => {
+    const { shellFrameClass } = await import('./shell-class');
+    const { phoneShellClass } = await import('../phone/phone-shell-class');
+    assert({
+      given: 'the frame above a phone, and the phone frame',
+      should: 'pad the wide frame by the safe areas, and leave the phone to its own phone-safe-* utilities so nothing pads twice',
+      actual: [shellFrameClass.split(' ').includes('frame-safe-area'), shellFrameClass.startsWith(shellClass), phoneShellClass.includes('frame-safe-area')],
+      expected: [true, true, false],
+    });
+  });
+
+  test('the frame-safe-area utility', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const css = readFileSync(join(__dirname, '../../../app/theme/v3.css'), 'utf8');
+    const start = css.indexOf('@utility frame-safe-area');
+    const utility = start === -1 ? '' : css.slice(start, css.indexOf('\n}\n', start));
+    const inset = (side: string) => new RegExp(`padding-${side}:\\s*env\\(safe-area-inset-${side}, 0px\\)`).test(utility);
+    assert({
+      given: 'the frame-safe-area utility',
+      should: 'pad each side by its safe-area inset (zero where nothing covers the page), and drop the bottom one while the keyboard covers the home indicator',
+      actual: [inset('top'), inset('right'), inset('bottom'), inset('left'), /&:where\(\[data-keyboard\]\)\s*\{\s*padding-bottom:\s*0/.test(utility)],
+      expected: [true, true, true, true, true],
+    });
+  });
+});
