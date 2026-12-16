@@ -13,7 +13,6 @@ import { resolvePresentationHost } from './presentation-host';
  * divergence table in `handle-chat-turn.ts`.
  */
 
-import { buildExperienceNudge } from '@/lib/ai/core/experience-nudge';
 import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { NextResponse } from 'next/server';
@@ -1303,8 +1302,6 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
         // last user message so the system prefix stays byte-stable and provider prefix
         // caches survive. One definition, so the abort-billing prompt estimate prices
         // exactly what the provider was sent.
-        // Self-extension: offer to save a skill after real work, or fix one that failed (pure, per turn).
-        const experiencePrompt = buildExperienceNudge(conversationHistory, availableToolNames);
         const toSentMessages = (messages: ModelMessage[]): ModelMessage[] =>
           appendTurnContextToLastUserMessage(
             messages,
@@ -1315,7 +1312,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
               mentionPrompt: mentionSystemPrompt,
               commandCatalogPrompt: userCommandCatalog.catalogPrompt,
               commandPrompt: commandSystemPrompt,
-              experiencePrompt,
+              experience: { history: conversationHistory, availableTools: availableToolNames },
             }),
           );
         // Server-side, in-request retry: transparently re-drive the loop under one

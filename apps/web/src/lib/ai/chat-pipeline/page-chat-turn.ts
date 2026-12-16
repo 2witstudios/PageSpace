@@ -1,5 +1,4 @@
 import { resolvePresentationHost } from './presentation-host';
-import { buildExperienceNudge } from '@/lib/ai/core/experience-nudge';
 import { filterToolsForPresentation } from '../core/presentation-policy';
 /**
  * The PAGE-AGENT chat turn — one of the two strategies behind the single
@@ -2128,8 +2127,6 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           // last user message so the system prefix stays byte-stable and provider prefix
           // caches survive. One definition, so the abort-billing prompt estimate prices
           // exactly what the provider was sent.
-          // Self-extension: offer to save a skill after real work, or fix one that failed (pure, per turn).
-          const experiencePrompt = buildExperienceNudge(conversationHistory, allowedToolNames);
           const toSentMessages = (messages: ModelMessage[]): ModelMessage[] =>
             appendTurnContextToLastUserMessage(
               messages,
@@ -2140,7 +2137,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
                 mentionPrompt: mentionSystemPrompt,
                 commandCatalogPrompt: userCommandCatalog.catalogPrompt,
                 commandPrompt: commandSystemPrompt,
-                experiencePrompt,
+                experience: { history: conversationHistory, availableTools: allowedToolNames },
               }),
             );
           // Server-side, in-request retry: if an attempt drops mid-loop (OpenRouter

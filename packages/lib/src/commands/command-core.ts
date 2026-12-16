@@ -271,14 +271,14 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommandDefinition[] = [
     trigger: 'build-what-you-lack',
     kind: 'skill',
     description:
-      "Turns \"I can't\" into a built capability: check what you really have, then build the missing piece from a sandbox or local-computer script, an http_request through the user's accounts, a scheduled workflow, or another agent, test it on real input, and save it (a CODE page, a skill, a workflow) for reuse. Use when a request needs a tool, integration or ability you don't seem to have, or before telling the user something is impossible.",
+      "Builds a missing capability instead of saying \"I can't\" (a script, an API call through an account, a workflow, another agent), tests it and saves it for reuse. Use when a request needs a tool you lack.",
     requiredTools: ['create_page', 'http_request', 'create_workflow', 'create_command'],
   },
   {
     trigger: 'skill-authoring',
     kind: 'skill',
     description:
-      "Saves a reusable skill (a page of steps registered as a slash command) after hard, multi-step work succeeded, and refines a user skill that turned out wrong or out of date: when to offer, asking the user first, personal versus drive scope, the page template, create_command and update_command, and patching steps in place. Use when the user says save this, remember how to do this, or make this a command, after a complex task worked, or when a loaded skill misled you.",
+      'Saves a reusable skill after hard work succeeded and fixes a user skill that misled you. Use when the user says save this or remember how, or a loaded skill was wrong.',
     requiredTools: ['create_command', 'update_command'],
   },
   {

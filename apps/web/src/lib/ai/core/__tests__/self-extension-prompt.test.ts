@@ -14,7 +14,7 @@ describe('buildSelfExtensionPrompt', () => {
     expect(prompt).toContain('BUILD WHAT YOU LACK');
     expect(prompt).toContain('load_skill("build-what-you-lack")');
     expect(prompt).toContain('sandbox');
-    expect(prompt).toContain("user's own computer");
+    expect(prompt).toContain("user's computer");
     expect(prompt).toContain('http_request');
     expect(prompt).toContain('create_workflow');
     expect(prompt).toContain('create_command');
@@ -22,15 +22,13 @@ describe('buildSelfExtensionPrompt', () => {
   });
 
   it('forbids recording a missing capability in memory', () => {
-    expect(buildSelfExtensionPrompt(FULL)).toMatch(/never write .*can't.* into (your )?memory/i);
+    expect(buildSelfExtensionPrompt(FULL)).toMatch(/never note .*can't.* in memory/i);
   });
 
   it('teaches capture-with-permission and refine-in-place when the agent can author skills', () => {
     const prompt = buildSelfExtensionPrompt(FULL);
-    expect(prompt).toContain('LEARN FROM EXPERIENCE');
-    expect(prompt).toMatch(/offer to save/i);
-    expect(prompt).toMatch(/after they agree/i);
-    expect(prompt).toMatch(/owner or admin/i);
+    expect(prompt).toMatch(/offer to save .* as a skill/i);
+    expect(prompt).toMatch(/fix a skill that misled you/i);
     expect(prompt).toContain('load_skill("skill-authoring")');
   });
 
@@ -41,11 +39,11 @@ describe('buildSelfExtensionPrompt', () => {
     expect(prompt).not.toContain('sandbox');
     expect(prompt).not.toContain('create_workflow');
     expect(prompt).not.toContain('spawn_session');
-    expect(prompt).not.toContain('LEARN FROM EXPERIENCE');
+    expect(prompt).not.toMatch(/as a skill/);
   });
 
   it('mentions the computer bridge only with list_environments', () => {
-    expect(buildSelfExtensionPrompt(['bash', 'load_skill'])).not.toContain("user's own computer");
+    expect(buildSelfExtensionPrompt(['bash', 'load_skill'])).not.toContain("user's computer");
   });
 
   it('points at load_skill only when the agent has it', () => {
@@ -59,11 +57,11 @@ describe('buildSelfExtensionPrompt', () => {
   it('includes every route with no filtering context', () => {
     const prompt = buildSelfExtensionPrompt(undefined);
     expect(prompt).toContain('BUILD WHAT YOU LACK');
-    expect(prompt).toContain('LEARN FROM EXPERIENCE');
+    expect(prompt).toMatch(/as a skill/);
   });
 
-  it('stays compact: it is in every system prompt', () => {
-    expect(buildSelfExtensionPrompt(undefined).length).toBeLessThan(2_000);
+  it('stays compact: it is in every system prompt, voice included', () => {
+    expect(buildSelfExtensionPrompt(undefined).length).toBeLessThan(450);
   });
 });
 

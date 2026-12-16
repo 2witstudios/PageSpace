@@ -167,12 +167,6 @@ describe('getAgentMemoryContext', () => {
 // ─── buildAgentMemorySection ──────────────────────────────────────────────────
 
 describe('buildAgentMemorySection', () => {
-  it('routes procedures to skills and never records missing capabilities (self-extension)', () => {
-    const result = buildAgentMemorySection('');
-    expect(result).toMatch(/never what you couldn't do/i);
-    expect(result).toMatch(/save it as a skill/i);
-  });
-
   it('always includes the standing instruction', () => {
     const result = buildAgentMemorySection('');
 
