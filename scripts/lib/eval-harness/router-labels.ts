@@ -165,3 +165,58 @@ export function renderDisagreements(
   }
   return `${lines.join('\n')}\n`;
 }
+
+/** Share of conversations in the dev split (tau and other fitting); the rest is test. */
+export const DEV_SHARE = 0.4;
+
+/** Dev or test, by conversation, so no conversation's turns straddle the two. */
+export function splitOf(conversationId: string): 'dev' | 'test' {
+  // FNV-1a then a murmur3 finalizer: FNV alone leaves the high bits poorly mixed for similar ids.
+  let h = hashString(`router-split:${conversationId}`);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h / 2 ** 32 < DEV_SHARE ? 'dev' : 'test';
+}
+
+/** The published row a router is measured against. */
+export interface RouterEvalRow {
+  id: string;
+  conversationId: string;
+  split: 'dev' | 'test';
+  /** The user message being routed. */
+  query: string;
+  /** The prior messages the labelers saw (up to 4, oldest first, each clipped). */
+  history: Array<{ role: 'user' | 'assistant'; text: string }>;
+  /** Gold skill ids; [] means no skill should be injected. */
+  skills: string[];
+  /** 'user' when any gold skill is a user skill. */
+  scope: 'builtin' | 'user';
+  agreement: 'agreed' | 'adjudicated';
+}
+
+export function exportRouterEval(
+  turns: readonly RouterTurn[],
+  labels: readonly LabeledTurn[],
+  options: { kindOf: (skill: string) => 'builtin' | 'user' },
+): RouterEvalRow[] {
+  const byId = new Map(turns.map((t) => [t.id, t]));
+  return labels.flatMap((l) => {
+    const t = byId.get(l.id);
+    if (!t) return [];
+    const skills = l.gold.filter((g) => g !== NONE);
+    return [{
+      id: l.id,
+      conversationId: l.conversationId,
+      split: splitOf(l.conversationId),
+      query: t.text,
+      history: t.context,
+      skills,
+      scope: skills.some((s) => options.kindOf(s) === 'user') ? 'user' : 'builtin',
+      agreement: l.agreement,
+    }];
+  });
+}
+
+/** A row's gold in the scorer's terms (no skill = ['none']). */
+export const goldOf = (row: Pick<RouterEvalRow, 'skills'>): string[] => (row.skills.length > 0 ? row.skills : [NONE]);

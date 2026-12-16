@@ -11,9 +11,11 @@
  *   bun scripts/eval-router.ts agreement --labels <dir>/labels.jsonl
  *   bun scripts/eval-router.ts disagreements --labels <dir>/labels.jsonl --turns <dir>/turns.jsonl --out <dir>/disagreements.md
  *       --labeler-a M --labeler-b M --adjudicator M   # the models the labels came from
- *   bun scripts/eval-router.ts score --labels <dir>/labels.jsonl --predictions preds.json
- *       [--tau 0.5 | --fit-tau 0.9] [--user-skills a,b] [--out report.md]
- *   bun scripts/eval-router.ts baseline --labels <dir>/labels.jsonl --out preds.json   # always abstain
+ *   bun scripts/eval-router.ts export --labels <dir>/labels.jsonl --turns <dir>/turns.jsonl --out <dir>/router-eval.jsonl
+ *       [--user-skills a,b]           # the published set: one row per turn, dev/test split by conversation
+ *   bun scripts/eval-router.ts score (--eval <dir>/router-eval.jsonl [--split test] | --labels <dir>/labels.jsonl)
+ *       --predictions preds.json [--tau 0.5 | --fit-tau 0.9 [--fit-on dev]] [--user-skills a,b] [--out report.md]
+ *   bun scripts/eval-router.ts baseline (--eval <dir>/router-eval.jsonl | --labels <dir>/labels.jsonl) --out preds.json   # always abstain
  *
  * `label` is resumable: it skips turns already in --out.
  * Predictions: JSON array of { id, candidates: [{ skill, p }] } (see router-score.ts).
@@ -28,8 +30,11 @@ import {
   buildAdjudicationPrompt,
   buildLabelPrompt,
   extractRouterTurns,
+  exportRouterEval,
+  goldOf,
   parseLabels,
   renderDisagreements,
+  type RouterEvalRow,
   resolveGold,
   type LabeledTurn,
   type RouterTurn,
@@ -144,27 +149,50 @@ async function cmdDisagreements(flags: Flags) {
   console.log(`${n} of ${labels.length} turns disagreed → ${out}`);
 }
 
-async function cmdScore(flags: Flags) {
-  const labels = await readJsonl<LabeledTurn>(need(flags, 'labels'));
-  const predictions = JSON.parse(await readFile(need(flags, 'predictions'), 'utf8')) as RouterPrediction[];
+const kindOfFor = (flags: Flags) => {
   const userSkills = new Set((flags.get('user-skills') ?? '').split(',').filter(Boolean));
   const builtin = new Set(ROUTER_TAXONOMY.map((s) => s.id));
-  const kindOf = (s: string) => (userSkills.has(s) || !builtin.has(s) ? ('user' as const) : ('builtin' as const));
+  return (s: string) => (userSkills.has(s) || !builtin.has(s) ? ('user' as const) : ('builtin' as const));
+};
+
+async function cmdExport(flags: Flags) {
+  const rows = exportRouterEval(await readJsonl<RouterTurn>(need(flags, 'turns')), await readJsonl<LabeledTurn>(need(flags, 'labels')), { kindOf: kindOfFor(flags) });
+  await writeFile(need(flags, 'out'), `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  const dev = rows.filter((r) => r.split === 'dev').length;
+  console.log(`${rows.length} rows (${dev} dev, ${rows.length - dev} test; ${rows.filter((r) => r.skills.length === 0).length} no-skill) → ${need(flags, 'out')}`);
+}
+
+/** Gold turns from --eval (optionally one split) or from raw --labels. */
+async function goldTurns(flags: Flags, split?: string): Promise<Array<{ id: string; gold: string[] }>> {
+  if (flags.has('eval')) {
+    const rows = await readJsonl<RouterEvalRow>(need(flags, 'eval'));
+    return rows.filter((r) => !split || r.split === split).map((r) => ({ id: r.id, gold: goldOf(r) }));
+  }
+  return (await readJsonl<LabeledTurn>(need(flags, 'labels'))).map((l) => ({ id: l.id, gold: l.gold }));
+}
+
+async function cmdScore(flags: Flags) {
+  const labels = await goldTurns(flags, flags.get('split'));
+  const predictions = JSON.parse(await readFile(need(flags, 'predictions'), 'utf8')) as RouterPrediction[];
   const extra: string[] = [];
+  if (flags.has('split')) extra.push(`Split: ${flags.get('split')} (${labels.length} turns).`, '');
   let tau = Number(flags.get('tau') ?? 0.5);
   if (flags.has('fit-tau')) {
     const target = Number(flags.get('fit-tau'));
-    const fit = fitTau(predictions, labels, target);
-    extra.push(fit ? `Fitted tau ${fit.tau} reaches injected precision ${(fit.precision * 100).toFixed(1)}% (recall ${(fit.recall * 100).toFixed(1)}%) — target ${target * 100}%.` : `No tau reaches injected precision ${target * 100}%.`, '');
+    const fitOn = flags.get('fit-on');
+    const fitLabels = fitOn ? await goldTurns(flags, fitOn) : labels;
+    const fit = fitTau(predictions, fitLabels, target);
+    const where = fitOn ? ` on ${fitOn} (${fitLabels.length} turns)` : '';
+    extra.push(fit ? `Fitted tau ${fit.tau}${where} reaches injected precision ${(fit.precision * 100).toFixed(1)}% (recall ${(fit.recall * 100).toFixed(1)}%) — target ${target * 100}%.` : `No tau reaches injected precision ${target * 100}%${where}.`, '');
     if (fit) tau = fit.tau;
   }
-  const report = renderRouterReport(basename(need(flags, 'predictions')), scoreRouter(predictions, labels, { tau, kindOf }), extra);
+  const report = renderRouterReport(basename(need(flags, 'predictions')), scoreRouter(predictions, labels, { tau, kindOf: kindOfFor(flags) }), extra);
   if (flags.has('out')) await writeFile(need(flags, 'out'), report);
   console.log(report);
 }
 
 async function cmdBaseline(flags: Flags) {
-  const labels = await readJsonl<LabeledTurn>(need(flags, 'labels'));
+  const labels = await goldTurns(flags);
   const predictions: RouterPrediction[] = labels.map((l) => ({ id: l.id, candidates: [] }));
   await writeFile(need(flags, 'out'), JSON.stringify(predictions));
   console.log(`always-abstain baseline for ${labels.length} turns → ${need(flags, 'out')}`);
@@ -175,6 +203,7 @@ const commands: Record<string, (f: Flags) => Promise<void>> = {
   label: cmdLabel,
   agreement: (f) => cmdAgreement(f),
   disagreements: cmdDisagreements,
+  export: cmdExport,
   score: cmdScore,
   baseline: cmdBaseline,
 };
@@ -182,7 +211,7 @@ const commands: Record<string, (f: Flags) => Promise<void>> = {
 const [command, ...rest] = process.argv.slice(2);
 const run = commands[command ?? ''];
 if (!run) {
-  console.log('usage: bun scripts/eval-router.ts <extract|label|agreement|disagreements|score|baseline> — see the header of this file');
+  console.log('usage: bun scripts/eval-router.ts <extract|label|agreement|disagreements|export|score|baseline> — see the header of this file');
   process.exit(command ? 1 : 0);
 }
 run(parseFlags(rest)).catch((error: unknown) => {

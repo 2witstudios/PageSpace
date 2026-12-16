@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Transcript, TranscriptMessage } from '../lib/agent-quality-metrics/metrics';
 import { parseSudo, scenarioJobs, SudoParseError, DEFAULT_SCENARIO_AGENT } from '../lib/eval-harness/sudo';
 import { aggregateAssertion, buildJudgePrompt, failedTurnJudgment, parseJudgment, renderTap, renderTurn } from '../lib/eval-harness/judge';
-import { buildAdjudicationPrompt, buildLabelPrompt, extractRouterTurns, parseLabels, renderDisagreements, resolveGold } from '../lib/eval-harness/router-labels';
+import { buildAdjudicationPrompt, buildLabelPrompt, extractRouterTurns, parseLabels, renderDisagreements, resolveGold, exportRouterEval, splitOf, goldOf } from '../lib/eval-harness/router-labels';
 import { fitTau, renderRouterReport, scoreRouter, type RouterPrediction } from '../lib/eval-harness/router-score';
 import { LABEL_IDS, ROUTER_TAXONOMY } from '../lib/eval-harness/router-taxonomy';
 import { buildJobs, inferAgentConfig, parseJobId, parseVariant } from '../lib/eval-harness/replay-jobs';
@@ -400,5 +400,37 @@ describe('failed agent turns', () => {
     expect(j).toMatchObject({ passed: false, score: 0 });
     expect(j.actual).toContain('User not found');
     expect(aggregateAssertion('Given x, should not y', [j, j, j, j], 75).passed).toBe(false);
+  });
+});
+
+describe('router eval export', () => {
+  const turn = (id: string, conversationId: string) => ({ id, conversationId, messageId: id, agentTitle: 'A', context: [{ role: 'user' as const, text: 'before' }], text: `query ${id}` });
+  const label = (id: string, conversationId: string, gold: string[]) => ({ id, conversationId, messageId: id, labelerA: gold, labelerB: gold, gold, agreement: 'agreed' as const });
+
+  it('given turns and labels, should emit one row per labeled turn with query, history, skills ([] for none) and scope', () => {
+    const rows = exportRouterEval([turn('t1', 'c1'), turn('t2', 'c2'), turn('t3', 'c3')], [label('t1', 'c1', ['email']), label('t2', 'c2', ['none'])], {
+      kindOf: () => 'builtin',
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toEqual({ id: 't1', conversationId: 'c1', split: splitOf('c1'), query: 'query t1', history: [{ role: 'user', text: 'before' }], skills: ['email'], scope: 'builtin', agreement: 'agreed' });
+    expect(rows[1].skills).toEqual([]);
+  });
+
+  it('given a skill the taxonomy calls a user skill, should mark the row scope user', () => {
+    const [row] = exportRouterEval([turn('t1', 'c1')], [label('t1', 'c1', ['my-command'])], { kindOf: (s) => (s === 'my-command' ? 'user' : 'builtin') });
+    expect(row.scope).toBe('user');
+  });
+
+  it('should split by conversation, deterministically, roughly at the dev share', () => {
+    const ids = Array.from({ length: 2000 }, (_, i) => `conv-${i}`);
+    const dev = ids.filter((c) => splitOf(c) === 'dev').length;
+    expect(dev / ids.length).toBeGreaterThan(0.35);
+    expect(dev / ids.length).toBeLessThan(0.45);
+    expect(ids.map((c) => splitOf(c))).toEqual(ids.map((c) => splitOf(c)));
+  });
+
+  it('given an exported row, goldOf should map [] back to none for the scorer', () => {
+    expect(goldOf({ skills: [] })).toEqual(['none']);
+    expect(goldOf({ skills: ['email'] })).toEqual(['email']);
   });
 });
