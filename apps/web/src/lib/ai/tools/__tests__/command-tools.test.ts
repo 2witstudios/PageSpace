@@ -134,6 +134,10 @@ describe('command-tools', () => {
     it('has correct tool definition', () => {
       expect(commandTools.create_command).toBeDefined();
       expect(commandTools.create_command.description).toContain('slash command');
+      // Self-extension: an agent looking for "save this as a skill" must find this tool.
+      expect(commandTools.create_command.description).toMatch(/reusable skill/);
+      expect(commandTools.create_command.description).toMatch(/load_skill/);
+      expect(commandTools.update_command.description).toMatch(/refine/i);
     });
 
     it('throws without authenticated user', async () => {

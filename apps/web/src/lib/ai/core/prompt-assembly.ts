@@ -20,7 +20,8 @@
  *   default a caller may state instead — evaluated per call, never at import.
  */
 
-import type { ModelMessage, SystemModelMessage } from 'ai';
+import type { ModelMessage, SystemModelMessage, UIMessage } from 'ai';
+import { buildExperienceNudge } from './experience-nudge';
 import { isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
 import {
   buildSystemPrompt,
@@ -301,6 +302,16 @@ export interface VolatileTurnContextInput {
    * machine's connection, pause state and policy change between turns.
    */
   environmentPrompt?: string;
+  /**
+   * The conversation so far and the agent's tools, for the EXPERIENCE CHECK
+   * about the previous turn (see experience-nudge.ts): offer to save a skill
+   * after real work, or fix a user skill that failed. Rendered last, because
+   * it is about what just happened, not standing context.
+   */
+  experience?: {
+    readonly history: readonly UIMessage[];
+    readonly availableTools?: readonly string[];
+  };
 }
 
 // ─── Volatile context assembly ────────────────────────────────────────────────
@@ -321,6 +332,10 @@ export function buildVolatileTurnContext(input: VolatileTurnContextInput): strin
   if (input.mentionPrompt.trim()) parts.push(input.mentionPrompt.trim());
   if (input.commandCatalogPrompt?.trim()) parts.push(input.commandCatalogPrompt.trim());
   if (input.commandPrompt.trim()) parts.push(input.commandPrompt.trim());
+  if (input.experience) {
+    const nudge = buildExperienceNudge(input.experience.history, input.experience.availableTools);
+    if (nudge) parts.push(nudge);
+  }
 
   return parts.join('\n\n');
 }

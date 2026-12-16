@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { ModelMessage, ToolResultPart } from 'ai';
+import type { ModelMessage, ToolResultPart, UIMessage } from 'ai';
 import {
   buildVolatileTurnContext,
   appendTurnContextToLastUserMessage,
@@ -50,6 +50,32 @@ describe('buildVolatileTurnContext', () => {
           commandPrompt: '  \n  ',
         }),
       ).toBe('MENTION');
+    });
+  });
+
+  describe('given the conversation for the experience check', () => {
+    const tool = (n: number) => ({ type: 'tool-read_page', toolCallId: `c${n}`, state: 'output-available', input: {}, output: {} });
+    const longTurn = {
+      id: 'a1',
+      role: 'assistant' as const,
+      parts: [...Array.from({ length: 10 }, (_, n) => tool(n)), { type: 'text', text: 'Done.' }],
+    } as unknown as UIMessage;
+    const user = (id: string) => ({ id, role: 'user' as const, parts: [{ type: 'text' as const, text: 'hi' }] });
+
+    it('renders the nudge last, after the command sections', () => {
+      const result = buildVolatileTurnContext({
+        timestampPrompt: 'TIME',
+        mentionPrompt: '',
+        commandPrompt: 'COMMAND',
+        experience: { history: [user('u1'), longTurn, user('u2')] },
+      });
+      expect(result.startsWith('TIME\n\nCOMMAND\n\nEXPERIENCE CHECK')).toBe(true);
+    });
+
+    it('adds nothing when the previous turn does not qualify', () => {
+      expect(
+        buildVolatileTurnContext({ timestampPrompt: 'TIME', mentionPrompt: '', commandPrompt: '', experience: { history: [user('u1')] } }),
+      ).toBe('TIME');
     });
   });
 

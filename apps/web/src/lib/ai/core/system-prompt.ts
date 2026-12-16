@@ -7,6 +7,7 @@
 
 import { hasSandboxComputeTools, SESSION_FAMILY_TOOL_NAMES } from './tool-filtering';
 import { ADDRESSED_SANDBOX_TOOL_NAMES, LIST_ENVIRONMENTS_TOOL_NAME } from '../tools/sandbox-tools';
+import { buildSelfExtensionPrompt } from './self-extension-prompt';
 
 export interface PersonalizationInfo {
   bio?: string;
@@ -550,6 +551,7 @@ export function buildSystemPrompt(
     BEHAVIOR_PROMPT,
     isReadOnly ? READ_ONLY_CONSTRAINT : null,
     allowedToolNames === undefined || allowedToolNames.includes('read_page') ? FILE_VISION_PROMPT : null,
+    isReadOnly ? null : buildSelfExtensionPrompt(allowedToolNames) || null,
     includeSandboxInstructions ? buildSandboxInstructions(allowedToolNames) : null,
   ].filter(Boolean);
 

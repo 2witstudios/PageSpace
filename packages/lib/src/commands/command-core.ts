@@ -265,6 +265,23 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommandDefinition[] = [
     requiredTools: ['create_task', 'update_task'],
   },
   {
+    // Self-extension (with skill-authoring): the procedure behind the BUILD
+    // WHAT YOU LACK system-prompt section. Gated on any tool that can build
+    // or save something, so nearly every writing agent sees it.
+    trigger: 'build-what-you-lack',
+    kind: 'skill',
+    description:
+      "Builds a missing capability instead of saying \"I can't\" (a script, an API call through an account, a workflow, another agent), tests it and saves it for reuse. Use when a request needs a tool you lack.",
+    requiredTools: ['create_page', 'http_request', 'create_workflow', 'create_command'],
+  },
+  {
+    trigger: 'skill-authoring',
+    kind: 'skill',
+    description:
+      'Saves a reusable skill after hard work succeeded and fixes a user skill that misled you. Use when the user says save this or remember how, or a loaded skill was wrong.',
+    requiredTools: ['create_command', 'update_command'],
+  },
+  {
     trigger: 'writing-documents',
     kind: 'skill',
     description:

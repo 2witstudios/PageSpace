@@ -165,6 +165,44 @@ export type CommandExecutionPlan =
 export const COMMAND_CONTENT_CHAR_LIMIT = 60_000;
 
 /**
+ * Where a user-authored skill lives, appended to its instructions (both the
+ * chip path and load_skill) so the agent can refine it when it turns out to be
+ * wrong — the "patch the skill during use" half of self-extension. Built-in
+ * skills ship with PageSpace and cannot be edited, so they get no note.
+ *
+ * The parenthesised ids are machine-read back by parseSkillSourceNote (the
+ * experience nudge finds which skill page a failed turn was following).
+ */
+export function buildSkillSourceNote(injection: CommandInjection): string {
+  if (injection.scope === 'builtin' || !injection.entryPage) return '';
+  const ids = `(pageId: ${injection.entryPage.id}, commandId: ${injection.commandId})`;
+  const page = `"${injection.entryPage.title}" ${ids}`;
+  const who =
+    injection.scope === 'user'
+      ? `This is the user's personal skill /${injection.trigger}, stored on page ${page}. It is theirs to change, and yours to improve:`
+      : `This is a drive skill /${injection.trigger}, shared with everyone in the drive and stored on page ${page}. Others rely on it, so ask the user before changing it:`;
+  return [
+    `SKILL SOURCE: ${who} if following it fails because a step is wrong or missing, it is out of date, or the user corrects how this is done, fix that page (read it, edit the steps that were wrong) and tell the user what you changed. A transient failure (rate limit, outage, missing approval) is not a reason to edit it. load_skill("skill-authoring") for how.`,
+  ].join('\n');
+}
+
+const SKILL_SOURCE_PATTERN =
+  /SKILL SOURCE: This is (the user's personal|a drive) skill [^\n]*?\(pageId: ([^,()\s]+), commandId: ([^,()\s]+)\)/;
+
+/** Read back a skill source note from a load result; null when the text has none. */
+export function parseSkillSourceNote(
+  text: string
+): { pageId: string; commandId: string; scope: 'user' | 'drive' } | null {
+  const match = SKILL_SOURCE_PATTERN.exec(text);
+  if (!match) return null;
+  return {
+    pageId: match[2],
+    commandId: match[3],
+    scope: match[1] === 'a drive' ? 'drive' : 'user',
+  };
+}
+
+/**
  * Build the system-prompt section for an injected command: the entry page
  * content (the skill body) plus a manifest of its direct children as
  * on-demand resources. Children are never bulk-injected.
@@ -204,6 +242,9 @@ export function buildCommandSystemPrompt(injection: CommandInjection): string {
       ...injection.children.map((child) => `- "${child.title}" (pageId: ${child.id})`)
     );
   }
+
+  const sourceNote = buildSkillSourceNote(injection);
+  if (sourceNote) lines.push('', sourceNote);
 
   // Chip injections ride the volatile turn context — they exist only for
   // the request that carried the chip and are absent from later turns'
@@ -255,6 +296,9 @@ export function buildSkillLoadResult(injection: CommandInjection): string {
       ...injection.children.map((child) => `- "${child.title}" (pageId: ${child.id})`)
     );
   }
+
+  const sourceNote = buildSkillSourceNote(injection);
+  if (sourceNote) lines.push('', sourceNote);
 
   return lines.join('\n');
 }

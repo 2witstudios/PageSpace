@@ -2137,6 +2137,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
                 mentionPrompt: mentionSystemPrompt,
                 commandCatalogPrompt: userCommandCatalog.catalogPrompt,
                 commandPrompt: commandSystemPrompt,
+                experience: { history: conversationHistory, availableTools: allowedToolNames },
               }),
             );
           // Server-side, in-request retry: if an attempt drops mid-loop (OpenRouter

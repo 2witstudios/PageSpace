@@ -1312,6 +1312,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
               mentionPrompt: mentionSystemPrompt,
               commandCatalogPrompt: userCommandCatalog.catalogPrompt,
               commandPrompt: commandSystemPrompt,
+              experience: { history: conversationHistory, availableTools: availableToolNames },
             }),
           );
         // Server-side, in-request retry: transparently re-drive the loop under one

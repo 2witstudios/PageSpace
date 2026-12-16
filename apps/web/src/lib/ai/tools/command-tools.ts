@@ -77,7 +77,7 @@ async function validateEntryPageForTool(
 export const commandTools = {
   create_command: tool({
     description:
-      "Register a page as a slash command. After creation, users can type /trigger in any AI chat input to inject the page's content into context. Personal commands are visible only to you; drive commands are shared with everyone in the drive.",
+      "Register a page as a slash command — this is how you save a reusable skill. After creation, users can type /trigger in any AI chat input to inject the page's content, and agents see it in their commands list and load it with load_skill. Personal commands are visible only to you; drive commands are shared with everyone in the drive. Ask the user before saving one they did not ask for.",
     inputSchema: z.object({
       trigger: z
         .string()
@@ -182,7 +182,7 @@ export const commandTools = {
 
   update_command: tool({
     description:
-      "Update a slash command's trigger name, description, entry page, or enabled state. Use list_commands to find command IDs.",
+      "Update a slash command's trigger name, description, entry page, or enabled state — e.g. refine a skill's description so it loads for the right tasks, or disable one instead of deleting it. To fix a skill's steps, edit its entry page. Use list_commands to find command IDs.",
     inputSchema: z.object({
       commandId: z.string().describe('ID of the command to update.'),
       trigger: z.string().optional().describe('New trigger name.'),

@@ -72,7 +72,7 @@ describe('buildAgentSystemPrompt — the page surface', () => {
   it('given no custom prompt, should reproduce the assembly byte for byte', () => {
     // The old expression, written out by hand — including the read-only literal
     // as it was typed inline, not the constant the source now shares.
-    let expected = buildSystemPrompt(false, undefined, false);
+    let expected = buildSystemPrompt(false, undefined, false, TOOL_NAMES);
     expected += buildInlineInstructions(TOOL_NAMES);
     expected = BLOCKS.memberDriveContextPrefix + expected;
     expected += BLOCKS.skillCatalog;
@@ -196,7 +196,7 @@ describe('buildAgentSystemPrompt — the page surface', () => {
 
 describe('buildAgentSystemPrompt — the global surface', () => {
   it('should reproduce the assembly byte for byte', () => {
-    const base = buildSystemPrompt(false, undefined, false);
+    const base = buildSystemPrompt(false, undefined, false, TOOL_NAMES);
     const assembled = buildAgentSystemPrompt(globalInput());
 
     // Reproduced as a prefix/suffix pair rather than character by character:
