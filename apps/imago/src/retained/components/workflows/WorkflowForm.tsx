@@ -163,7 +163,7 @@ export function WorkflowForm({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex flex-col gap-0 p-0 sm:max-w-2xl max-h-[90dvh] overflow-hidden">
+      <DialogContent className="flex flex-col gap-0 p-0 sm:max-w-2xl overflow-hidden">
         <DialogHeader className="shrink-0 px-6 pt-6 pb-4 pr-12">
           <DialogTitle>{initialData?.id ? 'Edit Workflow' : 'Create Workflow'}</DialogTitle>
         </DialogHeader>

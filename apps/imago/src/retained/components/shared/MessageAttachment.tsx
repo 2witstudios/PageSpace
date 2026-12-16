@@ -241,7 +241,7 @@ export function MessageAttachment({ message }: MessageAttachmentProps) {
         <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
           {/* sm:max-w-[92vw] overrides shadcn DialogContent's default sm:max-w-lg (~512px),
               which would otherwise clamp the viewer to a tiny window on desktop. */}
-          <DialogContent className="w-[92vw] sm:max-w-[92vw] h-[90vh] p-4 flex flex-col gap-0">
+          <DialogContent className="w-[92vw] sm:max-w-[92vw] h-full p-4 flex flex-col gap-0">
             <DialogTitle className="sr-only">Image preview</DialogTitle>
             <ZoomableImage src={`/api/files/${fileId}/view`} alt={name} />
           </DialogContent>
