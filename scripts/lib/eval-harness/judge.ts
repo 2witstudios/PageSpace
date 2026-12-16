@@ -152,3 +152,15 @@ export function renderTap(file: string, results: readonly AssertionResult[]): st
   lines.push(`1..${results.length}`);
   return lines.join('\n');
 }
+
+/** One line of cost for a scenario's runs: mean tokens, mean/max latency, errored count. */
+export function usageSummary(runs: ReadonlyArray<{ usage: { inputTokens: number; outputTokens: number }; latencyMs: number; error?: string }>): string {
+  const done = runs.filter((r) => !r.error);
+  const errored = runs.length - done.length;
+  const avg = (f: (r: (typeof done)[number]) => number) => (done.length ? done.reduce((s, r) => s + f(r), 0) / done.length : 0);
+  const max = done.reduce((m, r) => Math.max(m, r.latencyMs), 0);
+  return (
+    `tokens in ${Math.round(avg((r) => r.usage.inputTokens))} / out ${Math.round(avg((r) => r.usage.outputTokens))} (mean of ${done.length} completed runs), ` +
+    `latency ${(avg((r) => r.latencyMs) / 1000).toFixed(1)}s mean / ${(max / 1000).toFixed(1)}s max${errored ? `, ${errored} errored` : ''}`
+  );
+}

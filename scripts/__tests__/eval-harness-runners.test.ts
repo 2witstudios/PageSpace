@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Transcript, TranscriptMessage } from '../lib/agent-quality-metrics/metrics';
 import { parseSudo, scenarioJobs, SudoParseError, DEFAULT_SCENARIO_AGENT } from '../lib/eval-harness/sudo';
-import { aggregateAssertion, buildJudgePrompt, failedTurnJudgment, parseJudgment, renderTap, renderTurn } from '../lib/eval-harness/judge';
+import { aggregateAssertion, buildJudgePrompt, failedTurnJudgment, usageSummary, parseJudgment, renderTap, renderTurn } from '../lib/eval-harness/judge';
 import { buildAdjudicationPrompt, buildLabelPrompt, extractRouterTurns, parseLabels, renderDisagreements, resolveGold, exportRouterEval, splitOf, goldOf } from '../lib/eval-harness/router-labels';
 import { fitTau, renderRouterReport, scoreRouter, type RouterPrediction } from '../lib/eval-harness/router-score';
 import { LABEL_IDS, ROUTER_TAXONOMY } from '../lib/eval-harness/router-taxonomy';
@@ -432,5 +432,14 @@ describe('router eval export', () => {
   it('given an exported row, goldOf should map [] back to none for the scorer', () => {
     expect(goldOf({ skills: [] })).toEqual(['none']);
     expect(goldOf({ skills: ['email'] })).toEqual(['email']);
+  });
+});
+
+describe('scenario usage summary', () => {
+  it('given runs, should report mean input/output tokens and mean and max latency over completed runs, and count errored ones', () => {
+    const run = (input: number, output: number, latencyMs: number, error?: string) => ({ usage: { inputTokens: input, outputTokens: output }, latencyMs, ...(error && { error }) });
+    expect(usageSummary([run(1000, 100, 2000), run(3000, 300, 4000), run(0, 0, 50, 'boom')])).toBe(
+      'tokens in 2000 / out 200 (mean of 2 completed runs), latency 3.0s mean / 4.0s max, 1 errored',
+    );
   });
 });

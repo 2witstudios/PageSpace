@@ -19,7 +19,7 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { materializeRef } from './lib/eval-harness/refs';
 import { parseSudo, scenarioJobs, type SudoScenario } from './lib/eval-harness/sudo';
-import { aggregateAssertion, buildJudgePrompt, failedTurnJudgment, parseJudgment, renderTap, renderTurn, type AssertionResult, type Judgment } from './lib/eval-harness/judge';
+import { aggregateAssertion, buildJudgePrompt, failedTurnJudgment, usageSummary, parseJudgment, renderTap, renderTurn, type AssertionResult, type Judgment } from './lib/eval-harness/judge';
 import { complete, ENDPOINT_KEY_NAMES, mapLimit, parseEnvKeys, resolveEndpoint } from './lib/eval-harness/openrouter';
 import type { TranscriptPart } from './lib/agent-quality-metrics/metrics';
 
@@ -176,9 +176,10 @@ async function main(): Promise<void> {
     const tap = renderTap(file, perAssertion);
     const ok = perAssertion.every((a) => a.passed);
     if (!ok) failed += 1;
-    summary.push(`${ok ? 'PASS' : 'FAIL'} ${file} (${perAssertion.filter((a) => a.passed).length}/${perAssertion.length} assertions)`);
+    const cost = usageSummary(results.filter((r) => r.id.slice(0, r.id.lastIndexOf('::')) === file).map((r) => r.result));
+    summary.push(`${ok ? 'PASS' : 'FAIL'} ${file} (${perAssertion.filter((a) => a.passed).length}/${perAssertion.length} assertions; ${cost})`);
     const base = join(args.out, relative('apps/web/ai-evals', file).replace(/[\\/]/g, '__').replace(/\.sudo$/, ''));
-    await writeFile(`${base}.tap.md`, `${tap}\n`);
+    await writeFile(`${base}.tap.md`, `${tap}\n# ${cost}\n`);
     await writeFile(`${base}.responses.md`, `# ${file}\n\n${(turns.get(file) ?? []).join('\n\n')}\n`);
     console.log(tap);
   }
