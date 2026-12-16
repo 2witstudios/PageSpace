@@ -63,8 +63,8 @@
 
 import { parseVerifiedAuthentication } from '@pagespace/lib/auth/authentication-evidence';
 import type { Tool, ToolSet } from 'ai';
-import type { z } from 'zod';
 import type { ToolExecutionContext } from '../core/types';
+import { validateToolInput } from '../tools/tool-input-schema';
 import { REALTIME_MODEL_VENDOR } from './session';
 import { PERSONAL_SPEND, conversationSpend, resolvedSpend } from '@pagespace/lib/billing/spend-target';
 import {
@@ -412,7 +412,8 @@ export const dispatchRealtimeToolCall = async (
     return failure(parsed.message);
   }
 
-  const validated = (tool.inputSchema as z.ZodType).safeParse(parsed.args);
+  // Not a zod cast: `execute_tool` carries a hand-written JSON Schema.
+  const validated = await validateToolInput(tool.inputSchema, parsed.args);
   if (!validated.success) {
     // Same bounded rendering the text stack uses, and the bound matters more
     // here than anywhere: a realtime session has 32k tokens total, this string
@@ -423,7 +424,7 @@ export const dispatchRealtimeToolCall = async (
     // it is bounded but not negligible: a call that omits many required fields
     // on a large schema is the expensive case.
     return failure(
-      formatInvalidParametersError(request.name, tool.inputSchema, validated.error.message),
+      formatInvalidParametersError(request.name, tool.inputSchema, validated.message),
     );
   }
 

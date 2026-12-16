@@ -119,6 +119,7 @@ import {
 import { deriveConversationTitle } from '@/lib/repositories/derive-conversation-title';
 import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
 import { actorFromAuth } from '@/lib/auth/request-actor';
+import { repairDeferredToolCall } from '@/lib/ai/tools/execute-tool-envelope';
 
 
 /**
@@ -1398,6 +1399,9 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
               ? async ({ usage }) => { onStepFinishForCredits(usage); }
               : undefined,
             experimental_context: toolExecutionContext,
+            // Unparseable execute_tool arguments, and deferred tools called directly, become
+            // readable execute_tool results instead of redacted tool errors (see execute-tool-envelope.ts).
+            experimental_repairToolCall: repairDeferredToolCall,
             maxRetries: 20,
             onError: createStreamErrorHandler(loggers.api, 'Global Assistant Chat API: Stream step error', {
               userId: maskIdentifier(userId),

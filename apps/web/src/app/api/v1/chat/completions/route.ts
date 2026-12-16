@@ -33,6 +33,7 @@ import { getModelCapabilities, hasVisionCapability, getToolMediaCapabilities } f
 import { hasFileParts, validateUserMessageFileParts } from '@/lib/ai/core/validate-image-parts';
 import { contentBlockedResponse, contentBlockedResponseFor } from '@/lib/upload/content-blocked-response';
 import { applyToolExposureMode } from '@/lib/ai/tools/tool-exposure';
+import { repairDeferredToolCall } from '@/lib/ai/tools/execute-tool-envelope';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { visualToolResultScreenParts } from '@/lib/ai/tools/read-page-vision-output';
@@ -752,6 +753,9 @@ export async function POST(request: Request): Promise<Response> {
         mcpAllowedDriveIds: getAllowedDriveIds(authResult),
         mcpTokenId: isMCPAuthResult(authResult) ? authResult.tokenId : undefined,
       },
+      // Unparseable execute_tool arguments, and deferred tools called directly, become
+      // readable execute_tool results instead of redacted tool errors (see execute-tool-envelope.ts).
+      experimental_repairToolCall: repairDeferredToolCall,
       maxRetries: 20,
     });
 
