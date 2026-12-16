@@ -7,7 +7,7 @@ import { fitTau, renderRouterReport, scoreRouter, type RouterPrediction } from '
 import { LABEL_IDS, ROUTER_TAXONOMY } from '../lib/eval-harness/router-taxonomy';
 import { buildJobs, inferAgentConfig, parseJobId, parseVariant } from '../lib/eval-harness/replay-jobs';
 import { planLink } from '../lib/eval-harness/refs';
-import { chat, mapLimit } from '../lib/eval-harness/openrouter';
+import { chat, claudeCliChat, complete, ENDPOINT_KEY_NAMES, mapLimit, parseEnvKeys, resolveEndpoint } from '../lib/eval-harness/openrouter';
 import type { ReplayCase } from '../lib/eval-harness/cases';
 
 // ---------------------------------------------------------------------------
@@ -300,5 +300,74 @@ describe('openrouter client', () => {
 
   it('mapLimit should keep order', async () => {
     expect(await mapLimit([3, 1, 2], 2, async (x) => x * 2)).toEqual([6, 2, 4]);
+  });
+});
+
+describe('model endpoints', () => {
+  const keys = { OPENROUTER_DEFAULT_API_KEY: 'or', GLM_CODER_DEFAULT_API_KEY: 'glm', GOOGLE_AI_DEFAULT_API_KEY: 'g' };
+
+  it('given a bare model id, should route through OpenRouter with the OpenRouter key', () => {
+    expect(resolveEndpoint('anthropic/claude-sonnet-5.5', keys)).toEqual({ model: 'anthropic/claude-sonnet-5.5', apiKey: 'or', baseUrl: undefined, transport: 'http' });
+  });
+
+  it('given a glm: prefix, should use the GLM coding endpoint and key', () => {
+    expect(resolveEndpoint('glm:glm-5.3', keys)).toEqual({ model: 'glm-5.3', apiKey: 'glm', baseUrl: 'https://api.z.ai/api/coding/paas/v4', transport: 'http' });
+  });
+
+  it("given a google: prefix, should use Google's OpenAI-compatible endpoint and key", () => {
+    expect(resolveEndpoint('google:gemini-3.1-pro-preview', keys)).toEqual({
+      model: 'gemini-3.1-pro-preview',
+      apiKey: 'g',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      transport: 'http',
+    });
+  });
+
+  it('given a claude: prefix, should use the local claude CLI, which needs no key', () => {
+    expect(resolveEndpoint('claude:claude-haiku-5-5', {})).toEqual({ model: 'claude-haiku-5-5', apiKey: '', baseUrl: undefined, transport: 'claude-cli' });
+  });
+
+  it('given no key for the chosen endpoint, should return null', () => {
+    expect(resolveEndpoint('google:gemini-3.1-pro-preview', { OPENROUTER_DEFAULT_API_KEY: 'or' })).toBeNull();
+  });
+
+  it('given a .env body, should read only the endpoint key names and strip quotes', () => {
+    const env = parseEnvKeys('GLM_CODER_DEFAULT_API_KEY="abc"\nSTRIPE_SECRET_KEY=nope\nGOOGLE_AI_DEFAULT_API_KEY=x', ENDPOINT_KEY_NAMES);
+    expect(env).toEqual({ GLM_CODER_DEFAULT_API_KEY: 'abc', GOOGLE_AI_DEFAULT_API_KEY: 'x' });
+  });
+});
+
+describe('claude CLI transport', () => {
+  const ok = JSON.stringify({ is_error: false, result: '{"skills":["email"]}', usage: { input_tokens: 3, cache_read_input_tokens: 5, cache_creation_input_tokens: 7, output_tokens: 4 } });
+
+  it('given messages, should run one tool-less, settings-free print call on the model and return its text and tokens', async () => {
+    const calls: Array<{ args: string[]; stdin: string }> = [];
+    const runner = async (args: string[], stdin: string) => {
+      calls.push({ args, stdin });
+      return ok;
+    };
+    const result = await claudeCliChat('claude-haiku-5-5', [{ role: 'system', content: 'Be terse.' }, { role: 'user', content: 'Label this.' }], { runner });
+    expect(result).toEqual({ text: '{"skills":["email"]}', inputTokens: 15, outputTokens: 4 });
+    expect(calls).toHaveLength(1);
+    const { args, stdin } = calls[0];
+    expect(args.slice(0, 3)).toEqual(['-p', '--model', 'claude-haiku-5-5']);
+    expect(args[args.indexOf('--tools') + 1]).toBe('');
+    expect(args[args.indexOf('--setting-sources') + 1]).toBe('');
+    expect(args[args.indexOf('--system-prompt') + 1]).toBe('Be terse.');
+    expect(args).toContain('--no-session-persistence');
+    expect(stdin).toBe('Label this.');
+  });
+
+  it('given a CLI error result, should retry and then throw', async () => {
+    const runner = vi.fn(async () => JSON.stringify({ is_error: true, result: 'overloaded' }));
+    await expect(claudeCliChat('claude-haiku-5-5', [{ role: 'user', content: 'x' }], { runner, retries: 1, backoffMs: 0 })).rejects.toThrow(/overloaded/);
+    expect(runner).toHaveBeenCalledTimes(2);
+  });
+
+  it('given a claude-cli endpoint, complete should dispatch to the CLI', async () => {
+    const runner = vi.fn(async () => ok);
+    const result = await complete({ model: 'm', apiKey: '', baseUrl: undefined, transport: 'claude-cli' }, [{ role: 'user', content: 'x' }], { runner });
+    expect(result.text).toBe('{"skills":["email"]}');
+    expect(runner).toHaveBeenCalledOnce();
   });
 });

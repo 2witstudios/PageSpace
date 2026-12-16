@@ -7,6 +7,7 @@
  *   bun scripts/eval-router.ts label --turns <dir>/turns.jsonl --out <dir>/labels.jsonl --env-file .env
  *       [--labeler-a anthropic/claude-sonnet-5.5] [--labeler-b openai/gpt-6.2-sol]
  *       [--adjudicator anthropic/claude-opus-5.5] [--limit N] [--concurrency 6]
+ *     (model ids are OpenRouter ids; prefix glm: or google: for those providers' own endpoints, claude: for the local claude CLI)
  *   bun scripts/eval-router.ts agreement --labels <dir>/labels.jsonl
  *   bun scripts/eval-router.ts score --labels <dir>/labels.jsonl --predictions preds.json
  *       [--tau 0.5 | --fit-tau 0.9] [--user-skills a,b] [--out report.md]
@@ -20,7 +21,7 @@ import { appendFile, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fromAuditFile } from './lib/agent-quality-metrics/load';
 import type { Transcript } from './lib/agent-quality-metrics/metrics';
-import { chat, mapLimit } from './lib/eval-harness/openrouter';
+import { complete, ENDPOINT_KEY_NAMES, mapLimit, parseEnvKeys, resolveEndpoint } from './lib/eval-harness/openrouter';
 import {
   buildAdjudicationPrompt,
   buildLabelPrompt,
@@ -58,14 +59,11 @@ const need = (f: Flags, k: string, d?: string) => {
 const readJsonl = async <T>(path: string): Promise<T[]> =>
   existsSync(path) ? (await readFile(path, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l) as T) : [];
 
-async function apiKey(flags: Flags): Promise<string> {
-  if (process.env.OPENROUTER_DEFAULT_API_KEY) return process.env.OPENROUTER_DEFAULT_API_KEY;
+async function loadKeys(flags: Flags): Promise<Record<string, string>> {
   const file = flags.get('env-file');
-  if (file) {
-    const m = /^OPENROUTER_DEFAULT_API_KEY=(.*)$/m.exec(await readFile(file, 'utf8'));
-    if (m) return m[1].trim().replace(/^["']|["']$/g, '');
-  }
-  throw new Error('OPENROUTER_DEFAULT_API_KEY is not set (or pass --env-file)');
+  const keys = file ? parseEnvKeys(await readFile(file, 'utf8'), ENDPOINT_KEY_NAMES) : {};
+  for (const k of ENDPOINT_KEY_NAMES) if (process.env[k]) keys[k] = process.env[k] as string;
+  return keys;
 }
 
 async function cmdExtract(flags: Flags) {
@@ -81,7 +79,7 @@ async function cmdExtract(flags: Flags) {
 }
 
 async function cmdLabel(flags: Flags) {
-  const key = await apiKey(flags);
+  const keys = await loadKeys(flags);
   const out = need(flags, 'out');
   const a = need(flags, 'labeler-a', 'anthropic/claude-sonnet-5.5');
   const b = need(flags, 'labeler-b', 'openai/gpt-6.2-sol');
@@ -90,8 +88,15 @@ async function cmdLabel(flags: Flags) {
   let turns = (await readJsonl<RouterTurn>(need(flags, 'turns'))).filter((t) => !done.has(t.id));
   if (flags.has('limit')) turns = turns.slice(0, Number(flags.get('limit')));
   console.error(`labeling ${turns.length} turns (A=${a}, B=${b}, adjudicator=${adj}); ${done.size} already done`);
-  const ask = async (model: string, prompt: string) => {
-    const { text } = await chat(model, [{ role: 'user', content: prompt }], { apiKey: key, json: true, maxTokens: 300 });
+  const endpoint = (spec: string) => {
+    const e = resolveEndpoint(spec, keys);
+    if (!e) throw new Error(`No key for ${spec} (OpenRouter ids need OPENROUTER_DEFAULT_API_KEY, glm: GLM_CODER_DEFAULT_API_KEY, google: GOOGLE_AI_DEFAULT_API_KEY; claude: needs the claude CLI signed in)`);
+    return e;
+  };
+  const endpoints = new Map([a, b, adj].map((spec) => [spec, endpoint(spec)]));
+  const ask = async (spec: string, prompt: string) => {
+    const e = endpoints.get(spec) ?? endpoint(spec);
+    const { text } = await complete(e, [{ role: 'user', content: prompt }], { json: true, maxTokens: 300 });
     return parseLabels(text).labels;
   };
   let n = 0;
@@ -120,6 +125,7 @@ async function cmdAgreement(flags: Flags, path = need(flags, 'labels')) {
   const goldCounts = new Map<string, number>();
   for (const l of labels) for (const g of l.gold) goldCounts.set(g, (goldCounts.get(g) ?? 0) + 1);
   console.log(`${labels.length} labeled turns`);
+  if (labels.length === 0) return;
   console.log(`  exact set agreement: ${((exact / labels.length) * 100).toFixed(1)}% (${labels.length - exact} adjudicated)`);
   console.log(`  kappa none-vs-skill: ${cohensKappa(labels.map((l) => anySkill(l.labelerA)), labels.map((l) => anySkill(l.labelerB)))?.toFixed(3)}`);
   console.log(`  mean per-skill kappa: ${valid.length ? (valid.reduce((s, k) => s + k, 0) / valid.length).toFixed(3) : '—'}`);

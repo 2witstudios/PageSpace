@@ -8,7 +8,7 @@
  *   bun scripts/ai-evals.ts --ref origin/master              # measure another git ref
  *
  * Needs OPENROUTER_DEFAULT_API_KEY (judge + OpenRouter-served models; or
- * `--judge glm:glm-5.3` to judge with GLM) and
+ * `--judge glm:glm-5.3` / `google:<model>` / `claude:<model>` (local claude CLI) to judge elsewhere) and
  * GLM_CODER_DEFAULT_API_KEY for glm scenarios; `--env-file` reads them from a
  * file. Exits 1 when any assertion is below threshold or a key is missing.
  */
@@ -20,12 +20,12 @@ import { fileURLToPath } from 'node:url';
 import { materializeRef } from './lib/eval-harness/refs';
 import { parseSudo, scenarioJobs, type SudoScenario } from './lib/eval-harness/sudo';
 import { aggregateAssertion, buildJudgePrompt, parseJudgment, renderTap, renderTurn, type AssertionResult, type Judgment } from './lib/eval-harness/judge';
-import { chat, mapLimit } from './lib/eval-harness/openrouter';
+import { complete, ENDPOINT_KEY_NAMES, mapLimit, parseEnvKeys, resolveEndpoint } from './lib/eval-harness/openrouter';
 import type { TranscriptPart } from './lib/agent-quality-metrics/metrics';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DEFAULT_GLOB = 'apps/web/ai-evals/**/*.sudo';
-const KEY_NAMES = ['OPENROUTER_DEFAULT_API_KEY', 'OPENROUTER_BASE_URL', 'GLM_CODER_DEFAULT_API_KEY', 'ANTHROPIC_DEFAULT_API_KEY'];
+const KEY_NAMES = [...ENDPOINT_KEY_NAMES, 'ANTHROPIC_DEFAULT_API_KEY'];
 
 interface Args {
   globs: string[];
@@ -74,14 +74,8 @@ function parseArgs(argv: string[]): Args {
 }
 
 async function loadKeys(envFile: string | null): Promise<Record<string, string>> {
-  const env: Record<string, string> = {};
+  const env = envFile ? parseEnvKeys(await readFile(envFile, 'utf8'), KEY_NAMES) : {};
   for (const k of KEY_NAMES) if (process.env[k]) env[k] = process.env[k] as string;
-  if (envFile) {
-    for (const line of (await readFile(envFile, 'utf8')).split('\n')) {
-      const m = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
-      if (m && KEY_NAMES.includes(m[1]) && !env[m[1]]) env[m[1]] = m[2].replace(/^["']|["']$/g, '');
-    }
-  }
   return env;
 }
 
@@ -99,17 +93,6 @@ function runWorker(webDir: string, jobs: string, out: string, env: Record<string
   });
 }
 
-/**
- * `--judge model` is an OpenRouter model; `--judge glm:glm-5.3` uses the GLM
- * coding endpoint (OpenAI-compatible) with the GLM key.
- */
-function judgeEndpoint(spec: string, keys: Record<string, string>): { model: string; apiKey: string; baseUrl?: string } | null {
-  if (spec.startsWith('glm:')) {
-    return keys.GLM_CODER_DEFAULT_API_KEY ? { model: spec.slice(4), apiKey: keys.GLM_CODER_DEFAULT_API_KEY, baseUrl: 'https://api.z.ai/api/coding/paas/v4' } : null;
-  }
-  return keys.OPENROUTER_DEFAULT_API_KEY ? { model: spec, apiKey: keys.OPENROUTER_DEFAULT_API_KEY, baseUrl: keys.OPENROUTER_BASE_URL } : null;
-}
-
 interface WorkerResultLine {
   id: string;
   provider: string;
@@ -120,10 +103,10 @@ interface WorkerResultLine {
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const keys = await loadKeys(args.envFile);
-  const judge = judgeEndpoint(args.judge, keys);
+  const judge = resolveEndpoint(args.judge, keys);
   if (!judge) {
     console.error(
-      `No key for the judge ${args.judge}. An OpenRouter judge needs OPENROUTER_DEFAULT_API_KEY, a glm: judge GLM_CODER_DEFAULT_API_KEY.\n` +
+      `No key for the judge ${args.judge}. An OpenRouter judge needs OPENROUTER_DEFAULT_API_KEY, a glm: judge GLM_CODER_DEFAULT_API_KEY, a google: judge GOOGLE_AI_DEFAULT_API_KEY.\n` +
         'Locally: --env-file <path to .env>. In CI: add the OPENROUTER_API_KEY repository secret.',
     );
     process.exit(1);
@@ -170,7 +153,7 @@ async function main(): Promise<void> {
   }
   const judgments = await mapLimit(tasks, args.concurrency * 2, async (t): Promise<Judgment> => {
     try {
-      const { text } = await chat(judge.model, [{ role: 'user', content: t.prompt }], { apiKey: judge.apiKey, baseUrl: judge.baseUrl });
+      const { text } = await complete(judge, [{ role: 'user', content: t.prompt }]);
       return parseJudgment(text);
     } catch (error) {
       return { passed: false, actual: '', expected: '', score: 0, parseError: `judge call failed: ${error instanceof Error ? error.message : error}` };
