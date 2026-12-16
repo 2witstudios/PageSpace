@@ -74,7 +74,7 @@ Results (TAP plus the full transcript of every run) land in `apps/web/ai-evals/.
 
 ### Adding scenarios for a skill (1-2 per skill)
 
-Put them in `apps/web/ai-evals/<skill-id>/<what-it-checks>.sudo`. Copy `deferred-tool-calling/load-schema-before-call.sudo`:
+Put them in `apps/web/ai-evals/<skill-id>/<what-it-checks>.sudo`. Copy `tool-calling/load-schema-before-call.sudo`:
 
 ```
 import 'skill:<skill-id>'                  # the skill(s) this scenario covers (a tag, not an injection)

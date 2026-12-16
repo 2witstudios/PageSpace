@@ -1,4 +1,4 @@
-import 'skill:deferred-tool-calling'
+import 'skill:tool-calling'
 
 agent = """
 toolExposureMode: search
