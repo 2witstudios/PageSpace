@@ -991,6 +991,21 @@ describe('pagespace env connect <enrollmentId>', () => {
     expect(h.exit).toHaveBeenCalledWith(EXIT_RUNTIME_ERROR);
   });
 
+  it('Desktop: a superseded worker tells Desktop so, so Desktop does not restart it into a takeover loop', async () => {
+    const onStatus = vi.fn();
+    const policyContent = JSON.stringify({ mode: 'ask', principals: ['u1'], ops: ['fs_read'], roots: ['/home/me/proj'], envAllowlist: [] });
+    const h = harness({ desktop: { policyContent, isApprovedRootAvailable: () => true, onStatus } });
+    const c = ctx(false);
+    await h.handler(c.ctx, intent(['env', 'connect', 'enr_1']));
+    await flush();
+    h.socket().open();
+    h.socket().emit('close', 1000, Buffer.from('env_superseded'));
+    await flush();
+    expect(onStatus).toHaveBeenCalledWith('superseded');
+    expect(onStatus).not.toHaveBeenCalledWith('revoked');
+    expect(h.exit).toHaveBeenCalledWith(EXIT_RUNTIME_ERROR);
+  });
+
   it('R9: after the server drops the socket, reconnects with a FRESH token and re-sends hello', async () => {
     const h = harness();
     const c = ctx(false);

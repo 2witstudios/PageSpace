@@ -153,7 +153,7 @@ export interface EnvConnectHandlerDeps {
   readonly desktop?: {
     policyContent: string;
     isApprovedRootAvailable: () => boolean;
-    onStatus: (status: 'connected' | 'reconnecting' | 'revoked') => void;
+    onStatus: (status: 'connected' | 'reconnecting' | 'revoked' | 'superseded') => void;
   };
   readonly onStarted?: (controls: { connection: BridgeConnection; execRunner: ExecRunner }) => void;
 }
@@ -415,6 +415,8 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
       createSocket: deps.createSocket,
       deleteKey: () => store.delete(host, profile),
       onSuperseded: () => {
+        // Terminal for Desktop too: it must not restart a worker another daemon took over, or the two would trade the env forever.
+        deps.desktop?.onStatus('superseded');
         ctx.stderr.write(`Another daemon took over this environment (${credential.envId}); this one stops. Run "pagespace env disconnect ${enrollmentId}" on the other machine first if that was not intended.\n`);
         void shutdown(EXIT_RUNTIME_ERROR, 'superseded');
       },
