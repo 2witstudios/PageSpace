@@ -38,6 +38,7 @@ import { Rail } from '../rail/rail';
 import { PhoneAsk, PhonePageAsk } from '../phone/phone-ask';
 import { PhoneChatBack } from '../phone/phone-chat-back';
 import { PhoneDocHead } from '../phone/phone-doc-head';
+import { usePhoneKeyboardFrame } from '../phone/use-phone-keyboard-frame';
 import { OpenSidebar, PhoneCountsProvider, PhoneDrawer } from '../phone/phone-drawer';
 import { drawerStageFor } from '../phone/phone-drawer-model';
 import { phoneDocBodyClass } from '../phone/phone-doc-class';
@@ -272,6 +273,8 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   const title = missing ? 'Not found' : stageTitle(stage);
   const hydrated = useHydrated();
   const desktopFrame = useDesktopFrame();
+  // The phone frame ends at the on-screen keyboard, so the composer and every screen's foot stay above it.
+  const keyboardFrame = usePhoneKeyboardFrame(phone);
   // A phone has no columns: every screen's head opens the drawer, and Ask (Imago) ends the head
   // on every screen that is not a chat. On a list or a tool, Ask opens the drive's chat.
   const phoneDrive = railDrive(stage, homeDriveId);
@@ -372,6 +375,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     },
     hydrated,
     desktopFrame,
+    keyboardFrame,
     rail: (
       <Rail
         stage={routeStage}

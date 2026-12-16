@@ -38,10 +38,14 @@ export const metadata: Metadata = {
 // viewport-fit=cover draws under the notch and home indicator so env(safe-area-inset-*) reports
 // them (the phone shell pads itself by them). No maximum-scale: users must be able to zoom any
 // page. iOS focus zoom is avoided instead by 16px text fields on touch screens (globals.css).
+// interactive-widget=resizes-content lets the on-screen keyboard shrink the layout viewport, so
+// 100dvh ends at the keyboard in Chrome and Firefox on Android. iOS (Safari and the Capacitor app)
+// ignores it; there the phone shell follows visualViewport instead (usePhoneKeyboardFrame).
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
+  interactiveWidget: 'resizes-content',
 };
 
 export default async function RootLayout({

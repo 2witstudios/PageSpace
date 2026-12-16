@@ -651,3 +651,72 @@ describe('Shell resize seams (classic resizable panels)', () => {
     }
   });
 });
+
+describe('Shell on a phone with the on-screen keyboard up', () => {
+  /** iOS Safari's model: the layout viewport never shrinks for the keyboard, only the visual one. */
+  const viewport = { height: 844, offsetTop: 0, listeners: [] as (() => void)[] };
+  const fire = () => act(() => viewport.listeners.forEach((listener) => listener()));
+  const frame = () => container.querySelector<HTMLElement>('[data-tier]');
+
+  beforeEach(() => {
+    setWidth(390);
+    viewport.height = 844;
+    viewport.offsetTop = 0;
+    viewport.listeners = [];
+    Object.defineProperty(window, 'visualViewport', {
+      configurable: true,
+      value: {
+        get height() {
+          return viewport.height;
+        },
+        get offsetTop() {
+          return viewport.offsetTop;
+        },
+        scale: 1,
+        addEventListener: (_type: string, listener: () => void) => viewport.listeners.push(listener),
+        removeEventListener: (_type: string, listener: () => void) => {
+          viewport.listeners = viewport.listeners.filter((entry) => entry !== listener);
+        },
+      },
+    });
+    Object.defineProperty(document.documentElement, 'clientHeight', { value: 844, configurable: true });
+  });
+
+  afterEach(() => {
+    // @ts-expect-error jsdom has no visualViewport of its own
+    delete window.visualViewport;
+  });
+
+  test('the frame, and the composer at its foot, follow the visual viewport as the keyboard opens and closes', () => {
+    render('/drive-1');
+    const closed = [frame()?.style.height, frame()?.style.top, frame()?.hasAttribute('data-keyboard')];
+    viewport.height = 500;
+    fire();
+    const open = [frame()?.style.height, frame()?.style.top, frame()?.hasAttribute('data-keyboard')];
+    viewport.offsetTop = 40;
+    fire();
+    const panned = [frame()?.style.height, frame()?.style.top];
+    viewport.height = 844;
+    viewport.offsetTop = 0;
+    fire();
+    assert({
+      given: 'the phone chat at 390x844, iOS Safari’s keyboard opening to leave 500px, Safari panning 40px, then the keyboard closing',
+      should: 'fill the dynamic viewport, shrink to the 500px above the keyboard, follow the pan, then fill the screen again',
+      actual: [closed, open, panned, [frame()?.style.height, frame()?.style.top, frame()?.hasAttribute('data-keyboard')]],
+      expected: [['', '', false], ['500px', '0px', true], ['500px', '40px'], ['', '', false]],
+    });
+  });
+
+  test('above a phone the frame is left to the layout viewport', () => {
+    setWidth(1440);
+    render('/drive-1');
+    viewport.height = 500;
+    fire();
+    assert({
+      given: 'a desktop window whose visual viewport shrinks',
+      should: 'not size the frame',
+      actual: frame()?.style.height,
+      expected: '',
+    });
+  });
+});
