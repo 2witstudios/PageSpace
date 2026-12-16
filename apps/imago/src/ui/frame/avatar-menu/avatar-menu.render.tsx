@@ -47,6 +47,13 @@ export type AvatarMenuRenderProps = {
   readonly signingOut: boolean;
   /** The credits card and the Usage and Billing figures; null until billing is known to be on and loaded. */
   readonly credits: CreditsCard | null;
+  /**
+   * A store may sell credits here (useBillingVisibility().showPurchases): Stripe on the web, App
+   * Store packs in the iOS app with StoreKit. False where neither may (App Store guideline 3.1.1).
+   */
+  readonly canBuyCredits: boolean;
+  /** The Stripe channel (useBillingVisibility().showBilling): the Billing row opens a Stripe page. */
+  readonly stripeBilling: boolean;
   /** Void action: opens the feedback dialog. */
   readonly onFeedback: () => void;
   /** Present while the email is unverified: the top "Verify Email" row. */
@@ -78,6 +85,8 @@ export function renderAvatarMenu(props: AvatarMenuRenderProps): ReactNode {
     onSignOut,
     signingOut,
     credits,
+    canBuyCredits,
+    stripeBilling,
     onFeedback,
     verifyEmail,
     detailsRef,
@@ -129,9 +138,11 @@ export function renderAvatarMenu(props: AvatarMenuRenderProps): ReactNode {
                 {countOf(credits.nextGrant.amount)} more on {credits.nextGrant.on}
               </span>
             )}
-            <Link href={USAGE_PATH} prefetch={true} className={creditsBuyClass} onClick={onPick}>
-              Buy credits
-            </Link>
+            {canBuyCredits ? (
+              <Link href={USAGE_PATH} prefetch={true} className={creditsBuyClass} onClick={onPick}>
+                Buy credits
+              </Link>
+            ) : null}
           </li>
         )}
         <li>
@@ -149,7 +160,7 @@ export function renderAvatarMenu(props: AvatarMenuRenderProps): ReactNode {
             Usage
           </Link>
         </li>
-        {credits === null ? null : (
+        {credits === null || !stripeBilling ? null : (
           <li>
             <Link href={BILLING_PATH} prefetch={true} className={accountItemClass} onClick={onPick}>
               {credits.plan === null ? 'Billing' : `Billing (${credits.plan})`}

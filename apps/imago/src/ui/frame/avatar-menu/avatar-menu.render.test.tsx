@@ -19,6 +19,8 @@ const props = (overrides: Partial<AvatarMenuRenderProps> = {}): AvatarMenuRender
   onSignOut: () => {},
   signingOut: false,
   credits: card,
+  canBuyCredits: true,
+  stripeBilling: true,
   onFeedback: () => {},
   verifyEmail: null,
   ...overrides,
@@ -51,6 +53,32 @@ describe('renderAvatarMenu()', () => {
         'Classic PageSpace → /dashboard',
         'Log out',
       ],
+    });
+  });
+
+  test('the iOS app with StoreKit', () => {
+    const shown = rows(markup({ canBuyCredits: true, stripeBilling: false }));
+    assert({
+      given: 'the Apple billing channel (App Store guideline 3.1.1)',
+      should: 'keep Buy credits (it sells App Store packs on Usage) and drop the Stripe Billing row',
+      actual: [shown.includes('Buy credits → /account/usage'), shown.some((row) => row.includes('/account/billing'))],
+      expected: [true, false],
+    });
+  });
+
+  test('an iOS binary without StoreKit', () => {
+    const html = markup({ canBuyCredits: false, stripeBilling: false });
+    const shown = rows(html);
+    assert({
+      given: 'a cloud build where no store may sell',
+      should: 'keep the balance and Usage but offer no Buy credits and no Billing row',
+      actual: [
+        html.includes('1,240 credits'),
+        shown.includes('Usage → /account/usage'),
+        shown.includes('Buy credits → /account/usage'),
+        shown.some((row) => row.includes('/account/billing')),
+      ],
+      expected: [true, true, false, false],
     });
   });
 
