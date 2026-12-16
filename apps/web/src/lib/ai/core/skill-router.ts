@@ -20,10 +20,14 @@
  *   matched against requests. Term overlap weighted by how distinctive a term
  *   is across candidates captures most of that signal.
  *
- * Fail-open: `routeSkillSuggestions` never throws; any error yields ''. The
- * env kill switch SKILL_SUGGESTIONS_ENABLED=false turns it off everywhere.
+ * OFF BY DEFAULT (opt-in: SKILL_SUGGESTIONS_ENABLED=true). Held-out
+ * precision/recall is ~0.38; the decision to turn it on — or to try a small
+ * hosted model for cloud with this lexical router as the on-prem fallback —
+ * waits on re-running the eval once the new built-in skills land.
  *
- * Pure apart from that one env read (evaluated per call, never at import).
+ * Fail-open: `routeSkillSuggestions` never throws; any error yields ''.
+ *
+ * Pure apart from the one env read (evaluated per call, never at import).
  * Deterministic: same inputs → byte-identical output.
  */
 
@@ -282,9 +286,9 @@ export function buildSkillSuggestionPrompt(suggestions: readonly SkillCandidate[
   return `Suggested skills: ${calls} — likely relevant to this request; load before starting if the work matches.`;
 }
 
-/** Kill switch: on unless SKILL_SUGGESTIONS_ENABLED is explicitly 'false'. */
+/** Opt-in flag: on only when SKILL_SUGGESTIONS_ENABLED is exactly 'true'. */
 export function isSkillSuggestionEnabled(): boolean {
-  return process.env.SKILL_SUGGESTIONS_ENABLED !== 'false';
+  return process.env.SKILL_SUGGESTIONS_ENABLED === 'true';
 }
 
 /**
@@ -305,7 +309,7 @@ export function loadedSkillNames(messages: readonly ModelMessage[]): string[] {
 }
 
 export interface RouteSkillSuggestionsInput extends SkillSuggestionInput {
-  /** Stated by tests; defaults to the env kill switch. */
+  /** Stated by tests; defaults to the opt-in env flag. */
   enabled?: boolean;
 }
 
@@ -337,7 +341,7 @@ export interface SkillSuggestionForTurnInput {
    */
   messages: readonly ModelMessage[];
   contextPageType?: string | null;
-  /** Stated by tests; defaults to the env kill switch. */
+  /** Stated by tests; defaults to the opt-in env flag. */
   enabled?: boolean;
 }
 

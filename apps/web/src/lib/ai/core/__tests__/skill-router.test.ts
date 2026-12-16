@@ -143,11 +143,18 @@ describe('routeSkillSuggestions', () => {
     expect(routeSkillSuggestions({ ...bad, enabled: true })).toBe('');
   });
 
-  it('kill switch: off only when SKILL_SUGGESTIONS_ENABLED is "false"', () => {
+  it('opt-in flag: off by default, on only when SKILL_SUGGESTIONS_ENABLED is "true"', () => {
+    vi.stubEnv('SKILL_SUGGESTIONS_ENABLED', '');
+    expect(isSkillSuggestionEnabled()).toBe(false);
     vi.stubEnv('SKILL_SUGGESTIONS_ENABLED', 'false');
     expect(isSkillSuggestionEnabled()).toBe(false);
-    vi.stubEnv('SKILL_SUGGESTIONS_ENABLED', '');
+    vi.stubEnv('SKILL_SUGGESTIONS_ENABLED', 'true');
     expect(isSkillSuggestionEnabled()).toBe(true);
+  });
+
+  it('given the flag unset, should return empty string even for a matching turn', () => {
+    vi.stubEnv('SKILL_SUGGESTIONS_ENABLED', '');
+    expect(routeSkillSuggestions({ userText: 'build a landing page website', candidates: CANDIDATES })).toBe('');
   });
 });
 
@@ -208,7 +215,7 @@ describe('skillSuggestionForTurn', () => {
     ).not.toContain('canvas-websites');
   });
 
-  it('given the kill switch, should return empty string', () => {
+  it('given the flag off, should return empty string', () => {
     expect(
       skillSuggestionForTurn({ userText: 'build a landing page website', toolNames, commandCatalog: { searchEntries: [] }, messages: [], enabled: false })
     ).toBe('');
