@@ -667,4 +667,111 @@ describe('Keep-alive — a paired computer stays connected while Desktop runs', 
     expect(deps.fetch).not.toHaveBeenCalled();
     expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Connected');
   });
+
+  const latestWorker = () => deps.fork.mock.results[deps.fork.mock.results.length - 1].value;
+
+  test('a worker that exits on its own is restarted with the same machine credential, without a dialog or the user login', async () => {
+    const { bridge, child } = await pairedAndConnected();
+    deps.getSession.mockResolvedValue(null);
+
+    child.emit('close', 1, null);
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Reconnecting');
+    await vi.advanceTimersByTimeAsync(999);
+    expect(deps.fork).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(deps.fork).toHaveBeenCalledTimes(2);
+    // The same launch, machine key and all: only the credential's createdAt is minted fresh.
+    const withoutCreatedAt = ({ credential: { createdAt: _createdAt, ...credential }, ...launch }: { credential: Record<string, unknown> }) => ({ ...launch, credential });
+    expect(withoutCreatedAt(latestWorker().send.mock.calls[0][0])).toEqual(withoutCreatedAt(child.send.mock.calls[0][0]));
+    expect(deps.message).not.toHaveBeenCalled();
+    expect(deps.fetch).not.toHaveBeenCalled();
+    latestWorker().emit('message', 'connected');
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Connected');
+  });
+
+  test('a worker that keeps failing is retried with capped exponential backoff, forever', async () => {
+    await pairedAndConnected();
+    const delays = [1, 2, 4, 8, 16, 32, 60, 60, 60].map((seconds) => seconds * 1_000);
+    for (const [index, delay] of delays.entries()) {
+      latestWorker().emit('close', 1, null);
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(deps.fork).toHaveBeenCalledTimes(index + 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(deps.fork).toHaveBeenCalledTimes(index + 2);
+    }
+  });
+
+  test('a worker that stayed connected for a while starts the backoff over', async () => {
+    await pairedAndConnected();
+    for (const delay of [1_000, 2_000, 4_000]) {
+      latestWorker().emit('close', 1, null);
+      await vi.advanceTimersByTimeAsync(delay);
+    }
+    latestWorker().emit('message', 'connected');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    const forks = deps.fork.mock.calls.length;
+
+    latestWorker().emit('close', null, 'SIGKILL');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(deps.fork).toHaveBeenCalledTimes(forks + 1);
+  });
+
+  test('a worker that could not be spawned is retried once, not twice', async () => {
+    const { child } = await pairedAndConnected();
+    child.emit('error', new Error('spawn EACCES'));
+    child.emit('close', -13, null);
+    await vi.advanceTimersByTimeAsync(10_000);
+    // One restart at 1s, then the new worker runs: no second restart from the same exit.
+    expect(deps.fork).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    ['revoked', 'removes the computer'],
+    ['folder_unavailable', 'asks the owner to choose a folder again'],
+    ['superseded', 'says another connection took over'],
+  ])('a worker that reports %s is not restarted: it %s', async (status) => {
+    const { bridge, child } = await pairedAndConnected();
+    child.emit('message', status);
+    child.emit('close', 1, null);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(deps.fork).toHaveBeenCalledOnce();
+    if (status === 'revoked') {
+      await vi.waitFor(() => expect(bridge.localBridgeMenuItems()[0].label).toBe('Local environments · Disconnected'));
+      expect(deps.keychain.mock.calls.some(([action, id]) => action === 'delete' && id === envId)).toBe(true);
+    } else {
+      expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected');
+      expect(deps.message).toHaveBeenCalledOnce();
+      expect(deps.message.mock.calls[0][0].detail).toMatch(status === 'superseded' ? /took over/ : /folder/);
+    }
+  });
+
+  test('Disconnect from the menu stops the worker for good', async () => {
+    const { bridge } = await pairedAndConnected();
+    menuAction(bridge, 'Disconnect');
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(deps.fork).toHaveBeenCalledOnce();
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected');
+  });
+
+  test('Disconnect while a restart is waiting cancels the restart', async () => {
+    const { bridge, child } = await pairedAndConnected();
+    child.emit('close', 1, null);
+    menuAction(bridge, 'Disconnect');
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(deps.fork).toHaveBeenCalledOnce();
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected');
+  });
+
+  test.each(['quit', 'sign-out'])('a %s while a restart is waiting cancels the restart', async (event) => {
+    const { bridge, child } = await pairedAndConnected();
+    child.emit('close', 1, null);
+    if (event === 'quit') await bridge.prepareLocalBridgeQuit();
+    else await bridge.withLocalBridgesStopped(() => undefined);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(deps.fork).toHaveBeenCalledOnce();
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected');
+  });
+
 });
