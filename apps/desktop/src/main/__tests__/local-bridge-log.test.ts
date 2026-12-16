@@ -29,6 +29,21 @@ describe('the local bridge log', () => {
     expect(await readFile(join(dir, 'local-bridge.log.2'), 'utf8')).not.toContain('line 00');
   });
 
+  test.each([
+    ['ASCII', 'a '.repeat(500)],
+    ['multi-byte UTF-8', '€ '.repeat(500)],
+    ['astral UTF-8', '😀 '.repeat(500)],
+  ])('one entry never exceeds the size limit, measured in bytes (%s)', async (_case, line) => {
+    const log = createBridgeLog({ dir, maxBytes: 200, now: () => new Date(0) });
+    log.write(line);
+    const written = await readFile(join(dir, 'local-bridge.log'));
+    expect(written.length).toBeLessThanOrEqual(200);
+    expect(written.at(-1)).toBe(0x0a);
+    // Cut on a character boundary: what is kept decodes to the same text.
+    expect(Buffer.from(written.toString('utf8')).equals(written)).toBe(true);
+    expect(written.toString('utf8')).not.toContain('\uFFFD');
+  });
+
   test('never throws when the file cannot be written: logging must not take the bridge down', () => {
     const log = createBridgeLog({ dir: join(dir, 'missing\0dir') });
     expect(() => log.write('anything')).not.toThrow();

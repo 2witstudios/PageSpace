@@ -33,6 +33,20 @@ export function redactBridgeLogLine(line: string): string {
   return SECRET_PATTERNS.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), line);
 }
 
+/** `text` cut to at most `maxBytes` of UTF-8, on a character boundary, so one entry can never outgrow a file. */
+function truncateUtf8(text: string, maxBytes: number) {
+  if (Buffer.byteLength(text) <= maxBytes) return text;
+  let kept = '';
+  let bytes = 0;
+  for (const character of text) {
+    const size = Buffer.byteLength(character);
+    if (bytes + size > maxBytes) break;
+    kept += character;
+    bytes += size;
+  }
+  return kept;
+}
+
 export function createBridgeLog({ dir, file = 'local-bridge.log', maxBytes = 1_000_000, maxFiles = 3, now = () => new Date() }: Options): BridgeLog {
   const path = join(dir, file);
   let size: number | undefined;
@@ -50,8 +64,7 @@ export function createBridgeLog({ dir, file = 'local-bridge.log', maxBytes = 1_0
   return {
     write(line) {
       try {
-        const text = `${now().toISOString()} ${redactBridgeLogLine(line.replace(/\n+$/, ''))}`.slice(0, maxBytes - 1);
-        const entry = `${text}\n`;
+        const entry = `${truncateUtf8(`${now().toISOString()} ${redactBridgeLogLine(line.replace(/\n+$/, ''))}`, maxBytes - 1)}\n`;
         const bytes = Buffer.byteLength(entry);
         if (size === undefined) {
           mkdirSync(dir, { recursive: true, mode: 0o700 });
