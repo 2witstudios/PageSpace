@@ -158,3 +158,9 @@ export function parseVariant(spec: string): VariantSpec {
   }
   return { name, ref, env };
 }
+
+/** The jobs with no line yet in a results.jsonl body: what a resumed run still has to do. */
+export function pendingJobs<T extends { id: string }>(jobs: readonly T[], resultsJsonl: string): T[] {
+  const done = new Set(resultsJsonl.split('\n').filter(Boolean).map((l) => (JSON.parse(l) as { id: string }).id));
+  return jobs.filter((j) => !done.has(j.id));
+}

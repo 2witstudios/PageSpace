@@ -25,7 +25,7 @@ import { fromAuditFile } from './lib/agent-quality-metrics/load';
 import type { Transcript } from './lib/agent-quality-metrics/metrics';
 import { candidateCases, selectCases, type ReplayCase } from './lib/eval-harness/cases';
 import { materializeRef } from './lib/eval-harness/refs';
-import { buildJobs, jobProvider, parseJobId, parseVariant, type AgentSnapshot, type VariantSpec } from './lib/eval-harness/replay-jobs';
+import { buildJobs, jobProvider, parseJobId, parseVariant, pendingJobs, type AgentSnapshot, type VariantSpec } from './lib/eval-harness/replay-jobs';
 import { renderReplayReport } from './lib/eval-harness/replay-report';
 import { compareVariants, scoreRun, summarizeCase, summarizeVariant, type CaseSummary, type ReplayRun, type ScoredRun } from './lib/eval-harness/score';
 import { splitAtTurn } from './lib/eval-harness/turns';
@@ -159,27 +159,30 @@ async function cmdRun(flags: Flags): Promise<void> {
   // --providers glm,openai: replay only cases whose model runs on these providers (the keys at hand).
   const providers = flags.get('providers')?.[0]?.split(',');
 
+  // Variants run one after another (one worker at a time), and a rerun with the
+  // same --out resumes: jobs that already have a result are skipped.
   const records: VariantRecord[] = [];
-  await Promise.all(
-    variants.map(async (spec) => {
-      const ref = materializeRef(REPO_ROOT, spec.ref, cacheDir);
-      records.push({ spec, commit: ref.commit, overlaid: ref.overlaid });
-      const vdir = join(outDir, spec.name);
-      await mkdir(vdir, { recursive: true });
-      const codeExecutionEnabled = (spec.env.CODE_EXECUTION_ENABLED ?? 'true') === 'true';
-      const lines = cases.flatMap((c) => {
-        const t = transcripts.get(c.conversationId);
-        if (!t) return [];
-        return buildJobs(c, t, c.agentId ? agents[c.agentId] : undefined, { runs, maxSteps, codeExecutionEnabled, modelOverride })
-          .filter((j) => !providers || providers.includes(jobProvider(j) ?? 'default'))
-          .map((j) => JSON.stringify(j));
-      });
-      const jobsPath = join(vdir, 'jobs.jsonl');
-      await writeFile(jobsPath, `${lines.join('\n')}\n`);
-      console.error(`[${spec.name}] ${spec.ref} @ ${ref.commit.slice(0, 9)}: ${lines.length} jobs${ref.overlaid.length ? ' (harness overlaid)' : ''}`);
-      await runWorker(ref.dir, jobsPath, join(vdir, 'results.jsonl'), { ...keys, ...spec.env }, concurrency, spec.name);
-    }),
-  );
+  for (const spec of variants) {
+    const ref = materializeRef(REPO_ROOT, spec.ref, cacheDir);
+    records.push({ spec, commit: ref.commit, overlaid: ref.overlaid });
+    const vdir = join(outDir, spec.name);
+    await mkdir(vdir, { recursive: true });
+    const codeExecutionEnabled = (spec.env.CODE_EXECUTION_ENABLED ?? 'true') === 'true';
+    const all = cases.flatMap((c) => {
+      const t = transcripts.get(c.conversationId);
+      if (!t) return [];
+      return buildJobs(c, t, c.agentId ? agents[c.agentId] : undefined, { runs, maxSteps, codeExecutionEnabled, modelOverride }).filter(
+        (j) => !providers || providers.includes(jobProvider(j) ?? 'default'),
+      );
+    });
+    const resultsPath = join(vdir, 'results.jsonl');
+    const todo = pendingJobs(all, existsSync(resultsPath) ? await readFile(resultsPath, 'utf8') : '');
+    console.error(`[${spec.name}] ${spec.ref} @ ${ref.commit.slice(0, 9)}: ${all.length} jobs, ${todo.length} to run${ref.overlaid.length ? ' (harness overlaid)' : ''}`);
+    if (todo.length === 0) continue;
+    const jobsPath = join(vdir, 'jobs.jsonl');
+    await writeFile(jobsPath, `${todo.map((j) => JSON.stringify(j)).join('\n')}\n`);
+    await runWorker(ref.dir, jobsPath, resultsPath, { ...keys, ...spec.env }, concurrency, spec.name);
+  }
   await writeFile(join(outDir, 'run.json'), `${JSON.stringify({ cases: one(flags, 'cases'), runs, maxSteps, variants: records }, null, 2)}\n`);
   await cmdReport(flags);
 }

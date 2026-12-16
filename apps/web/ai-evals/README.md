@@ -66,6 +66,8 @@ The [riteway `ai`](https://github.com/paralleldrive/riteway) format, judged the 
 bun scripts/ai-evals.ts                                   # every apps/web/ai-evals/**/*.sudo
 bun scripts/ai-evals.ts 'apps/web/ai-evals/sandbox-environment/*.sudo' --runs 4 --threshold 75
 bun scripts/ai-evals.ts --ref origin/master               # the same scenarios on another ref
+bun scripts/ai-evals.ts 'apps/web/ai-evals/x/*.sudo' --scenarios pu/x --ref origin/master   # a branch's scenarios against master (its A/B baseline)
+bun scripts/ai-evals.ts --model glm:glm-5.3               # pin every run's model (provider:model)
 ```
 
 Results (TAP plus the full transcript of every run) land in `apps/web/ai-evals/.results/`. CI runs every scenario on PRs that touch `apps/web/src/lib/ai/**`, `apps/web/ai-evals/**` or `packages/lib/src/commands/**` (`.github/workflows/ai-evals.yml`, 4 runs, 75%). Judge: `anthropic/claude-sonnet-5.5` (`--judge` to change). Model ids anywhere in these tools are OpenRouter ids; prefix `glm:` or `google:` for those providers' own endpoints (keys `GLM_CODER_DEFAULT_API_KEY`, `GOOGLE_AI_DEFAULT_API_KEY`), or `claude:` (e.g. `claude:claude-sonnet-5-5`) to run on the local `claude` CLI's sign-in. An agent turn that errors (no key, provider down) fails every assertion of that run without being judged, so a "should not" check cannot pass on an empty turn.

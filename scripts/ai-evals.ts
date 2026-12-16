@@ -6,6 +6,9 @@
  *   bun scripts/ai-evals.ts                                  # every apps/web/ai-evals/**\/*.sudo
  *   bun scripts/ai-evals.ts 'apps/web/ai-evals/sandbox-*\/*.sudo' --runs 4 --threshold 75
  *   bun scripts/ai-evals.ts --ref origin/master              # measure another git ref
+ *   bun scripts/ai-evals.ts 'apps/web/ai-evals/x/*.sudo' --scenarios pu/x --ref origin/master
+ *                                   # a branch's scenarios, run against master (the A/B baseline)
+ *   --model glm:glm-5.3              # pin every run's model (provider:model), overriding the scenarios'
  *
  * Needs OPENROUTER_DEFAULT_API_KEY (judge + OpenRouter-served models; or
  * `--judge glm:glm-5.3` / `google:<model>` / `claude:<model>` (local claude CLI) to judge elsewhere) and
@@ -30,6 +33,10 @@ const KEY_NAMES = [...ENDPOINT_KEY_NAMES, 'ANTHROPIC_DEFAULT_API_KEY'];
 interface Args {
   globs: string[];
   ref: string | null;
+  /** Read scenario files (and their context imports) from this ref instead of the working tree. */
+  scenarios: string | null;
+  /** provider:model for every run, overriding the scenarios' own. */
+  model: { provider: string; model: string } | null;
   runs: number;
   threshold: number;
   judge: string;
@@ -43,6 +50,8 @@ function parseArgs(argv: string[]): Args {
   const args: Args = {
     globs: [],
     ref: null,
+    scenarios: null,
+    model: null,
     runs: 4,
     threshold: 75,
     judge: 'anthropic/claude-sonnet-5.5',
@@ -59,6 +68,13 @@ function parseArgs(argv: string[]): Args {
       return v;
     };
     if (a === '--ref') args.ref = next();
+    else if (a === '--scenarios') args.scenarios = next();
+    else if (a === '--model') {
+      const v = next();
+      const at = v.indexOf(':');
+      if (at <= 0) throw new Error('--model takes provider:model, e.g. glm:glm-5.3');
+      args.model = { provider: v.slice(0, at), model: v.slice(at + 1) };
+    }
     else if (a === '--runs') args.runs = Number(next());
     else if (a === '--threshold') args.threshold = Number(next());
     else if (a === '--judge') args.judge = next();
@@ -113,26 +129,28 @@ async function main(): Promise<void> {
   }
 
   const files = new Set<string>();
-  for (const pattern of args.globs) for (const f of globSync(pattern, { cwd: REPO_ROOT })) files.add(f);
-  if (files.size === 0) throw new Error(`No .sudo files match ${args.globs.join(' ')}`);
+  const cache = join(REPO_ROOT, '.eval-harness-cache');
+  const scenarioRoot = args.scenarios ? materializeRef(REPO_ROOT, args.scenarios, cache).dir : REPO_ROOT;
+  for (const pattern of args.globs) for (const f of globSync(pattern, { cwd: scenarioRoot })) files.add(f);
+  if (files.size === 0) throw new Error(`No .sudo files match ${args.globs.join(' ')}${args.scenarios ? ` on ${args.scenarios}` : ''}`);
   const scenarios = new Map<string, SudoScenario>();
-  for (const file of [...files].sort()) scenarios.set(file, parseSudo(file, await readFile(join(REPO_ROOT, file), 'utf8')));
+  for (const file of [...files].sort()) scenarios.set(file, parseSudo(file, await readFile(join(scenarioRoot, file), 'utf8')));
 
   await mkdir(args.out, { recursive: true });
   const now = Date.now();
-  const jobs = [...scenarios].flatMap(([file, s]) => scenarioJobs(file, s, { runs: args.runs, maxSteps: args.maxSteps, now }));
+  const jobs = [...scenarios].flatMap(([file, s]) => scenarioJobs(file, s, { runs: args.runs, maxSteps: args.maxSteps, now, ...(args.model && { modelOverride: args.model }) }));
   const jobsPath = join(args.out, 'jobs.jsonl');
   const resultsPath = join(args.out, 'results.jsonl');
   await writeFile(jobsPath, `${jobs.map((j) => JSON.stringify(j)).join('\n')}\n`);
 
-  const tree = args.ref ? materializeRef(REPO_ROOT, args.ref, join(REPO_ROOT, '.eval-harness-cache')).dir : REPO_ROOT;
-  console.error(`${scenarios.size} scenario files × ${args.runs} runs → agent turns on ${args.ref ?? 'the working tree'}`);
+  const tree = args.ref ? materializeRef(REPO_ROOT, args.ref, cache).dir : REPO_ROOT;
+  console.error(`${scenarios.size} scenario files${args.scenarios ? ` from ${args.scenarios}` : ''} × ${args.runs} runs → agent turns on ${args.ref ?? 'the working tree'}`);
   await runWorker(join(tree, 'apps/web'), jobsPath, resultsPath, keys, args.concurrency);
 
   const results = (await readFile(resultsPath, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l) as WorkerResultLine);
   const contexts = new Map<string, string>();
   for (const [file, s] of scenarios) {
-    const parts = await Promise.all(s.contextImports.map(async (p) => `# ${p}\n${await readFile(join(REPO_ROOT, p), 'utf8')}`));
+    const parts = await Promise.all(s.contextImports.map(async (p) => `# ${p}\n${await readFile(join(scenarioRoot, p), 'utf8')}`));
     contexts.set(file, parts.join('\n\n'));
   }
 

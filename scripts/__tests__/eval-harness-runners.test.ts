@@ -5,7 +5,7 @@ import { aggregateAssertion, buildJudgePrompt, failedTurnJudgment, usageSummary,
 import { buildAdjudicationPrompt, buildLabelPrompt, extractRouterTurns, parseLabels, renderDisagreements, resolveGold, exportRouterEval, splitOf, goldOf } from '../lib/eval-harness/router-labels';
 import { fitTau, renderRouterReport, scoreRouter, type RouterPrediction } from '../lib/eval-harness/router-score';
 import { LABEL_IDS, ROUTER_TAXONOMY } from '../lib/eval-harness/router-taxonomy';
-import { buildJobs, inferAgentConfig, parseJobId, parseVariant } from '../lib/eval-harness/replay-jobs';
+import { buildJobs, inferAgentConfig, parseJobId, parseVariant, pendingJobs } from '../lib/eval-harness/replay-jobs';
 import { planLink } from '../lib/eval-harness/refs';
 import { chat, claudeCliChat, complete, ENDPOINT_KEY_NAMES, mapLimit, parseEnvKeys, resolveEndpoint } from '../lib/eval-harness/openrouter';
 import type { ReplayCase } from '../lib/eval-harness/cases';
@@ -441,5 +441,28 @@ describe('scenario usage summary', () => {
     expect(usageSummary([run(1000, 100, 2000), run(3000, 300, 4000), run(0, 0, 50, 'boom')])).toBe(
       'tokens in 2000 / out 200 (mean of 2 completed runs), latency 3.0s mean / 4.0s max, 1 errored',
     );
+  });
+});
+
+describe('scenario model override', () => {
+  it('given --model, should pin every run of a scenario to that provider and model', () => {
+    const jobs = scenarioJobs('x.sudo', parseSudo('x.sudo', 'userPrompt = """\nhi\n"""\n\n- Given a, should b\n'), { runs: 2, maxSteps: 8, now: 5, modelOverride: { provider: 'glm', model: 'glm-5.3' } });
+    expect(jobs.map((j) => j.modelOverride)).toEqual([{ provider: 'glm', model: 'glm-5.3' }, { provider: 'glm', model: 'glm-5.3' }]);
+  });
+
+  it('given no --model, should leave the model to the scenario or the ref default', () => {
+    const [job] = scenarioJobs('x.sudo', parseSudo('x.sudo', 'userPrompt = """\nhi\n"""\n\n- Given a, should b\n'), { runs: 1, maxSteps: 8, now: 5 });
+    expect(job.modelOverride).toBeUndefined();
+  });
+});
+
+describe('resuming a replay run', () => {
+  it('given results already written, should keep only the jobs without a result, in order', () => {
+    const results = ['{"id":"a::0","result":{}}', '', '{"id":"b::1","result":{}}'].join('\n');
+    expect(pendingJobs([{ id: 'a::0' }, { id: 'a::1' }, { id: 'b::1' }, { id: 'c::0' }], results).map((j) => j.id)).toEqual(['a::1', 'c::0']);
+  });
+
+  it('given no results yet, should keep every job', () => {
+    expect(pendingJobs([{ id: 'a::0' }], '')).toHaveLength(1);
   });
 });

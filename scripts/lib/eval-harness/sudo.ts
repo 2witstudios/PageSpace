@@ -178,10 +178,16 @@ export interface ScenarioJob {
   codeExecutionEnabled: boolean;
   recordedConversation: Array<{ parts: Array<{ type: string; toolName: string; input: unknown; output: unknown; state: 'output-available' }> }>;
   maxSteps: number;
+  /** Pins the model for every run (the --model flag); otherwise the scenario's, else the ref's default. */
+  modelOverride?: { provider: string; model: string };
 }
 
 /** One worker job per run: the user prompt as a fresh conversation, fixtures as recorded results. */
-export function scenarioJobs(file: string, scenario: SudoScenario, options: { runs: number; maxSteps: number; now: number }): ScenarioJob[] {
+export function scenarioJobs(
+  file: string,
+  scenario: SudoScenario,
+  options: { runs: number; maxSteps: number; now: number; modelOverride?: { provider: string; model: string } },
+): ScenarioJob[] {
   const recorded = scenario.fixtures.map((f) => ({
     type: `tool-${f.toolName}`,
     toolName: f.toolName,
@@ -198,5 +204,6 @@ export function scenarioJobs(file: string, scenario: SudoScenario, options: { ru
     codeExecutionEnabled: true,
     recordedConversation: recorded.length > 0 ? [{ parts: recorded }] : [],
     maxSteps: options.maxSteps,
+    ...(options.modelOverride && { modelOverride: options.modelOverride }),
   }));
 }
