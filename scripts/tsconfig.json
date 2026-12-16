@@ -60,6 +60,9 @@
     "lib/changelog-fragments.ts",
     "changelog-assemble.ts",
     "check-changelog-fragments.ts",
-    "__tests__/changelog-fragments.test.ts"
+    "__tests__/changelog-fragments.test.ts",
+    "agent-quality-metrics.ts",
+    "lib/agent-quality-metrics/**/*.ts",
+    "__tests__/agent-quality-metrics.test.ts"
   ]
 }

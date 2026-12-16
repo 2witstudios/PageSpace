@@ -5,6 +5,8 @@ import {
   EXIT_USAGE_ERROR,
   conversationsListHandler,
   conversationsReadHandler,
+  globalConversationsListHandler,
+  globalConversationsReadHandler,
   parseArgv,
   renderConversation,
   renderConversationsList,
@@ -125,6 +127,49 @@ describe('conversationsReadHandler', () => {
   it('exits 2 without a conversation id', async () => {
     const ctx = createFakeContext({ sdk: fakeSdk({ conversations: { read: async () => READ_RESULT } }) });
     expect(await conversationsReadHandler(ctx, commandIntent(['ag1']))).toBe(EXIT_USAGE_ERROR);
+  });
+});
+
+describe('globalConversations verbs (the global assistant has no agent page)', () => {
+  const GLOBAL_LIST = {
+    conversations: [
+      { id: 'g1', title: 'Planning', type: 'global', contextId: null, lastMessageAt: '2026-09-01T10:02:00.000Z', createdAt: '2026-09-01T10:00:00.000Z' },
+    ],
+    pagination: { hasMore: false, nextCursor: null, limit: 20 },
+  };
+
+  it('lists your global-assistant conversations', async () => {
+    const stdout = createRecordingSink();
+    const list = vi.fn(async () => GLOBAL_LIST);
+    const ctx = createFakeContext({ stdout, sdk: fakeSdk({ globalConversations: { list } }) });
+
+    const code = await globalConversationsListHandler(ctx, commandIntent([]));
+
+    expect(code).toBe(EXIT_SUCCESS);
+    expect(list).toHaveBeenCalledWith({});
+    expect(stdout.lines.join('')).toContain('g1');
+    expect(stdout.lines.join('')).toContain('Planning');
+  });
+
+  it('reads one, tool calls included', async () => {
+    const stdout = createRecordingSink();
+    const read = vi.fn(async () => ({
+      ...READ_RESULT,
+      conversationId: 'g1',
+      messages: [{ id: 'm1', role: 'assistant' as const, createdAt: '2026-09-01T10:00:00.000Z', parts: [{ type: 'tool-list_pages', toolName: 'list_pages' }] }],
+    }));
+    const ctx = createFakeContext({ stdout, sdk: fakeSdk({ globalConversations: { read } }) });
+
+    const code = await globalConversationsReadHandler(ctx, commandIntent(['g1']));
+
+    expect(code).toBe(EXIT_SUCCESS);
+    expect(read).toHaveBeenCalledWith({ conversationId: 'g1' });
+    expect(stdout.lines.join('')).toContain('[tool: list_pages]');
+  });
+
+  it('exits 2 without a conversation id', async () => {
+    const ctx = createFakeContext({ sdk: fakeSdk({ globalConversations: { read: async () => READ_RESULT } }) });
+    expect(await globalConversationsReadHandler(ctx, commandIntent([]))).toBe(EXIT_USAGE_ERROR);
   });
 });
 

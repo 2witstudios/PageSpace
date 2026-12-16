@@ -53,7 +53,7 @@ const messagePartSchema = z.object({
   data: z.unknown().optional(),
 });
 
-const conversationMessageSchema = z.object({
+export const conversationMessageSchema = z.object({
   id: z.string(),
   role: z.enum(['user', 'assistant', 'system']),
   parts: z.array(messagePartSchema),

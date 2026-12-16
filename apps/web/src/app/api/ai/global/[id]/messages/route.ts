@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { refuseUnlessAccountLevel } from '@/lib/auth/account-level-read';
 import { db } from '@pagespace/db/db'
 import { eq, and, desc, ne, sql } from '@pagespace/db/operators'
 import { conversations, messages } from '@pagespace/db/schema/conversations';
@@ -14,7 +15,9 @@ import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 // Allow streaming responses up to 5 minutes
 export const maxDuration = 300;
 
-const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
+// GET admits a key too (SDK `globalConversations.read`, CLI, MCP), but only an
+// account-level one: see refuseUnlessAccountLevel. POST stays session only.
+const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 
 /**
  * GET - Get all messages for a conversation
@@ -28,6 +31,11 @@ export async function GET(
     if (isAuthError(auth)) {
       auditRequest(request, { eventType: 'authz.access.denied', resourceType: 'global_chat_message', resourceId: 'list', details: { reason: 'auth_failed', method: 'GET', authFailureReason: auth.authFailureReason }, riskScore: 0.5 });
       return auth.error;
+    }
+    const scopeRefusal = refuseUnlessAccountLevel(auth);
+    if (scopeRefusal) {
+      auditRequest(request, { eventType: 'authz.access.denied', userId: auth.userId, resourceType: 'global_chat_message', resourceId: 'list', details: { reason: 'token_scope_refused', method: 'GET' }, riskScore: 0.5 });
+      return scopeRefusal;
     }
     const userId = auth.userId;
 
@@ -165,6 +173,8 @@ export async function GET(
 
     return NextResponse.json({
       messages: uiMessages,
+      // Echoed for key readers (SDK/CLI/MCP), matching the page-agent messages route.
+      conversationId: id,
       pagination: {
         hasMore,
         nextCursor,

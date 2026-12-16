@@ -130,6 +130,7 @@ hand-written wrappers, no second-class tier. One example per namespace:
 | `client.tasks` | `client.tasks.create({ pageId, title })` |
 | `client.agents` | `client.agents.ask({ agentId, question })` |
 | `client.conversations` | `client.conversations.read({ agentId, conversationId })` |
+| `client.globalConversations` | `client.globalConversations.read({ conversationId })` (all-drives key) |
 | `client.export` | `client.export.pageMarkdown({ pageId })` |
 | `client.tokens` | `client.tokens.list({})` |
 | `client.search` | `client.search.glob({ driveId, pattern })` |

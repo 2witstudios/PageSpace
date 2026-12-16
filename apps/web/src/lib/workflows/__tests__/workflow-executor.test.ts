@@ -782,6 +782,41 @@ describe('executeWorkflow', () => {
     });
   });
 
+  describe('a run persists its tool calls, not just its text', () => {
+    test('given a run that called tools, the saved assistant message carries the tool parts and columns', async () => {
+      setupSelectChain(
+        [{ ...mockAgent, sandboxEnabled: false, enabledTools: ['list_pages'] }],
+        [mockDrive],
+      );
+      vi.mocked(generateText).mockResolvedValue({
+        text: 'Done.',
+        steps: [
+          {
+            text: '',
+            toolCalls: [{ toolCallId: 'c1', toolName: 'list_pages', input: { driveId: 'd1' } }],
+            content: [
+              { type: 'tool-call', toolCallId: 'c1', toolName: 'list_pages', input: { driveId: 'd1' } },
+              { type: 'tool-result', toolCallId: 'c1', toolName: 'list_pages', input: { driveId: 'd1' }, output: { pages: [] } },
+            ],
+          },
+          { text: 'Done.', toolCalls: [], content: [{ type: 'text', text: 'Done.' }] },
+        ],
+        usage: { inputTokens: 1, outputTokens: 1 },
+        totalUsage: { inputTokens: 1, outputTokens: 1 },
+      } as never);
+
+      await executeWorkflow(createInputFixture());
+
+      const assistantSave = vi.mocked(messageRepository.savePageMessage).mock.calls
+        .map(([args]) => args)
+        .find((args) => args.role === 'assistant');
+      expect(assistantSave?.content).toBe('Done.');
+      expect(assistantSave?.uiMessage?.parts.map((p) => p.type)).toEqual(['tool-list_pages', 'text']);
+      expect(assistantSave?.toolCalls?.map((c) => c.toolName)).toEqual(['list_pages']);
+      expect(assistantSave?.toolResults?.map((r) => r.state)).toEqual(['output-available']);
+    });
+  });
+
   describe('every run persists into a REAL conversation (#2686)', () => {
     // Distinct ids per createId call, so the assertions can tell the
     // conversation id apart from the message ids.

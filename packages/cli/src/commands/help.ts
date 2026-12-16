@@ -63,7 +63,7 @@ const GROUP_DEFINITIONS: readonly GroupDefinition[] = [
   { key: 'pages', title: 'Pages', example: 'pagespace pages read <pageId>', resources: ['pages', 'sheets'] },
   { key: 'search', title: 'Search', example: 'pagespace search text <query> --drive <id>', resources: ['search'] },
   { key: 'tasks', title: 'Tasks', example: 'pagespace tasks create <pageId> --title <title>', resources: ['tasks'] },
-  { key: 'agents', title: 'Agents', example: 'pagespace agents ask <agentPageId> <message>', resources: ['agents', 'models', 'conversations'] },
+  { key: 'agents', title: 'Agents', example: 'pagespace agents ask <agentPageId> <message>', resources: ['agents', 'models', 'conversations', 'global-conversations'] },
   { key: 'workspaces', title: 'Workspaces', example: 'pagespace workspaces exec <workspaceId> -- ls -la', resources: ['workspaces'] },
   { key: 'wallets', title: 'Wallets (read-only)', example: 'pagespace wallets drive <driveId>', resources: ['wallets'] },
   { key: 'keys', title: 'Keys', example: 'pagespace keys', resources: ['keys'] },

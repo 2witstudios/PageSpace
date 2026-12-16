@@ -278,6 +278,33 @@ describe('POST /api/ai/page-agents/consult — conversation continuity', () => {
     );
   });
 
+  it('given a consult that ran tools, persists the tool parts with the answer', async () => {
+    const { generateText } = await import('ai');
+    vi.mocked(generateText).mockResolvedValueOnce({
+      text: 'answer',
+      steps: [
+        {
+          text: '',
+          content: [
+            { type: 'tool-call', toolCallId: 'c1', toolName: 'read_page', input: { pageId: 'p1' } },
+            { type: 'tool-result', toolCallId: 'c1', toolName: 'read_page', input: { pageId: 'p1' }, output: { ok: true } },
+          ],
+        },
+        { text: 'answer', content: [{ type: 'text', text: 'answer' }] },
+      ],
+      totalUsage: { inputTokens: 5, outputTokens: 3, totalTokens: 8 },
+    } as never);
+
+    const response = await POST(makeRequest({ agentId: 'agent-1', question: 'Use a tool' }));
+    expect(response.status).toBe(200);
+
+    const assistantSave = saveMessageToDatabase.mock.calls
+      .map(([args]) => args as { role: string; uiMessage?: { parts: Array<{ type: string }> }; toolCalls?: Array<{ toolName: string }> })
+      .find((args) => args.role === 'assistant');
+    expect(assistantSave?.uiMessage?.parts.map((p) => p.type)).toEqual(['tool-read_page', 'text']);
+    expect(assistantSave?.toolCalls?.map((c) => c.toolName)).toEqual(['read_page']);
+  });
+
   it('scopes history to the given conversationId instead of blending all page history', async () => {
     const response = await POST(makeRequest({ agentId: 'agent-1', question: 'Follow-up', conversationId: 'conv-a' }));
     expect(response.status).toBe(200);

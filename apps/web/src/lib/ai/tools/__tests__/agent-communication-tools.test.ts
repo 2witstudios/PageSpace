@@ -157,7 +157,10 @@ vi.mock('@pagespace/lib/monitoring/ai-monitoring', () => ({
 }));
 
 // Mock core AI modules
-vi.mock('../../core/message-utils', () => ({
+vi.mock('../../core/message-utils', async (importOriginal) => ({
+  // The persistence helpers (extractMessageContent, extractToolCalls, …) stay real:
+  // the assistant save is built from the run's steps through them.
+  ...(await importOriginal<typeof import('../../core/message-utils')>()),
   sanitizeMessagesForModel: vi.fn((msgs) => msgs),
   convertDbMessageToUIMessage: vi.fn((msg) => msg),
 }));
@@ -917,6 +920,38 @@ describe('agent-communication-tools', () => {
           sourceAgentId: sourceAgentPageId,
           role: 'user',
         });
+      });
+
+      it('given a sub-agent run that called tools, persists the tool parts with its answer', async () => {
+        vi.mocked(generateText).mockResolvedValueOnce({
+          text: 'answer',
+          steps: [
+            {
+              text: '',
+              content: [
+                { type: 'tool-call', toolCallId: 'c1', toolName: 'list_pages', input: {} },
+                { type: 'tool-error', toolCallId: 'c1', toolName: 'list_pages', input: {}, error: 'driveId is required' },
+              ],
+            },
+            { text: 'answer', content: [{ type: 'text', text: 'answer' }] },
+          ],
+          totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        } as never);
+        const context = {
+          toolCallId: '1',
+          messages: [],
+          experimental_context: {
+            userId: 'user-123', accessActor: credentialActor('user-123', null),
+          } as ToolExecutionContext,
+        };
+
+        await executeAskAgent({ agentPath: '/test/agent', agentId: 'target-agent-1', question: 'Q' }, context);
+
+        const assistantCall = vi.mocked(messageRepository.savePageMessage).mock.calls.find(
+          call => call[0].role === 'assistant'
+        );
+        expect(assistantCall?.[0].uiMessage?.parts.map((p) => p.type)).toEqual(['tool-list_pages', 'text']);
+        expect(assistantCall?.[0].toolResults?.map((r) => [r.state, r.errorText])).toEqual([['output-error', 'driveId is required']]);
       });
 
       it('should pass null sourceAgentId when called from non-AI_CHAT context', async () => {

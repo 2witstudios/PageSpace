@@ -27,7 +27,12 @@ import {
 } from '../commands/agent.js';
 import { agentsAskHandler, agentsConfigHandler, agentsListHandler, modelsListHandler } from '../commands/agents.js';
 import { channelsSendHandler } from '../commands/channels.js';
-import { conversationsListHandler, conversationsReadHandler } from '../commands/conversations.js';
+import {
+  conversationsListHandler,
+  conversationsReadHandler,
+  globalConversationsListHandler,
+  globalConversationsReadHandler,
+} from '../commands/conversations.js';
 import {
   drivesCreateHandler,
   drivesListHandler,
@@ -259,6 +264,8 @@ const OTHER_ROUTES: readonly RouteEntry[] = [
   { path: ['models', 'list'], handler: modelsListHandler, summary: 'List available AI models' },
   { path: ['conversations', 'list'], handler: conversationsListHandler, summary: 'List an agent\'s conversations' },
   { path: ['conversations', 'read'], handler: conversationsReadHandler, summary: 'Read a conversation\'s messages' },
+  { path: ['global-conversations', 'list'], handler: globalConversationsListHandler, summary: 'List your global-assistant conversations' },
+  { path: ['global-conversations', 'read'], handler: globalConversationsReadHandler, summary: 'Read a global-assistant conversation' },
   { path: ['activity'], handler: activityHandler, summary: 'Show recent activity' },
   { path: ['channels', 'send'], handler: channelsSendHandler, summary: 'Send a channel message' },
   { path: ['workspaces', 'list'], handler: workspacesListHandler, summary: 'List your agent workspaces (each has one sandbox)' },

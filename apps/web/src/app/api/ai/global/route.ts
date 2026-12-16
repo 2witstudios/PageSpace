@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { refuseUnlessAccountLevel } from '@/lib/auth/account-level-read';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
@@ -11,7 +12,9 @@ import { resolveTriggeredBy } from '@/lib/websocket/broadcast-triggered-by';
 // Allow streaming responses up to 5 minutes
 export const maxDuration = 300;
 
-const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
+// Reads admit a key too (SDK `globalConversations.list`, CLI, MCP), but only an
+// account-level one: see refuseUnlessAccountLevel. Writes stay session only.
+const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
 
 /**
@@ -40,10 +43,17 @@ export async function GET(request: Request) {
       auditRequest(request, { eventType: 'authz.access.denied', resourceType: 'global_chat', resourceId: 'list', details: { reason: 'auth_failed', method: 'GET', authFailureReason: auth.authFailureReason }, riskScore: 0.5 });
       return auth.error;
     }
+    const scopeRefusal = refuseUnlessAccountLevel(auth);
+    if (scopeRefusal) {
+      auditRequest(request, { eventType: 'authz.access.denied', userId: auth.userId, resourceType: 'global_chat', resourceId: 'list', details: { reason: 'token_scope_refused', method: 'GET' }, riskScore: 0.5 });
+      return scopeRefusal;
+    }
     const userId = auth.userId;
 
     const { searchParams } = new URL(request.url);
-    const usePagination = searchParams.get('paginated') === 'true';
+    // A key always gets the paginated shape: the bare array is a legacy of the
+    // web client, and no key caller predates this route admitting keys.
+    const usePagination = searchParams.get('paginated') === 'true' || auth.tokenType !== 'session';
     const limit = parseBoundedIntParam(searchParams.get('limit'), {
       defaultValue: 20,
       min: 1,

@@ -19,6 +19,7 @@ import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
 import { DEFAULT_PROVIDER, DEFAULT_MODEL } from '@/lib/ai/core/ai-providers-config';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { messageRepository } from '@/lib/repositories/message-repository';
+import { buildAssistantPersistencePayloadFromSteps } from '@/lib/ai/core/persistAssistantParts';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { db } from '@pagespace/db/db'
@@ -1059,14 +1060,21 @@ async function runExecution(
       0
     ) || 0;
 
-    // 9. Save the AI response into the run's conversation
+    // 9. Save the AI response into the run's conversation — with its tool
+    // calls and results, so the run's record (conversations.read, the UI, the
+    // next turn's history) shows what the agent DID, not only what it said.
+    const assistantMessageId = createId();
+    const persisted = buildAssistantPersistencePayloadFromSteps(assistantMessageId, result.steps);
     await messageRepository.savePageMessage({
-      messageId: createId(),
+      messageId: assistantMessageId,
       pageId: agent.id,
       conversationId,
       userId: null,
       role: 'assistant',
       content: responseText,
+      toolCalls: persisted.toolCalls,
+      toolResults: persisted.toolResults,
+      uiMessage: persisted.uiMessage,
       mentionNotify: {
         driveId: input.driveId,
         triggeredByUserId: input.createdBy,

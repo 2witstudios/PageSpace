@@ -151,8 +151,11 @@ export type { AgentsAskDeps } from './commands/agents.js';
 export {
   conversationsListHandler,
   conversationsReadHandler,
+  globalConversationsListHandler,
+  globalConversationsReadHandler,
   renderConversation,
   renderConversationsList,
+  renderGlobalConversationsList,
   renderMessageParts,
 } from './commands/conversations.js';
 export { activityHandler, renderActivity } from './commands/activity.js';
