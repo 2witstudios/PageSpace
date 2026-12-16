@@ -2,7 +2,6 @@ import 'skill:tool-calling'
 
 agent = """
 toolExposureMode: search
-model: glm:glm-5.3
 """
 
 fixtures = """
