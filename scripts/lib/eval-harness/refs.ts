@@ -105,16 +105,31 @@ export interface MaterializedRef {
   overlaid: string[];
 }
 
+/**
+ * Copy this checkout's harness into a tree wherever the ref lacks a harness
+ * file, or holds one only because an earlier run overlaid it (a `.overlay`
+ * marker): overlaid files are this checkout's harness, not the ref's code, so a
+ * cached tree never runs a stale or missing worker. A ref's own copy is kept.
+ */
+export function overlayHarness(repoRoot: string, dir: string, files: readonly string[] = HARNESS_FILES): string[] {
+  const overlaid: string[] = [];
+  for (const file of files) {
+    const at = join(dir, file);
+    if (existsSync(at) && !existsSync(`${at}.overlay`)) continue;
+    mkdirSync(dirname(at), { recursive: true });
+    cpSync(join(repoRoot, file), at);
+    writeFileSync(`${at}.overlay`, '');
+    overlaid.push(file);
+  }
+  return overlaid;
+}
+
 export function materializeRef(repoRoot: string, ref: string, cacheDir: string): MaterializedRef {
   const commit = resolveCommit(repoRoot, ref);
   const dir = join(cacheDir, commit);
   const marker = join(dir, '.eval-harness-ready.json');
   if (existsSync(marker)) {
-    // Overlaid files are this checkout's harness, not the ref's code: refresh
-    // them so a cached tree never runs a stale worker.
-    const overlaid = HARNESS_FILES.filter((f) => existsSync(join(dir, `${f}.overlay`)));
-    for (const file of overlaid) cpSync(join(repoRoot, file), join(dir, file));
-    return { ref, commit, dir, overlaid: [...overlaid] };
+    return { ref, commit, dir, overlaid: overlayHarness(repoRoot, dir) };
   }
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -128,15 +143,7 @@ export function materializeRef(repoRoot: string, ref: string, cacheDir: string):
   });
   execFileSync('bash', ['-c', `git archive ${commit} -- ${present.join(' ')} | tar -x -C "${dir}"`], { cwd: repoRoot, stdio: 'inherit' });
 
-  const overlaid: string[] = [];
-  for (const file of HARNESS_FILES) {
-    const at = join(dir, file);
-    if (existsSync(at)) continue;
-    mkdirSync(dirname(at), { recursive: true });
-    cpSync(join(repoRoot, file), at);
-    writeFileSync(`${at}.overlay`, '');
-    overlaid.push(file);
-  }
+  const overlaid = overlayHarness(repoRoot, dir);
   for (const nm of nodeModulesDirs(repoRoot)) mirrorNodeModules(repoRoot, dir, nm);
   writeFileSync(marker, JSON.stringify({ ref, commit, overlaid }, null, 2));
   return { ref, commit, dir, overlaid };

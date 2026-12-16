@@ -6,7 +6,7 @@ import { buildAdjudicationPrompt, buildLabelPrompt, extractRouterTurns, parseLab
 import { fitTau, renderRouterReport, scoreRouter, type RouterPrediction } from '../lib/eval-harness/router-score';
 import { LABEL_IDS, ROUTER_TAXONOMY } from '../lib/eval-harness/router-taxonomy';
 import { buildJobs, inferAgentConfig, parseJobId, parseVariant, pendingJobs } from '../lib/eval-harness/replay-jobs';
-import { planLink } from '../lib/eval-harness/refs';
+import { overlayHarness, planLink } from '../lib/eval-harness/refs';
 import { chat, claudeCliChat, complete, ENDPOINT_KEY_NAMES, mapLimit, parseEnvKeys, resolveEndpoint } from '../lib/eval-harness/openrouter';
 import type { ReplayCase } from '../lib/eval-harness/cases';
 
@@ -464,5 +464,28 @@ describe('resuming a replay run', () => {
 
   it('given no results yet, should keep every job', () => {
     expect(pendingJobs([{ id: 'a::0' }], '')).toHaveLength(1);
+  });
+});
+
+describe('harness overlay', () => {
+  it("given a tree that has its own copy of one file, an overlaid copy of another and lacks a third, should refresh the overlaid one, add the missing one and leave the ref's own alone", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const repo = mkdtempSync(join(tmpdir(), 'overlay-repo-'));
+    const tree = mkdtempSync(join(tmpdir(), 'overlay-tree-'));
+    for (const f of ['a.ts', 'h/b.ts', 'h/c.ts']) {
+      mkdirSync(join(repo, f, '..'), { recursive: true });
+      writeFileSync(join(repo, f), `new ${f}`);
+    }
+    writeFileSync(join(tree, 'a.ts'), 'ref a');
+    mkdirSync(join(tree, 'h'));
+    writeFileSync(join(tree, 'h/b.ts'), 'stale b');
+    writeFileSync(join(tree, 'h/b.ts.overlay'), '');
+    expect(overlayHarness(repo, tree, ['a.ts', 'h/b.ts', 'h/c.ts'])).toEqual(['h/b.ts', 'h/c.ts']);
+    expect(readFileSync(join(tree, 'a.ts'), 'utf8')).toBe('ref a');
+    expect(readFileSync(join(tree, 'h/b.ts'), 'utf8')).toBe('new h/b.ts');
+    expect(readFileSync(join(tree, 'h/c.ts'), 'utf8')).toBe('new h/c.ts');
+    expect(existsSync(join(tree, 'h/c.ts.overlay'))).toBe(true);
   });
 });
