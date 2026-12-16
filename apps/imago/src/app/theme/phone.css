@@ -1,27 +1,27 @@
-/* Imago on a phone (the phone frame, data-tier="phone"): a white ground with neutral greys in
-   light (a warm charcoal in dark), and layers that separate by tone and soft shadow rather than by
-   1px rules. Raised is white and lifted by its shadow; sunken and overlay step down in grey, a
-   clear step apart. The desktop frame keeps PageSpace's cool neutrals; only the phone takes these,
-   by redefining the shared tokens inside its frame, so every phone screen (Imago's own and the
-   retained classic surfaces in it) changes with no per-component colours. Blue stays the accent: focus, selection, links and counts. */
+/* Imago on a phone (the phone frame, data-tier="phone"): in light, the app's own ice-blue ground
+   (desktop's --surface) with cool greys; in dark, a warm charcoal. Layers separate by tone and soft
+   shadow rather than by 1px rules: raised is white, so the chat bubbles, the composer and Ask sit
+   visibly on the ground; sunken and overlay step down from it. Only the phone takes these, by
+   redefining the shared tokens inside its frame, so every phone screen (Imago's own and the
+   retained classic surfaces in it) changes with no per-component colours. Blue stays the accent:
+   focus, selection, links and counts. */
 :root {
-  --phone-ground: light-dark(oklch(1 0 0), oklch(0.185 0.004 75));
+  --phone-ground: light-dark(oklch(0.98 0.003 230), oklch(0.185 0.004 75));
   --phone-raised: light-dark(oklch(1 0 0), oklch(0.235 0.005 75));
-  --phone-sunken: light-dark(oklch(0.965 0 0), oklch(0.155 0.003 75));
-  --phone-overlay: light-dark(oklch(0.93 0 0), oklch(0.285 0.005 75));
-  --phone-border: light-dark(oklch(0.89 0 0), oklch(0.33 0.005 75));
-  --phone-border-strong: light-dark(oklch(0.8 0 0), oklch(0.43 0.005 75));
-  --phone-hairline: light-dark(oklch(0.2 0 0 / 0.08), oklch(0.95 0.01 85 / 0.08));
-  --phone-fill: light-dark(oklch(0.2 0 0 / 0.05), oklch(0.95 0.01 85 / 0.07));
-  --phone-ink: light-dark(oklch(0.2 0 0), oklch(0.96 0.004 85));
-  --phone-ink-muted: light-dark(oklch(0.47 0 0), oklch(0.74 0.008 80));
-  --phone-ink-faint: light-dark(oklch(0.57 0 0), oklch(0.6 0.008 80));
-  /* The scrim behind the drawer and sheets: a neutral dim. */
-  --phone-scrim: light-dark(oklch(0.2 0 0 / 0.24), oklch(0 0 0 / 0.45));
-  /* The one shadow colour: a neutral grey in light (a touch firmer, since the white raised layer
-     sits on a white ground and its shadow is what lifts it), plain black in dark. */
-  --phone-shade: light-dark(oklch(0.2 0 0 / 0.08), oklch(0 0 0 / 0.35));
-  --phone-shade-deep: light-dark(oklch(0.2 0 0 / 0.16), oklch(0 0 0 / 0.5));
+  --phone-sunken: light-dark(oklch(0.955 0.004 230), oklch(0.155 0.003 75));
+  --phone-overlay: light-dark(oklch(0.925 0.005 230), oklch(0.285 0.005 75));
+  --phone-border: light-dark(oklch(0.89 0.005 230), oklch(0.33 0.005 75));
+  --phone-border-strong: light-dark(oklch(0.8 0.006 230), oklch(0.43 0.005 75));
+  --phone-hairline: light-dark(oklch(0.2 0.01 230 / 0.08), oklch(0.95 0.01 85 / 0.08));
+  --phone-fill: light-dark(oklch(0.2 0.01 230 / 0.05), oklch(0.95 0.01 85 / 0.07));
+  --phone-ink: light-dark(oklch(0.15 0.01 220), oklch(0.96 0.004 85));
+  --phone-ink-muted: light-dark(oklch(0.48 0.015 220), oklch(0.74 0.008 80));
+  --phone-ink-faint: light-dark(oklch(0.6 0.01 220), oklch(0.6 0.008 80));
+  /* The scrim behind the drawer and sheets: a cool dim. */
+  --phone-scrim: light-dark(oklch(0.2 0.01 240 / 0.24), oklch(0 0 0 / 0.45));
+  /* The one shadow colour: a cool slate in light, plain black in dark. */
+  --phone-shade: light-dark(oklch(0.25 0.02 240 / 0.07), oklch(0 0 0 / 0.35));
+  --phone-shade-deep: light-dark(oklch(0.25 0.02 240 / 0.14), oklch(0 0 0 / 0.5));
   /* The two lifts, as variables the retained surfaces reach too (they have no imago theme). */
   --phone-lift: 0 1px 2px var(--phone-shade), 0 4px 14px var(--phone-shade);
   --phone-float: 0 1px 2px var(--phone-shade), 0 12px 32px var(--phone-shade-deep);
