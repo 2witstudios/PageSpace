@@ -811,4 +811,47 @@ describe('Keep-alive — a paired computer stays connected while Desktop runs', 
     expect(log).not.toMatch(/restarting in/);
   });
 
+
+  test('a login that expires on its own leaves the running worker connected', async () => {
+    const { bridge, child } = await pairedAndConnected();
+    await bridge.withLocalBridgeLoginEnded(() => undefined);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(child.kill).not.toHaveBeenCalled();
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Connected');
+  });
+
+  test('a login that expires while a restart is waiting keeps the restart', async () => {
+    const { child } = await pairedAndConnected();
+    child.emit('close', 1, null);
+    const bridge = await loadBridge();
+    await bridge.withLocalBridgeLoginEnded(() => undefined);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(deps.fork).toHaveBeenCalledTimes(2);
+  });
+
+  test('a login that expires abandons what needed it: an open consent dialog is aborted', async () => {
+    const { bridge, state } = await pairedAndConnected();
+    // A pairing made before levels, reconnecting: its owner is asked for a level, with the login.
+    menuAction(bridge, 'Disconnect');
+    await vi.waitFor(() => {
+      const submenu = bridge.localBridgeMenuItems()[0].submenu;
+      expect(Array.isArray(submenu) && submenu.find((entry) => entry.label === 'Reconnect')?.enabled).toBe(true);
+    });
+    const { accessLevel: _level, ...older } = JSON.parse(state.saved());
+    state.replace(older);
+    deps.fetch.mockImplementation(async () => Response.json({ enrolled: true, accessLevel: null }));
+    let answer: (raw: string | null) => void = () => {};
+    deps.consent.mockImplementationOnce(() => new Promise<string | null>((resolve) => { answer = resolve; }));
+    menuAction(bridge, 'Reconnect');
+    await vi.waitFor(() => expect(deps.consent).toHaveBeenCalledTimes(2));
+
+    await bridge.withLocalBridgeLoginEnded(() => undefined);
+    answer(JSON.stringify({ accessLevel: 'full_access' }));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    // The answer reached after the login ended changes nothing and starts nothing.
+    expect(deps.fork).toHaveBeenCalledOnce();
+    expect(JSON.parse(state.saved())).not.toHaveProperty('accessLevel');
+  });
+
 });

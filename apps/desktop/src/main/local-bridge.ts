@@ -421,6 +421,22 @@ export async function withLocalBridgesStopped<T>(action: () => T | Promise<T>): 
   }
 }
 
+/**
+ * The window's login ended on its own — expired, or refreshed away — rather
+ * than the owner signing out. What needed that login is abandoned: a pairing
+ * or consent dialog in progress, and a reconnect still confirming. A running
+ * worker and a waiting restart are left alone: they authenticate with the
+ * computer's machine key, so the computer stays connected (a sign-out, a
+ * deployment change and quit go through `withLocalBridgesStopped`).
+ */
+export async function withLocalBridgeLoginEnded<T>(action: () => T | Promise<T>): Promise<T> {
+  generation += 1;
+  permissionDialogs.abortAll();
+  updateMenu();
+  await permissionSave?.catch(() => undefined);
+  return action();
+}
+
 export function prepareLocalBridgeQuit(): Promise<void> {
   if (quitShutdown) return quitShutdown;
   setIsQuitting(true);
@@ -482,11 +498,11 @@ function scheduleRestart(envId: string, pairing: SavedPairing): number {
   const attempt = failures.get(envId) ?? 0;
   failures.set(envId, attempt + 1);
   const delay = restartDelay(attempt);
-  const expectedGeneration = generation;
+  // Not tied to `generation`: a login that ends on its own must not drop it. Every real stop cancels it instead.
   const timer = setTimeout(() => {
     if (restarts.get(envId) !== timer) return;
     restarts.delete(envId);
-    if (generation !== expectedGeneration || isQuitting || suspensions > 0 || removing.has(envId) ||
+    if (isQuitting || suspensions > 0 || removing.has(envId) ||
       running.has(envId) || starting.has(envId) || stopping.has(envId)) {
       updateMenu();
       return;

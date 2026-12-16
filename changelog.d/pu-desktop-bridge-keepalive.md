@@ -1,4 +1,4 @@
 - **Desktop: a paired computer stays connected while PageSpace Desktop is running.** Before, a computer could drop off after a few days with nothing on screen, and you had to pair it again. It now keeps its connection for as long as the app runs.
-  - **Signing out of the app window, or a login that expires or refreshes, no longer disconnects the computer.** The connection uses the computer's own key, not your login.
+  - **A login that expires or refreshes no longer disconnects the computer.** The connection uses the computer's own key, not your login. Signing out on purpose still disconnects it.
   - **If the connection stops unexpectedly, Desktop restarts it on its own.** It retries after 1 second, then waits twice as long each time, up to a minute between tries. It stays stopped only when you choose Disconnect, sign out or quit, when the computer is removed or revoked in PageSpace, when its folder is gone, or when another connection takes over.
   - **Desktop keeps a log of the connection.** `local-bridge.log` is in the app's logs folder (`~/Library/Logs/PageSpace` on macOS). It records why a connection stopped, with no keys, tokens or login details.
