@@ -74,6 +74,8 @@ import type {
   RunCommandArgs,
   WriteFileEntry,
   FsOpOptions,
+  DuplexExec,
+  DuplexExecArgs,
 } from './types';
 import { SandboxProvisionError, type SandboxCreateOptions } from '../sandbox-options';
 import { loggers } from '../../../logging/logger-config';
@@ -733,6 +735,84 @@ export function runSpawned(
   });
 }
 
+/**
+ * The account relay's duplex exec on a Sprite (ADR 0012). The SDK's `spawn`
+ * opens a non-TTY exec whose stdin stays open (`stdin=true` on the exec URL),
+ * over the org-token-authenticated channel the server owns: the guest cannot
+ * open, forge or address it.
+ *
+ * A drop BEFORE the socket opened is the cold-start wake (it never ran the
+ * command), so it re-spawns on a fresh socket with the same backoff the batch
+ * path uses; a drop after it may have run the command and is reported, never
+ * retried. Listeners are registered once and follow the current command.
+ */
+export function openSpawnedDuplex(
+  spawnFn: () => SpriteCommandLike,
+  { maxAttempts = MAX_EXEC_ATTEMPTS, baseDelayMs = RETRY_BASE_DELAY_MS }: { maxAttempts?: number; baseDelayMs?: number } = {},
+): DuplexExec {
+  const listeners = {
+    stdout: [] as Array<(chunk: Buffer) => void>,
+    stderr: [] as Array<(chunk: Buffer) => void>,
+    exit: [] as Array<(code: number) => void>,
+    error: [] as Array<(error: unknown) => void>,
+  };
+  let current: SpriteCommandLike;
+  let attempt = 0;
+  let killed = false;
+
+  const start = () => {
+    attempt += 1;
+    const command = spawnFn();
+    current = command;
+    let opened = false;
+    const live = () => current === command;
+    command.on('spawn', () => {
+      opened = true;
+    });
+    command.stdout.on('data', (chunk) => {
+      opened = true;
+      if (live()) for (const listener of listeners.stdout) listener(toBuffer(chunk));
+    });
+    command.stderr.on('data', (chunk) => {
+      opened = true;
+      if (live()) for (const listener of listeners.stderr) listener(toBuffer(chunk));
+    });
+    command.on('exit', (code) => {
+      if (live()) for (const listener of listeners.exit) listener(code);
+    });
+    command.on('error', (error) => {
+      if (!live()) return;
+      if (!opened && !killed && attempt < maxAttempts) {
+        setTimeout(() => {
+          if (!killed) start();
+        }, wakeRetryDelayMs(attempt, baseDelayMs));
+        return;
+      }
+      for (const listener of listeners.error) listener(opened ? error : asPreOpenDrop(error));
+    });
+  };
+  start();
+
+  return {
+    write(data) {
+      if (current.stdin === undefined) throw new Error('This exec has no stdin; the relay cannot answer the guest.');
+      current.stdin.write(data);
+    },
+    onStdout: (listener) => void listeners.stdout.push(listener),
+    onStderr: (listener) => void listeners.stderr.push(listener),
+    onExit: (listener) => void listeners.exit.push(listener),
+    onError: (listener) => void listeners.error.push(listener),
+    kill() {
+      killed = true;
+      try {
+        current.kill('SIGKILL');
+      } catch {
+        // Best-effort: the socket closes on its own.
+      }
+    },
+  };
+}
+
 // Cold-start exec retry. A hibernated Sprite has NO explicit wake API — an
 // incoming request to it (i.e. any exec) wakes it automatically
 // (docs.sprites.dev/concepts/lifecycle), so the FIRST REAL operation is the
@@ -1246,6 +1326,13 @@ function wrap(sprite: SpriteInstanceLike, egressPolicyToken?: string): Executabl
         ? () => sprite.spawn(cmd, args, { env })
         : () => sprite.spawn(...spawnWithSelfHealingCwd({ command: cmd, args, cwd }), { env });
       return runSpawnedWithWakeRetry(spawnFn, maxBytes ?? 0, timeoutMs, stdoutSentinel);
+    },
+
+    openDuplexExec({ cmd, args = [], cwd, env }: DuplexExecArgs): DuplexExec {
+      // Same structured spawn and self-healing cwd as `runCommand`; the stdin stays open for the relay.
+      return openSpawnedDuplex(cwd === undefined
+        ? () => sprite.spawn(cmd, [...args], { env })
+        : () => sprite.spawn(...spawnWithSelfHealingCwd({ command: cmd, args, cwd }), { env }));
     },
 
     async writeFiles(files: WriteFileEntry[], options?: FsOpOptions): Promise<void> {

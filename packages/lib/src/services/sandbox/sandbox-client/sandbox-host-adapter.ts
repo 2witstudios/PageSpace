@@ -42,6 +42,8 @@ export function adaptSandboxHandleToExecutableSandbox(handle: SandboxHandle): Ex
     // local env cannot snapshot its filesystem (invariant 12).
     capabilities: handle.capabilities,
     runCommand: (args) => handle.exec(args),
+    // The account relay's channel (ADR 0012), only where the substrate serves one: absent stays absent.
+    ...(handle.openDuplexExec ? { openDuplexExec: handle.openDuplexExec.bind(handle) } : {}),
     writeFiles: (files, options) => handle.writeFiles(files, options),
     readFileToBuffer: (args) => handle.readFile(args),
     createCheckpoint: (comment) => handle.createCheckpoint(comment),

@@ -3596,6 +3596,36 @@
       "import": "./dist/agent-accounts/to-http-request-tool-result.js",
       "require": "./dist/agent-accounts/to-http-request-tool-result.js"
     },
+    "./agent-accounts/script-relay/decide-relay-admission": {
+      "types": "./dist/agent-accounts/script-relay/decide-relay-admission.d.ts",
+      "import": "./dist/agent-accounts/script-relay/decide-relay-admission.js",
+      "require": "./dist/agent-accounts/script-relay/decide-relay-admission.js"
+    },
+    "./agent-accounts/script-relay/decide-relay-request": {
+      "types": "./dist/agent-accounts/script-relay/decide-relay-request.d.ts",
+      "import": "./dist/agent-accounts/script-relay/decide-relay-request.js",
+      "require": "./dist/agent-accounts/script-relay/decide-relay-request.js"
+    },
+    "./agent-accounts/script-relay/guest-stub": {
+      "types": "./dist/agent-accounts/script-relay/guest-stub.d.ts",
+      "import": "./dist/agent-accounts/script-relay/guest-stub.js",
+      "require": "./dist/agent-accounts/script-relay/guest-stub.js"
+    },
+    "./agent-accounts/script-relay/run-relay-session": {
+      "types": "./dist/agent-accounts/script-relay/run-relay-session.d.ts",
+      "import": "./dist/agent-accounts/script-relay/run-relay-session.js",
+      "require": "./dist/agent-accounts/script-relay/run-relay-session.js"
+    },
+    "./agent-accounts/script-relay/summarize-relay-run": {
+      "types": "./dist/agent-accounts/script-relay/summarize-relay-run.d.ts",
+      "import": "./dist/agent-accounts/script-relay/summarize-relay-run.js",
+      "require": "./dist/agent-accounts/script-relay/summarize-relay-run.js"
+    },
+    "./agent-accounts/script-relay/relay-frames": {
+      "types": "./dist/agent-accounts/script-relay/relay-frames.d.ts",
+      "import": "./dist/agent-accounts/script-relay/relay-frames.js",
+      "require": "./dist/agent-accounts/script-relay/relay-frames.js"
+    },
     "./organizations/policies": {
       "types": "./dist/organizations/policies.d.ts",
       "import": "./dist/organizations/policies.js",
