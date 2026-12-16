@@ -23,6 +23,8 @@
 import type { ModelMessage, SystemModelMessage, UIMessage } from 'ai';
 import { buildExperienceNudge } from './experience-nudge';
 import { isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
+import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
+import { buildReachMapPrompt } from './reach-map-prompt';
 import {
   buildSystemPrompt,
   buildPersonalizationPrompt,
@@ -49,6 +51,12 @@ interface SharedAgentPromptInput {
    * no caller freezes the environment as it looked when the module loaded.
    */
   readonly codeExecutionEnabled?: boolean;
+  /**
+   * Whether personal computers can be enrolled on this deployment at all
+   * (`LOCAL_ENVS_ENABLED`). Defaults to the environment switch, read per call
+   * like `codeExecutionEnabled`. Gates the computers line of the reach map.
+   */
+  readonly localEnvsEnabled?: boolean;
   /**
    * `null` and `undefined` both mean "none". Both callers load this from a
    * repository that returns `null`, so the coercion happens once here rather
@@ -198,6 +206,15 @@ function presentationGuidance(names: readonly string[]): string {
 
 export function buildAgentSystemPrompt(input: AgentSystemPromptInput): string {
   const codeExecutionEnabled = input.codeExecutionEnabled ?? isCodeExecutionEnabled();
+  // The turn-one map of what this agent can reach (reach-map-prompt.ts). Like
+  // the skill catalog it is capability metadata, not persona, so it goes ahead
+  // of the catalog on every branch, a custom-prompt agent included. It depends
+  // only on the tool set and two deployment switches, so it is prefix-stable.
+  const reachMap = buildReachMapPrompt({
+    allowedToolNames: input.allowedToolNames,
+    surface: input.surface,
+    localEnvsEnabled: input.localEnvsEnabled ?? isLocalEnvsEnabled(),
+  });
 
   if (input.surface === 'global') {
     const base = buildSystemPrompt(
@@ -229,6 +246,7 @@ export function buildAgentSystemPrompt(input: AgentSystemPromptInput): string {
       (input.agentAwareness ? '\n\n' + input.agentAwareness : '') +
       input.pageTree +
       (input.nonCoreToolNames ? '\n\n' + input.nonCoreToolNames : '') +
+      reachMap +
       input.skillCatalog +
       input.activePlan +
       (input.agentMemory ?? '') + presentationGuidance(input.allowedToolNames)
@@ -268,6 +286,7 @@ export function buildAgentSystemPrompt(input: AgentSystemPromptInput): string {
 
   // Cross-drive membership applies uniformly, unlike drivePromptPrefix above.
   systemPrompt = input.memberDriveContextPrefix + systemPrompt;
+  systemPrompt += reachMap;
   systemPrompt += input.skillCatalog;
   systemPrompt += input.activePlan;
 

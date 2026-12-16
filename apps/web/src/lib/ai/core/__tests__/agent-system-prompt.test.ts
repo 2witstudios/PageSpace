@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { buildAgentSystemPrompt } from '../prompt-assembly';
 import { buildSystemPrompt, buildPersonalizationPrompt } from '../system-prompt';
 import { buildInlineInstructions, buildGlobalAssistantInstructions } from '../inline-instructions';
+import { buildReachMapPrompt } from '../reach-map-prompt';
 
 /** Distinctive, so an assertion about ordering cannot pass by accident. */
 const BLOCKS = {
@@ -35,6 +36,7 @@ const pageInput = (over: Record<string, unknown> = {}) =>
     surface: 'page' as const,
     readOnly: false,
     codeExecutionEnabled: false,
+    localEnvsEnabled: false,
     allowedToolNames: TOOL_NAMES,
     skillCatalog: BLOCKS.skillCatalog,
     activePlan: BLOCKS.activePlan,
@@ -51,6 +53,7 @@ const globalInput = (over: Record<string, unknown> = {}) =>
     surface: 'global' as const,
     readOnly: false,
     codeExecutionEnabled: false,
+    localEnvsEnabled: false,
     allowedToolNames: TOOL_NAMES,
     skillCatalog: BLOCKS.skillCatalog,
     activePlan: BLOCKS.activePlan,
@@ -65,6 +68,9 @@ const globalInput = (over: Record<string, unknown> = {}) =>
   }) as Parameters<typeof buildAgentSystemPrompt>[0];
 
 /** The order of a set of substrings within one string, as they actually appear. */
+const reachMap = (surface: 'page' | 'global') =>
+  buildReachMapPrompt({ allowedToolNames: TOOL_NAMES, surface, localEnvsEnabled: false });
+
 const orderOf = (haystack: string, needles: string[]) =>
   [...needles].sort((a, b) => haystack.indexOf(a) - haystack.indexOf(b));
 
@@ -75,6 +81,7 @@ describe('buildAgentSystemPrompt — the page surface', () => {
     let expected = buildSystemPrompt(false, undefined, false, TOOL_NAMES);
     expected += buildInlineInstructions(TOOL_NAMES);
     expected = BLOCKS.memberDriveContextPrefix + expected;
+    expected += reachMap('page');
     expected += BLOCKS.skillCatalog;
     expected += BLOCKS.activePlan;
     expected = expected + BLOCKS.pageTree + BLOCKS.agentMemory + BLOCKS.toolDiscovery;
@@ -87,6 +94,7 @@ describe('buildAgentSystemPrompt — the page surface', () => {
 
     let expected = BLOCKS.drivePromptPrefix + custom;
     expected = BLOCKS.memberDriveContextPrefix + expected;
+    expected += reachMap('page');
     expected += BLOCKS.skillCatalog;
     expected += BLOCKS.activePlan;
     expected = expected + BLOCKS.pageTree + BLOCKS.agentMemory + BLOCKS.toolDiscovery;
@@ -194,6 +202,28 @@ describe('buildAgentSystemPrompt — the page surface', () => {
   });
 });
 
+describe('buildAgentSystemPrompt — the reach map', () => {
+  it('should carry the YOUR REACH block ahead of the skill catalog on every branch', () => {
+    for (const assembled of [
+      buildAgentSystemPrompt(pageInput()),
+      buildAgentSystemPrompt(pageInput({ customSystemPrompt: 'You are a bot.' })),
+      buildAgentSystemPrompt(globalInput()),
+    ]) {
+      expect(assembled).toContain('YOUR REACH');
+      expect(orderOf(assembled, ['YOUR REACH', BLOCKS.skillCatalog])).toEqual(['YOUR REACH', BLOCKS.skillCatalog]);
+    }
+  });
+
+  it("should tell the person's assistant, but not a page agent, that their computers are in reach", () => {
+    const sandbox = [...TOOL_NAMES, 'list_environments', 'bash'];
+    const global = buildAgentSystemPrompt(globalInput({ allowedToolNames: sandbox, localEnvsEnabled: true }));
+    const page = buildAgentSystemPrompt(pageInput({ allowedToolNames: sandbox, localEnvsEnabled: true }));
+    expect(global).toContain('YOUR COMPUTERS');
+    expect(page).not.toContain('YOUR COMPUTERS');
+    expect(page).toMatch(/cannot reach the person's own computers/);
+  });
+});
+
 describe('buildAgentSystemPrompt — the global surface', () => {
   it('should reproduce the assembly byte for byte', () => {
     const base = buildSystemPrompt(false, undefined, false, TOOL_NAMES);
@@ -212,6 +242,7 @@ describe('buildAgentSystemPrompt — the global surface', () => {
           BLOCKS.pageTree +
           '\n\n' +
           BLOCKS.nonCoreToolNames +
+          reachMap('global') +
           BLOCKS.skillCatalog +
           BLOCKS.activePlan,
       ),

@@ -376,10 +376,10 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
   return {
     list_environments: tool({
       description:
-        'List the environments you can run in, and the id of each. ' +
-        'Call this to choose an alternate machine, or again if an explicit environment id is refused. ' +
+        'List the environments you can run in, and the id of each: cloud sandboxes, and the person\'s own computers (local environments) that they connected and let you use. ' +
+        'Call this to choose an alternate machine, to work on the person\'s computer, or again if an explicit environment id is refused. ' +
         'Omit the id to use the conversation’s machine. For an alternate machine, copy an id from the output exactly. ' +
-        'Never construct, guess, shorten or infer an environment id, and never reuse one from an earlier conversation — an id that did not come from this list does not exist and the call will be refused. ' +
+        'Never construct, guess, shorten or infer an environment id, and never reuse one from an earlier conversation — an id that did not come from this list (or from YOUR COMPUTERS in this turn\'s context) does not exist and the call will be refused. ' +
         'Use the label, not the id, when you talk to the person about where something ran.',
       inputSchema: z.object({}).strict(),
       execute: async (_input, options): Promise<EnvironmentDirectory | { success: false; error: string; retryAfter?: number }> => {

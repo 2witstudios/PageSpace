@@ -197,6 +197,19 @@ export async function listOwnerMachines(ownerId: string): Promise<Array<{ env: D
   return rows.map(({ env, local }) => ({ env: toDriveEnvDTO(env, localFactsFor(env, local, liveConnection(env.id), now)), driveId: env.driveId }));
 }
 
+/**
+ * The machines a user OWNS with the one fact the DTO folds away: whether each
+ * was revoked (a revoked machine reads as `disconnected`). The agent's YOUR
+ * COMPUTERS block reads this, so a revoked computer is left out instead of being
+ * described as one the person could switch back on.
+ */
+export async function listOwnerMachineFacts(ownerId: string): Promise<Array<{ env: DriveEnvDTO; revoked: boolean }>> {
+  const [store, liveConnection] = await Promise.all([getDriveEnvStore(), liveConnectionReader()]);
+  const rows = await store.listLocalByOwner(ownerId);
+  const now = Date.now();
+  return rows.map(({ env, local }) => ({ env: toDriveEnvDTO(env, localFactsFor(env, local, liveConnection(env.id), now)), revoked: local.revokedAt !== null }));
+}
+
 /** Activity across every machine a user OWNS, newest first — the account page's read. */
 export async function listOwnerActivity(input: { ownerId: string; limit?: number }): Promise<DriveEnvActivityDTO[]> {
   const rows = await (await getGrantAuditStore()).listForOwner({ ownerId: input.ownerId, limit: input.limit ?? GRANT_AUDIT_LIST_LIMIT });

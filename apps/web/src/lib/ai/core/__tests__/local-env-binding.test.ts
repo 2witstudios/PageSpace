@@ -9,6 +9,8 @@ import {
   withEnvApprovalTool,
   type LocalEnvBindingDeps,
   type SessionEnvironmentPromptDeps,
+  resolveComputersPrompt,
+  type ComputersPromptDeps,
 } from '../local-env-binding';
 import type { DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
 
@@ -94,5 +96,48 @@ describe('resolveSessionEnvironmentPrompt', () => {
     ['a lookup that throws', 'conv_1', promptDeps({ readEnv: async () => { throw new Error('db down'); } })],
   ])('given %s, should add no block', async (_label, conversationId, d) => {
     expect(await resolveSessionEnvironmentPrompt(conversationId, d)).toBe('');
+  });
+});
+
+describe('resolveComputersPrompt', () => {
+  const machine = (over: Partial<Extract<DriveEnvDTO, { substrate: 'local' }>> = {}, revoked = false) => ({
+    env: { ...LOCAL_DTO, ...over } as DriveEnvDTO,
+    revoked,
+  });
+  const computersDeps = (machines: Array<{ env: DriveEnvDTO; revoked: boolean }>): ComputersPromptDeps => ({
+    listOwnerMachines: async () => machines,
+  });
+
+  it('given a reachable connected machine, should list it with its id and allowed operations', async () => {
+    const prompt = await resolveComputersPrompt({ ownerId: 'user_1', reachableEnvIds: new Set(['env_1']), boundEnvId: null }, computersDeps([machine()]));
+    expect(prompt).toContain('"jono-macstudio"');
+    expect(prompt).toContain('environmentId "env_1"');
+    expect(prompt).toContain('read files, run commands');
+  });
+
+  it('given a machine the reach decision left out, should say it is not available and withhold its id', async () => {
+    const prompt = await resolveComputersPrompt({ ownerId: 'user_1', reachableEnvIds: new Set(), boundEnvId: null }, computersDeps([machine()]));
+    expect(prompt).toMatch(/not available to you/);
+    expect(prompt).not.toContain('env_1');
+  });
+
+  it('given a revoked machine, should leave it out entirely', async () => {
+    const prompt = await resolveComputersPrompt(
+      { ownerId: 'user_1', reachableEnvIds: new Set(), boundEnvId: null },
+      computersDeps([machine({}, true)]),
+    );
+    expect(prompt).toMatch(/^YOUR COMPUTERS: none/);
+  });
+
+  it('given no machines, should say what to tell the person', async () => {
+    expect(await resolveComputersPrompt({ ownerId: 'user_1', reachableEnvIds: new Set(), boundEnvId: null }, computersDeps([]))).toMatch(/^YOUR COMPUTERS: none/);
+  });
+
+  it('given a lookup that throws, should add nothing rather than guess', async () => {
+    const prompt = await resolveComputersPrompt(
+      { ownerId: 'user_1', reachableEnvIds: new Set(), boundEnvId: null },
+      { listOwnerMachines: async () => { throw new Error('db down'); } },
+    );
+    expect(prompt).toBe('');
   });
 });

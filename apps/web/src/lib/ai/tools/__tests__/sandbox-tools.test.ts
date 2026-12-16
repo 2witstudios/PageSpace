@@ -467,6 +467,13 @@ describe('list_environments — the ONLY place an environment id comes from (lea
     expect(description).toMatch(/never construct, guess, shorten or infer/i);
     expect(description).toMatch(/refused/i);
   });
+
+  it("the description says the list includes the person's own computers, so 'do X on my computer' leads here", () => {
+    const tools = createSandboxTools({ gateDiscovery: okGate, resolveEnvironment: ownSandbox, listEnvironments: noEnvironments, runDeps: () => fakeRunDeps(), resolveContext: okResolve, gate: okGate });
+    const description = (tools.list_environments as { description?: string }).description ?? '';
+    expect(description).toMatch(/person's own computers/i);
+    expect(description).toMatch(/cloud sandboxes/i);
+  });
 });
 
 describe('optional opaque environment addressing', () => {

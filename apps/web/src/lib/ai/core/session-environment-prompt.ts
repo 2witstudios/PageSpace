@@ -39,7 +39,7 @@ const OP_WORDS: Record<GrantOp, string> = {
   pty_open: 'open terminals',
 };
 
-function describeOps(ops: readonly GrantOp[]): string {
+export function describeOps(ops: readonly GrantOp[]): string {
   if (ops.length === 0) return 'nothing yet: its owner has not allowed any operation';
   return ops.map((op) => OP_WORDS[op]).join(', ');
 }

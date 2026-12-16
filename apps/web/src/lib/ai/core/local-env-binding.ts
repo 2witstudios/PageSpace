@@ -2,6 +2,7 @@ import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import type { DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
 import { ADDRESSED_SANDBOX_TOOL_NAMES } from '@/lib/ai/tools/sandbox-tools';
 import { buildSessionEnvironmentPrompt } from './session-environment-prompt';
+import { buildComputersPrompt } from './reach-map-prompt';
 
 /**
  * Is this conversation's bound session on a LOCAL environment? (GA wave 2)
@@ -82,6 +83,19 @@ export async function withEnvApprovalTool<T extends Record<string, unknown>>(
     alternateLocal = alternate.some((env) => env.substrate === 'local');
     if (bound) environmentPrompt = await resolveSessionEnvironmentPromptForConversation(conversationId);
     else if (session?.envId) environmentPrompt = 'SESSION ENVIRONMENT: The bound environment is unavailable to this assistant. The binding remains in place.';
+    // YOUR COMPUTERS rides the same block (reach-map-prompt.ts): only for an
+    // assistant holding a tool that can address one, and only where personal
+    // computers can be enrolled at all. Reachability is the listing above, so
+    // an id is shown only where a call would be accepted.
+    const { isLocalEnvsEnabled } = await import('@pagespace/lib/services/drive-envs/local-envs-enabled');
+    if (addressedTools && isLocalEnvsEnabled()) {
+      const computersPrompt = await resolveComputersPromptForOwner({
+        ownerId: actor.userId,
+        reachableEnvIds: new Set(alternate.filter((env) => env.substrate === 'local').map((env) => env.id)),
+        boundEnvId: session?.envId ?? null,
+      });
+      environmentPrompt = [environmentPrompt, computersPrompt].filter(Boolean).join('\n\n');
+    }
   } else {
     const [binding, prompt] = await Promise.all([
       resolveLocalEnvBindingForConversation(conversationId),
@@ -149,6 +163,52 @@ export async function resolveSessionEnvironmentPromptForConversation(conversatio
       const { getDriveEnvStore, readEnvDTO } = await import('@/lib/drive-envs/drive-envs-runtime');
       const row = await (await getDriveEnvStore()).findById(envId);
       return row ? readEnvDTO(row) : null;
+    },
+  });
+}
+
+/**
+ * The per-turn YOUR COMPUTERS block for the person's own assistant: every
+ * computer they enrolled, with its live state, and an id only where this
+ * assistant may reach it. Revoked machines are left out. A failed read is
+ * `''`, never a guess: the agent is told about a computer only when the server
+ * knows it.
+ */
+export interface ComputersPromptDeps {
+  readonly listOwnerMachines: (ownerId: string) => Promise<ReadonlyArray<{ env: DriveEnvDTO; revoked: boolean }>>;
+}
+
+export async function resolveComputersPrompt(
+  input: { ownerId: string; reachableEnvIds: ReadonlySet<string>; boundEnvId: string | null },
+  deps: ComputersPromptDeps,
+): Promise<string> {
+  try {
+    const machines = await deps.listOwnerMachines(input.ownerId);
+    const computers = machines.flatMap(({ env, revoked }) =>
+      env.substrate === 'local' && !revoked
+        ? [{
+            id: env.id,
+            label: env.label,
+            enrolled: env.enrolled,
+            connection: env.status,
+            paused: env.paused,
+            allowedOps: env.serverPolicy.ops,
+            reachable: input.reachableEnvIds.has(env.id),
+          }]
+        : [],
+    );
+    return buildComputersPrompt({ computers, boundEnvId: input.boundEnvId });
+  } catch {
+    return '';
+  }
+}
+
+/** The production read: the owner's machines from the drive-env store, loaded lazily. */
+export async function resolveComputersPromptForOwner(input: { ownerId: string; reachableEnvIds: ReadonlySet<string>; boundEnvId: string | null }): Promise<string> {
+  return resolveComputersPrompt(input, {
+    listOwnerMachines: async (ownerId) => {
+      const { listOwnerMachineFacts } = await import('@/lib/drive-envs/drive-envs-runtime');
+      return listOwnerMachineFacts(ownerId);
     },
   });
 }
