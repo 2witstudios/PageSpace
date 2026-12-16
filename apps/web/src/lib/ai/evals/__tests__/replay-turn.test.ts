@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MockLanguageModelV3 } from 'ai/test';
 import { tool, type ModelMessage } from 'ai';
 import { z } from 'zod';
-import { runReplayTurn, stepContentToParts } from '../replay-turn';
+import { runReplayTurn, stepContentToParts } from '../../../../../ai-evals/harness/replay-turn';
 import { createRecordedExecutor, recordingsFrom, stableJson } from '../hermetic-executor';
 import type { ReplaySurface } from '../replay-surface';
 
@@ -135,6 +135,26 @@ describe('recorded executor', () => {
     expect(ex.execute({ toolName: 'read_page', input: { pageId: 'p1' } })).toEqual({ content: 'v1' });
     expect(ex.execute({ toolName: 'replace_lines', input: { pageId: 'p1', startLine: 9 } })).toEqual({ success: true });
     expect(ex.stats()).toEqual({ exact: 0, similar: 1, stub: 1 });
+  });
+
+  it('given a call on the same command, search query, sheet or title, should match the successful recording', () => {
+    const ex = createRecordedExecutor(
+      recordingsFrom([
+        {
+          parts: [
+            { type: 'tool-bash', toolName: 'bash', input: { command: 'npm test' }, state: 'output-available', output: { exitCode: 1, stdout: '2 failed' } },
+            { type: 'tool-multi_drive_search', toolName: 'multi_drive_search', input: { searchQuery: 'invoices' }, state: 'output-available', output: { results: ['r1'] } },
+            { type: 'tool-provision_form_target', toolName: 'provision_form_target', input: { sheetPageId: 's1' }, state: 'output-available', output: { formId: 'f1' } },
+            { type: 'tool-create_page', toolName: 'create_page', input: { title: 'Plan', type: 'DOCUMENT' }, state: 'output-available', output: { id: 'p9' } },
+          ],
+        },
+      ]),
+    );
+    expect(ex.execute({ toolName: 'bash', input: { command: 'npm test', timeout: 600 } })).toEqual({ exitCode: 1, stdout: '2 failed' });
+    expect(ex.execute({ toolName: 'multi_drive_search', input: { searchQuery: 'invoices', limit: 5 } })).toEqual({ results: ['r1'] });
+    expect(ex.execute({ toolName: 'provision_form_target', input: { sheetPageId: 's1', fields: [] } })).toEqual({ formId: 'f1' });
+    expect(ex.execute({ toolName: 'create_page', input: { title: 'Plan', type: 'DOCUMENT', parentId: 'x' } })).toEqual({ id: 'p9' });
+    expect(ex.stats()).toEqual({ exact: 0, similar: 4, stub: 0 });
   });
 
   it('stableJson should ignore key order', () => {

@@ -26,8 +26,8 @@ export const EXPORT_PATHS = ['package.json', 'tsconfig.json', 'apps/web', 'packa
 export const HARNESS_FILES = [
   'apps/web/src/lib/ai/evals/replay-surface.ts',
   'apps/web/src/lib/ai/evals/hermetic-executor.ts',
-  'apps/web/src/lib/ai/evals/replay-turn.ts',
-  'apps/web/src/lib/ai/evals/replay-model.ts',
+  'apps/web/ai-evals/harness/replay-turn.ts',
+  'apps/web/ai-evals/harness/replay-model.ts',
   'apps/web/ai-evals/harness/worker.ts',
   'apps/web/ai-evals/harness/tsconfig.json',
 ] as const;

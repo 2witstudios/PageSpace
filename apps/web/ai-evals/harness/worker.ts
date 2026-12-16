@@ -15,11 +15,11 @@
  * with placeholder connection settings (a pg Pool is constructed at import but
  * never connects), and every tool runs through the recorded executor.
  */
-import { readFile, appendFile, writeFile } from 'node:fs/promises';
+import { readFile, appendFile } from 'node:fs/promises';
 import type { UIMessage } from 'ai';
 import type { ReplayAgentConfig } from '../../src/lib/ai/evals/replay-surface';
 import type { ExecutorStats } from '../../src/lib/ai/evals/hermetic-executor';
-import type { ReplayTurnResult } from '../../src/lib/ai/evals/replay-turn';
+import type { ReplayTurnResult } from './replay-turn';
 
 export interface WorkerJob {
   id: string;
@@ -67,14 +67,13 @@ async function main(): Promise<void> {
 
   const { renderReplaySurface } = await import('../../src/lib/ai/evals/replay-surface');
   const { createRecordedExecutor, recordingsFrom } = await import('../../src/lib/ai/evals/hermetic-executor');
-  const { runReplayTurn } = await import('../../src/lib/ai/evals/replay-turn');
-  const { createReplayModel } = await import('../../src/lib/ai/evals/replay-model');
+  const { runReplayTurn } = await import('./replay-turn');
+  const { createReplayModel } = await import('./replay-model');
 
   const jobs = (await readFile(jobsPath, 'utf8'))
     .split('\n')
     .filter((line) => line.trim())
     .map((line) => JSON.parse(line) as WorkerJob);
-  await writeFile(outPath, '');
 
   const runJob = async (job: WorkerJob): Promise<WorkerResult> => {
     const executor = createRecordedExecutor(recordingsFrom(job.recordedConversation));

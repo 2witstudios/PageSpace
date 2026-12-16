@@ -142,6 +142,8 @@ async function main(): Promise<void> {
   const jobsPath = join(args.out, 'jobs.jsonl');
   const resultsPath = join(args.out, 'results.jsonl');
   await writeFile(jobsPath, `${jobs.map((j) => JSON.stringify(j)).join('\n')}\n`);
+  // The worker appends (so a replay run can resume); a scenario run always starts clean.
+  await writeFile(resultsPath, '');
 
   const tree = args.ref ? materializeRef(REPO_ROOT, args.ref, cache).dir : REPO_ROOT;
   console.error(`${scenarios.size} scenario files${args.scenarios ? ` from ${args.scenarios}` : ''} × ${args.runs} runs → agent turns on ${args.ref ?? 'the working tree'}`);

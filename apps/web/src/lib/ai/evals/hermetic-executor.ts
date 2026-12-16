@@ -44,7 +44,7 @@ interface PartLike {
   errorText?: string;
 }
 
-const TARGET_KEYS = ['pageId', 'driveId', 'path', 'filePath', 'query', 'url', 'agentId', 'taskId', 'id', 'name'] as const;
+const TARGET_KEYS = ['pageId', 'driveId', 'sheetPageId', 'path', 'filePath', 'query', 'searchQuery', 'url', 'agentId', 'taskId', 'id', 'name', 'command', 'title'] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

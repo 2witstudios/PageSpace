@@ -9,9 +9,9 @@
  */
 
 import { generateText, hasToolCall, stepCountIs, type LanguageModel } from 'ai';
-import { finishWithReply } from '../core/final-reply';
-import { agentLoopPrepareStep } from '../core/context-assembly';
-import type { ReplaySurface } from './replay-surface';
+import { finishWithReply } from '../../src/lib/ai/core/final-reply';
+import { agentLoopPrepareStep } from '../../src/lib/ai/core/context-assembly';
+import type { ReplaySurface } from '../../src/lib/ai/evals/replay-surface';
 
 export interface ReplayPart {
   type: string;

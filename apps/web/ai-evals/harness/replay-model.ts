@@ -13,12 +13,12 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 
-export interface ReplayModelEnv {
-  OPENROUTER_DEFAULT_API_KEY?: string;
-  OPENROUTER_BASE_URL?: string;
-  GLM_CODER_DEFAULT_API_KEY?: string;
-  ANTHROPIC_DEFAULT_API_KEY?: string;
-}
+/**
+ * The keys read: OPENROUTER_DEFAULT_API_KEY, OPENROUTER_BASE_URL,
+ * GLM_CODER_DEFAULT_API_KEY, ANTHROPIC_DEFAULT_API_KEY. A plain string map so
+ * `process.env` is assignable (an all-optional interface is a weak type).
+ */
+export type ReplayModelEnv = Readonly<Record<string, string | undefined>>;
 
 export class ReplayModelUnavailableError extends Error {
   constructor(provider: string, key: string) {
