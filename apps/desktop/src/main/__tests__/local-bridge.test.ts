@@ -719,6 +719,43 @@ describe('Keep-alive — a paired computer stays connected while Desktop runs', 
     expect(deps.fork).toHaveBeenCalledTimes(forks + 1);
   });
 
+  test('time spent reconnecting does not count as a stable connection: the backoff keeps growing', async () => {
+    await pairedAndConnected();
+    for (const delay of [1_000, 2_000, 4_000]) {
+      latestWorker().emit('close', 1, null);
+      await vi.advanceTimersByTimeAsync(delay);
+    }
+    // Connected for a second, then reconnecting for five minutes, then gone.
+    latestWorker().emit('message', 'connected');
+    await vi.advanceTimersByTimeAsync(1_000);
+    latestWorker().emit('message', 'reconnecting');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    const forks = deps.fork.mock.calls.length;
+
+    latestWorker().emit('close', 1, null);
+    await vi.advanceTimersByTimeAsync(7_999);
+    expect(deps.fork).toHaveBeenCalledTimes(forks);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(deps.fork).toHaveBeenCalledTimes(forks + 1);
+  });
+
+  test('a connection that held for a minute before it started reconnecting was stable: the backoff starts over', async () => {
+    await pairedAndConnected();
+    for (const delay of [1_000, 2_000, 4_000]) {
+      latestWorker().emit('close', 1, null);
+      await vi.advanceTimersByTimeAsync(delay);
+    }
+    latestWorker().emit('message', 'connected');
+    await vi.advanceTimersByTimeAsync(60_000);
+    latestWorker().emit('message', 'reconnecting');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    const forks = deps.fork.mock.calls.length;
+
+    latestWorker().emit('close', 1, null);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(deps.fork).toHaveBeenCalledTimes(forks + 1);
+  });
+
   test('a worker that could not be spawned is retried once, not twice', async () => {
     const { child } = await pairedAndConnected();
     child.emit('error', new Error('spawn EACCES'));

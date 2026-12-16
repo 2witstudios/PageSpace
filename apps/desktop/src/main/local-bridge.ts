@@ -570,7 +570,13 @@ function launchWorker(envId: string, pairing: SavedPairing) {
     }
     for (const line of lines) if (line.trim()) bridgeLog(envId, `worker: ${line}`);
   });
-  let connectedAt: number | undefined;
+  /** When the current connected stretch began (none while reconnecting), and whether any stretch lasted. */
+  let connectedSince: number | undefined;
+  let heldConnection = false;
+  const endConnectedStretch = () => {
+    if (connectedSince !== undefined && Date.now() - connectedSince >= RESTART_STABLE_MS) heldConnection = true;
+    connectedSince = undefined;
+  };
   /** Why this worker must not come back, once it has said so. */
   let terminal: string | undefined;
   let gone = false;
@@ -588,8 +594,9 @@ function launchWorker(envId: string, pairing: SavedPairing) {
     if (terminal) {
       bridgeLog(envId, `${exited}; not restarting: ${terminal}`);
     } else {
-      // A worker that held its connection for a while was healthy: its exit starts the backoff over.
-      if (connectedAt !== undefined && Date.now() - connectedAt >= RESTART_STABLE_MS) failures.delete(envId);
+      // A worker that held one connection for a while was healthy: its exit starts the backoff over.
+      endConnectedStretch();
+      if (heldConnection) failures.delete(envId);
       bridgeLog(envId, `${exited}; restarting in ${scheduleRestart(envId, pairing)} ms`);
     }
     updateMenu();
@@ -598,7 +605,8 @@ function launchWorker(envId: string, pairing: SavedPairing) {
     if (running.get(envId) !== active) return;
     if (typeof status === 'string' && /^[a-z_]{1,32}$/.test(status)) bridgeLog(envId, `status ${status}`);
     if (status === 'connected' || status === 'reconnecting') {
-      if (status === 'connected') connectedAt ??= Date.now();
+      if (status === 'connected') connectedSince ??= Date.now();
+      else endConnectedStretch();
       active.status = status === 'connected' ? 'Connected' : 'Reconnecting';
       updateMenu();
     }
