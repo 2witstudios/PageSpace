@@ -4,6 +4,7 @@ import { connection } from 'next/server';
 import { notFound } from 'next/navigation';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { getRequestNonce } from '@/lib/request-nonce';
+import { NATIVE_PREPAINT_SCRIPT } from '@/lib/native/native-prepaint';
 import { isImagoEnabled } from '@/lib/imago-enabled';
 import { ImagoSWRProvider } from '@/api/swr-provider';
 import { RealtimeProvider } from '@/realtime/realtime-provider';
@@ -68,13 +69,21 @@ export default async function RootLayout({
   const textSize = parseTextSize(jar.get(TEXT_SIZE_COOKIE_NAME)?.value);
 
   return (
+    // suppressHydrationWarning: the pre-paint script below adds data-pointer and capacitor-ios to
+    // <html> before React hydrates it, on purpose; React never reconciles them away.
     <html
       lang="en"
+      suppressHydrationWarning
       data-theme={theme}
       data-text-size={textSize}
       className={`${sans.variable} ${mono.variable}`}
     >
       <body>
+        {/* Before first paint, on <html>: data-pointer="coarse" on touch screens (the retained
+            touch: variant and the reveal-on-touch backstop read it, and desktop-class iPad hides
+            from (pointer: coarse)), and capacitor-ios in the iOS app. Classic does the same from
+            its root layout; it carries the request nonce, as the nonce CSP requires. */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: NATIVE_PREPAINT_SCRIPT }} />
         {/* Set webpack nonce for dynamically loaded chunks (next/dynamic) */}
         <script
           nonce={nonce}

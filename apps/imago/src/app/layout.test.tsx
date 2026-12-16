@@ -279,3 +279,27 @@ describe('RootLayout viewport', () => {
     });
   });
 });
+
+describe('RootLayout native pre-paint', () => {
+  beforeEach(() => {
+    request.cookie = undefined;
+    vi.stubEnv('IMAGO_ENABLED', 'true');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test('the first script stamps touch and the iOS app before paint', async () => {
+    const { NATIVE_PREPAINT_SCRIPT } = await import('@/lib/native/native-prepaint');
+    const html = await renderHtml(undefined);
+    const firstScript = html.match(/<body[^>]*><script nonce="test-nonce">([\s\S]*?)<\/script>/)?.[1];
+
+    assert({
+      given: 'the served document',
+      should: 'open <body> with the nonce-carrying pre-paint script (data-pointer, capacitor-ios), as classic’s root layout does',
+      actual: firstScript,
+      expected: NATIVE_PREPAINT_SCRIPT,
+    });
+  });
+});
