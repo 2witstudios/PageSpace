@@ -228,6 +228,21 @@
 :root[data-keyboard] .retained-ui {
   --safe-bottom-offset: 0px;
 }
+/* A layer fixed over the visible screen: from the visible top down to the on-screen keyboard. Fixed
+   is measured in the layout viewport, which the iOS keyboard does not shrink, so `inset-0` would run
+   on under it; the root carries the visible box while a keyboard is up (useKeyboardFrame) and
+   nothing without one, when this is inset-0. */
+@utility inset-visible {
+  inset-inline: 0;
+  top: var(--visual-viewport-top, 0px);
+  bottom: var(--keyboard-inset, 0px);
+}
+/* A popover or menu no taller than the room Radix measured between its trigger and the screen's
+   edge (inside its collision padding); a long list scrolls instead of running off the screen. */
+@utility popper-fit {
+  max-height: var(--radix-popper-available-height, none);
+  overflow-y: auto;
+}
 /* The drawer runs full height from under the status bar; its rows start below it. */
 @utility phone-safe-top {
   padding-top: env(safe-area-inset-top, 0px);
