@@ -12,7 +12,7 @@ export const BUILD_WHAT_YOU_LACK_SKILL_BODY = `You hit something you have no too
 
 ## 1. Check that it is really missing
 
-Most "I can't" answers in PageSpace conversations were wrong. The agent had the tool, or a skill covered it. Check in this order:
+Most "I can't" answers in PageSpace conversations were wrong. The agent had the tool, or a skill covered it. load_skill("check-before-refusing") has the full checklist. In short, check in this order:
 
 - **Your tool list.** Core tools are callable directly. Non-core tools are listed by name and called through execute_tool. Get a schema with tool_search("select:name") before the first call. If you already used a tool in this conversation, you have it.
 - **Skills and commands.** The SKILLS list and AVAILABLE COMMANDS may already cover the job. Search by topic with tool_search("keyword"), and load a match with \`load_skill\`.
