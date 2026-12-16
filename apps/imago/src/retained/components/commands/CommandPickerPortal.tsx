@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { CommandPickerPanel, type CommandPickerPanelProps } from './CommandPicker';
-import { getViewportHeight, type Position } from '@/retained/services/positioningService';
+import { getVisibleViewport, pickerMaxHeight, type Position } from '@/retained/services/positioningService';
 
 export interface CommandPickerPortalProps
   extends Omit<CommandPickerPanelProps, 'className'> {
@@ -81,14 +81,11 @@ export function CommandPickerPortal({
 
   // Sizing mirrors MentionPickerPortal: width clamped to 256–320px, left kept
   // ≥8px from either edge, maxHeight capped to the space between the anchor
-  // and the viewport edge minus 8px. getViewportHeight() uses the visual
-  // viewport so the list never sits under a mobile keyboard (spec §8).
-  const viewportH = getViewportHeight();
-  const viewportW = window.visualViewport?.width ?? window.innerWidth;
-  const maxHeight =
-    position.bottom !== undefined
-      ? `${viewportH - position.bottom - 8}px`
-      : `${viewportH - (position.top ?? 0) - 8}px`;
+  // and the visible screen's edge minus 8px. pickerMaxHeight() reads the
+  // visual viewport, so the list never sits under a mobile keyboard (spec §8).
+  const visible = getVisibleViewport();
+  const viewportW = visible.width;
+  const maxHeight = `${pickerMaxHeight(position, visible)}px`;
 
   // Width clamps to 256–320px with 8px gutters (spec §1.3/§8); on viewports
   // narrower than 272px the gutters win over the 256px floor so the picker

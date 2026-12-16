@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { MentionPickerPanel, TAB_TYPES, type TabType } from './MentionPicker';
 import type { MentionSuggestion, MentionType } from '@/retained/types/mentions';
 import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { getViewportHeight, type Position } from '@/retained/services/positioningService';
+import { getVisibleViewport, pickerMaxHeight, type Position } from '@/retained/services/positioningService';
 
 export interface MentionPickerPortalProps {
   isOpen: boolean;
@@ -112,12 +112,9 @@ export function MentionPickerPortal({
   if (!isOpen || !position) return null;
   if (typeof document === 'undefined') return null;
 
-  const viewportH = getViewportHeight();
-  const viewportW = window.visualViewport?.width ?? window.innerWidth;
-  const maxHeight =
-    position.bottom !== undefined
-      ? `${viewportH - position.bottom - 8}px`
-      : `${viewportH - (position.top ?? 0) - 8}px`;
+  const visible = getVisibleViewport();
+  const viewportW = visible.width;
+  const maxHeight = `${pickerMaxHeight(position, visible)}px`;
 
   const actualWidth = Math.min(Math.max(position.width ?? 256, 256), 320);
   const clampedLeft = Math.max(8, Math.min(position.left, viewportW - actualWidth - 8));
