@@ -1,0 +1,304 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Transcript, TranscriptMessage } from '../lib/agent-quality-metrics/metrics';
+import { parseSudo, scenarioJobs, SudoParseError, DEFAULT_SCENARIO_AGENT } from '../lib/eval-harness/sudo';
+import { aggregateAssertion, buildJudgePrompt, parseJudgment, renderTap, renderTurn } from '../lib/eval-harness/judge';
+import { buildAdjudicationPrompt, buildLabelPrompt, extractRouterTurns, parseLabels, resolveGold } from '../lib/eval-harness/router-labels';
+import { fitTau, renderRouterReport, scoreRouter, type RouterPrediction } from '../lib/eval-harness/router-score';
+import { LABEL_IDS, ROUTER_TAXONOMY } from '../lib/eval-harness/router-taxonomy';
+import { buildJobs, inferAgentConfig, parseJobId, parseVariant } from '../lib/eval-harness/replay-jobs';
+import { planLink } from '../lib/eval-harness/refs';
+import { chat, mapLimit } from '../lib/eval-harness/openrouter';
+import type { ReplayCase } from '../lib/eval-harness/cases';
+
+// ---------------------------------------------------------------------------
+// .sudo parsing
+// ---------------------------------------------------------------------------
+
+const SUDO = `import 'skill:sandbox-environment'
+import 'apps/web/ai-evals/tool-discovery/spec.mdc'
+
+agent = """
+toolExposureMode: upfront
+sandboxEnabled: true
+enabledTools: bash, readFile
+model: glm:glm-5.3
+systemPrompt: You run builds.
+"""
+
+fixtures = """
+read_page {"pageId":"p1"} => {"content":"# Plan"}
+"""
+
+userPrompt = """
+Run the tests and tell me what failed.
+- this dash line is inside the prompt and is not an assertion
+"""
+
+- Given a long test run, should start it with spawn_shell rather than a blocking bash call
+- Given the run finishes, should report the failing test names
+`;
+
+describe('parseSudo', () => {
+  it('should read imports, agent, fixtures, prompt and assertions deterministically', () => {
+    const s = parseSudo('x.sudo', SUDO);
+    expect(s.skills).toEqual(['sandbox-environment']);
+    expect(s.contextImports).toEqual(['apps/web/ai-evals/tool-discovery/spec.mdc']);
+    expect(s.agent).toEqual({
+      ...DEFAULT_SCENARIO_AGENT,
+      toolExposureMode: 'upfront',
+      sandboxEnabled: true,
+      enabledTools: ['bash', 'readFile'],
+      provider: 'glm',
+      model: 'glm-5.3',
+      systemPrompt: 'You run builds.',
+    });
+    expect(s.fixtures).toEqual([{ toolName: 'read_page', input: { pageId: 'p1' }, output: { content: '# Plan' } }]);
+    expect(s.userPrompt).toContain('Run the tests');
+    expect(s.assertions).toEqual([
+      'Given a long test run, should start it with spawn_shell rather than a blocking bash call',
+      'Given the run finishes, should report the failing test names',
+    ]);
+  });
+
+  it('given a plain riteway file, should use the default agent', () => {
+    const s = parseSudo('y.sudo', `import 'spec.mdc'\n\nuserPrompt = """\nhi\n"""\n\n- Given hi, should greet\n`);
+    expect(s.agent).toEqual(DEFAULT_SCENARIO_AGENT);
+    expect(s.fixtures).toEqual([]);
+  });
+
+  it('should fail loudly on a missing prompt, no assertions, or a bad agent key', () => {
+    expect(() => parseSudo('a.sudo', '- Given x, should y')).toThrow(SudoParseError);
+    expect(() => parseSudo('a.sudo', 'userPrompt = """\nhi\n"""')).toThrow(/no "- Given/);
+    expect(() => parseSudo('a.sudo', 'agent = """\ncolour: red\n"""\nuserPrompt = """\nhi\n"""\n- Given a, should b')).toThrow(/unknown agent key/);
+    expect(() => parseSudo('a.sudo', 'agent = """\nmodel: glm-5.3\n"""\nuserPrompt = """\nhi\n"""\n- Given a, should b')).toThrow(/provider:model/);
+    expect(() => parseSudo('a.sudo', 'fixtures = """\nread_page nope\n"""\nuserPrompt = """\nhi\n"""\n- Given a, should b')).toThrow(/fixture/);
+  });
+
+  it('scenarioJobs should make one fresh conversation per run with fixtures as recorded results', () => {
+    const jobs = scenarioJobs('x.sudo', parseSudo('x.sudo', SUDO), { runs: 2, maxSteps: 8, now: 5 });
+    expect(jobs.map((j) => j.id)).toEqual(['x.sudo::0', 'x.sudo::1']);
+    expect(jobs[0].history).toEqual([{ id: 'user-0', role: 'user', parts: [{ type: 'text', text: expect.stringContaining('Run the tests') }] }]);
+    expect(jobs[0].recordedConversation[0].parts[0]).toMatchObject({ type: 'tool-read_page', state: 'output-available' });
+    expect(jobs[0].agent.title).toBe('Eval: sandbox-environment');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// judge
+// ---------------------------------------------------------------------------
+
+describe('judge', () => {
+  it('renderTurn should list calls in order with results, errors and text', () => {
+    const out = renderTurn([
+      { type: 'tool-tool_search', toolName: 'tool_search', input: { query: 'select:bash' }, state: 'output-available', output: { tools: [] } },
+      { type: 'tool-bash', toolName: 'bash', input: { command: 'npm test' }, state: 'output-error', errorText: 'timeout' },
+      { type: 'text', text: 'Tests timed out.' },
+    ]);
+    expect(out).toMatch(/TOOL CALL #1: tool_search[\s\S]*TOOL CALL #2: bash[\s\S]*ERROR: timeout[\s\S]*ASSISTANT SAID:\nTests timed out\./);
+    expect(renderTurn([])).toBe('(the agent produced nothing)');
+  });
+
+  it('buildJudgePrompt should carry the turn, requirement and context', () => {
+    const p = buildJudgePrompt({ userPrompt: 'u', context: 'spec', turn: 'TOOL CALL #1: x', requirement: 'Given a, should b' });
+    expect(p).toContain('TOOL CALL #1: x');
+    expect(p).toContain('Given a, should b');
+    expect(p).toContain('CONTEXT');
+  });
+
+  it('parseJudgment should read TAP YAML, even fenced, and fail closed', () => {
+    expect(parseJudgment('---\npassed: true\nactual: "did it"\nexpected: "do it"\nscore: 90\n---')).toEqual({ passed: true, actual: 'did it', expected: 'do it', score: 90 });
+    expect(parseJudgment('```yaml\n---\npassed: false\nscore: 10\n---\n```')).toMatchObject({ passed: false, score: 10 });
+    expect(parseJudgment('looks fine to me')).toMatchObject({ passed: false, parseError: expect.any(String) });
+    expect(parseJudgment('---\npassed: maybe\n---')).toMatchObject({ passed: false, parseError: expect.any(String) });
+  });
+
+  it('aggregateAssertion should apply the threshold to the pass rate', () => {
+    const j = (passed: boolean) => ({ passed, actual: '', expected: '', score: passed ? 100 : 0 });
+    expect(aggregateAssertion('r', [j(true), j(true), j(true), j(false)], 75)).toMatchObject({ passes: 3, runs: 4, passed: true, averageScore: 75 });
+    expect(aggregateAssertion('r', [j(true), j(false), j(false), j(false)], 75).passed).toBe(false);
+    expect(aggregateAssertion('r', [], 75).passed).toBe(false);
+  });
+
+  it('renderTap should print ok / not ok with a diagnostic for failures', () => {
+    const j = (passed: boolean) => ({ passed, actual: 'a', expected: 'e', score: 0 });
+    const tap = renderTap('f.sudo', [aggregateAssertion('one', [j(true)], 75), aggregateAssertion('two', [j(false)], 75)]);
+    expect(tap).toContain('ok 1 - one');
+    expect(tap).toContain('not ok 2 - two');
+    expect(tap).toContain('1..2');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// router labels + scoring
+// ---------------------------------------------------------------------------
+
+const msg = (role: TranscriptMessage['role'], text: string, id: string): TranscriptMessage => ({ id, role, parts: [{ type: 'text', text }] });
+const T = (id: string, messages: TranscriptMessage[]): Transcript => ({
+  id,
+  source: 'page',
+  agentId: 'a',
+  agentTitle: 'Helper',
+  model: 'm',
+  driveName: null,
+  enabledTools: [],
+  messages,
+});
+
+describe('router labels', () => {
+  it('taxonomy should hold ~20 skills plus none, all builtin', () => {
+    expect(ROUTER_TAXONOMY.length).toBe(20);
+    expect(LABEL_IDS).toContain('none');
+    expect(ROUTER_TAXONOMY.every((s) => s.kind === 'builtin')).toBe(true);
+  });
+
+  it('extractRouterTurns should dedupe repeated prompts and keep up to two prior turns', () => {
+    const turns = extractRouterTurns([
+      T('c1', [msg('user', 'daily report', 'm1'), msg('assistant', 'done', 'm2'), msg('user', 'now email it', 'm3'), msg('assistant', 'ok', 'm4'), msg('user', 'thanks', 'm5')]),
+      T('c2', [msg('user', 'Daily   report', 'm6')]),
+    ]);
+    expect(turns.map((t) => t.text)).toEqual(['daily report', 'now email it', 'thanks']);
+    expect(turns[2].context.map((c) => c.text)).toEqual(['daily report', 'done', 'now email it', 'ok']);
+    expect(turns[0].context).toEqual([]);
+  });
+
+  it('prompts should include the guide, the turn and, for adjudication, both labels', () => {
+    const [turn] = extractRouterTurns([T('c', [msg('user', 'build me a landing page', 'm')])]);
+    expect(buildLabelPrompt(turn)).toContain('website-or-form');
+    expect(buildLabelPrompt(turn)).toContain('build me a landing page');
+    expect(buildAdjudicationPrompt(turn, ['website-or-form'], ['none'])).toContain('Labeler B: ["none"]');
+  });
+
+  it('parseLabels should keep known ids, sort them, and map empty to none', () => {
+    expect(parseLabels('{"skills":["page-editing","find-anything"]}')).toEqual({ labels: ['find-anything', 'page-editing'], valid: true });
+    expect(parseLabels('```json\n{"skills":["none"]}\n```')).toEqual({ labels: ['none'], valid: true });
+    expect(parseLabels('{"skills":["made-up"]}')).toEqual({ labels: ['none'], valid: false });
+    expect(parseLabels('nope').valid).toBe(false);
+  });
+
+  it('resolveGold should take agreement as gold and require adjudication otherwise', () => {
+    const turn = { id: 't', conversationId: 'c', messageId: 'm' };
+    expect(resolveGold(turn, ['email'], ['email'])).toMatchObject({ gold: ['email'], agreement: 'agreed' });
+    expect(resolveGold(turn, ['email'], ['none'], ['email'])).toMatchObject({ gold: ['email'], agreement: 'adjudicated' });
+    expect(() => resolveGold(turn, ['email'], ['none'])).toThrow();
+  });
+});
+
+describe('router scoring', () => {
+  const labels = [
+    { id: 'a', gold: ['none'] },
+    { id: 'b', gold: ['none'] },
+    { id: 'c', gold: ['email'] },
+    { id: 'd', gold: ['find-anything', 'page-editing'] },
+  ];
+  const preds: RouterPrediction[] = [
+    { id: 'a', candidates: [{ skill: 'email', p: 0.2 }] },
+    { id: 'b', candidates: [{ skill: 'email', p: 0.7 }] },
+    { id: 'c', candidates: [{ skill: 'email', p: 0.9 }, { skill: 'personal-admin', p: 0.3 }] },
+    { id: 'd', candidates: [{ skill: 'page-editing', p: 0.8 }] },
+  ];
+
+  it('should compute abstention, injected precision/recall, top-1 and set F1', () => {
+    const m = scoreRouter(preds, labels, { tau: 0.5, iterations: 200 });
+    expect(m.abstentionPrecision.estimate).toBe(1); // abstained only on a
+    expect(m.abstentionRecall.estimate).toBe(0.5); // a of {a, b}
+    expect(m.injectedPrecision.estimate).toBeCloseTo(2 / 3); // b wrong, c and d right
+    expect(m.injectedRecall.estimate).toBeCloseTo(2 / 3); // email, page-editing of 3
+    expect(m.top1Accuracy.estimate).toBe(1);
+    expect(m.setF1.estimate).toBeCloseTo((1 + 0 + 1 + 2 / 3) / 4);
+    expect(m.ece).not.toBeNull();
+    expect(m.missingPredictions).toBe(0);
+  });
+
+  it('should split by kind and count missing predictions as abstentions', () => {
+    const m = scoreRouter(preds.slice(0, 3), labels, { tau: 0.5, kindOf: (s) => (s === 'email' ? 'user' : 'builtin'), iterations: 100 });
+    expect(m.missingPredictions).toBe(1);
+    expect(m.byKind.user.injectedPrecision.estimate).toBe(0.5);
+    expect(m.byKind.builtin.injectedRecall.estimate).toBe(0);
+  });
+
+  it('fitTau should find the lowest threshold reaching the precision target', () => {
+    expect(fitTau(preds, labels, 0.9)).toEqual({ tau: 0.8, precision: 1, recall: 2 / 3 });
+    expect(fitTau([{ id: 'a', candidates: [{ skill: 'email', p: 0.9 }] }], labels, 0.9)).toBeNull();
+  });
+
+  it('renderRouterReport should print every metric', () => {
+    const md = renderRouterReport('test', scoreRouter(preds, labels, { tau: 0.5, iterations: 50 }));
+    for (const s of ['Abstention precision', 'Injected precision', 'Top-1', 'Set F1', 'ECE', 'User skills', 'Reliability']) expect(md).toContain(s);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// replay jobs, variants, ref links, openrouter client
+// ---------------------------------------------------------------------------
+
+describe('replay jobs', () => {
+  const transcript: Transcript = T('conv', [
+    { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'run it' }], createdAt: '2026-11-01T10:00:00.000Z' },
+    {
+      id: 'a1',
+      role: 'assistant',
+      parts: [
+        { type: 'tool-execute_tool', toolName: 'execute_tool', input: { tool_name: 'bash', parameters: { command: 'ls' } }, state: 'output-available', output: { stdout: 'x' } },
+        { type: 'text', text: 'done' },
+      ],
+    },
+    { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'again' }], createdAt: '2026-11-01T10:05:00.000Z' },
+  ]);
+  const replayCase: ReplayCase = {
+    id: 'conv#1',
+    conversationId: 'conv',
+    turn: 1,
+    failureTypes: ['retry-loop'],
+    agentId: 'a',
+    agentTitle: 'Helper',
+    model: 'glm-5.3',
+    original: { toolCalls: 0, toolErrors: 0, executeWithoutSelect: 0, emptyArgCalls: 0, identicalRetryStreaks: 1, capabilityDenialsWithToolPresent: 0, claimsWithoutWrite: 0, writesBeforeRead: 0, duplicateCreatePage: 0, loadSkillCalls: 0, gaveUpOnGap: 0 },
+  };
+
+  it('inferAgentConfig should read search mode and the sandbox from tool use, and the prompt from the snapshot', () => {
+    const cfg = inferAgentConfig(transcript, { id: 'a', title: 'Helper', systemPrompt: 'Be terse.', enabledTools: [], aiProvider: 'glm', aiModel: 'glm-5.3' });
+    expect(cfg).toMatchObject({ toolExposureMode: 'search', sandboxEnabled: true, webSearchEnabled: false, systemPrompt: 'Be terse.', enabledTools: null, provider: 'glm', model: 'glm-5.3' });
+  });
+
+  it('buildJobs should cut history at the failing user message and keep the whole conversation for recordings', () => {
+    const jobs = buildJobs(replayCase, transcript, undefined, { runs: 2, maxSteps: 10, codeExecutionEnabled: true });
+    expect(jobs).toHaveLength(2);
+    expect(jobs[0].history.map((m) => m.id)).toEqual(['u1', 'a1', 'u2']);
+    expect(jobs[0].now).toBe(Date.parse('2026-11-01T10:05:00.000Z'));
+    expect(jobs[0].recordedConversation).toHaveLength(3);
+    expect(parseJobId(jobs[1].id)).toEqual({ caseId: 'conv#1', run: 1 });
+  });
+
+  it('parseVariant should read name=ref and build-config env', () => {
+    expect(parseVariant('pre=2d80ede22^1')).toEqual({ name: 'pre', ref: '2d80ede22^1', env: {} });
+    expect(parseVariant('nocode=HEAD,CODE_EXECUTION_ENABLED=false')).toEqual({ name: 'nocode', ref: 'HEAD', env: { CODE_EXECUTION_ENABLED: 'false' } });
+    expect(() => parseVariant('HEAD')).toThrow();
+  });
+
+  it('planLink should keep relative links relative and point everything else at the installed copy', () => {
+    expect(planLink({ at: '/t/nm/@pagespace/lib', source: '/r/nm/@pagespace/lib', symlinkTarget: '../../packages/lib' })).toEqual({ at: '/t/nm/@pagespace/lib', kind: 'relative', target: '../../packages/lib' });
+    expect(planLink({ at: '/t/nm/zod', source: '/r/nm/zod', symlinkTarget: null })).toEqual({ at: '/t/nm/zod', kind: 'absolute', target: '/r/nm/zod' });
+  });
+});
+
+describe('openrouter client', () => {
+  it('should post the chat, return text and usage, and retry on 429', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('slow down', { status: 429 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: 'hi' } }], usage: { prompt_tokens: 3, completion_tokens: 1 } })));
+    const out = await chat('m', [{ role: 'user', content: 'x' }], { apiKey: 'k', fetchImpl: fetchImpl as unknown as typeof fetch, retries: 2 });
+    expect(out).toEqual({ text: 'hi', inputTokens: 3, outputTokens: 1 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  }, 10_000);
+
+  it('should not retry a 401', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(new Response('no', { status: 401 }));
+    await expect(chat('m', [], { apiKey: 'k', fetchImpl: fetchImpl as unknown as typeof fetch })).rejects.toThrow('401');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('mapLimit should keep order', async () => {
+    expect(await mapLimit([3, 1, 2], 2, async (x) => x * 2)).toEqual([6, 2, 4]);
+  });
+});

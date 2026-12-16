@@ -1,0 +1,172 @@
+#!/usr/bin/env bun
+/**
+ * Router eval: a label set built from real user turns, and a scorer any
+ * router can be measured with. See apps/web/ai-evals/README.md.
+ *
+ *   bun scripts/eval-router.ts extract --convos <audit>/convos --out <dir>/turns.jsonl
+ *   bun scripts/eval-router.ts label --turns <dir>/turns.jsonl --out <dir>/labels.jsonl --env-file .env
+ *       [--labeler-a anthropic/claude-sonnet-5.5] [--labeler-b openai/gpt-6.2-sol]
+ *       [--adjudicator anthropic/claude-opus-5.5] [--limit N] [--concurrency 6]
+ *   bun scripts/eval-router.ts agreement --labels <dir>/labels.jsonl
+ *   bun scripts/eval-router.ts score --labels <dir>/labels.jsonl --predictions preds.json
+ *       [--tau 0.5 | --fit-tau 0.9] [--user-skills a,b] [--out report.md]
+ *   bun scripts/eval-router.ts baseline --labels <dir>/labels.jsonl --out preds.json   # always abstain
+ *
+ * `label` is resumable: it skips turns already in --out.
+ * Predictions: JSON array of { id, candidates: [{ skill, p }] } (see router-score.ts).
+ */
+import { existsSync } from 'node:fs';
+import { appendFile, readdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { fromAuditFile } from './lib/agent-quality-metrics/load';
+import type { Transcript } from './lib/agent-quality-metrics/metrics';
+import { chat, mapLimit } from './lib/eval-harness/openrouter';
+import {
+  buildAdjudicationPrompt,
+  buildLabelPrompt,
+  extractRouterTurns,
+  parseLabels,
+  resolveGold,
+  type LabeledTurn,
+  type RouterTurn,
+} from './lib/eval-harness/router-labels';
+import { fitTau, renderRouterReport, scoreRouter, type RouterPrediction } from './lib/eval-harness/router-score';
+import { NONE, ROUTER_TAXONOMY, SKILL_IDS } from './lib/eval-harness/router-taxonomy';
+import { cohensKappa } from './lib/eval-harness/stats';
+
+type Flags = Map<string, string>;
+const parseFlags = (argv: string[]): Flags => {
+  const flags: Flags = new Map();
+  for (let i = 0; i < argv.length; i += 1) {
+    const flag = argv[i];
+    if (!flag.startsWith('--')) continue;
+    const value = argv[i + 1];
+    if (value !== undefined && !value.startsWith('--')) {
+      flags.set(flag.slice(2), value);
+      i += 1;
+    } else {
+      flags.set(flag.slice(2), 'true');
+    }
+  }
+  return flags;
+};
+const need = (f: Flags, k: string, d?: string) => {
+  const v = f.get(k) ?? d;
+  if (v === undefined) throw new Error(`--${k} is required`);
+  return v;
+};
+const readJsonl = async <T>(path: string): Promise<T[]> =>
+  existsSync(path) ? (await readFile(path, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l) as T) : [];
+
+async function apiKey(flags: Flags): Promise<string> {
+  if (process.env.OPENROUTER_DEFAULT_API_KEY) return process.env.OPENROUTER_DEFAULT_API_KEY;
+  const file = flags.get('env-file');
+  if (file) {
+    const m = /^OPENROUTER_DEFAULT_API_KEY=(.*)$/m.exec(await readFile(file, 'utf8'));
+    if (m) return m[1].trim().replace(/^["']|["']$/g, '');
+  }
+  throw new Error('OPENROUTER_DEFAULT_API_KEY is not set (or pass --env-file)');
+}
+
+async function cmdExtract(flags: Flags) {
+  const dir = need(flags, 'convos');
+  const transcripts: Transcript[] = [];
+  for (const file of (await readdir(dir)).filter((f) => f.endsWith('.json'))) {
+    const t = fromAuditFile(basename(file, '.json'), JSON.parse(await readFile(join(dir, file), 'utf8')));
+    if (t) transcripts.push(t);
+  }
+  const turns = extractRouterTurns(transcripts);
+  await writeFile(need(flags, 'out'), `${turns.map((t) => JSON.stringify(t)).join('\n')}\n`);
+  console.log(`${turns.length} distinct user turns from ${transcripts.length} conversations → ${need(flags, 'out')}`);
+}
+
+async function cmdLabel(flags: Flags) {
+  const key = await apiKey(flags);
+  const out = need(flags, 'out');
+  const a = need(flags, 'labeler-a', 'anthropic/claude-sonnet-5.5');
+  const b = need(flags, 'labeler-b', 'openai/gpt-6.2-sol');
+  const adj = need(flags, 'adjudicator', 'anthropic/claude-opus-5.5');
+  const done = new Set((await readJsonl<LabeledTurn>(out)).map((l) => l.id));
+  let turns = (await readJsonl<RouterTurn>(need(flags, 'turns'))).filter((t) => !done.has(t.id));
+  if (flags.has('limit')) turns = turns.slice(0, Number(flags.get('limit')));
+  console.error(`labeling ${turns.length} turns (A=${a}, B=${b}, adjudicator=${adj}); ${done.size} already done`);
+  const ask = async (model: string, prompt: string) => {
+    const { text } = await chat(model, [{ role: 'user', content: prompt }], { apiKey: key, json: true, maxTokens: 300 });
+    return parseLabels(text).labels;
+  };
+  let n = 0;
+  await mapLimit(turns, Number(need(flags, 'concurrency', '6')), async (turn) => {
+    try {
+      const prompt = buildLabelPrompt(turn);
+      const [la, lb] = await Promise.all([ask(a, prompt), ask(b, prompt)]);
+      const agreed = la.length === lb.length && la.every((x) => lb.includes(x));
+      const gold = resolveGold(turn, la, lb, agreed ? undefined : await ask(adj, buildAdjudicationPrompt(turn, la, lb)));
+      await appendFile(out, `${JSON.stringify(gold)}\n`);
+      n += 1;
+      if (n % 25 === 0) console.error(`  ${n}/${turns.length}`);
+    } catch (error) {
+      console.error(`  ${turn.id}: ${error instanceof Error ? error.message : error}`);
+    }
+  });
+  await cmdAgreement(flags, out);
+}
+
+async function cmdAgreement(flags: Flags, path = need(flags, 'labels')) {
+  const labels = await readJsonl<LabeledTurn>(path);
+  const anySkill = (l: string[]) => (l.includes(NONE) ? 'none' : 'skill');
+  const exact = labels.filter((l) => l.agreement === 'agreed').length;
+  const perSkillKappa = SKILL_IDS.map((s) => cohensKappa(labels.map((l) => String(l.labelerA.includes(s))), labels.map((l) => String(l.labelerB.includes(s)))));
+  const valid = perSkillKappa.filter((k): k is number => k !== null && Number.isFinite(k));
+  const goldCounts = new Map<string, number>();
+  for (const l of labels) for (const g of l.gold) goldCounts.set(g, (goldCounts.get(g) ?? 0) + 1);
+  console.log(`${labels.length} labeled turns`);
+  console.log(`  exact set agreement: ${((exact / labels.length) * 100).toFixed(1)}% (${labels.length - exact} adjudicated)`);
+  console.log(`  kappa none-vs-skill: ${cohensKappa(labels.map((l) => anySkill(l.labelerA)), labels.map((l) => anySkill(l.labelerB)))?.toFixed(3)}`);
+  console.log(`  mean per-skill kappa: ${valid.length ? (valid.reduce((s, k) => s + k, 0) / valid.length).toFixed(3) : '—'}`);
+  console.log(`  gold distribution: ${[...goldCounts].sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+}
+
+async function cmdScore(flags: Flags) {
+  const labels = await readJsonl<LabeledTurn>(need(flags, 'labels'));
+  const predictions = JSON.parse(await readFile(need(flags, 'predictions'), 'utf8')) as RouterPrediction[];
+  const userSkills = new Set((flags.get('user-skills') ?? '').split(',').filter(Boolean));
+  const builtin = new Set(ROUTER_TAXONOMY.map((s) => s.id));
+  const kindOf = (s: string) => (userSkills.has(s) || !builtin.has(s) ? ('user' as const) : ('builtin' as const));
+  const extra: string[] = [];
+  let tau = Number(flags.get('tau') ?? 0.5);
+  if (flags.has('fit-tau')) {
+    const target = Number(flags.get('fit-tau'));
+    const fit = fitTau(predictions, labels, target);
+    extra.push(fit ? `Fitted tau ${fit.tau} reaches injected precision ${(fit.precision * 100).toFixed(1)}% (recall ${(fit.recall * 100).toFixed(1)}%) — target ${target * 100}%.` : `No tau reaches injected precision ${target * 100}%.`, '');
+    if (fit) tau = fit.tau;
+  }
+  const report = renderRouterReport(basename(need(flags, 'predictions')), scoreRouter(predictions, labels, { tau, kindOf }), extra);
+  if (flags.has('out')) await writeFile(need(flags, 'out'), report);
+  console.log(report);
+}
+
+async function cmdBaseline(flags: Flags) {
+  const labels = await readJsonl<LabeledTurn>(need(flags, 'labels'));
+  const predictions: RouterPrediction[] = labels.map((l) => ({ id: l.id, candidates: [] }));
+  await writeFile(need(flags, 'out'), JSON.stringify(predictions));
+  console.log(`always-abstain baseline for ${labels.length} turns → ${need(flags, 'out')}`);
+}
+
+const commands: Record<string, (f: Flags) => Promise<void>> = {
+  extract: cmdExtract,
+  label: cmdLabel,
+  agreement: (f) => cmdAgreement(f),
+  score: cmdScore,
+  baseline: cmdBaseline,
+};
+
+const [command, ...rest] = process.argv.slice(2);
+const run = commands[command ?? ''];
+if (!run) {
+  console.log('usage: bun scripts/eval-router.ts <extract|label|agreement|score|baseline> — see the header of this file');
+  process.exit(command ? 1 : 0);
+}
+run(parseFlags(rest)).catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+});
