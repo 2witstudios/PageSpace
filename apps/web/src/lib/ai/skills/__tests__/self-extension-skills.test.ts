@@ -14,6 +14,15 @@ const skill = (trigger: string) => {
   return found;
 };
 
+describe('self-extension skill registration', () => {
+  it('registers both skills as builtins with a "Use when" description', () => {
+    for (const trigger of ['build-what-you-lack', 'skill-authoring']) {
+      expect(skill(trigger).kind).toBe('skill');
+      expect(skill(trigger).description).toContain('Use when');
+    }
+  });
+});
+
 describe('build-what-you-lack', () => {
   const body = getSkillBody('build-what-you-lack')!;
 
