@@ -54,6 +54,31 @@ describe('buildReachMapPrompt', () => {
     }
   });
 
+  it('given file tools but no way to execute, should describe file access without claiming it can run code', () => {
+    for (const tools of [['readFile'], ['readFile', 'writeFile', 'spawn_shell']]) {
+      const prompt = buildReachMapPrompt({ ...base, allowedToolNames: [...WORKSPACE, ...tools] });
+      expect(prompt).toMatch(/Cloud sandbox:/);
+      expect(prompt).not.toMatch(/run code/);
+    }
+    for (const tools of [['bash'], ['spawn_shell', 'send_shell']]) {
+      expect(buildReachMapPrompt({ ...base, allowedToolNames: [...WORKSPACE, ...tools] })).toMatch(/run code/);
+    }
+  });
+
+  it('given only list_accounts, should describe listing accounts, not calling services', () => {
+    const prompt = buildReachMapPrompt({ ...base, allowedToolNames: [...WORKSPACE, 'list_accounts'] });
+    expect(prompt).toMatch(/Accounts & APIs:.*list_accounts/);
+    expect(prompt).not.toMatch(/to call services/);
+    expect(buildReachMapPrompt({ ...base, allowedToolNames: [...WORKSPACE, 'list_accounts', 'http_request'] })).toMatch(/to call services/);
+  });
+
+  it('given only agent-listing tools, should describe finding agents, not delegating', () => {
+    const prompt = buildReachMapPrompt({ ...base, allowedToolNames: [...WORKSPACE, 'list_agents'] });
+    expect(prompt).toMatch(/Agents & sessions:.*list_agents/);
+    expect(prompt).not.toMatch(/delegate/);
+    expect(buildReachMapPrompt({ ...base, allowedToolNames: [...WORKSPACE, 'list_agents', 'spawn_session'] })).toMatch(/delegate/);
+  });
+
   it('given no tools at all, should return an empty string rather than an empty map', () => {
     expect(buildReachMapPrompt({ ...base, allowedToolNames: [] })).toBe('');
   });
@@ -130,6 +155,8 @@ describe('buildComputersPrompt', () => {
     expect(prompt).toMatch(/not connected/);
     expect(prompt).toContain('pagespace env connect');
     expect(prompt).toMatch(/PageSpace Desktop/);
+    expect(prompt).toMatch(/copy/i);
+    expect(prompt).not.toContain('`pagespace env connect`');
   });
 
   it('given a paused computer, should say nothing runs until the owner resumes it', () => {
@@ -151,6 +178,8 @@ describe('buildComputersPrompt', () => {
     expect(prompt).not.toContain(MAC.id);
     expect(prompt).toMatch(/awaiting enrollment/);
     expect(prompt).toContain('pagespace env enroll');
+    expect(prompt).not.toContain('`pagespace env enroll`');
+    expect(prompt).toMatch(/copy/i);
   });
 
   it('given a computer with nothing allowed, should say so', () => {
@@ -170,6 +199,8 @@ describe('buildComputersPrompt', () => {
     expect(prompt).toContain('Connect this computer');
     expect(prompt).toContain('pagespace env enroll');
     expect(prompt).toContain('pagespace env connect');
+    expect(prompt).not.toMatch(/`pagespace env (enroll|connect)`/);
+    expect(prompt).toMatch(/copy/i);
     expect(prompt).toMatch(/cloud sandbox/);
   });
 

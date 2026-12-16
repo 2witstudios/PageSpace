@@ -72,6 +72,11 @@ export function buildReachMapPrompt(input: ReachMapPromptInput): string {
 
   const hasAddressed = any(ADDRESSED_SANDBOX_TOOL_NAMES);
   const hasSandbox = hasAddressed || has('spawn_shell');
+  // The same execution predicate as system-prompt.ts: bash, or a shell it can type into.
+  // File tools alone, or a shell it cannot send to, run nothing.
+  const canExecute = has('bash') || (has('spawn_shell') && has('send_shell'));
+  const canCallServices = any(['http_request', 'ssh_exec']);
+  const canDelegate = any(['spawn_session', 'send_session']);
 
   const schedulingParts = [
     any(['schedule_wakeup', 'watch']) && `${pick(['schedule_wakeup', 'watch'])} to come back later or when something changes`,
@@ -89,15 +94,21 @@ export function buildReachMapPrompt(input: ReachMapPromptInput): string {
       '• Workspace: drives, pages (documents, sheets, canvases, files, tasks, channels, agents), search, and everything in them you have permission for.',
     any(WEB_TOOLS) && `• Web: ${pick(WEB_TOOLS)} for anything public.`,
     hasSandbox &&
-      `• Cloud sandbox: a Linux machine (${pick([...ADDRESSED_SANDBOX_TOOL_NAMES, 'spawn_shell'])}) to run code, install packages, write scripts and process files. Use it to do what no tool does directly. (SESSION ENVIRONMENT, when present, says where this session's own machine really is.)`,
+      `• Cloud sandbox: a Linux machine (${pick([...ADDRESSED_SANDBOX_TOOL_NAMES, 'spawn_shell', 'send_shell'])}) ${canExecute
+        ? 'to run code, install packages, write scripts and process files. Use it to do what no tool does directly.'
+        : 'whose files you can read and write.'} (SESSION ENVIRONMENT, when present, says where this session's own machine really is.)`,
     (anyPrefix('git_') || anyPrefix('gh_')) && '• GitHub: git_*/gh_* tools, which carry the person\'s connected GitHub auth.',
     anyPrefix('browser_') && '• Browser: browser_* tools drive a real web browser for sites with no API.',
     any(['http_request', 'list_accounts', 'ssh_exec']) &&
-      `• Accounts & APIs: ${pick(['list_accounts', 'http_request', 'ssh_exec'])} to call services with the person's saved credentials.`,
+      `• Accounts & APIs: ${pick(['list_accounts', 'http_request', 'ssh_exec'])} ${canCallServices
+        ? "to call services with the person's saved credentials."
+        : 'to see which service accounts the person has saved.'}`,
     anyPrefix('int__') && '• Integrations: the int__* tools act in services the person connected.',
     input.localEnvsEnabled && hasAddressed && (input.surface === 'global' ? ASSISTANT_COMPUTERS_LINE : PAGE_AGENT_COMPUTERS_LINE),
     any([...SESSION_TOOLS, ...AGENT_TOOLS]) &&
-      `• Agents & sessions: ${pick([...SESSION_TOOLS, ...AGENT_TOOLS])} to delegate work or run things in parallel.`,
+      `• Agents & sessions: ${pick([...SESSION_TOOLS, ...AGENT_TOOLS])} ${canDelegate
+        ? 'to delegate work or run things in parallel.'
+        : 'to find agents and sessions and see what they are doing.'}`,
     schedulingParts.length > 0 && `• Scheduling: ${schedulingParts.join('; ')}.`,
     has('create_command') && '• Save what you build: create_command stores a procedure you worked out as a reusable skill for next time.',
     deeperParts.length > 0 && `• Go deeper: ${deeperParts.join('; ')}.`,
@@ -137,7 +148,7 @@ export interface ComputersPromptInput {
 export const COMPUTERS_LIST_LIMIT = 8;
 
 const CONNECT_STEPS =
-  'open Settings → Local environments and press "Connect this computer" (PageSpace Desktop pairs it in one step), or install the PageSpace CLI and run `pagespace env enroll` then `pagespace env connect` with the code it shows';
+  'open Settings → Local environments and press "Connect this computer" (PageSpace Desktop pairs it in one step), or install the PageSpace CLI and run the pagespace env enroll and pagespace env connect commands that page shows them (copy them exactly: they carry the enrollment id, code and host)';
 
 const NO_COMPUTERS = [
   "YOUR COMPUTERS: none. The person has not connected a computer of their own, or none is switched on for you.",
@@ -151,7 +162,7 @@ function usable(computer: ComputerFact): boolean {
 function describeComputer(computer: ComputerFact): string {
   const name = `"${computer.label}"`;
   if (!computer.enrolled) {
-    return `${name}: awaiting enrollment. They finish it by running \`pagespace env enroll\` with the code from the computer's settings, then \`pagespace env connect\`.`;
+    return `${name}: awaiting enrollment. They finish it by copying the pagespace env enroll and pagespace env connect commands from the computer's settings and running them on it.`;
   }
   if (!computer.reachable) {
     return `${name}: not available to you. Its owner has not turned on "Let your assistants use this machine" for it (Settings → Local environments → open in drive settings), or has cut this assistant off from it.`;
@@ -160,7 +171,7 @@ function describeComputer(computer: ComputerFact): string {
     return `${name}: stopped by its owner. Nothing runs until they press Resume. Tell them, and do not retry.`;
   }
   if (computer.connection !== 'connected') {
-    return `${name}: ${computer.connection === 'connecting' ? 'still connecting' : 'not connected'}. If a call fails, ask them to run \`pagespace env connect\` on it, or open PageSpace Desktop there. environmentId "${computer.id}".`;
+    return `${name}: ${computer.connection === 'connecting' ? 'still connecting' : 'not connected'}. If a call fails, ask them to open PageSpace Desktop there, or copy its pagespace env connect command from the computer's settings and run it again. environmentId "${computer.id}".`;
   }
   const ops = computer.allowedOps.length === 0
     ? 'nothing is allowed yet (they choose an access level in its settings)'
