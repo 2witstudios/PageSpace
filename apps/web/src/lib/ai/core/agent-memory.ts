@@ -129,7 +129,8 @@ export function buildAgentMemorySection(memoryContent: string): string {
       `titled exactly **"Agent Memory"**. Use it as durable, cross-conversation memory:\n\n` +
       `- **Read** it with \`read_page\` when context seems missing or you need past decisions and conventions.\n` +
       `- **Create** it with \`create_page\` (parent = this page's id) if it does not exist yet.\n` +
-      `- **Write** decisions, conventions, and key page IDs with \`replace_lines\` before finishing complex or long-running tasks.\n\n` +
+      `- **Write** decisions, conventions, and key page IDs with \`replace_lines\` before finishing complex or long-running tasks.\n` +
+      `- **Record** facts and what worked, never what you couldn't do: a failure from a limit or outage is temporary. A multi-step procedure worth repeating belongs in a skill, not here — offer to save it as a skill and note its name.\n\n` +
       `This memory page persists across all conversations and compaction.`,
   );
 

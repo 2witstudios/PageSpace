@@ -12,6 +12,8 @@
 import { CANVAS_WEBSITES_SKILL_BODY } from './bodies/canvas-websites';
 import { SPREADSHEETS_SKILL_BODY } from './bodies/spreadsheets';
 import { TASK_MANAGEMENT_SKILL_BODY } from './bodies/task-management';
+import { BUILD_WHAT_YOU_LACK_SKILL_BODY } from './bodies/build-what-you-lack';
+import { SKILL_AUTHORING_SKILL_BODY } from './bodies/skill-authoring';
 import { WRITING_DOCUMENTS_SKILL_BODY } from './bodies/writing-documents';
 import { SANDBOX_ENVIRONMENT_SKILL_BODY } from './bodies/sandbox-environment';
 import { GITHUB_WORKFLOW_SKILL_BODY } from './bodies/github-workflow';
@@ -29,6 +31,8 @@ const SKILL_BODIES: Readonly<Record<string, string>> = {
   'canvas-websites': CANVAS_WEBSITES_SKILL_BODY,
   spreadsheets: SPREADSHEETS_SKILL_BODY,
   'task-management': TASK_MANAGEMENT_SKILL_BODY,
+  'build-what-you-lack': BUILD_WHAT_YOU_LACK_SKILL_BODY,
+  'skill-authoring': SKILL_AUTHORING_SKILL_BODY,
   'writing-documents': WRITING_DOCUMENTS_SKILL_BODY,
   'sandbox-environment': SANDBOX_ENVIRONMENT_SKILL_BODY,
   'github-workflow': GITHUB_WORKFLOW_SKILL_BODY,

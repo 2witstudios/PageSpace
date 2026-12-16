@@ -53,6 +53,25 @@ describe('buildVolatileTurnContext', () => {
     });
   });
 
+  describe('given an experience nudge', () => {
+    it('places it after the command sections (it is about the previous turn, read last)', () => {
+      expect(
+        buildVolatileTurnContext({
+          timestampPrompt: 'TIME',
+          mentionPrompt: '',
+          commandPrompt: 'COMMAND',
+          experiencePrompt: 'EXPERIENCE',
+        }),
+      ).toBe('TIME\n\nCOMMAND\n\nEXPERIENCE');
+    });
+
+    it('omits an empty nudge', () => {
+      expect(
+        buildVolatileTurnContext({ timestampPrompt: 'TIME', mentionPrompt: '', commandPrompt: '', experiencePrompt: ' ' }),
+      ).toBe('TIME');
+    });
+  });
+
   describe('determinism', () => {
     it('produces identical output for identical inputs', () => {
       const input = {

@@ -301,6 +301,12 @@ export interface VolatileTurnContextInput {
    * machine's connection, pause state and policy change between turns.
    */
   environmentPrompt?: string;
+  /**
+   * The EXPERIENCE CHECK about the previous turn (see experience-nudge.ts):
+   * offer to save a skill after real work, or fix a user skill that failed.
+   * Last, because it is about what just happened, not standing context.
+   */
+  experiencePrompt?: string;
 }
 
 // ─── Volatile context assembly ────────────────────────────────────────────────
@@ -321,6 +327,7 @@ export function buildVolatileTurnContext(input: VolatileTurnContextInput): strin
   if (input.mentionPrompt.trim()) parts.push(input.mentionPrompt.trim());
   if (input.commandCatalogPrompt?.trim()) parts.push(input.commandCatalogPrompt.trim());
   if (input.commandPrompt.trim()) parts.push(input.commandPrompt.trim());
+  if (input.experiencePrompt?.trim()) parts.push(input.experiencePrompt.trim());
 
   return parts.join('\n\n');
 }

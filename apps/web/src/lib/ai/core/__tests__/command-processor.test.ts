@@ -4,6 +4,9 @@ import {
   commandSkipNoticeText,
   buildCommandPromptSection,
   buildCommandSystemPrompt,
+  buildSkillLoadResult,
+  buildSkillSourceNote,
+  parseSkillSourceNote,
   commandExecutionDataFromPlan,
   isSoloBuiltinCommand,
   isSoloBuiltinCommandIgnoringMentions,
@@ -415,5 +418,40 @@ describe('commandExecutionDataFromPlan', () => {
       reason: 'page_trashed',
     });
     expect(data).toEqual({ label: 'foo', status: 'skipped', reason: 'page_trashed' });
+  });
+});
+
+describe('skill source note (self-extension: refine a skill when it fails)', () => {
+  it('a loaded personal skill says where it lives and that it can be refined', () => {
+    const result = buildSkillLoadResult(injection());
+    expect(result).toContain('SKILL SOURCE:');
+    expect(result).toContain('personal skill');
+    expect(result).toContain('(pageId: page1, commandId: ' + CMD_ID + ')');
+    expect(result).toContain('load_skill("skill-authoring")');
+  });
+
+  it('a loaded drive skill asks before changing a skill others rely on', () => {
+    const note = buildSkillSourceNote(injection({ scope: 'drive' }));
+    expect(note).toContain('drive skill');
+    expect(note).toMatch(/ask the user before/i);
+  });
+
+  it('a chip-invoked user skill carries the same note', () => {
+    expect(buildCommandSystemPrompt(injection())).toContain('SKILL SOURCE:');
+  });
+
+  it('a built-in skill has no source note: it ships with PageSpace and cannot be edited', () => {
+    const builtin = injection({ scope: 'builtin', entryPage: null, children: [] });
+    expect(buildSkillSourceNote(builtin)).toBe('');
+    expect(buildSkillLoadResult(builtin)).not.toContain('SKILL SOURCE:');
+  });
+
+  it('parseSkillSourceNote reads back the page and command ids from a load result', () => {
+    expect(parseSkillSourceNote(buildSkillLoadResult(injection()))).toEqual({
+      pageId: 'page1',
+      commandId: CMD_ID,
+      scope: 'user',
+    });
+    expect(parseSkillSourceNote('<skill_instructions name="x">body</skill_instructions>')).toBeNull();
   });
 });

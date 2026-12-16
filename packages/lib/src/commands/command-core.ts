@@ -265,6 +265,23 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommandDefinition[] = [
     requiredTools: ['create_task', 'update_task'],
   },
   {
+    // Self-extension (with skill-authoring): the procedure behind the BUILD
+    // WHAT YOU LACK system-prompt section. Gated on any tool that can build
+    // or save something, so nearly every writing agent sees it.
+    trigger: 'build-what-you-lack',
+    kind: 'skill',
+    description:
+      "Turns \"I can't\" into a built capability: check what you really have, then build the missing piece from a sandbox or local-computer script, an http_request through the user's accounts, a scheduled workflow, or another agent, test it on real input, and save it (a CODE page, a skill, a workflow) for reuse. Use when a request needs a tool, integration or ability you don't seem to have, or before telling the user something is impossible.",
+    requiredTools: ['create_page', 'http_request', 'create_workflow', 'create_command'],
+  },
+  {
+    trigger: 'skill-authoring',
+    kind: 'skill',
+    description:
+      "Saves a reusable skill (a page of steps registered as a slash command) after hard, multi-step work succeeded, and refines a user skill that turned out wrong or out of date: when to offer, asking the user first, personal versus drive scope, the page template, create_command and update_command, and patching steps in place. Use when the user says save this, remember how to do this, or make this a command, after a complex task worked, or when a loaded skill misled you.",
+    requiredTools: ['create_command', 'update_command'],
+  },
+  {
     trigger: 'writing-documents',
     kind: 'skill',
     description:
