@@ -378,3 +378,47 @@ describe('convertGlobalAssistantMessageToUIMessage — the author id', () => {
     expect(userIdOf(await convertGlobalAssistantMessageToUIMessage(row(structured)))).toBe('u1');
   });
 });
+
+describe('plain-text rows that carry tool columns (no parts envelope)', () => {
+  // Rows written with toolCalls/toolResults but raw-text content (the v1
+  // chat-completions route) used to read back as text only: the columns were
+  // persisted and never served.
+  const row = {
+    id: 'msg-v1',
+    pageId: 'page-1',
+    conversationId: 'conv-1',
+    userId: null,
+    role: 'assistant',
+    content: 'Here is the list.',
+    toolCalls: JSON.stringify([
+      { toolCallId: 'c1', toolName: 'list_pages', input: { driveId: 'd1' }, state: 'output-available' },
+      { toolCallId: 'c2', toolName: 'read_page', input: { pageId: 'p1' }, state: 'input-available' },
+    ]),
+    toolResults: JSON.stringify([
+      { toolCallId: 'c1', toolName: 'list_pages', output: { pages: [] }, state: 'output-available' },
+    ]),
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    isActive: true,
+  };
+
+  it('given a page row, serves the text then each tool call that has a result', async () => {
+    const message = await convertDbMessageToUIMessage(row);
+
+    expect(message.parts).toEqual([
+      { type: 'text', text: 'Here is the list.' },
+      { type: 'tool-list_pages', toolCallId: 'c1', toolName: 'list_pages', input: { driveId: 'd1' }, state: 'output-available', output: { pages: [] } },
+    ]);
+  });
+
+  it('given a global-assistant row, serves the tool parts too', async () => {
+    const message = await convertGlobalAssistantMessageToUIMessage(row);
+
+    expect(message.parts.map((p) => p.type)).toEqual(['text', 'tool-list_pages']);
+  });
+
+  it('given a plain row with no tool columns, still serves only its text', async () => {
+    const message = await convertDbMessageToUIMessage({ ...row, toolCalls: null, toolResults: null });
+
+    expect(message.parts).toEqual([{ type: 'text', text: 'Here is the list.' }]);
+  });
+});

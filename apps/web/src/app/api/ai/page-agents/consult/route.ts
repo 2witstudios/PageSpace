@@ -33,6 +33,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { messageRepository } from '@/lib/repositories/message-repository';
+import { buildAssistantPersistencePayloadFromSteps, type AssistantPersistencePayload } from '@/lib/ai/core/persistAssistantParts';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { authorizePageConversation, type PageConversationAccess } from '@/lib/ai/core/authorize-page-conversation';
 import { createId } from '@paralleldrive/cuid2';
@@ -733,6 +734,8 @@ export async function POST(request: Request) {
 
     // Generate response using the AI model
     let responseText = '';
+    // The run's tool record, persisted with the answer so conversations.read shows what it did.
+    let persistedRun: AssistantPersistencePayload | null = null;
     try {
       // Build enhanced system prompt with drive context awareness
       let enhancedSystemPrompt = `${systemPrompt}\n\n${buildTimestampSystemPrompt(userTimezone)}`;
@@ -831,6 +834,7 @@ export async function POST(request: Request) {
       // Collect text from all steps — result.text only returns the final step,
       // which may be empty if the model's last action was calling the finish tool
       responseText = result.steps?.map(s => s.text).filter(Boolean).join('') || '';
+      persistedRun = buildAssistantPersistencePayloadFromSteps(assistantMessageId, result.steps);
 
       // Enhanced: Include tool execution results for complete MCP responses
       if (result.steps && result.steps.length > 0) {
@@ -947,6 +951,11 @@ export async function POST(request: Request) {
       userId: null,
       role: 'assistant',
       content: responseText,
+      ...(persistedRun && {
+        toolCalls: persistedRun.toolCalls,
+        toolResults: persistedRun.toolResults,
+        uiMessage: persistedRun.uiMessage,
+      }),
     });
 
     loggers.api.info('Agent consultation completed', {

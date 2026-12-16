@@ -56,6 +56,7 @@ import { deleteChannelMessage, sendChannelMessage } from './operations/channels.
 import { listCollaborators } from './operations/collaborators.js';
 import { createCommand, deleteCommand, listCommands, updateCommand } from './operations/commands.js';
 import { listConversations, readConversation } from './operations/conversations.js';
+import { listGlobalConversations, readGlobalConversation } from './operations/global-conversations.js';
 import {
   answerDriveJoinRequest,
   createDrive,
@@ -267,6 +268,11 @@ const DEFAULT_OPERATIONS_MAP = {
   conversations: {
     list: listConversations,
     read: readConversation,
+  },
+  /** The global assistant's own threads (not an agent page's). Account-level keys only. */
+  globalConversations: {
+    list: listGlobalConversations,
+    read: readGlobalConversation,
   },
   export: {
     pageMarkdown: exportPageMarkdown,

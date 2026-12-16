@@ -317,6 +317,38 @@ function parseToolResults(raw: unknown): ToolResult[] {
 }
 
 /**
+ * Parts for a row stored WITHOUT a parts envelope: its text, then each tool
+ * call from the `toolCalls`/`toolResults` columns that reached a result. Rows
+ * like this were written with tool columns but raw-text content (the v1
+ * chat-completions route), and used to read back as text only: the tool record
+ * was persisted and never served. The original order between text and tools
+ * was not stored, so tools follow the text. A call with no result is left out:
+ * replayed to a model, a dangling call fails the next turn.
+ */
+function plainRowParts(row: { content: string; toolCalls: unknown; toolResults: unknown }): UIMessage['parts'] {
+  const parts: Array<TextUIPart | ToolPart> = [{ type: 'text', text: row.content || '' }];
+  const results = new Map(parseToolResults(row.toolResults).map((r) => [r.toolCallId, r]));
+  for (const call of parseToolCalls(row.toolCalls)) {
+    const result = results.get(call.toolCallId);
+    if (!result) continue;
+    const part: ToolPart = {
+      type: `tool-${call.toolName}`,
+      toolCallId: call.toolCallId,
+      toolName: call.toolName,
+      input: call.input,
+      state: result.state,
+    };
+    if (result.state === 'output-error') {
+      if (result.errorText) (part as ToolPart & { errorText?: string }).errorText = result.errorText;
+    } else {
+      part.output = result.output;
+    }
+    parts.push(part);
+  }
+  return parts as UIMessage['parts'];
+}
+
+/**
  * Convert database message to UIMessage format with tool parts
  */
 export async function convertDbMessageToUIMessage(dbMessage: DatabaseMessage): Promise<UIMessage> {
@@ -357,7 +389,7 @@ export async function convertDbMessageToUIMessage(dbMessage: DatabaseMessage): P
   return {
     id: dbMessage.id,
     role: dbMessage.role as 'user' | 'assistant' | 'system',
-    parts: [{ type: 'text' as const, text: dbMessage.content || '' }],
+    parts: plainRowParts(dbMessage),
     createdAt: dbMessage.createdAt,
     editedAt: dbMessage.editedAt,
     messageType: dbMessage.messageType || 'standard',
@@ -713,7 +745,7 @@ export async function convertGlobalAssistantMessageToUIMessage(dbMessage: Global
   return {
     id: dbMessage.id,
     role: dbMessage.role as 'user' | 'assistant' | 'system',
-    parts: [{ type: 'text' as const, text: dbMessage.content || '' }],
+    parts: plainRowParts(dbMessage),
     createdAt: dbMessage.createdAt,
     editedAt: dbMessage.editedAt,
     messageType: dbMessage.messageType || 'standard',

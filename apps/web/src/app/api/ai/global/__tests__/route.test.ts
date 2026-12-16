@@ -14,12 +14,15 @@ import type { SessionAuthResult, AuthError } from '@/lib/auth';
 vi.mock('@/lib/repositories/global-conversation-repository', () => ({
   globalConversationRepository: {
     listConversations: vi.fn(),
+    listConversationsPaginated: vi.fn(),
     createConversation: vi.fn(),
   },
 }));
 
 // Mock auth (boundary)
-vi.mock('@/lib/auth', () => ({
+vi.mock('@/lib/auth', async (importOriginal) => ({
+  // The scope predicates stay real: the key-access tests exercise the actual account-level gate.
+  ...(await importOriginal<typeof import('@/lib/auth')>()),
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(),
 }));
@@ -125,6 +128,49 @@ describe('GET /api/ai/global', () => {
       const response = await GET(request);
 
       expect(response.status).toBe(401);
+    });
+  });
+
+  describe('key access (SDK / CLI / MCP read path)', () => {
+    const mcpAuth = (allowedDriveIds: string[]) => ({
+      tokenType: 'mcp' as const, userId: mockUserId, role: 'user' as const, tokenVersion: 0, adminRoleVersion: 0, tokenId: 'tok_1', allowedDriveIds,
+    });
+
+    it('admits an MCP key alongside a session', async () => {
+      await GET(createGetRequest());
+
+      const options = vi.mocked(authenticateRequestWithOptions).mock.calls[0][1];
+      expect(options.allow).toEqual(expect.arrayContaining(['session', 'mcp']));
+    });
+
+    it('given an all-drives key, lists the key owner\'s conversations', async () => {
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mcpAuth([]));
+      vi.mocked(globalConversationRepository.listConversationsPaginated).mockResolvedValue({ conversations: [], pagination: { hasMore: false, nextCursor: null, limit: 20 } });
+
+      const response = await GET(createGetRequest());
+
+      expect(response.status).toBe(200);
+      expect(globalConversationRepository.listConversationsPaginated).toHaveBeenCalledWith(mockUserId, expect.anything());
+    });
+
+    it('given a key, serves the paginated shape even without ?paginated=true', async () => {
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mcpAuth([]));
+      const page = { conversations: [], pagination: { hasMore: false, nextCursor: null, limit: 20 } };
+      vi.mocked(globalConversationRepository.listConversationsPaginated).mockResolvedValue(page);
+
+      const response = await GET(createGetRequest());
+
+      expect(await response.json()).toEqual(page);
+      expect(globalConversationRepository.listConversations).not.toHaveBeenCalled();
+    });
+
+    it('given a drive-scoped key, refuses with 403 and reads nothing', async () => {
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mcpAuth(['drive_1']));
+
+      const response = await GET(createGetRequest());
+
+      expect(response.status).toBe(403);
+      expect(globalConversationRepository.listConversations).not.toHaveBeenCalled();
     });
   });
 

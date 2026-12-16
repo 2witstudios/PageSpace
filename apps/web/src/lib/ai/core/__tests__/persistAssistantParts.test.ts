@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildAssistantPersistencePayload } from '../persistAssistantParts';
+import { buildAssistantPersistencePayload, buildAssistantPersistencePayloadFromSteps } from '../persistAssistantParts';
 import { PERSISTED_TOOL_OUTPUT_MAX_CHARS } from '../persisted-tool-output';
 import type { UIMessagePart } from '../stream-channel-registry';
 
@@ -138,5 +138,74 @@ describe('buildAssistantPersistencePayload — tool output bounds (CHAT-6)', () 
 
   it('the budget is 256KB', () => {
     expect(PERSISTED_TOOL_OUTPUT_MAX_CHARS).toBe(256 * 1024);
+  });
+});
+
+describe('buildAssistantPersistencePayloadFromSteps — headless runs keep their tool record', () => {
+  const steps = [
+    {
+      content: [
+        { type: 'text', text: 'Looking it up. ' },
+        { type: 'tool-call', toolCallId: 'c1', toolName: 'read_page', input: { pageId: 'p1' } },
+        { type: 'tool-result', toolCallId: 'c1', toolName: 'read_page', input: { pageId: 'p1' }, output: { title: 'T' } },
+      ],
+    },
+    {
+      content: [
+        { type: 'reasoning', text: 'hidden' },
+        { type: 'tool-call', toolCallId: 'c2', toolName: 'create_page', input: {} },
+        { type: 'tool-error', toolCallId: 'c2', toolName: 'create_page', input: {}, error: new Error('title is required') },
+      ],
+    },
+    { content: [{ type: 'text', text: 'Done.' }] },
+  ];
+
+  it('given generateText steps, persists text and tool parts in the order they happened', () => {
+    const payload = buildAssistantPersistencePayloadFromSteps('run-1', steps);
+
+    expect(payload.uiMessage.parts.map((p) => p.type)).toEqual(['text', 'tool-read_page', 'tool-create_page', 'text']);
+    expect(payload.content).toBe('Looking it up. Done.');
+  });
+
+  it('given a tool result, the part carries output-available and its output', () => {
+    const payload = buildAssistantPersistencePayloadFromSteps('run-1', steps);
+    const part = payload.uiMessage.parts[1] as { state: string; output: unknown; input: unknown };
+
+    expect(part.state).toBe('output-available');
+    expect(part.output).toEqual({ title: 'T' });
+    expect(part.input).toEqual({ pageId: 'p1' });
+  });
+
+  it('given a tool error, the part carries output-error and the error text', () => {
+    const payload = buildAssistantPersistencePayloadFromSteps('run-1', steps);
+    const part = payload.uiMessage.parts[2] as { state: string; errorText: string };
+
+    expect(part.state).toBe('output-error');
+    expect(part.errorText).toBe('title is required');
+  });
+
+  it('given tool calls, fills the toolCalls and toolResults columns once per call', () => {
+    const payload = buildAssistantPersistencePayloadFromSteps('run-1', steps);
+
+    expect(payload.toolCalls?.map((c) => c.toolCallId)).toEqual(['c1', 'c2']);
+    expect(payload.toolResults?.map((r) => [r.toolCallId, r.state])).toEqual([
+      ['c1', 'output-available'],
+      ['c2', 'output-error'],
+    ]);
+  });
+
+  it('given text-only steps, leaves the tool columns undefined', () => {
+    const payload = buildAssistantPersistencePayloadFromSteps('run-2', [{ content: [{ type: 'text', text: 'hi' }] }]);
+
+    expect(payload.toolCalls).toBeUndefined();
+    expect(payload.toolResults).toBeUndefined();
+    expect(payload.content).toBe('hi');
+  });
+
+  it('given no steps, yields an empty message', () => {
+    const payload = buildAssistantPersistencePayloadFromSteps('run-3', undefined);
+
+    expect(payload.uiMessage.parts).toEqual([]);
+    expect(payload.content).toBe('');
   });
 });

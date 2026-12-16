@@ -2,6 +2,25 @@
 
 This directory contains utility scripts for code quality, security, and maintenance tasks.
 
+## agent-quality-metrics.ts
+
+**Purpose:** Measure how well PageSpace agents use what they have, so a change (new skills, harness fixes, prompt changes) can be compared before and after.
+
+**Usage:**
+```bash
+# Live: every agent the key can reach, plus the global assistant with an all-drives key
+PAGESPACE_TOKEN=mcp_... PAGESPACE_HOST=https://pagespace.ai \
+  bun scripts/agent-quality-metrics.ts --since 2026-12-01 --out reports/before
+# Saved transcripts (this tool's --save-transcripts output, or conversations.read dumps with an _agent summary)
+bun scripts/agent-quality-metrics.ts --from-dir path/to/convos --out reports/baseline
+# After: adds a change-vs-baseline table
+PAGESPACE_TOKEN=mcp_... bun scripts/agent-quality-metrics.ts --since 2026-12-15 --baseline reports/before/report.json --out reports/after
+```
+
+**Output:** `report.json` (every rate and count, overall / per model / per agent / per source, plus one row per conversation) and `report.md` (the same as tables, conversation ids to read for each failure, and the definition of every metric).
+
+**Metrics:** tool error rate, execute_tool without a prior tool_search select, empty-arg calls, identical-retry streaks, capability denial while the tool is present, claim without a write, write before read, duplicate create_page, user-correction rate, load_skill rate, and capability gap → built vs gave up. Logic and tests: `lib/agent-quality-metrics/`, `__tests__/agent-quality-metrics.test.ts`.
+
 ## check-fetch-auth.js
 
 **Purpose:** AST-based scanner to detect unauthenticated `fetch()` calls in client-side code.

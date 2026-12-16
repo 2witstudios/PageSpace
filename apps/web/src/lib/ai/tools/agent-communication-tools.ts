@@ -21,6 +21,7 @@ import { createAIProvider, isProviderError, type ProviderRequest } from '@/lib/a
 import { toolModelContext, upstreamKeySource } from '@/lib/ai/core/tool-model-context';
 import { sanitizeMessagesForModel, convertDbMessageToUIMessage } from '@/lib/ai/core/message-utils';
 import { messageRepository } from '@/lib/repositories/message-repository';
+import { buildAssistantPersistencePayloadFromSteps } from '@/lib/ai/core/persistAssistantParts';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { DEFAULT_PROVIDER, DEFAULT_MODEL, AI_PROVIDERS, getModelDisplayName } from '@/lib/ai/core/ai-providers-config';
 import type { ModelKeySource } from '@/lib/ai/core/model-key-source';
@@ -1050,6 +1051,8 @@ export async function executeAskAgent(
 
         // 13. Save assistant's response to database
         const assistantMessageId = createId();
+        // With its tool calls: the sub-agent's record must show what it did, not only what it said.
+        const persistedRun = buildAssistantPersistencePayloadFromSteps(assistantMessageId, response.steps);
         await messageRepository.savePageMessage({
           messageId: assistantMessageId,
           pageId: agentId,
@@ -1058,6 +1061,9 @@ export async function executeAskAgent(
           role: 'assistant',
           content: agentResponse,
           sourceAgentId: null, // Assistant responses are native to this agent, not forwarded
+          toolCalls: persistedRun.toolCalls,
+          toolResults: persistedRun.toolResults,
+          uiMessage: persistedRun.uiMessage,
           mentionNotify: {
             driveId: targetAgent.driveId,
             triggeredByUserId: userId,
