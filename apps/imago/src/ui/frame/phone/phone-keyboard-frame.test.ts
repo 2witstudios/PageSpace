@@ -46,3 +46,18 @@ describe('keyboardFrameBox()', () => {
     });
   });
 });
+
+describe('the home-indicator inset with the keyboard up', () => {
+  test('phone-safe-bottom gives way to the keyboard', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const css = readFileSync(join(__dirname, '../../../app/theme/v3.css'), 'utf8');
+    const utility = css.slice(css.indexOf('@utility phone-safe-bottom'), css.indexOf('@utility phone-safe-top'));
+    assert({
+      given: 'the phone-safe-bottom utility, inside a frame the shell marks data-keyboard',
+      should: 'drop the home-indicator padding, which the keyboard covers, so the composer sits flush on the keyboard',
+      actual: /\[data-keyboard\][^{]*&\s*\{\s*padding-bottom:\s*0/.test(utility),
+      expected: true,
+    });
+  });
+});

@@ -211,9 +211,14 @@
   padding-left: env(safe-area-inset-left, 0px);
 }
 /* Nothing sits under a phone screen: it runs to the bottom edge, and what has to stay clear of the
-   home indicator (a composer, a scroll's end, the drawer's footer) pads itself by the inset. */
+   home indicator (a composer, a scroll's end, the drawer's footer) pads itself by the inset. With
+   the on-screen keyboard up (the shell marks the frame data-keyboard) the keyboard covers the home
+   indicator, so the inset would only be a gap between the composer and the keyboard. */
 @utility phone-safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  :where([data-keyboard]) & {
+    padding-bottom: 0;
+  }
 }
 /* The drawer runs full height from under the status bar; its rows start below it. */
 @utility phone-safe-top {
