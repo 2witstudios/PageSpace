@@ -55,6 +55,8 @@ function harness(now: Date = NOW) {
   const revoked: Array<{ token: string; reason: string }> = [];
   /** Every IO step in order, so a test can pin mint → re-read → revoke. */
   const order: string[] = [];
+  /** `ownerId:driveId` pairs whose owner no longer owns or administers the drive. */
+  const formerAdmins = new Set<string>();
   const deps = {
     store: fake.store,
     resolvePayer,
@@ -71,8 +73,9 @@ function harness(now: Date = NOW) {
       revoked.push({ token, reason: machine.reason });
       order.push('revoke');
     },
+    ownerAdministersDrive: async (machine: { ownerId: string; driveId: string }) => !formerAdmins.has(`${machine.ownerId}:${machine.driveId}`),
   };
-  return { fake, deps, minted, revoked, order };
+  return { fake, deps, minted, revoked, order, formerAdmins };
 }
 
 async function createLocal(h: ReturnType<typeof harness>) {
@@ -534,28 +537,44 @@ describe('issueLocalEnvChallenge / redeemLocalEnvChallenge — proof of possessi
 
   // A trashed drive's computers stop connecting until it is restored, by the machine's own key path rather than an
   // owner's login (PR #3148): refused, not revoked, so the daemon keeps its key and reconnects once the drive is back.
-  it('given the env\'s drive is in the trash, should refuse to issue a challenge with drive_trashed — and issue again once it is restored', async () => {
+  // Refused at redeem, after the machine has proved its key: the unauthenticated challenge step says nothing about the drive.
+  // A refused redeem consumes nothing, so the daemon's retry presents the same live challenge again.
+  async function provenRedeemer(h: ReturnType<typeof harness>) {
+    const challenge = await issueLocalEnvChallenge({ enrollmentId: 'enr-1', deps: h.deps });
+    if (!challenge.ok) throw new Error(challenge.reason);
+    const response = { enrollmentId: 'enr-1', nonce: challenge.nonce, signature: signChallenge(machine.privateKey, challenge.nonce, challenge.expiresAt.getTime()) };
+    return () => redeemLocalEnvChallenge({ enrollmentId: 'enr-1', response, deps: h.deps });
+  }
+
+  it('given the env\'s drive is in the trash, should still issue a challenge, so a caller without the machine key learns nothing about the drive', async () => {
     const h = harness();
     await enrolled(h);
     h.fake.trashedDrives.add(DRIVE_ID);
-    expect(await issueLocalEnvChallenge({ enrollmentId: 'enr-1', deps: h.deps })).toEqual({ ok: false, reason: 'drive_trashed' });
-    h.fake.trashedDrives.delete(DRIVE_ID);
     expect((await issueLocalEnvChallenge({ enrollmentId: 'enr-1', deps: h.deps })).ok).toBe(true);
   });
 
-  it('given the drive is trashed after the challenge was issued, should refuse to redeem it with drive_trashed and mint nothing', async () => {
+  it('given the env\'s drive is in the trash, should refuse a proven redeem with drive_trashed and mint nothing — and mint again once it is restored', async () => {
     const h = harness();
     await enrolled(h);
-    const challenge = await issueLocalEnvChallenge({ enrollmentId: 'enr-1', deps: h.deps });
-    if (!challenge.ok) throw new Error(challenge.reason);
+    const redeem = await provenRedeemer(h);
     h.fake.trashedDrives.add(DRIVE_ID);
-    const result = await redeemLocalEnvChallenge({
-      enrollmentId: 'enr-1',
-      response: { enrollmentId: 'enr-1', nonce: challenge.nonce, signature: signChallenge(machine.privateKey, challenge.nonce, challenge.expiresAt.getTime()) },
-      deps: h.deps,
-    });
-    expect(result).toEqual({ ok: false, reason: 'drive_trashed' });
+    expect(await redeem()).toEqual({ ok: false, reason: 'drive_trashed' });
     expect(h.minted).toHaveLength(0);
+    h.fake.trashedDrives.delete(DRIVE_ID);
+    expect((await redeem()).ok).toBe(true);
+  });
+
+  // The machine serves its owner, who paired it as the drive's owner or admin. An owner who has since lost that role
+  // stops getting tokens (the login poll used to enforce this). Refused, not revoked: a restored role reconnects it.
+  it('given the owner no longer owns or administers the drive, should refuse a proven redeem with owner_not_admin and mint nothing — and mint again once the role is back', async () => {
+    const h = harness();
+    await enrolled(h);
+    const redeem = await provenRedeemer(h);
+    h.formerAdmins.add(`user-1:${DRIVE_ID}`);
+    expect(await redeem()).toEqual({ ok: false, reason: 'owner_not_admin' });
+    expect(h.minted).toHaveLength(0);
+    h.formerAdmins.clear();
+    expect((await redeem()).ok).toBe(true);
   });
 
   it('given a revoked enrollment, should refuse to issue or redeem, even with a valid proof', async () => {

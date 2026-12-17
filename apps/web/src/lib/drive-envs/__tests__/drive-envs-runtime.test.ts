@@ -95,6 +95,7 @@ vi.mock('@/lib/env-bridge/bridge-client', () => ({ getEnvBridgeClient: () => bri
 const pauseMachine = vi.hoisted(() => ({ pauseLocalEnvMachine: vi.fn(async () => ({ ok: true, machine: { kind: 'acknowledged', killed: 2 } })) }));
 vi.mock('@/lib/env-bridge/pause', () => pauseMachine);
 vi.mock('@pagespace/lib/auth/session-service', () => ({ sessionService }));
+vi.mock('@pagespace/lib/permissions/permissions', () => ({ isDriveOwnerOrAdmin: vi.fn(async () => true) }));
 vi.mock('@pagespace/lib/auth/env-bridge-signing-key', () => ({
   loadServerSigningKey: () => ({ keyId: 'srv-k1', publicKey: new Uint8Array(0) }),
 }));
@@ -118,8 +119,9 @@ vi.mock('@pagespace/lib/services/drive-envs/env-provision-deps', () => ({
 
 import type { EnsureSpriteHolderSandboxResult } from '@pagespace/lib/services/agent-workspaces/agent-workspace-sprite';
 import type { ensureDriveEnvSandbox as ensureDriveEnvSandboxFn } from '@pagespace/lib/services/drive-envs/env-provision-deps';
+import { isDriveOwnerOrAdmin } from '@pagespace/lib/permissions/permissions';
 import { ensureEnvSandboxForSession, gateLocalEnvTerminal, localEnvShellAccess, rebuildEnv, resolveDriveEnvPayer, redeemEnvChallenge, setEnvPaused } from '../drive-envs-runtime';
-import { setLocalEnvPaused } from '@pagespace/lib/services/drive-envs/drive-envs';
+import { redeemLocalEnvChallenge, setLocalEnvPaused } from '@pagespace/lib/services/drive-envs/drive-envs';
 import { db } from '@pagespace/db/db';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -210,6 +212,17 @@ describe('redeemEnvChallenge — the identity wiring', () => {
       expect.objectContaining({ userId: DRIVE_OWNER_ID, resourceType: 'drive_env', resourceId: ENV_ID, driveId: DRIVE_ID, createdByService: 'env-bridge' }),
     );
     expect(sessionService.revokeSession).toHaveBeenCalledWith('tok_raw_1', 'env_bridge_revoked_during_mint');
+  });
+
+  it("should ask whether the machine's owner still owns or administers its drive as an automation confined to that drive — no one signs in for a machine", async () => {
+    vi.mocked(isDriveOwnerOrAdmin).mockResolvedValueOnce(false);
+    await redeemEnvChallenge({ enrollmentId: 'enr-1', response: {} });
+    const deps = vi.mocked(redeemLocalEnvChallenge).mock.calls.at(-1)![0].deps;
+    expect(await deps.ownerAdministersDrive({ ownerId: DRIVE_OWNER_ID, driveId: DRIVE_ID })).toBe(false);
+    expect(isDriveOwnerOrAdmin).toHaveBeenCalledWith(
+      expect.objectContaining({ via: 'automation', userId: DRIVE_OWNER_ID, scope: expect.objectContaining({ kind: 'drives', driveIds: [DRIVE_ID] }) }),
+      DRIVE_ID,
+    );
   });
 });
 

@@ -96,7 +96,8 @@ import {
 } from '@pagespace/lib/services/drive-envs/drive-envs';
 import { admitDriveComputeCreator, admitDriveOrgActive } from '@pagespace/lib/billing/compute-gate';
 import { isOrgLapsedForDrive } from '@pagespace/lib/organizations/status';
-import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { automationActor, inDrives, type AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { isDriveOwnerOrAdmin } from '@pagespace/lib/permissions/permissions';
 
 export { toDriveEnvDTO };
 export type { DriveEnvDTO };
@@ -322,6 +323,10 @@ async function localEnvIdentityServiceDeps(): Promise<LocalEnvIdentityServiceDep
     // CAS and the mint (C4): the real session revoker, keyed by the raw token
     // the mint just returned.
     revokeToken: (token, machine) => sessionService.revokeSession(token, `env_bridge_${machine.reason}`),
+    // A machine's token is its owner's, who paired it as the drive's owner or admin. No one signs in for a
+    // machine, so the owner is asked about as an automation confined to the machine's drive (D-OW-34).
+    ownerAdministersDrive: ({ ownerId, driveId }) =>
+      isDriveOwnerOrAdmin(automationActor(ownerId, 'env-bridge machine token', inDrives(driveId)), driveId),
   };
 }
 
