@@ -53,9 +53,25 @@ export const FULL_SKILL_ACCESS: AgentSkillSettings = Object.freeze({
 /** Most skills a page agent may pin. Each pinned body is paid for on every turn. */
 export const MAX_PINNED_SKILLS = 5;
 
+/**
+ * Built-in skills that were merged into others, and the skills that replaced
+ * them. A selection or pin saved under an old name keeps working: it reads as
+ * its replacement, so an agent never silently loses the skill.
+ */
+export const RETIRED_SKILL_REPLACEMENTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  'safe-page-editing': ['page-editing'],
+  'check-before-refusing': ['tool-calling'],
+  'deferred-tool-calling': ['tool-calling'],
+  'build-what-you-lack': ['code-your-own-tools'],
+  'pagespace-world-model': ['tool-calling', 'code-your-own-tools'],
+});
+
 function stringList(value: unknown): string[] | null {
   if (!Array.isArray(value)) return null;
-  return [...new Set(value.filter((item): item is string => typeof item === 'string'))];
+  const names = value
+    .filter((item): item is string => typeof item === 'string')
+    .flatMap((name) => RETIRED_SKILL_REPLACEMENTS[name] ?? [name]);
+  return [...new Set(names)];
 }
 
 /**

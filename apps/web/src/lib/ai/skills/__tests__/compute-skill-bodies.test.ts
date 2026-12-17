@@ -142,10 +142,13 @@ describe('sandbox-environment', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  it('tells limits apart and forbids recording a negative capability', () => {
+  it('tells limits apart', () => {
     expect(body()).toContain('session_limit_reached');
     expect(body()).toContain('concurrency_limit');
-    expect(body()).toMatch(/never write .*(can't|cannot|no sandbox).* (to|into) (agent )?memory/i);
+  });
+
+  it('leaves writing and saving tools to code-your-own-tools', () => {
+    expect(body()).toContain('load_skill("code-your-own-tools")');
   });
 
   it('sends GitHub work to the git tools', () => {

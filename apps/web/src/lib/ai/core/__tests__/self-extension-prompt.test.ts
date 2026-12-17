@@ -19,7 +19,7 @@ describe('buildSelfExtensionPrompt', () => {
   it('tells a fully-equipped agent to build what it lacks, with every route it holds', () => {
     const prompt = buildSelfExtensionPrompt(FULL);
     expect(prompt).toContain('BUILD WHAT YOU LACK');
-    expect(prompt).toContain('load_skill("build-what-you-lack")');
+    expect(prompt).toContain('load_skill("code-your-own-tools")');
     expect(prompt).toContain('sandbox');
     expect(prompt).toContain("user's computer");
     expect(prompt).toContain('http_request');

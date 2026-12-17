@@ -10,7 +10,7 @@
  * routes this agent actually holds so it never points at a tool it lacks.
  *
  * Stable per tool set, so it lives in the system prompt (prefix-cache safe).
- * The full procedures are the build-what-you-lack and skill-authoring skills.
+ * The full procedures are the code-your-own-tools and skill-authoring skills.
  */
 
 import {
@@ -49,7 +49,7 @@ export function buildSelfExtensionPrompt(
     has('load_skill') && permitted.has(skill) ? ` load_skill("${skill}").` : '';
   const lines = [
     'BUILD WHAT YOU LACK:',
-    `• Before "I can't", check your tools and skills, then build the missing piece${routes.length ? ` (${routes.join(', ')})` : ''}, test it and save it for reuse.${load('build-what-you-lack')}`,
+    `• Before "I can't", check your tools and skills, then build the missing piece${routes.length ? ` (${routes.join(', ')})` : ''}, test it and save it for reuse.${load('code-your-own-tools')}`,
     has('create_command')
       ? `• Offer to save hard, repeatable work as a skill; fix a skill that misled you. Never note "I can't" in memory.${load('skill-authoring')}`
       : `• Never note "I can't" in memory: limits and outages pass.`,

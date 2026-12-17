@@ -109,18 +109,26 @@ code it describes:
 | `spreadsheets` | SheetDoc format, complete formula function table, cross-sheet refs (incl. the stored-error quirk), `#ERROR`/`#CYCLE` semantics |
 | `task-management` | linked TASK_LIST child pages, status slug groups, `SUBTASKS_INCOMPLETE` do-not-retry, agent assignees, triggers |
 | `writing-documents` | HTML vs markdown content modes, line-numbered read→edit workflow, `inserted: false` pitfall, mention syntax |
-| `pagespace-world-model` | the agent's whole reach (drives, page types, tasks, channels, agents/sessions, cloud sandbox, the user's connected computer, accounts/integrations, scheduling, self-authored skills via `create_command`, publishing), which tool or skill per area, and the check → compose → build → save ladder |
-| `deferred-tool-calling` | `execute_tool` envelope, `select:` before first use, exact param names, silently dropped optional keys, per-error recovery, two identical failures ⇒ change approach |
-| `check-before-refusing` | reach checks before "I can't", reading errors (unknown tool / not permitted / plan limit / timeout), never record a negative capability in Agent Memory, look ids up instead of asking |
+| `code-your-own-tools` | with an environment (cloud sandbox or the user's computer via `list_environments`) write a script, test it on real input, save it as a CODE page + `create_command`; what persists in `/workspace`, long jobs in shells, authenticated calls through `http_request` + accounts |
+| `tool-calling` | `execute_tool` envelope, `select:` before first use, exact param names, silently dropped optional keys, per-error recovery, two identical failures ⇒ change approach, reach checks before "I can't", never record a negative capability in Agent Memory |
+| `page-editing` | duplicate check before `create_page`, sequential writes per page, `endLine` + `expectedTotalLines`, whole-element HTML/CANVAS replaces, refusal handling, restore before move |
 | `verify-before-done` | read back writes, ids only from tool results, counts backed by results, gates must pass, deliverable on the page, closing message shape |
-| `safe-page-editing` | duplicate check before `create_page`, sequential writes per page, `endLine` + `expectedTotalLines`, whole-element HTML/CANVAS replaces, refusal handling, restore before move |
-| `find-anything` | search escalation ladder, type filters, other drives, trash + `restore_page`, conversations, id hygiene |
+| `find-anything` | search escalation ladder, type filters, other drives, trash + `restore_page`, conversations |
+| `build-an-app` | sandbox setup, TASK_LIST plan, git_*/gh_* with a branch first, builds in `spawn_shell`, dev-server preview on known ports, workers via `spawn_session`, hosting (no agent tool: `ssh_exec`, the user's computer, or a CANVAS) |
+| `website-or-form` | CANVAS pages in a site folder, `generate_image`, `provision_form_target` → SHEET, inter-page links, publishing is the user's click |
+| `dashboard-and-reports` | SHEET data, source routes (`web_fetch`, `http_request`, sandbox), inline-drawn CANVAS or DOCUMENT view, `create_workflow` refresh from a self-contained instruction page, snapshots and republish |
+| `custom-agent` | AI_CHAT page + `update_agent_config`, Agent Memory, knowledge pages, testing with `spawn_session`, accounts added by a person, teams via sessions and CHANNEL pages |
 
-The core six (world model + mechanics) come from an audit of 556 real agent
-conversations. Their requiredTools are the base workspace tools, so every
-agent with `load_skill` is offered them, and inline-instructions points at
+The foundation skills above are quick SOPs (150-300 words) selected per turn
+by the skill router. Each description is a classifier label (it starts with
+"Use when"); the router matches on name and description only. Example requests
+were tried and left out: they lowered set F1 for 2 of 3 routers. The mechanics four come
+from an audit of 556 real agent conversations; inline-instructions points at
 each one where its failure happens (WORKSPACE RULES, SEARCH, AFTER TOOLS),
-gated by the same `isSkillEligible` check as the PAGE TYPES pointers.
+gated by the same `isSkillEligible` check as the PAGE TYPES pointers. The
+longer skills (`canvas-websites`, `spreadsheets`, `sandbox-environment`,
+`local-computer`, ...) are deeper references the SOPs point at. Riteway
+scenarios for each SOP live in `apps/web/ai-evals/<trigger>/`.
 
 Descriptions follow the trigger formula (third person, what + when, user
 vocabulary front-loaded) and pass `validateCommandDescription`. Where a
