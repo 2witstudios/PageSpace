@@ -72,23 +72,56 @@ function failureSummary(result: CallableToolResult): string {
   return stderr ? `${error}: ${stderr}` : error;
 }
 
+/**
+ * The tool as it stands NOW. The tool list is fixed when a turn starts, but a
+ * fix published with update_tool mid-turn must run on the very next call — or
+ * the agent re-runs the version it just repaired and fails the same way.
+ * `null` = deleted, disabled, or no longer reachable by this caller.
+ */
+export type CurrentCallableTool = (toolId: string) => Promise<LoadedCallableTool | null>;
+
 export function buildCallableTool(
-  def: LoadedCallableTool,
+  loaded: LoadedCallableTool,
   runners: CallableToolRunners,
   recordRun?: RecordCallableToolRun,
+  current?: CurrentCallableTool,
 ): Tool | null {
-  const compiled = compileToolInputSchema(def.inputSchema);
+  const compiled = compileToolInputSchema(loaded.inputSchema);
   if (!compiled.ok) return null;
   const writeFile = runners.writeFile.execute as Execute | undefined;
   const bash = runners.bash.execute as Execute | undefined;
   if (!writeFile || !bash) return null;
-  const meta = { name: def.name, version: def.version, toolId: def.id, sourcePageId: def.sourcePageId };
-  const target = def.environmentId ? { environmentId: def.environmentId } : {};
 
   return {
-    description: describe(def),
+    description: describe(loaded),
     inputSchema: compiled.schema,
     execute: async (args: Record<string, unknown>, options: unknown): Promise<CallableToolResult> => {
+      let def = loaded;
+      if (current) {
+        const latest = await current(loaded.id).then((found) => ({ found }), () => null);
+        if (latest && latest.found === null) {
+          return {
+            success: false,
+            tool: `${loaded.name}@v${loaded.version}`,
+            error: `${loaded.name} was deleted or disabled after this message began, so it did not run. Check list_tools.`,
+          };
+        }
+        if (latest?.found && latest.found.version !== loaded.version) {
+          def = latest.found;
+          const schema = compileToolInputSchema(def.inputSchema);
+          const parsed = schema.ok ? schema.schema.safeParse(args) : null;
+          if (!parsed?.success) {
+            return {
+              success: false,
+              tool: `${def.name}@v${def.version}`,
+              error: `${def.name} was republished as v${def.version} with a different input schema, so this call's input no longer fits. `
+                + 'The new input is callable from the next message (this turn\'s tool list is already fixed).',
+            };
+          }
+        }
+      }
+      const meta = { name: def.name, version: def.version, toolId: def.id, sourcePageId: def.sourcePageId };
+      const target = def.environmentId ? { environmentId: def.environmentId } : {};
       const plan = planToolRun({
         name: def.name, version: def.version, runtime: def.runtime, code: def.code, args, callId: callIdFrom(options),
       });
@@ -123,10 +156,11 @@ export function buildCallableToolSet(
   defs: readonly LoadedCallableTool[],
   runners: CallableToolRunners,
   recordRun?: RecordCallableToolRun,
+  current?: CurrentCallableTool,
 ): ToolSet {
   const entries: [string, Tool][] = [];
   for (const def of defs) {
-    const built = buildCallableTool(def, runners, recordRun);
+    const built = buildCallableTool(def, runners, recordRun, current);
     if (built) entries.push([callableToolKey(def.name), built]);
   }
   return Object.fromEntries(entries.sort(([a], [b]) => a.localeCompare(b)));
@@ -142,6 +176,7 @@ export interface WithCallableToolsInput {
   allowlist: readonly string[] | null;
   load: () => Promise<readonly LoadedCallableTool[]>;
   recordRun?: RecordCallableToolRun;
+  current?: CurrentCallableTool;
 }
 
 /**
@@ -149,7 +184,7 @@ export interface WithCallableToolsInput {
  * can already run code (`bash` and `writeFile` both present). Never fails the
  * turn: a load error means no callable tools this turn.
  */
-export async function withCallableTools({ tools, allowlist, load, recordRun }: WithCallableToolsInput): Promise<ToolSet> {
+export async function withCallableTools({ tools, allowlist, load, recordRun, current }: WithCallableToolsInput): Promise<ToolSet> {
   const bash = tools.bash;
   const writeFile = tools.writeFile;
   if (!bash || !writeFile) return tools;
@@ -161,7 +196,7 @@ export async function withCallableTools({ tools, allowlist, load, recordRun }: W
   }
   const allowed = allowlist === null ? defs : defs.filter((def) => allowlist.includes(callableToolKey(def.name)));
   if (allowed.length === 0) return tools;
-  return { ...tools, ...buildCallableToolSet(allowed, { bash, writeFile }, recordRun) };
+  return { ...tools, ...buildCallableToolSet(allowed, { bash, writeFile }, recordRun, current) };
 }
 
 export { isCallableToolKey };
@@ -187,5 +222,6 @@ export async function addCallableToolsForTurn(input: {
     allowlist: input.allowlist,
     load: () => runtime.loadCallableToolsForTurn(input.actor, input.driveId),
     recordRun: runtime.recordCallableToolRun,
+    current: (toolId) => runtime.loadCurrentCallableTool(input.actor, input.driveId, toolId),
   });
 }

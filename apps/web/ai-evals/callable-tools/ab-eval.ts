@@ -325,7 +325,10 @@ function buildTools(world: World, ws: string, arm: 'A' | 'B', counters: Counters
     tools = { ...tools, ...mgmt };
     // The callable tools run through the same writeFile/bash (not counted again:
     // toolCalls counts what the MODEL called).
-    const callable = buildCallableToolSet(loadedTools(world), { bash: base.bash as Tool, writeFile: base.writeFile as Tool });
+    const callable = buildCallableToolSet(
+      loadedTools(world), { bash: base.bash as Tool, writeFile: base.writeFile as Tool }, undefined,
+      async (toolId) => loadedTools(world).find((t) => t.id === toolId) ?? null,
+    );
     tools = { ...tools, ...callable };
   }
   return Object.fromEntries(Object.entries(tools).map(([n, t]) => [n, wrap(n, t as Tool, counters)])) as ToolSet;

@@ -100,6 +100,45 @@ describe('buildCallableTool', () => {
   it('is left out when its stored schema no longer compiles', () => {
     expect(buildCallableTool(def({ inputSchema: { type: 'string' } }), runners().tools)).toBeNull();
   });
+
+  describe('given the tool is republished during the turn', () => {
+    it('runs the CURRENT version, so a fix published with update_tool works on the very next call', async () => {
+      const r = runners();
+      const current = vi.fn(async () => def({ version: 3, code: 'print(3)' }));
+      const t = buildCallableTool(def(), r.tools, undefined, current) as Tool;
+      const result = await exec(t, { csvPath: 'x' });
+      expect(current).toHaveBeenCalledWith('tl_1');
+      expect(result).toMatchObject({ success: true, tool: 'dedupe_leads@v3' });
+      expect(r.writeFile.mock.calls[0][0]).toEqual({ path: '.pagespace/tools/dedupe_leads/v3/main.py', content: 'print(3)' });
+    });
+
+    it('refuses input the new version\'s schema rejects, and says when the new input is callable', async () => {
+      const r = runners();
+      const current = async () => def({
+        version: 3,
+        inputSchema: { type: 'object', properties: { inputPath: { type: 'string' } }, required: ['inputPath'] },
+      });
+      const t = buildCallableTool(def(), r.tools, undefined, current) as Tool;
+      const result = await exec(t, { csvPath: 'x' });
+      expect(result).toMatchObject({ success: false, tool: 'dedupe_leads@v3' });
+      expect(String(result.error)).toContain('next message');
+      expect(r.bash).not.toHaveBeenCalled();
+    });
+
+    it('refuses to run a tool that was deleted or disabled since the turn began', async () => {
+      const r = runners();
+      const t = buildCallableTool(def(), r.tools, undefined, async () => null) as Tool;
+      const result = await exec(t, { csvPath: 'x' });
+      expect(result).toMatchObject({ success: false, tool: 'dedupe_leads@v2' });
+      expect(r.bash).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the version loaded at turn start when the lookup fails', async () => {
+      const r = runners();
+      const t = buildCallableTool(def(), r.tools, undefined, async () => { throw new Error('db down'); }) as Tool;
+      await expect(exec(t, { csvPath: 'x' })).resolves.toMatchObject({ success: true, tool: 'dedupe_leads@v2' });
+    });
+  });
 });
 
 describe('buildCallableToolSet', () => {

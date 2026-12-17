@@ -168,6 +168,46 @@ export const callableToolManagementTools = createCallableToolManagementTools({
   hashCode: (code) => createHash('sha256').update(code, 'utf8').digest('hex'),
 });
 
+const loadedToolColumns = {
+  id: callableTools.id,
+  userId: callableTools.userId,
+  name: callableTools.name,
+  description: callableTools.description,
+  sourcePageId: callableTools.sourcePageId,
+  environmentId: callableTools.environmentId,
+  timeoutMs: callableTools.timeoutMs,
+  version: callableToolVersions.version,
+  runtime: callableToolVersions.runtime,
+  code: callableToolVersions.code,
+  inputSchema: callableToolVersions.inputSchema,
+};
+
+/** Enabled tools this caller can reach: their own, plus `driveId`'s when they are a member (verified here). */
+async function reachableToolsWhere(actor: AccessActor, driveId: string | null) {
+  const memberDrive = driveId && (await isUserDriveMember(actor, driveId)) ? driveId : null;
+  return and(
+    eq(callableTools.enabled, true),
+    memberDrive
+      ? or(and(eq(callableTools.userId, actor.userId), isNull(callableTools.driveId)), eq(callableTools.driveId, memberDrive))
+      : eq(callableTools.userId, actor.userId),
+  );
+}
+
+function selectLoadedTools() {
+  return db
+    .select(loadedToolColumns)
+    .from(callableTools)
+    .innerJoin(
+      callableToolVersions,
+      and(eq(callableToolVersions.toolId, callableTools.id), eq(callableToolVersions.version, callableTools.currentVersion)),
+    );
+}
+
+function toLoaded(row: { userId: string | null; runtime: string } & Omit<LoadedCallableTool, 'runtime'>): LoadedCallableTool {
+  const { userId: _userId, ...rest } = row;
+  return { ...rest, runtime: asRuntime(row.runtime) };
+}
+
 /**
  * The tools this caller may call in this turn: their own, plus the enabled
  * tools of `driveId` when they are a member of it (verified here — the id is
@@ -175,34 +215,8 @@ export const callableToolManagementTools = createCallableToolManagementTools({
  * Newest first, capped, so a busy drive cannot flood a turn's tool set.
  */
 export async function loadCallableToolsForTurn(actor: AccessActor, driveId: string | null): Promise<LoadedCallableTool[]> {
-  const memberDrive = driveId && (await isUserDriveMember(actor, driveId)) ? driveId : null;
-  const rows = await db
-    .select({
-      id: callableTools.id,
-      userId: callableTools.userId,
-      name: callableTools.name,
-      description: callableTools.description,
-      sourcePageId: callableTools.sourcePageId,
-      environmentId: callableTools.environmentId,
-      timeoutMs: callableTools.timeoutMs,
-      version: callableToolVersions.version,
-      runtime: callableToolVersions.runtime,
-      code: callableToolVersions.code,
-      inputSchema: callableToolVersions.inputSchema,
-    })
-    .from(callableTools)
-    .innerJoin(
-      callableToolVersions,
-      and(eq(callableToolVersions.toolId, callableTools.id), eq(callableToolVersions.version, callableTools.currentVersion)),
-    )
-    .where(
-      and(
-        eq(callableTools.enabled, true),
-        memberDrive
-          ? or(and(eq(callableTools.userId, actor.userId), isNull(callableTools.driveId)), eq(callableTools.driveId, memberDrive))
-          : eq(callableTools.userId, actor.userId),
-      ),
-    )
+  const rows = await selectLoadedTools()
+    .where(await reachableToolsWhere(actor, driveId))
     .orderBy(desc(callableTools.updatedAt))
     .limit(MAX_CALLABLE_TOOLS_PER_TURN * 2);
 
@@ -210,10 +224,25 @@ export async function loadCallableToolsForTurn(actor: AccessActor, driveId: stri
   // Personal rows first so they win a name collision with a drive tool.
   for (const row of [...rows].sort((a, b) => Number(b.userId !== null) - Number(a.userId !== null))) {
     if (byName.has(row.name) || byName.size >= MAX_CALLABLE_TOOLS_PER_TURN) continue;
-    const { userId: _userId, ...rest } = row;
-    byName.set(row.name, { ...rest, runtime: asRuntime(row.runtime) });
+    byName.set(row.name, toLoaded(row));
   }
   return [...byName.values()];
+}
+
+/**
+ * One tool's CURRENT version, re-checked against the same reach rule as the
+ * turn's load — so a republish mid-turn runs at once, and a tool deleted,
+ * disabled or put out of reach since the turn began does not run (`null`).
+ */
+export async function loadCurrentCallableTool(
+  actor: AccessActor,
+  driveId: string | null,
+  toolId: string,
+): Promise<LoadedCallableTool | null> {
+  const [row] = await selectLoadedTools()
+    .where(and(eq(callableTools.id, toolId), await reachableToolsWhere(actor, driveId)))
+    .limit(1);
+  return row ? toLoaded(row) : null;
 }
 
 /** Best-effort health counters for list_tools; never awaited by anything that matters. */
