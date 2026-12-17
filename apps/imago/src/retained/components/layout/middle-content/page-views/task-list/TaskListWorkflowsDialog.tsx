@@ -105,7 +105,7 @@ export function TaskListWorkflowsDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="min-w-0 sm:max-w-4xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className="min-w-0 sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <WorkflowIcon className="h-4 w-4 text-muted-foreground" />

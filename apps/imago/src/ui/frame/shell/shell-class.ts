@@ -1,8 +1,13 @@
 /** The light scrim behind a sheet; pressing it dismisses the sheet. */
 export const scrimClass = 'absolute inset-0 z-rail cursor-default border-0 bg-fill p-0';
 
-/** The frame fills the viewport on the spine's blue: the panes scroll, the page never does. */
-export const shellClass = 'flex h-dvh w-full overflow-hidden bg-spine';
+/**
+ * The frame fills the viewport on the spine's blue: the panes scroll, the page never does. 100dvh
+ * does not follow an on-screen keyboard (an iPad's, a landscape iPhone's), so while one is up the
+ * shell sizes the frame to the visible part of the screen inline (useKeyboardFrame); `relative`
+ * lets that inline `top` follow a pan.
+ */
+export const shellClass = 'relative flex h-dvh w-full overflow-hidden bg-spine';
 
 /**
  * The stage sheet beside the spine (SPEC v3): rounded 22px at its top-left, set 8px down, the

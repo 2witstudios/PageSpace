@@ -20,12 +20,31 @@ describe('palette classes', () => {
   test('layer and sheet', () => {
     assert({
       given: 'the palette over the frame',
-      should: 'cover the frame above the panes and hold a raised glass sheet the palette’s width, no taller than the viewport',
+      should: 'cover the visible screen above the panes and hold a raised glass sheet the palette’s width, no taller than the viewport',
       actual: [paletteLayerClass, paletteSheetClass],
       expected: [
-        'fixed inset-0 z-popover flex items-start justify-center px-4 pt-16',
+        'fixed inset-visible z-popover flex items-start justify-center px-4 pt-16',
         'flex max-h-palette-sheet w-full max-w-palette flex-col overflow-hidden rounded-xl border border-hairline shadow-3 surface-glass-raised',
       ],
+    });
+  });
+
+  test('the results end above the on-screen keyboard', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const theme = join(__dirname, '../../../app/theme');
+    const frame = readFileSync(join(theme, 'frame.css'), 'utf8');
+    const v3 = readFileSync(join(theme, 'v3.css'), 'utf8');
+    const insetVisible = v3.slice(v3.indexOf('@utility inset-visible'), v3.indexOf('}', v3.indexOf('@utility inset-visible')));
+    assert({
+      given: 'the palette layer and sheet, fixed to the layout viewport, which the iOS keyboard does not shrink',
+      should: 'run the layer from the visible top down to the keyboard, and cap the sheet by the visible height',
+      actual: [
+        /--spacing-palette-sheet:\s*calc\(var\(--visual-viewport-height,\s*100dvh\)\s*-\s*128px\)/.test(frame),
+        /top:\s*var\(--visual-viewport-top,\s*0px\)/.test(insetVisible),
+        /bottom:\s*var\(--keyboard-inset,\s*0px\)/.test(insetVisible),
+      ],
+      expected: [true, true, true],
     });
   });
 
