@@ -1,0 +1,7 @@
+- **Imago in the iOS app gets the native wiring classic had.** Imago now does what classic's layouts did in the iPhone and iPad app.
+  - **Notifications.** The app asks for notification permission and registers for push from Imago. Tapping a notification opens its Imago screen (the conversation, page, drive or connections) and marks it read.
+  - **Invite and magic links.** Tapping one while the app is open in Imago now opens it.
+  - **App-icon badge.** The badge shows the bell's unread count and catches up when the app comes back to the foreground.
+  - **Status bar and home indicator.** On iPad, and on iPhone in landscape, Imago's frame no longer sits under the status bar or the home indicator.
+  - **Touch controls.** Touch-only controls show from the first paint on touch screens, including iPads in desktop-class mode.
+  - **Enter on an iPad.** With the on-screen keyboard up, Enter starts a new line in the native iPad app. With a hardware keyboard it still sends.

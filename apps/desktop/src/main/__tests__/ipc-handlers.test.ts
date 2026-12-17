@@ -55,6 +55,13 @@ vi.mock('../auth-session', () => ({
 }));
 vi.mock('../power-monitor', () => ({ getPowerState: vi.fn() }));
 vi.mock('../mcp-status', () => ({ triggerMCPStatusBroadcast: vi.fn() }));
+vi.mock('../local-bridge', () => ({
+  startLocalBridgePairing: vi.fn(),
+  supportsLocalBridge: vi.fn(() => true),
+  // Like the real ones: the action runs after the bridges have been dealt with, never synchronously.
+  withLocalBridgesStopped: vi.fn(async (action: () => unknown) => { await Promise.resolve(); return action(); }),
+  withLocalBridgeLoginEnded: vi.fn(async (action: () => unknown) => { await Promise.resolve(); return action(); }),
+}));
 
 import { ipcMain, session, shell } from 'electron';
 import { saveAuthSession } from '../auth-storage';
@@ -62,6 +69,8 @@ import { getAppOrigin } from '../app-url';
 import { store } from '../store';
 import { getOrLoadSession } from '../auth-session';
 import { registerIPCHandlers } from '../ipc-handlers';
+import { clearAuthSession } from '../auth-storage';
+import { withLocalBridgeLoginEnded, withLocalBridgesStopped } from '../local-bridge';
 
 // The handler persists via an `as any` cast on the store; the real type does
 // not expose `set`, so reach the mock through a narrow cast in the test.
@@ -559,4 +568,28 @@ describe('IPC Handlers', () => {
       });
     });
   });
+
+  describe('auth:clear-auth (a paired computer outlives an expired login)', () => {
+    it('signing out stops the local bridges while the session is cleared', async () => {
+      await getRegisteredHandler('auth:clear-auth')(trustedEvent);
+      expect(withLocalBridgesStopped).toHaveBeenCalledOnce();
+      expect(withLocalBridgeLoginEnded).not.toHaveBeenCalled();
+      expect(clearAuthSession).toHaveBeenCalledOnce();
+    });
+
+    it('a login that expired clears the session but leaves the local bridges connected', async () => {
+      await getRegisteredHandler('auth:clear-auth')(trustedEvent, 'expired');
+      expect(withLocalBridgeLoginEnded).toHaveBeenCalledOnce();
+      expect(withLocalBridgesStopped).not.toHaveBeenCalled();
+      expect(clearAuthSession).toHaveBeenCalledOnce();
+      expect(session.defaultSession.clearStorageData).toHaveBeenCalledWith({ storages: ['cookies'] });
+    });
+
+    it('any other reason is treated as a sign-out', async () => {
+      await getRegisteredHandler('auth:clear-auth')(trustedEvent, { reason: 'expired' });
+      expect(withLocalBridgesStopped).toHaveBeenCalledOnce();
+      expect(withLocalBridgeLoginEnded).not.toHaveBeenCalled();
+    });
+  });
+
 });

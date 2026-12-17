@@ -244,7 +244,11 @@ vi.mock('@/lib/ai/core/mcp-tool-converter', () => ({
 vi.mock('@/lib/ai/core/personalization-utils', () => ({
   getUserPersonalization: vi.fn().mockResolvedValue(null),
 }));
-vi.mock('ai', () => ({
+// Real exports underneath the stubs: the route builds execute_tool with the
+// SDK's `jsonSchema()` during tool exposure, before the resolver under test
+// runs, so an export missing here fails the route ahead of the assertion.
+vi.mock('ai', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('ai')>()),
   streamText: vi.fn(),
   convertToModelMessages: vi.fn().mockReturnValue([]),
   stepCountIs: vi.fn(),

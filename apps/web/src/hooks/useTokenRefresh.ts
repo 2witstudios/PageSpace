@@ -39,6 +39,7 @@ export function useTokenRefresh(options: TokenRefreshOptions = {}) {
     }
   };
 
+  /** Ends a session PageSpace refused to refresh: it expired, the owner did not sign out. */
   const logout = async () => {
     try {
       await post('/api/auth/logout');
@@ -48,7 +49,8 @@ export function useTokenRefresh(options: TokenRefreshOptions = {}) {
     } finally {
       if (typeof window !== 'undefined' && window.electron?.isDesktop) {
         try {
-          await window.electron.auth.clearAuth();
+          // 'expired', not a sign-out: computers paired to Desktop stay connected on their own machine keys.
+          await window.electron.auth.clearAuth('expired');
         } catch (error) {
           console.error('Desktop logout: failed to clear secure session', error);
         }

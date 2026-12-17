@@ -13,6 +13,7 @@ import {
 import type { ToolExecutionContext } from '../../core/types';
 import { buildRealtimeToolExposure } from '../tools';
 import { buildPageSpaceTools } from '../../core/ai-tools';
+import { createExecuteTool } from '../../tools/execute-tool';
 
 const logger = () => ({ warn: vi.fn(), error: vi.fn() });
 
@@ -630,5 +631,24 @@ describe('dispatchRealtimeToolCall', () => {
       'gpt-realtime-2.1',
     );
     expect(worked).toEqual({ output: 'Two pages.', failed: false });
+  });
+
+  it('should report an execute_tool call that came back with an error as failed', async () => {
+    // execute_tool answers an envelope it cannot run with an `{ error }` RESULT
+    // (so the explanation survives), not a throw — voice must still record it
+    // as a failure, while keeping the explanation speakable.
+    const tools = { execute_tool: createExecuteTool({ read_page: spyTool(() => 'Two pages.') }) };
+    const empty = await dispatchRealtimeToolCall(
+      deps(tools),
+      request({ name: 'execute_tool', argumentsJson: '{}' }),
+      'gpt-realtime-2.1',
+    );
+    const nested = await dispatchRealtimeToolCall(
+      deps(tools),
+      request({ name: 'execute_tool', argumentsJson: '{"parameters":{"tool_name":"read_page","parameters":{"pageId":"p1"}}}' }),
+      'gpt-realtime-2.1',
+    );
+    expect({ failed: empty.failed, explains: empty.output.includes('tool_name') }).toEqual({ failed: true, explains: true });
+    expect(nested.failed).toBe(false);
   });
 });

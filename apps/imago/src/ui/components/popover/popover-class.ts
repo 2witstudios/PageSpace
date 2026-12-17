@@ -10,10 +10,12 @@ const widths: Readonly<Record<PopoverWidth, string>> = {
 
 /* The v3 raised glass the rail overflow and the Board's Move to… draw
    (board-view-class boardMenuClass), here portalled to the body, so it is
-   positioned by the popper rather than `absolute` under its trigger. */
+   positioned by the popper rather than `absolute` under its trigger. A long
+   list (the drive scope menu with many drives) scrolls inside the room the
+   popper measured instead of running off a small screen. */
 export const popoverContentClass = (width: PopoverWidth): string =>
   cn(
-    'z-popover flex flex-col gap-1 rounded-lg border border-hairline p-1 shadow-2 surface-glass-raised outline-none',
+    'z-popover flex flex-col gap-1 rounded-lg border border-hairline p-1 shadow-2 surface-glass-raised outline-none popper-fit',
     widths[width],
   );
 

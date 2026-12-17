@@ -146,9 +146,62 @@ describe('startSkillRoutingForTurn', () => {
           injection: { commandId: 'builtin:canvas-websites', trigger: 'canvas-websites', label: 'canvas-websites', scope: 'builtin', description: 'd', entryPage: null, children: [] },
         },
       ],
-      permittedSkills: undefined,
+      permittedSkills: [{ name: 'canvas-websites', pinned: false }],
       log: { surface: 'global', conversationId: 'c' },
     });
+    expect(outcome.selected).toEqual([]);
+  });
+
+  it('never selects a skill outside the permitted set, even when the decider says yes to all', async () => {
+    const { startSkillRoutingForTurn: start } = await import('../turn-router');
+    // A router that selects every candidate it is shown.
+    const route = vi.fn(async ({ skills }: { skills: readonly { trigger: string }[] }) => ({
+      status: 'selected' as const,
+      selected: skills.map((s) => s.trigger),
+      latencyMs: 1,
+    }));
+    const outcome = await start(
+      {
+        history: [],
+        allowedToolNames: ['load_skill', 'create_page', 'replace_lines'],
+        commands: [
+          { id: 'c1', trigger: 'release-notes', description: 'Writes release notes.', scope: 'user', type: 'document' },
+          { id: 'c2', trigger: 'secret-playbook', description: 'Not permitted.', scope: 'drive', type: 'document' },
+        ],
+        commandPlans: [],
+        permittedSkills: [
+          { name: 'release-notes', pinned: false },
+          { name: 'canvas-websites', pinned: false },
+          { name: 'spreadsheets', pinned: true },
+        ],
+        log: { surface: 'page', conversationId: 'c' },
+      },
+      { router: { route } },
+    );
+    expect([...outcome.selected].sort()).toEqual(['canvas-websites', 'release-notes']);
+    const shown = (route.mock.calls[0] as unknown as [{ skills: { trigger: string }[] }])[0].skills.map((s) => s.trigger);
+    expect(shown.sort()).toEqual(['canvas-websites', 'release-notes']);
+  });
+
+  it('routes nothing when the agent is permitted no skills', async () => {
+    const { startSkillRoutingForTurn: start } = await import('../turn-router');
+    const route = vi.fn(async ({ skills }: { skills: readonly { trigger: string }[] }) => ({
+      status: skills.length ? ('selected' as const) : ('no-skills' as const),
+      selected: skills.map((s) => s.trigger),
+      latencyMs: 0,
+    }));
+    const outcome = await start(
+      {
+        history: [],
+        allowedToolNames: ['load_skill', 'create_page'],
+        commands: [],
+        commandPlans: [],
+        permittedSkills: [],
+        log: { surface: 'page', conversationId: 'c' },
+      },
+      { router: { route } },
+    );
+    expect(route.mock.calls[0][0].skills).toEqual([]);
     expect(outcome.selected).toEqual([]);
   });
 });

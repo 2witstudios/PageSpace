@@ -12,13 +12,9 @@ import { Fragment, useEffect, useMemo, useRef, useState, type FocusEvent, type R
 import {
   DndContext,
   DragOverlay,
-  KeyboardSensor,
-  PointerSensor,
   pointerWithin,
   rectIntersection,
   useDroppable,
-  useSensor,
-  useSensors,
   type Active,
   type Announcements,
   type ClientRect,
@@ -36,6 +32,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { InlineAdd } from '../../components/inline-add/inline-add';
+import { useTaskDragSensors } from '../drag-sensors/drag-sensors';
 import type { RenderTaskFields } from '../task-detail/task-row-fields';
 import type { Task, TaskList, TaskStatus } from '../task-model/task';
 import { isDone, isDoneStatus } from '../task-tree/task-tree';
@@ -330,11 +327,8 @@ export function BoardView({
   const [openAdd, setOpenAdd] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
 
-  const sensors = useSensors(
-    // A click on the handle stays a click; a drag starts once the pointer travels.
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter }),
-  );
+  // A click on the handle stays a click; a finger drags on a short press, so a swipe still scrolls.
+  const sensors = useTaskDragSensors({ coordinateGetter });
 
   const tasks = useMemo(() => new Map(columns.flatMap((column) => column.tasks.map((task) => [task.id, task]))), [columns]);
   const cells = useMemo(() => new Map(rows.flatMap((row) => row.cells.map((cell) => [cell.id, cell]))), [rows]);

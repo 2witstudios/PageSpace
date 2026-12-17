@@ -26,13 +26,14 @@ const UpgradeIcon = PLANS.pro.icon;
  * the cheap, subscription-free useBillingVisibility() — this button routes to
  * /settings/plan, a billing surface that must stay hidden wherever BuyCreditsButton
  * already self-hides, and every caller should be able to render it unconditionally
- * without separately remembering to wrap it in `showBilling && ...`.
+ * without separately remembering to wrap it in `showPurchases && ...`.
  */
 export function UpgradeTierButton({ isFree, className }: UpgradeTierButtonProps) {
   const router = useRouter();
-  const { showBilling } = useBillingVisibility();
+  const { showPurchases } = useBillingVisibility();
 
-  if (!showBilling || !isFree) return null;
+  // The plan page sells on either store (In-App Purchase in the iOS app with StoreKit).
+  if (!showPurchases || !isFree) return null;
 
   return (
     <Button

@@ -30,6 +30,7 @@ import { buildPageSpaceTools } from '../../core/ai-tools';
 import { buildRealtimeToolExposure } from '../tools';
 import { BUILTIN_SKILLS } from '@pagespace/lib/commands/command-core';
 import { buildSkillsPointer, listEligibleSkills } from '../../core/skill-catalog';
+import { FULL_SKILL_ACCESS } from '@pagespace/lib/commands/skill-access';
 
 const fakeTool = (description = 'A tool.'): Tool =>
   ({
@@ -51,6 +52,7 @@ const agent = (over: Partial<BoundAgent> = {}): BoundAgent => ({
   systemPrompt: null,
   enabledTools: null,
   sandboxEnabled: false,
+  skills: FULL_SKILL_ACCESS,
   ...over,
 });
 
@@ -271,6 +273,29 @@ describe('buildVoiceSystemContext — reaching the tools it is holding', () => {
     expect(prompt).toContain(buildSkillsPointer(allowedToolNames).trim());
     expect(prompt).not.toContain('Loadable playbooks');
     for (const skill of BUILTIN_SKILLS) expect(prompt, skill.trigger).not.toContain(skill.description);
+  });
+
+  it('given an agent limited to some skills, should advertise and search only those', async () => {
+    const { deps: d } = deps({ buildTools: () => buildPageSpaceTools() });
+
+    const { instructions: prompt } = await buildVoiceCallContext(d, {
+      userId: 'u1',
+      agent: agent({ skills: { enabledSkills: ['spreadsheets'], pinnedSkills: [] } }),
+    });
+    const search = buildRealtimeToolExposure(buildPageSpaceTools(), null, {
+      enabledSkills: ['spreadsheets'],
+      pinnedSkills: [],
+    }).tools.tool_search;
+    const found = JSON.stringify(
+      await (search.execute as (input: { query: string }, options: object) => Promise<unknown>)(
+        { query: 'website' },
+        {},
+      ),
+    );
+
+    expect(prompt).toContain('spreadsheets');
+    expect(prompt).not.toContain('canvas-websites');
+    expect(found).not.toContain('canvas-websites');
   });
 
   it('should let tool_search resolve a skill the prompt advertises', async () => {

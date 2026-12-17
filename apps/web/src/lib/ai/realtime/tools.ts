@@ -14,11 +14,12 @@
  * caller's decision.
  */
 
-import { z } from 'zod';
 import type { Tool, ToolSet } from 'ai';
 import { applyToolExposureMode } from '../tools/tool-exposure';
+import { toolInputJsonSchema } from '../tools/tool-input-schema';
 import { filterToolsForAgentAllowlist } from '../core/tool-filtering';
 import { listEligibleSkills } from '../core/skill-catalog';
+import { FULL_SKILL_ACCESS, type AgentSkillSettings } from '@pagespace/lib/commands/skill-access';
 import type { RealtimeTool } from './session';
 
 /**
@@ -58,7 +59,7 @@ export type ToolAllowlist = readonly string[] | null;
  * (strict schema validation rejects unsupported top-level keywords outright).
  */
 function toRealtimeParameters(inputSchema: Tool['inputSchema']): Record<string, unknown> {
-  const parameters = { ...(z.toJSONSchema(inputSchema as z.ZodType) as Record<string, unknown>) };
+  const parameters = toolInputJsonSchema(inputSchema);
   delete parameters.$schema;
   return parameters;
 }
@@ -161,6 +162,7 @@ export type RealtimeToolExposure = {
 export function buildRealtimeToolExposure(
   tools: ToolSet,
   allowlist: ToolAllowlist = null,
+  skills: AgentSkillSettings = FULL_SKILL_ACCESS,
 ): RealtimeToolExposure {
   const allowed = filterToolsForAgentAllowlist(
     tools,
@@ -179,7 +181,7 @@ export function buildRealtimeToolExposure(
       allowed,
       'search',
       NO_COMPOSER_OVERRIDES,
-      listEligibleSkills(allowedToolNames),
+      listEligibleSkills(allowedToolNames, skills),
     ),
     allowedToolNames,
   };

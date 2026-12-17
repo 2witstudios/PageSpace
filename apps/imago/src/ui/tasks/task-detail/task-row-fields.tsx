@@ -20,7 +20,7 @@ export type RenderTaskFields = (task: Task, list: TaskList) => ReactNode;
 
 const chip = 'cursor-pointer rounded-md px-1 py-1 text-xs text-ink-muted hover:bg-surface-overlay hover:text-ink focus-visible:text-ink';
 const field = 'w-full rounded-md border border-hairline bg-background px-2 py-1 text-sm text-ink';
-const quiet = 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100';
+const quiet = 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 aria-expanded:opacity-100 touch:opacity-100';
 
 function TaskRowDetails({ task, actions, report }: { readonly task: Task; readonly actions: TaskActions; readonly report: (result: ActionResult) => void }) {
   const [title, setTitle] = useState(task.title);

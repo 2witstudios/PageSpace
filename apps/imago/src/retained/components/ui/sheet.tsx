@@ -54,6 +54,10 @@ function SheetContent({
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
 }) {
+  // Fixed to the layout viewport, which an on-screen keyboard does not shrink: a sheet runs from the
+  // top of the visible screen down to the keyboard (the root's --visual-viewport-top and
+  // --keyboard-inset, from useKeyboardFrame; 0 with no keyboard). Its Close sits below the status
+  // bar the sheet pads for.
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -62,13 +66,13 @@ function SheetContent({
         className={cn(
           "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-50 flex flex-col gap-4 shadow-xl transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500",
           side === "right" &&
-            "data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right inset-y-0 right-0 h-full w-3/4 border-l pt-[env(safe-area-inset-top)] sm:max-w-sm",
+            "data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right top-[var(--visual-viewport-top,0px)] bottom-[var(--keyboard-inset,0px)] right-0 w-3/4 border-l pt-[env(safe-area-inset-top)] sm:max-w-sm",
           side === "left" &&
-            "data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left inset-y-0 left-0 h-full w-3/4 border-r pt-[env(safe-area-inset-top)] sm:max-w-sm",
+            "data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left top-[var(--visual-viewport-top,0px)] bottom-[var(--keyboard-inset,0px)] left-0 w-3/4 border-r pt-[env(safe-area-inset-top)] sm:max-w-sm",
           side === "top" &&
             "data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top inset-x-0 top-0 h-auto border-b",
           side === "bottom" &&
-            "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom inset-x-0 bottom-0 h-auto border-t",
+            "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom inset-x-0 bottom-[var(--keyboard-inset,0px)] h-auto max-h-[calc(var(--visual-viewport-height,100%)_-_env(safe-area-inset-top))] border-t",
           className
         )}
         {...props}
@@ -77,7 +81,7 @@ function SheetContent({
         {showCloseButton && (
           <SheetPrimitive.Close
             data-slot="sheet-close-button"
-            className="ring-offset-background focus:ring-ring text-muted-foreground hover:text-foreground absolute top-0 right-0 flex size-12 items-center justify-center opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            className="ring-offset-background focus:ring-ring text-muted-foreground hover:text-foreground absolute top-[env(safe-area-inset-top)] right-0 flex size-12 items-center justify-center opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
           >
             <XIcon />
             <span className="sr-only">Close</span>

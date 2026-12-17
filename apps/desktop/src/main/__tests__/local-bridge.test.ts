@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -359,6 +360,7 @@ function connectedWorker() {
   });
   const worker = () => {
     const child = Object.assign(new EventEmitter(), {
+      stderr: new PassThrough(),
       send: vi.fn(),
       kill: vi.fn(() => { queueMicrotask(() => child.emit('close')); return true; }),
     });
@@ -633,4 +635,260 @@ describe('LEN-28 — the consent dialog registry', () => {
     dialogs.close('a', second);
     expect(dialogs.isOpen()).toBe(false);
   });
+});
+
+/**
+ * A paired computer stays connected for as long as Desktop runs. Liveness is
+ * the worker's own connection, authenticated by the machine key — never the
+ * window's login, which signs out, expires and refreshes on its own schedule.
+ */
+describe('Keep-alive — a paired computer stays connected while Desktop runs', () => {
+  async function pairedAndConnected() {
+    vi.useFakeTimers();
+    const state = connectedWorker();
+    const bridge = await loadBridge();
+    expect(await bridge.pairLocalBridge(requestId)).toBe(true);
+    const child = deps.fork.mock.results[0].value;
+    child.emit('message', 'connected');
+    deps.fetch.mockClear();
+    deps.message.mockClear();
+    return { bridge, state, child };
+  }
+
+  test.each([
+    ['signed out', () => deps.getSession.mockResolvedValue(null)],
+    ['refreshed to a new session token', () => deps.getSession.mockResolvedValue({ origin: 'https://pagespace.test', sessionToken: 'refreshed' })],
+    ['expired (PageSpace refuses the login)', () => deps.fetch.mockResolvedValue(Response.json({ error: 'Unauthorized' }, { status: 401 }))],
+  ])('a login that is %s does not stop the worker: nothing asks the user session whether the computer is alive', async (_case, change) => {
+    const { bridge, child } = await pairedAndConnected();
+    change();
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(child.kill).not.toHaveBeenCalled();
+    expect(deps.fetch).not.toHaveBeenCalled();
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Connected');
+  });
+
+  const latestWorker = () => deps.fork.mock.results[deps.fork.mock.results.length - 1].value;
+
+  test('a worker that exits on its own is restarted with the same machine credential, without a dialog or the user login', async () => {
+    const { bridge, child } = await pairedAndConnected();
+    deps.getSession.mockResolvedValue(null);
+
+    child.emit('close', 1, null);
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Reconnecting');
+    await vi.advanceTimersByTimeAsync(999);
+    expect(deps.fork).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(deps.fork).toHaveBeenCalledTimes(2);
+    // The same launch, machine key and all: only the credential's createdAt is minted fresh.
+    const withoutCreatedAt = ({ credential: { createdAt: _createdAt, ...credential }, ...launch }: { credential: Record<string, unknown> }) => ({ ...launch, credential });
+    expect(withoutCreatedAt(latestWorker().send.mock.calls[0][0])).toEqual(withoutCreatedAt(child.send.mock.calls[0][0]));
+    expect(deps.message).not.toHaveBeenCalled();
+    expect(deps.fetch).not.toHaveBeenCalled();
+    latestWorker().emit('message', 'connected');
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Connected');
+  });
+
+  test('a worker that keeps failing is retried with capped exponential backoff, forever', async () => {
+    await pairedAndConnected();
+    const delays = [1, 2, 4, 8, 16, 32, 60, 60, 60].map((seconds) => seconds * 1_000);
+    for (const [index, delay] of delays.entries()) {
+      latestWorker().emit('close', 1, null);
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(deps.fork).toHaveBeenCalledTimes(index + 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(deps.fork).toHaveBeenCalledTimes(index + 2);
+    }
+  });
+
+  test('a worker that stayed connected for a while starts the backoff over', async () => {
+    await pairedAndConnected();
+    for (const delay of [1_000, 2_000, 4_000]) {
+      latestWorker().emit('close', 1, null);
+      await vi.advanceTimersByTimeAsync(delay);
+    }
+    latestWorker().emit('message', 'connected');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    const forks = deps.fork.mock.calls.length;
+
+    latestWorker().emit('close', null, 'SIGKILL');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(deps.fork).toHaveBeenCalledTimes(forks + 1);
+  });
+
+  test('time spent reconnecting does not count as a stable connection: the backoff keeps growing', async () => {
+    await pairedAndConnected();
+    for (const delay of [1_000, 2_000, 4_000]) {
+      latestWorker().emit('close', 1, null);
+      await vi.advanceTimersByTimeAsync(delay);
+    }
+    // Connected for a second, then reconnecting for five minutes, then gone.
+    latestWorker().emit('message', 'connected');
+    await vi.advanceTimersByTimeAsync(1_000);
+    latestWorker().emit('message', 'reconnecting');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    const forks = deps.fork.mock.calls.length;
+
+    latestWorker().emit('close', 1, null);
+    await vi.advanceTimersByTimeAsync(7_999);
+    expect(deps.fork).toHaveBeenCalledTimes(forks);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(deps.fork).toHaveBeenCalledTimes(forks + 1);
+  });
+
+  test('a connection that held for a minute before it started reconnecting was stable: the backoff starts over', async () => {
+    await pairedAndConnected();
+    for (const delay of [1_000, 2_000, 4_000]) {
+      latestWorker().emit('close', 1, null);
+      await vi.advanceTimersByTimeAsync(delay);
+    }
+    latestWorker().emit('message', 'connected');
+    await vi.advanceTimersByTimeAsync(60_000);
+    latestWorker().emit('message', 'reconnecting');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    const forks = deps.fork.mock.calls.length;
+
+    latestWorker().emit('close', 1, null);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(deps.fork).toHaveBeenCalledTimes(forks + 1);
+  });
+
+  test('a worker that could not be spawned is retried once, not twice', async () => {
+    const { child } = await pairedAndConnected();
+    child.emit('error', new Error('spawn EACCES'));
+    child.emit('close', -13, null);
+    await vi.advanceTimersByTimeAsync(10_000);
+    // One restart at 1s, then the new worker runs: no second restart from the same exit.
+    expect(deps.fork).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    ['revoked', 'removes the computer'],
+    ['folder_unavailable', 'asks the owner to choose a folder again'],
+    ['superseded', 'says another connection took over'],
+  ])('a worker that reports %s is not restarted: it %s', async (status) => {
+    const { bridge, child } = await pairedAndConnected();
+    child.emit('message', status);
+    child.emit('close', 1, null);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(deps.fork).toHaveBeenCalledOnce();
+    if (status === 'revoked') {
+      await vi.waitFor(() => expect(bridge.localBridgeMenuItems()[0].label).toBe('Local environments · Disconnected'));
+      expect(deps.keychain.mock.calls.some(([action, id]) => action === 'delete' && id === envId)).toBe(true);
+    } else {
+      expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected');
+      expect(deps.message).toHaveBeenCalledOnce();
+      expect(deps.message.mock.calls[0][0].detail).toMatch(status === 'superseded' ? /took over/ : /folder/);
+    }
+  });
+
+  test('Disconnect from the menu stops the worker for good', async () => {
+    const { bridge } = await pairedAndConnected();
+    menuAction(bridge, 'Disconnect');
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(deps.fork).toHaveBeenCalledOnce();
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected');
+  });
+
+  test('Disconnect while a restart is waiting cancels the restart', async () => {
+    const { bridge, child } = await pairedAndConnected();
+    child.emit('close', 1, null);
+    menuAction(bridge, 'Disconnect');
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(deps.fork).toHaveBeenCalledOnce();
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected');
+  });
+
+  test.each(['quit', 'sign-out'])('a %s while a restart is waiting cancels the restart', async (event) => {
+    const { bridge, child } = await pairedAndConnected();
+    child.emit('close', 1, null);
+    if (event === 'quit') await bridge.prepareLocalBridgeQuit();
+    else await bridge.withLocalBridgesStopped(() => undefined);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(deps.fork).toHaveBeenCalledOnce();
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected');
+  });
+
+
+  test('why a worker stopped is kept in a rotating log on disk — its diagnostics, exit and restart — and never its key or the login', async () => {
+    const { child, state } = await pairedAndConnected();
+    expect(deps.fork.mock.calls[0][2]).toEqual(expect.objectContaining({ stdio: ['ignore', 'ignore', 'pipe', 'ipc'] }));
+    const { privateKey } = JSON.parse(state.saved());
+
+    child.stderr.write('[env connect] connect failed: getaddrinfo ENOTFOUND pagespace.test\n[env connect] disconn');
+    child.stderr.write('ected (1006)\n');
+    await vi.advanceTimersByTimeAsync(0);
+    child.emit('close', 1, null);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    const log = await readFile(join(deps.basePath, 'local-bridge.log'), 'utf8');
+    expect(log).toContain('connect failed: getaddrinfo ENOTFOUND pagespace.test');
+    expect(log).toContain('disconnected (1006)');
+    expect(log).toMatch(/xxxxxx.*connected/);
+    expect(log).toMatch(/xxxxxx.*exited \(code 1, signal none\); restarting in 1000 ms/);
+    expect(log).toMatch(/xxxxxx.*worker started/);
+    expect(log).not.toContain(privateKey);
+    expect(log).not.toContain('host-session');
+  });
+
+  test.each([
+    ['revoked', 'revoked'],
+    ['superseded', 'superseded'],
+  ])('a worker that stops for good says why in the log (%s)', async (status, reason) => {
+    const { child } = await pairedAndConnected();
+    child.emit('message', status);
+    child.emit('close', 1, null);
+    await vi.advanceTimersByTimeAsync(0);
+    const log = await readFile(join(deps.basePath, 'local-bridge.log'), 'utf8');
+    expect(log).toMatch(new RegExp(`xxxxxx.*${reason}`));
+    expect(log).not.toMatch(/restarting in/);
+  });
+
+
+  test('a login that expires on its own leaves the running worker connected', async () => {
+    const { bridge, child } = await pairedAndConnected();
+    await bridge.withLocalBridgeLoginEnded(() => undefined);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(child.kill).not.toHaveBeenCalled();
+    expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Connected');
+  });
+
+  test('a login that expires while a restart is waiting keeps the restart', async () => {
+    const { child } = await pairedAndConnected();
+    child.emit('close', 1, null);
+    const bridge = await loadBridge();
+    await bridge.withLocalBridgeLoginEnded(() => undefined);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(deps.fork).toHaveBeenCalledTimes(2);
+  });
+
+  test('a login that expires abandons what needed it: an open consent dialog is aborted', async () => {
+    const { bridge, state } = await pairedAndConnected();
+    // A pairing made before levels, reconnecting: its owner is asked for a level, with the login.
+    menuAction(bridge, 'Disconnect');
+    await vi.waitFor(() => {
+      const submenu = bridge.localBridgeMenuItems()[0].submenu;
+      expect(Array.isArray(submenu) && submenu.find((entry) => entry.label === 'Reconnect')?.enabled).toBe(true);
+    });
+    const { accessLevel: _level, ...older } = JSON.parse(state.saved());
+    state.replace(older);
+    deps.fetch.mockImplementation(async () => Response.json({ enrolled: true, accessLevel: null }));
+    let answer: (raw: string | null) => void = () => {};
+    deps.consent.mockImplementationOnce(() => new Promise<string | null>((resolve) => { answer = resolve; }));
+    menuAction(bridge, 'Reconnect');
+    await vi.waitFor(() => expect(deps.consent).toHaveBeenCalledTimes(2));
+
+    await bridge.withLocalBridgeLoginEnded(() => undefined);
+    answer(JSON.stringify({ accessLevel: 'full_access' }));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    // The answer reached after the login ended changes nothing and starts nothing.
+    expect(deps.fork).toHaveBeenCalledOnce();
+    expect(JSON.parse(state.saved())).not.toHaveProperty('accessLevel');
+  });
+
 });

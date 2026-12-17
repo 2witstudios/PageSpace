@@ -106,6 +106,8 @@ export interface FakeDriveEnvStore {
   /** payerId → envs owned across their drives, the quota's input. */
   ownedEnvs: Map<string, number>;
   calls: { deleteIfUnoccupied: number; requestTeardown: number; stampSpriteTornDown: number };
+  /** Models `drives.isTrashed`: the drives currently in the trash. */
+  trashedDrives: Set<string>;
 }
 
 /** Which drives a user owns or has accepted membership of — the fake's stand-in for the members join. */
@@ -125,6 +127,7 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
   const reclaims = new Map<string, string | null>();
   const liveSessions = new Map<string, number>();
   const ownedEnvs = new Map<string, number>();
+  const trashedDrives = new Set<string>();
   const calls = { deleteIfUnoccupied: 0, requestTeardown: 0, stampSpriteTornDown: 0 };
   let minted = 0;
   /**
@@ -192,6 +195,10 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
 
     async findLocalByEnvId(envId) {
       return local.get(envId) ?? null;
+    },
+
+    async isDriveTrashed(driveId) {
+      return trashedDrives.has(driveId);
     },
 
     async listLocalFacts(driveId) {
@@ -499,5 +506,5 @@ export function makeDriveEnvStore(seed: DriveEnvRecord[] = [], now: () => Date =
     },
   };
 
-  return { store, rows, local, reclaims, liveSessions, ownedEnvs, calls };
+  return { store, rows, local, reclaims, liveSessions, ownedEnvs, calls, trashedDrives };
 }

@@ -58,7 +58,8 @@ export interface ElectronAPI {
      * Clears authentication data from Electron session.
      * Called during logout.
      */
-    clearAuth: () => Promise<void>;
+    /** `'expired'`: the login ended on its own, and paired computers stay connected. Without it: a sign-out. */
+    clearAuth: (reason?: 'expired') => Promise<void>;
     /**
      * Returns device metadata used for device token authentication.
      */

@@ -36,6 +36,7 @@ import {
   buildInlineInstructions,
   buildGlobalAssistantInstructions,
 } from './inline-instructions';
+import type { AgentSkillSettings } from '@pagespace/lib/commands/skill-access';
 
 // ─── The stable system prefix ─────────────────────────────────────────────────
 
@@ -78,6 +79,11 @@ interface PageAgentPromptInput extends SharedAgentPromptInput {
    * and `load_skill` ships with nothing behind it otherwise.
    */
   readonly customSystemPrompt?: string | null;
+  /**
+   * The PINNED SKILLS section (`loadPinnedSkillsPrompt`): the owner's always-on
+   * skill bodies. Fixed agent configuration, so it rides the stable prompt.
+   */
+  readonly pinnedSkills?: string;
   /** Drive-owner instructions, prepended to a custom prompt only. */
   readonly drivePromptPrefix: string;
   /** Cross-drive membership context. Applies to both branches. */
@@ -86,6 +92,11 @@ interface PageAgentPromptInput extends SharedAgentPromptInput {
   readonly agentMemory: string;
   /** `TOOL_DISCOVERY_PROMPT` + the deferred tool catalog, as one block. */
   readonly toolDiscovery: string;
+  /**
+   * The agent's skill settings, so skill pointers in the default prompt name
+   * only skills it may use. Omitted = every skill its tools support.
+   */
+  readonly skills?: AgentSkillSettings;
 }
 
 interface GlobalAssistantPromptInput extends SharedAgentPromptInput {
@@ -261,13 +272,15 @@ export function buildAgentSystemPrompt(input: AgentSystemPromptInput): string {
       input.personalization ?? undefined,
       codeExecutionEnabled,
       input.allowedToolNames,
+      input.skills,
     );
-    systemPrompt += buildInlineInstructions(input.allowedToolNames);
+    systemPrompt += buildInlineInstructions(input.allowedToolNames, input.skills);
   }
 
   // Cross-drive membership applies uniformly, unlike drivePromptPrefix above.
   systemPrompt = input.memberDriveContextPrefix + systemPrompt;
   systemPrompt += buildSkillsPointer(input.allowedToolNames, { canSearch: Boolean(input.toolDiscovery.trim()) });
+  systemPrompt += input.pinnedSkills ?? '';
   systemPrompt += input.activePlan;
 
   return systemPrompt + input.pageTree + input.agentMemory + input.toolDiscovery + presentationGuidance(input.allowedToolNames);

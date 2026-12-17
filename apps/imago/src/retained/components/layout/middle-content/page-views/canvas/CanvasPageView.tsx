@@ -230,7 +230,9 @@ const CanvasPageView = ({ pageId, driveId }: CanvasPageViewProps) => {
       <Dialog open={isPreviewOpen} onOpenChange={setIsPreviewOpen}>
         <DialogContent
           showCloseButton
-          className="w-screen h-screen max-w-none max-h-none p-0 gap-0 rounded-none border-0 sm:max-w-none"
+          // Fills the visible screen (above an on-screen keyboard), its Close below the status bar.
+          closeClassName="top-[calc(env(safe-area-inset-top)+1rem)]"
+          className="w-screen h-[var(--visual-viewport-height,100dvh)] max-w-none max-h-none p-0 pt-[env(safe-area-inset-top)] gap-0 rounded-none border-0 sm:max-w-none"
         >
           <DialogTitle className="sr-only">Canvas preview</DialogTitle>
           <ErrorBoundary>

@@ -57,7 +57,7 @@ export function TaskFilterSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="bottom"
-        className="rounded-t-2xl max-h-[80vh] pb-[calc(1rem+env(safe-area-inset-bottom))]"
+        className="rounded-t-2xl max-h-[calc(var(--visual-viewport-height,100vh)*0.8)] pb-[calc(1rem+var(--safe-bottom-offset,0px))]"
       >
         <SheetHeader className="px-5 pt-3 pb-0">
           <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-muted-foreground/30" />

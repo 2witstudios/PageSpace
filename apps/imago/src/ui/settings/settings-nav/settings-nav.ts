@@ -1,3 +1,5 @@
+import type { BillingChannel } from '@/retained/lib/billing/billing-visibility';
+
 /** One row of a settings nav pane (SPEC v3 "Settings navs (fixed order)"). */
 export type NavItem = { readonly label: string; readonly href: string };
 export type NavGroup = { readonly label: string; readonly items: readonly NavItem[] };
@@ -6,8 +8,12 @@ export type NavGroup = { readonly label: string; readonly items: readonly NavIte
 export type NavContext = {
   /** The desktop app: Local MCP. */
   readonly isDesktop: boolean;
-  /** isBillingEnabled and not a store-reviewed native app: Plan and Billing. */
-  readonly showBilling: boolean;
+  /**
+   * Which store may sell here (useBillingVisibility): Plan wherever one may (Stripe, or In-App
+   * Purchase in the iOS app with StoreKit), Billing only on Stripe. 'none' on billing-disabled
+   * deployments and iOS binaries without StoreKit (App Store guideline 3.1.1).
+   */
+  readonly billingChannel: BillingChannel;
   readonly isNative: boolean;
   /** isOnPrem(): no external integrations (Integrations, Google Calendar). */
   readonly onPrem: boolean;
@@ -22,7 +28,8 @@ const keep = (items: readonly Gated[], ctx: NavContext): readonly NavItem[] =>
 
 const organizations = (ctx: NavContext) => ctx.hasOrganizations;
 const integrations = (ctx: NavContext) => !ctx.onPrem;
-const billing = (ctx: NavContext) => ctx.showBilling;
+const plan = (ctx: NavContext) => ctx.billingChannel !== 'none';
+const stripeBilling = (ctx: NavContext) => ctx.billingChannel === 'stripe';
 
 /** Who the viewer is in this drive: owners and admins manage it; the owner alone may delete it, and never a Home drive. */
 export type DriveAccess = { readonly role: 'OWNER' | 'ADMIN' | 'MEMBER'; readonly home: boolean };
@@ -87,8 +94,8 @@ export const accountNav = (ctx: NavContext): readonly NavGroup[] =>
       label: 'Plan & data',
       items: keep(
         [
-          { label: 'Plan', href: '/account/plan', when: billing },
-          { label: 'Billing', href: '/account/billing', when: billing },
+          { label: 'Plan', href: '/account/plan', when: plan },
+          { label: 'Billing', href: '/account/billing', when: stripeBilling },
           { label: 'Usage', href: '/account/usage' },
           { label: 'Wallets', href: '/account/wallets' },
           { label: 'Storage', href: '/account/storage' },

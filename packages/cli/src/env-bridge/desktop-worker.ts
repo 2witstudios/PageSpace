@@ -97,9 +97,12 @@ export function runDesktopWorker() {
         policyContent: JSON.stringify(policy),
         isApprovedRootAvailable,
         onStatus: (status) => { if (process.connected) process.send?.(status); },
+        // 'exit' also fires on an uncaught exception, so a crashing worker takes its commands and terminals with it.
+        onRunning: (endAll) => { process.once('exit', endAll); },
       },
     });
-    const context = { stderr: { write: () => {} }, env: process.env, isTTY: false };
+    // Desktop pipes stderr into its rotating bridge log, so why a worker stopped survives the worker.
+    const context = { stderr: { write: (chunk: string) => process.stderr.write(chunk) }, env: process.env, isTTY: false };
     void connect(context, { args: [credential.enrollmentId], flags: { host } })
       .then((code) => { if (code !== 0) process.exit(code); })
       .catch(() => process.exit(1));

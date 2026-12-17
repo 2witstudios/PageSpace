@@ -132,6 +132,7 @@ const tokenMintingApi = (log: string[]) => {
     },
     navigate: () => {},
     location: () => ({ origin: 'http://localhost:3006', pathname: '/imago' }),
+    refreshSession: async () => false,
   });
 };
 

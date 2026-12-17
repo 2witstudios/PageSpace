@@ -15,10 +15,11 @@ import { nextGrantOf } from '@/lib/credits/next-grant';
  * over (each period adds the allowance to what is left) and top-ups never expire,
  * so there is no "used of allowance" meter.
  * Live-updates via `useCreditBalance`. Renders nothing when billing is disabled;
- * hides the buy action on iOS (App Store policy).
+ * the buy action sells through Stripe on the web and In-App Purchase in the iOS app
+ * with StoreKit, and is hidden where neither may sell (App Store policy).
  */
 export function CreditBalanceCard() {
-  const { showBilling } = useBillingVisibility();
+  const { showPurchases } = useBillingVisibility();
   const { balance, isLoading, isError } = useCreditBalance();
 
   if (!isLoading && (!balance || !balance.billingEnabled)) {
@@ -28,7 +29,7 @@ export function CreditBalanceCard() {
   const isFree = balance?.subscriptionTier === 'free';
   // The allowance less any debt, paid tiers only: the same promise the account menu makes.
   const nextGrant = nextGrantOf(balance);
-  const copy = creditBalanceCopy({ isFree, showBilling });
+  const copy = creditBalanceCopy({ isFree, canPurchase: showPurchases });
 
   return (
     <SettingsSection
@@ -38,7 +39,7 @@ export function CreditBalanceCard() {
         balance ? (
           <div className="flex items-center gap-2">
             <UpgradeTierButton isFree={isFree} className="flex" />
-            {showBilling && <BuyCreditsButton variant="default" size="default" />}
+            {showPurchases && <BuyCreditsButton variant="default" size="default" />}
           </div>
         ) : undefined
       }

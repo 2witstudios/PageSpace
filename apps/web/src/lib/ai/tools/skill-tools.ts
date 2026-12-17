@@ -20,7 +20,9 @@ import { z } from 'zod';
 import { COMMAND_TRIGGER_PATTERN } from '@pagespace/lib/commands/command-core';
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { loadAvailableCommands } from '@/lib/commands/available-commands';
+import { loadPermittedSkills } from '@/lib/commands/permitted-skills';
+import { loadAgentSkillSettings } from '@/lib/commands/agent-skill-settings-loader';
+import { FULL_SKILL_ACCESS, findPermittedSkill } from '@pagespace/lib/commands/skill-access';
 import {
   resolveBuiltinInjection,
   resolveCommandInjectionById,
@@ -37,7 +39,7 @@ import { driveDeniedForActor, pageDeniedForActor, toolActor } from './actor-perm
 const skillLogger = loggers.ai.child({ module: 'skill-tools' });
 
 const unavailable = (name: string) =>
-  `No skill or command named "${name}" is available here. Use tool_search with a topic to find skills by what they cover.`;
+  `No skill or command named "${name}" is available to this agent. Use tool_search with a topic to find skills by what they cover.`;
 
 function planToResult(plan: CommandExecutionPlan, name: string): string {
   if (plan.kind === 'skip') {
@@ -51,11 +53,31 @@ function planToResult(plan: CommandExecutionPlan, name: string): string {
 }
 
 /**
+ * The skill access this load answers to. A chat turn hands it over
+ * precomputed. Any other path that runs a PAGE agent (workflows, consult,
+ * ask_agent, the completions API) answers to that agent's stored settings,
+ * with its tool allowlist standing in for its tools — never to full access.
+ * Full access is for the Global Assistant and the owner's Imago only.
+ */
+async function skillAccessFor(
+  ctx: ToolExecutionContext
+): Promise<NonNullable<ToolExecutionContext['skillAccess']>> {
+  if (ctx.skillAccess) return ctx.skillAccess;
+  const agentPageId = ctx.chatSource?.type === 'page' ? ctx.chatSource.agentPageId : undefined;
+  if (!agentPageId || ctx.isOwnerImagoTurn) return { settings: FULL_SKILL_ACCESS };
+  return {
+    settings: await loadAgentSkillSettings(agentPageId),
+    availableTools: ctx.enabledTools ?? undefined,
+  };
+}
+
+/**
  * Resolve a skill or command by name for this actor: the one path both
  * load_skill and the skill router use, so a skill the router injects passes
- * exactly the checks a model-initiated load does (shape, drive membership, the
- * owner/member gate, the actor's page access, the org's model policy).
- * null = not available here (unknown, or not visible to this actor).
+ * exactly the checks a model-initiated load does: shape, drive membership, the
+ * skill-access rule (the actor's reach, the agent's tools and its owner's
+ * selection), the actor's page access and the org's model policy.
+ * null = not available to this agent (unknown, or not permitted).
  */
 export async function resolveSkillForContext(
   name: string,
@@ -75,15 +97,20 @@ export async function resolveSkillForContext(
       ? requestedDriveId
       : null;
 
-  const { winners } = await loadAvailableCommands(toolActor(ctx), driveId);
-  const winner = winners.find((command) => command.trigger === name);
+  // The one rule every skill surface asks (skill-access).
+  const access = await skillAccessFor(ctx);
+  const permitted = await loadPermittedSkills({
+    actor: toolActor(ctx),
+    driveId,
+    availableTools: access.availableTools,
+    settings: access.settings,
+  });
+  const winner = findPermittedSkill(permitted, name);
   if (!winner) return null;
 
   if (winner.scope === 'builtin') {
-    // requiredTools gates DISCOVERY, never load-by-name: a read-only or
-    // narrowly-allowlisted agent that asks for a skill explicitly gets it —
-    // the body is knowledge (same model as Claude Code's name-only skills and
-    // pi's read-any-skill-file loading).
+    // Load-by-name answers to the same rule as discovery: an agent never
+    // receives a skill it was not given, however it learned the name.
     return resolveBuiltinInjection(name, toolActor(ctx), { driveId });
   }
 
@@ -91,7 +118,7 @@ export async function resolveSkillForContext(
   // their Imago agent out of: the actor check, not only the user's.
   if (winner.entryPageId && await pageDeniedForActor(ctx, winner.entryPageId)) return null;
 
-  const plan = await resolveCommandInjectionById(winner.id, toolActor(ctx), name);
+  const plan = await resolveCommandInjectionById(winner.commandId, toolActor(ctx), name);
   // POL-8: the command's pages reach this run's model only when their org allows it.
   const [judged] = (await commandsForModel([plan], ctx)).plans;
   return judged;

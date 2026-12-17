@@ -76,7 +76,7 @@ export const ImageMessageContent: React.FC<ImageMessageContentProps> = React.mem
 
       {/* Lightbox dialog */}
       <Dialog open={!!lightboxUrl} onOpenChange={(open) => !open && setLightboxUrl(null)}>
-        <DialogContent className="max-w-[90vw] max-h-[90vh] p-2">
+        <DialogContent className="max-w-[90vw] p-2">
           <DialogTitle className="sr-only">Image preview</DialogTitle>
           {lightboxUrl && (
             // eslint-disable-next-line @next/next/no-img-element

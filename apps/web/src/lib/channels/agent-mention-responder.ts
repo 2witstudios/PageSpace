@@ -20,6 +20,8 @@ import {
   type CommandExecutionData,
 } from '@/lib/ai/core/command-processor';
 import { planCommandExecutions } from '@/lib/ai/core/command-resolver';
+import { gateCommandPlansForAgent } from '@/lib/ai/core/agent-skill-gate';
+import { agentSkillSettings, type AgentSkillSettings } from '@pagespace/lib/commands/skill-access';
 import { commandsForModel } from '@/lib/ai/core/command-model-policy';
 import { agentRunModel, toolModelContext, type AgentRunModel } from '@/lib/ai/core/tool-model-context';
 import { loadHelpAnswerText } from '@/lib/commands/help-answer';
@@ -55,6 +57,8 @@ export interface MentionedAgent {
   id: string;
   title: string;
   enabledTools: string[] | null;
+  /** The agent's skill settings: a chip in the mention reaches it only if allowed (skill-access). */
+  skills: AgentSkillSettings;
   /** Whether this agent's configured model (falling back to DEFAULT_MODEL) supports vision. */
   hasVision: boolean;
   /** POL-8: the provider and model this agent's reply will run (its configured pair, else the default). */
@@ -229,6 +233,8 @@ export async function resolveMentionedAgents(content: string): Promise<Mentioned
       id: true,
       title: true,
       enabledTools: true,
+      enabledSkills: true,
+      pinnedSkills: true,
       aiProvider: true,
       aiModel: true,
       driveId: true,
@@ -251,6 +257,7 @@ export async function resolveMentionedAgents(content: string): Promise<Mentioned
       id: page.id,
       title: page.title || 'Agent',
       enabledTools: Array.isArray(page.enabledTools) ? page.enabledTools : null,
+      skills: agentSkillSettings(page),
       hasVision: hasVisionCapability(page.aiModel || DEFAULT_MODEL),
       runModel: agentRunModel(page),
       driveId: page.driveId ?? null,
@@ -785,7 +792,10 @@ export async function triggerMentionedAgentResponses(
           try {
             // POL-8: a command's pages reach this agent's model only when their org allows the model its reply runs —
             // and, on the sender's own key, never from an org's drive (ADR 0009 I6). Judged once the gate decided the key.
-            const agentCommands = await commandsForModel(commandPlans, toolModelContext({ ...agent.runModel, keySource: hold.keySource }));
+            const agentCommands = await commandsForModel(
+              gateCommandPlansForAgent(commandPlans, agent.skills),
+              toolModelContext({ ...agent.runModel, keySource: hold.keySource }),
+            );
             const commandContext = agentCommands.prompt;
             if (agentCommands.plans.length > 0) commandExecution = agentCommands.plans.map(commandExecutionDataFromPlan);
             rawAskResult = await askAgentExecute(

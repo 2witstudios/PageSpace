@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { filterPermittedSkills } from '../skill-permissions-seam';
+import { filterPermittedSkills } from '../permitted-candidates';
 
 const skill = (trigger: string) => ({ trigger, description: `${trigger} description` });
 const candidates = [skill('spreadsheets'), skill('canvas-websites'), skill('plan')];
@@ -17,9 +17,5 @@ describe('filterPermittedSkills', () => {
 
   it('routes nothing when the agent is permitted no skills', () => {
     expect(filterPermittedSkills(candidates, [])).toEqual([]);
-  });
-
-  it('keeps every candidate while no permitted list is supplied', () => {
-    expect(filterPermittedSkills(candidates, undefined)).toEqual(candidates);
   });
 });

@@ -22,7 +22,7 @@ import { buildTimestampSystemPrompt } from './timestamp-utils';
 import { buildMentionSystemPrompt } from './mention-processor';
 import { buildAgentSystemPrompt, buildVolatileTurnContext } from './prompt-assembly';
 import { buildLocationTurnPrompt } from './location-prompt';
-import { EXECUTE_TOOL_DESCRIPTION } from '@/lib/ai/tools/execute-tool';
+import { EXECUTE_TOOL_DESCRIPTION, EXECUTE_TOOL_INPUT_JSON_SCHEMA } from '@/lib/ai/tools/execute-tool';
 
 export interface LocationContext {
   currentPage?: {
@@ -203,14 +203,8 @@ export function buildCompleteRequest(
     },
     required: ['query'],
   };
-  const executeToolJsonSchema = {
-    type: 'object' as const,
-    properties: {
-      tool_name: { type: 'string' as const },
-      parameters: { type: 'object' as const, properties: {}, required: [] },
-    },
-    required: ['tool_name'],
-  };
+  // The schema execute_tool really sends, not a copy that can drift from it.
+  const executeToolJsonSchema = EXECUTE_TOOL_INPUT_JSON_SCHEMA;
 
   const toolSchemas: ToolSchemaInfo[] = [
     ...coreToolSchemas,

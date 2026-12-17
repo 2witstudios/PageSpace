@@ -778,7 +778,8 @@ class AuthFetch {
         }
 
         if (response.status === 401) {
-          await storage.clearSession();
+          // The device token was refused: the login ended on its own, so Desktop keeps paired computers connected.
+          await storage.clearSession('expired');
           this.logger.warn(`${storage.platform}: Device token invalid - logging out`);
           return { success: false, shouldLogout: true };
         }
@@ -1458,8 +1459,8 @@ export const clearSessionCache = () =>
 export const warmSessionCache = (token: string) =>
   getAuthFetch().warmSessionCache(token);
 
-export const refreshAuthSession = () =>
-  getAuthFetch().refreshAuthSession();
+export const refreshAuthSession = (options?: { allowSignOut?: boolean }) =>
+  getAuthFetch().refreshAuthSession(options);
 
 export const getCachedCSRFToken = () =>
   getAuthFetch().getCachedCSRFToken();

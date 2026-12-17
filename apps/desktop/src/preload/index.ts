@@ -69,7 +69,7 @@ contextBridge.exposeInMainWorld('electron', {
       csrfToken?: string | null;
       deviceToken?: string | null;
     }) => ipcRenderer.invoke('auth:store-session', session),
-    clearAuth: () => ipcRenderer.invoke('auth:clear-auth'),
+    clearAuth: (reason?: 'expired') => ipcRenderer.invoke('auth:clear-auth', reason),
     getDeviceInfo: () => ipcRenderer.invoke('auth:get-device-info'),
     openExternal: (url: string) => ipcRenderer.invoke('auth:open-external', url),
   },
@@ -166,7 +166,8 @@ export interface ElectronAPI {
       csrfToken?: string | null;
       deviceToken?: string | null;
     }) => Promise<{ success: boolean }>;
-    clearAuth: () => Promise<void>;
+    /** `'expired'`: the login ended on its own, and paired computers stay connected. Without it: a sign-out. */
+    clearAuth: (reason?: 'expired') => Promise<void>;
     getDeviceInfo: () => Promise<{
       deviceId: string;
       deviceName: string;

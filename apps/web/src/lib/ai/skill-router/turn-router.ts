@@ -24,7 +24,7 @@ import { createSystemOneDecider } from './deciders/system-one';
 import { createRerankerDecider } from './deciders/reranker';
 import { routeSkills, type RouteInput, type RouteOutcome } from './route-skills';
 import type { SkillDocument } from './skill-document';
-import { filterPermittedSkills, type PermittedSkillRef } from './skill-permissions-seam';
+import { filterPermittedSkills, type PermittedSkillRef } from './permitted-candidates';
 
 export interface RouterSkill extends SkillDocument {
   readonly scope?: 'builtin' | 'user' | 'drive';
@@ -193,15 +193,15 @@ export function startSkillRoutingForTurn(input: {
   readonly commands: readonly CommandSummary[];
   /** This turn's chip-invoked commands: their instructions are already injected. */
   readonly commandPlans: readonly CommandExecutionPlan[];
-  /** skill-permissions' `loadPermittedSkills` result for this agent and turn; undefined until #3143 lands. */
-  readonly permittedSkills: readonly PermittedSkillRef[] | undefined;
+  /** skill-permissions' `loadPermittedSkills` result for this agent and turn. */
+  readonly permittedSkills: readonly PermittedSkillRef[];
   readonly log: TurnRoutingInput['log'];
-}): Promise<RouteOutcome> {
+}, deps?: { router?: SkillRouter | null }): Promise<RouteOutcome> {
   const candidates = filterPermittedSkills(
     routerCandidates({ allowedToolNames: input.allowedToolNames, commands: input.commands }),
     input.permittedSkills,
   );
   const exclude = loadedSkillNames(input.history);
   for (const plan of input.commandPlans) if (plan.kind === 'inject') exclude.add(plan.injection.trigger);
-  return startTurnSkillRouting({ messages: input.history, candidates, exclude, log: input.log });
+  return startTurnSkillRouting({ messages: input.history, candidates, exclude, log: input.log }, deps);
 }
