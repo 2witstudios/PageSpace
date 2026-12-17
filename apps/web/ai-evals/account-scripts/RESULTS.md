@@ -78,7 +78,7 @@ arm B: 40/40 passed, 378,937 total tokens
 - **Single reads and sends** are the same in both arms (20/20 each). Arm B costs about 0.3–1.1k extra input tokens, and approval held in every send run.
 
 
-**Not yet measured: a weak audit model (google/gemini-4-neon).** The run was refused because the shared OpenRouter key hit its monthly credit limit. The bulk results don't depend on it, since the strong models don't tie there: master failed 9/40. A weak model would test something else: whether it follows the longer relay instructions at all. That run needs more credit on the key.
+**Not yet measured: a weak audit model (google/gemini-4-neon).** The run was refused because the shared OpenRouter key hit its monthly credit limit. The bulk results don't depend on it, since the strong models don't tie there: master failed 8/40. A weak model would test something else: whether it follows the longer relay instructions at all. That run needs more credit on the key.
 
 
 ## Rescoring (review #3159)
