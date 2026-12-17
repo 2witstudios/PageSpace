@@ -1,0 +1,8 @@
+- **Imago works by touch on iPad and iPhone.** Touch fixes for iPad, including the iOS app and Safari in desktop mode, and for phones.
+  - **Row menus show on iPad.** The ⋯ on file, page, task and chat-history rows now shows on an iPad in desktop mode too. Fields stay at 16px there, so tapping one no longer zooms in.
+  - **Return adds a new line.** In channel and DM messages, Return on the on-screen keyboard starts a new line. Enter still sends with a hardware keyboard or at a desktop, and the Send button always sends.
+  - **Drag with your finger.** Press and hold a handle to drag a task on the board or in the outline, or a page in the page tree. A swipe that starts on a handle still scrolls.
+  - **Page and file actions without right-click.** Every page in the page tree has a ⋯ menu with the same actions as right-click, plus **Move up** and **Move down**. Holding a page title also opens the menu. Grid tiles in the files browser have their own ⋯.
+  - **Bigger touch targets.** Head and tab buttons, tab close buttons, resize handles, tree arrows and page rows are finger-sized on touch screens. On a touch screen, inactive tabs no longer have a hidden close button you could tap by accident.
+  - **No hover-only details.** Follow-up message times always show on touch. Hold a sidebar icon to see its label.
+  - **Keyboard shortcuts.** Your shortcuts from **Account › Hotkeys** now work in Imago. ⌘K opens search, ⌘B shows or hides the sidebar, and Ctrl-Tab, ⌘1–9 and ⌘W switch and close tabs. This includes an iPad with a keyboard.

@@ -9,18 +9,29 @@ import { renderPostComposer } from './post-composer.render';
 afterEach(unmountAll);
 
 /** The composer over a real draft, recording every send. */
-const Harness = ({ sends, initial = '', error = null }: { sends: string[]; initial?: string; error?: string | null }) => {
+const Harness = ({
+  sends,
+  initial = '',
+  error = null,
+  enterSends = true,
+}: {
+  sends: string[];
+  initial?: string;
+  error?: string | null;
+  enterSends?: boolean;
+}) => {
   const [draft, setDraft] = useState(initial);
   return renderPostComposer({
     draft,
     label: 'Message # launch',
     error,
+    enterSends,
     typeDraft: setDraft,
     send: () => sends.push(draft),
   });
 };
 
-const show = (props: { initial?: string; error?: string | null } = {}) => {
+const show = (props: { initial?: string; error?: string | null; enterSends?: boolean } = {}) => {
   const sends: string[] = [];
   const container = mount(<Harness sends={sends} {...props} />);
   const field = container.querySelector('textarea') as HTMLTextAreaElement;
@@ -59,6 +70,18 @@ describe('renderPostComposer', () => {
       should: 'leave Shift+Enter to the field and send once on Enter',
       actual: [shift.defaultPrevented, prevented, sends],
       expected: [false, true, ['hello']],
+    });
+  });
+
+  test('Return on an on-screen keyboard breaks the line', () => {
+    const { field, sends } = show({ enterSends: false });
+    typeInto(field, 'hello');
+    const prevented = press(field, 'Enter');
+    assert({
+      given: 'a typed post and Return on a touch keyboard (iOS Return never carries Shift)',
+      should: 'leave Return to the field as a new line and send nothing; Send still sends',
+      actual: [prevented, sends],
+      expected: [false, []],
     });
   });
 

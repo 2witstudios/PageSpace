@@ -1,0 +1,1 @@
+- **Imago: the chat box stays above the phone keyboard.** On a phone (mobile Safari, Chrome, and the iOS app), the on-screen keyboard no longer covers the AI chat composer in Imago's chat, AI chat pages or agent pages. The screen now ends at the top of the keyboard, without a gap for the home indicator.

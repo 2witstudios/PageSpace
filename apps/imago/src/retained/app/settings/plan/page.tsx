@@ -12,11 +12,18 @@ import { StripeProvider } from '@/retained/components/billing/StripeProvider';
 import { EmbeddedCheckoutForm } from '@/retained/components/billing/EmbeddedCheckoutForm';
 import { PlanChangeConfirmation } from '@/retained/components/billing/PlanChangeConfirmation';
 import { BillingGuard } from '@/retained/components/billing/BillingGuard';
+import { ApplePlanPanel } from '@/retained/components/billing/ApplePlanPanel';
+import { useBillingVisibility } from '@/retained/hooks/useBillingVisibility';
 import { PromoCodeInput, type AppliedPromo } from '@/retained/components/billing/PromoCodeInput';
 import Link from '@/retained-adapters/link';
 import { useCreditBalance } from '@/retained/hooks/useCreditBalance';
 import { getPlan, getTierFromPriceId, withCreditOverrides, type SubscriptionTier, type PlanDefinition } from '@/retained/lib/subscription/plans';
-import { MANAGED_IN_APP_STORE_DETAIL, MANAGED_IN_APP_STORE_TITLE, type BillingProvider } from '@/retained/lib/iap/apple-store-core';
+import {
+  APPLE_BILLING_CHANGED_EVENT,
+  MANAGED_IN_APP_STORE_DETAIL,
+  MANAGED_IN_APP_STORE_TITLE,
+  type BillingProvider,
+} from '@/retained/lib/iap/apple-store-core';
 import {
   CREDIT_PACK_LIST,
   centsFromCredits,
@@ -65,6 +72,9 @@ function PlanPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { resolvedTheme } = useTheme();
+  // The iOS app with StoreKit sells through In-App Purchase only: never Stripe, never a web price.
+  const { channel } = useBillingVisibility();
+  const isAppleChannel = channel === 'apple';
   const [subscriptionData, setSubscriptionData] = useState<SubscriptionData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -114,6 +124,14 @@ function PlanPageContent() {
 
   useEffect(() => {
     fetchSubscriptionData();
+  }, []);
+
+  // An App Store transaction confirmed in the background (Ask to Buy approval, renewal,
+  // refund) changes the plan this page shows: refetch it in place.
+  useEffect(() => {
+    const refresh = () => void fetchSubscriptionData({ quiet: true });
+    window.addEventListener(APPLE_BILLING_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(APPLE_BILLING_CHANGED_EVENT, refresh);
   }, []);
 
   // Clear URL params after showing alerts
@@ -167,25 +185,29 @@ function PlanPageContent() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, []);
 
-  const fetchSubscriptionData = async () => {
+  const fetchSubscriptionData = async ({ quiet = false }: { quiet?: boolean } = {}) => {
     try {
-      setLoading(true);
-      setError(null);
+      // A background refresh leaves the loading state and any error on screen alone.
+      if (!quiet) {
+        setLoading(true);
+        setError(null);
+      }
       const res = await fetchWithAuth('/api/subscriptions/status');
       if (!res.ok) throw new Error('Failed to fetch subscription data');
       const data = await res.json();
       setSubscriptionData(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      // A background refresh keeps what is on screen rather than replacing it with an error.
+      if (!quiet) setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   };
 
   const handlePlanSelect = async (targetTier: SubscriptionTier) => {
     if (!subscriptionData) return;
-    // Stripe never changes a plan the App Store sold: it is managed on the iPhone or iPad.
-    if (subscriptionData.billingProvider === 'apple') return;
+    // Stripe never sells on the Apple channel, nor changes a plan the App Store sold.
+    if (isAppleChannel || subscriptionData.billingProvider === 'apple') return;
 
     const target = getPlan(targetTier);
     const currentTier = subscriptionData.subscriptionTier;
@@ -356,8 +378,8 @@ function PlanPageContent() {
   const scheduledTier = subscriptionData?.subscription?.scheduledPriceId
     ? getTierFromPriceId(subscriptionData.subscription.scheduledPriceId)
     : null;
-  // Bought through the App Store: Stripe must not sell, change or cancel it here.
-  const managedInAppStore = subscriptionData?.billingProvider === 'apple';
+  // Web, but bought through the App Store: Stripe must not sell, change or cancel it here.
+  const managedInAppStore = !isAppleChannel && subscriptionData?.billingProvider === 'apple';
   // Free and Pro are the personal columns. Business is an organization plan, bought from an org.
   const tierColumns: PlanDefinition[] = withCreditOverrides([getPlan('free'), getPlan('pro')], subscriptionData?.planCredits);
   const columnOf = (tier: SubscriptionTier): PlanDefinition => tierColumns.find((plan) => plan.id === tier) ?? getPlan(tier);
@@ -379,7 +401,8 @@ function PlanPageContent() {
   const featureRows = [
     { label: 'Credits', values: tierColumns.map((p) => creditsCellPhrase(p.id, p.limits.monthlyCreditsCents)) },
     { label: 'AI models', values: tierColumns.map((p) => (p.limits.proModels ? 'Standard + Pro' : 'Standard')) },
-    { label: 'Buy more credits', values: tierColumns.map(() => topUpRatePhrase()) },
+    // The iOS app never shows a web price (App Store guideline 3.1.1).
+    { label: 'Buy more credits', values: tierColumns.map(() => (isAppleChannel ? 'Anytime' : topUpRatePhrase())) },
     { label: 'Storage', values: tierColumns.map((p) => p.limits.storage.formatted) },
     { label: 'Max File Size', values: tierColumns.map((p) => p.limits.maxFileSize.formatted) },
   ];
@@ -423,7 +446,7 @@ function PlanPageContent() {
   );
 
   return (
-    <SettingsScreen title="Plan" lede={lede} actions={managedInAppStore ? undefined : promoField}>
+    <SettingsScreen title="Plan" lede={lede} actions={managedInAppStore || isAppleChannel ? undefined : promoField}>
         {pending && (
           <Alert>
             <AlertDescription>Check your current plan below. A plan change appears after payment is confirmed.</AlertDescription>
@@ -468,7 +491,18 @@ function PlanPageContent() {
           </div>
         )}
 
-        {checkoutPlan && clientSecret && subscriptionId && (
+        {/* Only once the status is known: an unknown status must never offer Subscribe to
+            someone who may already pay on the web (that would bill one plan twice). */}
+        {isAppleChannel && subscriptionData && (
+          <ApplePlanPanel
+            plan={columnOf('pro')}
+            subscriptionTier={subscriptionData.subscriptionTier}
+            billingProvider={subscriptionData.billingProvider}
+            onChanged={fetchSubscriptionData}
+          />
+        )}
+
+        {!isAppleChannel && checkoutPlan && clientSecret && subscriptionId && (
           <SettingsSection title="Complete your subscription">
             <div className="relative">
               {applyingPromo && (
@@ -498,6 +532,7 @@ function PlanPageContent() {
 
         {!checkoutPlan && (
           <div className="flex flex-col gap-6">
+            {!isAppleChannel && (
             <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-border sm:grid-cols-2">
               {tierColumns.map((plan, index) => {
                 const isCurrent = plan.id === currentTier;
@@ -537,8 +572,9 @@ function PlanPageContent() {
                 );
               })}
             </div>
+            )}
 
-            {scheduledTier && scheduledTier !== currentTier && (
+            {!isAppleChannel && scheduledTier && scheduledTier !== currentTier && (
               <SettingsGroup label="Pending plan change">
                 <SettingsRow
                   label={`Changing to ${getPlan(scheduledTier).name} at the end of this period`}
@@ -582,12 +618,14 @@ function PlanPageContent() {
 
             <p className="text-xs text-muted-foreground">
               <Link href="/account/usage" className="text-accent-deep hover:underline">Buy more credits</Link>
-              {` — ${joinOr(packCredits)} credits for ${joinOr(packPrices)}. Top-ups never expire.`}
+              {isAppleChannel
+                ? ' — top-ups never expire.'
+                : ` — ${joinOr(packCredits)} credits for ${joinOr(packPrices)}. Top-ups never expire.`}
             </p>
           </div>
         )}
 
-        {!managedInAppStore && targetPlan && subscriptionData && (
+        {!isAppleChannel && !managedInAppStore && targetPlan && subscriptionData && (
           <PlanChangeConfirmation
             open={changePlanDialog}
             onOpenChange={setChangePlanDialog}
@@ -601,12 +639,13 @@ function PlanPageContent() {
 }
 
 /**
- * Billing-only route: the guard sits outside the page so that on iOS or a non-cloud deployment
- * nothing renders and no /api/stripe or subscription request fires, including while loading.
+ * Purchases route: the guard sits outside the page so that on a non-cloud deployment, or an
+ * iOS binary without StoreKit, nothing renders and no /api/stripe or subscription request
+ * fires, including while loading. The iOS app with StoreKit reaches it and buys through Apple.
  */
 export default function PlanPage() {
   return (
-    <BillingGuard>
+    <BillingGuard surface="purchases">
       <PlanPageContent />
     </BillingGuard>
   );

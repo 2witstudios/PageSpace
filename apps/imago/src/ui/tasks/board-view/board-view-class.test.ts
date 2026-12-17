@@ -107,7 +107,7 @@ describe('board view classes', () => {
         'flex flex-col gap-2 rounded-lg border p-3 transition-colors duration-120 ease-standard border-hairline bg-surface-raised shadow-ambient hover:border-border opacity-75',
         'h-board-insert rounded-round bg-accent',
         'flex min-w-0 items-start gap-2',
-        'inline-flex size-checkbox flex-none cursor-grab items-center justify-center rounded-sm text-ink-faint hover:text-ink',
+        'inline-flex size-checkbox flex-none cursor-grab items-center justify-center rounded-sm text-ink-faint select-none hover:text-ink',
         'px-1 text-xs text-ink-faint',
       ],
     });

@@ -6,6 +6,7 @@ import type { ThreadState } from '../thread/thread-state';
 import type { SendResult } from '../thread/use-thread';
 import { groupPosts } from '../post-groups/post-groups';
 import { withAccountType } from '../message-model/account-type';
+import { useEnterToSend } from '@/retained/hooks/useEnterToSend';
 import { renderThreadView, type ThreadViewKind } from './thread-view.render';
 
 export type ThreadObjectProps = {
@@ -39,6 +40,7 @@ const blank = { draft: '', error: null };
 export function ThreadObject({ kind, name, image, accountType, viewerId, state, posts, loadOlder, send, canPost, today }: ThreadObjectProps) {
   const { threadId } = state;
   const [drafts, setDrafts] = useState<Drafts>({});
+  const enterSends = useEnterToSend();
   const { draft, error } = drafts[threadId] ?? blank;
   const keep = (thread: string, next: { readonly draft: string; readonly error: string | null }) =>
     setDrafts((all) => ({ ...all, [thread]: next }));
@@ -92,6 +94,7 @@ export function ThreadObject({ kind, name, image, accountType, viewerId, state, 
         composer: {
           draft,
           error,
+          enterSends,
           typeDraft: (next) => keep(threadId, { draft: next, error }),
           send: sendDraft,
         },

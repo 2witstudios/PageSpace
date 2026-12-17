@@ -36,6 +36,7 @@ import { renamePage, trashPage, uploadFiles } from './files-browser-actions';
 import { browseHref, resolveFolder, shortDate, typeLabelOf, viewOf, VIEW_STORAGE_KEY, type FilesView } from './files-browser-model';
 import { renderFilesBrowser, type BrowserRow, type Crumb, type MenuEntry, type OpenMenu } from './files-browser.render';
 import { DEFAULT_SORT, nextSort, sortNodes, type SortKey, type SortState } from './files-browser-sort';
+import { isNativeApp } from '@/retained/lib/capacitor-bridge';
 
 export type FilesBrowserProps = {
   readonly driveId: string;
@@ -241,7 +242,10 @@ export function FilesBrowser({ driveId, folderIds }: FilesBrowserProps): ReactNo
     const favorited = favorites.some((entry) => entry.id === node.id);
     return [
       { kind: 'item', key: 'open', label: 'Open', icon: 'arrowUpRight', href, onSelect: closeMenu },
-      { kind: 'item', key: 'open-new-tab', label: 'Open in new tab', href, newTab: true, onSelect: closeMenu },
+      // In the native app a new tab is Safari, without the session: classic hides its tab actions there too.
+      ...(isNativeApp()
+        ? []
+        : [{ kind: 'item', key: 'open-new-tab', label: 'Open in new tab', href, newTab: true, onSelect: closeMenu } as const]),
       { kind: 'separator', key: 'sep-open' },
       { kind: 'item', key: 'rename', label: 'Rename', onSelect: () => openDialog('rename', node) },
       {

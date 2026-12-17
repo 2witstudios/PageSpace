@@ -7,7 +7,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import useSWR from 'swr';
-import { signOut } from '@/lib/auth/sign-out';
+import { signOutOfBrowser } from '@/lib/auth/browser-sign-out';
 import { isBillingEnabled } from '@/retained/lib/deployment-mode';
 import { Avatar } from '../../components/avatar/avatar';
 import { DRIVES } from '../../frame/drives/drives';
@@ -101,10 +101,7 @@ export function AccountOverview() {
       signingOut={signingOut}
       onSignOut={() => {
         setSigningOut(true);
-        void signOut({
-          fetch: (input, init) => window.fetch(input, init),
-          navigate: (url) => window.location.assign(url),
-        });
+        void signOutOfBrowser();
       }}
     />
   );

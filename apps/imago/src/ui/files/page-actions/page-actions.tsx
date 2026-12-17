@@ -20,6 +20,7 @@ import {
 } from '@/retained/components/ui/dropdown-menu';
 import { useDriveStore } from '@/retained/hooks/useDrive';
 import { useMultiSelectStore } from '@/retained/stores/useMultiSelectStore';
+import { isNativeApp } from '@/retained/lib/capacitor-bridge';
 import { isPageTypeValue, type PageTypeValue } from '@pagespace/lib/utils/enums';
 import { FAVORITES, favoritesOf } from '../favorites/favorites';
 import { drivePageHref } from '../recents/recents';
@@ -123,6 +124,8 @@ function OpenPageActions({
   if (page === null) return null;
 
   const isFavorite = favorites.some((favorite) => favorite.id === pageId);
+  // Read at open, never on the server: the menu's content renders only once opened.
+  const isNative = isNativeApp();
   const canManageDrive = drive !== undefined && (drive.isOwned || drive.role === 'ADMIN');
   const isHomePage = drive?.homePageId === pageId;
   const groups = pageActionGroups({
@@ -133,6 +136,7 @@ function OpenPageActions({
     canManageDrive,
     surface: tools === undefined ? 'row' : 'head',
     publish: tools?.publish ?? null,
+    browserTabs: !isNative,
   })
     .map((group) => group.filter((item) => item.kind !== 'dialog' || onDialog !== undefined))
     .filter((group) => group.length > 0);

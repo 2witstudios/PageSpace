@@ -4,6 +4,8 @@ import { connection } from 'next/server';
 import { notFound } from 'next/navigation';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { getRequestNonce } from '@/lib/request-nonce';
+import { NATIVE_PREPAINT_SCRIPT } from '@/lib/native/native-prepaint';
+import { NativeBootstrap } from '@/lib/native/native-bootstrap';
 import { isImagoEnabled } from '@/lib/imago-enabled';
 import { ImagoSWRProvider } from '@/api/swr-provider';
 import { RealtimeProvider } from '@/realtime/realtime-provider';
@@ -38,10 +40,14 @@ export const metadata: Metadata = {
 // viewport-fit=cover draws under the notch and home indicator so env(safe-area-inset-*) reports
 // them (the phone shell pads itself by them). No maximum-scale: users must be able to zoom any
 // page. iOS focus zoom is avoided instead by 16px text fields on touch screens (globals.css).
+// interactive-widget=resizes-content lets the on-screen keyboard shrink the layout viewport, so
+// 100dvh ends at the keyboard in Chrome and Firefox on Android. iOS (Safari and the Capacitor app)
+// ignores it; there the phone shell follows visualViewport instead (usePhoneKeyboardFrame).
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
+  interactiveWidget: 'resizes-content',
 };
 
 export default async function RootLayout({
@@ -64,13 +70,21 @@ export default async function RootLayout({
   const textSize = parseTextSize(jar.get(TEXT_SIZE_COOKIE_NAME)?.value);
 
   return (
+    // suppressHydrationWarning: the pre-paint script below adds data-pointer and capacitor-ios to
+    // <html> before React hydrates it, on purpose; React never reconciles them away.
     <html
       lang="en"
+      suppressHydrationWarning
       data-theme={theme}
       data-text-size={textSize}
       className={`${sans.variable} ${mono.variable}`}
     >
       <body>
+        {/* Before first paint, on <html>: data-pointer="coarse" on touch screens (the retained
+            touch: variant and the reveal-on-touch backstop read it, and desktop-class iPad hides
+            from (pointer: coarse)), and capacitor-ios in the iOS app. Classic does the same from
+            its root layout; it carries the request nonce, as the nonce CSP requires. */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: NATIVE_PREPAINT_SCRIPT }} />
         {/* Set webpack nonce for dynamically loaded chunks (next/dynamic) */}
         <script
           nonce={nonce}
@@ -87,7 +101,10 @@ export default async function RootLayout({
         <ImagoSWRProvider>
           <RealtimeProvider>
             <ThemeProvider initialPreference={theme}>
-              <TextSizeProvider initialSize={textSize}>{children}</TextSizeProvider>
+              <TextSizeProvider initialSize={textSize}>
+                {/* The native app's push, universal links and app badge (classic's layouts). */}
+                <NativeBootstrap>{children}</NativeBootstrap>
+              </TextSizeProvider>
             </ThemeProvider>
           </RealtimeProvider>
         </ImagoSWRProvider>
