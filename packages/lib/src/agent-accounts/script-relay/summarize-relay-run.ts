@@ -20,6 +20,11 @@ export type RelayRunSummary = {
   readonly approvalsRequired: readonly Approval[];
 };
 
+/** The identity of one pending approval: the account and the request digest together. */
+export function approvalKey(approval: { readonly accountId: string; readonly requestDigest: string }): string {
+  return JSON.stringify([approval.accountId, approval.requestDigest]);
+}
+
 export function summarizeRelayRun(records: readonly RelayRequestRecord[]): RelayRunSummary {
   const byAccount = new Map<string | null, { succeeded: number; failed: Record<string, number> }>();
   const approvals = new Map<string, Approval>();
@@ -31,8 +36,11 @@ export function summarizeRelayRun(records: readonly RelayRequestRecord[]): Relay
       continue;
     }
     entry.failed[result.error] = (entry.failed[result.error] ?? 0) + 1;
-    if ('approval' in result && result.approval !== undefined && !approvals.has(result.approval.requestDigest) && approvals.size < RELAY_MAX_APPROVALS_LISTED) {
-      approvals.set(result.approval.requestDigest, result.approval);
+    if ('approval' in result && result.approval !== undefined && approvals.size < RELAY_MAX_APPROVALS_LISTED) {
+      // An approval is matched on account AND digest (the digest omits the account), so two
+      // accounts sending the same request need two cards.
+      const key = approvalKey(result.approval);
+      if (!approvals.has(key)) approvals.set(key, result.approval);
     }
   }
   return {

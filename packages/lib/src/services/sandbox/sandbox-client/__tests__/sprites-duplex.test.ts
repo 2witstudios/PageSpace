@@ -76,6 +76,23 @@ describe('openSpawnedDuplex', () => {
     expect({ spawned, seen, errors }).toEqual({ spawned: 2, seen: ['ran once'], errors: [] });
   });
 
+  it('given the same pre-open failure reported twice before the retry fires, should start exactly one replacement', async () => {
+    const commands = [fakeCommand(), fakeCommand(), fakeCommand()];
+    let spawned = 0;
+    const duplex = openSpawnedDuplex(() => commands[spawned++]!, noDelay);
+    const seen: string[] = [];
+    duplex.onStdout((chunk) => seen.push(chunk.toString()));
+    const drop = new Error('WebSocket error');
+    commands[0]!.emit('error', drop);
+    commands[0]!.emit('error', drop);
+    await flush();
+    await flush();
+    commands[1]!.emit('spawn');
+    commands[1]!.out('ran once');
+    duplex.kill();
+    expect({ spawned, seen, killed: commands[1]!.killed }).toEqual({ spawned: 2, seen: ['ran once'], killed: ['SIGKILL'] });
+  });
+
   it('given a drop after the socket opened, should report the error and never re-spawn', async () => {
     let spawned = 0;
     const command = fakeCommand();

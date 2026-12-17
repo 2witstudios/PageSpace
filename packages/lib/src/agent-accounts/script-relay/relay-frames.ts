@@ -21,6 +21,9 @@ export type GuestFrame =
   | { readonly kind: 'exit'; readonly code: number }
   | { readonly kind: 'noise'; readonly text: string };
 
+/** The longest frame line either side accepts (T11). The stub refuses a request whose frame would exceed it. */
+export const RELAY_MAX_FRAME_BYTES = 2 * 1024 * 1024;
+
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);

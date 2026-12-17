@@ -6,7 +6,7 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import type { HttpRequestToolResult } from '../../to-http-request-tool-result';
-import { relayWindowMs, RELAY_MAX_WINDOW_MS, runRelaySession, type DuplexExec } from '../run-relay-session';
+import { relayWindowMs, RELAY_MAX_REQUEST_FRAMES, RELAY_MAX_WINDOW_MS, runRelaySession, type DuplexExec } from '../run-relay-session';
 import type { RelayRequest } from '../decide-relay-request';
 
 class FakeExec implements DuplexExec {
@@ -159,6 +159,39 @@ describe('runRelaySession', () => {
     const running = runRelaySession({ exec, declaredAccountIds: ['a'], forward: vi.fn(), timeoutMs: 1_000, maxOutputBytes: 1_000 });
     exec.events.emit('error', new Error('socket closed'));
     expect((await running).outcome).toBe('transport_error');
+  });
+});
+
+describe('runRelaySession hardening (review #3159)', () => {
+  it('given a request frame in the same chunk after an exit frame, should never forward it', async () => {
+    const exec = new FakeExec();
+    const forward = vi.fn(async (request: RelayRequest) => okResult(request.accountId));
+    const running = runRelaySession({ exec, declaredAccountIds: ['a'], forward, timeoutMs: 1_000, maxOutputBytes: 1_000 });
+    const req = { t: 'req', id: 1, body: JSON.stringify({ accountId: 'a', method: 'GET', url: 'https://api.example.com/x' }) };
+    exec.events.emit('stdout', Buffer.from(`${JSON.stringify({ t: 'exit', code: 0 })}\n${JSON.stringify(req)}\n`));
+    const actual = await running;
+    expect({ forwarded: forward.mock.calls.length, requests: actual.requests }).toEqual({ forwarded: 0, requests: [] });
+  });
+
+  it('given a flood of empty output frames, should retain nothing for them', async () => {
+    const exec = new FakeExec();
+    const running = runRelaySession({ exec, declaredAccountIds: ['a'], forward: vi.fn(), timeoutMs: 1_000, maxOutputBytes: 1_000 });
+    const chunk = `${JSON.stringify({ t: 'out', d: '' })}\n`.repeat(10_000);
+    exec.events.emit('stdout', Buffer.from(chunk));
+    exec.frame({ t: 'out', d: b64('real\n') });
+    exec.frame({ t: 'exit', code: 0 });
+    const actual = await running;
+    expect({ stdout: actual.stdout, truncated: actual.truncated }).toEqual({ stdout: 'real\n', truncated: false });
+  });
+
+  it('given more request frames than the per-run frame budget, refused ones included, should end the run and keep at most the budget in records', async () => {
+    const exec = new FakeExec();
+    const forward = vi.fn();
+    const running = runRelaySession({ exec, declaredAccountIds: ['a'], forward, timeoutMs: 5_000, maxOutputBytes: 1_000 });
+    const lines = Array.from({ length: RELAY_MAX_REQUEST_FRAMES + 50 }, (_, index) => `${JSON.stringify({ t: 'req', id: index + 1, body: JSON.stringify({ accountId: `x${index}`, method: 'GET', url: 'https://api.example.com/x' }) })}\n`);
+    exec.events.emit('stdout', Buffer.from(lines.join('')));
+    const actual = await running;
+    expect({ outcome: actual.outcome, records: actual.requests.length, forwarded: forward.mock.calls.length, killed: exec.killed }).toEqual({ outcome: 'protocol_violation', records: RELAY_MAX_REQUEST_FRAMES, forwarded: 0, killed: true });
   });
 });
 

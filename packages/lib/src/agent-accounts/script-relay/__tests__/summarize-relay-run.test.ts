@@ -55,6 +55,14 @@ describe('summarizeRelayRun', () => {
     ]);
   });
 
+  it('given two accounts sending the same request (same digest), should list one card per account', () => {
+    const actual = summarizeRelayRun([needsApproval('a', 'd1'), needsApproval('b', 'd1'), needsApproval('b', 'd1')]);
+    expect(actual.approvalsRequired).toEqual([
+      { accountId: 'a', requestDigest: 'd1', subject, stepUp: false },
+      { accountId: 'b', requestDigest: 'd1', subject, stepUp: false },
+    ]);
+  });
+
   it('given more pending approvals than the cap, should list only the first ones', () => {
     const records = Array.from({ length: RELAY_MAX_APPROVALS_LISTED + 3 }, (_, index) => needsApproval('a', `d${index}`));
     expect(summarizeRelayRun(records).approvalsRequired).toHaveLength(RELAY_MAX_APPROVALS_LISTED);

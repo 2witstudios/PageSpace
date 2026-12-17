@@ -13,6 +13,7 @@
  * Shipped inline as `python3 -c` (no file written into the guest), so every run
  * uses this exact source.
  */
+import { RELAY_MAX_FRAME_BYTES } from './relay-frames';
 
 export const RELAY_ACCOUNTS_URL_ENV = 'PAGESPACE_ACCOUNTS_URL';
 
@@ -29,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 COMMAND = sys.argv[1]
 TOKEN = secrets.token_urlsafe(24)
 MAX_REQUEST = ${RELAY_STUB_MAX_REQUEST_BYTES}
+MAX_FRAME = ${RELAY_MAX_FRAME_BYTES}
 TIMEOUT = ${RELAY_STUB_RESPONSE_TIMEOUT_S}
 OUT = sys.stdout.buffer
 write_lock = threading.Lock()
@@ -37,8 +39,14 @@ answered = threading.Condition()
 next_id = [0]
 closed = [False]
 
+def encode(frame):
+    # Raw UTF-8 instead of escape sequences, so a non-ASCII request is not inflated up to 6x.
+    return (json.dumps(frame, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+
 def emit(frame):
-    data = (json.dumps(frame, separators=(",", ":")) + "\n").encode()
+    write(encode(frame))
+
+def write(data):
     with write_lock:
         OUT.write(data)
         OUT.flush()
@@ -89,7 +97,10 @@ class Relay(BaseHTTPRequestHandler):
         with answered:
             next_id[0] += 1
             request_id = next_id[0]
-        emit({"t": "req", "id": request_id, "body": body})
+        frame = encode({"t": "req", "id": request_id, "body": body})
+        if len(frame) - 1 > MAX_FRAME:
+            return self.reply(413, refusal("relay_bad_request", "The request is too large once encoded."))
+        write(frame)
         with answered:
             answered.wait_for(lambda: request_id in answers or closed[0], timeout=TIMEOUT)
             answer = answers.pop(request_id, None)

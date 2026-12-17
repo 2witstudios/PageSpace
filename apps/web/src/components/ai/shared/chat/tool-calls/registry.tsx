@@ -1441,7 +1441,7 @@ export const toolRenderers: Record<string, ToolRenderer> = {
       <>
         <RichContentRenderer title="Bash" content={content} />
         {approvals.map((approval) => (
-          <AccountApprovalCard key={approval.requestDigest} approval={approval} />
+          <AccountApprovalCard key={`${approval.accountId}:${approval.requestDigest}`} approval={approval} />
         ))}
       </>
     );

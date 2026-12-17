@@ -17,12 +17,19 @@
  */
 import type { HttpRequestToolResult } from '../to-http-request-tool-result';
 import type { DuplexExec } from '../../services/sandbox/sandbox-client/types';
-import { createLineSplitter, encodeHostResponse, parseGuestFrame } from './relay-frames';
-import { decideRelayRequest, type RelayRequest, type RelayRequestRefusal } from './decide-relay-request';
+import { createLineSplitter, encodeHostResponse, parseGuestFrame, RELAY_MAX_FRAME_BYTES } from './relay-frames';
+
+export { RELAY_MAX_FRAME_BYTES };
+
+/**
+ * Request frames (accepted or refused) one run may send. Above the 300-request cap so a script
+ * that overruns it still hears relay_limit_reached for a while; past this, the run is ended.
+ */
+export const RELAY_MAX_REQUEST_FRAMES = 2 * RELAY_MAX_REQUESTS_PER_RUN;
+import { decideRelayRequest, RELAY_MAX_REQUESTS_PER_RUN, type RelayRequest, type RelayRequestRefusal } from './decide-relay-request';
 
 export type { DuplexExec };
 
-export const RELAY_MAX_FRAME_BYTES = 2 * 1024 * 1024;
 export const RELAY_MAX_IN_FLIGHT = 4;
 
 /** One request as the run reports it: what was asked and how it ended — never a body. */
@@ -89,6 +96,7 @@ export function runRelaySession({
     let truncated = false;
     let spokeProtocol = false;
     let accepted = 0;
+    let requestFrames = 0;
     const records: RelayRequestRecord[] = [];
     const queue: Array<{ readonly id: number; readonly request: RelayRequest }> = [];
     const inFlight = new Set<Promise<void>>();
@@ -96,6 +104,7 @@ export function runRelaySession({
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const keep = (into: Buffer[], data: Buffer) => {
+      if (data.length === 0) return; // an empty chunk adds nothing; never retain it (T11)
       const room = maxOutputBytes - outputBytes;
       if (room <= 0) {
         truncated = truncated || data.length > 0;
@@ -164,6 +173,9 @@ export function runRelaySession({
     };
 
     const onLine = (line: string) => {
+      // Once the run is finishing nothing more is processed: no late request reaches the plane
+      // after the run (and its summary) has closed.
+      if (finishing) return;
       const frame = parseGuestFrame(line);
       switch (frame.kind) {
         case 'out':
@@ -178,6 +190,12 @@ export function runRelaySession({
           return;
         case 'req': {
           spokeProtocol = true;
+          // Every request frame counts, refused or not, so records stay bounded (T11).
+          requestFrames += 1;
+          if (requestFrames > RELAY_MAX_REQUEST_FRAMES) {
+            void finish('protocol_violation', null);
+            return;
+          }
           const verdict = decideRelayRequest({ body: frame.body, declaredAccountIds, requestsSoFar: accepted });
           if (!verdict.ok) {
             const refusal: RelayRefusalResult = { ok: false, accountId: verdict.accountId, error: verdict.reason, message: REFUSAL_MESSAGES[verdict.reason] };

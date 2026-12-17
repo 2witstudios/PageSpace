@@ -72,6 +72,34 @@ describe('guest stub (real python3)', () => {
     expect(actual).toEqual(expected);
   }, 120_000);
 
+  it('given requests near the size limit, should relay a large non-ASCII body and refuse locally one whose frame would exceed the limit, without ending the run', async () => {
+    const BIG = String.raw`
+import json, os, urllib.request, urllib.error
+url = os.environ["PAGESPACE_ACCOUNTS_URL"]
+def call(body):
+    data = json.dumps({"accountId": "a", "method": "POST", "url": "https://x.example/", "body": body}, ensure_ascii=False).encode()
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req) as res:
+            return res.status, json.loads(res.read())
+    except urllib.error.HTTPError as err:
+        return err.code, json.loads(err.read())
+status, body = call("\u00e9" * 350000)
+print("unicode", status, body["ok"])
+status, body = call('"' * 525000)
+print("escaped", status, body["error"])
+`;
+    const forwarded: number[] = [];
+    const forward = async (request: RelayRequest): Promise<HttpRequestToolResult> => {
+      forwarded.push(request.body.length);
+      return { ok: true, accountId: request.accountId, status: 200, headers: {}, body: '{}', bodyOmitted: null, truncated: false, redacted: false };
+    };
+    const command = `python3 -c '${BIG.replace(/'/g, `'"'"'`)}'`;
+    const result = await runRelaySession({ exec: localExec(command), declaredAccountIds: ['a'], forward, timeoutMs: 90_000, maxOutputBytes: 100_000 });
+    const actual = { outcome: result.outcome, exitCode: result.exitCode, stdout: result.stdout.trim().split('\n'), forwarded };
+    expect(actual).toEqual({ outcome: 'exited', exitCode: 0, stdout: ['unicode 200 True', 'escaped 413 relay_bad_request'], forwarded: [350_000] });
+  }, 120_000);
+
   it('given a command that prints nothing and fails, should still report its exit code', async () => {
     const result = await runRelaySession({ exec: localExec('exit 7'), declaredAccountIds: ['a'], forward: async () => Promise.reject(new Error('unused')), timeoutMs: 90_000, maxOutputBytes: 1_000 });
     expect({ outcome: result.outcome, exitCode: result.exitCode, neverStarted: result.relayNeverStarted }).toEqual({ outcome: 'exited', exitCode: 7, neverStarted: false });

@@ -780,11 +780,17 @@ export function openSpawnedDuplex(
     command.on('exit', (code) => {
       if (live()) for (const listener of listeners.exit) listener(code);
     });
+    // The SDK can report one pre-open failure twice (its error listener and spawn().catch).
+    // The first report retires this attempt; later ones are ignored, so one failure
+    // schedules at most one replacement and is reported at most once.
+    let retired = false;
     command.on('error', (error) => {
-      if (!live()) return;
+      if (!live() || retired) return;
+      retired = true;
       if (!opened && !killed && attempt < maxAttempts) {
         setTimeout(() => {
-          if (!killed) start();
+          // Only the attempt that failed may start its replacement.
+          if (!killed && current === command) start();
         }, wakeRetryDelayMs(attempt, baseDelayMs));
         return;
       }
