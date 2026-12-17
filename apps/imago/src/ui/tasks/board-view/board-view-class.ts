@@ -107,9 +107,10 @@ export const boardCardRowClass = 'flex min-w-0 items-start gap-2';
 export const boardCardTitleClass = (done: boolean): string =>
   cn('line-clamp-2 min-w-0 flex-1 text-sm break-words', done ? 'text-ink-faint line-through' : 'text-ink');
 
-/* The handle takes the checkbox's square, as the tree's caret does. */
+/* The handle takes the checkbox's square, as the tree's caret does. A finger drags it on a long
+   press, so it never starts a text selection. */
 export const boardHandleClass =
-  'inline-flex size-checkbox flex-none cursor-grab items-center justify-center rounded-sm text-ink-faint hover:text-ink';
+  'inline-flex size-checkbox flex-none cursor-grab items-center justify-center rounded-sm text-ink-faint select-none hover:text-ink';
 
 export const boardEmptyClass = 'px-1 text-xs text-ink-faint';
 

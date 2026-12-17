@@ -138,11 +138,16 @@ export function applyToolExposureMode(
     Object.entries(deferrable).filter(([name]) => CORE_TOOL_NAMES.has(name))
   ) as ToolSet;
 
-  const searchTools: ToolSet = {
+  const directTools: ToolSet = {
     ...coreTools,
     ...upfrontOverrides,
     tool_search: createToolSearchTool(deferrable, searchableSkills),
-    execute_tool: createExecuteTool(nonCoreTools),
+  };
+  const searchTools: ToolSet = {
+    ...directTools,
+    // directTools lets execute_tool answer a call that sends one of these
+    // through it: tool_search is run, any other is pointed at its direct call.
+    execute_tool: createExecuteTool(nonCoreTools, { directTools }),
   };
 
   // Returned as one block AND as its two halves. Most callers want the block;

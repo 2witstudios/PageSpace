@@ -244,6 +244,33 @@ describe('the folder browser', () => {
     });
   });
 
+  test('Open in new tab is a browser action only', async () => {
+    const labels = async () => {
+      const { container } = show(['work', 'launch']);
+      await drawn(container);
+      click(actionsFor(container, 'Brief'));
+      await settle(() => {
+        if (container.querySelector('[role="menu"]') === null) throw new Error('no menu');
+      });
+      const items = [...container.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent);
+      unmountAll();
+      return items.slice(0, 2);
+    };
+    const browser = await labels();
+    (window as Window & { Capacitor?: unknown }).Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios' };
+    try {
+      const native = await labels();
+      assert({
+        given: 'the row menu in a browser and in the iOS app',
+        should: 'offer Open in new tab only in the browser (in the app a new tab is Safari, signed out)',
+        actual: { browser, native },
+        expected: { browser: ['Open', 'Open in new tab'], native: ['Open', 'Rename'] },
+      });
+    } finally {
+      delete (window as Window & { Capacitor?: unknown }).Capacitor;
+    }
+  });
+
   test('an empty folder creates a page in it and opens it', async () => {
     const { web, container } = show(
       ['archive'],

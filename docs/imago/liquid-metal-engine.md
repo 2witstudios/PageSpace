@@ -71,7 +71,7 @@ The engine keeps one low-resolution **world texture** of the viewport (¼ scale)
 
 At blob scale the reflected surround is compressed 10–50× and blurred by the mip chain, so what survives is structure, tone and accent. Glyphs would only alias (§2.4), so line bars are better than a screenshot, not just cheaper. A screenshot also costs more and would need consent.
 
-**Repaint triggers:** resize, theme change, scroll (capture phase), a `MutationObserver` on the shell (debounced to one paint per frame), and `document.fonts.ready`. Cost: about 1–2ms on CPU at ¼ scale. While a reply streams, repaints are throttled to 10/s.
+**Repaint triggers:** resize, theme change, scroll (capture phase) and a `MutationObserver` on the shell mark the world stale; it is repainted only on a frame where some orb draws, at most every 250ms on a fine pointer and every 1000ms on a coarse one. Cost: about 1–2ms on CPU at ¼ scale. Only what is in the viewport is read: surfaces and line boxes outside it, and whole subtrees whose box lies outside it (the panes the phone tier parks beside the viewport, a thread's off-screen history), are skipped before their style is read, and each text host's colour is read once per paint.
 
 ### D3. The studio is a theme token set, and the rim light is always the page's opposite
 
@@ -199,9 +199,9 @@ apps/imago/src/ui/metal/
 
 - **Rendering:** one offscreen WebGL2 canvas. For each visible view the engine sets the viewport to the view's device-pixel size, draws, then `drawImage`s the region into that view's own 2D canvas in the same task. Views therefore stay in normal DOM flow, z-order and clipping (popovers cover them correctly), unlike a full-screen overlay canvas.
 - **Views:**
-  - **live:** draws every frame with Imago's mood.
+  - **live:** animates with Imago's mood, at the rate the budget (§6, `metal-budget.ts`) allows.
   - **still:** draws once, and again on a theme or size change. On hover (`pointerenter` on its parent) it animates for 1.4s and settles.
-  - The loop runs only while a visible view needs frames. It stops when the tab is hidden, and `IntersectionObserver` skips views offscreen.
+  - The loop runs only while a visible view needs frames. It stops when the tab is hidden, and `IntersectionObserver` skips views offscreen. Any input (pointer, key, wheel, scroll, a hover on an orb, a change of mood) restarts the quiet clock and wakes a stopped orb.
 - **Mood:** `moodFor()` reads two things outside React:
   - `streamingPhase`, a chat-slice resource. The retained `StreamingBridge` sets it to thinking while a send is pending and speaking once the viewer's own stream runs.
   - Whether a text field inside `[data-imago-chat]` has focus. `RetainedChat` marks Imago's own chat that way.
@@ -244,8 +244,10 @@ It works in every engine, costs about 1–2ms per repaint, is theme-correct by c
 | Item | Budget |
 |---|---|
 | GPU per hero frame (400², 4 droplets) | ≤ 1ms on integrated GPUs |
-| World repaint (CPU) | ≤ 2ms; at most one per frame, 10/s while streaming |
-| Frame rate | 60fps while the mood is changing or the pointer is near; drops to 20fps after 3s of idle; stops when the view is offscreen (`IntersectionObserver`) or the document is hidden |
+| World repaint (CPU) | ≤ 2ms; at most one per frame; 4/s on a fine pointer, 1/s on a coarse one |
+| Frame rate, fine pointer | 60fps while the viewer is active or Imago thinks or speaks; 20fps after 3s with no input in a quiet mood (idle, listening); stops after 60s of that |
+| Frame rate, coarse pointer (phones, tablets) | 30fps while active or thinking or speaking; 15fps after 2s of quiet; stops after 6s, until the next touch |
+| Always | stops when the view is offscreen (`IntersectionObserver`) or the document is hidden |
 | Device pixel ratio | capped at 2 |
 | Memory | one context, one world texture (¼ viewport, with mips) |
 

@@ -19,6 +19,7 @@ const setup = (overrides: Partial<ComposerRenderProps> = {}) => {
     density: 'roomy',
     streaming: false,
     disabled: false,
+    enterSends: true,
     typeDraft: (draft) => calls.typed.push(draft),
     send: () => {
       calls.sent += 1;
@@ -88,6 +89,17 @@ describe('renderComposer()', () => {
       should: 'send, without inserting a newline',
       actual: [calls.sent, cancelled],
       expected: [1, true],
+    });
+  });
+
+  test('Return on an on-screen keyboard', () => {
+    const { field, calls } = setup({ enterSends: false });
+    const cancelled = press(field, 'Enter');
+    assert({
+      given: 'Return on a touch keyboard, which never carries Shift',
+      should: 'leave the new line to the field and send nothing',
+      actual: [calls.sent, cancelled],
+      expected: [0, false],
     });
   });
 

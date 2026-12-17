@@ -33,10 +33,19 @@ const useRefetchOnReconnect = (data: unknown, mutate: () => Promise<unknown>) =>
  * reconnects (realtime emits only notification:new; marking read refreshes it from the
  * notifications popover, phase 9).
  */
-export const useNotificationCount = (): number => {
+export const useNotificationCount = (): number => useNotificationCountState().count;
+
+/**
+ * The same count, with whether it has loaded (the app-icon badge must not write the default 0
+ * before it has) and a refetch that resolves with the fresh count.
+ */
+export const useNotificationCountState = (): {
+  readonly count: number;
+  readonly loaded: boolean;
+  readonly refresh: () => Promise<number>;
+} => {
   const { data, mutate } = useSWR<unknown>(NOTIFICATION_COUNT);
-  const refresh = () => void mutate();
-  useSocketEvent('notification:new', refresh);
+  useSocketEvent('notification:new', () => void mutate());
   useRefetchOnReconnect(data, mutate);
-  return notificationCount(data);
+  return { count: notificationCount(data), loaded: data !== undefined, refresh: async () => notificationCount(await mutate()) };
 };

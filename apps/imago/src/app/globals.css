@@ -261,6 +261,27 @@
 /* Inside the phone frame (data-tier="phone"): the shared column heads and rows take the phone's
    52px heads, 40px controls and no column rules, so every phone screen reads as one app. */
 @custom-variant phone (&:where([data-tier="phone"] *));
+/* Touch screens. The coarse-pointer query covers iPhone and Android with no script; an iPad in
+   desktop-class mode (the iOS app's preferredContentMode 'recommended', or Safari's desktop
+   request) reports a fine pointer, so the root layout's pre-paint script also stamps
+   <html data-pointer="coarse"> from navigator.maxTouchPoints (retained/lib/pointer-capability.ts).
+   `touch:` takes either signal; `mouse:` is a fine pointer on a page not stamped as touch, so a
+   hover reveal never sticks on a tapped iPad. Never Tailwind's own pointer-coarse:/pointer-fine:. */
+@custom-variant touch {
+  @media (pointer: coarse) {
+    @slot;
+  }
+  &:where([data-pointer='coarse'] *) {
+    @slot;
+  }
+}
+@custom-variant mouse {
+  @media (pointer: fine) {
+    &:not(:where([data-pointer='coarse'] *)) {
+      @slot;
+    }
+  }
+}
 
 @layer base {
   /* The frame owns the viewport: the page never scrolls, the panes do. 100dvh follows iOS
@@ -306,19 +327,38 @@
      size utility (text-sm is var(--text-sm)) reads at least 16px from the tokens redefined on
      it, and larger sizes such as titles are untouched. Each floor is max(16px, <its rem>), with
      the rem written out (a token cannot refer to itself), so a larger text-size setting still
-     enlarges fields past 16px. */
-  @media (pointer: coarse) {
-    input,
-    textarea,
-    [data-mention-overlay],
-    select,
-    [contenteditable]:not([contenteditable='false']) {
+     enlarges fields past 16px. `touch` also takes the desktop-class iPad, which reports a fine
+     pointer. */
+  input,
+  textarea,
+  [data-mention-overlay],
+  select,
+  [contenteditable]:not([contenteditable='false']) {
+    @variant touch {
       font-size: max(16px, 1em);
       --text-2xs: max(16px, 0.6875rem);
       --text-xs: max(16px, 0.75rem);
       --text-sm: max(16px, 0.8125rem);
       --text-base: max(16px, 0.875rem);
       --text-chat: max(16px, 0.9375rem);
+    }
+  }
+}
+
+/* Touch screens size the frame's controls to a finger: head controls and tabs take the 44px
+   touch target in a 48px tab bar, a tab's × is 32px (shown on the active tab only, as Safari's
+   iPad tabs do), a tab keeps room for its title beside it, and a resize seam is a 24px hit centred
+   on its rule. Redefined on <body>, below the <html> the touch stamp sits on, so every utility
+   that reads these tokens follows. The phone frame's own sizes (phone:) still win inside it. */
+@layer base {
+  body {
+    @variant touch {
+      --spacing-head-control: 44px;
+      --spacing-tab-bar: 48px;
+      --spacing-tab-close: 32px;
+      --spacing-tab-min: 112px;
+      --spacing-resize-hit: 24px;
+      --spacing-resize-half: 12px;
     }
   }
 }

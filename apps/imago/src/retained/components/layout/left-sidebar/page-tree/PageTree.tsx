@@ -15,6 +15,7 @@ import { useFileDrop } from "@/retained/hooks/useFileDrop";
 import { cn } from "@/retained/lib/utils";
 import { SortableTree } from "@/retained/components/ui/sortable-tree";
 import { Projection, TreeItem } from "@/retained/lib/tree/sortable-tree";
+import { positionAt, stepMove, type PageMove } from "@/retained/lib/tree/page-tree-move";
 import { PageTreeItem, DropPosition } from "./PageTreeItem";
 import { MultiSelectToolbar } from "./MultiSelectToolbar";
 import { KeyedMutator } from "swr";
@@ -107,6 +108,18 @@ export default function PageTree({
     return allIds;
   }, [displayedTree, expandedNodes, searchQuery]);
 
+  const reorder = useCallback(
+    async (move: PageMove) => {
+      try {
+        await patch("/api/pages/reorder", move);
+        await mutate();
+      } catch (error) {
+        console.error("Failed to reorder page:", error);
+      }
+    },
+    [mutate]
+  );
+
   // Handle move from SortableTree
   const handleMove = useCallback(
     async (activeId: string, _overId: string, projection: Projection) => {
@@ -122,45 +135,25 @@ export default function PageTree({
       // Filter out the active item from siblings (it's being moved)
       const siblingsWithoutActive = siblings.filter(s => s.id !== activeId);
 
-      // Use projection.insertionIndex for correct position calculation
-      const insertAt = projection.insertionIndex;
-
-      let newPosition: number;
-      if (siblingsWithoutActive.length === 0) {
-        // No siblings - first child
-        newPosition = 1;
-      } else if (insertAt === 0) {
-        // Insert at beginning
-        const firstSibling = siblingsWithoutActive[0];
-        newPosition = (firstSibling?.position ?? 1) / 2;
-      } else if (insertAt >= siblingsWithoutActive.length) {
-        // Insert at end
-        const lastSibling = siblingsWithoutActive[siblingsWithoutActive.length - 1];
-        newPosition = (lastSibling?.position ?? 0) + 1;
-      } else {
-        // Insert between two items
-        const prev = siblingsWithoutActive[insertAt - 1];
-        const next = siblingsWithoutActive[insertAt];
-        newPosition = ((prev?.position ?? 0) + (next?.position ?? (prev?.position ?? 0) + 2)) / 2;
-      }
+      const newPosition = positionAt(siblingsWithoutActive, projection.insertionIndex);
 
       // Auto-expand parent if dropping inside
       if (newParentId && !expandedNodes.has(newParentId)) {
         toggleExpanded(newParentId);
       }
 
-      try {
-        await patch("/api/pages/reorder", {
-          pageId: activeId,
-          newParentId: newParentId,
-          newPosition: newPosition,
-        });
-        await mutate();
-      } catch (error) {
-        console.error("Failed to reorder page:", error);
-      }
+      await reorder({ pageId: activeId, newParentId, newPosition });
     },
-    [tree, mutate, expandedNodes, toggleExpanded]
+    [tree, reorder, expandedNodes, toggleExpanded]
+  );
+
+  // Move up / Move down from a row's actions: the way to reorder without dragging.
+  const handleMoveStep = useCallback(
+    (pageId: string, direction: "up" | "down") => {
+      const move = stepMove(tree, pageId, direction);
+      if (move !== null) void reorder(move);
+    },
+    [tree, reorder]
   );
 
   const handleToggleExpand = useCallback(
@@ -349,6 +342,9 @@ export default function PageTree({
                   mutate={mutate}
                   isTrashView={isTrashView}
                   roomyRows={roomyRows}
+                  onMoveStep={isTrashView ? undefined : handleMoveStep}
+                  canMoveUp={stepMove(tree, item.id, "up") !== null}
+                  canMoveDown={stepMove(tree, item.id, "down") !== null}
                   fileDragState={fileDragState}
                 />
               )}

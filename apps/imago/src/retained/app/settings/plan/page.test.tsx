@@ -13,7 +13,14 @@ import { fetchWithAuth, post } from '@/retained/lib/auth/auth-fetch';
 const state = vi.hoisted(() => ({
   tier: 'pro' as 'free' | 'pro',
   billingHidden: false,
+  channel: 'stripe' as 'stripe' | 'apple' | 'none',
   query: '',
+}));
+
+const apple = vi.hoisted(() => ({
+  purchase: vi.fn(),
+  restore: vi.fn(),
+  manage: vi.fn(),
 }));
 
 const pushMock = vi.hoisted(() => vi.fn());
@@ -26,11 +33,38 @@ vi.mock('@/retained-adapters/navigation', async (importOriginal) => ({
 }));
 
 vi.mock('@/retained/hooks/useBillingVisibility', () => ({
-  useBillingVisibility: () => ({
-    showBilling: !state.billingHidden,
-    hideBilling: state.billingHidden,
-    isReady: true,
+  useBillingVisibility: () => {
+    const channel = state.billingHidden ? 'none' : state.channel;
+    return {
+      showBilling: channel === 'stripe',
+      hideBilling: channel !== 'stripe',
+      showPurchases: channel !== 'none',
+      isReady: true,
+      channel,
+    };
+  },
+}));
+
+vi.mock('@/retained/hooks/useAppleProducts', () => ({
+  useAppleProducts: () => ({
+    isLoading: false,
+    isError: false,
+    products: [],
+    pro: {
+      kind: 'subscription',
+      productId: 'ai.pagespace.ios.pro.monthly',
+      displayName: 'PageSpace Pro',
+      displayPrice: '17,99 €',
+      subscriptionPeriod: { unit: 'month', value: 1 },
+    },
+    creditPacks: [],
   }),
+}));
+
+vi.mock('@/retained/lib/iap/apple-store', () => ({
+  purchaseAppleProduct: apple.purchase,
+  restoreApplePurchases: apple.restore,
+  manageAppleSubscriptions: apple.manage,
 }));
 
 vi.mock('@/retained/hooks/useCreditBalance', () => ({
@@ -104,6 +138,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.tier = 'pro';
   state.billingHidden = false;
+  state.channel = 'stripe';
   state.query = '';
   respondWithTier('pro');
 });
@@ -308,6 +343,139 @@ describe('PlanPage (/account/plan)', () => {
       should: 'render nothing and redirect away from the plan route',
       actual: { html: container.innerHTML, replaced: replaceMock.mock.calls.length > 0 },
       expected: { html: '', replaced: true },
+    });
+  });
+
+  test('on the Apple channel, sells Pro through In-App Purchase at the App Store price and never Stripe', async () => {
+    state.channel = 'apple';
+    state.tier = 'free';
+    respondWithTier('free');
+    await renderPlan();
+    const panel = await screen.findByTestId('apple-plan-panel');
+    assert({
+      given: 'a free viewer in the iOS app with StoreKit',
+      should: 'show the Apple plan panel at the localized App Store price, with Subscribe, Restore Purchases, the auto-renew disclosure and Terms/Privacy',
+      actual: {
+        price: within(panel).getByTestId('apple-plan-price').textContent,
+        subscribe: within(panel).queryByRole('button', { name: 'Subscribe' }) !== null,
+        restore: within(panel).queryByRole('button', { name: 'Restore Purchases' }) !== null,
+        disclosure: within(panel).queryByTestId('apple-auto-renew-disclosure') !== null,
+        terms: within(panel).queryByRole('link', { name: 'Terms of Use' }) !== null,
+        privacy: within(panel).queryByRole('link', { name: 'Privacy Policy' }) !== null,
+      },
+      expected: { price: '17,99 €/month', subscribe: true, restore: true, disclosure: true, terms: true, privacy: true },
+    });
+  });
+
+  test('on the Apple channel, shows no Stripe control and no web price', async () => {
+    state.channel = 'apple';
+    state.tier = 'free';
+    respondWithTier('free');
+    await renderPlan();
+    await screen.findByTestId('apple-plan-panel');
+    assert({
+      given: 'the plan page in the iOS app with StoreKit (App Store guideline 3.1.1)',
+      should: 'render no Stripe upgrade, promo field, web plan price or web top-up price',
+      actual: {
+        upgrade: screen.queryByRole('button', { name: 'Upgrade to Pro' }) !== null,
+        promo: screen.queryByRole('group', { name: 'Promo code' }) !== null,
+        webPlanPrice: screen.queryByText(/\$\d/) !== null,
+      },
+      expected: { upgrade: false, promo: false, webPlanPrice: false },
+    });
+  });
+
+  test('on the Apple channel, Subscribe buys through StoreKit and never posts to Stripe', async () => {
+    state.channel = 'apple';
+    state.tier = 'free';
+    respondWithTier('free');
+    apple.purchase.mockResolvedValue({ status: 'success', subscriptionTier: 'pro', kind: 'subscription' });
+    await renderPlan();
+    fireEvent.click(await screen.findByRole('button', { name: 'Subscribe' }));
+    await waitFor(() => {
+      assert({
+        given: 'Subscribe tapped in the iOS app',
+        should: 'buy the App Store Pro product and make no /api/stripe call',
+        actual: {
+          product: apple.purchase.mock.calls[0]?.[0],
+          stripe: postMock.mock.calls.some(([url]) => String(url).startsWith('/api/stripe')),
+        },
+        expected: { product: 'ai.pagespace.ios.pro.monthly', stripe: false },
+      });
+    });
+  });
+
+  test('on the Apple channel, Restore Purchases syncs App Store entitlements', async () => {
+    state.channel = 'apple';
+    state.tier = 'free';
+    respondWithTier('free');
+    apple.restore.mockResolvedValue({ applied: 0, refused: 0, failed: 0 });
+    await renderPlan();
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore Purchases' }));
+    assert({
+      given: 'Restore Purchases with nothing to restore',
+      should: 'restore through StoreKit and say there was nothing to restore',
+      actual: (await screen.findByText('No purchases to restore.')) !== null && apple.restore.mock.calls.length === 1,
+      expected: true,
+    });
+  });
+
+  test('on the Apple channel, a Pro plan bought on the web is not sold again', async () => {
+    state.channel = 'apple';
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/subscriptions/status') {
+        return { ok: true, json: async () => ({ subscriptionTier: 'pro', billingProvider: 'stripe' }) } as unknown as Response;
+      }
+      return { ok: true, json: async () => ({}) } as unknown as Response;
+    });
+    await renderPlan();
+    const panel = await screen.findByTestId('apple-plan-panel');
+    assert({
+      given: 'a Pro subscriber who pays through Stripe, opening the plan in the iOS app',
+      should: 'say the plan is managed on the web and offer no Subscribe (no double billing) and no Stripe control',
+      actual: {
+        managedOnWeb: within(panel).queryByText('Your plan is managed on the web.') !== null,
+        subscribe: screen.queryByRole('button', { name: 'Subscribe' }) !== null,
+        manageBilling: screen.queryByRole('button', { name: 'Manage Billing' }) !== null,
+        downgrade: screen.queryByRole('button', { name: 'Downgrade to Free Plan' }) !== null,
+      },
+      expected: { managedOnWeb: true, subscribe: false, manageBilling: false, downgrade: false },
+    });
+  });
+
+  test('refetches the plan when an App Store transaction lands in the background', async () => {
+    state.channel = 'apple';
+    state.tier = 'free';
+    respondWithTier('free');
+    await renderPlan();
+    await screen.findByTestId('apple-plan-panel');
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/subscriptions/status') {
+        return { ok: true, json: async () => ({ subscriptionTier: 'pro', billingProvider: 'apple' }) } as unknown as Response;
+      }
+      return { ok: true, json: async () => ({}) } as unknown as Response;
+    });
+    window.dispatchEvent(new Event('pagespace:apple-billing-changed'));
+    assert({
+      given: 'an Ask to Buy approval or renewal confirmed by the observer',
+      should: 'show the new plan without a reload',
+      actual: (await screen.findByRole('button', { name: 'Manage Subscription' })) !== null,
+      expected: true,
+    });
+  });
+
+  test('renders nothing on an iOS binary without StoreKit', async () => {
+    state.channel = 'none';
+    const { container } = render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <PlanPage />
+      </SWRConfig>,
+    );
+    assert({
+      given: 'the iOS app on a binary without the PageSpaceStore plugin',
+      should: 'render nothing, make no request and redirect away',
+      actual: { html: container.innerHTML, replaced: replaceMock.mock.calls.length > 0, fetched: fetchMock.mock.calls.length },
+      expected: { html: '', replaced: true, fetched: 0 },
     });
   });
 });

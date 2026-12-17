@@ -20,6 +20,13 @@ const registry = {
   no_execute_tool: noExecTool,
 };
 
+/** The inlined schema: the rest of the line after `marker` (a "Re-send as" line follows it). */
+function schemaLineAfter(error: string, marker: string): string {
+  const rest = error.slice(error.indexOf(marker) + marker.length);
+  const end = rest.indexOf('\n');
+  return end === -1 ? rest : rest.slice(0, end);
+}
+
 describe('createExecuteTool', () => {
   it('returns a tool with a string description', () => {
     const t = createExecuteTool(registry);
@@ -101,7 +108,7 @@ describe('createExecuteTool', () => {
       actual: (() => {
         const marker = 'Input schema for "list_calendar_events": ';
         if (!result.error.includes(marker) || result.error.includes('tool_search')) return null;
-        const schema = JSON.parse(result.error.slice(result.error.indexOf(marker) + marker.length)) as {
+        const schema = JSON.parse(schemaLineAfter(result.error, marker)) as {
           required: string[];
         };
         return schema.required.slice().sort();
@@ -114,7 +121,7 @@ describe('createExecuteTool', () => {
     const t = createExecuteTool({ trash_page: { description: 'Trash a page', inputSchema: z.object({ id: z.string() }), execute: async () => 'ok' } });
     const result = await t.execute!({ tool_name: 'trash_page', parameters: { pageId: 'p1' } }, {} as never) as { error: string };
     const marker = 'Input schema for "trash_page": ';
-    const schemaJson = result.error.slice(result.error.indexOf(marker) + marker.length);
+    const schemaJson = schemaLineAfter(result.error, marker);
     const schema = JSON.parse(schemaJson) as { required: string[] };
     assert({
       given: 'the real pageId-for-id mistake from the reported session',
