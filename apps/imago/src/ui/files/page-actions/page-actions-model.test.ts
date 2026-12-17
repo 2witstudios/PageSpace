@@ -22,6 +22,7 @@ const base: PageActionsState = {
   canManageDrive: false,
   surface: 'row',
   publish: null,
+  browserTabs: true,
 };
 
 const labelsOf = (state: PageActionsState): string[][] =>
@@ -48,6 +49,15 @@ describe('pageActionGroups() (IMC-9.3)', () => {
         ['Select multiple', 'Move to...', 'Copy to...'],
         ['Trash'],
       ],
+    });
+  });
+
+  test('the native app offers no new tab', () => {
+    assert({
+      given: 'the menu in the iOS app, where a new tab is Safari, without the session',
+      should: 'leave Open in new tab out, as classic hides its tab actions on native',
+      actual: labelsOf({ ...base, browserTabs: false })[0],
+      expected: ['Add child page', 'Rename', 'Favorite', 'Protect page', 'Permissions'],
     });
   });
 

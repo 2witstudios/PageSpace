@@ -25,6 +25,7 @@ const clientAnswering = (answer: () => Response) => {
       navigations.push(url);
     },
     location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/drive-1/files' }),
+    refreshSession: async () => false,
   });
   return { client, calls, navigations };
 };

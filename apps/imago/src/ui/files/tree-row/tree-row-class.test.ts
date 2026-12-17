@@ -31,7 +31,7 @@ const compile = async (classes: readonly string[]): Promise<string> => {
 const selectorOf = (cls: string): string => `.${cls.replace(/[:/.]/g, (char) => `\\${char}`)}`;
 
 const base =
-  'flex h-8 w-full items-center gap-1 rounded-lg px-1 text-left text-sm transition-colors duration-120 ease-standard';
+  'flex h-8 w-full items-center gap-1 rounded-lg px-1 text-left text-sm transition-colors duration-120 ease-standard touch:h-touch-target';
 const resting = 'font-normal text-ink-muted hover:bg-surface-overlay hover:text-ink';
 const open = 'bg-accent-soft font-normal text-ink';
 const caretBase = 'inline-flex transition-transform duration-120 ease-standard';
@@ -75,8 +75,8 @@ describe('tree row parts', () => {
       actual: [treeLinkClass, treeToggleClass, treeSpacerClass, treeNameClass, treeCountClass, treeChildrenClass],
       expected: [
         'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 px-1 text-inherit no-underline hover:no-underline',
-        'inline-flex size-4 flex-none cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent p-0 text-ink-faint hover:text-ink',
-        'size-4 flex-none',
+        'inline-flex size-4 flex-none cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent p-0 text-ink-faint hover:text-ink touch:h-touch-target touch:w-8',
+        'size-4 flex-none touch:w-8',
         'min-w-0 flex-1 truncate',
         'flex-none text-2xs text-ink-faint',
         'flex flex-col gap-1 pl-tree-step',

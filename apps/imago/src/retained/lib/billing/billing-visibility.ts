@@ -15,7 +15,7 @@ export interface BillingChannelInput {
   /** Platform detection has finished (false on the server and the first client render). */
   isReady: boolean;
   isIOS: boolean;
-  /** The running binary can sell through StoreKit. Imago never does: its caller passes false. */
+  /** iOS has the storeKit capability AND the running binary registered PageSpaceStore. */
   storeKitAvailable: boolean;
 }
 

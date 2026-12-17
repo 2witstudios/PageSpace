@@ -151,13 +151,16 @@ export async function selectAssistantTools(input: AssistantToolSelectionInput): 
   const userCommandCatalog = await loadUserCommandCatalog(input.actor, input.commandDriveId, toolNames);
   input.timer?.mark('commands_loaded');
 
-  const tools: ToolSet = {
+  const directTools: ToolSet = {
     ...coreTools,
     tool_search: createToolSearchTool(
       excludeAlwaysUpfront(allTools, ALWAYS_UPFRONT_TOOLS),
       [...listEligibleSkills(toolNames), ...userCommandCatalog.searchEntries],
     ),
-    execute_tool: createExecuteTool(nonCoreTools),
+  };
+  const tools: ToolSet = {
+    ...directTools,
+    execute_tool: createExecuteTool(nonCoreTools, { directTools }),
   };
 
   return { allTools, tools, nonCoreToolNames: Object.keys(nonCoreTools), userCommandCatalog };

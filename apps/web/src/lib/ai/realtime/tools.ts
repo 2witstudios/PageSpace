@@ -14,9 +14,9 @@
  * caller's decision.
  */
 
-import { z } from 'zod';
 import type { Tool, ToolSet } from 'ai';
 import { applyToolExposureMode } from '../tools/tool-exposure';
+import { toolInputJsonSchema } from '../tools/tool-input-schema';
 import { filterToolsForAgentAllowlist } from '../core/tool-filtering';
 import { listEligibleSkills } from '../core/skill-catalog';
 import type { RealtimeTool } from './session';
@@ -58,7 +58,7 @@ export type ToolAllowlist = readonly string[] | null;
  * (strict schema validation rejects unsupported top-level keywords outright).
  */
 function toRealtimeParameters(inputSchema: Tool['inputSchema']): Record<string, unknown> {
-  const parameters = { ...(z.toJSONSchema(inputSchema as z.ZodType) as Record<string, unknown>) };
+  const parameters = toolInputJsonSchema(inputSchema);
   delete parameters.$schema;
   return parameters;
 }

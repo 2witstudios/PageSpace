@@ -28,7 +28,7 @@ import { eq, and, asc } from '@pagespace/db/operators'
 import { drives, pages } from '@pagespace/db/schema/core'
 import { driveMembers } from '@pagespace/db/schema/members';
 import { estimateSystemPromptTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
-import { EXECUTE_TOOL_DESCRIPTION } from '@/lib/ai/tools/execute-tool';
+import { EXECUTE_TOOL_DESCRIPTION, EXECUTE_TOOL_INPUT_JSON_SCHEMA } from '@/lib/ai/tools/execute-tool';
 import { actorFromVerifiedUser } from '@/lib/auth/request-actor';
 
 interface PromptSection {
@@ -394,14 +394,8 @@ async function handleGlobalPrompt(
       },
       required: ['query'],
     };
-    const executeToolJsonSchema = {
-      type: 'object' as const,
-      properties: {
-        tool_name: { type: 'string' as const },
-        parameters: { type: 'object' as const, properties: {}, required: [] },
-      },
-      required: ['tool_name'],
-    };
+    // The schema execute_tool really sends, not a copy that can drift from it.
+    const executeToolJsonSchema = EXECUTE_TOOL_INPUT_JSON_SCHEMA;
 
     const allToolSchemas = [
       ...coreToolSchemas,

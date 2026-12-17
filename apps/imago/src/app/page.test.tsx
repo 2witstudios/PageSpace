@@ -7,9 +7,11 @@ import { getURLFromRedirectError } from 'next/dist/client/components/redirect';
 // page.integration.test.ts; here they are the page's seams.
 const getViewer = vi.hoisted(() => vi.fn());
 const getHomeDrive = vi.hoisted(() => vi.fn());
+const provisionHomeDriveIfNeeded = vi.hoisted(() => vi.fn());
 const request = vi.hoisted(() => ({ headers: new Headers() }));
 vi.mock('@/lib/auth/get-viewer', () => ({ getViewer }));
 vi.mock('@pagespace/lib/services/drive-service', () => ({ getHomeDrive }));
+vi.mock('@pagespace/lib/onboarding/home-drive', () => ({ provisionHomeDriveIfNeeded }));
 vi.mock('next/headers', () => ({ headers: async () => request.headers }));
 
 const { default: ImagoIndex } = await import('./page');
@@ -27,6 +29,7 @@ describe('imago index page', () => {
   beforeEach(() => {
     getViewer.mockReset();
     getHomeDrive.mockReset();
+    provisionHomeDriveIfNeeded.mockReset();
     request.headers = new Headers({ host: 'pagespace.ai', 'x-forwarded-proto': 'https' });
     getViewer.mockResolvedValue({ userId: 'user-1', role: 'user', sessionId: 'session-1' });
     vi.stubEnv('WEB_APP_URL', 'https://pagespace.ai');
@@ -38,13 +41,14 @@ describe('imago index page', () => {
 
   test('a spoofed Host header', async () => {
     getHomeDrive.mockResolvedValue(null);
+    provisionHomeDriveIfNeeded.mockResolvedValue({ driveId: 'home-new', created: false });
     request.headers = new Headers({ host: 'evil.example', 'x-forwarded-proto': 'http' });
 
     assert({
       given: 'a viewer with no Home drive on a request whose Host names another site',
-      should: 'send them to classic on the configured origin',
+      should: 'redirect relative to imago, never to the Host',
       actual: await destination(),
-      expected: 'https://pagespace.ai/dashboard',
+      expected: '/home-new?scope=all',
     });
   });
 
@@ -53,20 +57,34 @@ describe('imago index page', () => {
 
     assert({
       given: 'a signed-in viewer who owns a Home drive',
-      should: 'send them to that drive’s chat (Next adds the /imago basePath)',
-      actual: [await destination(), getHomeDrive.mock.calls],
-      expected: ['/home-1?scope=all', [['user-1']]],
+      should: 'send them to that drive’s chat (Next adds the /imago basePath), provisioning nothing',
+      actual: [await destination(), getHomeDrive.mock.calls, provisionHomeDriveIfNeeded.mock.calls.length],
+      expected: ['/home-1?scope=all', [['user-1']], 0],
     });
   });
 
   test('a viewer with no Home drive yet', async () => {
     getHomeDrive.mockResolvedValue(null);
+    provisionHomeDriveIfNeeded.mockResolvedValue({ driveId: 'home-new', created: false });
 
     assert({
-      given: 'a signed-in viewer the Home backfill has not reached',
-      should: 'send them to classic, which works without a Home drive',
+      given: 'a signed-in viewer whose session predates Home (every sign-in route provisions it, a device refresh does not)',
+      should: 'provision their Home as sign-in would and open its chat, never bouncing to classic',
+      actual: [await destination(), provisionHomeDriveIfNeeded.mock.calls],
+      expected: ['/home-new?scope=all', [['user-1']]],
+    });
+  });
+
+  test('nothing bounces back to classic', async () => {
+    getHomeDrive.mockResolvedValue(null);
+    const failure = new Error('database down');
+    provisionHomeDriveIfNeeded.mockRejectedValue(failure);
+
+    assert({
+      given: 'a Home that cannot be provisioned',
+      should: "fail on imago's error page rather than redirect to /dashboard, which may one day redirect back to /imago",
       actual: await destination(),
-      expected: 'https://pagespace.ai/dashboard',
+      expected: { thrown: failure },
     });
   });
 

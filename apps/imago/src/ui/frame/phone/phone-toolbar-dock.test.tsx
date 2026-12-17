@@ -157,18 +157,20 @@ describe('PhoneToolbarDock', () => {
     });
   });
 
-  test('the page body gives up the space the keyboard and the strip cover', () => {
+  test('the page body gives up only the space the strip covers', () => {
     setWidth(390);
     const root = page();
     const body = root.querySelector<HTMLElement>('[data-phone-doc-body]');
+    const dock = dockOf(root);
+    if (dock !== null) Object.defineProperty(dock, 'offsetHeight', { value: 44, configurable: true });
     act(() => root.querySelector<HTMLElement>('[data-editor]')?.focus());
     const editing = body?.style.paddingBottom;
     act(() => root.querySelector<HTMLElement>('[data-editor]')?.blur());
     assert({
-      given: 'the editor focused over iOS Safari\u2019s 344px keyboard, then blurred',
-      should: 'pad the body by the keyboard and the strip, so the last lines and the caret stay above it, then drop the padding',
+      given: 'a 44px strip docked over iOS Safari\u2019s 344px keyboard, then the editor blurred',
+      should: 'pad the body by the strip alone (the phone frame already stops at the keyboard), then drop the padding',
       actual: [editing, body?.style.paddingBottom],
-      expected: ['344px', ''],
+      expected: ['44px', ''],
     });
   });
 

@@ -6,12 +6,11 @@ import { fakeWeb } from '../../test-support/fake-web';
 import { ImagoSWRProvider } from '@/api/swr-provider';
 import { mount, unmountAll } from '../../test-support/dom';
 
-// The network path of sign-out (web's logout, then sign-in) is proven in
-// lib/auth/sign-out.test.ts; here the menu has only to start it.
-const signOut = vi.hoisted(() =>
-  vi.fn(async (_io: { fetch: unknown; navigate: unknown }) => {}),
-);
-vi.mock('@/lib/auth/sign-out', () => ({ signOut }));
+// The network path of sign-out (device token, web's logout, then sign-in) is
+// proven in lib/auth/sign-out.test.ts and browser-sign-out.test.ts; here the
+// menu has only to start it.
+const signOutOfBrowser = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@/lib/auth/browser-sign-out', () => ({ signOutOfBrowser }));
 // The switcher itself is proven in its own suites, against the theme provider.
 vi.mock('@/ui/components/theme-switcher/theme-switcher', () => ({
   ThemeSwitcher: () => h('div', { role: 'radiogroup', 'aria-label': 'Theme' }),
@@ -66,7 +65,7 @@ const rowsOf = (container: HTMLElement) =>
   [...container.querySelectorAll('ul[aria-label="Account"] > li')].map((item) => item.textContent?.replace(/\s+/g, ' ').trim());
 
 beforeEach(() => {
-  signOut.mockClear();
+  signOutOfBrowser.mockClear();
 });
 
 afterEach(() => {
@@ -188,9 +187,9 @@ describe('AvatarMenu', () => {
 
     assert({
       given: 'Log out pressed twice',
-      should: 'start sign-out once, through the browser’s fetch and navigation, and disable the button',
-      actual: [signOut.mock.calls.length, typeof signOut.mock.calls[0]?.[0]?.fetch, typeof signOut.mock.calls[0]?.[0]?.navigate, button?.disabled],
-      expected: [1, 'function', 'function', true],
+      should: 'start the browser’s sign-out once and disable the button',
+      actual: [signOutOfBrowser.mock.calls.length, button?.disabled],
+      expected: [1, true],
     });
   });
 });

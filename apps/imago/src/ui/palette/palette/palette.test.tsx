@@ -9,6 +9,7 @@ import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
 import { click, mount, press, typeInto, unmountAll } from '../../test-support/dom';
 import { fakeWeb, type FakeRoute } from '../../test-support/fake-web';
+import { useHotkeyStore } from '@/retained/stores/useHotkeyStore';
 
 /** What the palette asked the server for its search; Imago's id, read for its orb, is not part of it. */
 const searches = (web: ReturnType<typeof fakeWeb>): string[] =>
@@ -415,6 +416,33 @@ describe('CommandPalette', () => {
       should: 'leave each to the composer and keep the palette closed',
       actual: [keys, dialog(container) === null],
       expected: [[false, false, false, false], true],
+    });
+  });
+});
+
+describe('CommandPalette and /account/hotkeys', () => {
+  afterEach(() => {
+    useHotkeyStore.getState().reset();
+  });
+
+  test('a rebound Search opens on its own keys', () => {
+    useHotkeyStore.getState().setUserBindings([{ hotkeyId: 'navigation.search', binding: 'Ctrl+P' }]);
+    const { container } = setup();
+    const press = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+      act(() => {
+        document.body.dispatchEvent(event);
+      });
+      return event.defaultPrevented;
+    };
+    const ctrlKFired = press({ key: 'k', ctrlKey: true });
+    const closedAfterCtrlK = dialog(container) === null;
+    const ctrlPFired = press({ key: 'p', code: 'KeyP', ctrlKey: true });
+    assert({
+      given: 'Search bound to Ctrl-P on /account/hotkeys, then Ctrl-K and Ctrl-P',
+      should: 'leave Ctrl-K alone and open the palette on Ctrl-P',
+      actual: [ctrlKFired, closedAfterCtrlK, ctrlPFired, dialog(container) !== null],
+      expected: [false, true, true, true],
     });
   });
 });

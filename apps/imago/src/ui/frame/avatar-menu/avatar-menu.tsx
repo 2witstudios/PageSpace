@@ -2,11 +2,12 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { signOut } from '@/lib/auth/sign-out';
+import { signOutOfBrowser } from '@/lib/auth/browser-sign-out';
 import { FeedbackDialog } from '@/retained/components/shared/FeedbackDialog';
 import { ThemeSwitcher } from '../../components/theme-switcher/theme-switcher';
 import { TextSizeSwitcher } from '../../components/text-size-switcher/text-size-switcher';
 import { useCreditBalance } from '@/retained/hooks/useCreditBalance';
+import { useBillingVisibility } from '@/retained/hooks/useBillingVisibility';
 import { useDisclosure } from '../disclosure/use-disclosure';
 import { useVerifyEmail } from '../banners/verify-email-banner';
 import { creditsCardOf } from './avatar-menu-model';
@@ -55,6 +56,7 @@ export function AvatarMenu({ active = false, drawer = false }: { readonly active
   // The live balance: /api/credits once, then each authoritative credits:updated push applied
   // in place (and a refetch when the tab is shown again), so the card follows every turn.
   const { balance } = useCreditBalance();
+  const { showPurchases, showBilling } = useBillingVisibility();
   const { open, setOpen, ref } = useDisclosure();
   const [signingOut, setSigningOut] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -63,10 +65,7 @@ export function AvatarMenu({ active = false, drawer = false }: { readonly active
 
   const onSignOut = () => {
     setSigningOut(true);
-    void signOut({
-      fetch: (input, init) => window.fetch(input, init),
-      navigate: (url) => window.location.assign(url),
-    });
+    void signOutOfBrowser();
   };
 
   return (
@@ -83,6 +82,8 @@ export function AvatarMenu({ active = false, drawer = false }: { readonly active
         onSignOut,
         signingOut,
         credits: creditsCardOf(balance),
+        canBuyCredits: showPurchases,
+        stripeBilling: showBilling,
         onFeedback: () => setFeedbackOpen(true),
         verifyEmail: profile.emailVerified === false ? { onVerify: () => { setOpen(false); void resend(); } } : null,
         detailsRef: ref,
