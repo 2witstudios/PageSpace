@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwind from '@tailwindcss/postcss';
-import postcss, { type AtRule, type Root, type Rule } from 'postcss';
+import postcss, { type AtRule, type Node, type Root, type Rule } from 'postcss';
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 
@@ -580,7 +580,7 @@ describe('the touch and mouse variants', () => {
       rule.walkDecls((decl) => {
         const selectors: string[] = [];
         let media: string | null = null;
-        for (let node = decl.parent; node !== undefined && node !== rule.parent; node = node.parent) {
+        for (let node: Node | undefined = decl.parent; node !== undefined && node !== rule.parent; node = node.parent) {
           if (node.type === 'rule') selectors.unshift((node as Rule).selector);
           if (node.type === 'atrule' && (node as AtRule).name === 'media') media = (node as AtRule).params;
         }

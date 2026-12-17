@@ -11,7 +11,7 @@ describe('useSortableTreeSensors', () => {
     assert({
       given: 'the page tree’s drag sensors',
       should: 'take mouse (8px travel), touch (a 250ms press within 5px, so a swipe still scrolls) and keyboard',
-      actual: sensors.map((descriptor) => [descriptor.sensor, descriptor.options.activationConstraint ?? null]),
+      actual: sensors.map((descriptor) => [descriptor.sensor, (descriptor.options as { readonly activationConstraint?: unknown }).activationConstraint ?? null]),
       expected: [
         [MouseSensor, { distance: 8 }],
         [TouchSensor, { delay: 250, tolerance: 5 }],

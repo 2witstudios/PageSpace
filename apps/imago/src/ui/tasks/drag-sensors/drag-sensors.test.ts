@@ -9,6 +9,10 @@ import { useTaskDragSensors } from './drag-sensors';
 const sensorsOf = () =>
   renderHook(() => useTaskDragSensors({ coordinateGetter: sortableKeyboardCoordinates })).result.current as SensorDescriptor<SensorOptions>[];
 
+/** A sensor's activation constraint, which only the pointer-like sensors' options carry. */
+const constraintOf = (descriptor: SensorDescriptor<SensorOptions> | undefined): unknown =>
+  (descriptor?.options as { readonly activationConstraint?: unknown } | undefined)?.activationConstraint;
+
 describe('useTaskDragSensors', () => {
   test('a mouse, a finger and the keyboard can each drag', () => {
     const sensors = sensorsOf();
@@ -31,13 +35,13 @@ describe('useTaskDragSensors', () => {
     assert({
       given: 'the mouse sensor',
       should: 'start once the pointer travels 4px, so a click on the handle stays a click',
-      actual: mouse?.options.activationConstraint,
+      actual: constraintOf(mouse),
       expected: { distance: 4 },
     });
     assert({
       given: 'the touch sensor',
       should: 'start on a 250ms press that holds within 5px, so a swipe over a handle scrolls the view',
-      actual: touch?.options.activationConstraint,
+      actual: constraintOf(touch),
       expected: { delay: 250, tolerance: 5 },
     });
   });
