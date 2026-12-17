@@ -58,7 +58,7 @@ export type SplitLine = { readonly ok: true; readonly line: string } | { readonl
  * `maxLineBytes` of one line (T11): a longer line is reported, not buffered.
  */
 export function createLineSplitter({ maxLineBytes }: { readonly maxLineBytes: number }) {
-  let pending = Buffer.alloc(0);
+  let pending: Buffer = Buffer.alloc(0);
   let overflowed = false;
   return {
     push(chunk: Buffer): SplitLine[] {
