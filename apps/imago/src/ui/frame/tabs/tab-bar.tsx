@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
 import { pageTypeIcons } from '../../components/page-type-icon/page-type-icon';
@@ -12,6 +13,8 @@ import { useOpenTabs } from './use-open-tabs';
 import { requestNewTab, useNewTabClicks } from './use-new-tab-clicks';
 import { pageTabOf, tabLabelFor } from './tab-label';
 import { renderTab, renderTabBar } from './tab-bar.render';
+import { isTypingTarget, tabHotkeyOf } from '../hotkeys/hotkeys';
+import type { OpenTabs } from './use-open-tabs';
 
 type TabItemProps = {
   readonly path: string;
@@ -52,10 +55,45 @@ export type TabBarProps = {
  * browser's does, and what opens next loads into it; ⌘/Ctrl-click and middle-click open pages
  * in background tabs. Tabs persist per scope under imago's own key.
  */
+/**
+ * Classic's tab keys on a hardware keyboard (an iPad's too), honouring /account/hotkeys: Ctrl-Tab and
+ * Ctrl-Shift-Tab step through the tabs, ⌘1–⌘9 open one, ⌘W closes the active one.
+ */
+function useTabHotkeys(open: OpenTabs): void {
+  const router = useRouter();
+  const latest = useRef(open);
+  latest.current = open;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const hotkey = tabHotkeyOf(event, isTypingTarget(event.target));
+      if (hotkey === null) return;
+      const { tabs, activeId, select, close } = latest.current;
+      const at = tabs.findIndex((tab) => tab.id === activeId);
+      if (hotkey.kind === 'close') {
+        if (activeId === null) return;
+        event.preventDefault();
+        close(activeId);
+        return;
+      }
+      // With no active tab, the next is the first and the previous the last.
+      const from = at >= 0 ? at : hotkey.kind === 'step' && hotkey.step === -1 ? 0 : -1;
+      const target =
+        hotkey.kind === 'go' ? tabs[hotkey.index] : tabs.length === 0 ? undefined : tabs[(from + hotkey.step + tabs.length) % tabs.length];
+      event.preventDefault();
+      if (target === undefined) return;
+      select(target.id);
+      router.push(target.path);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [router]);
+}
+
 export function TabBar({ stage, driveKey, homeHref }: TabBarProps) {
   const router = useRouter();
   const open = useOpenTabs(stage, driveKey);
   useNewTabClicks(stage);
+  useTabHotkeys(open);
 
   const active = activeTabOf({ tabs: open.tabs, active: open.activeId });
   const onTab = active !== null && active.path === open.address;

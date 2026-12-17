@@ -16,7 +16,7 @@ import { dispatch } from '../../store/transactions';
 import { palettePlugin } from '../palette-plugin';
 import { destinationFor } from '../palette-route/palette-route';
 import { searchPath, type PaletteResult } from '../palette-search/palette-search';
-import { isApplePlatform, isPaletteShortcut } from '../palette-shortcut/palette-shortcut';
+import { firesHotkey } from '../../frame/hotkeys/hotkeys';
 import { usePaletteSearch } from '../use-palette-search/use-palette-search';
 import { highlightedIndex, paletteOptionId, renderPalette, type PaletteRow } from './palette.render';
 
@@ -83,9 +83,9 @@ export function CommandPalette({ stage, homeDriveId, drives, delayMs }: CommandP
   }, []);
 
   useEffect(() => {
-    const apple = isApplePlatform(window.navigator);
+    // ⌘K / Ctrl-K, or whatever the viewer bound Search to on /account/hotkeys.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!isPaletteShortcut(event, apple)) return;
+      if (!firesHotkey('navigation.search', event)) return;
       event.preventDefault();
       if (getUiState().resources.paletteOpen) {
         close();
