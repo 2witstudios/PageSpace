@@ -19,7 +19,7 @@ import {
   isAllowedAppUrl,
   isTrustedSenderUrl,
 } from '../shared/navigation-guard';
-import { startLocalBridgePairing, supportsLocalBridge, withLocalBridgesStopped } from './local-bridge';
+import { startLocalBridgePairing, supportsLocalBridge, withLocalBridgeLoginEnded, withLocalBridgesStopped } from './local-bridge';
 import { beginAuthExchangeFlow } from './auth-exchange-state';
 
 const storeAsAny = store as any;
@@ -132,14 +132,17 @@ export function registerIPCHandlers(): void {
     return { success: await commitAuthSession(sessionData, getAppOrigin()) };
   });
 
-  ipcMain.handle('auth:clear-auth', async (event) => {
+  // `reason: 'expired'` is a login that ended on its own: paired computers stay connected on their machine keys.
+  // Anything else — the owner signing out — stops them, as it always has.
+  ipcMain.handle('auth:clear-auth', async (event, reason?: unknown) => {
     if (!isTrustedSender(event)) {
       console.warn('[Auth IPC] Blocked auth:clear-auth from untrusted sender');
       return;
     }
     try {
       await withAuthSessionMutation(async () => {
-        await withLocalBridgesStopped(async () => {
+        const whileBridges = reason === 'expired' ? withLocalBridgeLoginEnded : withLocalBridgesStopped;
+        await whileBridges(async () => {
           await clearAuthSession();
           setCachedSession(null);
           await session.defaultSession.clearStorageData({ storages: ['cookies'] });

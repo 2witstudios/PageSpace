@@ -785,7 +785,8 @@ class AuthFetch {
         }
 
         if (response.status === 401) {
-          await storage.clearSession();
+          // The device token was refused: the login ended on its own, so Desktop keeps paired computers connected.
+          await storage.clearSession('expired');
           this.logger.warn(`${storage.platform}: Device token invalid - logging out`);
           return { success: false, shouldLogout: true };
         }

@@ -46,6 +46,7 @@ function harness(machineOutcome: RevokeMachineNotifyOutcome = 'sent_and_closed')
     revokeToken: async () => {
       order.push('revoke_token');
     },
+    ownerAdministersDrive: async () => true,
   };
   const revokeDeps: RevokeLocalDriveEnvDeps = {
     store: {
