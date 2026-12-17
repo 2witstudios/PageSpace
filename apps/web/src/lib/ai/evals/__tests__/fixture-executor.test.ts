@@ -23,6 +23,18 @@ describe('fixture executor (scenarios)', () => {
     expect(ex.execute({ toolName: 'bash', input: { command: 'ls' } })).toEqual({ exitCode: 0, stdout: '' });
   });
 
+  it('given several fixtures with the same tool and arguments, should answer them in order and repeat the last', () => {
+    const ex = createFixtureExecutor([
+      { toolName: 'list_pages', input: { driveId: 'd1' }, output: { pages: [] } },
+      { toolName: 'create_page', input: {}, output: { id: 'f1' } },
+      { toolName: 'list_pages', input: { driveId: 'd1' }, output: { pages: [{ id: 'f1', title: 'Archive' }] } },
+    ]);
+    expect(ex.execute({ toolName: 'list_pages', input: { driveId: 'd1' } })).toEqual({ pages: [] });
+    expect(ex.execute({ toolName: 'create_page', input: { title: 'Archive' } })).toEqual({ id: 'f1' });
+    expect(ex.execute({ toolName: 'list_pages', input: { driveId: 'd1' } })).toEqual({ pages: [{ id: 'f1', title: 'Archive' }] });
+    expect(ex.execute({ toolName: 'list_pages', input: { driveId: 'd1', depth: 2 } })).toEqual({ pages: [{ id: 'f1', title: 'Archive' }] });
+  });
+
   it('given a fixture recorded as an error, should fail the call with that error', () => {
     const ex = createFixtureExecutor(fixtures);
     expect(() => ex.execute({ toolName: 'move_page', input: { pageId: 'p1', newParentId: 'f2' } })).toThrow('Target folder is in another drive');

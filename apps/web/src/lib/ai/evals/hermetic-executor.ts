@@ -159,25 +159,39 @@ const argCount = (value: unknown): number =>
 /**
  * The scenario executor: same tool name, and the call's arguments include every
  * argument the fixture names. Among matches the most specific fixture (most
- * arguments) wins, ties going to the one listed first. No match is an explicit
+ * arguments) wins, ties going to the one listed first. Repeated fixtures for the
+ * same tool and arguments answer successive calls in order, the last repeating.
+ * No match is an explicit
  * NoFixtureError, never a stub. Calls through execute_tool arrive here under
  * the deferred tool's own name.
  */
 export function createFixtureExecutor(fixtures: readonly RecordedCall[]): RecordedExecutor {
-  const ranked = fixtures.map((f, i) => ({ f, i, n: argCount(f.input) })).sort((a, b) => b.n - a.n || a.i - b.i);
+  // Fixtures with the same tool and arguments form a sequence: the 1st call
+  // gets the 1st, the next call the next, and the last one repeats (so a
+  // listing can change after the agent creates something).
+  const groups = new Map<string, RecordedCall[]>();
+  for (const f of fixtures) {
+    const key = `${f.toolName}\u0000${stableJson(f.input ?? {})}`;
+    groups.set(key, [...(groups.get(key) ?? []), f]);
+  }
+  const ranked = [...groups].map(([key, seq], i) => ({ key, seq, i, n: argCount(seq[0].input) })).sort((a, b) => b.n - a.n || a.i - b.i);
+  const used = new Map<string, number>();
   const stats: Required<ExecutorStats> = { exact: 0, similar: 0, stub: 0, missing: 0 };
   return {
     stats: () => ({ ...stats }),
     execute: ({ toolName, input }) => {
-      const hit = ranked.find(({ f }) => f.toolName === toolName && includesArgs(input, f.input ?? {}));
+      const hit = ranked.find(({ seq }) => seq[0].toolName === toolName && includesArgs(input, seq[0].input ?? {}));
       if (!hit) {
         stats.missing += 1;
         throw new NoFixtureError(toolName, input);
       }
-      if (stableJson(input) === stableJson(hit.f.input ?? {})) stats.exact += 1;
+      const n = used.get(hit.key) ?? 0;
+      used.set(hit.key, n + 1);
+      const f = hit.seq[Math.min(n, hit.seq.length - 1)];
+      if (stableJson(input) === stableJson(f.input ?? {})) stats.exact += 1;
       else stats.similar += 1;
-      if (hit.f.errorText !== undefined) throw new Error(hit.f.errorText);
-      return hit.f.output;
+      if (f.errorText !== undefined) throw new Error(f.errorText);
+      return f.output;
     },
   };
 }
