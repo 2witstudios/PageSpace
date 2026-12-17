@@ -2,10 +2,11 @@ import { cn } from '../../cn';
 
 /*
  * The ⌘K palette: a raised glass sheet over the whole frame, a third of the
- * way down as a launcher sits. The layer covers the frame so a press outside
- * the sheet lands on it and closes the palette; it is not tinted.
+ * way down as a launcher sits. The layer covers the visible screen (down to an
+ * on-screen keyboard) so a press outside the sheet lands on it and closes the
+ * palette; it is not tinted.
  */
-export const paletteLayerClass = 'fixed inset-0 z-popover flex items-start justify-center px-4 pt-16';
+export const paletteLayerClass = 'fixed inset-visible z-popover flex items-start justify-center px-4 pt-16';
 
 /** The sheet: narrower than a document column, the ladder's sheet corner, never taller than the viewport. */
 export const paletteSheetClass =

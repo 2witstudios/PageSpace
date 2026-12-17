@@ -1,47 +1,69 @@
 /**
  * Per-request loader for the user/drive command catalog (volatile prompt
- * section + tool_search corpus entries). Membership is re-verified here —
- * the requested drive id is caller knowledge, not a trusted fact — mirroring
- * the command resolver's contract. Any failure degrades to an empty catalog:
- * capability discovery must never fail a chat request.
+ * section + tool_search corpus entries). Both come from loadPermittedSkills,
+ * so the catalog only ever lists what this agent may use: drive membership
+ * re-verified, entry-page access, and the agent owner's skill selection.
+ * Any failure degrades to built-in skills only: capability discovery must
+ * never fail a chat request.
  */
 
-import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
-import { loggers } from '@pagespace/lib/logging/logger-config';
-import { loadAvailableCommands } from './available-commands';
+import {
+  FULL_SKILL_ACCESS,
+  type AgentSkillSettings,
+  type PermittedSkill,
+} from '@pagespace/lib/commands/skill-access';
+import type { CommandSummary } from '@pagespace/lib/commands/command-core';
+import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { loadPermittedSkills } from './permitted-skills';
 import {
   buildUserCommandCatalog,
   commandsToSearchEntries,
   type SkillSearchEntry,
 } from '@/lib/ai/core/skill-catalog';
-import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
 export interface UserCommandCatalog {
-  /** Volatile AVAILABLE COMMANDS section ('' when the user has none). */
+  /** Volatile AVAILABLE COMMANDS section ('' when the agent may use none). */
   catalogPrompt: string;
   /** The same commands as tool_search corpus entries. */
   searchEntries: SkillSearchEntry[];
+  /** Every skill this agent may use this turn (built-ins included). */
+  permittedSkills: PermittedSkill[];
 }
 
-const EMPTY: UserCommandCatalog = { catalogPrompt: '', searchEntries: [] };
+export const EMPTY_USER_COMMAND_CATALOG: UserCommandCatalog = {
+  catalogPrompt: '',
+  searchEntries: [],
+  permittedSkills: [],
+};
+
+/** A permitted user/drive skill in the summary shape the catalog renderers take. */
+function toSummary(skill: PermittedSkill): CommandSummary {
+  return {
+    id: skill.commandId,
+    trigger: skill.name,
+    description: skill.description,
+    scope: skill.scope,
+    type: skill.scope === 'builtin' ? 'builtin' : 'document',
+    ...(skill.entryPageId ? { entryPageId: skill.entryPageId } : {}),
+  };
+}
 
 export async function loadUserCommandCatalog(
   actor: AccessActor,
   requestedDriveId: string | null,
-  availableTools?: readonly string[]
+  availableTools?: readonly string[],
+  settings: AgentSkillSettings = FULL_SKILL_ACCESS
 ): Promise<UserCommandCatalog> {
-  try {
-    const driveId =
-      requestedDriveId && (await isUserDriveMember(actor, requestedDriveId))
-        ? requestedDriveId
-        : null;
-    const { winners } = await loadAvailableCommands(actor, driveId);
-    return {
-      catalogPrompt: buildUserCommandCatalog(winners, undefined, availableTools),
-      searchEntries: commandsToSearchEntries(winners),
-    };
-  } catch (error) {
-    loggers.ai.error('User command catalog failed; proceeding without it', error as Error);
-    return EMPTY;
-  }
+  const permittedSkills = await loadPermittedSkills({
+    actor,
+    driveId: requestedDriveId,
+    availableTools,
+    settings,
+  });
+  const commands = permittedSkills.filter((skill) => skill.scope !== 'builtin').map(toSummary);
+  return {
+    catalogPrompt: buildUserCommandCatalog(commands, undefined, availableTools),
+    searchEntries: commandsToSearchEntries(commands),
+    permittedSkills,
+  };
 }

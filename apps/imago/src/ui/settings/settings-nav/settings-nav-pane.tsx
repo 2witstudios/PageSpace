@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
-import { isBillingEnabled, isOnPrem } from '@/retained/lib/deployment-mode';
+import { isOnPrem } from '@/retained/lib/deployment-mode';
+import { useBillingVisibility, type BillingChannel } from '@/retained/hooks/useBillingVisibility';
 import { isNativeApp } from '@/retained/lib/capacitor-bridge';
 import { useDriveStore } from '@/retained/hooks/useDrive';
 import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
@@ -15,10 +16,13 @@ import { navGroupLabelClass, navRowClass } from './settings-nav-class';
 const isDesktop = (): boolean =>
   typeof window !== 'undefined' && (window as { electron?: { isDesktop?: boolean } }).electron?.isDesktop === true;
 
-/** The build's and the viewer's gates, as classic's settings index reads them. */
-export const navContext = (): NavContext => ({
+/**
+ * The build's and the viewer's gates, as classic's settings index reads them. The billing channel
+ * comes from useBillingVisibility (it already folds in isBillingEnabled); 'none' until it is known.
+ */
+export const navContext = (billingChannel: BillingChannel = 'none'): NavContext => ({
   isDesktop: isDesktop(),
-  showBilling: isBillingEnabled(),
+  billingChannel,
   isNative: isNativeApp(),
   onPrem: isOnPrem(),
   hasOrganizations: false,
@@ -27,8 +31,9 @@ export const navContext = (): NavContext => ({
 /** Membership-based account visibility shares the org realtime cache with the retained surfaces. */
 export function useAccountNav() {
   const { organizations } = useMyOrganizations();
+  const { channel } = useBillingVisibility();
   useOrgRealtime();
-  return accountNav({ ...navContext(), hasOrganizations: organizations.length > 0 });
+  return accountNav({ ...navContext(channel), hasOrganizations: organizations.length > 0 });
 }
 
 const rows = (items: readonly NavItem[], active: string | null): ReactNode =>

@@ -85,6 +85,12 @@ export const pages = pgTable('pages', {
   aiModel: text('aiModel'),
   systemPrompt: text('systemPrompt'),
   enabledTools: jsonb('enabledTools'),
+  // AI_CHAT agents: the owner's skill selection. NULL = every skill the agent's tools support (the default for new
+  // and existing agents); [] = no skills; names = only those skills (built-in skill names and user/drive command
+  // triggers). Read only through listPermittedSkills (packages/lib/src/commands/skill-access.ts).
+  enabledSkills: jsonb('enabledSkills').$type<string[] | null>(),
+  // AI_CHAT agents: skills whose bodies load into every turn (only while also permitted, within a context budget).
+  pinnedSkills: jsonb('pinnedSkills').$type<string[]>().default([]).notNull(),
   includeDrivePrompt: boolean('includeDrivePrompt').default(false).notNull(), // Whether to include drive prompt for AI_CHAT pages
   agentDefinition: text('agentDefinition'), // Tool-like description of what this agent does (for AI_CHAT pages)
   visibleToGlobalAssistant: boolean('visibleToGlobalAssistant').default(true).notNull(), // Whether this agent appears in global assistant's system prompt

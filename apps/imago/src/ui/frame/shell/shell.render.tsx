@@ -3,6 +3,7 @@ import type { Stage } from '../stage/stage';
 import { Pane } from '../pane/pane';
 import type { ViewportTier } from '../viewport/viewport-tier';
 import { phoneMainClass, phoneShellClass } from '../phone/phone-shell-class';
+import type { KeyboardFrameBox } from '../viewport/keyboard-frame';
 import { columnsRowClass, railClass, scrimClass, shellClass, stageSheetClass } from './shell-class';
 import type { layoutFor } from './workspace-layout';
 
@@ -13,6 +14,11 @@ export type ShellRenderProps = {
   readonly tier: ViewportTier;
   readonly hydrated: boolean;
   readonly desktopFrame?: boolean;
+  /**
+   * With the on-screen keyboard up (any tier): the visible part of the screen, which the frame
+   * shrinks to (from 100dvh) so its foot sits on the keyboard. Null or omitted fills 100dvh.
+   */
+  readonly keyboardFrame?: KeyboardFrameBox | null;
   readonly rail: ReactNode;
   readonly banner: ReactNode;
   readonly tabBar: ReactNode;
@@ -36,11 +42,15 @@ export function renderShell(props: ShellRenderProps): ReactNode {
   const phone = tier === 'phone';
   const { slots } = workspace;
   const middle = (active: boolean) => phone ? 'phone' : active ? 'sheet' : 'plain';
+  const keyboard = props.keyboardFrame ?? null;
   return (
     <div
       ref={props.frameRef}
       onFocusCapture={props.onFocusCapture}
-      className={phone ? phoneShellClass : shellClass}
+      // Above a phone the frame insets itself from the iOS app's status bar and home indicator
+      // (frame-safe-area); the phone frame pads with its own phone-safe-* utilities.
+      className={phone ? phoneShellClass : `${shellClass} frame-safe-area`}
+      style={keyboard === null ? undefined : { top: keyboard.top, height: keyboard.height }}
       data-section={stage.section}
       data-list={workspace.list.list}
       data-list-hidden={workspace.list.listHidden}
@@ -49,6 +59,7 @@ export function renderShell(props: ShellRenderProps): ReactNode {
       data-tier={tier}
       data-hydrated={hydrated ? '' : undefined}
       data-desktop-frame={props.desktopFrame ? '' : undefined}
+      data-keyboard={keyboard === null ? undefined : ''}
     >
       <nav
         aria-label="Sections"

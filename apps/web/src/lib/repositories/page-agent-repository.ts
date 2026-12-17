@@ -4,6 +4,7 @@
  * enabling proper unit testing of routes without ORM chain mocking.
  */
 
+import { agentSkillSettings } from '@pagespace/lib/commands/skill-access';
 import { db } from '@pagespace/db/db'
 import { eq, and, desc, isNull } from '@pagespace/db/operators'
 import { pages, drives } from '@pagespace/db/schema/core';
@@ -42,6 +43,9 @@ export interface AgentData {
    * in the contradiction issue #2460 is about.
    */
   sandboxEnabled?: boolean;
+  /** skill-access, settable at birth: null/absent = every skill its tools support. */
+  enabledSkills?: string[] | null;
+  pinnedSkills?: string[];
   aiProvider?: string | null;
   aiModel?: string | null;
   createdBy?: string | null;
@@ -141,7 +145,8 @@ export const pageAgentRepository = {
       sandboxEnabled: Boolean(agent.sandboxEnabled),
       defaultEnvId: agent.defaultEnvId,
       isTrashed: agent.isTrashed,
-    };
+      ...agentSkillSettings(agent),
+    } as AgentDetails;
   },
 
   /**
@@ -206,9 +211,15 @@ export interface AgentDetails {
   sandboxEnabled: boolean;
   defaultEnvId: string | null;
   isTrashed: boolean;
+  /** null = every skill the agent's tools support (skill-access). */
+  enabledSkills: string[] | null;
+  pinnedSkills: string[];
 }
 
 export interface AgentConfigUpdate {
+  /** skill-access: null = every skill the agent's tools support. */
+  enabledSkills?: string[] | null;
+  pinnedSkills?: string[];
   systemPrompt?: string | null;
   enabledTools?: string[] | null;
   aiProvider?: string | null;

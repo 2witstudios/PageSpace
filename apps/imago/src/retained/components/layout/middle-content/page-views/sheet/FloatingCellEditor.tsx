@@ -49,10 +49,13 @@ export const FloatingCellEditor: React.FC<FloatingCellEditorProps> = ({
   const [viewport, setViewport] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    // The layout viewport's height, not the visual one's: computeEditorPosition takes the keyboard
+    // off it itself, and iOS's visual viewport already ends at the keyboard (counted twice, the
+    // editor jumped a keyboard's height above its cell).
     const measure = () =>
       setViewport({
         width: window.innerWidth,
-        height: window.visualViewport?.height ?? window.innerHeight,
+        height: document.documentElement.clientHeight || window.innerHeight,
       });
     measure();
     window.addEventListener('resize', measure);

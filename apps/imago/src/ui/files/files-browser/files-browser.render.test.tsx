@@ -83,6 +83,21 @@ describe('the Files strip', () => {
   });
 });
 
+describe('the grid', () => {
+  test('a tile has its own actions button, not only a right-click', () => {
+    const onOpenMenu = vi.fn();
+    const container = show(base({ view: 'grid', rows: [row('brief', 'Brief', { onOpenMenu })] }));
+    const trigger = container.querySelector('[data-page-type] button[data-menu-trigger]') as HTMLButtonElement | null;
+    trigger?.click();
+    assert({
+      given: 'a tile in the grid (iOS fires no contextmenu on a long press)',
+      should: 'carry an Actions button named for the page, outside its link, that opens the page’s menu',
+      actual: [trigger?.getAttribute('aria-label'), trigger?.closest('a') ?? null, onOpenMenu.mock.calls.length],
+      expected: ['Actions for Brief', null, 1],
+    });
+  });
+});
+
 describe('the list', () => {
   test('sortable column headers with aria-sort, and the sorted column', () => {
     const container = show(base({ sort: { key: 'updatedAt', dir: 'desc' } }));

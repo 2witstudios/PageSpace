@@ -33,7 +33,7 @@ const attachmentMetaSchema = z.object({
 const channelCommandExecutionSchema = z.object({
   label: z.string(),
   status: z.enum(['used', 'skipped']),
-  reason: z.enum(['page_trashed', 'no_access', 'not_found', 'disabled']).optional(),
+  reason: z.enum(['page_trashed', 'no_access', 'not_found', 'disabled', 'not_allowed']).optional(),
   entryPageTitle: z.string().optional(),
 });
 

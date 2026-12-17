@@ -133,7 +133,10 @@ export function parseBinding(binding: string): ParsedBinding {
  * The key token comes from the same `resolveEventKey` the settings capture
  * widget uses, so what gets recorded and what gets matched cannot drift.
  */
-export function matchesKeyEvent(binding: string, event: KeyboardEvent): boolean {
+export function matchesKeyEvent(
+  binding: string,
+  event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'key' | 'code'>
+): boolean {
   if (!binding) return false;
 
   const parsed = parseBinding(binding);

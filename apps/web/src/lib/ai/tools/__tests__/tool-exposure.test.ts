@@ -317,14 +317,15 @@ describe('applyToolExposureMode', () => {
       // web_search is reachable directly (no execute_tool / allowlist gate involved).
       expect(result.tools.web_search).toBeDefined();
       // It is NOT in the execute_tool dispatch map: even with an allowlist that
-      // permits it (so the allowlist gate passes), execute_tool can't find it —
-      // proving it is served upfront, not deferred.
+      // permits it (so the allowlist gate passes), execute_tool does not run it —
+      // it points the model at the direct call, proving it is served upfront,
+      // not deferred.
       const execTool = result.tools.execute_tool as Tool;
       const out = (await (execTool.execute as (a: unknown, o: unknown) => Promise<unknown>)(
         { tool_name: 'web_search', parameters: {} },
         { experimental_context: { enabledTools: ['read_page', 'web_search'] } }
       )) as { error?: string };
-      expect(out.error).toMatch(/Unknown tool "web_search"/);
+      expect(out.error).toMatch(/"web_search" is not a deferred tool: call web_search directly/);
     });
 
     it('excludes always-upfront tools from the tool_search catalog', async () => {

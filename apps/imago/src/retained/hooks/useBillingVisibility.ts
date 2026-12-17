@@ -2,6 +2,8 @@
 
 import { useCapacitor } from './useCapacitor';
 import { isBillingEnabled } from '@/retained/lib/deployment-mode';
+import { isNativePluginAvailable } from '@/retained/lib/capacitor-bridge';
+import { PAGESPACE_STORE_PLUGIN } from '@/retained/lib/iap/apple-store-core';
 import { resolveBillingChannel, type BillingChannel } from '@/retained/lib/billing/billing-visibility';
 
 export { resolveBillingChannel, type BillingChannel } from '@/retained/lib/billing/billing-visibility';
@@ -23,23 +25,27 @@ export interface BillingVisibility {
 }
 
 /**
- * Billing UI visibility for the retained (classic) surfaces inside Imago.
+ * Billing UI visibility for Imago, the same rules as apps/web's hook:
  *
- * Mirrors apps/web's hook, with one deliberate difference: Imago ships no
- * StoreKit (In-App Purchase) client, so it never resolves the `'apple'`
- * channel — on iOS it stays `'none'` (every purchase surface hidden, today's
- * App Store–compliant behaviour) even on a binary that has the PageSpaceStore
- * plugin. Purchases in the iOS app happen in the classic web app.
+ * - Web/Android (cloud): `channel: 'stripe'`, `showBilling: true`.
+ * - iOS app with the PageSpaceStore plugin: `channel: 'apple'` — Stripe stays
+ *   hidden (`showBilling: false`), In-App Purchase surfaces show
+ *   (`showPurchases: true`). App Store guideline 3.1.1.
+ * - iOS binaries without the plugin and non-cloud deployments (on-prem, tenant):
+ *   `channel: 'none'`, nothing purchasable.
  */
 export function useBillingVisibility(): BillingVisibility {
-  const { isIOS, isReady } = useCapacitor();
+  const { isIOS, isReady, capabilities } = useCapacitor();
 
   // Non-cloud (on-prem, tenant): always hide billing, immediately ready
   if (!isBillingEnabled()) {
     return { showBilling: false, hideBilling: true, isReady: true, channel: 'none', showPurchases: false };
   }
 
-  const channel = resolveBillingChannel({ billingEnabled: true, isReady, isIOS, storeKitAvailable: false });
+  // The capability says the platform can; the plugin check says this binary does.
+  // Only consulted once ready, so the first (server-matching) render never reads window.
+  const storeKitAvailable = isReady && capabilities.storeKit && isNativePluginAvailable(PAGESPACE_STORE_PLUGIN);
+  const channel = resolveBillingChannel({ billingEnabled: true, isReady, isIOS, storeKitAvailable });
 
   return {
     /**

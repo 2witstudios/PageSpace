@@ -249,7 +249,7 @@ export function CreateOrganizationDialog({ open, onOpenChange }: CreateOrganizat
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[640px]">
+      <DialogContent className="sm:max-w-[640px]">
         {state.step === 'details' ? (
           <form onSubmit={submitDetails} className="space-y-5">
             <DialogHeader>

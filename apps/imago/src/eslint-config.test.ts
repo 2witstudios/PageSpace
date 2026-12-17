@@ -58,6 +58,25 @@ describe('apps/imago ESLint: token-locked Tailwind', () => {
     });
   });
 
+  test('Tailwind pointer variants, which a desktop-class iPad defeats', async () => {
+    assert({
+      given: 'pointer-coarse: and pointer-fine:, which an iPad in desktop mode reports as fine',
+      should: 'report the restricted-class rule for both (touch: and mouse: read the iPad too)',
+      actual: await lintMarkup('pointer-coarse:opacity-100 pointer-fine:group-hover:visible'),
+      expected: [
+        'better-tailwindcss/no-restricted-classes',
+        'better-tailwindcss/no-restricted-classes',
+      ],
+    });
+
+    assert({
+      given: 'the touch: and mouse: variants',
+      should: 'report nothing',
+      actual: await lintMarkup('touch:opacity-100 mouse:group-hover:visible'),
+      expected: [],
+    });
+  });
+
   test('default-theme classes the reset removed', async () => {
     assert({
       given: 'bg-red-500 and p-7, which Tailwind ships but imago does not',

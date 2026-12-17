@@ -10,13 +10,14 @@ import { OUT_OF_CREDITS_COPY, OutOfCreditsAlert, PLAN_HREF, UPGRADE_TO_PRO_LABEL
 
 const cause = (code: AIErrorCause['code'], message = ''): AIErrorCause => ({ code, httpStatus: null, message, retryable: false });
 
-const billing = vi.hoisted(() => ({ enabled: true }));
+const billing = vi.hoisted(() => ({ channel: 'stripe' as 'stripe' | 'apple' | 'none' }));
 
-vi.mock('@/retained/lib/deployment-mode', () => ({
-  isBillingEnabled: () => billing.enabled,
-  isOnPrem: () => false,
-  isTenantMode: () => false,
-  isCloud: () => true,
+vi.mock('@/retained/hooks/useBillingVisibility', () => ({
+  useBillingVisibility: () => ({
+    channel: billing.channel,
+    showBilling: billing.channel === 'stripe',
+    showPurchases: billing.channel !== 'none',
+  }),
 }));
 
 vi.mock('@/retained/components/billing/BuyCreditsButton', () => ({
@@ -32,7 +33,7 @@ vi.mock('@/retained-adapters/link', () => ({
 const CONVERSATION = 'conv-1';
 
 beforeEach(() => {
-  billing.enabled = true;
+  billing.channel = 'stripe';
   useChatErrorStore.setState({ byConversationId: {} });
 });
 
@@ -93,8 +94,32 @@ describe('OutOfCreditsAlert (IMC-10.10)', () => {
     });
   });
 
+  test('the iOS app with StoreKit keeps the upsell', () => {
+    billing.channel = 'apple';
+    useChatErrorStore.getState().setError(CONVERSATION, cause('out_of_credits'));
+    const root = mount(<OutOfCreditsAlert conversationId={CONVERSATION} />);
+    assert({
+      given: 'the Apple billing channel, where the plan page sells Pro through In-App Purchase',
+      should: 'offer the Pro upsell to the plan page',
+      actual: root.querySelector('a')?.getAttribute('href'),
+      expected: `/imago${PLAN_HREF}`,
+    });
+  });
+
+  test('no upsell on an iOS binary without StoreKit', () => {
+    billing.channel = 'none';
+    useChatErrorStore.getState().setError(CONVERSATION, cause('out_of_credits'));
+    const root = mount(<OutOfCreditsAlert conversationId={CONVERSATION} />);
+    assert({
+      given: 'a cloud build in the iOS app where no store may sell (App Store guideline 3.1.1)',
+      should: 'keep the alert but offer no upgrade',
+      actual: [root.querySelector('[role="alert"]') !== null, root.querySelector('a')],
+      expected: [true, null],
+    });
+  });
+
   test('no upsell when billing is disabled (tenant, on-prem)', () => {
-    billing.enabled = false;
+    billing.channel = 'none';
     useChatErrorStore.getState().setError(CONVERSATION, cause('out_of_credits'));
     const root = mount(<OutOfCreditsAlert conversationId={CONVERSATION} />);
     assert({

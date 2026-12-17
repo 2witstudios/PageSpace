@@ -35,8 +35,9 @@ vi.mock('@/retained/components/shared/MessageAttachments', () => ({ MessageAttac
 vi.mock('@/retained/components/shared/MessageReactions', () => ({ MessageReactions: () => null }));
 vi.mock('@/retained/components/shared/MessageHoverToolbar', () => ({ MessageHoverToolbar: () => null }));
 
+const keyboard = vi.hoisted(() => ({ isOpen: false, height: 0 }));
 vi.mock('@/retained/hooks/useMobileKeyboard', () => ({
-  useMobileKeyboard: () => ({ isOpen: false, height: 0 }),
+  useMobileKeyboard: () => keyboard,
 }));
 
 const CHANNEL_REPLY = {
@@ -350,6 +351,33 @@ describe('ThreadPanel agent-account marker (Agent Signup)', () => {
       should: 'render the AgentBadge beside the sender name',
       actual: replyFor('DM agent reply')?.querySelector('[aria-label="AI agent account"]') !== null,
       expected: true,
+    });
+  });
+});
+
+describe('ThreadPanel composer above the on-screen keyboard', () => {
+  beforeEach(() => {
+    spies.fetchWithAuth.mockReset();
+    spies.fetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({}) });
+  });
+
+  afterEach(() => {
+    keyboard.isOpen = false;
+    keyboard.height = 0;
+    unmountAll();
+  });
+
+  test('the composer does not add the keyboard to a frame that already ends at it', async () => {
+    keyboard.isOpen = true;
+    keyboard.height = 320;
+    renderPanel();
+    await flush();
+    const composer = document.querySelector<HTMLElement>('[data-testid="composer"]')?.parentElement;
+    assert({
+      given: 'a 320px on-screen keyboard, with Imago’s frame already sized to the visible screen above it',
+      should: 'keep only its own padding (the keyboard covers the home indicator), not pad by the keyboard a second time',
+      actual: composer?.style.paddingBottom,
+      expected: '0.75rem',
     });
   });
 });

@@ -382,6 +382,15 @@ describe('buildInlineInstructions — skill-aware slimming', () => {
     expect(result).not.toContain('Load the canvas-websites skill');
   });
 
+  it('given an agent whose owner did not select a skill, should keep that bullet full instead of pointing at it', () => {
+    const result = buildInlineInstructions(ALL_SKILL_TOOLS, { enabledSkills: ['spreadsheets'], pinnedSkills: [] });
+
+    expect(result).toContain('load the spreadsheets skill');
+    expect(result).not.toContain('Load the canvas-websites skill');
+    expect(result).toContain('provision_form_target');
+    expect(result).not.toContain('Load the task-management skill');
+  });
+
   it('slims TASK MANAGEMENT but keeps the predictably-wrong bullets', () => {
     const result = buildInlineInstructions(ALL_SKILL_TOOLS);
     expect(result).toContain('Read the task list with read_page before any mutations');
@@ -515,27 +524,27 @@ describe('buildInlineInstructions — core skill pointers', () => {
 
   it('given the skills are loadable, should point at each one where its failure happens', () => {
     const out = buildInlineInstructions(PLAIN_AGENT);
-    expect(out).toContain('load the safe-page-editing skill');
-    expect(out).toContain('load the check-before-refusing skill');
-    expect(out).toContain('load the pagespace-world-model skill');
+    expect(out).toContain('load the page-editing skill');
+    expect(out).toContain('load the tool-calling skill');
+    expect(out).toContain('load the code-your-own-tools skill');
     expect(out).toContain('load the find-anything skill');
     expect(out).toContain('load the verify-before-done skill');
   });
 
   it('given no load_skill, should never point at a skill', () => {
     const out = buildInlineInstructions(WITHOUT_LOADER);
-    for (const trigger of ['safe-page-editing', 'check-before-refusing', 'pagespace-world-model', 'find-anything', 'verify-before-done']) {
+    for (const trigger of ['page-editing', 'tool-calling', 'code-your-own-tools', 'find-anything', 'verify-before-done']) {
       expect(out, trigger).not.toContain(trigger);
     }
   });
 
   it('given the admin viewer sentinel, should keep the pointer-free text', () => {
-    expect(buildInlineInstructions(undefined)).not.toContain('pagespace-world-model');
+    expect(buildInlineInstructions(undefined)).not.toContain('code-your-own-tools');
   });
 
   it('given the global assistant, should carry the same pointers', () => {
     const out = buildGlobalAssistantInstructions(PLAIN_AGENT);
-    expect(out).toContain('load the pagespace-world-model skill');
+    expect(out).toContain('load the code-your-own-tools skill');
     expect(out).toContain('load the find-anything skill');
   });
 });

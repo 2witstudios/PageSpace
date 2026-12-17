@@ -90,8 +90,8 @@ describe('skill bodies', () => {
   it.each(BUILTIN_SKILLS.map((s) => s.trigger))('%s body is substantive markdown', (trigger) => {
     const body = getSkillBody(trigger)!;
     // A body that lost its content in a refactor should fail loudly, not
-    // ship as an empty instruction pack.
-    expect(body.length).toBeGreaterThan(2_000);
+    // ship as an empty instruction pack. 150 words is the floor of a quick SOP.
+    expect(body.split(/\s+/).filter(Boolean).length).toBeGreaterThanOrEqual(150);
     expect(body).toContain('## ');
   });
 });

@@ -25,6 +25,7 @@ const deferredWeb = () => {
       }),
     navigate: () => {},
     location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d-1' }),
+    refreshSession: async () => false,
   });
   return { client, sent };
 };

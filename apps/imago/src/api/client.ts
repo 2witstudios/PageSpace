@@ -5,13 +5,18 @@
 // same-origin credentials and no token is ever handled here. Mutations carry
 // web's CSRF token, fetched once from /api/auth/csrf and cached; a 403 for a
 // stale or missing token refetches it once and retries once. A 401 means the
-// session is gone: the page leaves for classic's sign-in and comes back to the
-// imago path it was on.
+// session cookie is gone: the client first refreshes the session in place from
+// the device's credentials (the Keychain on iOS, the device token on the web,
+// as classic's auth-fetch does), which sets a new cookie, and retries once.
+// Only when that cannot recover the session does the page leave for classic's
+// sign-in (and come back to the imago path it was on), so an expired cookie no
+// longer throws away an unsent message or an unsaved edit.
 //
 // Paths are root-relative on purpose: fetch() does not add imago's basePath,
 // so `/api/drives` is web's route, not `/imago/api/drives`.
 
 import { basePathRelative, signInLocation, signInOrigin } from '@/lib/auth/sign-in-url';
+import { refreshBrowserSession } from '@/lib/auth/refresh-session';
 import {
   ApiError,
   INVALID_RESPONSE,
@@ -33,6 +38,12 @@ export type ApiClientIO = {
   navigate: (url: string) => void;
   /** Where the browser is now; `pathname` includes imago's basePath. */
   location: () => { origin: string; pathname: string };
+  /**
+   * Mint a new session from the device's stored credentials; true when a new
+   * session cookie is now set. Called once per wave of 401s, never twice for
+   * one request.
+   */
+  refreshSession: () => Promise<boolean>;
 };
 
 export type ApiRequestInit = {
@@ -43,13 +54,20 @@ export type ApiRequestInit = {
   form?: FormData;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  /**
+   * What a 401 does. 'recover' (the default) refreshes the session and
+   * retries once, then leaves for sign-in. 'fail' only rejects: for a caller
+   * that is itself ending the session (sign-out), where a refresh would mint
+   * the session it is about to revoke.
+   */
+  onUnauthorized?: 'recover' | 'fail';
 };
 
 export type ApiClient = {
   /** Resolves with the parsed JSON body (null for an empty one); rejects with ApiError. */
   apiFetch: <T = unknown>(path: string, init?: ApiRequestInit) => Promise<T>;
   /**
-   * The same request (credentials, CSRF, sign-in on 401, ApiError), resolving
+   * The same request (credentials, CSRF, refresh or sign-in on 401, ApiError), resolving
    * with the 2xx response's body unread, for a caller that streams it.
    */
   apiStream: (path: string, init?: ApiRequestInit) => Promise<Response>;
@@ -74,21 +92,41 @@ const readJson = async (response: Response): Promise<unknown> => {
   }
 };
 
+/** The CSRF fetch found no session: request() decides between refresh and sign-in. */
+class SessionLost extends Error {
+  constructor(readonly body: unknown) {
+    super('No session');
+  }
+}
+
 export function createApiClient(io: ApiClientIO): ApiClient {
   let csrfToken: string | null = null;
   let csrfInFlight: Promise<string> | null = null;
   let leaving = false;
+  let refreshInFlight: Promise<boolean> | null = null;
 
-  const unauthorized = (body: unknown): ApiError => {
-    csrfToken = null;
-    if (!leaving) {
-      leaving = true;
-      const { origin, pathname } = io.location();
-      io.navigate(
-        signInLocation({ origin: signInOrigin(origin), pathname: basePathRelative(pathname) }),
-      );
+  /** Leave for sign-in, once however many requests fail. */
+  const leaveForSignIn = (): void => {
+    if (leaving) return;
+    leaving = true;
+    const { origin, pathname } = io.location();
+    io.navigate(signInLocation({ origin: signInOrigin(origin), pathname: basePathRelative(pathname) }));
+  };
+
+  // One refresh at a time, shared by every request that met a 401 while it
+  // ran. A refresh that throws has not recovered anything. Once the page is
+  // leaving, nothing refreshes: the user is already on their way to sign-in.
+  const refreshSession = (): Promise<boolean> => {
+    if (leaving) return Promise.resolve(false);
+    if (!refreshInFlight) {
+      refreshInFlight = io
+        .refreshSession()
+        .catch(() => false)
+        .finally(() => {
+          refreshInFlight = null;
+        });
     }
-    return apiErrorFrom(401, body);
+    return refreshInFlight;
   };
 
   const fetchCsrfToken = async (): Promise<string> => {
@@ -98,7 +136,7 @@ export function createApiClient(io: ApiClientIO): ApiClient {
       headers: { Accept: 'application/json' },
     });
     const body = await readJson(response);
-    if (response.status === 401) throw unauthorized(body);
+    if (response.status === 401) throw new SessionLost(body);
     if (!response.ok) throw apiErrorFrom(response.status, body ?? null);
     const token = csrfTokenOf(body);
     if (!token) {
@@ -131,6 +169,9 @@ export function createApiClient(io: ApiClientIO): ApiClient {
   /** A response, and its body when deciding on a CSRF retry already read it. */
   type Exchange = { readonly response: Response; readonly read?: { readonly body: unknown } };
 
+  /** A 401, from the request itself or from the CSRF fetch before it. */
+  type Unauthorized = { readonly unauthorized: { readonly body: unknown } };
+
   // Sends the request (with the CSRF token for a mutation, retried once on a
   // CSRF 403) and leaves a body it did not need to read unread, so a stream
   // reaches its reader untouched.
@@ -162,15 +203,41 @@ export function createApiClient(io: ApiClientIO): ApiClient {
     return { response: await send(await csrf(true)) };
   };
 
-  /** The error for a non-2xx exchange; a 401 also leaves for sign-in. */
+  /** One exchange, with a 401 (the request's or the CSRF fetch's) separated out. */
+  const attempt = async (path: string, init: ApiRequestInit): Promise<Exchange | Unauthorized> => {
+    let sent: Exchange;
+    try {
+      sent = await exchange(path, init);
+    } catch (error) {
+      if (error instanceof SessionLost) return { unauthorized: { body: error.body } };
+      throw error;
+    }
+    if (sent.response.status !== 401) return sent;
+    return { unauthorized: { body: sent.read ? sent.read.body : await readJson(sent.response) } };
+  };
+
+  // A 401: refresh the session in place and retry once with a CSRF token
+  // minted for the new session; only when that fails, leave for sign-in.
+  const request = async (path: string, init: ApiRequestInit): Promise<Exchange> => {
+    const first = await attempt(path, init);
+    if (!('unauthorized' in first)) return first;
+    csrfToken = null;
+    if (init.onUnauthorized === 'fail') throw apiErrorFrom(401, first.unauthorized.body);
+    const second = (await refreshSession()) ? await attempt(path, init) : first;
+    if (!('unauthorized' in second)) return second;
+    csrfToken = null;
+    leaveForSignIn();
+    throw apiErrorFrom(401, second.unauthorized.body);
+  };
+
+  /** The error for a non-2xx exchange (never a 401: request() handles those). */
   const failureOf = async ({ response, read }: Exchange): Promise<ApiError> => {
     const body = read ? read.body : await readJson(response);
-    if (response.status === 401) return unauthorized(body);
     return apiErrorFrom(response.status, body ?? null);
   };
 
   const apiFetch = async <T,>(path: string, init: ApiRequestInit = {}): Promise<T> => {
-    const sent = await exchange(path, init);
+    const sent = await request(path, init);
     if (!sent.response.ok) throw await failureOf(sent);
     const parsed = await readJson(sent.response);
     if (parsed === undefined) {
@@ -184,7 +251,7 @@ export function createApiClient(io: ApiClientIO): ApiClient {
   };
 
   const apiStream = async (path: string, init: ApiRequestInit = {}): Promise<Response> => {
-    const sent = await exchange(path, init);
+    const sent = await request(path, init);
     if (!sent.response.ok) throw await failureOf(sent);
     return sent.response;
   };
@@ -200,6 +267,7 @@ export function getBrowserApiClient(): ApiClient {
     fetch: (input, init) => window.fetch(input, init),
     navigate: (url) => window.location.assign(url),
     location: () => ({ origin: window.location.origin, pathname: window.location.pathname }),
+    refreshSession: refreshBrowserSession,
   });
   return browserClient;
 }

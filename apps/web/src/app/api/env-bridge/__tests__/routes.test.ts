@@ -184,6 +184,10 @@ describe('POST /api/env-bridge/token — the redeem', () => {
     ['not_found', 404],
     ['not_enrolled', 409],
     ['revoked', 410],
+    // A trashed drive is restorable and a role can be given back: refused, never the permanent 410, so the machine
+    // keeps its key and retries.
+    ['drive_trashed', 403],
+    ['owner_not_admin', 403],
     ['no_challenge', 409],
     ['race', 409],
     ['malformed', 400],

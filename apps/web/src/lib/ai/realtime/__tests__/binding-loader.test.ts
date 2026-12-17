@@ -34,6 +34,7 @@ const agentPage = (over: Partial<AgentPage> = {}): AgentPage => ({
   systemPrompt: null,
   enabledTools: null,
   sandboxEnabled: false,
+  skills: { enabledSkills: ['spreadsheets'], pinnedSkills: [] },
   ...over,
 });
 
@@ -273,6 +274,8 @@ describe('loadVoiceBinding — the instructions', () => {
         // The agent's whole tool configuration travels together — the switch is
         // part of it, not a separate concern the call can skip (issue #2460).
         sandboxEnabled: false,
+        // So are its skill settings: a call answers to the same skill access as text.
+        skills: { enabledSkills: ['spreadsheets'], pinnedSkills: [] },
       },
     });
   });

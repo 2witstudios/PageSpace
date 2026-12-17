@@ -1,3 +1,4 @@
+import { parseSkillSettingsUpdate } from '@pagespace/lib/commands/skill-access';
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, canPrincipalEditPage, isScopedMCPAuth } from '@/lib/auth';
 
@@ -40,7 +41,11 @@ export async function POST(request: Request) {
     const mcpScoped = isScopedMCPAuth(auth);
 
     const body = await request.json();
-    const { driveId, parentId, title, systemPrompt, enabledTools, aiProvider, aiModel, welcomeMessage, sandboxEnabled } = body;
+    const { driveId, parentId, title, systemPrompt, enabledTools, aiProvider, aiModel, welcomeMessage, sandboxEnabled, enabledSkills, pinnedSkills } = body;
+    const skillUpdate = parseSkillSettingsUpdate({ enabledSkills, pinnedSkills });
+    if (!skillUpdate.ok) {
+      return NextResponse.json({ error: skillUpdate.error }, { status: 400 });
+    }
 
     if (!driveId || !title || !systemPrompt) {
       return NextResponse.json(
@@ -188,6 +193,12 @@ export async function POST(request: Request) {
     }
     if (sandboxEnabled !== undefined) {
       agentData.sandboxEnabled = sandboxEnabled;
+    }
+    if (skillUpdate.value.enabledSkills !== undefined) {
+      agentData.enabledSkills = skillUpdate.value.enabledSkills;
+    }
+    if (skillUpdate.value.pinnedSkills !== undefined) {
+      agentData.pinnedSkills = skillUpdate.value.pinnedSkills;
     }
 
     // Create the agent and membership atomically so there is never an agent
