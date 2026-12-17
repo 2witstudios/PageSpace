@@ -17,6 +17,17 @@ import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { BUILTIN_SKILLS } from '@pagespace/lib/commands/command-core';
 import { getSkillBody } from '../skill-bodies';
+import * as CourseOrLearningDriveModule from '../bodies/course-or-learning-drive';
+import * as ResearchDriveModule from '../bodies/research-drive';
+import * as KnowledgeBaseUpkeepModule from '../bodies/knowledge-base-upkeep';
+import * as DocumentsAndFileAnalysisModule from '../bodies/documents-and-file-analysis';
+import * as CrmAndLeadsModule from '../bodies/crm-and-leads';
+import * as ContentPipelineModule from '../bodies/content-pipeline';
+import * as AutomationPipelinesModule from '../bodies/automation-pipelines';
+import * as MeetingNotesModule from '../bodies/meeting-notes';
+import * as ComputerOpsModule from '../bodies/computer-ops';
+import * as PersonalAdminModule from '../bodies/personal-admin';
+import * as EmailModule from '../bodies/email';
 
 const PATH_SKILLS = [
   'course-or-learning-drive',
@@ -70,10 +81,21 @@ describe('path skills: shape', () => {
   // No router examples: in the router bake-off, examples lowered set F1 for 2
   // of 3 routers, so path skills are indexed by name and description only.
   // They come back only if a router eval shows synthetic examples help.
-  const bodyModules = import.meta.glob<Record<string, unknown>>('../bodies/*.ts', { eager: true });
+  const bodyModules: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+    'course-or-learning-drive': CourseOrLearningDriveModule,
+    'research-drive': ResearchDriveModule,
+    'knowledge-base-upkeep': KnowledgeBaseUpkeepModule,
+    'documents-and-file-analysis': DocumentsAndFileAnalysisModule,
+    'crm-and-leads': CrmAndLeadsModule,
+    'content-pipeline': ContentPipelineModule,
+    'automation-pipelines': AutomationPipelinesModule,
+    'meeting-notes': MeetingNotesModule,
+    'computer-ops': ComputerOpsModule,
+    'personal-admin': PersonalAdminModule,
+    'email': EmailModule,
+  };
   it.each(PATH_SKILLS)('%s exports no router examples', (trigger) => {
-    const mod = Object.entries(bodyModules).find(([path]) => path.endsWith(`/${trigger}.ts`))?.[1] ?? {};
-    expect(Object.keys(mod).filter((name) => name.endsWith('_EXAMPLES'))).toEqual([]);
+    expect(Object.keys(bodyModules[trigger]).filter((name) => name.endsWith('_EXAMPLES'))).toEqual([]);
   });
 
   it.each(PATH_SKILLS)('%s names its gaps and points at code-your-own-tools instead of repeating it', (trigger) => {
