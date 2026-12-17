@@ -40,6 +40,7 @@ export const fakeWeb = (routes: Record<string, FakeRoute>) => {
     },
     navigate: () => {},
     location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d1/tasks' }),
+    refreshSession: async () => false,
   });
   /** Requests other than GETs: the writes the client made. */
   const writes = () => requests.filter((request) => request.method !== 'GET');

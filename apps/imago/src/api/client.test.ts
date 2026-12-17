@@ -12,10 +12,15 @@ type Route = (call: Call) => Response | Promise<Response>;
  */
 const fakeBrowser = (
   routes: Record<string, Route>,
-  { pathname = '/imago/drive-1/files', origin = 'http://localhost:3006' } = {},
+  {
+    pathname = '/imago/drive-1/files',
+    origin = 'http://localhost:3006',
+    refreshSession = async () => false,
+  }: { pathname?: string; origin?: string; refreshSession?: () => Promise<boolean> } = {},
 ) => {
   const calls: Call[] = [];
   const navigations: string[] = [];
+  const refreshes: number[] = [];
   let minted = 0;
   const csrf: Route = () => {
     minted += 1;
@@ -38,9 +43,13 @@ const fakeBrowser = (
       navigations.push(url);
     },
     location: () => ({ origin, pathname }),
+    refreshSession: () => {
+      refreshes.push(calls.length);
+      return refreshSession();
+    },
   };
   const of = (url: string) => calls.filter((call) => call.url === url);
-  return { io, calls, navigations, of, client: createApiClient(io) };
+  return { io, calls, navigations, refreshes, of, client: createApiClient(io) };
 };
 
 const rejection = async (promise: Promise<unknown>): Promise<unknown> => {
@@ -566,6 +575,164 @@ describe('apiFetch() 401', () => {
         status: error instanceof ApiError ? error.status : null,
       },
       expected: { navigations: 1, sent: 0, status: 401 },
+    });
+  });
+
+  test('a 401 refreshes the session in place and retries once', async () => {
+    let signedIn = false;
+    const browser = fakeBrowser(
+      { '/api/drives': () => (signedIn ? Response.json([{ id: 'd1' }]) : unauthorized()) },
+      {
+        refreshSession: async () => {
+          signedIn = true;
+          return true;
+        },
+      },
+    );
+    const drives = await browser.client.apiFetch('/api/drives');
+
+    assert({
+      given: 'a 401 the device credentials can recover from',
+      should: 'refresh once and resolve with the retried response',
+      actual: { drives, refreshes: browser.refreshes.length, sent: browser.of('/api/drives').length },
+      expected: { drives: [{ id: 'd1' }], refreshes: 1, sent: 2 },
+    });
+
+    assert({
+      given: 'a recovered 401',
+      should: 'stay on the page, so unsaved composer and editor state survive',
+      actual: browser.navigations,
+      expected: [],
+    });
+  });
+
+  test('a recovered mutation carries a token minted for the new session', async () => {
+    let signedIn = false;
+    const browser = fakeBrowser(
+      { '/api/x': () => (signedIn ? Response.json({ ok: true }) : unauthorized()) },
+      {
+        refreshSession: async () => {
+          signedIn = true;
+          return true;
+        },
+      },
+    );
+    await browser.client.apiFetch('/api/x', { method: 'POST', json: { a: 1 } });
+
+    assert({
+      given: 'a mutation answered 401, then refreshed',
+      should: "retry with a CSRF token fetched after the refresh (the old one was bound to the dead session)",
+      actual: browser.of('/api/x').map((call) => [call.headers['x-csrf-token'], call.init?.body]),
+      expected: [
+        ['tok-1', '{"a":1}'],
+        ['tok-2', '{"a":1}'],
+      ],
+    });
+  });
+
+  test('a CSRF-endpoint 401 refreshes too', async () => {
+    let signedIn = false;
+    const browser = fakeBrowser(
+      {
+        [CSRF_ENDPOINT]: () => (signedIn ? Response.json({ csrfToken: 'fresh' }) : unauthorized()),
+        '/api/x': () => Response.json({ ok: true }),
+      },
+      {
+        refreshSession: async () => {
+          signedIn = true;
+          return true;
+        },
+      },
+    );
+    const body = await browser.client.apiFetch('/api/x', { method: 'POST' });
+
+    assert({
+      given: 'a mutation whose CSRF fetch finds the session expired, then a successful refresh',
+      should: 'send the mutation once with the new token and not navigate',
+      actual: { body, headers: browser.of('/api/x').map((call) => call.headers['x-csrf-token']), navigations: browser.navigations },
+      expected: { body: { ok: true }, headers: ['fresh'], navigations: [] },
+    });
+  });
+
+  test('a failed refresh navigates to sign-in', async () => {
+    const browser = fakeBrowser({ '/api/drives': unauthorized }, { refreshSession: async () => false });
+    const error = await rejection(browser.client.apiFetch('/api/drives'));
+
+    assert({
+      given: 'a 401 and a refresh that cannot recover the session',
+      should: 'navigate to sign-in once and reject with the 401, without retrying',
+      actual: { navigations: browser.navigations.length, sent: browser.of('/api/drives').length, status: errorShape(error).status },
+      expected: { navigations: 1, sent: 1, status: 401 },
+    });
+  });
+
+  test('a refresh that throws counts as failed', async () => {
+    const browser = fakeBrowser(
+      { '/api/drives': unauthorized },
+      { refreshSession: () => Promise.reject(new Error('keychain')) },
+    );
+    await rejection(browser.client.apiFetch('/api/drives'));
+
+    assert({
+      given: 'a refresh that rejects',
+      should: 'navigate to sign-in',
+      actual: browser.navigations.length,
+      expected: 1,
+    });
+  });
+
+  test('a retry answered 401 again navigates, and does not refresh again', async () => {
+    const browser = fakeBrowser({ '/api/drives': unauthorized }, { refreshSession: async () => true });
+    await rejection(browser.client.apiFetch('/api/drives'));
+
+    assert({
+      given: 'a refresh that reports success but a retry that is still 401',
+      should: 'refresh once, retry once, then navigate',
+      actual: { refreshes: browser.refreshes.length, sent: browser.of('/api/drives').length, navigations: browser.navigations.length },
+      expected: { refreshes: 1, sent: 2, navigations: 1 },
+    });
+  });
+
+  test('concurrent 401s share one refresh', async () => {
+    let signedIn = false;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const browser = fakeBrowser(
+      {
+        '/api/a': () => (signedIn ? Response.json('a') : unauthorized()),
+        '/api/b': () => (signedIn ? Response.json('b') : unauthorized()),
+      },
+      {
+        refreshSession: async () => {
+          await gate;
+          signedIn = true;
+          return true;
+        },
+      },
+    );
+    const both = Promise.all([browser.client.apiFetch('/api/a'), browser.client.apiFetch('/api/b')]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+
+    assert({
+      given: 'two requests answered 401 at once',
+      should: 'run one refresh and retry both',
+      actual: { results: await both, refreshes: browser.refreshes.length },
+      expected: { results: ['a', 'b'], refreshes: 1 },
+    });
+  });
+
+  test("onUnauthorized: 'fail' neither refreshes nor navigates", async () => {
+    const browser = fakeBrowser({ '/api/x': unauthorized }, { refreshSession: async () => true });
+    const error = await rejection(browser.client.apiFetch('/api/x', { method: 'DELETE', onUnauthorized: 'fail' }));
+
+    assert({
+      given: "a request made with onUnauthorized: 'fail' (sign-out's own cleanup)",
+      should: 'reject with the 401 and leave the page alone',
+      actual: { status: errorShape(error).status, refreshes: browser.refreshes.length, navigations: browser.navigations },
+      expected: { status: 401, refreshes: 0, navigations: [] },
     });
   });
 

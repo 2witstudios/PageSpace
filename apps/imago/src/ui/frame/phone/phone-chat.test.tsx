@@ -20,6 +20,7 @@ const client = createApiClient({
     Response.json(new URL(input, 'http://x').pathname === '/api/pages/plan' ? { id: 'plan', title: 'Q4 Launch Plan', type: 'DOCUMENT' } : {}, { status: 200 }),
   navigate: () => {},
   location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d1' }),
+  refreshSession: async () => false,
 });
 
 describe('PhoneAsk', () => {

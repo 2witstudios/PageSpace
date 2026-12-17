@@ -12,8 +12,9 @@
 // to send data out (`![](https://x/?d=<notes>)`), so a web image becomes a
 // link the viewer must click, or only its text inside a link (an anchor never
 // nests in an anchor). A footnote jumps within the reply; every other link
-// opens in a new tab, so none navigates the imago shell away. A page citation
-// becomes a chip.
+// opens in a new tab, so none navigates the imago shell away (in the native
+// app, where a new tab would be Safari, the shell's useNativeLinks routes it
+// in place or opens the in-app browser instead). A page citation becomes a chip.
 
 import { createContext, memo, useContext, useMemo, type ReactNode } from 'react';
 import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown, type StreamdownProps } from 'streamdown';

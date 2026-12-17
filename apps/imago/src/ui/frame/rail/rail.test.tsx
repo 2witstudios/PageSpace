@@ -34,6 +34,7 @@ const countsClient = (badges: Body, notifications: Body = { count: 0 }, status =
     },
     navigate: () => {},
     location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/drive-1' }),
+    refreshSession: async () => false,
   });
   return { client, requests };
 };

@@ -4,7 +4,7 @@ import { RequestCookies } from 'next/dist/server/web/spec-extension/cookies';
 import { isRedirectError } from 'next/dist/client/components/redirect-error';
 import { getURLFromRedirectError } from 'next/dist/client/components/redirect';
 import { db, pool } from '@pagespace/db/db';
-import { eq } from '@pagespace/db/operators';
+import { and, eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { sessions } from '@pagespace/db/schema/sessions';
@@ -16,6 +16,24 @@ import { PATHNAME_HEADER } from '@/lib/auth/sign-in-url';
 // redirect is Next's own redirect() error, read back the way the renderer
 // reads it (the renderer then adds the /imago basePath to a relative one).
 const request = vi.hoisted(() => ({ headers: new Headers() }));
+// Provisioning seeds a whole Home (pages, agents, a publish subdomain) and is
+// proven in packages/lib's own suites; here it creates the bare Home drive it
+// would, so the page's choice is what is under test.
+const provisioned = vi.hoisted(() => ({ calls: [] as string[] }));
+vi.mock('@pagespace/lib/onboarding/home-drive', async () => {
+  const { db: database } = await import('@pagespace/db/db');
+  const { drives: driveTable } = await import('@pagespace/db/schema/core');
+  return {
+    provisionHomeDriveIfNeeded: async (ownerId: string) => {
+      provisioned.calls.push(ownerId);
+      const [drive] = await database
+        .insert(driveTable)
+        .values({ name: 'Home', slug: `home-${crypto.randomUUID()}`, kind: 'HOME', ownerId, updatedAt: new Date() })
+        .returning({ id: driveTable.id });
+      return { driveId: drive.id, created: false };
+    },
+  };
+});
 
 vi.mock('server-only', () => ({}));
 // Redirects are built on the configured web origin, never the request's Host.
@@ -68,6 +86,7 @@ describe('/imago', () => {
     sessionService.createSession({ userId, type: 'user', scopes: ['*'], expiresInMs: 60 * 60 * 1000, authentication: null });
 
   beforeEach(async () => {
+    provisioned.calls = [];
     userId = crypto.randomUUID();
     await insertUser(userId);
   });
@@ -88,9 +107,9 @@ describe('/imago', () => {
 
     assert({
       given: 'a signed-in viewer who owns a standard drive and a Home drive',
-      should: 'send them to the Home drive’s chat',
-      actual: await destination(await signIn()),
-      expected: `/${homeId}?scope=all`,
+      should: 'send them to the Home drive’s chat, provisioning nothing',
+      actual: [await destination(await signIn()), provisioned.calls],
+      expected: [`/${homeId}?scope=all`, []],
     });
   });
 
@@ -98,13 +117,15 @@ describe('/imago', () => {
     const otherId = crypto.randomUUID();
     await insertUser(otherId);
     try {
-      await insertDrive('HOME', otherId);
+      const othersHome = await insertDrive('HOME', otherId);
+      const outcome = await destination(await signIn());
+      const [own] = await db.select({ id: drives.id }).from(drives).where(and(eq(drives.ownerId, userId), eq(drives.kind, 'HOME')));
 
       assert({
         given: 'a viewer with no Home drive while another user has one',
-        should: 'never send them to the other user’s Home drive',
-        actual: await destination(await signIn()),
-        expected: 'https://pagespace.ai/dashboard',
+        should: 'provision the viewer’s own Home and open it, never the other user’s, never classic',
+        actual: [outcome === `/${own?.id}?scope=all`, outcome === `/${othersHome}?scope=all`, provisioned.calls],
+        expected: [true, false, [userId]],
       });
     } finally {
       await db.delete(drives).where(eq(drives.ownerId, otherId));

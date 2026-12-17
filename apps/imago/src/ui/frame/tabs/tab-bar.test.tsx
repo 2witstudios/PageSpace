@@ -28,6 +28,7 @@ const client = createApiClient({
   fetch: async (input) => Response.json(PAGES[new URL(input, 'http://x').pathname] ?? {}, { status: 200 }),
   navigate: () => {},
   location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d1' }),
+  refreshSession: async () => false,
 });
 
 const render = () =>

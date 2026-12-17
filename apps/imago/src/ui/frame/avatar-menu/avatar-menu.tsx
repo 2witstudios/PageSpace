@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { signOut } from '@/lib/auth/sign-out';
+import { signOutOfBrowser } from '@/lib/auth/browser-sign-out';
 import { FeedbackDialog } from '@/retained/components/shared/FeedbackDialog';
 import { ThemeSwitcher } from '../../components/theme-switcher/theme-switcher';
 import { TextSizeSwitcher } from '../../components/text-size-switcher/text-size-switcher';
@@ -63,10 +63,7 @@ export function AvatarMenu({ active = false, drawer = false }: { readonly active
 
   const onSignOut = () => {
     setSigningOut(true);
-    void signOut({
-      fetch: (input, init) => window.fetch(input, init),
-      navigate: (url) => window.location.assign(url),
-    });
+    void signOutOfBrowser();
   };
 
   return (
