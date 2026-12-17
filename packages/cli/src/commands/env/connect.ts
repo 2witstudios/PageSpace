@@ -154,6 +154,13 @@ export interface EnvConnectHandlerDeps {
     policyContent: string;
     isApprovedRootAvailable: () => boolean;
     onStatus: (status: 'connected' | 'reconnecting' | 'revoked' | 'superseded') => void;
+    /**
+     * Receives a synchronous `endAll` that kills every command and terminal this
+     * worker started. Desktop restarts a worker that dies, and those run in their
+     * own process groups, so the worker calls it on exit: none outlives it to keep
+     * changing the folder under the replacement.
+     */
+    onRunning?: (endAll: () => void) => void;
   };
   readonly onStarted?: (controls: { connection: BridgeConnection; execRunner: ExecRunner }) => void;
 }
@@ -448,6 +455,10 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
     });
 
     if (deps.desktop) {
+      deps.desktop.onRunning?.(() => {
+        execRunner.killAll();
+        pty?.killAll();
+      });
       connection.start();
       return EXIT_SUCCESS;
     }

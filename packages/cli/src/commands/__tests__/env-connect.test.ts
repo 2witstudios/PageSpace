@@ -1006,6 +1006,19 @@ describe('pagespace env connect <enrollmentId>', () => {
     expect(h.exit).toHaveBeenCalledWith(EXIT_RUNTIME_ERROR);
   });
 
+  it('Desktop: hands the worker a way to end every command and terminal, so a worker that dies does not leave them running under its replacement', async () => {
+    let endAll: (() => void) | undefined;
+    const policyContent = JSON.stringify({ mode: 'ask', principals: ['u1'], ops: ['fs_read'], roots: ['/home/me/proj'], envAllowlist: [] });
+    const h = harness({
+      desktop: { policyContent, isApprovedRootAvailable: () => true, onStatus: () => undefined, onRunning: (end) => { endAll = end; } },
+    });
+    await h.handler(ctx(false).ctx, intent(['env', 'connect', 'enr_1']));
+    await flush();
+    expect(endAll).toBeTypeOf('function');
+    endAll?.();
+    expect(h.execRunner.killed).toBe(1);
+  });
+
   it('R9: after the server drops the socket, reconnects with a FRESH token and re-sends hello', async () => {
     const h = harness();
     const c = ctx(false);

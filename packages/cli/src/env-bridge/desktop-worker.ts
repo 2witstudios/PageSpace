@@ -97,6 +97,8 @@ export function runDesktopWorker() {
         policyContent: JSON.stringify(policy),
         isApprovedRootAvailable,
         onStatus: (status) => { if (process.connected) process.send?.(status); },
+        // 'exit' also fires on an uncaught exception, so a crashing worker takes its commands and terminals with it.
+        onRunning: (endAll) => { process.once('exit', endAll); },
       },
     });
     // Desktop pipes stderr into its rotating bridge log, so why a worker stopped survives the worker.
