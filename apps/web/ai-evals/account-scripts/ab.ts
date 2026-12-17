@@ -332,7 +332,8 @@ async function main() {
   const reps = Number(arg('reps') ?? 3);
   const wanted = arg('scenarios')?.split(',');
   const scenarios = SCENARIOS.filter((scenario) => wanted === undefined || wanted.includes(scenario.id));
-  const out = arg('out') ?? join(tmpdir(), `account-scripts-ab-${Date.now()}.json`);
+  // Default output goes in a fresh private directory (mkdtemp, mode 0700), never a predictable temp path.
+  const out = arg('out') ?? join(mkdtempSync(join(tmpdir(), 'account-scripts-ab-')), 'runs.json');
   const concurrency = Number(arg('concurrency') ?? 4);
   const jobs = models.flatMap((model) => scenarios.flatMap((scenario) => (['A', 'B'] as const).flatMap((arm) => Array.from({ length: reps }, (_, rep) => ({ model, scenario, arm, rep })))));
   const runs: Run[] = [];

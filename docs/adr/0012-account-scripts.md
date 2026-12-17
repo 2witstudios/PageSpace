@@ -66,7 +66,11 @@ agent wrote, rather than the model.
    - the conversation's own **driveless** session (global assistant or Imago), owned by the
      acting person, or
    - a drive session owned by the acting person in a drive **whose only member is that person**
-     (their Home drive, a solo drive).
+     (their Home drive, a solo drive). "Member" means the drive's audience as the permissions
+     layer computes it (`getDriveMemberUserIds` → `listDriveAudience`: the owner, accepted
+     members and members through an org role). That is exactly the set `decideAgentSessionAccess`
+     admits to a drive session, so anyone who could run code there is counted. A drive with no
+     audience (missing) is refused.
 
    A drive session or persistent environment in a shared drive is refused (`relay_shared_sandbox`).
    Any drive member can run code there, and a background process left by another member could

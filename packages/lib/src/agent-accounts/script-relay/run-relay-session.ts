@@ -55,6 +55,15 @@ const REFUSAL_MESSAGES: Readonly<Record<RelayRequestRefusal, string>> = {
   relay_limit_reached: 'This run has used its request limit; nothing more was sent. Split the work across runs.',
 };
 
+/** The longest a relay window may stay open, whatever the caller asks (ADR 0012 limits: ≤ 200 s, the bash maximum). */
+export const RELAY_MAX_WINDOW_MS = 200_000;
+
+/** Clamp the requested window to [1 ms, RELAY_MAX_WINDOW_MS]; a non-finite value gets the maximum. */
+export function relayWindowMs(requestedMs: number): number {
+  if (!Number.isFinite(requestedMs)) return RELAY_MAX_WINDOW_MS;
+  return Math.min(Math.max(Math.trunc(requestedMs), 1), RELAY_MAX_WINDOW_MS);
+}
+
 export function runRelaySession({
   exec,
   declaredAccountIds,
@@ -210,6 +219,6 @@ export function runRelaySession({
     });
     timer = setTimeout(() => {
       void finish('timeout', null);
-    }, timeoutMs);
+    }, relayWindowMs(timeoutMs));
   });
 }

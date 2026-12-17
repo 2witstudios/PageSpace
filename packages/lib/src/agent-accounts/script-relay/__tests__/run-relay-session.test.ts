@@ -6,7 +6,7 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import type { HttpRequestToolResult } from '../../to-http-request-tool-result';
-import { runRelaySession, type DuplexExec } from '../run-relay-session';
+import { relayWindowMs, RELAY_MAX_WINDOW_MS, runRelaySession, type DuplexExec } from '../run-relay-session';
 import type { RelayRequest } from '../decide-relay-request';
 
 class FakeExec implements DuplexExec {
@@ -159,5 +159,12 @@ describe('runRelaySession', () => {
     const running = runRelaySession({ exec, declaredAccountIds: ['a'], forward: vi.fn(), timeoutMs: 1_000, maxOutputBytes: 1_000 });
     exec.events.emit('error', new Error('socket closed'));
     expect((await running).outcome).toBe('transport_error');
+  });
+});
+
+describe('relayWindowMs', () => {
+  it('given any requested window, should clamp it to [1 ms, the 200 s bash maximum]', () => {
+    const actual = [5_000, 0, -10, 10_000_000, Number.POSITIVE_INFINITY, Number.NaN].map(relayWindowMs);
+    expect(actual).toEqual([5_000, 1, 1, RELAY_MAX_WINDOW_MS, RELAY_MAX_WINDOW_MS, RELAY_MAX_WINDOW_MS]);
   });
 });
