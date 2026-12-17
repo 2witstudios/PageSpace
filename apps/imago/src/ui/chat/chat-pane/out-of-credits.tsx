@@ -2,12 +2,13 @@
 
 // The out-of-credits alert in Imago's column (IMC-10.10): a turn refused with
 // out_of_credits (402) says so in the v3 look, offers the retained "Buy credits"
-// menu and, on cloud billing only, the Pro upsell that opens the plan page.
+// menu and, wherever a store may sell, the Pro upsell that opens the plan page
+// (Stripe on the web, In-App Purchase in the iOS app with StoreKit).
 
 import { useChatErrorStore } from '@/retained/stores/useChatErrorStore';
 import Link from '@/retained-adapters/link';
 import { BuyCreditsButton } from '@/retained/components/billing/BuyCreditsButton';
-import { isBillingEnabled } from '@/retained/lib/deployment-mode';
+import { useBillingVisibility } from '@/retained/hooks/useBillingVisibility';
 import { monthlyCreditsPhrase } from '@/retained/lib/subscription/credits';
 
 export const OUT_OF_CREDITS_COPY =
@@ -27,13 +28,15 @@ const upsellClass = 'text-sm font-medium text-accent-deep underline underline-of
 /** The alert for the shown conversation's out-of-credits cause; nothing for any other cause. */
 export function OutOfCreditsAlert({ conversationId }: { readonly conversationId: string | null }) {
   const cause = useChatErrorStore((state) => (conversationId ? (state.byConversationId[conversationId] ?? null) : null));
+  // False on billing-disabled deployments and on iOS binaries without StoreKit (guideline 3.1.1).
+  const { showPurchases } = useBillingVisibility();
   if (cause?.code !== 'out_of_credits') return null;
   return (
     <div role="alert" className={alertClass}>
       <p className={copyClass}>{OUT_OF_CREDITS_COPY}</p>
       <div className={actionsClass}>
         <BuyCreditsButton variant="default" size="sm" />
-        {isBillingEnabled() && (
+        {showPurchases && (
           <Link href={PLAN_HREF} className={upsellClass}>
             {UPGRADE_TO_PRO_LABEL}
           </Link>

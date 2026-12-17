@@ -15,11 +15,15 @@ import { ChatAttachmentsProvider } from './chat-attachments';
 import { useDriveStore } from '@/retained/hooks/useDrive';
 import { useParams } from 'next/navigation';
 import { useAuth } from '@/retained/hooks/useAuth';
+import { useAppleTransactionObserver } from '@/retained/hooks/useAppleTransactionObserver';
 
 /** Retained feature providers only: never the classic Layout or global chat. */
 export function RetainedProvider({ children, homeDriveId }: { children: ReactNode; homeDriveId?: string | null }) {
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, isAuthenticated } = useAuth();
   const userId = user?.id;
+  // iOS In-App Purchase: deliver renewals, Ask to Buy approvals, interrupted purchases and
+  // refunds to the server while the viewer is in Imago (classic mounts the same in Layout).
+  useAppleTransactionObserver(isAuthenticated);
   const params = useParams<{ driveId?: string }>();
   useEffect(() => {
     if (!userId || authLoading) return;

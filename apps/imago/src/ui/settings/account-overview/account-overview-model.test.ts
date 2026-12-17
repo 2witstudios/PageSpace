@@ -11,7 +11,7 @@ import {
 } from './account-overview-model';
 import { accountNav, type NavContext } from '../settings-nav/settings-nav';
 
-const cloud: NavContext = { isDesktop: false, showBilling: true, isNative: false, onPrem: false, hasOrganizations: false };
+const cloud: NavContext = { isDesktop: false, billingChannel: 'stripe', isNative: false, onPrem: false, hasOrganizations: false };
 
 describe('accountOf()', () => {
   test('the viewer identity from GET /api/account', () => {
@@ -105,7 +105,7 @@ describe('overviewGroups()', () => {
   });
 
   test('onprem hides Integrations and Google Calendar', () => {
-    const labels = overviewGroups(accountNav({ ...cloud, showBilling: false, onPrem: true }))
+    const labels = overviewGroups(accountNav({ ...cloud, billingChannel: 'none', onPrem: true }))
       .flatMap((group) => group.items.map((item) => item.label));
     assert({
       given: 'an onprem deployment without billing',
