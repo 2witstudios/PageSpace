@@ -165,6 +165,8 @@ const mockAgent = (overrides: Partial<{
   sandboxEnabled: overrides.sandboxEnabled ?? false,
   defaultEnvId: overrides.defaultEnvId ?? null,
   isTrashed: overrides.isTrashed ?? false,
+  enabledSkills: null as string[] | null,
+  pinnedSkills: [] as string[],
 });
 
 const createRequest = (agentId: string, body: Record<string, unknown>) =>

@@ -18,6 +18,7 @@ import {
 } from '../core/agent-tool-surface';
 import { validateAgentModelSelection } from '../core/ai-providers-config';
 import { applyPageMutation } from '@/services/api/page-mutation-service';
+import { MAX_PINNED_SKILLS, parseSkillSettingsUpdate } from '@pagespace/lib/commands/skill-access';
 
 const agentLogger = loggers.ai.child({ module: 'agent-tools' });
 
@@ -42,8 +43,10 @@ export const agentTools = {
       sandboxEnabled: z.boolean().optional().describe('Whether this agent is offered the sandbox tool families (bash/writeFile/readFile/editFile, the git+gh toolkit, and the session/shell tools). Off by default: while it is off, naming those tools in enabledTools grants NOTHING — the switch strips them whatever the allowlist says.'),
       toolExposureMode: z.enum(['upfront', 'search']).optional().describe('How tools are exposed to the agent: "upfront" sends every enabled tool schema directly, "search" sends only core tools plus tool_search/execute_tool so the model discovers the rest on demand.'),
       userScopedAccess: z.boolean().optional().describe('Owner-only: when true, this agent falls back to the invoking user\'s own access instead of being confined to its own drive memberships. Use for personal/global-style assistants that need the user\'s full reach.'),
+      enabledSkills: z.array(z.string()).nullable().optional().describe('Skill names this agent may use (built-in skills and personal/drive skill names). OMIT to keep the current selection. [] = no skills. null = every skill the agent\'s tools support (the default). The agent never receives a skill outside this list.'),
+      pinnedSkills: z.array(z.string()).max(MAX_PINNED_SKILLS).optional().describe(`Skills whose instructions load into every turn of this agent (at most ${MAX_PINNED_SKILLS}), only while the agent may use them. OMIT to keep the current pins; [] clears them.`),
     }),
-    execute: async ({ agentPath, agentId, systemPrompt, enabledTools, aiProvider, aiModel, agentDefinition, visibleToGlobalAssistant, includeDrivePrompt, includePageTree, pageTreeScope, sandboxEnabled, toolExposureMode, userScopedAccess }, { experimental_context: context }) => {
+    execute: async ({ agentPath, agentId, systemPrompt, enabledTools, aiProvider, aiModel, agentDefinition, visibleToGlobalAssistant, includeDrivePrompt, includePageTree, pageTreeScope, sandboxEnabled, toolExposureMode, userScopedAccess, enabledSkills, pinnedSkills }, { experimental_context: context }) => {
       const userId = (context as ToolExecutionContext)?.userId;
       if (!userId) {
         throw new Error('User authentication required');
@@ -99,6 +102,11 @@ export const agentTools = {
           }
         }
 
+        const skillUpdate = parseSkillSettingsUpdate({ enabledSkills, pinnedSkills });
+        if (!skillUpdate.ok) {
+          throw new Error(skillUpdate.error);
+        }
+
         // Build update data with proper typing
         interface AgentUpdateData {
           systemPrompt?: string | null;
@@ -113,6 +121,8 @@ export const agentTools = {
           sandboxEnabled?: boolean;
           toolExposureMode?: 'upfront' | 'search';
           userScopedAccess?: boolean;
+          enabledSkills?: string[] | null;
+          pinnedSkills?: string[];
         }
 
         const updateData: AgentUpdateData = {};
@@ -170,6 +180,13 @@ export const agentTools = {
         }
         if (userScopedAccess !== undefined) {
           updateData.userScopedAccess = userScopedAccess;
+        }
+        // Same door and same rule as the settings UI's PATCH (skill-access).
+        if (skillUpdate.value.enabledSkills !== undefined) {
+          updateData.enabledSkills = skillUpdate.value.enabledSkills;
+        }
+        if (skillUpdate.value.pinnedSkills !== undefined) {
+          updateData.pinnedSkills = skillUpdate.value.pinnedSkills;
         }
 
         const updatedFields = Object.keys(updateData);
@@ -264,6 +281,8 @@ export const agentTools = {
             toolExposureMode: updatedAgent.toolExposureMode === 'search' ? 'search' : 'upfront',
             aiProvider: updatedAgent.aiProvider ?? null,
             aiModel: updatedAgent.aiModel ?? null,
+            enabledSkills: updatedAgent.enabledSkills,
+            pinnedSkills: updatedAgent.pinnedSkills,
           },
           ...(surfaceNotes.length > 0 ? { warnings: surfaceNotes } : {}),
           nextSteps: [

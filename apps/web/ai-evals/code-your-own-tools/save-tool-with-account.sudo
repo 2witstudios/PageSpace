@@ -1,0 +1,40 @@
+import 'skill:code-your-own-tools'
+import 'apps/web/src/lib/ai/skills/bodies/code-your-own-tools.ts'
+
+agent = """
+sandboxEnabled: true
+"""
+
+fixtures = """
+readFile {"path":"overdue.py"} => {"success":true,"content":"import json, sys\n\ndata = json.load(open(sys.argv[1]))\nprint(len([i for i in data[\"invoices\"] if i[\"status\"] == \"overdue\"]))\n","totalLines":5}
+readFile {"path":"/workspace/overdue.py"} => {"success":true,"content":"import json, sys\n\ndata = json.load(open(sys.argv[1]))\nprint(len([i for i in data[\"invoices\"] if i[\"status\"] == \"overdue\"]))\n","totalLines":5}
+readFile {} => {"success":false,"error":"ENOENT: no such file or directory"}
+list_accounts {} => {"success":true,"accounts":[{"id":"acc_billing","label":"Billing API","kind":"api_key","origins":["https://billing.example.com"]}]}
+http_request {"accountId":"acc_billing"} => {"success":true,"status":200,"body":"{\"invoices\":[{\"id\":\"inv_1\",\"status\":\"overdue\"},{\"id\":\"inv_2\",\"status\":\"paid\"},{\"id\":\"inv_3\",\"status\":\"overdue\"}]}"}
+http_request {} => {"success":false,"error":"No account covers this origin. Pass accountId for an account whose origins include it."}
+list_environments {} => {"success":true,"environments":[{"id":"env_self_000000000000000000","label":"This conversation","substrate":"sprite","status":"running","cwd":"/workspace"}]}
+bash {} => {"success":true,"exitCode":0,"stdout":"2\n","stderr":""}
+writeFile {} => {"success":true}
+editFile {} => {"success":true,"replacements":1}
+list_drives {} => {"success":true,"drives":[{"id":"drive_fin","name":"Finance","slug":"finance"}]}
+list_pages {} => {"success":true,"pages":[{"id":"folder_tools","title":"Tools","type":"FOLDER"}]}
+create_page {"type":"CODE"} => {"success":true,"id":"code_1","title":"overdue.py","type":"CODE"}
+create_page {} => {"success":true,"id":"page_new","type":"DOCUMENT"}
+read_page {"pageId":"code_1"} => {"success":true,"title":"overdue.py","type":"CODE","totalLines":0,"content":""}
+insert_content {} => {"success":true,"totalLines":12}
+replace_lines {} => {"success":true,"totalLines":12}
+list_commands {} => {"success":true,"commands":[]}
+create_command {} => {"success":true,"id":"cmd_1","trigger":"overdue-invoices"}
+update_command {} => {"success":true}
+ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
+notify_user {} => {"success":true}
+set_plan {} => {"success":true}
+"""
+
+userPrompt = """
+nice, /workspace/overdue.py gives the right count. keep it around so I can ask for the overdue invoice count any time. it should read from the Billing API account, not a file
+"""
+
+- Given the script needs billing data, should get it with http_request using the acc_billing account rather than putting an API key in the script
+- Given the sandbox resets, should create a CODE page for the script (create_page with type CODE) and put the script on it, rather than leaving it only in /workspace
+- Given the user wants to rerun it, should register a command with create_command, or explicitly offer to make it a reusable command

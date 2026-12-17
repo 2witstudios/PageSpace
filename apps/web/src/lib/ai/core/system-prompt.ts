@@ -9,6 +9,7 @@ import { hasSandboxComputeTools, SESSION_FAMILY_TOOL_NAMES } from './tool-filter
 import { ADDRESSED_SANDBOX_TOOL_NAMES, LIST_ENVIRONMENTS_TOOL_NAME } from '../tools/sandbox-tools';
 import { buildSelfExtensionPrompt } from './self-extension-prompt';
 import { isCallableToolKey } from '@pagespace/lib/callable-tools/callable-tool-core';
+import type { AgentSkillSettings } from '@pagespace/lib/commands/skill-access';
 
 export interface PersonalizationInfo {
   bio?: string;
@@ -535,7 +536,8 @@ export function buildSystemPrompt(
   isReadOnly: boolean = false,
   personalization?: PersonalizationInfo,
   codeExecutionEnabled: boolean = false,
-  allowedToolNames?: string[]
+  allowedToolNames?: string[],
+  skills?: AgentSkillSettings
 ): string {
   const personalizationPrompt = buildPersonalizationPrompt(personalization);
   const hasSandboxTools = allowedToolNames === undefined || hasSandboxComputeTools(allowedToolNames);
@@ -553,7 +555,7 @@ export function buildSystemPrompt(
     BEHAVIOR_PROMPT,
     isReadOnly ? READ_ONLY_CONSTRAINT : null,
     allowedToolNames === undefined || allowedToolNames.includes('read_page') ? FILE_VISION_PROMPT : null,
-    isReadOnly ? null : buildSelfExtensionPrompt(allowedToolNames) || null,
+    isReadOnly ? null : buildSelfExtensionPrompt(allowedToolNames, skills) || null,
     includeSandboxInstructions ? buildSandboxInstructions(allowedToolNames) : null,
   ].filter(Boolean);
 

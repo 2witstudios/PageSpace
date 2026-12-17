@@ -141,8 +141,10 @@ const SPEC = path.join(repoRoot(), 'docs/2.0-architecture/agent-sessions.md');
  * 157 → 159 (execute-tool hardening): both turns hand `streamText` the same
  * `repairDeferredToolCall`, defined once in `execute-tool-envelope.ts`. The two new identical
  * lines are that shared module's import and the one `experimental_repairToolCall` field.
+ * 159 → 158 (skill-permissions): the page turn now picks its skill settings per agent, so one
+ * previously shared skill-catalog line differs between the turns.
  */
-const RECORDED_IDENTICAL_LINES = 159;
+const RECORDED_IDENTICAL_LINES = 158;
 
 /** Substantive lines: no blanks, no comments, trimmed. */
 const substantiveLines = (file: string): string[] =>

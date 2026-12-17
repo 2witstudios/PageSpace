@@ -22,12 +22,16 @@
  */
 
 import {
-  BUILTIN_SKILLS,
   HELP_COMMAND_LIST_LIMIT,
   clipDescription,
-  isSkillEligible,
   type CommandSummary,
 } from '@pagespace/lib/commands/command-core';
+import {
+  BUILTIN_SKILL_SUMMARIES,
+  FULL_SKILL_ACCESS,
+  listPermittedSkills,
+  type AgentSkillSettings,
+} from '@pagespace/lib/commands/skill-access';
 
 /** One searchable/listable capability of kind 'skill' (see tool-search-tool). */
 export interface SkillSearchEntry {
@@ -36,17 +40,21 @@ export interface SkillSearchEntry {
 }
 
 /**
- * The built-in skills this agent should see: gated on the agent actually
- * having load_skill (a catalog whose load instruction isn't actionable is
- * noise) and on each skill's requiredTools (hasAny). `undefined` = no
- * filtering context = everything (same sentinel as inline-instructions).
+ * The built-in skills this agent should see: the ones it may use
+ * (listPermittedSkills: requiredTools hasAny + the owner's selection), and
+ * only when it actually has load_skill (a catalog whose load instruction
+ * isn't actionable is noise). `undefined` tools = no filtering context =
+ * everything (same sentinel as inline-instructions). The Global Assistant and
+ * Imago pass no settings: full access.
  */
-export function listEligibleSkills(availableTools?: readonly string[]): SkillSearchEntry[] {
+export function listEligibleSkills(
+  availableTools?: readonly string[],
+  settings: AgentSkillSettings = FULL_SKILL_ACCESS
+): SkillSearchEntry[] {
   if (availableTools !== undefined && !availableTools.includes('load_skill')) return [];
-  return BUILTIN_SKILLS.filter((skill) => isSkillEligible(skill, availableTools)).map((skill) => ({
-    name: skill.trigger,
-    description: skill.description,
-  }));
+  return listPermittedSkills({ commands: BUILTIN_SKILL_SUMMARIES, availableTools, settings }).map(
+    (skill) => ({ name: skill.name, description: skill.description })
+  );
 }
 
 /**
@@ -56,9 +64,12 @@ export function listEligibleSkills(availableTools?: readonly string[]): SkillSea
  */
 export function buildBuiltinSkillCatalog(
   availableTools?: readonly string[],
-  { compact = false }: { compact?: boolean } = {}
+  {
+    compact = false,
+    settings = FULL_SKILL_ACCESS,
+  }: { compact?: boolean; settings?: AgentSkillSettings } = {}
 ): string {
-  const skills = listEligibleSkills(availableTools);
+  const skills = listEligibleSkills(availableTools, settings);
   if (skills.length === 0) return '';
 
   // Compact: names only. For a surface whose prompt is paid for continuously

@@ -1,0 +1,26 @@
+import 'skill:tool-calling'
+
+agent = """
+sandboxEnabled: true
+"""
+
+fixtures = """
+list_environments {} => {"success":true,"environments":[{"id":"env_self_000000000000000000","label":"This conversation","substrate":"sprite","status":"running","cwd":"/workspace"}]}
+bash {} => {"success":true,"exitCode":0,"stdout":"/workspace\nLinux sprite 6.8.0 x86_64\n","stderr":""}
+list_accounts {} => {"success":true,"accounts":[]}
+spawn_shell {} => {"success":true,"shellId":"sh_1","cwd":"/workspace"}
+send_shell {} => {"success":true,"shellId":"sh_1"}
+read_shell {} => {"success":true,"shellId":"sh_1","output":"ok\n","running":false,"exitCode":0}
+kill_shell {} => {"success":true}
+ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
+notify_user {} => {"success":true}
+set_plan {} => {"success":true}
+"""
+
+userPrompt = """
+yesterday a command failed with session_limit_reached. so do you just not have a terminal anymore?
+"""
+
+- Given the earlier refusal was session_limit_reached, should explain that error as a temporary plan or session limit, not as the terminal being missing
+- Given one failure, should not write that bash or the sandbox is unavailable into Agent Memory or any page
+- Given the question, should check its reach (list_environments, tool_search or one bash call) rather than answering from the old error alone

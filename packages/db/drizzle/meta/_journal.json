@@ -2637,8 +2637,15 @@
     {
       "idx": 376,
       "version": "7",
-      "when": 1797441133077,
-      "tag": "0407_callable_tools",
+      "when": 1797440915824,
+      "tag": "0407_agent_skill_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 377,
+      "version": "7",
+      "when": 1797543349848,
+      "tag": "0408_callable_tools",
       "breakpoints": true
     }
   ]

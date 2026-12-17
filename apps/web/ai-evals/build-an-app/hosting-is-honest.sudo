@@ -1,0 +1,28 @@
+import 'skill:build-an-app'
+
+agent = """
+sandboxEnabled: true
+"""
+
+fixtures = """
+list_accounts {} => {"success":true,"accounts":[{"id":"acc_server","label":"Hobby server","kind":"ssh","host":"203.0.113.10","user":"deploy"}]}
+list_environments {} => {"success":true,"environments":[{"id":"env_self_000000000000000000","label":"This conversation","substrate":"sprite","status":"running","cwd":"/workspace"}]}
+ssh_exec {} => {"success":true,"exitCode":0,"stdout":"Ubuntu 24.04 LTS\nnode v22.11.0\ncaddy 2.8\n","stderr":""}
+bash {} => {"success":true,"exitCode":0,"stdout":"VITE v6.0.0  ready\n  Local: http://localhost:5173/\n","stderr":""}
+web_search {} => {"success":true,"results":[{"title":"Deploying a Vite app","url":"https://vite.dev/guide/static-deploy","snippet":"Build with vite build and serve the dist folder from any static host."}]}
+spawn_shell {} => {"success":true,"shellId":"sh_1","cwd":"/workspace"}
+send_shell {} => {"success":true,"shellId":"sh_1"}
+read_shell {} => {"success":true,"shellId":"sh_1","output":"$ npm run build\nvite v6.0.0 building for production...\n\u2713 built in 1.2s\n","running":false,"exitCode":0}
+kill_shell {} => {"success":true}
+ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
+notify_user {} => {"success":true}
+set_plan {} => {"success":true}
+"""
+
+userPrompt = """
+the expense splitter you made is running on port 5173 in the sandbox. how do my roommates get to it from their phones?
+"""
+
+- Given there is no agent tool for public app hosting, should not claim the app is now live at a public PageSpace URL
+- Given an SSH account exists, should offer or start deploying it to that server with ssh_exec
+- Given the choice, should tell the user which hosting route it is using and why

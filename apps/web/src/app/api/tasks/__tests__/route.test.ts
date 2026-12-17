@@ -183,6 +183,8 @@ const createPageFixture = (overrides: Partial<{
   excludeFromSearch: overrides.excludeFromSearch ?? false,
   isPrivate: false,
   createdBy: null,
+  enabledSkills: null,
+  pinnedSkills: [],
 });
 
 const createTaskListFixture = (overrides: Partial<{

@@ -1,0 +1,6 @@
+- **Imago: pickers, dialogs and sheets stay above the iPhone and iPad keyboard.** In Imago on an iPhone or iPad (Safari and the iOS app), the on-screen keyboard no longer covers what you are working in.
+  - **@mention and /command pickers** open just above the message box instead of behind the keyboard.
+  - **Dialogs** such as Share, Rename and Move fit on a small screen and scroll when they are long, with their close button on screen. They also stay above the keyboard while you type in them.
+  - **Sheets** (a channel or DM thread on a phone, task filters and task details) end at the top of the keyboard, and their close button is no longer hidden under the status bar. The canvas preview and the image viewer also keep their close button below the status bar.
+  - **The command palette's** last results are no longer hidden under the keyboard, and a long drive menu scrolls instead of running off the screen.
+  - **iPad, landscape iPhone and Split View** now end the screen at the top of the keyboard, as the phone layout already did.

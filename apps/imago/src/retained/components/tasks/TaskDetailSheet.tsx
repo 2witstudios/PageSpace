@@ -152,7 +152,7 @@ export function TaskDetailSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="bottom"
-        className="rounded-t-2xl max-h-[85vh] pb-[calc(1rem+env(safe-area-inset-bottom))]"
+        className="rounded-t-2xl max-h-[calc(var(--visual-viewport-height,100vh)*0.85)] pb-[calc(1rem+var(--safe-bottom-offset,0px))]"
       >
         <SheetHeader className="px-5 pt-3 pb-0">
           {/* Drag handle */}

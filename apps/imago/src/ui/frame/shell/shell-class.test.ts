@@ -19,9 +19,9 @@ describe('shell frame classes', () => {
   test('the frame', () => {
     assert({
       given: 'the shell',
-      should: 'fill the viewport as one row on the spine’s blue that never scrolls',
+      should: 'fill the viewport as one row on the spine’s blue that never scrolls, positioned so a keyboard frame’s inline top applies',
       actual: shellClass,
-      expected: 'flex h-dvh w-full overflow-hidden bg-spine',
+      expected: 'relative flex h-dvh w-full overflow-hidden bg-spine',
     });
   });
 

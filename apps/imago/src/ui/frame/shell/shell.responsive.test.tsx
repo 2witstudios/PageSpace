@@ -652,7 +652,7 @@ describe('Shell resize seams (classic resizable panels)', () => {
   });
 });
 
-describe('Shell on a phone with the on-screen keyboard up', () => {
+describe('Shell with the on-screen keyboard up', () => {
   /** iOS Safari's model: the layout viewport never shrinks for the keyboard, only the visual one. */
   const viewport = { height: 844, offsetTop: 0, listeners: [] as (() => void)[] };
   const fire = () => act(() => viewport.listeners.forEach((listener) => listener()));
@@ -707,16 +707,48 @@ describe('Shell on a phone with the on-screen keyboard up', () => {
     });
   });
 
-  test('above a phone the frame is left to the layout viewport', () => {
-    setWidth(1440);
+  test('the tablet tiers follow the keyboard too: iPad, landscape iPhone, Split View above 600px', () => {
+    const heights = [700, 1024, 1366].map((width) => {
+      setWidth(width);
+      viewport.height = 844;
+      render('/drive-1');
+      viewport.height = 500;
+      fire();
+      const shown = [frame()?.dataset.tier, frame()?.style.height, frame()?.hasAttribute('data-keyboard')];
+      viewport.height = 844;
+      fire();
+      return shown;
+    });
+    assert({
+      given: 'the shell at 700px (narrow), 1024px (overlay) and 1366px (desktop) with the keyboard leaving 500px',
+      should: 'end the frame at the keyboard on every tier, as the phone does',
+      actual: heights,
+      expected: [['narrow', '500px', true], ['overlay', '500px', true], ['desktop', '500px', true]],
+    });
+  });
+
+  test('overlays outside the frame (dialogs, sheets, pickers) read the keyboard from the root', () => {
     render('/drive-1');
+    const root = document.documentElement;
+    const read = () => [
+      root.hasAttribute('data-keyboard'),
+      root.style.getPropertyValue('--visual-viewport-top'),
+      root.style.getPropertyValue('--visual-viewport-height'),
+      root.style.getPropertyValue('--keyboard-inset'),
+    ];
+    const closed = read();
     viewport.height = 500;
+    viewport.offsetTop = 40;
+    fire();
+    const open = read();
+    viewport.height = 844;
+    viewport.offsetTop = 0;
     fire();
     assert({
-      given: 'a desktop window whose visual viewport shrinks',
-      should: 'not size the frame',
-      actual: frame()?.style.height,
-      expected: '',
+      given: 'the keyboard opening to leave 500px panned 40px down, then closing',
+      should: 'mark the root and publish the visible box and the keyboard inset, then clear them all',
+      actual: [closed, open, read()],
+      expected: [[false, '', '', ''], [true, '40px', '500px', '304px'], [false, '', '', '']],
     });
   });
 });

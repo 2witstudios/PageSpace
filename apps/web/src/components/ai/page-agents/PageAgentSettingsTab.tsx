@@ -26,6 +26,7 @@ import { AgentDreamsPanel, fetchAgentDreams } from './AgentDreamsPanel';
 import { AgentAccountsPanel } from '@/components/agent-accounts/AgentAccountsPanel';
 import { ImagoAccountsPanel } from '@/components/agent-accounts/ImagoAccountsPanel';
 import { AgentScheduledPanel } from './AgentScheduledPanel';
+import { AgentSkillsCard, type SelectableSkillOption } from './AgentSkillsCard';
 import {
   AgentSettingsMenu,
   type AgentSettingsCategory,
@@ -48,6 +49,10 @@ interface AgentConfig {
   sandboxEnabled?: boolean;
   defaultEnvId?: string | null;
   dreamEnabled?: boolean;
+  /** null = every skill the agent's tools support. */
+  enabledSkills?: string[] | null;
+  pinnedSkills?: string[];
+  availableSkills?: SelectableSkillOption[];
 }
 
 interface PageAgentSettingsTabProps {
@@ -135,6 +140,8 @@ interface FormData {
   sandboxEnabled: boolean;
   defaultEnvId: string | null;
   dreamEnabled: boolean;
+  enabledSkills: string[] | null;
+  pinnedSkills: string[];
 }
 
 const SETTINGS_ITEMS: AgentSettingsMenuItem[] = [
@@ -153,7 +160,7 @@ const SETTINGS_ITEMS: AgentSettingsMenuItem[] = [
   {
     key: 'tools',
     title: 'Tools',
-    description: 'Sandbox, default tools, and tool exposure',
+    description: 'Sandbox, default tools, skills, and tool exposure',
     icon: Wrench,
   },
   {
@@ -261,6 +268,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       sandboxEnabled: config?.sandboxEnabled ?? false,
       defaultEnvId: config?.defaultEnvId ?? null,
       dreamEnabled: config?.dreamEnabled ?? false,
+      enabledSkills: config?.enabledSkills ?? null,
+      pinnedSkills: config?.pinnedSkills ?? [],
     }
   });
 
@@ -344,6 +353,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       sandboxEnabled: config.sandboxEnabled ?? false,
       defaultEnvId: config.defaultEnvId ?? null,
       dreamEnabled: config.dreamEnabled ?? false,
+      enabledSkills: config.enabledSkills ?? null,
+      pinnedSkills: config.pinnedSkills ?? [],
     });
   }, [config, reset, selectedProvider, selectedModel, formIsDirty]);
 
@@ -398,6 +409,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       if (dirtyFields.sandboxEnabled) dirtyPatch.sandboxEnabled = data.sandboxEnabled;
       if (dirtyFields.defaultEnvId) dirtyPatch.defaultEnvId = data.defaultEnvId;
       if (dirtyFields.dreamEnabled) dirtyPatch.dreamEnabled = data.dreamEnabled;
+      if (dirtyFields.enabledSkills) dirtyPatch.enabledSkills = data.enabledSkills;
+      if (dirtyFields.pinnedSkills) dirtyPatch.pinnedSkills = data.pinnedSkills;
       const requestData = {
         ...dirtyPatch,
         ...(providerOrModelTouched && { aiProvider: resolvedProvider, aiModel: resolvedModel }),
@@ -524,6 +537,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
 
   // Watch enabledTools for the count display
   const enabledTools = watch('enabledTools', []);
+  const enabledSkills = watch('enabledSkills');
+  const pinnedSkills = watch('pinnedSkills', []);
 
   // The sandbox switch gates the sandbox tool families out of the Default
   // Tools list (the old machineAccess/MACHINE_TOOL_NAMES behaviour). The
@@ -1044,6 +1059,18 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
             </p>
           </CardContent>
         </Card>
+
+        {/* Skills: Imago, like the Global Assistant, always has every skill. */}
+        {!builtin.isLoading && builtin.imagoPageId !== pageId && (
+          <AgentSkillsCard
+            availableSkills={config?.availableSkills ?? []}
+            enabledSkills={enabledSkills ?? null}
+            pinnedSkills={pinnedSkills ?? []}
+            enabledTools={enabledTools}
+            onEnabledSkillsChange={(next) => setValue('enabledSkills', next, { shouldDirty: true })}
+            onPinnedSkillsChange={(next) => setValue('pinnedSkills', next, { shouldDirty: true })}
+          />
+        )}
 
         {/* Tool Exposure Mode */}
         <Card>

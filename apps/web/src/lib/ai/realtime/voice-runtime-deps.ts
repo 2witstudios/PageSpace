@@ -35,7 +35,14 @@ import { buildActivePlanPrompt, getActivePlan } from '@/lib/ai/core/plan-binding
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
 import { readMessageText } from '@/lib/ai/core/message-utils';
 import { canPrincipalViewPage, type AuthResult } from '@/lib/auth';
-import { buildRealtimeToolSet, type ToolAllowlist } from './tools';
+import { buildRealtimeToolExposure, type ToolAllowlist } from './tools';
+import {
+  agentSkillSettings,
+  FULL_SKILL_ACCESS,
+  type AgentSkillSettings,
+} from '@pagespace/lib/commands/skill-access';
+
+const NO_SKILLS: AgentSkillSettings = { enabledSkills: [], pinnedSkills: [] };
 import { buildVoiceCallContext, type VoiceSystemContextDeps } from './system-context';
 import type { BindingLoaderDeps, SeedConversation, AgentPage } from './binding-loader';
 import type { VoiceSpendDeps } from './voice-spend';
@@ -85,6 +92,8 @@ const loadAgentPage = async (pageId: string): Promise<AgentPage | undefined> => 
       systemPrompt: pages.systemPrompt,
       enabledTools: pages.enabledTools,
       sandboxEnabled: pages.sandboxEnabled,
+      enabledSkills: pages.enabledSkills,
+      pinnedSkills: pages.pinnedSkills,
     })
     .from(pages)
     .where(eq(pages.id, pageId));
@@ -96,6 +105,7 @@ const loadAgentPage = async (pageId: string): Promise<AgentPage | undefined> => 
         systemPrompt: row.systemPrompt,
         enabledTools: Array.isArray(row.enabledTools) ? (row.enabledTools as string[]) : null,
         sandboxEnabled: Boolean(row.sandboxEnabled),
+        skills: agentSkillSettings(row),
       }
     : undefined;
 };
@@ -275,14 +285,20 @@ export const voiceToolDispatchDeps = async (
   const allowlist: ToolAllowlist = assistant?.enabledTools ?? null;
   // Fail CLOSED on a page that cannot be read: an agent whose row is gone is
   // not an agent whose sandbox access we can vouch for.
-  const sandboxEnabled = assistant
-    ? ((await loadAgentPage(assistant.agentPageId))?.sandboxEnabled ?? false)
-    : true;
+  const agent = assistant ? await loadAgentPage(assistant.agentPageId) : undefined;
+  const sandboxEnabled = assistant ? (agent?.sandboxEnabled ?? false) : true;
+  // Skills fail closed the same way: an unreadable agent may load none.
+  const skills = assistant ? (agent?.skills ?? NO_SKILLS) : FULL_SKILL_ACCESS;
+  const exposure = buildRealtimeToolExposure(
+    filterToolsForSandboxEnablement(buildPageSpaceTools(), sandboxEnabled) as ToolSet,
+    allowlist,
+    skills,
+  );
   return {
-    tools: buildRealtimeToolSet(
-      filterToolsForSandboxEnablement(buildPageSpaceTools(), sandboxEnabled) as ToolSet,
-      allowlist,
-    ),
+    tools: exposure.tools,
+    ...(assistant
+      ? { skillAccess: { settings: skills, availableTools: exposure.allowedToolNames } }
+      : {}),
     logger: loggers.ai,
   };
 };

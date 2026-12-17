@@ -164,6 +164,8 @@ describe('agent-tools', () => {
         sandboxEnabled: false,
         toolExposureMode: 'upfront' as const,
         userScopedAccess: false,
+        enabledSkills: null,
+        pinnedSkills: [],
         revision: 1,
       };
       mockAgentRepository.findById.mockResolvedValue(mockAgent);
@@ -208,6 +210,8 @@ describe('agent-tools', () => {
         sandboxEnabled: false,
         toolExposureMode: 'upfront' as const,
         userScopedAccess: false,
+        enabledSkills: null,
+        pinnedSkills: [],
         revision: 1,
       };
       mockAgentRepository.findById.mockResolvedValue(mockAgent);
@@ -254,6 +258,8 @@ describe('agent-tools', () => {
         sandboxEnabled: false,
         toolExposureMode: 'upfront' as const,
         userScopedAccess: false,
+        enabledSkills: null,
+        pinnedSkills: [],
         revision: 2,
       };
       const updatedMockAgent = {
@@ -319,7 +325,7 @@ describe('agent-tools', () => {
         systemPrompt: null, enabledTools: ['read_page'], aiProvider: null, aiModel: null,
         agentDefinition: null, visibleToGlobalAssistant: false, includeDrivePrompt: false,
         includePageTree: false, pageTreeScope: null, sandboxEnabled: false,
-        toolExposureMode: 'upfront' as const, userScopedAccess: false, revision: 2,
+        toolExposureMode: 'upfront' as const, userScopedAccess: false, enabledSkills: null, pinnedSkills: [], revision: 2,
       };
       mockAgentRepository.findById
         .mockResolvedValueOnce(mockAgent)
@@ -344,7 +350,7 @@ describe('agent-tools', () => {
         systemPrompt: null, enabledTools: [] as string[], aiProvider: null, aiModel: null,
         agentDefinition: null, visibleToGlobalAssistant: false, includeDrivePrompt: false,
         includePageTree: false, pageTreeScope: null, sandboxEnabled: false,
-        toolExposureMode: 'upfront' as const, userScopedAccess: false, revision: 2,
+        toolExposureMode: 'upfront' as const, userScopedAccess: false, enabledSkills: null, pinnedSkills: [], revision: 2,
       };
       mockAgentRepository.findById
         .mockResolvedValueOnce(mockAgent)
@@ -367,7 +373,7 @@ describe('agent-tools', () => {
         systemPrompt: 'Old prompt', enabledTools: ['read_page'], aiProvider: null, aiModel: null,
         agentDefinition: null, visibleToGlobalAssistant: false, includeDrivePrompt: false,
         includePageTree: false, pageTreeScope: null, sandboxEnabled: false,
-        toolExposureMode: 'upfront' as const, userScopedAccess: false, revision: 2,
+        toolExposureMode: 'upfront' as const, userScopedAccess: false, enabledSkills: null, pinnedSkills: [], revision: 2,
       };
       mockAgentRepository.findById
         .mockResolvedValueOnce(mockAgent)
@@ -402,6 +408,8 @@ describe('agent-tools', () => {
         sandboxEnabled: false,
         toolExposureMode: 'upfront' as const,
         userScopedAccess: false,
+        enabledSkills: null,
+        pinnedSkills: [],
         revision: 3,
       };
       const updatedMockAgent = {
@@ -472,6 +480,8 @@ describe('agent-tools', () => {
         sandboxEnabled: false,
         toolExposureMode: 'upfront' as const,
         userScopedAccess: false,
+        enabledSkills: null,
+        pinnedSkills: [],
         revision: 1,
       };
       mockAgentRepository.findById.mockResolvedValue(mockAgent);
@@ -517,6 +527,8 @@ describe('agent-tools', () => {
         sandboxEnabled: false,
         toolExposureMode: 'upfront' as const,
         userScopedAccess: false,
+        enabledSkills: null,
+        pinnedSkills: [],
         revision: 1,
       };
       mockAgentRepository.findById.mockResolvedValue(mockAgent);
@@ -555,6 +567,8 @@ describe('agent-tools', () => {
         sandboxEnabled: false,
         toolExposureMode: 'upfront' as const,
         userScopedAccess: false,
+        enabledSkills: null,
+        pinnedSkills: [],
         revision: 1,
       };
       mockAgentRepository.findById.mockResolvedValue(mockAgent);
@@ -593,6 +607,8 @@ describe('agent-tools', () => {
         sandboxEnabled: false,
         toolExposureMode: 'upfront' as const,
         userScopedAccess: false,
+        enabledSkills: null,
+        pinnedSkills: [],
         revision: 1,
       };
       const updatedMockAgent = {
@@ -645,6 +661,8 @@ describe('agent-tools', () => {
         sandboxEnabled: false,
         toolExposureMode: 'upfront' as const,
         userScopedAccess: false,
+        enabledSkills: null,
+        pinnedSkills: [],
         revision: 4,
       };
       mockAgentRepository.findById.mockResolvedValue(mockAgent);
@@ -712,6 +730,8 @@ describe('agent-tools', () => {
         sandboxEnabled: false,
         toolExposureMode: 'upfront' as const,
         userScopedAccess: false,
+        enabledSkills: null,
+        pinnedSkills: [],
         revision: 1,
       };
       mockAgentRepository.findById.mockResolvedValue(mockAgent);
@@ -753,6 +773,8 @@ describe('agent-tools', () => {
         sandboxEnabled: false,
         toolExposureMode: 'upfront' as const,
         userScopedAccess: false,
+        enabledSkills: null,
+        pinnedSkills: [],
         revision: 1,
       };
       const updatedMockAgent = { ...mockAgent, userScopedAccess: true, revision: 2 };
@@ -808,6 +830,8 @@ describe('agent-tools', () => {
         sandboxEnabled: false,
         toolExposureMode: 'upfront' as 'upfront' | 'search',
         userScopedAccess: false,
+        enabledSkills: null,
+        pinnedSkills: [],
         revision: 1,
         ...over,
       });
@@ -937,6 +961,8 @@ describe('agent-tools', () => {
         sandboxEnabled: false,
         toolExposureMode: 'upfront' as const,
         userScopedAccess: false,
+        enabledSkills: null,
+        pinnedSkills: [],
         revision: 1,
       };
       mockAgentRepository.findById
@@ -980,6 +1006,8 @@ describe('agent-tools', () => {
         sandboxEnabled: false,
         toolExposureMode: 'upfront' as const,
         userScopedAccess: false,
+        enabledSkills: null,
+        pinnedSkills: [],
         revision: 1,
       };
       // First call returns the agent, second call (after mutation) returns null
