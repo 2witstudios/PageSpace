@@ -7,7 +7,7 @@
  */
 export const SANDBOX_ENVIRONMENT_SKILL_BODY = `# Sandbox Environment
 
-You have a real Linux machine. \`bash\` runs shell commands on it, \`readFile\` / \`writeFile\` / \`editFile\` work on its files, and the shell tools give you terminals that keep running between tool calls. With it you can install packages, run scripts and test suites, scrape, convert files, crunch data, build tools you don't have yet, and save them for next time. Assume you can do it. Look for the way before you decide it can't be done.
+You have a real Linux machine. \`bash\` runs shell commands on it, \`readFile\` / \`writeFile\` / \`editFile\` work on its files, and the shell tools give you terminals that keep running between tool calls. This is the deeper reference for the machine itself; writing, testing and saving your own tools is load_skill("code-your-own-tools").
 
 If these tools are deferred in this conversation (listed by name, not callable directly), load them with \`tool_search\` first, e.g. \`select:bash,spawn_shell,send_shell,read_shell\`, and copy parameter names from the schema it returns.
 
@@ -23,7 +23,7 @@ If these tools are deferred in this conversation (listed by name, not callable d
 - **The sandbox belongs to the workspace (session), not to one turn.** Files stay between turns of this conversation, and workers in the same workspace share one sandbox. So a worker you spawn into this workspace sees your \`/workspace\`.
 - **A new conversation, a new workspace, or a scheduled run usually gets a fresh sandbox**, with \`/workspace\` empty: no clone, no node_modules, no \`.env\`. A **persistent cloud environment** keeps its files between sessions. The person creates one in the sidebar ("New environment").
 - **Check before you assume.** Start any multi-step job with \`ls -la /workspace\` (plus \`git -C /workspace/<repo> status\` if you expect a repo). If it's empty, it's a fresh sandbox. That's not an error. Re-create what you need: clone, install, restore config.
-- **Durable state belongs somewhere durable.** Scripts and tools you'll want again go in a git repo (push them) or on a PageSpace page (a CODE page holds a script verbatim). Results go to pages, not just to \`/workspace\`. Before risky or long work, write a short resume plan (what you're doing, where the files are, the next step) to a page, so a later turn or a fresh sandbox can pick up from it.
+- **Durable state belongs somewhere durable.** Results go to pages, not just to \`/workspace\`. Before risky or long work, write a short resume plan (what you're doing, where the files are, the next step) to a page, so a later turn or a fresh sandbox can pick up from it.
 
 ## Long jobs: shells, or a background job you poll
 
@@ -65,7 +65,7 @@ Read the refusal's \`reason\` before you react. They mean very different things:
 | \`tier_ineligible\` / \`kill_switch_off\` / \`org_policy\` | code execution isn't available here | say so plainly and offer another route |
 | \`execution_uncertain\` | it may have run | check the state before repeating |
 
-**A limit is temporary.** Never write a capability denial ("I can't run code", "no sandbox", "bash is broken") to agent memory or any page. One failed call is a fact about that call, not about you. Record the actual reason and the fix instead.
+**A limit is temporary.** One failed call is a fact about that call, not about you.
 
 ## Triage ladder
 
@@ -78,12 +78,4 @@ When something on the machine fails or you're unsure what you have, climb in thi
 5. **\`spawn_session\`**: hand the job to a worker with its own sandbox (\`workspace: "new"\`, \`sandbox: "new"\`). See the \`agent-handoff\` skill.
 
 Only after that ladder, and after asking yourself whether you could build the missing piece (a script, an \`http_request\` call, a saved command), tell the person what is blocking you, quoting the reason you got.
-
-## Build it once, keep it
-
-When you write something reusable, such as a scraper, a converter or a report generator:
-
-- Commit it to a repo (git tools), or save it to a CODE page so it survives a fresh sandbox.
-- Write down how to run it (the command, inputs, outputs) on that page.
-- If someone will ask for it again, make it a slash command with \`create_command\` pointing at that page, so the next run starts from your notes instead of from scratch.
 `;

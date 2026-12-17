@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { isCapacitorApp, getPlatform } from '@/retained/lib/capacitor-bridge';
+import { keyboardSnapshot, readKeyboard, serverKeyboard, subscribeKeyboard } from '@/lib/native/keyboard-state';
 
 export interface UseMobileKeyboardReturn {
   /** Whether the keyboard is currently open */
@@ -37,50 +38,10 @@ export interface UseMobileKeyboardReturn {
  * ```
  */
 export function useMobileKeyboard(): UseMobileKeyboardReturn {
-  const [isOpen, setIsOpen] = useState(false);
-  const [height, setHeight] = useState(0);
-  const observerRef = useRef<MutationObserver | null>(null);
-
-  // Track keyboard state from CSS class changes
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    // Initial state check
-    const checkState = () => {
-      const hasClass = document.body.classList.contains('keyboard-open');
-      setIsOpen(hasClass);
-
-      const cssHeight = getComputedStyle(document.body).getPropertyValue('--keyboard-height');
-      const heightValue = parseInt(cssHeight, 10) || 0;
-      setHeight(heightValue);
-    };
-
-    checkState();
-
-    // Watch for class changes on body
-    observerRef.current = new MutationObserver((mutations) => {
-      for (const mutation of mutations) {
-        if (mutation.type === 'attributes' && mutation.attributeName === 'class') {
-          checkState();
-        }
-        if (mutation.type === 'attributes' && mutation.attributeName === 'style') {
-          // Also check style changes for --keyboard-height
-          const cssHeight = getComputedStyle(document.body).getPropertyValue('--keyboard-height');
-          const heightValue = parseInt(cssHeight, 10) || 0;
-          setHeight(heightValue);
-        }
-      }
-    });
-
-    observerRef.current.observe(document.body, {
-      attributes: true,
-      attributeFilter: ['class', 'style'],
-    });
-
-    return () => {
-      observerRef.current?.disconnect();
-    };
-  }, []);
+  // Imago: one visualViewport store (lib/native/keyboard-state), the inset the shell's keyboard
+  // frame uses. Classic read body.keyboard-open and --keyboard-height, which only its Capacitor
+  // Keyboard listener (useIOSKeyboardInit) wrote; Imago mounts no such listener.
+  const { open: isOpen, height } = useSyncExternalStore(subscribeKeyboard, keyboardSnapshot, serverKeyboard);
 
   // Dismiss keyboard - only works on iOS Capacitor
   const dismiss = useCallback(() => {
@@ -135,19 +96,15 @@ export function dismissKeyboard(): void {
 
 /**
  * Get current keyboard height synchronously.
- * Returns 0 if not on iOS or keyboard is closed.
+ * Returns 0 when no on-screen keyboard is up.
  */
 export function getKeyboardHeight(): number {
-  if (typeof window === 'undefined') return 0;
-
-  const cssHeight = getComputedStyle(document.body).getPropertyValue('--keyboard-height');
-  return parseInt(cssHeight, 10) || 0;
+  return readKeyboard().height;
 }
 
 /**
  * Check if keyboard is currently open.
  */
 export function isKeyboardOpen(): boolean {
-  if (typeof window === 'undefined') return false;
-  return document.body.classList.contains('keyboard-open');
+  return readKeyboard().open;
 }

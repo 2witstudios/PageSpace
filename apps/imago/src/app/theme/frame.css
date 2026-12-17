@@ -70,6 +70,9 @@
   /* The resize seam's hit area, centred on the hairline it straddles. */
   --spacing-resize-hit: 8px;
   --spacing-resize-half: 4px;
+  /* The smallest target a finger gets on a touch screen (Apple's 44pt). The touch sizes of the
+     tokens above are set on <body> in globals.css. */
+  --spacing-touch-target: 44px;
 
   /* Stage fills. Every pane carries an explicit width and the widths of each
      stage sum to the frame, so moving between stages is one width
@@ -139,9 +142,10 @@
   --spacing-palette-row: 44px;
   --spacing-palette-tile: 28px;
   --spacing-palette-kbd: 20px;
-  /* The sheet stays inside the viewport below the layer's top padding, with
-     as much again below it; the results scroll inside. */
-  --spacing-palette-sheet: calc(100dvh - 128px);
+  /* The sheet stays inside the visible screen below the layer's top padding,
+     with as much again below it; the results scroll inside. With an on-screen
+     keyboard up the visible screen ends at the keyboard (useKeyboardFrame). */
+  --spacing-palette-sheet: calc(var(--visual-viewport-height, 100dvh) - 128px);
   /* A scope segment, so a long drive name cannot crowd out the field. */
   --spacing-palette-scope: 160px;
   /* Small capitals open up a little to read as a label. */
@@ -155,6 +159,12 @@
    falls back to a solid surface. */
 @custom-variant reduced-transparency (@media (prefers-reduced-transparency: reduce));
 @custom-variant pane-overlay (&:where([data-pane-overlay] *));
+
+/* No iOS link preview or callout on a long press, where a press-and-hold means something else
+   (a spine tile shows its label while held). */
+@utility touch-callout-none {
+  -webkit-touch-callout: none;
+}
 
 @utility stage-guardrail-lip {
   &::after {

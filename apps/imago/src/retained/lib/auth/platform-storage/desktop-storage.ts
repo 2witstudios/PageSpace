@@ -27,8 +27,8 @@ export class DesktopStorage implements PlatformStorage {
     });
   }
 
-  async clearSession(): Promise<void> {
-    await window.electron?.auth.clearAuth();
+  async clearSession(reason?: 'expired'): Promise<void> {
+    await window.electron?.auth.clearAuth(reason);
   }
 
   async getDeviceId(): Promise<string> {

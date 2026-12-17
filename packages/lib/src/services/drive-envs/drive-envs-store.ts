@@ -287,6 +287,8 @@ export interface DriveEnvStore {
   findLocalByEnrollmentId(enrollmentId: string): Promise<DriveEnvLocalRecord | null>;
   /** The sibling by its env — what the server-side gate reads before any bind / provision of a local env (C1). */
   findLocalByEnvId(envId: string): Promise<DriveEnvLocalRecord | null>;
+  /** Whether the drive is in the trash: its computers get no socket token until it is restored. */
+  isDriveTrashed(driveId: string): Promise<boolean>;
   /** Every sibling in the drive — what the listing joins. */
   listLocalFacts(driveId: string): Promise<DriveEnvLocalRecord[]>;
   /** Every machine a user OWNS, across drives, with its env row — the account page's read (GA wave 3). Owner, never requester. */
@@ -874,6 +876,11 @@ export async function createDbDriveEnvStore(now: () => Date = () => new Date()):
         .where(eq(driveEnvLocal.envId, envId))
         .limit(1);
       return (row as DriveEnvLocalRecord | undefined) ?? null;
+    },
+
+    async isDriveTrashed(driveId) {
+      const [row] = await db.select({ isTrashed: drives.isTrashed }).from(drives).where(eq(drives.id, driveId)).limit(1);
+      return row?.isTrashed ?? false;
     },
 
     async listLocalFacts(driveId) {

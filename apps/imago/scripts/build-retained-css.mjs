@@ -95,6 +95,14 @@ const fieldFloor = ['--text-2xs', '--text-xs', '--text-sm', '--text-base', '--te
 const scoped = postcss.atRule({ name: 'scope', params: '(.retained-ui)' });
 const output = postcss.root();
 root.walkRules(rule => {
+  // Classic's iOS-app document layout (`.capacitor-ios body { position: fixed; … }` and its
+  // scroll-lock twin) pins <body>. Rescoped, `body` would become `:scope` and pin every
+  // .retained-ui surface over the screen once Imago stamps capacitor-ios on <html>. Imago's
+  // frame owns the document (it pads itself by the safe areas), so these rules are not carried.
+  if (/\.capacitor-ios\s+body\b/.test(rule.selector)) {
+    rule.remove();
+    return;
+  }
   rule.selector = rule.selector.replace(/:root\b/g, ':scope').replace(/\bhtml\b/g, ':scope').replace(/\bbody\b/g, ':scope');
   if (rule.selector === '.dark') rule.selector = ':scope.dark';
 });
@@ -116,11 +124,16 @@ output.append(postcss.parse(`
   /* Touch screens: imago's globals.css floors fields at 16px over IMAGO's scale (text-base
      0.875rem). Retained fields size from Tailwind's scale (text-base 1rem), so they are floored
      again over their own rems; unlayered, this wins over imago's layered rule, and a larger
-     text-size setting still enlarges them past 16px. */
+     text-size setting still enlarges them past 16px. An iPad in desktop-class mode reports a fine
+     pointer, so <html data-pointer="coarse"> (stamped pre-paint) floors them too; only the
+     subject of a scoped selector has to be in scope, so the stamp can sit above :scope. */
   @media (pointer: coarse) {
     :scope :is(input, textarea, [data-mention-overlay], select, [contenteditable]:not([contenteditable='false'])) {
       ${fieldFloor}
     }
+  }
+  :where([data-pointer='coarse']) :scope :is(input, textarea, [data-mention-overlay], select, [contenteditable]:not([contenteditable='false'])) {
+    ${fieldFloor}
   }
 }
 `));

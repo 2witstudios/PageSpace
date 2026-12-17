@@ -63,6 +63,18 @@ afterEach(() => {
 });
 
 describe('PageActionsMenu (IMC-9.3)', () => {
+  it('leaves Open in new tab out in the native app, where a new tab is Safari without the session', () => {
+    (window as Window & { Capacitor?: unknown }).Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios' };
+    try {
+      openMenu();
+      const menu = screen.getByRole('menu', { name: 'Page actions for Q4 Launch Plan' });
+      const items = within(menu).getAllByRole('menuitem').map((item) => item.textContent);
+      expect(items.slice(0, 2)).toEqual(['Add child page', 'Rename']);
+    } finally {
+      delete (window as Window & { Capacitor?: unknown }).Capacitor;
+    }
+  });
+
   it('is closed until its trigger opens it', () => {
     render(<PageActionsMenu driveId="d1" pageId="plan" trigger={<button type="button">…</button>} onDialog={vi.fn()} />);
     expect(screen.queryByRole('menu')).toBeNull();

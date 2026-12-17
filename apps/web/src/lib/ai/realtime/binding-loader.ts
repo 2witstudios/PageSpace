@@ -25,6 +25,7 @@
  * history, which is exactly what a brand-new conversation does anyway.
  */
 
+import type { AgentSkillSettings } from '@pagespace/lib/commands/skill-access';
 import { buildRealtimeSeed, type SeedEvent, type SeedMessage } from './seed';
 import type { RealtimeTool } from './session';
 import type { VoiceCallContext, VoiceSystemContextRequest } from './system-context';
@@ -61,6 +62,8 @@ export type AgentPage = {
    * every other surface — the allowlist applied, the switch ignored.
    */
   readonly sandboxEnabled: boolean;
+  /** The agent's skill settings: a call answers to the same skill access as text. */
+  readonly skills: AgentSkillSettings;
 };
 
 export type BindingLoaderDeps = {
@@ -204,6 +207,7 @@ export const loadVoiceBinding = async (
               systemPrompt: agent.systemPrompt,
               enabledTools: agent.enabledTools,
               sandboxEnabled: agent.sandboxEnabled,
+              skills: agent.skills,
             },
           }),
     });

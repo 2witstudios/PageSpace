@@ -7,10 +7,6 @@ import {
   DragMoveEvent,
   DragOverEvent,
   DragStartEvent,
-  PointerSensor,
-  KeyboardSensor,
-  useSensor,
-  useSensors,
   closestCenter,
   MeasuringStrategy,
   UniqueIdentifier,
@@ -18,7 +14,6 @@ import {
 import {
   SortableContext,
   verticalListSortingStrategy,
-  sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import {
   TreeItem,
@@ -28,6 +23,7 @@ import {
   Projection,
 } from "@/retained/lib/tree/sortable-tree";
 import { SortableTreeItem } from "./SortableTreeItem";
+import { useSortableTreeSensors } from "./sortable-tree-sensors";
 import { useSortable } from "@dnd-kit/sortable";
 
 const measuring = {
@@ -75,16 +71,7 @@ export function SortableTree<T extends TreeItem>({
   const [overId, setOverId] = useState<UniqueIdentifier | null>(null);
   const [offsetLeft, setOffsetLeft] = useState(0);
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: 8,
-      },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    })
-  );
+  const sensors = useSortableTreeSensors();
 
   // Flatten tree for sortable context
   const flattenedItems = useMemo(

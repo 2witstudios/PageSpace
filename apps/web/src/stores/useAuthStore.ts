@@ -792,7 +792,8 @@ export const authStoreHelpers = {
 
       if (typeof window !== 'undefined' && window.electron?.isDesktop) {
         try {
-          await window.electron.auth.clearAuth();
+          // 'expired', not a sign-out: computers paired to Desktop stay connected on their own machine keys.
+          await window.electron.auth.clearAuth('expired');
         } catch (error) {
           console.error('[AUTH_STORE] Failed to clear desktop auth session on expiry', error);
         }

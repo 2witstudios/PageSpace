@@ -51,11 +51,14 @@ function DialogContent({
   children,
   showCloseButton = true,
   overlayClassName,
+  closeClassName,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
   /** Restyles the scrim; an anchored popover-style dialog makes it transparent. */
   overlayClassName?: string
+  /** Moves the Close button: a full-screen dialog sets it below the status bar. */
+  closeClassName?: string
 }) {
   return (
     <DialogPortal data-slot="dialog-portal">
@@ -63,7 +66,11 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-xl border p-6 shadow-xl duration-200 sm:max-w-lg",
+          // Centred on the visible screen and never taller than it, inside the safe areas: fixed to
+          // the layout viewport, which an on-screen keyboard does not shrink, the dialog reads the
+          // visible part from the root (useKeyboardFrame); with no keyboard those fall back to the
+          // layout viewport. Taller content scrolls inside, so the Close at its top stays on screen.
+          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[calc(var(--visual-viewport-top,0px)_+_var(--visual-viewport-height,100%)_/_2)] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] max-h-[calc(var(--visual-viewport-height,100%)_-_2_*_max(1rem,env(safe-area-inset-top),var(--safe-bottom-offset,0px)))] overflow-y-auto overscroll-contain translate-x-[-50%] translate-y-[-50%] gap-4 rounded-xl border p-6 shadow-xl duration-200 sm:max-w-lg",
           className
         )}
         {...props}
@@ -72,7 +79,10 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            className={cn(
+              "ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+              closeClassName
+            )}
           >
             <XIcon />
             <span className="sr-only">Close</span>

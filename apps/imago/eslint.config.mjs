@@ -83,6 +83,13 @@ const eslintConfig = [
                 "Theme colors come from light-dark() tokens; do not add per-element color-scheme variants.",
             },
             {
+              // An iPad in desktop-class mode (the iOS app, Safari's desktop request) reports a
+              // fine pointer, so these miss the one tablet that most needs them.
+              pattern: "(^|:)pointer-(coarse|fine):",
+              message:
+                "pointer-coarse:/pointer-fine: miss a desktop-class iPad; use touch: or mouse: (globals.css).",
+            },
+            {
               pattern: "^scheme-",
               message: "color-scheme is owned by <html data-theme> in globals.css.",
             },

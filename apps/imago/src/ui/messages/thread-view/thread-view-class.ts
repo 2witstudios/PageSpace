@@ -41,9 +41,10 @@ export const postAuthorClass = 'text-sm font-semibold text-ink';
 export const postTimeClass = 'text-xs text-ink-faint tabular-nums';
 
 /* The gutter holds the lead's face, or a follow-up's time on hover, so
-   every body starts on the same line. */
+   every body starts on the same line. A touch screen has no hover, so there
+   the time always shows. */
 export const postFollowTimeClass =
-  'w-avatar-sm flex-none pt-1 text-center text-2xs text-ink-faint tabular-nums opacity-0 group-focus-within:opacity-100 group-hover:opacity-100';
+  'w-avatar-sm flex-none pt-1 text-center text-2xs text-ink-faint tabular-nums opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-100';
 
 /** Plain text that keeps the author's line breaks. */
 export const postBodyClass = 'text-sm leading-normal break-words whitespace-pre-wrap text-ink';

@@ -113,7 +113,7 @@ describe('thread parts', () => {
         'self-center',
         'text-sm font-semibold text-ink',
         'text-xs text-ink-faint tabular-nums',
-        'w-avatar-sm flex-none pt-1 text-center text-2xs text-ink-faint tabular-nums opacity-0 group-focus-within:opacity-100 group-hover:opacity-100',
+        'w-avatar-sm flex-none pt-1 text-center text-2xs text-ink-faint tabular-nums opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-100',
         'text-sm leading-normal break-words whitespace-pre-wrap text-ink',
         'text-xs text-ink-faint',
         'mt-1 flex flex-wrap gap-1',

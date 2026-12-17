@@ -63,6 +63,11 @@
     "__tests__/changelog-fragments.test.ts",
     "agent-quality-metrics.ts",
     "lib/agent-quality-metrics/**/*.ts",
-    "__tests__/agent-quality-metrics.test.ts"
+    "__tests__/agent-quality-metrics.test.ts",
+    "eval-replay.ts",
+    "eval-router.ts",
+    "ai-evals.ts",
+    "lib/eval-harness/**/*.ts",
+    "__tests__/eval-harness*.test.ts"
   ]
 }

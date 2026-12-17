@@ -3,12 +3,14 @@ import { beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import type { CreditBalance } from '@/retained/hooks/useCreditBalance';
 
-const state = vi.hoisted(() => ({ balance: null as CreditBalance | null }));
+const state = vi.hoisted(() => ({ balance: null as CreditBalance | null, channel: 'stripe' as 'stripe' | 'apple' | 'none' }));
 
 vi.mock('@/retained/hooks/useCreditBalance', () => ({
   useCreditBalance: () => ({ balance: state.balance, isLoading: false, isError: false }),
 }));
-vi.mock('@/retained/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({ showBilling: true }) }));
+vi.mock('@/retained/hooks/useBillingVisibility', () => ({
+  useBillingVisibility: () => ({ channel: state.channel, showBilling: state.channel === 'stripe', showPurchases: state.channel !== 'none' }),
+}));
 vi.mock('@/retained/components/billing/BuyCreditsButton', () => ({ BuyCreditsButton: () => <button type="button">Buy credits</button> }));
 vi.mock('@/retained/components/billing/UpgradeTierButton', () => ({ UpgradeTierButton: () => null }));
 
@@ -33,6 +35,7 @@ const text = (value: CreditBalance) => {
 
 beforeEach(() => {
   state.balance = null;
+  state.channel = 'stripe';
 });
 
 describe('CreditBalanceCard', () => {
@@ -88,6 +91,30 @@ describe('CreditBalanceCard', () => {
       should: 'show the total with no next grant and no top-up note',
       actual: [shown.includes('40 credits'), shown.includes('more on'), shown.includes('from top-ups')],
       expected: [true, false, false],
+    });
+  });
+
+  test('the iOS app with StoreKit', () => {
+    state.channel = 'apple';
+    const shown = text(balance({ subscriptionTier: 'free', topup: { remaining: 0 }, spendable: 400, monthly: { remaining: 400, allowance: 1000, periodEnd: null } }));
+
+    assert({
+      given: 'the Apple channel, where credit packs sell through In-App Purchase',
+      should: 'offer Buy credits and say top-ups can be bought, as classic does',
+      actual: [shown.includes('Buy credits'), shown.includes('buy top-up credits')],
+      expected: [true, true],
+    });
+  });
+
+  test('an iOS binary without StoreKit', () => {
+    state.channel = 'none';
+    const shown = text(balance({ subscriptionTier: 'free', topup: { remaining: 0 }, spendable: 400, monthly: { remaining: 400, allowance: 1000, periodEnd: null } }));
+
+    assert({
+      given: 'nothing purchasable here',
+      should: 'offer no Buy credits and never say how to buy more',
+      actual: [shown.includes('Buy credits'), /buy|upgrade/i.test(shown)],
+      expected: [false, false],
     });
   });
 });

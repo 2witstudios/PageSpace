@@ -163,7 +163,7 @@ export function MessageAttachments({ message }: MessageAttachmentsProps) {
       <Dialog open={activeIndex !== null} onOpenChange={(open) => !open && close()}>
         {/* sm:max-w-[92vw] overrides shadcn DialogContent's default sm:max-w-lg
             (~512px), which would otherwise clamp the viewer to a tiny window. */}
-        <DialogContent className="flex h-[90vh] w-[92vw] flex-col gap-0 p-4 sm:max-w-[92vw]">
+        <DialogContent className="flex h-full w-[92vw] flex-col gap-0 p-4 sm:max-w-[92vw]">
           <DialogTitle className="sr-only">
             {active ? getAttachmentName(active) : 'Image preview'}
           </DialogTitle>

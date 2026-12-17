@@ -130,10 +130,22 @@ import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { convertMCPToolsToAISDKSchemas, parseMCPToolName, sanitizeToolNamesForProvider } from '@/lib/ai/core/mcp-tool-converter';
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
 import { applyToolExposureMode, ALWAYS_UPFRONT_TOOLS } from '@/lib/ai/tools/tool-exposure';
+import { repairDeferredToolCall } from '@/lib/ai/tools/execute-tool-envelope';
 import { buildBuiltinSkillCatalog, listEligibleSkills } from '@/lib/ai/core/skill-catalog';
 import { buildNonCoreToolNamesPrompt } from '@/lib/ai/core/system-prompt';
 import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
-import { loadUserCommandCatalog, type UserCommandCatalog } from '@/lib/commands/command-catalog-loader';
+import {
+  EMPTY_USER_COMMAND_CATALOG,
+  loadUserCommandCatalog,
+  type UserCommandCatalog,
+} from '@/lib/commands/command-catalog-loader';
+import {
+  agentSkillSettings,
+  FULL_SKILL_ACCESS,
+  type AgentSkillSettings,
+} from '@pagespace/lib/commands/skill-access';
+import { gateCommandPlansForAgent } from '@/lib/ai/core/agent-skill-gate';
+import { loadPinnedSkillsPrompt } from '@/lib/ai/core/pinned-skills';
 import {
   buildAgentSystemPrompt,
   buildVolatileTurnContext,
@@ -589,6 +601,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // failed load fails the turn rather than running Imago as an ordinary
     // agent with per-agent integration grants (IMG-4.9).
     const imagoContext: ImagoAgentContext | null = await loadImagoAgentContext({ userId, agentPageId: chatId });
+    // The skills this agent may use answer to its owner's selection; Imago, like
+    // the Global Assistant, gets every skill its tools support.
+    const agentSkills: AgentSkillSettings = imagoContext ? FULL_SKILL_ACCESS : agentSkillSettings(page);
     const [user] = await db.select().from(users).where(eq(users.id, userId));
     if (imagoContext) {
       // Imago uses the same persisted account default as Classic. Older page
@@ -1365,7 +1380,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     if (isProviderError(providerResult)) {
       return createProviderErrorResponse(providerResult);
     }
-    ({ plans: commandPlans, prompt: commandSystemPrompt } = await commandsForModel(commandPlans, toolModelContext(providerResult)));
+    ({ plans: commandPlans, prompt: commandSystemPrompt } = await commandsForModel(
+      gateCommandPlansForAgent(commandPlans, agentSkills),
+      toolModelContext(providerResult),
+    ));
     turnTimer.mark('provider_ready');
 
     // Use the resolved (provider, model) for billing. providerResult carries the
@@ -1552,13 +1570,17 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       preExposureTools = filteredTools;
       // Capability catalog: built-in skills (stable, appended to the system prompt
       // below) + the per-viewer user/drive command list (volatile, appended to the
-      // last user message). Both gated on the agent actually having load_skill —
-      // without the loader, advertising loadable capabilities is noise.
-      const eligibleSkills = listEligibleSkills(allowedToolNames);
+      // last user message), both only the skills this agent may use. Gated on the
+      // agent actually having load_skill — without the loader, advertising
+      // loadable capabilities is noise.
+      // Pinned skills need the permitted list even without load_skill.
+      const eligibleSkills = listEligibleSkills(allowedToolNames, agentSkills);
+      const hasLoadSkill = allowedToolNames.includes('load_skill');
       userCommandCatalog =
-        eligibleSkills.length > 0 || allowedToolNames.includes('load_skill')
-          ? await loadUserCommandCatalog(turnActor, page.driveId ?? null, allowedToolNames)
-          : { catalogPrompt: '', searchEntries: [] };
+        hasLoadSkill || agentSkills.pinnedSkills.length > 0
+          ? await loadUserCommandCatalog(turnActor, page.driveId ?? null, allowedToolNames, agentSkills)
+          : EMPTY_USER_COMMAND_CATALOG;
+      if (!hasLoadSkill) userCommandCatalog = { ...userCommandCatalog, catalogPrompt: '', searchEntries: [] };
       turnTimer.mark('commands_loaded');
       const exposure = applyToolExposureMode(filteredTools, toolExposureMode, ALWAYS_UPFRONT_TOOLS, [
         ...eligibleSkills,
@@ -1834,7 +1856,19 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // varies only with the agent's tool configuration — stable per
     // conversation, so it belongs in the cache-stable prompt, never the
     // volatile block.
-    const skillCatalogPrompt = buildBuiltinSkillCatalog(allowedToolNames);
+    // Pinned skills: the owner's always-on bodies, only while permitted, within
+    // a share of the model's context window. Fixed agent configuration, so they
+    // ride the stable prompt beside the catalog.
+    const pinnedSkillsPrompt = await loadPinnedSkillsPrompt({
+      actor: turnActor,
+      permitted: userCommandCatalog.permittedSkills,
+      settings: agentSkills,
+      run: toolModelContext(providerResult),
+      contextWindowTokens: getContextWindowSize(resolvedModelName ?? currentModel, resolvedProvider ?? currentProvider),
+      canLoad: allowedToolNames.includes('load_skill'),
+    });
+    const skillCatalogPrompt =
+      buildBuiltinSkillCatalog(allowedToolNames, { settings: agentSkills }) + pinnedSkillsPrompt;
 
     // Active plan pointer. Same volatility class as the skill catalog above and
     // as Agent Memory: it changes only when the agent calls set_plan/clear_plan,
@@ -1929,6 +1963,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         memberDriveContextPrefix,
         agentMemory: agentMemoryPrompt,
         toolDiscovery: toolDiscoveryPrompt,
+        skills: agentSkills,
       });
     }
 
@@ -2185,6 +2220,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               agentTitle: page.title,
             },
             enabledTools: agentEnabledTools ?? null,
+            // load_skill asks the same rule the catalogs above did.
+            skillAccess: { settings: agentSkills, availableTools: allowedToolNames },
             authSessionId: authSessionIdOf(authResult),
             isOwnerImagoTurn: imagoContext !== null,
             // Bind tool execution to the MCP token's drive scope and RBAC role
@@ -2261,6 +2298,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
                 ? async ({ usage }) => { onStepFinishForCredits(usage); }
                 : undefined,
               experimental_context: toolExecutionContext,
+              // Unparseable execute_tool arguments become
+              // readable execute_tool results instead of redacted tool errors (see execute-tool-envelope.ts).
+              experimental_repairToolCall: repairDeferredToolCall,
               maxRetries: 20, // Increase from default 2 to 20 for better handling of rate limits
               onError: createStreamErrorHandler(loggers.ai, 'AI Chat API: Stream step error', {
                 userId: maskIdentifier(userId!),

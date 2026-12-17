@@ -63,8 +63,8 @@
 
 import { parseVerifiedAuthentication } from '@pagespace/lib/auth/authentication-evidence';
 import type { Tool, ToolSet } from 'ai';
-import type { z } from 'zod';
 import type { ToolExecutionContext } from '../core/types';
+import { validateToolInput } from '../tools/tool-input-schema';
 import { REALTIME_MODEL_VENDOR } from './session';
 import { PERSONAL_SPEND, conversationSpend, resolvedSpend } from '@pagespace/lib/billing/spend-target';
 import {
@@ -279,6 +279,8 @@ export type RealtimeToolOutcome = {
 export type RealtimeToolDispatchDeps = {
   /** The set the session advertised — `buildRealtimeToolSet(buildPageSpaceTools())`. */
   readonly tools: ToolSet;
+  /** A bound agent's skill access, for load_skill. Absent = the Global Assistant (full). */
+  readonly skillAccess?: ToolExecutionContext['skillAccess'];
   readonly logger: {
     readonly warn: (message: string, meta?: Record<string, unknown>) => void;
     readonly error: (message: string, error: Error, meta?: Record<string, unknown>) => void;
@@ -342,6 +344,10 @@ export const buildVoiceToolContext = (
   requestOrigin: 'user',
   agentCallDepth: 0,
 });
+
+/** An `{ error: string }` result: execute_tool's way of reporting a call it could not run. */
+const isErrorResult = (result: unknown): boolean =>
+  typeof result === 'object' && result !== null && typeof (result as { error?: unknown }).error === 'string';
 
 /**
  * Parse, validate, execute, format. Always resolves to a string, never throws:
@@ -412,7 +418,8 @@ export const dispatchRealtimeToolCall = async (
     return failure(parsed.message);
   }
 
-  const validated = (tool.inputSchema as z.ZodType).safeParse(parsed.args);
+  // Not a zod cast: `execute_tool` carries a hand-written JSON Schema.
+  const validated = await validateToolInput(tool.inputSchema, parsed.args);
   if (!validated.success) {
     // Same bounded rendering the text stack uses, and the bound matters more
     // here than anywhere: a realtime session has 32k tokens total, this string
@@ -423,11 +430,14 @@ export const dispatchRealtimeToolCall = async (
     // it is bounded but not negligible: a call that omits many required fields
     // on a large schema is the expensive case.
     return failure(
-      formatInvalidParametersError(request.name, tool.inputSchema, validated.error.message),
+      formatInvalidParametersError(request.name, tool.inputSchema, validated.message),
     );
   }
 
-  const context = buildVoiceToolContext(request, model);
+  const context: ToolExecutionContext = {
+    ...buildVoiceToolContext(request, model),
+    ...(deps.skillAccess ? { skillAccess: deps.skillAccess } : {}),
+  };
 
   try {
     const result = await (tool.execute as (args: unknown, options: unknown) => unknown)(
@@ -438,6 +448,13 @@ export const dispatchRealtimeToolCall = async (
       // that grows a use for them should not break on voice.
       { experimental_context: context, toolCallId: request.callId, messages: [] },
     );
+    // execute_tool answers a call it could not run (no tool name, an unknown
+    // tool, bad parameters) with an `{ error }` RESULT rather than a throw, so
+    // the explanation survives on the text stack. It is still a failure, and
+    // the activity record must say so; the explanation stays speakable.
+    if (request.name === 'execute_tool' && isErrorResult(result)) {
+      return failure(formatToolResult(result));
+    }
     return { output: formatToolResult(result), failed: false };
   } catch (error) {
     // A throwing tool is a normal outcome (permission denied, missing page),

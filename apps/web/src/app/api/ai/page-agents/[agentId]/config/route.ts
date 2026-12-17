@@ -1,3 +1,4 @@
+import { parseSkillSettingsUpdate } from '@pagespace/lib/commands/skill-access';
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, canPrincipalEditPage, isScopedMCPAuth } from '@/lib/auth';
 
@@ -85,8 +86,14 @@ export async function PUT(
       toolExposureMode,
       sandboxEnabled,
       defaultEnvId,
+      enabledSkills,
+      pinnedSkills,
       expectedRevision,
     } = body;
+    const skillUpdate = parseSkillSettingsUpdate({ enabledSkills, pinnedSkills });
+    if (!skillUpdate.ok) {
+      return NextResponse.json({ error: skillUpdate.error }, { status: 400 });
+    }
 
     // Get the agent page
     const agent = await pageAgentRepository.getAgentById(agentId);
@@ -252,6 +259,16 @@ export async function PUT(
       updatedFields.push('defaultEnvId');
     }
 
+    // Same rule as the settings UI and update_agent_config (skill-access).
+    if (skillUpdate.value.enabledSkills !== undefined) {
+      updateData.enabledSkills = skillUpdate.value.enabledSkills;
+      updatedFields.push('enabledSkills');
+    }
+    if (skillUpdate.value.pinnedSkills !== undefined) {
+      updateData.pinnedSkills = skillUpdate.value.pinnedSkills;
+      updatedFields.push('pinnedSkills');
+    }
+
     if (updatedFields.length === 0) {
       return NextResponse.json(
         { error: 'No valid fields provided for update' },
@@ -347,6 +364,8 @@ export async function PUT(
         toolExposureMode: updatedAgent.toolExposureMode ?? 'upfront',
         sandboxEnabled: Boolean(updatedAgent.sandboxEnabled),
         defaultEnvId: updatedAgent.defaultEnvId ?? null,
+        enabledSkills: updatedAgent.enabledSkills,
+        pinnedSkills: updatedAgent.pinnedSkills,
         ...toolSurfaceEcho(toolSurface),
       },
       ...(toolSurfaceNotes.length > 0 ? { warnings: toolSurfaceNotes } : {}),

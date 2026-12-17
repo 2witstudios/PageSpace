@@ -138,8 +138,13 @@ const SPEC = path.join(repoRoot(), 'docs/2.0-architecture/agent-sessions.md');
  * 155 → 156 (presentation tools): the one addition imports the shared host resolver.
  * 156 → 157 (IMG-SET): both turns now import the same model resolver. The page turn reuses its
  * resolved pair for image capability and spend checks on the built-in assistant.
+ * 157 → 159 (execute-tool hardening): both turns hand `streamText` the same
+ * `repairDeferredToolCall`, defined once in `execute-tool-envelope.ts`. The two new identical
+ * lines are that shared module's import and the one `experimental_repairToolCall` field.
+ * 159 → 158 (skill-permissions): the page turn now picks its skill settings per agent, so one
+ * previously shared skill-catalog line differs between the turns.
  */
-const RECORDED_IDENTICAL_LINES = 157;
+const RECORDED_IDENTICAL_LINES = 158;
 
 /** Substantive lines: no blanks, no comments, trimmed. */
 const substantiveLines = (file: string): string[] =>

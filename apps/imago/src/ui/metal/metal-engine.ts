@@ -4,13 +4,16 @@
 // it); the engine draws a view into the shared context and copies it across in the same task.
 //
 // Two kinds of view:
-//   live  - every frame, moving with Imago's mood (the chat head, the empty chat, the thinking
-//           glyph, the Ask buttons);
+//   live  - moving with Imago's mood at the rate its budget allows (the chat head, the empty
+//           chat, the thinking glyph, the Ask buttons);
 //   still - drawn once, and again on theme or size changes; on hover it comes alive for a moment
 //           and settles (the rail, the tree, tabs and other lists).
 // The loop runs only while some visible view needs frames, and stops when the tab is hidden.
+// Its frame rate and world repaints follow a budget (metal-budget.ts): a live orb nobody is
+// using slows down, and on a coarse pointer it stops until the next touch.
 
 import { getUiState, subscribeUiState } from '../store/store';
+import { budgetFor, frameDue, paceFor, type MetalBudget } from './metal-budget';
 import { MOODS, detailFor, moodFor, type MetalMood } from './metal-mood';
 import { kick, makeSprings, orbBalls, stepSprings, type Gaze, type Springs } from './metal-springs';
 import { METAL_FRAGMENT_SHADER, METAL_UNIFORMS, METAL_VERTEX_SHADER, type MetalUniform } from './metal-shader';
@@ -39,8 +42,8 @@ type View = {
 
 /** How long a still orb stays alive after a hover, in ms. */
 const HOVER_ALIVE = 1400;
-/** The world repaints at most this often while live orbs are on screen, in ms. */
-const WORLD_INTERVAL = 250;
+/** The longest step the springs take, in s: a capped or resumed loop must not jump. */
+const MAX_DT = 1 / 10;
 
 class MetalEngine {
   private readonly glCanvas: HTMLCanvasElement;
@@ -52,7 +55,12 @@ class MetalEngine {
   private studio: Studio;
   private lost = false;
   private frame = 0;
+  /** The last frame's time while the loop runs; 0 once it stops, so a resume steps one frame. */
   private last = 0;
+  private lastDrawn = -Infinity;
+  /** The viewer's last input (or a change of mood): the budget's quiet clock starts here. */
+  private lastInput = 0;
+  private budget: MetalBudget;
   private worldDirty = true;
   private worldPaintedAt = -Infinity;
   private pointer: { x: number; y: number } | null = null;
@@ -86,6 +94,12 @@ class MetalEngine {
     this.studio = readStudio(doc);
     const win = doc.defaultView as Window;
     this.reduceMotion = win.matchMedia('(prefers-reduced-motion: reduce)');
+    const coarse = win.matchMedia('(pointer: coarse)');
+    this.budget = budgetFor({ coarse: coarse.matches });
+    coarse.addEventListener('change', () => {
+      this.budget = budgetFor({ coarse: coarse.matches });
+    });
+    this.lastInput = performance.now();
     this.observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         const view = this.viewOf(entry.target);
@@ -98,18 +112,24 @@ class MetalEngine {
     const markWorld = () => {
       this.worldDirty = true;
     };
+    const input = () => this.input();
     win.addEventListener('resize', () => this.restyle(false), { passive: true });
-    win.addEventListener('scroll', markWorld, { passive: true, capture: true });
+    win.addEventListener('scroll', () => {
+      markWorld();
+      input();
+    }, { passive: true, capture: true });
     win.addEventListener('pointermove', (event) => {
       this.pointer = { x: event.clientX, y: event.clientY };
+      input();
     }, { passive: true });
+    for (const type of ['pointerdown', 'keydown', 'wheel']) win.addEventListener(type, input, { passive: true, capture: true });
     doc.addEventListener('pointerleave', () => {
       this.pointer = null;
     });
     doc.addEventListener('focusin', () => this.trackComposer());
     doc.addEventListener('focusout', () => queueMicrotask(() => this.trackComposer()));
     doc.addEventListener('visibilitychange', () => {
-      if (!doc.hidden) this.schedule();
+      if (!doc.hidden) input();
     });
     // Theme: the root's data-theme and the system scheme both restyle the studio.
     new MutationObserver(() => this.restyle(true)).observe(doc.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
@@ -152,7 +172,7 @@ class MetalEngine {
     const host = canvas.parentElement ?? canvas;
     const wake = () => {
       view.aliveUntil = performance.now() + HOVER_ALIVE;
-      this.schedule();
+      this.input();
     };
     const press = () => {
       view.springs = kick(kick(view.springs, 'squash', -4.2), 'core', 1.2);
@@ -164,7 +184,7 @@ class MetalEngine {
     this.views.add(view);
     this.observer.observe(canvas);
     if (this.lost) onLost(true);
-    this.schedule();
+    this.input();
     return () => {
       host.removeEventListener('pointerenter', wake);
       canvas.removeEventListener('pointerdown', press);
@@ -258,6 +278,12 @@ class MetalEngine {
     this.schedule();
   }
 
+  /** The viewer did something: the quiet clock restarts, and a stopped orb wakes. */
+  private input(): void {
+    this.lastInput = performance.now();
+    this.schedule();
+  }
+
   private schedule(): void {
     if (this.frame !== 0 || this.lost) return;
     this.frame = requestAnimationFrame((now) => this.tick(now));
@@ -265,15 +291,26 @@ class MetalEngine {
 
   private tick(now: number): void {
     this.frame = 0;
-    if (this.doc.hidden || this.lost) return;
-    const dt = Math.min(1 / 30, this.last === 0 ? 1 / 60 : (now - this.last) / 1000);
-    this.last = now;
-    const still = this.reduceMotion.matches;
+    if (this.doc.hidden || this.lost) {
+      this.last = 0;
+      return;
+    }
     const mood = moodFor({ phase: getUiState().resources.streamingPhase, composerFocused: this.composerFocused });
     if (mood !== this.mood) {
       this.mood = mood;
+      this.lastInput = now;
       for (const view of this.views) if (view.mode === 'live') view.dirty = true;
     }
+    const pace = paceFor(this.budget, { now, lastInput: this.lastInput, mood });
+    // Under the frame cap: wait for the next vsync without touching layout or the GPU.
+    if (!frameDue(this.budget, pace, now, this.lastDrawn)) {
+      this.schedule();
+      return;
+    }
+    const dt = Math.min(MAX_DT, this.last === 0 ? 1 / 60 : (now - this.last) / 1000);
+    this.last = now;
+    this.lastDrawn = now;
+    const still = this.reduceMotion.matches;
     // Speaking ripples the surface as the reply arrives; never under reduced motion.
     if (!still && mood === 'speaking' && now >= this.nextTokenPulse) {
       for (const view of this.views) if (view.mode === 'live') view.pulse = Math.min(1.4, view.pulse + 0.32);
@@ -281,10 +318,11 @@ class MetalEngine {
     }
 
     // The world is repainted only on a tick where some orb will draw; until then it stays dirty.
-    const animates = (view: View) => !still && (view.mode === 'live' || now < view.aliveUntil);
+    // A stopped live orb keeps its last frame until the next input, like a still one.
+    const animates = (view: View) => !still && ((view.mode === 'live' && pace !== 'stopped') || now < view.aliveUntil);
     const drawing = [...this.views].some((view) => view.visible && (view.dirty || animates(view)));
     const live = [...this.views].some((view) => view.visible && view.mode === 'live');
-    if (drawing && this.worldDirty && (now - this.worldPaintedAt >= WORLD_INTERVAL || !live)) {
+    if (drawing && this.worldDirty && (now - this.worldPaintedAt >= this.budget.worldInterval || !live)) {
       if (paintWorld(this.world, this.doc)) this.uploadWorld();
       this.worldDirty = false;
       this.worldPaintedAt = now;
@@ -313,6 +351,7 @@ class MetalEngine {
       if (this.render(view)) view.dirty = false;
     }
     if (more || (drawing && this.worldDirty)) this.schedule();
+    else this.last = 0;
   }
 
   private uploadWorld(): void {

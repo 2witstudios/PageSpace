@@ -1,6 +1,8 @@
 /**
  * The phone fills the dynamic viewport (100dvh follows iOS Safari's URL bar) on the page ground,
- * inset from the notch and status bar; the screen scrolls, the frame never does.
+ * inset from the notch and status bar; the screen scrolls, the frame never does. 100dvh does not
+ * follow the on-screen keyboard, so while one is up the shell sizes the frame to the visible part
+ * of the screen inline (useKeyboardFrame); `relative` lets that inline `top` follow a pan.
  */
 export const phoneShellClass = 'phone-safe-frame relative flex h-dvh w-full overflow-hidden bg-background';
 

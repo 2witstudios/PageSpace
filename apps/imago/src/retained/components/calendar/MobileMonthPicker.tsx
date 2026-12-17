@@ -137,7 +137,7 @@ export function MobileMonthPicker({
 
   return (
     <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="bottom" className="h-[70vh] rounded-t-xl">
+      <SheetContent side="bottom" className="h-[calc(var(--visual-viewport-height,100vh)*0.7)] rounded-t-xl">
         <SheetHeader className="pb-2">
           <SheetTitle>Select Date</SheetTitle>
         </SheetHeader>

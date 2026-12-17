@@ -1,11 +1,12 @@
 import { cn } from '../../cn';
 
-/* One row of the file tree, as myimago's tree row draws it: 32px and quiet
+/* One row of the file tree, as myimago's tree row draws it: 32px (the 44px touch target on a
+   touch screen) and quiet
    (13px, normal weight, muted ink) so the tree recedes behind the page it
    indexes. Hover brings a row to full ink; the open page takes the soft
    accent tint at full ink. The ink never turns blue. */
 const base =
-  'flex h-8 w-full items-center gap-1 rounded-lg px-1 text-left text-sm transition-colors duration-120 ease-standard';
+  'flex h-8 w-full items-center gap-1 rounded-lg px-1 text-left text-sm transition-colors duration-120 ease-standard touch:h-touch-target';
 
 /** A tree row, the open page tinted; a row still being created is faded. */
 export const treeRowClass = ({ selected, pending }: { readonly selected: boolean; readonly pending: boolean }): string =>
@@ -22,12 +23,12 @@ export const treeRowClass = ({ selected, pending }: { readonly selected: boolean
 export const treeLinkClass =
   'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 px-1 text-inherit no-underline hover:no-underline';
 
-/** The disclosure control: a 16px target ahead of the icon. */
+/** The disclosure control: a 16px target ahead of the icon; on touch, 32px wide and the row's full height. */
 export const treeToggleClass =
-  'inline-flex size-4 flex-none cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent p-0 text-ink-faint hover:text-ink';
+  'inline-flex size-4 flex-none cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent p-0 text-ink-faint hover:text-ink touch:h-touch-target touch:w-8';
 
 /** Where a row with nothing to disclose keeps its caret's room, so names align. */
-export const treeSpacerClass = 'size-4 flex-none';
+export const treeSpacerClass = 'size-4 flex-none touch:w-8';
 
 /** The caret turns down while the page is open. */
 export const treeCaretClass = (expanded: boolean): string =>
@@ -49,4 +50,4 @@ export const treeCheckboxClass = 'size-4 flex-none cursor-pointer accent-accent-
  * screen has no hover, so there it always shows.
  */
 export const treeRowActionsClass =
-  'flex-none opacity-0 transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100';
+  'flex-none opacity-0 transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100 touch:opacity-100';
