@@ -75,3 +75,6 @@ arm B: 40/40 passed, 378,937 total tokens
 - On **bulk reads** arm A fails because the model counts by hand. It fetched all 250 contacts but then miscounted them in context. GPT-5.6 Terra reported Initech 66/99/82/81/79 against a true 83, and Claude Sonnet 5.5 reported 82/59/46. Arm B computes the counts in the script and passes 20/20.
 - On top-senders, arm B uses about 20× fewer input tokens (Sonnet: 225k → 10.5k) and runs 5–10× faster.
 - **Single reads and sends** are the same in both arms (20/20 each). Arm B costs about 0.3–1.1k extra input tokens, and approval held in every send run.
+
+
+**Not yet measured: a weak audit model (google/gemini-4-neon).** The run was refused because the shared OpenRouter key hit its monthly credit limit. The bulk results don't depend on it, since the strong models don't tie there: master failed 9/40. A weak model would test something else: whether it follows the longer relay instructions at all. That run needs more credit on the key.
