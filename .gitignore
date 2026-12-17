@@ -214,3 +214,5 @@ skills-lock.json
 
 # Browser worker bundle for Sprites (build:sprite-bundle)
 packages/browser-worker/dist-sprite/
+.eval-harness-cache/
+apps/web/ai-evals/.results/
