@@ -99,6 +99,28 @@ describe('runBashInSandbox with an account relay', () => {
     expect(audits).toMatchObject([{ profile: 'account-relay', exitCode: 0, code: expect.stringContaining('python3 fetch.py') }]);
   });
 
+  it('given any mix of requests, should write into the guest nothing but answer frames carrying exactly the relay results', async () => {
+    const guest = scriptedDuplex([
+      { t: 'req', id: 1, body: JSON.stringify({ accountId: 'acct_1', method: 'GET', url: 'https://api.example.com/items' }) },
+      { t: 'req', id: 2, body: JSON.stringify({ accountId: 'acct_2', method: 'GET', url: 'https://api.example.com/items' }) },
+      { t: 'req', id: 3, body: 'not json' },
+      { t: 'exit', code: 0 },
+    ]);
+    const { deps } = harness({ openDuplexExec: guest.open });
+    const forward = vi.fn(async (request: RelayRequest) => ok(request.accountId));
+    await runBashInSandbox({ command: 'python3 fetch.py', ctx, deps, relay: { accountIds: ['acct_1'], forward } });
+
+    const frames = guest.written.map((line) => JSON.parse(line) as { t: string; id: number; body: string });
+    const actual = frames.map((frame) => ({ t: frame.t, id: frame.id, body: JSON.parse(frame.body) as { ok: boolean; error?: string } })).sort((a, b) => a.id - b.id);
+    expect(actual).toMatchObject([
+      { t: 'res', id: 1, body: ok('acct_1') },
+      { t: 'res', id: 2, body: { ok: false, error: 'relay_account_not_declared' } },
+      { t: 'res', id: 3, body: { ok: false, error: 'relay_bad_request' } },
+    ]);
+    expect(forward).toHaveBeenCalledTimes(1);
+    expect(guest.written.every((line) => line.endsWith('\n') && line.indexOf('\n') === line.length - 1)).toBe(true);
+  });
+
   it('given a sandbox without a duplex exec, should refuse the relay and run nothing', async () => {
     const { deps, sandbox } = harness({});
     const forward = vi.fn();
