@@ -7,7 +7,7 @@ import { fitTau, renderRouterReport, scoreRouter, type RouterPrediction } from '
 import { LABEL_IDS, ROUTER_TAXONOMY } from '../lib/eval-harness/router-taxonomy';
 import { buildJobs, inferAgentConfig, parseJobId, parseVariant, pendingJobs } from '../lib/eval-harness/replay-jobs';
 import { overlayHarness, planLink } from '../lib/eval-harness/refs';
-import { chat, claudeCliChat, complete, ENDPOINT_KEY_NAMES, mapLimit, parseEnvKeys, resolveEndpoint } from '../lib/eval-harness/openrouter';
+import { chat, claudeCliChat, complete, ENDPOINT_KEY_NAMES, mapLimit, mergeKeys, parseEnvKeys, resolveEndpoint } from '../lib/eval-harness/openrouter';
 import type { ReplayCase } from '../lib/eval-harness/cases';
 
 // ---------------------------------------------------------------------------
@@ -494,5 +494,16 @@ describe('scenario executor', () => {
   it('should mark every scenario job to use the fixture executor (no fake successes)', () => {
     const jobs = scenarioJobs('x.sudo', parseSudo('x.sudo', 'userPrompt = """\nhi\n"""\n\n- Given a, should b\n'), { runs: 2, maxSteps: 8, now: 5 });
     expect(jobs.every((j) => j.executor === 'fixtures')).toBe(true);
+  });
+});
+
+describe('key precedence', () => {
+  it('given an --env-file key and a different ambient one (bun auto-loads the repo .env), should use the env-file key', () => {
+    const keys = mergeKeys({ OPENROUTER_DEFAULT_API_KEY: 'revoked', GLM_CODER_DEFAULT_API_KEY: 'glm' }, { OPENROUTER_DEFAULT_API_KEY: 'fresh' }, ENDPOINT_KEY_NAMES);
+    expect(keys).toEqual({ OPENROUTER_DEFAULT_API_KEY: 'fresh', GLM_CODER_DEFAULT_API_KEY: 'glm' });
+  });
+
+  it('should ignore ambient variables that are not key names', () => {
+    expect(mergeKeys({ PATH: '/bin', STRIPE_SECRET_KEY: 'x' }, {}, ENDPOINT_KEY_NAMES)).toEqual({});
   });
 });

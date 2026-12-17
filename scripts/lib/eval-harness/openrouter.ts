@@ -43,6 +43,24 @@ export function resolveEndpoint(spec: string, keys: Readonly<Record<string, stri
   return apiKey ? { model: spec, apiKey, baseUrl: keys.OPENROUTER_BASE_URL, transport: 'http' } : null;
 }
 
+/**
+ * The keys a run uses: ambient environment first, then the --env-file on top.
+ * The file must win: bun auto-loads the repo's own .env into process.env, so an
+ * ambient key may be a stale one nobody chose for this run.
+ */
+export function mergeKeys(
+  ambient: Readonly<Record<string, string | undefined>>,
+  fromFile: Readonly<Record<string, string>>,
+  names: readonly string[],
+): Record<string, string> {
+  const keys: Record<string, string> = {};
+  for (const k of names) {
+    const v = ambient[k];
+    if (v) keys[k] = v;
+  }
+  return { ...keys, ...fromFile };
+}
+
 /** The named keys from a .env body (quotes stripped); every other line is ignored. */
 export function parseEnvKeys(body: string, names: readonly string[]): Record<string, string> {
   const env: Record<string, string> = {};

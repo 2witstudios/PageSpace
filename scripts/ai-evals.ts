@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { materializeRef } from './lib/eval-harness/refs';
 import { parseSudo, scenarioJobs, type SudoScenario } from './lib/eval-harness/sudo';
 import { aggregateAssertion, buildJudgePrompt, failedTurnJudgment, usageSummary, parseJudgment, renderTap, renderTurn, type AssertionResult, type Judgment } from './lib/eval-harness/judge';
-import { complete, ENDPOINT_KEY_NAMES, mapLimit, parseEnvKeys, resolveEndpoint } from './lib/eval-harness/openrouter';
+import { complete, ENDPOINT_KEY_NAMES, mapLimit, mergeKeys, parseEnvKeys, resolveEndpoint } from './lib/eval-harness/openrouter';
 import type { TranscriptPart } from './lib/agent-quality-metrics/metrics';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -90,9 +90,7 @@ function parseArgs(argv: string[]): Args {
 }
 
 async function loadKeys(envFile: string | null): Promise<Record<string, string>> {
-  const env = envFile ? parseEnvKeys(await readFile(envFile, 'utf8'), KEY_NAMES) : {};
-  for (const k of KEY_NAMES) if (process.env[k]) env[k] = process.env[k] as string;
-  return env;
+  return mergeKeys(process.env, envFile ? parseEnvKeys(await readFile(envFile, 'utf8'), KEY_NAMES) : {}, KEY_NAMES);
 }
 
 function runWorker(webDir: string, jobs: string, out: string, env: Record<string, string>, concurrency: number): Promise<void> {

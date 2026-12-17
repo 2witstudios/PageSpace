@@ -25,7 +25,7 @@ import { appendFile, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fromAuditFile } from './lib/agent-quality-metrics/load';
 import type { Transcript } from './lib/agent-quality-metrics/metrics';
-import { complete, ENDPOINT_KEY_NAMES, mapLimit, parseEnvKeys, resolveEndpoint } from './lib/eval-harness/openrouter';
+import { complete, ENDPOINT_KEY_NAMES, mapLimit, mergeKeys, parseEnvKeys, resolveEndpoint } from './lib/eval-harness/openrouter';
 import {
   buildAdjudicationPrompt,
   buildLabelPrompt,
@@ -69,9 +69,7 @@ const readJsonl = async <T>(path: string): Promise<T[]> =>
 
 async function loadKeys(flags: Flags): Promise<Record<string, string>> {
   const file = flags.get('env-file');
-  const keys = file ? parseEnvKeys(await readFile(file, 'utf8'), ENDPOINT_KEY_NAMES) : {};
-  for (const k of ENDPOINT_KEY_NAMES) if (process.env[k]) keys[k] = process.env[k] as string;
-  return keys;
+  return mergeKeys(process.env, file ? parseEnvKeys(await readFile(file, 'utf8'), ENDPOINT_KEY_NAMES) : {}, ENDPOINT_KEY_NAMES);
 }
 
 async function cmdExtract(flags: Flags) {
