@@ -336,7 +336,7 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
           return {
             success: true,
             ...summarize(published.tool),
-            message: `Published ${callableToolKey(record.name)} v${published.version}; calls from the next message on run it.`,
+            message: `Published ${callableToolKey(record.name)} v${published.version}: the next call runs it (a changed input schema applies from the next message).`,
           };
         }
 

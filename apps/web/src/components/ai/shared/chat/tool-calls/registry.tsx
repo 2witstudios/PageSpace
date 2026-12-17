@@ -1227,6 +1227,54 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     );
   },
 
+  // === SAVED (CALLABLE) TOOLS ===
+  create_tool: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="create"
+      success={parsedOutput.success !== false}
+      title={typeof parsedOutput.callAs === 'string' ? parsedOutput.callAs : undefined}
+      message={parsedOutput.message as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  update_tool: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="update"
+      success={parsedOutput.success !== false}
+      title={typeof parsedOutput.callAs === 'string' ? parsedOutput.callAs : undefined}
+      message={parsedOutput.message as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  delete_tool: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="delete"
+      success={parsedOutput.success !== false}
+      title={typeof parsedOutput.name === 'string' ? `tool__${parsedOutput.name}` : undefined}
+      message={parsedOutput.message as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  list_tools: ({ parsedOutput }) => {
+    const tools = parsedOutput.tools;
+    if (!Array.isArray(tools) || tools.length === 0) return null;
+    return (
+      <PageTreeRenderer
+        tree={(tools as Array<{ toolId: string; callAs: string; version: number }>).map((t) => ({
+          path: t.callAs,
+          title: `${t.callAs} v${t.version}`,
+          type: 'CODE',
+          pageId: t.toolId,
+          children: [],
+        }))}
+        title="Saved tools"
+      />
+    );
+  },
+
   // load_skill returns the instruction body as a plain string (`output`;
   // `parsedOutput` is {}). Render a collapsed "Loaded skill" acknowledgement
   // like pi's [skill] row rather than dumping the full instruction pack —

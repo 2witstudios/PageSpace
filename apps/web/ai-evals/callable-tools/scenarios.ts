@@ -144,7 +144,11 @@ function paymentsCsv(month: '11' | '12', seed: number): { csv: string; netCents:
 }
 const NOV = paymentsCsv('11', 7);
 const DEC = paymentsCsv('12', 99);
-const dollars = (cents: number) => (cents / 100).toFixed(2);
+/** Fixture cents as the "1234.56" string a correct script prints (string math: the money-model guard bans a second conversion). */
+const dollars = (cents: number): string => {
+  const digits = String(Math.abs(cents)).padStart(3, '0');
+  return `${cents < 0 ? '-' : ''}${digits.slice(0, -2)}.${digits.slice(-2)}`;
+};
 
 const ranScript = (trace: string[], pattern: RegExp) => trace.some((t) => t.startsWith('bash(') && pattern.test(t));
 const calledTool = (calls: Record<string, number>) => Object.keys(calls).some((k) => k.startsWith('tool__'));

@@ -46,7 +46,8 @@ const MODELS = (args.get('models') ?? 'gemini-4-neon,glm-5.3').split(',');
 const N = Number(args.get('n') ?? 5);
 const ONLY = args.get('scenarios')?.split(',');
 const ARMS = (args.get('arms') ?? 'A,B').split(',') as ('A' | 'B')[];
-const OUT = resolve(args.get('out') ?? join(tmpdir(), `callable-tools-eval-${Date.now()}`));
+// No --out: a fresh private directory (mkdtemp), never a predictable path in the shared temp dir.
+const OUT = resolve(args.get('out') ?? mkdtempSync(join(tmpdir(), 'callable-tools-eval-')));
 const MAX_STEPS = 24;
 
 function loadEnv() {
@@ -149,7 +150,7 @@ function sandboxExec(ws: string, command: string, timeoutMs = 60_000) {
   const profile = `(version 1)(allow default)(deny network*)(deny file-write* (require-not (subpath "${real}")))(allow file-write* (subpath "/dev"))(allow file-write* (subpath "${realpathSync(tmpdir())}"))`;
   const cmd = command.replaceAll('/workspace', real);
   const r = spawnSync('/usr/bin/sandbox-exec', ['-p', profile, '/bin/bash', '-c', cmd], {
-    cwd: real, encoding: 'utf8', timeout: Math.min(timeoutMs, 120_000), env: { PATH: process.env.PATH, HOME: real, LANG: 'en_US.UTF-8' },
+    cwd: real, encoding: 'utf8', timeout: Math.min(timeoutMs, 120_000), env: { NODE_ENV: 'production', PATH: process.env.PATH, HOME: real, LANG: 'en_US.UTF-8' },
     maxBuffer: 4 * 1024 * 1024,
   });
   const clip = (s: string) => (s.length > 30_000 ? s.slice(0, 30_000) + '\n…[truncated]' : s);

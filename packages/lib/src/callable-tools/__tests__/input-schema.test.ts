@@ -33,7 +33,7 @@ describe('compileToolInputSchema', () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const json = z.toJSONSchema(result.schema) as { properties: { url: { description?: string } } };
+    const json = z.toJSONSchema(result.schema) as unknown as { properties: { url: { description?: string } } };
     expect(json.properties.url.description).toBe('Page to scrape');
   });
 

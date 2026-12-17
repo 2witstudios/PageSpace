@@ -165,7 +165,7 @@ describe('shapeToolRunResult', () => {
       stdout: 'partial',
       sourcePageId: 'pg_1',
     });
-    expect((shaped as { fix: string }).fix).toMatch(/update_tool/);
+    expect((shaped as unknown as { fix: string }).fix).toMatch(/update_tool/);
   });
 
   it('passes a runner refusal through, naming the tool', () => {
@@ -176,7 +176,7 @@ describe('shapeToolRunResult', () => {
   it('keeps only the tail of very long stderr', () => {
     const shaped = shapeToolRunResult(meta, {
       success: true, stdout: '', stderr: 'x'.repeat(10_000) + 'END', exitCode: 2, truncated: false,
-    }) as { stderr: string };
+    }) as unknown as { stderr: string };
     expect(shaped.stderr.length).toBeLessThanOrEqual(4_100);
     expect(shaped.stderr.endsWith('END')).toBe(true);
   });
