@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { getRequestNonce } from '@/lib/request-nonce';
 import { NATIVE_PREPAINT_SCRIPT } from '@/lib/native/native-prepaint';
+import { NativeBootstrap } from '@/lib/native/native-bootstrap';
 import { isImagoEnabled } from '@/lib/imago-enabled';
 import { ImagoSWRProvider } from '@/api/swr-provider';
 import { RealtimeProvider } from '@/realtime/realtime-provider';
@@ -100,7 +101,10 @@ export default async function RootLayout({
         <ImagoSWRProvider>
           <RealtimeProvider>
             <ThemeProvider initialPreference={theme}>
-              <TextSizeProvider initialSize={textSize}>{children}</TextSizeProvider>
+              <TextSizeProvider initialSize={textSize}>
+                {/* The native app's push, universal links and app badge (classic's layouts). */}
+                <NativeBootstrap>{children}</NativeBootstrap>
+              </TextSizeProvider>
             </ThemeProvider>
           </RealtimeProvider>
         </ImagoSWRProvider>

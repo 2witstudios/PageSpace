@@ -7,6 +7,7 @@ import { RealtimeProvider } from '@/realtime/realtime-provider';
 import { ThemeProvider, useThemePreference } from '@/lib/theme/theme-provider';
 import { TextSizeProvider, useTextSize } from '@/lib/text-size/text-size-provider';
 import { findElement } from '@/ui/test-support/find-element';
+import { NativeBootstrap } from '@/lib/native/native-bootstrap';
 
 // Request-scoped Next APIs have no request outside a server; the layout's own
 // logic (cookie → data-theme) runs for real against these request stand-ins.
@@ -24,6 +25,10 @@ vi.mock('next/headers', () => ({
           : undefined,
   }),
   headers: async () => new Headers({ 'x-nonce': 'test-nonce' }),
+}));
+// The native wiring needs the app router, which a static render has not got; its own test covers it.
+vi.mock('@/lib/native/native-bootstrap', () => ({
+  NativeBootstrap: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('next/font/google', () => ({
   Geist: () => ({ variable: 'font-sans-var' }),
@@ -228,19 +233,21 @@ describe('RootLayout providers', () => {
     const realtime = only(swr);
     const theme = only(realtime);
     const textSize = only(theme);
+    const native = only(textSize);
 
     assert({
       given: 'the root layout',
       should:
-        'nest ImagoSWRProvider > RealtimeProvider > ThemeProvider > TextSizeProvider directly, with the page inside the text-size provider',
+        'nest ImagoSWRProvider > RealtimeProvider > ThemeProvider > TextSizeProvider > NativeBootstrap directly, with the page inside the native bootstrap',
       actual: [
         swr !== undefined,
         realtime?.type === RealtimeProvider,
         theme?.type === ThemeProvider,
         textSize?.type === TextSizeProvider,
-        only(textSize) === page,
+        native?.type === NativeBootstrap,
+        only(native) === page,
       ],
-      expected: [true, true, true, true, true],
+      expected: [true, true, true, true, true, true],
     });
   });
 });
