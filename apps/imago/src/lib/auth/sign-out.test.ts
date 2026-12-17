@@ -128,3 +128,55 @@ test('sign-out clears pending organization authentication denials before navigat
     expect(useOrgReauthStore.getState().denials).toEqual([]);
   } });
 });
+
+describe('signOut() in PageSpace Desktop', () => {
+  test('ends the Desktop session as a sign-out, after the logout call and before leaving', async () => {
+    const order: string[] = [];
+    const reasons: unknown[][] = [];
+    await signOut({
+      fetch: async () => { order.push('logout'); return new Response(null, { status: 200 }); },
+      navigate: () => { order.push('navigate'); },
+      endDesktopSession: async (...args: unknown[]) => { reasons.push(args); order.push('desktop'); },
+    });
+
+    assert({
+      given: 'a sign-out in Desktop',
+      should: "clear Desktop's stored session (which also stops its paired computers) between the logout call and the landing",
+      actual: order,
+      expected: ['logout', 'desktop', 'navigate'],
+    });
+    assert({
+      given: 'a sign-out in Desktop',
+      should: "pass no reason: an owner signing out is not an expired login, so Desktop's paired computers stop",
+      actual: reasons,
+      expected: [[]],
+    });
+  });
+
+  test('still lands on sign-in when Desktop cannot clear its session', async () => {
+    const io = recorder(async () => new Response(null, { status: 200 }));
+    await signOut({ ...io, endDesktopSession: async () => { throw new Error('ipc closed'); } });
+
+    assert({
+      given: 'a Desktop session that fails to clear',
+      should: 'still land on sign-in',
+      actual: io.navigations,
+      expected: ['/auth/signin'],
+    });
+  });
+});
+
+test('by default, outside Desktop, there is no Desktop session to end', async () => {
+  const io = recorder(async () => new Response(null, { status: 200 }));
+  await signOut(io);
+  expect(io.navigations).toEqual(['/auth/signin']);
+});
+
+test('by default, inside Desktop, the session is cleared through the Desktop bridge with no reason', async () => {
+  const clearAuth = vi.fn(async () => undefined);
+  vi.stubGlobal('window', { electron: { isDesktop: true, auth: { clearAuth } } });
+  const io = recorder(async () => new Response(null, { status: 200 }));
+  await signOut(io);
+  expect(clearAuth).toHaveBeenCalledOnce();
+  expect(clearAuth).toHaveBeenCalledWith();
+});
