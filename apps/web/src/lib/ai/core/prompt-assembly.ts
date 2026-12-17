@@ -30,6 +30,7 @@ import {
   TOOL_DISCOVERY_PROMPT,
   type PersonalizationInfo,
 } from './system-prompt';
+import { buildSkillsPointer } from './skill-catalog';
 import {
   ASK_USER_SECTION,
   buildInlineInstructions,
@@ -62,8 +63,6 @@ interface SharedAgentPromptInput {
    * to it — a named tool it does not have is an invitation to fail a turn.
    */
   readonly allowedToolNames: string[];
-  /** `buildBuiltinSkillCatalog(allowedToolNames)`. */
-  readonly skillCatalog: string;
   /** `buildActivePlanPrompt(...)`. */
   readonly activePlan: string;
   /** The workspace-structure block, when the agent is configured to carry one. */
@@ -75,11 +74,16 @@ interface PageAgentPromptInput extends SharedAgentPromptInput {
   /**
    * The agent owner's own prompt. Present ⇒ a BLANK SLATE: the default persona
    * and the workspace-knowledge block are both skipped, because an owner who
-   * wrote their own prompt opted out of ours. The skill catalog and plan
+   * wrote their own prompt opted out of ours. The skills pointer and plan
    * pointer are still appended — those are capability metadata, not persona,
    * and `load_skill` ships with nothing behind it otherwise.
    */
   readonly customSystemPrompt?: string | null;
+  /**
+   * The PINNED SKILLS section (`loadPinnedSkillsPrompt`): the owner's always-on
+   * skill bodies. Fixed agent configuration, so it rides the stable prompt.
+   */
+  readonly pinnedSkills?: string;
   /** Drive-owner instructions, prepended to a custom prompt only. */
   readonly drivePromptPrefix: string;
   /** Cross-drive membership context. Applies to both branches. */
@@ -235,7 +239,7 @@ export function buildAgentSystemPrompt(input: AgentSystemPromptInput): string {
       (input.agentAwareness ? '\n\n' + input.agentAwareness : '') +
       input.pageTree +
       (input.nonCoreToolNames ? '\n\n' + input.nonCoreToolNames : '') +
-      input.skillCatalog +
+      buildSkillsPointer(input.allowedToolNames, { canSearch: Boolean(input.nonCoreToolNames) }) +
       input.activePlan +
       (input.agentMemory ?? '') + presentationGuidance(input.allowedToolNames)
     );
@@ -275,7 +279,8 @@ export function buildAgentSystemPrompt(input: AgentSystemPromptInput): string {
 
   // Cross-drive membership applies uniformly, unlike drivePromptPrefix above.
   systemPrompt = input.memberDriveContextPrefix + systemPrompt;
-  systemPrompt += input.skillCatalog;
+  systemPrompt += buildSkillsPointer(input.allowedToolNames, { canSearch: Boolean(input.toolDiscovery.trim()) });
+  systemPrompt += input.pinnedSkills ?? '';
   systemPrompt += input.activePlan;
 
   return systemPrompt + input.pageTree + input.agentMemory + input.toolDiscovery + presentationGuidance(input.allowedToolNames);
@@ -288,13 +293,13 @@ export interface VolatileTurnContextInput {
   mentionPrompt: string;
   commandPrompt: string;
   /**
-   * The per-viewer AVAILABLE COMMANDS catalog (see skill-catalog.ts). Lives
-   * here — not the system prompt — because the list varies per user/drive
-   * and changes whenever anyone edits a command; putting it ahead of the
-   * stable prefix would churn provider prompt caches (the palette-readiness
-   * memo's placement requirement).
+   * The bodies of the skills the skill router selected for this message
+   * (lib/ai/skill-router/turn-router.ts). Volatile by nature — a different
+   * message selects different skills — so it rides here, never the system
+   * prompt, and is computed once per turn so every tool-loop step sends the
+   * same bytes.
    */
-  commandCatalogPrompt?: string;
+  routedSkillsPrompt?: string;
   /**
    * The user's current page/drive, rebuilt fresh every turn (see
    * location-prompt.ts). Lives here — not the stable system prompt — so a
@@ -337,8 +342,8 @@ export function buildVolatileTurnContext(input: VolatileTurnContextInput): strin
   if (input.locationPrompt?.trim()) parts.push(input.locationPrompt.trim());
   if (input.environmentPrompt?.trim()) parts.push(input.environmentPrompt.trim());
   if (input.mentionPrompt.trim()) parts.push(input.mentionPrompt.trim());
-  if (input.commandCatalogPrompt?.trim()) parts.push(input.commandCatalogPrompt.trim());
   if (input.commandPrompt.trim()) parts.push(input.commandPrompt.trim());
+  if (input.routedSkillsPrompt?.trim()) parts.push(input.routedSkillsPrompt.trim());
   if (input.experience) {
     const nudge = buildExperienceNudge(input.experience.history, input.experience.availableTools);
     if (nudge) parts.push(nudge);

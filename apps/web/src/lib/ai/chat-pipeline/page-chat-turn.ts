@@ -26,7 +26,6 @@ import {
   stepCountIs,
   hasToolCall,
   createUIMessageStream,
-  type ModelMessage,
   type TextUIPart,
   type ToolSet,
 } from 'ai';
@@ -131,7 +130,8 @@ import { convertMCPToolsToAISDKSchemas, parseMCPToolName, sanitizeToolNamesForPr
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
 import { applyToolExposureMode, ALWAYS_UPFRONT_TOOLS } from '@/lib/ai/tools/tool-exposure';
 import { repairDeferredToolCall } from '@/lib/ai/tools/execute-tool-envelope';
-import { buildBuiltinSkillCatalog, listEligibleSkills } from '@/lib/ai/core/skill-catalog';
+import { listEligibleSkills } from '@/lib/ai/core/skill-catalog';
+import { startTurnSkills, turnContextAppender } from './turn-skills';
 import { buildNonCoreToolNamesPrompt } from '@/lib/ai/core/system-prompt';
 import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
 import {
@@ -148,8 +148,6 @@ import { gateCommandPlansForAgent } from '@/lib/ai/core/agent-skill-gate';
 import { loadPinnedSkillsPrompt } from '@/lib/ai/core/pinned-skills';
 import {
   buildAgentSystemPrompt,
-  buildVolatileTurnContext,
-  appendTurnContextToLastUserMessage,
   withCacheBreakpoints,
   withSystemCacheBreakpoint,
 } from '@/lib/ai/core/prompt-assembly';
@@ -1580,7 +1578,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         hasLoadSkill || agentSkills.pinnedSkills.length > 0
           ? await loadUserCommandCatalog(turnActor, page.driveId ?? null, allowedToolNames, agentSkills)
           : EMPTY_USER_COMMAND_CATALOG;
-      if (!hasLoadSkill) userCommandCatalog = { ...userCommandCatalog, catalogPrompt: '', searchEntries: [] };
+      if (!hasLoadSkill) userCommandCatalog = { ...userCommandCatalog, searchEntries: [] };
       turnTimer.mark('commands_loaded');
       const exposure = applyToolExposureMode(filteredTools, toolExposureMode, ALWAYS_UPFRONT_TOOLS, [
         ...eligibleSkills,
@@ -1849,16 +1847,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       timestampSystemPrompt = buildTimestampSystemPrompt(userTimezone);
     }
 
-    // Skill catalog applies uniformly — including to custom-systemPrompt
-    // agents, which opt out of buildInlineInstructions and would otherwise
-    // carry load_skill with no idea what is loadable. It is capability
-    // metadata (like toolDiscoveryPrompt), not behavioral instruction, and
-    // varies only with the agent's tool configuration — stable per
-    // conversation, so it belongs in the cache-stable prompt, never the
-    // volatile block.
     // Pinned skills: the owner's always-on bodies, only while permitted, within
     // a share of the model's context window. Fixed agent configuration, so they
-    // ride the stable prompt beside the catalog.
+    // ride the stable prompt beside the skills pointer.
     const pinnedSkillsPrompt = await loadPinnedSkillsPrompt({
       actor: turnActor,
       permitted: userCommandCatalog.permittedSkills,
@@ -1867,11 +1858,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       contextWindowTokens: getContextWindowSize(resolvedModelName ?? currentModel, resolvedProvider ?? currentProvider),
       canLoad: allowedToolNames.includes('load_skill'),
     });
-    const skillCatalogPrompt =
-      buildBuiltinSkillCatalog(allowedToolNames, { settings: agentSkills }) + pinnedSkillsPrompt;
 
-    // Active plan pointer. Same volatility class as the skill catalog above and
-    // as Agent Memory: it changes only when the agent calls set_plan/clear_plan,
+    // Active plan pointer. Same volatility class as Agent Memory: it changes only when the agent calls set_plan/clear_plan,
     // never on navigation, so it is cache-stable per conversation. It has to be
     // in the stable prompt rather than the volatile block — the compaction
     // summary is lossy, and this pointer is precisely what the agent needs
@@ -1933,7 +1921,6 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         readOnly: readOnlyMode,
         personalization,
         allowedToolNames: imagoToolNames,
-        skillCatalog: buildBuiltinSkillCatalog(imagoToolNames),
         activePlan: activePlanPrompt,
         pageTree: pageTreePrompt,
         conversationType: 'page',
@@ -1955,10 +1942,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         readOnly: readOnlyMode,
         personalization,
         allowedToolNames,
-        skillCatalog: skillCatalogPrompt,
         activePlan: activePlanPrompt,
         pageTree: pageTreePrompt,
         customSystemPrompt,
+        pinnedSkills: pinnedSkillsPrompt,
         drivePromptPrefix,
         memberDriveContextPrefix,
         agentMemory: agentMemoryPrompt,
@@ -2017,6 +2004,15 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       })
     ));
     turnTimer.mark('history_converted');
+
+    // Skill routing starts now and runs while the rest of the prompt is assembled.
+    const turnSkills = startTurnSkills('page', {
+      history: conversationHistory,
+      allowedToolNames,
+      catalog: userCommandCatalog,
+      commandPlans,
+      conversationId,
+    });
 
     loggers.ai.debug('AI Chat API: Loaded conversation from database', {
       messageCount: conversationHistory.length,
@@ -2158,23 +2154,6 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             estimateToolDefinitionTokens(filteredTools as Record<string, unknown>);
           // Prompt size drives provider prefill, the part of TTFT that is not network.
           turnTimer.annotate({ promptOverheadTokens: promptOverheadTokens() });
-          // Volatile per-turn data (timestamp/location/mention/command) is appended to the
-          // last user message so the system prefix stays byte-stable and provider prefix
-          // caches survive. One definition, so the abort-billing prompt estimate prices
-          // exactly what the provider was sent.
-          const toSentMessages = (messages: ModelMessage[]): ModelMessage[] =>
-            appendTurnContextToLastUserMessage(
-              messages,
-              buildVolatileTurnContext({
-                timestampPrompt: timestampSystemPrompt,
-                locationPrompt,
-                environmentPrompt: envApproval.environmentPrompt,
-                mentionPrompt: mentionSystemPrompt,
-                commandCatalogPrompt: userCommandCatalog.catalogPrompt,
-                commandPrompt: commandSystemPrompt,
-                experience: { history: conversationHistory, availableTools: allowedToolNames },
-              }),
-            );
           // Server-side, in-request retry: if an attempt drops mid-loop (OpenRouter
           // disconnect) or ends mid-tool without the finish tool, transparently
           // re-drive the loop under one message envelope. The loop lives inside
@@ -2244,6 +2223,15 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             // header parsed above). The session tools' depth cap reads it.
             agentCallDepth: agentDispatchDepth,
           };
+          // Volatile per-turn data, the routed skills included, rides the last user message (turn-skills.ts).
+          const toSentMessages = await turnContextAppender(allowedToolNames, turnSkills, toolExecutionContext, {
+            timestampPrompt: timestampSystemPrompt,
+            locationPrompt,
+            environmentPrompt: envApproval.environmentPrompt,
+            mentionPrompt: mentionSystemPrompt,
+            commandPrompt: commandSystemPrompt,
+            history: conversationHistory,
+          });
           const runResult = await runAgentWithRetry({
             writer,
             // Combined with the credit gate's controller (not just the plain abort registry

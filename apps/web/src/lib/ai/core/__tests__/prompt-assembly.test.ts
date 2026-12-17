@@ -21,6 +21,25 @@ describe('buildVolatileTurnContext', () => {
     });
   });
 
+  describe('given skills the router selected', () => {
+    it('places their bodies after the invoked command, in the per-turn block only', () => {
+      expect(
+        buildVolatileTurnContext({
+          timestampPrompt: 'TIME',
+          mentionPrompt: '',
+          commandPrompt: 'COMMAND',
+          routedSkillsPrompt: 'SKILLS FOR THIS MESSAGE\n<skill_instructions name="x">',
+        }),
+      ).toBe('TIME\n\nCOMMAND\n\nSKILLS FOR THIS MESSAGE\n<skill_instructions name="x">');
+    });
+
+    it('adds nothing when the router abstained', () => {
+      expect(
+        buildVolatileTurnContext({ timestampPrompt: 'TIME', mentionPrompt: '', commandPrompt: '', routedSkillsPrompt: '' }),
+      ).toBe('TIME');
+    });
+  });
+
   describe('given empty sections', () => {
     it('omits empty fragments', () => {
       expect(

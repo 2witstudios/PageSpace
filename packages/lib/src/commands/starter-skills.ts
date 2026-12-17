@@ -26,10 +26,8 @@ export interface StarterSkillDefinition {
   /** Title of the installed page. */
   title: string;
   /**
-   * The command description. Kept short on purpose: a personal command rides
-   * the VOLATILE `AVAILABLE COMMANDS` block, which has a char budget and
-   * degrades to shorter clips when exceeded. Long starter descriptions would
-   * push the user's own commands down the degradation ladder.
+   * The command description: the skill router's label for it, so plain,
+   * trigger-first and specific.
    */
   description: string;
   /** Markdown seeded as the page content — the skill body. */

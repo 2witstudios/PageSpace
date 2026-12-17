@@ -153,7 +153,7 @@ export type RealtimeToolExposure = {
  * refuse. That is `applyToolExposureMode`'s own rule and it is the honest one:
  * two tools whose every call fails are worse than two tools absent.
  *
- * The skill catalog handed to `tool_search` is the BUILT-IN one only. The text
+ * The skills handed to `tool_search`'s corpus are the BUILT-IN ones only. The text
  * routes also merge in per-viewer user/drive commands, which are volatile by
  * nature — they change whenever anyone edits a command — and a call's
  * instructions are sent once at socket open, so a snapshot of them would go

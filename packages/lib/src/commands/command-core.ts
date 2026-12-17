@@ -8,6 +8,8 @@
  * of truth.
  */
 
+import { skillDescriptionErrors } from './skill-description-lint';
+
 /** Where a command lives. Collision precedence: builtin > user > drive. */
 export type CommandScope = 'builtin' | 'user' | 'drive';
 
@@ -447,8 +449,9 @@ export function validateCommandTrigger(trigger: unknown): CommandValidationResul
 }
 
 /**
- * Validate a command description: required, 1-1024 chars (Agent Skills spec).
- * Write it as "what it does + when to use it".
+ * Validate a command description: required, 1-1024 chars (Agent Skills spec),
+ * and free of text aimed at the skill router or the model
+ * (skill-description-lint errors). Write it as "what it does + when to use it".
  */
 export function validateCommandDescription(description: unknown): CommandValidationResult {
   if (typeof description !== 'string') {
@@ -463,6 +466,10 @@ export function validateCommandDescription(description: unknown): CommandValidat
       error: `Description must be ${COMMAND_DESCRIPTION_MAX_LENGTH} characters or less`,
     };
   }
+  // The skill router matches requests against this text, so text aimed at
+  // the router or the model is rejected here, on every save path.
+  const [lintError] = skillDescriptionErrors(description);
+  if (lintError) return { valid: false, error: lintError.message };
   return { valid: true };
 }
 

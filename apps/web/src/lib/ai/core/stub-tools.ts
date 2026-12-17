@@ -14,7 +14,7 @@ export const CORE_TOOL_NAMES = new Set([
   'copy_content',
   'regex_search',
   'multi_drive_search',
-  // The capability loader: always upfront so the skill catalog's "call
-  // load_skill" instruction is actionable in every exposure mode.
+  // The capability loader: always upfront so the skills line's "load the
+  // match with load_skill" is actionable in every exposure mode.
   'load_skill',
 ]);

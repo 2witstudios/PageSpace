@@ -39,7 +39,7 @@ import { driveDeniedForActor, pageDeniedForActor, toolActor } from './actor-perm
 const skillLogger = loggers.ai.child({ module: 'skill-tools' });
 
 const unavailable = (name: string) =>
-  `No skill or command named "${name}" is available to this agent. Check the SKILLS and AVAILABLE COMMANDS listings for what exists.`;
+  `No skill or command named "${name}" is available to this agent. Use tool_search with a topic to find skills by what they cover.`;
 
 function planToResult(plan: CommandExecutionPlan, name: string): string {
   if (plan.kind === 'skip') {
@@ -71,10 +71,63 @@ async function skillAccessFor(
   };
 }
 
+/**
+ * Resolve a skill or command by name for this actor: the one path both
+ * load_skill and the skill router use, so a skill the router injects passes
+ * exactly the checks a model-initiated load does: shape, drive membership, the
+ * skill-access rule (the actor's reach, the agent's tools and its owner's
+ * selection), the actor's page access and the org's model policy.
+ * null = not available to this agent (unknown, or not permitted).
+ */
+export async function resolveSkillForContext(
+  name: string,
+  ctx: ToolExecutionContext,
+): Promise<CommandExecutionPlan | null> {
+  // Shape-validate the hostile name before any lookup.
+  if (!COMMAND_TRIGGER_PATTERN.test(name)) return null;
+
+  // Drive context is the caller's knowledge, but membership is not:
+  // re-verify before scoping the command list (same contract as the
+  // chip resolver — loadAvailableCommands requires a verified id).
+  const requestedDriveId = ctx.locationContext?.currentDrive?.id ?? null;
+  const driveId =
+    requestedDriveId &&
+    !(await driveDeniedForActor(ctx, requestedDriveId)) &&
+    (await isUserDriveMember(toolActor(ctx), requestedDriveId))
+      ? requestedDriveId
+      : null;
+
+  // The one rule every skill surface asks (skill-access).
+  const access = await skillAccessFor(ctx);
+  const permitted = await loadPermittedSkills({
+    actor: toolActor(ctx),
+    driveId,
+    availableTools: access.availableTools,
+    settings: access.settings,
+  });
+  const winner = findPermittedSkill(permitted, name);
+  if (!winner) return null;
+
+  if (winner.scope === 'builtin') {
+    // Load-by-name answers to the same rule as discovery: an agent never
+    // receives a skill it was not given, however it learned the name.
+    return resolveBuiltinInjection(name, toolActor(ctx), { driveId });
+  }
+
+  // A personal command's entry page can sit in a drive the user keeps
+  // their Imago agent out of: the actor check, not only the user's.
+  if (winner.entryPageId && await pageDeniedForActor(ctx, winner.entryPageId)) return null;
+
+  const plan = await resolveCommandInjectionById(winner.commandId, toolActor(ctx), name);
+  // POL-8: the command's pages reach this run's model only when their org allows it.
+  const [judged] = (await commandsForModel([plan], ctx)).plans;
+  return judged;
+}
+
 export const skillTools = {
   load_skill: tool({
     description:
-      'Load the full instructions for a skill or command by name (from the SKILLS list, the available commands, or tool_search results). Returns the instruction body as this tool result. Call it BEFORE starting non-trivial work in a skill\'s domain, and call it again if an earlier load was elided from the conversation.',
+      'Load the full instructions for a skill or command by name (from tool_search results, or a name the user or a skill gave you). Returns the instruction body as this tool result. Skills that fit the user\'s message are usually added to it automatically; load one yourself when the work moves into another skill\'s area, and again if an earlier load was elided from the conversation.',
     inputSchema: z.object({
       name: z
         .string()
@@ -84,58 +137,16 @@ export const skillTools = {
     }),
     execute: async ({ name }, { experimental_context: context }) => {
       const ctx = context as ToolExecutionContext | undefined;
-      const userId = ctx?.userId;
       // Soft-degrade (never throw): a load must not be able to fail the turn.
-      if (!userId) return `Loading "${name}" failed: no authenticated user in this context.`;
-
-      // Shape-validate the hostile name before any lookup.
-      if (!COMMAND_TRIGGER_PATTERN.test(name)) return unavailable(name);
+      if (!ctx?.userId) return `Loading "${name}" failed: no authenticated user in this context.`;
 
       try {
-        // Drive context is the caller's knowledge, but membership is not:
-        // re-verify before scoping the command list (same contract as the
-        // chip resolver — loadAvailableCommands requires a verified id).
-        const requestedDriveId = ctx?.locationContext?.currentDrive?.id ?? null;
-        const driveId =
-          requestedDriveId &&
-          !(ctx && await driveDeniedForActor(ctx, requestedDriveId)) &&
-          (await isUserDriveMember(toolActor(ctx!), requestedDriveId))
-            ? requestedDriveId
-            : null;
-
-        // The one rule every skill surface asks (skill-access): the actor's
-        // reach, the agent's tools (requiredTools) and its owner's selection.
-        const access = await skillAccessFor(ctx!);
-        const permitted = await loadPermittedSkills({
-          actor: toolActor(ctx!),
-          driveId,
-          availableTools: access.availableTools,
-          settings: access.settings,
-        });
-        const winner = findPermittedSkill(permitted, name);
-        if (!winner) return unavailable(name);
-
-        // Invocation telemetry: load counts per skill drive future catalog
-        // ordering/degradation decisions (least-loaded lose descriptions
-        // first) and justify each pack's existence.
-        skillLogger.info('load_skill invoked', { skill: name, scope: winner.scope });
-
-        if (winner.scope === 'builtin') {
-          // Load-by-name answers to the same rule as discovery: an agent
-          // never receives a skill it was not given, however it learned the
-          // name.
-          const plan = await resolveBuiltinInjection(name, toolActor(ctx!), { driveId });
-          return planToResult(plan, name);
-        }
-
-        // A personal command's entry page can sit in a drive the user keeps
-        // their Imago agent out of: the actor check, not only the user's.
-        if (ctx && winner.entryPageId && await pageDeniedForActor(ctx, winner.entryPageId)) return unavailable(name);
-
-        const plan = await resolveCommandInjectionById(winner.commandId, toolActor(ctx!), name);
-        // POL-8: the command's pages reach this run's model only when their org allows it.
-        const [judged] = (await commandsForModel([plan], ctx ?? {})).plans;
-        return planToResult(judged, name);
+        const plan = await resolveSkillForContext(name, ctx);
+        if (!plan) return unavailable(name);
+        // Invocation telemetry: load counts per skill justify each pack's
+        // existence and show where the router missed.
+        skillLogger.info('load_skill invoked', { skill: name, scope: plan.kind === 'inject' ? plan.injection.scope : undefined });
+        return planToResult(plan, name);
       } catch (error) {
         skillLogger.error('load_skill failed; returning soft error', error as Error, {
           skill: name,
