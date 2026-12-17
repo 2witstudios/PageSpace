@@ -131,6 +131,11 @@ describe('code-your-own-tools', () => {
     expect(text()).toContain('republish: true');
   });
 
+  it('keeps a save path for an agent whose allowlist has no create_tool', () => {
+    expect(text()).toMatch(/With `create_tool`/);
+    expect(text()).toMatch(/without it, note on the page how to run it/);
+  });
+
   it('keeps commands for multi-step procedures, not as the way to save a script', () => {
     expect(text()).toContain('`create_command`');
   });

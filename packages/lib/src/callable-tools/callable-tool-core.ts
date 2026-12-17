@@ -139,6 +139,8 @@ export interface ToolRunPlanInput {
   args: Record<string, unknown>;
   /** Unique per call, so two concurrent calls never share an input file. */
   callId: string;
+  /** The tool's id: a personal and a drive tool may share a name and version, never an id. */
+  toolId: string;
 }
 
 export type ToolRunPlan =
@@ -149,14 +151,17 @@ const SAFE_TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
  * Where the pinned code and this call's arguments go, and the one command that
- * runs them (from the environment root). The code lives under a per-VERSION directory, so a run never mixes
+ * runs them (from the environment root). The code lives under a per-TOOL-ID, per-VERSION directory, so a run never mixes
  * an old script with a new schema. The leading `: pagespace-tool name@vN;` is a
  * shell no-op that makes the code-execution audit row say which tool and
  * version ran.
  */
 export function planToolRun(input: ToolRunPlanInput): ToolRunPlan {
-  const { name, version, runtime, code, args, callId } = input;
-  if (!CALLABLE_TOOL_NAME_PATTERN.test(name) || !Number.isInteger(version) || version < 1 || !SAFE_TOKEN.test(callId)) {
+  const { name, version, runtime, code, args, callId, toolId } = input;
+  if (
+    !CALLABLE_TOOL_NAME_PATTERN.test(name) || !Number.isInteger(version) || version < 1 ||
+    !SAFE_TOKEN.test(callId) || !SAFE_TOKEN.test(toolId)
+  ) {
     return { ok: false, error: 'Invalid tool run' };
   }
   const serialized = JSON.stringify(args);
@@ -164,7 +169,8 @@ export function planToolRun(input: ToolRunPlanInput): ToolRunPlan {
     return { ok: false, error: `Tool input must be at most ${MAX_TOOL_INPUT_BYTES / 1024} KB; pass a file path instead of the data` };
   }
   const spec = RUNTIME_SPEC[runtime];
-  const dir = `.pagespace/tools/${name}/v${version}`;
+  // Name for a readable path, id so same-name tools (personal vs drive) never share files.
+  const dir = `.pagespace/tools/${name}-${toolId}/v${version}`;
   const script = `${dir}/${spec.file}`;
   const inputFile = `${dir}/in-${callId}.json`;
   // Runs from the environment root, as a hand-typed bash call does, so a
@@ -261,14 +267,23 @@ export function shapeToolRunResult(meta: ToolRunMeta, outcome: ToolRunOutcome): 
  * and that an edit to it only takes effect once republished.
  */
 export function describeToolsBackedByPage(
-  tools: readonly { id: string; name: string; currentVersion: number; enabled: boolean }[],
-): { savedAsTools: { toolId: string; callAs: string; version: number; enabled: boolean }[]; note: string } | null {
+  tools: readonly { id: string; name: string; currentVersion: number; enabled: boolean; shadowed?: boolean }[],
+): {
+  savedAsTools: { toolId: string; callAs: string; version: number; enabled: boolean; shadowed?: true }[];
+  note: string;
+} | null {
   if (tools.length === 0) return null;
-  const savedAsTools = tools.map((t) => ({ toolId: t.id, callAs: callableToolKey(t.name), version: t.currentVersion, enabled: t.enabled }));
-  const callable = savedAsTools.filter((t) => t.enabled).map((t) => t.callAs);
+  const savedAsTools = tools.map((t) => ({
+    toolId: t.id, callAs: callableToolKey(t.name), version: t.currentVersion, enabled: t.enabled,
+    ...(t.shadowed && { shadowed: true as const }),
+  }));
+  const callable = savedAsTools.filter((t) => t.enabled && !t.shadowed).map((t) => t.callAs);
+  const shadowed = savedAsTools.filter((t) => t.enabled && t.shadowed).map((t) => t.callAs);
   const call = callable.length > 0
     ? `This script is saved as ${callable.join(', ')}: call that tool with typed input instead of copying the script into a sandbox. `
-    : 'This script backs a saved tool that is disabled. ';
+    : shadowed.length > 0
+      ? `This script backs the drive tool ${shadowed.join(', ')}, but your own tool of the same name runs under that name instead, so calling it will not run this script. `
+      : 'This script backs a saved tool that is disabled. ';
   return {
     savedAsTools,
     note: `${call}Editing this page does not change the tool until you publish the edit with update_tool({ toolId, republish: true }).`,

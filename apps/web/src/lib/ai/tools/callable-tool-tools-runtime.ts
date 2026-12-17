@@ -80,10 +80,18 @@ export const callableToolStore: CallableToolStore = {
     });
   },
 
-  async publishVersion(toolId, version, patch) {
+  async publishVersion(toolId, version, patch, basedOn) {
     return db.transaction(async (tx) => {
-      // Lock the tool row so two publishes cannot pick the same number.
-      await tx.execute(sql`SELECT id FROM callable_tools WHERE id = ${toolId} FOR UPDATE`);
+      // Lock the tool row so two publishes cannot pick the same number, and refuse when the
+      // version this publish inherited its schema/runtime from is no longer current.
+      const [locked] = await tx
+        .select({ currentVersion: callableTools.currentVersion })
+        .from(callableTools)
+        .where(eq(callableTools.id, toolId))
+        .for('update');
+      if (!locked || locked.currentVersion !== basedOn) {
+        throw new Error('This tool changed while you were publishing; check list_tools and try again');
+      }
       const [{ next }] = await tx
         .select({ next: sql<number>`COALESCE(MAX(${callableToolVersions.version}), 0) + 1` })
         .from(callableToolVersions)
@@ -217,12 +225,14 @@ function toLoaded(row: { userId: string | null; runtime: string } & Omit<LoadedC
 export async function loadCallableToolsForTurn(actor: AccessActor, driveId: string | null): Promise<LoadedCallableTool[]> {
   const rows = await selectLoadedTools()
     .where(await reachableToolsWhere(actor, driveId))
-    .orderBy(desc(callableTools.updatedAt))
+    // Personal rows first IN THE QUERY, so the limit can never cut a personal tool that
+    // shadows a newer drive tool of the same name; newest first within each scope.
+    .orderBy(sql`${callableTools.userId} is null`, desc(callableTools.updatedAt))
     .limit(MAX_CALLABLE_TOOLS_PER_TURN * 2);
 
   const byName = new Map<string, LoadedCallableTool>();
-  // Personal rows first so they win a name collision with a drive tool.
-  for (const row of [...rows].sort((a, b) => Number(b.userId !== null) - Number(a.userId !== null))) {
+  // Rows arrive personal-first, so a personal tool wins a name collision with a drive tool.
+  for (const row of rows) {
     if (byName.has(row.name) || byName.size >= MAX_CALLABLE_TOOLS_PER_TURN) continue;
     byName.set(row.name, toLoaded(row));
   }
@@ -276,14 +286,15 @@ export const recordCallableToolRun: RecordCallableToolRun = async (toolId, outco
 export async function findCallableToolsForSourcePage(
   userId: string,
   page: { id: string; driveId: string },
-): Promise<{ id: string; name: string; currentVersion: number; enabled: boolean }[]> {
+): Promise<{ id: string; name: string; currentVersion: number; enabled: boolean; shadowed: boolean }[]> {
   try {
-    return await db
+    const rows = await db
       .select({
         id: callableTools.id,
         name: callableTools.name,
         currentVersion: callableTools.currentVersion,
         enabled: callableTools.enabled,
+        driveId: callableTools.driveId,
       })
       .from(callableTools)
       .where(
@@ -293,6 +304,16 @@ export async function findCallableToolsForSourcePage(
         ),
       )
       .limit(5);
+    // A drive tool is shadowed when this user has an enabled personal tool of the same name:
+    // `tool__<name>` then runs the personal one, so read_page must not send the agent there.
+    const driveNames = rows.filter((r) => r.driveId !== null).map((r) => r.name);
+    const personal = driveNames.length === 0 ? [] : await db
+      .select({ name: callableTools.name })
+      .from(callableTools)
+      .where(and(eq(callableTools.userId, userId), eq(callableTools.enabled, true), inArray(callableTools.name, driveNames)))
+      .limit(driveNames.length);
+    const shadowedNames = new Set(personal.map((p) => p.name));
+    return rows.map(({ driveId, ...rest }) => ({ ...rest, shadowed: driveId !== null && shadowedNames.has(rest.name) }));
   } catch {
     return [];
   }

@@ -98,23 +98,35 @@ export function buildCallableTool(
     execute: async (args: Record<string, unknown>, options: unknown): Promise<CallableToolResult> => {
       let def = loaded;
       if (current) {
-        const latest = await current(loaded.id).then((found) => ({ found }), () => null);
-        if (latest && latest.found === null) {
+        let found: LoadedCallableTool | null;
+        try {
+          found = await current(loaded.id);
+        } catch {
+          // Fail closed: the tool may have been disabled or deleted since the turn began.
+          return {
+            success: false,
+            tool: `${loaded.name}@v${loaded.version}`,
+            retryable: true,
+            error: `Could not check ${loaded.name}'s current version, so it did not run. Try the call again.`,
+          };
+        }
+        if (found === null) {
           return {
             success: false,
             tool: `${loaded.name}@v${loaded.version}`,
             error: `${loaded.name} was deleted or disabled after this message began, so it did not run. Check list_tools.`,
           };
         }
-        if (latest?.found && latest.found.version !== loaded.version) {
-          def = latest.found;
-          const schema = compileToolInputSchema(def.inputSchema);
+        // Always the fresh row: an in-place timeout or environment change applies at once.
+        def = found;
+        if (found.version !== loaded.version) {
+          const schema = compileToolInputSchema(found.inputSchema);
           const parsed = schema.ok ? schema.schema.safeParse(args) : null;
           if (!parsed?.success) {
             return {
               success: false,
-              tool: `${def.name}@v${def.version}`,
-              error: `${def.name} was republished as v${def.version} with a different input schema, so this call's input no longer fits. `
+              tool: `${found.name}@v${found.version}`,
+              error: `${found.name} was republished as v${found.version} with a different input schema, so this call's input no longer fits. `
                 + 'The new input is callable from the next message (this turn\'s tool list is already fixed).',
             };
           }
@@ -123,7 +135,7 @@ export function buildCallableTool(
       const meta = { name: def.name, version: def.version, toolId: def.id, sourcePageId: def.sourcePageId };
       const target = def.environmentId ? { environmentId: def.environmentId } : {};
       const plan = planToolRun({
-        name: def.name, version: def.version, runtime: def.runtime, code: def.code, args, callId: callIdFrom(options),
+        name: def.name, version: def.version, runtime: def.runtime, code: def.code, args, callId: callIdFrom(options), toolId: def.id,
       });
       if (!plan.ok) return { success: false, tool: `${def.name}@v${def.version}`, error: plan.error };
 

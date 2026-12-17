@@ -105,4 +105,26 @@ describe('compileToolInputSchema', () => {
     expect(compile({ type: 'object', properties: { a: { type: 'string', enum: [] } } }).ok).toBe(false);
     expect(compile({ type: 'object', properties: { a: { type: 'string', enum: [1] } } }).ok).toBe(false);
   });
+
+  it('rejects a prototype key as a type with the property-specific message, instead of throwing', () => {
+    for (const type of ['constructor', 'toString', '__proto__']) {
+      const result = compile({ type: 'object', properties: { a: { type } } });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error).toContain('property "a"');
+    }
+  });
+
+  it('rejects an enum value that breaks its own minLength/maxLength, so the validator matches the schema', () => {
+    expect(compile({ type: 'object', properties: { fmt: { type: 'string', enum: ['csv', 'json'], maxLength: 3 } } }).ok).toBe(false);
+    expect(compile({ type: 'object', properties: { fmt: { type: 'string', enum: ['csv', 'tsv'], maxLength: 3 } } }).ok).toBe(true);
+    expect(compile({
+      type: 'object', properties: { fmts: { type: 'array', items: { type: 'string', enum: ['a', 'bbb'], minLength: 2 } } },
+    }).ok).toBe(false);
+  });
+
+  it('rejects property names that would touch the prototype instead of adding a field', () => {
+    const proto = JSON.parse('{"type":"object","properties":{"__proto__":{"type":"string"}},"required":["__proto__"]}');
+    expect(compile(proto).ok).toBe(false);
+    expect(compile({ type: 'object', properties: { constructor: { type: 'string' } } }).ok).toBe(false);
+  });
 });

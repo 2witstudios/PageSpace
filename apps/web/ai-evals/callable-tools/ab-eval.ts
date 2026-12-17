@@ -22,7 +22,6 @@
 import { generateText, stepCountIs, tool, type Tool, type ToolSet } from 'ai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { z } from 'zod';
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -37,6 +36,7 @@ import {
 } from '../../src/lib/ai/tools/callable-tool-tools';
 import { buildCallableToolSet, type LoadedCallableTool } from '../../src/lib/ai/core/callable-tool-surface';
 import { SCENARIOS, type Scenario, type SeedPage } from './scenarios';
+import { sandboxExec, wsPath } from './sandbox';
 import { describeToolsBackedByPage } from '@pagespace/lib/callable-tools/callable-tool-core';
 
 // ── config ────────────────────────────────────────────────────────────────
@@ -111,7 +111,10 @@ function storeFor(world: World): CallableToolStore {
       pushVersion(id, 1, version);
       return rec;
     },
-    publishVersion: async (toolId, version, patch) => {
+    publishVersion: async (toolId, version, patch, basedOn) => {
+      if ((world.tools.get(toolId) as CallableToolRecord).currentVersion !== basedOn) {
+        throw new Error('This tool changed while you were publishing; check list_tools and try again');
+      }
       const next = Math.max(0, ...(world.versions.get(toolId) ?? []).map((v) => v.version)) + 1;
       pushVersion(toolId, next, version);
       const rec = { ...(world.tools.get(toolId) as CallableToolRecord), ...patch, currentVersion: next };
@@ -144,31 +147,14 @@ function loadedTools(world: World): LoadedCallableTool[] {
   });
 }
 
-// ── sandbox: a real directory, real bash, no network ──
-function sandboxExec(ws: string, command: string, timeoutMs = 60_000) {
-  const real = realpathSync(ws);
-  const profile = `(version 1)(allow default)(deny network*)(deny file-write* (require-not (subpath "${real}")))(allow file-write* (subpath "/dev"))(allow file-write* (subpath "${realpathSync(tmpdir())}"))`;
-  const cmd = command.replaceAll('/workspace', real);
-  const r = spawnSync('/usr/bin/sandbox-exec', ['-p', profile, '/bin/bash', '-c', cmd], {
-    cwd: real, encoding: 'utf8', timeout: Math.min(timeoutMs, 120_000), env: { NODE_ENV: 'production', PATH: process.env.PATH, HOME: real, LANG: 'en_US.UTF-8' },
-    maxBuffer: 4 * 1024 * 1024,
-  });
-  const clip = (s: string) => (s.length > 30_000 ? s.slice(0, 30_000) + '\n…[truncated]' : s);
-  if (r.error && (r.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') {
-    return { success: false as const, error: 'Command timed out', reason: 'timeout' };
-  }
-  return { success: true as const, stdout: clip(r.stdout ?? ''), stderr: clip(r.stderr ?? ''), exitCode: r.status ?? 1, truncated: false };
-}
-
-function wsPath(ws: string, p: string) {
-  const rel = p.replace(/^\/workspace\/?/, '');
-  const abs = resolve(ws, rel);
-  if (!abs.startsWith(realpathSync(ws)) && !abs.startsWith(ws)) throw new Error('The path is invalid or escapes the sandbox root');
-  return abs;
-}
+// The sandbox (real bash under sandbox-exec, workspace-confined paths) lives in ./sandbox.
 
 // ── tools ──
 interface Counters { calls: Record<string, number>; errors: number; trace: string[] }
+
+/** Saves are scored from the trace, so their inputs are kept whole (a long description must not hide `republish`). */
+const SAVE_TOOLS = new Set(['create_tool', 'update_tool', 'create_command']);
+const inputTraceLimit = (name: string) => (SAVE_TOOLS.has(name) ? 4000 : 160);
 
 function wrap(name: string, t: Tool, counters: Counters): Tool {
   const exec = t.execute as (i: unknown, o: unknown) => Promise<unknown>;
@@ -180,7 +166,7 @@ function wrap(name: string, t: Tool, counters: Counters): Tool {
         const out = await exec(input, options);
         const failed = typeof out === 'object' && out !== null && ((out as { success?: boolean }).success === false || 'error' in (out as object));
         if (failed) counters.errors++;
-        counters.trace.push(`${name}(${JSON.stringify(input).slice(0, 160)}) -> ${JSON.stringify(out).slice(0, 160)}`);
+        counters.trace.push(`${name}(${JSON.stringify(input).slice(0, inputTraceLimit(name))}) -> ${JSON.stringify(out).slice(0, 160)}`);
         return out;
       } catch (e) {
         counters.errors++;
@@ -358,17 +344,25 @@ interface RunResult {
 
 async function runPhase(sc: Scenario, phaseIdx: number, world: World, arm: 'A' | 'B', modelName: string, rep: number): Promise<RunResult> {
   const phase = sc.phases[phaseIdx];
-  const ws = mkdtempSync(join(tmpdir(), 'cte-ws-'));
-  for (const [rel, content] of Object.entries(phase.files)) {
-    mkdirSync(dirname(join(ws, rel)), { recursive: true });
-    writeFileSync(join(ws, rel), content);
-  }
-  const counters: Counters = { calls: {}, errors: 0, trace: [] };
-  const fullTools = buildTools(world, ws, arm, counters);
-  const exposure = applyToolExposureMode(fullTools, 'search', ALWAYS_UPFRONT_TOOLS);
-  exposure.tools.tool_search = wrap('tool_search', exposure.tools.tool_search as Tool, counters);
-  const toolNames = Object.keys(fullTools);
-  const started = Date.now();
+  // Phase-entry state. A rate-limited attempt may have half-run tools (pages written,
+  // tools saved, files left in the sandbox), so every retry starts from this snapshot
+  // with a fresh workspace, fresh tool closures, fresh counters and a fresh timer:
+  // the scored attempt is the only one any metric describes.
+  const entry = structuredClone(world);
+  const freshAttempt = () => {
+    Object.assign(world, structuredClone(entry));
+    const ws = mkdtempSync(join(tmpdir(), 'cte-ws-'));
+    for (const [rel, content] of Object.entries(phase.files)) {
+      mkdirSync(dirname(join(ws, rel)), { recursive: true });
+      writeFileSync(join(ws, rel), content);
+    }
+    const counters: Counters = { calls: {}, errors: 0, trace: [] };
+    const fullTools = buildTools(world, ws, arm, counters);
+    const exposure = applyToolExposureMode(fullTools, 'search', ALWAYS_UPFRONT_TOOLS);
+    exposure.tools.tool_search = wrap('tool_search', exposure.tools.tool_search as Tool, counters);
+    return { ws, counters, exposure, toolNames: Object.keys(fullTools), started: Date.now() };
+  };
+  let attempt = freshAttempt();
   let text = '';
   let steps = 0;
   let inputTokens = 0;
@@ -376,33 +370,31 @@ async function runPhase(sc: Scenario, phaseIdx: number, world: World, arm: 'A' |
   let error: string | undefined;
   // Rate limits are infrastructure, not agent behaviour: wait and retry the
   // whole generation rather than scoring a run the provider refused.
-  for (let attempt = 0; ; attempt++) {
-  try {
-    const result = await generateText({
-      model: model(modelName),
-      system: systemPrompt(world, toolNames, exposure.toolDiscoveryPrompt),
-      messages: [{ role: 'user', content: phase.user }],
-      tools: exposure.tools,
-      stopWhen: stepCountIs(MAX_STEPS),
-      experimental_context: { userId: USER_ID },
-      maxRetries: 3,
-    });
-    text = result.text;
-    steps = result.steps.length;
-    inputTokens = result.totalUsage.inputTokens ?? 0;
-    outputTokens = result.totalUsage.outputTokens ?? 0;
-    error = undefined;
-    break;
-  } catch (e) {
-    error = (e as Error).message.slice(0, 300);
-    if (!/rate limit|429|overloaded|temporarily/i.test(error) || attempt >= 6) break;
-    // A refused run may have half-run tools; start this phase clean.
-    counters.calls = {};
-    counters.errors = 0;
-    counters.trace.length = 0;
-    await new Promise((r) => setTimeout(r, 30_000 * (attempt + 1)));
+  for (let n = 0; ; n++) {
+    try {
+      const result = await generateText({
+        model: model(modelName),
+        system: systemPrompt(world, attempt.toolNames, attempt.exposure.toolDiscoveryPrompt),
+        messages: [{ role: 'user', content: phase.user }],
+        tools: attempt.exposure.tools,
+        stopWhen: stepCountIs(MAX_STEPS),
+        experimental_context: { userId: USER_ID },
+        maxRetries: 3,
+      });
+      text = result.text;
+      steps = result.steps.length;
+      inputTokens = result.totalUsage.inputTokens ?? 0;
+      outputTokens = result.totalUsage.outputTokens ?? 0;
+      error = undefined;
+      break;
+    } catch (e) {
+      error = (e as Error).message.slice(0, 300);
+      if (!/rate limit|429|overloaded|temporarily/i.test(error) || n >= 6) break;
+      await new Promise((r) => setTimeout(r, 30_000 * (n + 1)));
+      attempt = freshAttempt();
+    }
   }
-  }
+  const { ws, counters, started } = attempt;
   const latencyMs = Date.now() - started;
   const toolCalls = Object.values(counters.calls).reduce((a, b) => a + b, 0);
   const check = phase.check({ text, ws, world, calls: counters.calls, trace: counters.trace });

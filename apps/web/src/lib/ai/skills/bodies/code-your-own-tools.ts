@@ -15,14 +15,14 @@ No tool does the job? Write one. \`bash\`, \`readFile\`, \`writeFile\` and \`edi
 1. **Confirm it is missing.** load_skill("tool-calling") covers the reach check. Code won't fix a permission, limit or approval.
 2. **Write the smallest script that does the real job.** Bring drive files in with \`copy_content\`.
 3. **Test it on real input from this task.** Exit code 0 proves nothing; check the output.
-4. **Save it.** \`copy_content\` the script into a CODE page titled with its extension, then \`create_tool\` from that page with a typed input schema. It becomes \`tool__<name>\`, callable from the next message. A procedure around it (fetch, run, post) is a \`create_command\`. Ask before saving anything the user didn't ask for.
+4. **Save it.** \`copy_content\` the script into a CODE page titled with its extension. With \`create_tool\`, make it a tool from that page with a typed input schema (\`tool__<name>\`, callable from the next message); without it, note on the page how to run it. A procedure around it is a \`create_command\`. Ask before saving anything the user didn't ask for.
 5. **Report** what you built, the evidence, and where it lives.
 
-A tool runs a snapshot of its page: after a fix, update the page and publish with \`update_tool\` (republish: true).
+A saved tool runs a snapshot of its page: after a fix, update the page and publish with \`update_tool\` (republish: true).
 
 ## What persists
 
-\`/workspace\` lasts for this conversation's workspace; a new conversation or a scheduled run usually starts empty. Call a saved \`tool__\` name instead of restoring files.
+\`/workspace\` lasts for this conversation's workspace; a new conversation or a scheduled run usually starts empty. Call a saved \`tool__\` name, or copy the CODE page back to a file.
 
 ## Long jobs
 
@@ -30,5 +30,5 @@ One \`bash\` call stops at 120 s (200 s with timeoutMs). Run long work in a shel
 
 ## Authenticated calls
 
-Scripts and saved tools get no credentials. Call the API with \`http_request\` and an account from \`list_accounts\`, then pass the response to the script or tool as a file. GitHub goes through the git_*/gh_* tools, never bash. Never paste a key into a script or a page.
+Scripts and saved tools get no credentials. Call the API with \`http_request\` and an account from \`list_accounts\`, then pass the response in as a file. GitHub goes through the git_*/gh_* tools, never bash. Never paste a key into a script or a page.
 `;

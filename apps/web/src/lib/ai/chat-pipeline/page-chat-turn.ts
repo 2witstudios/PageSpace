@@ -1453,6 +1453,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         allowedDriveIds: getAllowedDriveIds(authResult),
         presentationHost,
         commandDriveId: resolveImagoDriveInView(turnLocation, imagoContext),
+        modelKeySource: turnKeySource,
         timer: turnTimer,
       });
       filteredTools = selection.tools;

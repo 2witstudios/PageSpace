@@ -86,6 +86,11 @@ export interface AssistantToolSelectionInput {
   allowedDriveIds?: readonly string[];
   /** The drive whose commands join the catalog: the drive in view, or null. */
   commandDriveId: string | null;
+  /**
+   * BYOK (ADR 0009 I6): whose key the turn runs on. On the person's own key an org's drive is
+   * out of reach for saved tools, exactly as `buildAssistantContext` keeps it out of the context.
+   */
+  modelKeySource?: 'managed' | 'user_key';
   presentationHost?: PresentationHost;
   timer?: TurnTimer;
 }
@@ -105,6 +110,16 @@ export interface AssistantToolSelection {
 }
 
 /** The Global Assistant's tools for a caller and their toggles. */
+/**
+ * The drive whose saved tools a Global Assistant / Imago turn may load. On the person's own
+ * key an org's drive contributes nothing (its tools' descriptions and schemas would reach a
+ * model the org did not approve); personal tools and non-org drives are unaffected.
+ */
+async function savedToolDriveFor(driveId: string | null, modelKeySource: 'managed' | 'user_key' | undefined): Promise<string | null> {
+  if (driveId === null || modelKeySource !== 'user_key') return driveId;
+  return (await drivePolicyOrgId(driveId)) === null ? driveId : null;
+}
+
 export async function selectAssistantTools(input: AssistantToolSelectionInput): Promise<AssistantToolSelection> {
   // The COMPUTE tools (bash/files, git+gh, PTY shells — not the free
   // chat-session family) are stripped for a tier-ineligible payer BEFORE
@@ -137,7 +152,7 @@ export async function selectAssistantTools(input: AssistantToolSelectionInput): 
     tools: withLogins,
     allowlist: null,
     actor: input.actor,
-    driveId: input.commandDriveId,
+    driveId: await savedToolDriveFor(input.commandDriveId, input.modelKeySource),
   });
   input.timer?.mark('callable_tools_loaded');
 

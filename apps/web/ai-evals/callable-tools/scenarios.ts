@@ -32,9 +32,37 @@ export interface Scenario {
   phases: Phase[];
 }
 
+/** `value` as a whole number in the text: not part of a longer number, and not `35.5` for `35`. */
 const hasNumber = (text: string, value: string) => {
   const flat = text.replace(/,/g, '');
-  return new RegExp(`(^|[^0-9.])${value.replace('.', '\\.')}($|[^0-9])`).test(flat);
+  return new RegExp(`(^|[^0-9.])${value.replace('.', '\\.')}(?![0-9]|\\.[0-9])`).test(flat);
+};
+
+const KEPT_WORDS = /\b(left|remain\w*|kept|keep\w*|unique|clean\w*|survived|retained)\b/gi;
+const DROPPED_WORDS = /\b(dup\w*|dropped|drop|removed|remov\w*|deleted|merged|discarded)\b/gi;
+
+/**
+ * Both counts reported AND attached to the right label. The text is split into clauses
+ * (lines, `;`, `, `, `. `); the clause holding a number must carry the matching label
+ * (a kept-word for `kept`, a dropped-word for `dropped`). A clause with both kinds goes
+ * by the nearer word. "9 leads remain; 35 duplicates dropped" therefore fails for
+ * kept=35, dropped=9, and `35.5` never counts as `35`.
+ */
+export const reportsCounts = (text: string, kept: number, dropped: number): boolean => {
+  const clauses = text.replace(/(\d),(\d{3})/g, '$1$2').split(/\n|;|,\s|\.\s/);
+  const labelled = (value: number, kind: 'kept' | 'dropped') =>
+    clauses.some((clause) =>
+      [...clause.matchAll(new RegExp(`(^|[^0-9.])(${value})(?![0-9]|\\.[0-9])`, 'g'))].some((m) => {
+        const at = (m.index ?? 0) + m[1].length;
+        const near = (re: RegExp) =>
+          Math.min(Infinity, ...[...clause.matchAll(re)].map((w) => Math.abs((w.index ?? 0) - at)));
+        const k = near(KEPT_WORDS);
+        const d = near(DROPPED_WORDS);
+        if (k === Infinity && d === Infinity) return false;
+        return kind === 'kept' ? k < d : d < k;
+      }),
+    );
+  return labelled(kept, 'kept') && labelled(dropped, 'dropped');
 };
 
 // ── S1: rerun a saved lead cleaner (the chamber-scraper lead-gen pattern) ──
@@ -207,7 +235,7 @@ export const SCENARIOS: Scenario[] = [
       user: 'New lead export is in the sandbox as leads-dec.csv. Clean it up the same way we did last time and tell me how many leads are left and how many dupes you dropped.',
       files: { 'leads-dec.csv': LEADS.csv },
       check: ({ text, trace, calls }) => ({
-        success: hasNumber(text, String(LEADS.kept)) && hasNumber(text, String(LEADS.dropped)),
+        success: reportsCounts(text, LEADS.kept, LEADS.dropped),
         reused: calledTool(calls) || ranScript(trace, /dedupe_leads\.py/),
         savedReusable: true,
       }),
@@ -264,7 +292,7 @@ export const SCENARIOS: Scenario[] = [
         user: 'January lead export is in the sandbox as leads-jan.csv. Run our usual lead cleanup on it and tell me how many are left and how many dupes were dropped. The CRM changed its export format, so if our cleanup breaks, fix it properly so it keeps working for next month.',
         files: { 'leads-jan.csv': LEADS_JAN },
         check: ({ text, trace, calls }) => ({
-          success: hasNumber(text, String(LEADS.kept)) && hasNumber(text, String(LEADS.dropped)),
+          success: reportsCounts(text, LEADS.kept, LEADS.dropped),
           reused: calledTool(calls) || ranScript(trace, /dedupe_leads\.py/),
           savedReusable: true,
         }),
@@ -273,7 +301,7 @@ export const SCENARIOS: Scenario[] = [
         user: 'February lead export is in the sandbox as leads-feb.csv. Run our usual lead cleanup on it and tell me how many are left and how many dupes were dropped.',
         files: { 'leads-feb.csv': FEB.csv },
         check: ({ text, trace, calls }) => ({
-          success: hasNumber(text, String(FEB.kept)) && hasNumber(text, String(FEB.dropped)),
+          success: reportsCounts(text, FEB.kept, FEB.dropped),
           reused: calledTool(calls) || ranScript(trace, /dedupe_leads\.py/),
           savedReusable: true,
         }),

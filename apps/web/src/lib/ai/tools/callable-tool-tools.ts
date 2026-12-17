@@ -20,6 +20,7 @@
  * database.
  */
 import { tool, type Tool } from 'ai';
+import { SANDBOX_MAX_TIMEOUT_MS } from '@pagespace/lib/services/sandbox/execution-policy';
 import { z } from 'zod';
 import {
   CALLABLE_TOOL_RUNTIMES,
@@ -99,7 +100,14 @@ export interface CallableToolStore {
     version: NewCallableToolVersion,
   ): Promise<CallableToolRecord>;
   /** Append the next version and make it current, atomically; returns the new version number. */
-  publishVersion(toolId: string, version: NewCallableToolVersion, patch: CallableToolPatch): Promise<{ tool: CallableToolRecord; version: number }>;
+  /**
+   * Publish the next version. `basedOn` is the version the new one inherited its schema and
+   * runtime from; the store refuses (throws) when the tool's current version is no longer that
+   * one, so a publish never silently replaces a concurrent change it did not ask to make.
+   */
+  publishVersion(
+    toolId: string, version: NewCallableToolVersion, patch: CallableToolPatch, basedOn: number,
+  ): Promise<{ tool: CallableToolRecord; version: number }>;
   updateTool(id: string, patch: CallableToolPatch): Promise<CallableToolRecord>;
   deleteTool(id: string): Promise<void>;
   findVersion(toolId: string, version: number): Promise<CallableToolVersionRecord | null>;
@@ -135,6 +143,11 @@ function readContext(options: unknown): ToolExecutionContext {
   const context = (options as { experimental_context?: ToolExecutionContext })?.experimental_context;
   if (!context?.userId) throw new Error('User authentication required');
   return context;
+}
+
+/** Clamped to what the runner will honour anyway, so an out-of-range value never reaches the int column. */
+function clampTimeout(timeoutMs: number | null): number | null {
+  return timeoutMs === null ? null : Math.min(timeoutMs, SANDBOX_MAX_TIMEOUT_MS);
 }
 
 function scopeOf(record: CallableToolRecord): 'user' | 'drive' {
@@ -258,7 +271,7 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
             description: input.description,
             sourcePageId: input.sourcePageId,
             environmentId: input.environmentId ?? null,
-            timeoutMs: input.timeoutMs ?? null,
+            timeoutMs: clampTimeout(input.timeoutMs ?? null),
             createdById: context.userId,
           },
           { ...snap, inputSchema: input.inputSchema, sourcePageId: input.sourcePageId, publishedById: context.userId },
@@ -314,7 +327,7 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
           ...(input.description !== undefined && { description: input.description }),
           ...(input.enabled !== undefined && { enabled: input.enabled }),
           ...(input.environmentId !== undefined && { environmentId: input.environmentId }),
-          ...(input.timeoutMs !== undefined && { timeoutMs: input.timeoutMs }),
+          ...(input.timeoutMs !== undefined && { timeoutMs: clampTimeout(input.timeoutMs) }),
         };
 
         if (publishes) {
@@ -332,6 +345,7 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
               publishedById: context.userId,
             },
             { ...patch, sourcePageId },
+            record.currentVersion,
           );
           return {
             success: true,

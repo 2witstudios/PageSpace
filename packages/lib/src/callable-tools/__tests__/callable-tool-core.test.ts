@@ -85,6 +85,7 @@ describe('planToolRun', () => {
     code: 'import json,sys\nprint(json.dumps(json.load(sys.stdin)))',
     args: { csvPath: 'leads.csv' },
     callId: 'abc123',
+    toolId: 'tl1abc',
   };
 
   it('writes the pinned code under a per-version directory and the args to a per-call file', () => {
@@ -92,18 +93,18 @@ describe('planToolRun', () => {
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
     expect(plan.files).toEqual([
-      { path: '.pagespace/tools/dedupe_leads/v3/main.py', content: base.code },
-      { path: '.pagespace/tools/dedupe_leads/v3/in-abc123.json', content: '{"csvPath":"leads.csv"}' },
+      { path: '.pagespace/tools/dedupe_leads-tl1abc/v3/main.py', content: base.code },
+      { path: '.pagespace/tools/dedupe_leads-tl1abc/v3/in-abc123.json', content: '{"csvPath":"leads.csv"}' },
     ]);
   });
 
   it('runs the script with the args on stdin, labels the run for the audit log, and cleans up the input file', () => {
     const plan = planToolRun(base);
     if (!plan.ok) throw new Error('expected ok');
-    const dir = '.pagespace/tools/dedupe_leads/v3';
+    const dir = '.pagespace/tools/dedupe_leads-tl1abc/v3';
     expect(plan.command.startsWith(': pagespace-tool dedupe_leads@v3;')).toBe(true);
     expect(plan.command).toContain(`PAGESPACE_TOOL_INPUT=${dir}/in-abc123.json python3 -u ${dir}/main.py < ${dir}/in-abc123.json`);
-    expect(plan.command).toMatch(/rm -f \.pagespace\/tools\/dedupe_leads\/v3\/in-abc123\.json; exit \$status$/);
+    expect(plan.command).toMatch(/rm -f \.pagespace\/tools\/dedupe_leads-tl1abc\/v3\/in-abc123\.json; exit \$status$/);
   });
 
   it('runs from the environment root, so relative input paths mean what they mean to bash', () => {
@@ -117,14 +118,22 @@ describe('planToolRun', () => {
     const bash = planToolRun({ ...base, runtime: 'bash' });
     if (!node.ok || !bash.ok) throw new Error('expected ok');
     expect(node.files[0].path.endsWith('/main.mjs')).toBe(true);
-    expect(node.command).toContain('node .pagespace/tools/dedupe_leads/v3/main.mjs');
+    expect(node.command).toContain('node .pagespace/tools/dedupe_leads-tl1abc/v3/main.mjs');
     expect(bash.files[0].path.endsWith('/main.sh')).toBe(true);
-    expect(bash.command).toContain('bash .pagespace/tools/dedupe_leads/v3/main.sh');
+    expect(bash.command).toContain('bash .pagespace/tools/dedupe_leads-tl1abc/v3/main.sh');
   });
 
   it('refuses a call id or name that could break out of the quoted command', () => {
     expect(planToolRun({ ...base, callId: 'x; rm -rf /' }).ok).toBe(false);
     expect(planToolRun({ ...base, name: 'a;b' }).ok).toBe(false);
+    expect(planToolRun({ ...base, toolId: '../x' }).ok).toBe(false);
+  });
+
+  it('keys the directory by the tool id, so two same-name tools at the same version never share a file', () => {
+    const mine = planToolRun({ ...base, toolId: 'tlPersonal' });
+    const drives = planToolRun({ ...base, toolId: 'tlDrive' });
+    if (!mine.ok || !drives.ok) throw new Error('expected ok');
+    expect(mine.files[0].path).not.toBe(drives.files[0].path);
   });
 
   it('refuses oversized args', () => {
@@ -197,5 +206,12 @@ describe('describeToolsBackedByPage', () => {
   it('does not tell the reader to call a disabled tool', () => {
     const result = describeToolsBackedByPage([{ id: 'tl_1', name: 'dedupe_leads', currentVersion: 1, enabled: false }]);
     expect(result?.note).not.toMatch(/call that tool/);
+  });
+
+  it('does not send the reader to a drive tool that a personal tool of the same name shadows', () => {
+    const result = describeToolsBackedByPage([{ id: 'tl_d', name: 'dedupe_leads', currentVersion: 1, enabled: true, shadowed: true }]);
+    expect(result?.savedAsTools[0]).toMatchObject({ toolId: 'tl_d', shadowed: true });
+    expect(result?.note).not.toMatch(/call that tool/);
+    expect(result?.note).toMatch(/your own tool of the same name/);
   });
 });

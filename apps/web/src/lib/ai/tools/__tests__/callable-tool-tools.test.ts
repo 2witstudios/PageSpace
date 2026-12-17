@@ -41,7 +41,10 @@ function fakeStore(pages: CallableToolSourcePage[]) {
       pushVersion(id, 1, version);
       return record;
     },
-    publishVersion: async (toolId, version, patch) => {
+    publishVersion: async (toolId, version, patch, basedOn) => {
+      if ((tools.get(toolId) as CallableToolRecord).currentVersion !== basedOn) {
+        throw new Error('This tool changed while you were publishing; check list_tools and try again');
+      }
       const next = Math.max(...(versions.get(toolId) ?? []).map((v) => v.version)) + 1;
       pushVersion(toolId, next, version);
       const updated = { ...(tools.get(toolId) as CallableToolRecord), ...patch, currentVersion: next };
@@ -93,7 +96,7 @@ function setup({ pages = [page()], admins = ['drv_1'], members = ['drv_1'], view
     memberDriveIds: async () => members,
   };
   const tools = createCallableToolManagementTools({ store: fake.store, access, hashCode: (c) => `sha:${c.length}` });
-  return { ...fake, tools };
+  return { ...fake, records: fake.tools, tools };
 }
 
 const ctx = (userId = 'usr_1') => ({ experimental_context: { userId } as ToolExecutionContext, toolCallId: 't', messages: [] });
@@ -117,6 +120,19 @@ describe('create_tool', () => {
     });
     const [version] = s.versions.get(result.toolId as string) ?? [];
     expect(version).toMatchObject({ version: 1, runtime: 'python', code: page().content, inputSchema: SCHEMA, publishedById: 'usr_1' });
+  });
+
+  it('clamps a timeout to the sandbox maximum before saving it (an int4 column cannot hold 2^31)', async () => {
+    const result = await run(s.tools.create_tool, {
+      name: 'slow_job', description: 'Slow', sourcePageId: 'pg_code', inputSchema: SCHEMA, timeoutMs: 2147483648,
+    });
+    expect(result).toMatchObject({ success: true });
+    expect(s.records.get(result.toolId as string)?.timeoutMs).toBe(200_000);
+    const updated = await run(s.tools.update_tool, { toolId: result.toolId, timeoutMs: 2147483648 });
+    expect(updated).toMatchObject({ success: true });
+    expect(s.records.get(result.toolId as string)?.timeoutMs).toBe(200_000);
+    await run(s.tools.update_tool, { toolId: result.toolId, timeoutMs: null });
+    expect(s.records.get(result.toolId as string)?.timeoutMs).toBeNull();
   });
 
   it('rejects a bad name, a bad schema, and a duplicate name in the same scope', async () => {
@@ -183,6 +199,21 @@ describe('update_tool', () => {
     expect(result).toMatchObject({ success: true, version: 2 });
     const v2 = (s.versions.get(toolId) ?? [])[1];
     expect(v2).toMatchObject({ version: 2, code: 'print("v2")', inputSchema: SCHEMA, runtime: 'python' });
+  });
+
+  it('refuses a publish whose inherited schema was replaced concurrently, instead of overwriting it', async () => {
+    const pages = [page()];
+    const s = setup({ pages });
+    const toolId = await created(s);
+    const findVersion = s.store.findVersion;
+    // Another publish lands between this request reading v1 and committing.
+    s.store.findVersion = async (id, v) => {
+      const found = await findVersion(id, v);
+      const rec = s.records.get(id) as CallableToolRecord;
+      s.records.set(id, { ...rec, currentVersion: 2 });
+      return found;
+    };
+    await expect(run(s.tools.update_tool, { toolId, republish: true })).rejects.toThrow(/changed while you were publishing/);
   });
 
   it('editing the page alone does not change what runs', async () => {

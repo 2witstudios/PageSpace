@@ -2,6 +2,7 @@ import { eq, inArray, or, and, ne, isNull, gte, gt, asc, sql } from 'drizzle-orm
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { users } from '@pagespace/db/schema/auth';
 import { agentWakeups, type AgentWatchSpec } from '@pagespace/db/schema/agent-wakeups';
+import { callableTools, callableToolVersions } from '@pagespace/db/schema/callable-tools';
 import { agentWorkspaces, agentWorkspaceShells } from '@pagespace/db/schema/agent-workspaces';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
 import { driveEnvLocal, type DriveEnvLocalCapabilities, type DriveEnvLocalOwnerCredentials } from '@pagespace/db/schema/drive-env-local';
@@ -628,6 +629,8 @@ export interface AllUserData {
   localEnvironmentApprovals: UserLocalEnvApprovalExport[];
   /** Wakeups and watches the subject's agents scheduled for them — `agent_wakeups` rows the subject owns. */
   agentWakeups: UserAgentWakeupExport[];
+  /** The subject's personal saved (callable) tools, each with every published code snapshot. */
+  savedTools: UserSavedToolExport[];
   /** The subject's own agent-account row (ADR 0008), secrets withheld; empty for a human. */
   agentIdentity: UserAgentIdentityExport[];
   /** Orgs the subject OWNS (X-2). */
@@ -2001,6 +2004,82 @@ export async function collectUserAgentWakeups(database: DB, userId: string): Pro
   return [...rows].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 }
 
+/**
+ * The subject's PERSONAL saved tools (`callable_tools.userId` = subject) with every version
+ * they published. A version keeps its code after the source page is deleted, so the page
+ * export alone would miss it. Drive tools belong to the drive and stay out.
+ */
+export interface UserSavedToolExport {
+  id: string;
+  name: string;
+  description: string;
+  sourcePageId: string | null;
+  environmentId: string | null;
+  timeoutMs: number | null;
+  currentVersion: number;
+  enabled: boolean;
+  runCount: number;
+  failureCount: number;
+  lastRunAt: Date | null;
+  lastError: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  versions: {
+    version: number;
+    runtime: string;
+    code: string;
+    codeSha256: string;
+    inputSchema: unknown;
+    sourcePageId: string | null;
+    createdAt: Date;
+  }[];
+}
+
+export async function collectUserSavedTools(database: DB, userId: string): Promise<UserSavedToolExport[]> {
+  const tools = await database
+    .select({
+      id: callableTools.id,
+      name: callableTools.name,
+      description: callableTools.description,
+      sourcePageId: callableTools.sourcePageId,
+      environmentId: callableTools.environmentId,
+      timeoutMs: callableTools.timeoutMs,
+      currentVersion: callableTools.currentVersion,
+      enabled: callableTools.enabled,
+      runCount: callableTools.runCount,
+      failureCount: callableTools.failureCount,
+      lastRunAt: callableTools.lastRunAt,
+      lastError: callableTools.lastError,
+      createdAt: callableTools.createdAt,
+      updatedAt: callableTools.updatedAt,
+    })
+    .from(callableTools)
+    .where(eq(callableTools.userId, userId));
+  if (tools.length === 0) return [];
+  const versions = await database
+    .select({
+      toolId: callableToolVersions.toolId,
+      version: callableToolVersions.version,
+      runtime: callableToolVersions.runtime,
+      code: callableToolVersions.code,
+      codeSha256: callableToolVersions.codeSha256,
+      inputSchema: callableToolVersions.inputSchema,
+      sourcePageId: callableToolVersions.sourcePageId,
+      createdAt: callableToolVersions.createdAt,
+    })
+    .from(callableToolVersions)
+    .where(inArray(callableToolVersions.toolId, tools.map((t) => t.id)));
+  return [...tools]
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+    .map((tool) => ({
+      ...tool,
+      versions: versions
+        .filter((v) => v.toolId === tool.id)
+        .sort((a, b) => a.version - b.version)
+        .map(({ toolId: _toolId, ...v }) => v),
+    }));
+}
+
 export async function collectUserLocalEnvironments(database: DB, userId: string): Promise<UserLocalEnvironmentExport[]> {
   const rows = await database
     .select({
@@ -2581,7 +2660,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
   // Positional: this destructuring order must exactly match the Promise.all array
   // order below (each collector returns a differently-shaped array, so TypeScript
   // cannot catch a reorder/insert mismatch here).
-  const [collectedPages, userSheets, collectedMessages, collectedFiles, collectedActivity, userSystemLogs, userApiMetrics, userErrorLogs, aiUsage, collectedTasks, userSessions, userNotifications, userDisplayPreferences, userSettings, collectedPersonalization, collectedCandidates, collectedPulse, collectedDreams, userAgentWorkspaces, userAgentAccounts, userStreamState, userContentTags, userLocalEnvironments, userLocalEnvActivity, userLocalEnvApprovals, userOrganizations, userOrgMembership, userWallet, userAgentIdentity, userAgentWakeups] = await Promise.all([
+  const [collectedPages, userSheets, collectedMessages, collectedFiles, collectedActivity, userSystemLogs, userApiMetrics, userErrorLogs, aiUsage, collectedTasks, userSessions, userNotifications, userDisplayPreferences, userSettings, collectedPersonalization, collectedCandidates, collectedPulse, collectedDreams, userAgentWorkspaces, userAgentAccounts, userStreamState, userContentTags, userLocalEnvironments, userLocalEnvActivity, userLocalEnvApprovals, userOrganizations, userOrgMembership, userWallet, userAgentIdentity, userAgentWakeups, userSavedTools] = await Promise.all([
     collectUserPages(database, userId, driveIds),
     collectUserSheets(database, userId, driveIds),
     collectUserMessages(database, userId),
@@ -2612,6 +2691,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
     collectUserWallet(database, userId),
     collectUserAgentIdentity(database, userId),
     collectUserAgentWakeups(database, userId),
+    collectUserSavedTools(database, userId),
   ]);
 
   const withheld = new WithheldLedger();
@@ -2715,6 +2795,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
     wallet: userWallet,
     agentIdentity: userAgentIdentity,
     agentWakeups: userAgentWakeups,
+    savedTools: userSavedTools,
   };
 }
 

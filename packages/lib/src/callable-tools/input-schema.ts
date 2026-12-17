@@ -17,6 +17,8 @@ import { z } from 'zod';
 
 export const MAX_INPUT_PROPERTIES = 24;
 const PROPERTY_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+/** Names that would set or shadow the shape object's prototype instead of adding a field. */
+const RESERVED_PROPERTY_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_ENUM_VALUES = 64;
 const MAX_DESCRIPTION_LENGTH = 512;
 
@@ -64,7 +66,7 @@ function withDescription(schema: z.ZodType, prop: Record<string, unknown>, where
 function compileLeaf(prop: unknown, where: string, allowArray: boolean): Leaf {
   if (!isRecord(prop)) return fail(`${where} must be an object with a "type"`);
   const type = prop.type;
-  if (typeof type !== 'string' || !(type in ALLOWED_KEYS) || (type === 'array' && !allowArray)) {
+  if (typeof type !== 'string' || !Object.prototype.hasOwnProperty.call(ALLOWED_KEYS, type) || (type === 'array' && !allowArray)) {
     return fail(
       allowArray
         ? `${where}: "type" must be one of string, number, integer, boolean, array (nested objects are not supported — flatten them into top-level properties)`
@@ -82,6 +84,12 @@ function compileLeaf(prop: unknown, where: string, allowArray: boolean): Leaf {
           !values.every((v): v is string => typeof v === 'string')) {
           return fail(`${where}: "enum" must be 1-${MAX_ENUM_VALUES} strings`);
         }
+        const enumMin = optionalNumber(prop, 'minLength', where);
+        if (isFail(enumMin)) return enumMin;
+        const enumMax = optionalNumber(prop, 'maxLength', where);
+        if (isFail(enumMax)) return enumMax;
+        const misfit = values.find((v) => (enumMin !== undefined && v.length < enumMin) || (enumMax !== undefined && v.length > enumMax));
+        if (misfit !== undefined) return fail(`${where}: enum value "${misfit}" breaks its own minLength/maxLength`);
         return withDescription(z.enum(values as [string, ...string[]]), prop, where);
       }
       let schema = z.string();
@@ -149,6 +157,9 @@ export function compileToolInputSchema(input: unknown): CompiledInputSchema {
   for (const name of names) {
     if (!PROPERTY_NAME_PATTERN.test(name)) {
       return fail(`inputSchema: property name "${name}" must be letters, digits and underscores (max 64)`);
+    }
+    if (RESERVED_PROPERTY_NAMES.has(name)) {
+      return fail(`inputSchema: property name "${name}" is reserved; pick another name`);
     }
     const leaf = compileLeaf(properties[name], `property "${name}"`, true);
     if (!leaf.ok) return leaf;

@@ -52,13 +52,13 @@ describe('buildCallableTool', () => {
     const result = await exec(t, { csvPath: 'leads.csv' });
     expect(result).toEqual({ success: true, tool: 'dedupe_leads@v2', output: { kept: 3 } });
     expect(r.writeFile).toHaveBeenCalledTimes(2);
-    expect(r.writeFile.mock.calls[0]).toEqual([{ path: '.pagespace/tools/dedupe_leads/v2/main.py', content: 'print(1)' }, options]);
+    expect(r.writeFile.mock.calls[0]).toEqual([{ path: '.pagespace/tools/dedupe_leads-tl_1/v2/main.py', content: 'print(1)' }, options]);
     expect(r.writeFile.mock.calls[1][0]).toEqual({
-      path: '.pagespace/tools/dedupe_leads/v2/in-call_abcdef123.json', content: '{"csvPath":"leads.csv"}',
+      path: '.pagespace/tools/dedupe_leads-tl_1/v2/in-call_abcdef123.json', content: '{"csvPath":"leads.csv"}',
     });
     const [bashInput, bashOptions] = r.bash.mock.calls[0] as unknown as [{ command: string }, unknown];
     expect(bashInput.command).toContain(
-      'python3 -u .pagespace/tools/dedupe_leads/v2/main.py < .pagespace/tools/dedupe_leads/v2/in-call_abcdef123.json',
+      'python3 -u .pagespace/tools/dedupe_leads-tl_1/v2/main.py < .pagespace/tools/dedupe_leads-tl_1/v2/in-call_abcdef123.json',
     );
     expect(bashOptions).toBe(options);
   });
@@ -109,7 +109,7 @@ describe('buildCallableTool', () => {
       const result = await exec(t, { csvPath: 'x' });
       expect(current).toHaveBeenCalledWith('tl_1');
       expect(result).toMatchObject({ success: true, tool: 'dedupe_leads@v3' });
-      expect(r.writeFile.mock.calls[0][0]).toEqual({ path: '.pagespace/tools/dedupe_leads/v3/main.py', content: 'print(3)' });
+      expect(r.writeFile.mock.calls[0][0]).toEqual({ path: '.pagespace/tools/dedupe_leads-tl_1/v3/main.py', content: 'print(3)' });
     });
 
     it('refuses input the new version\'s schema rejects, and says when the new input is callable', async () => {
@@ -133,10 +133,20 @@ describe('buildCallableTool', () => {
       expect(r.bash).not.toHaveBeenCalled();
     });
 
-    it('falls back to the version loaded at turn start when the lookup fails', async () => {
+    it('refuses, retryably, when the current-version lookup fails: it may have been disabled or deleted', async () => {
       const r = runners();
       const t = buildCallableTool(def(), r.tools, undefined, async () => { throw new Error('db down'); }) as Tool;
-      await expect(exec(t, { csvPath: 'x' })).resolves.toMatchObject({ success: true, tool: 'dedupe_leads@v2' });
+      const result = await exec(t, { csvPath: 'x' });
+      expect(result).toMatchObject({ success: false, tool: 'dedupe_leads@v2', retryable: true });
+      expect(r.bash).not.toHaveBeenCalled();
+    });
+
+    it('applies an in-place timeout or environment change on the next call, without a republish', async () => {
+      const r = runners();
+      const t = buildCallableTool(def({ timeoutMs: 30000 }), r.tools, undefined, async () => def({ timeoutMs: 5000, environmentId: 'env_2' })) as Tool;
+      await exec(t, { csvPath: 'x' });
+      expect(r.bash.mock.calls[0][0]).toMatchObject({ timeoutMs: 5000, environmentId: 'env_2' });
+      expect(r.writeFile.mock.calls[0][0]).toMatchObject({ environmentId: 'env_2' });
     });
   });
 });
