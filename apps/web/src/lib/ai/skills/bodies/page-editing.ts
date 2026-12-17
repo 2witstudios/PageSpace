@@ -8,7 +8,7 @@ export const PAGE_EDITING_SKILL_BODY = `# Page editing
 ## Create
 
 1. \`list_pages\` the destination first. If a page with that title exists, edit it instead of making a twin.
-2. Call \`create_page\` once (it takes no content), then write with \`replace_lines\` or \`copy_content\`. Unsure it worked? List again rather than creating again.
+2. Call \`create_page\` once (it takes no content), then write with \`replace_lines\` or \`copy_content\`. Never create twice.
 3. driveId is a drive from \`list_drives\`; parentId and pageId are pages. Never pass one as the other.
 4. Duplicate a page with \`create_page\` plus \`copy_content\`, never by retyping.
 
@@ -29,7 +29,7 @@ export const PAGE_EDITING_SKILL_BODY = `# Page editing
 
 DOCUMENT, CODE, CANVAS: the line tools. SHEET: \`edit_sheet_cells\` (load_skill("spreadsheets")). TASK_LIST: \`create_task\` and \`update_task\`. CHANNEL: \`send_channel_message\`. FILE: read-only upload. Document depth: load_skill("writing-documents").
 
-## Move, rename, trash
+## Reorganize: move, never re-create
 
-\`move_page\` moves a live page with its children; a trashed page needs \`restore_page\` first. \`rename_page\` changes a title. \`trash_page\` takes the children too unless withChildren is false, so say what you trashed.
+\`list_pages\` once and plan every move from it. Existing pages move with \`move_page\` (children come along). Create only the folders the list lacks, once each, and use the returned id: no relisting, no second create. "Archive it" means a move into an existing archive folder, else \`trash_page\` (restorable). \`rename_page\` changes a title; a trashed page needs \`restore_page\` before it can move.
 `;

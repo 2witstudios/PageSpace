@@ -27,5 +27,5 @@ One failed search is not "not found". Things hide in another drive, under anothe
 - Uploads are FILE pages, websites are CANVAS, spreadsheets are SHEET, and tasks live inside TASK_LIST pages.
 - A page id passed as a driveId fails as "not found" and looks like a missing page.
 
-When the ladder runs out, list what you searched (tools, terms, drives, trash) so the user can point you somewhere new, and offer to create it.
+When the ladder runs out, list what you searched (tools, terms, drives, trash) so the user can point you somewhere new. Offer to create it only then: a page you found is moved or edited, never re-made.
 `;
