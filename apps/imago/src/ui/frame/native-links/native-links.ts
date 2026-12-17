@@ -39,6 +39,15 @@ const IGNORE: NativeLinkAction = { kind: 'ignore' };
 const isClassicScreen = (pathname: string): boolean =>
   ['/dashboard', '/settings'].some((root) => pathname === root || pathname.startsWith(`${root}/`));
 
+/**
+ * The legal pages the marketing site serves on this host (classic's
+ * marketing-pages-link-guard list). Loaded in the WebView they would bring the
+ * marketing nav, Pricing included (App Store 3.1.1: no route from the app to
+ * web prices), so they open as MarketingLink opens them: embedded, in the
+ * in-app browser.
+ */
+const MARKETING_LEGAL_PAGES: ReadonlySet<string> = new Set(['/terms', '/privacy', '/cookies', '/subprocessors']);
+
 const parse = (href: string): URL | null => {
   try {
     return new URL(href);
@@ -55,6 +64,10 @@ export function nativeLinkAction(link: LinkClick, origin: string): NativeLinkAct
   // mailto:, tel: and the like belong to the system apps Capacitor hands them to.
   if (url === null || (url.protocol !== 'https:' && url.protocol !== 'http:')) return IGNORE;
   if (url.origin !== origin) return { kind: 'external', url: url.href };
+  if (MARKETING_LEGAL_PAGES.has(url.pathname)) {
+    url.searchParams.set('embed', '1');
+    return { kind: 'external', url: url.href };
+  }
   const rest = `${url.search}${url.hash}`;
   const inImago = basePathRelative(url.pathname);
   if (inImago !== null) return { kind: 'route', path: `${inImago}${rest}` };

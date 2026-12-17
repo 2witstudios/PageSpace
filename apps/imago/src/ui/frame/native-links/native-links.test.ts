@@ -57,6 +57,17 @@ describe('nativeLinkAction()', () => {
     });
   });
 
+  test('a legal page on this origin', () => {
+    for (const path of ['/terms', '/privacy', '/cookies', '/subprocessors']) {
+      assert({
+        given: `a new-tab link to ${path}, which the marketing site serves on this host`,
+        should: 'open it embedded (no Pricing nav, App Store 3.1.1) in the in-app browser, as MarketingLink does',
+        actual: nativeLinkAction(click(`${ORIGIN}${path}#section`), ORIGIN),
+        expected: { kind: 'external', url: `${ORIGIN}${path}?embed=1#section` },
+      });
+    }
+  });
+
   test('links left alone', () => {
     const cases: [string, LinkClick][] = [
       ['a link that opens in place (the WebView keeps it)', click(`${ORIGIN}/imago/d1`, { target: '' })],
