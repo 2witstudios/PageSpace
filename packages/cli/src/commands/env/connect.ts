@@ -399,8 +399,11 @@ export function createEnvConnectHandler(deps: EnvConnectHandlerDeps) {
           const minted = await mintBridgeToken({ host, credential, fetch: deps.fetch, sign: deps.sign });
           return typeof minted.expiresInMs === 'number' && minted.expiresInMs > 0 ? { token: minted.token, expiresInMs: minted.expiresInMs } : minted.token;
         } catch (error) {
-          // A revoked Desktop enrollment can miss the signed revoke while offline.
-          if (deps.desktop && error instanceof BridgeTokenError && error.status === 410) {
+          // A Desktop computer offline when it was revoked misses the signed revoke (410 here); one offline when it was
+          // deleted finds no enrollment at all (404 naming `not_found`). A bare 404 is a server with local environments
+          // switched off: retried, never treated as revoked, which would delete the key.
+          const gone = error instanceof BridgeTokenError && (error.status === 410 || (error.status === 404 && error.reason === 'not_found'));
+          if (deps.desktop && gone) {
             deps.desktop.onStatus('revoked');
             void shutdown(EXIT_RUNTIME_ERROR, 'revoked');
           }

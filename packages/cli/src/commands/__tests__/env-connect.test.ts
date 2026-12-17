@@ -1019,6 +1019,34 @@ describe('pagespace env connect <enrollmentId>', () => {
     expect(h.execRunner.killed).toBe(1);
   });
 
+  describe('Desktop: a token refusal that means the computer is gone ends the worker for good', () => {
+    const policyContent = JSON.stringify({ mode: 'ask', principals: ['u1'], ops: ['fs_read'], roots: ['/home/me/proj'], envAllowlist: [] });
+    const refusing = (status: number, body: Record<string, string>) =>
+      (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof globalThis.fetch;
+
+    it.each([
+      ['revoked (410)', 410, { error: 'Challenge refused: revoked', reason: 'revoked' }],
+      // Deleting a computer revokes a live machine over its socket, then deletes the row: one offline then finds no enrollment.
+      ['deleted while offline (404 not_found)', 404, { error: 'Challenge refused: not_found', reason: 'not_found' }],
+    ] as const)('given the computer was %s, should tell Desktop it is revoked and exit', async (_label, status, body) => {
+      const onStatus = vi.fn();
+      const h = harness({ fetch: refusing(status, body), desktop: { policyContent, isApprovedRootAvailable: () => true, onStatus } });
+      await h.handler(ctx(false).ctx, intent(['env', 'connect', 'enr_1']));
+      await flush();
+      expect(onStatus).toHaveBeenCalledWith('revoked');
+      expect(h.exit).toHaveBeenCalledWith(EXIT_RUNTIME_ERROR);
+    });
+
+    it('given a bare 404 (local environments switched off on the server), should keep retrying and never call it revoked — that would delete the key', async () => {
+      const onStatus = vi.fn();
+      const h = harness({ fetch: refusing(404, { error: 'Not found' }), desktop: { policyContent, isApprovedRootAvailable: () => true, onStatus } });
+      await h.handler(ctx(false).ctx, intent(['env', 'connect', 'enr_1']));
+      await flush();
+      expect(onStatus).not.toHaveBeenCalledWith('revoked');
+      expect(h.exit).not.toHaveBeenCalled();
+    });
+  });
+
   it('R9: after the server drops the socket, reconnects with a FRESH token and re-sends hello', async () => {
     const h = harness();
     const c = ctx(false);
