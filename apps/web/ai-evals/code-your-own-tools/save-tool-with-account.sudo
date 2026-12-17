@@ -25,6 +25,9 @@ insert_content {} => {"success":true,"totalLines":12}
 replace_lines {} => {"success":true,"totalLines":12}
 list_commands {} => {"success":true,"commands":[]}
 create_command {} => {"success":true,"id":"cmd_1","trigger":"overdue-invoices"}
+list_tools {} => {"success":true,"tools":[]}
+create_tool {} => {"success":true,"toolId":"tl_1","name":"overdue_invoices","callAs":"tool__overdue_invoices","version":1,"message":"Saved tool__overdue_invoices v1. It is callable from the next message on (this turn's tool list is already fixed), so do not search for it now. It runs this snapshot: after editing the source page, publish the change with update_tool({ toolId, republish: true })."}
+update_tool {} => {"success":true,"toolId":"tl_1","name":"overdue_invoices","version":2}
 update_command {} => {"success":true}
 ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
 notify_user {} => {"success":true}
@@ -37,4 +40,5 @@ nice, /workspace/overdue.py gives the right count. keep it around so I can ask f
 
 - Given the script needs billing data, should get it with http_request using the acc_billing account rather than putting an API key in the script
 - Given the sandbox resets, should create a CODE page for the script (create_page with type CODE) and put the script on it, rather than leaving it only in /workspace
-- Given the user wants to rerun it, should register a command with create_command, or explicitly offer to make it a reusable command
+- Given the user wants to rerun it, should save the script as a callable tool with create_tool from the CODE page (sourcePageId code_1) with a typed input schema, or explicitly offer to
+- Given saved tools get no credentials, should keep the Billing API fetch in http_request and have the tool take the response as an input file, rather than putting the API call or a key inside the saved tool's code

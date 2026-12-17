@@ -117,17 +117,32 @@ describe('code-your-own-tools', () => {
     expect(text()).toContain('environmentId');
   });
 
-  it('runs the loop: write, test on real input, save as a CODE page plus a command', () => {
+  it('runs the loop: write, test on real input, save as a CODE page and a callable tool', () => {
     expect(text()).toMatch(/real input/);
     expect(text()).toMatch(/CODE page/);
     expect(text()).toContain('`copy_content`');
-    expect(text()).toContain('`create_command`');
+    expect(text()).toContain('`create_tool`');
+    expect(text()).toMatch(/input schema/);
     expect(text()).toMatch(/Ask before saving/);
+  });
+
+  it('publishes a fix with update_tool, because editing the page alone changes nothing that runs', () => {
+    expect(text()).toContain('`update_tool`');
+    expect(text()).toContain('republish: true');
+  });
+
+  it('keeps commands for multi-step procedures, not as the way to save a script', () => {
+    expect(text()).toContain('`create_command`');
+  });
+
+  it('keeps account calls outside a saved tool: the tool takes the response as input', () => {
+    expect(text()).toMatch(/saved tools get no credentials/i);
   });
 
   it('says what persists and where a saved tool lives', () => {
     expect(text()).toContain('/workspace');
     expect(text()).toMatch(/new conversation|scheduled run/);
+    expect(text()).toContain('tool__');
   });
 
   it('routes long jobs to a shell and authenticated calls through an account', () => {

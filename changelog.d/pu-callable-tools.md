@@ -4,3 +4,4 @@
   - **Scoped like skills.** A personal tool is yours. A drive tool is shared with the drive's members, and only the drive's owner or admins can change it. Code that contains a literal API key or token is refused.
   - **Failures explain themselves.** A failed run returns the exit code, the end of stderr, the source page and how to publish a fix. `list_tools` shows each tool's runs, failures and last error.
   - **Findable from the script.** Reading a script's CODE page says when that script is already a saved tool.
+  - **Agents save tools on their own.** The code-your-own-tools skill now ends with saving a tested script as a tool and publishing fixes with `update_tool`, instead of leaving a script and a list of steps.
