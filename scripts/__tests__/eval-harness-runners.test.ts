@@ -507,3 +507,15 @@ describe('key precedence', () => {
     expect(mergeKeys({ PATH: '/bin', STRIPE_SECRET_KEY: 'x' }, {}, ENDPOINT_KEY_NAMES)).toEqual({});
   });
 });
+
+describe('preloaded skills', () => {
+  const sc = () => parseSudo('x.sudo', 'userPrompt = """\nhi\n"""\n\n- Given a, should b\n');
+  it('given --preload-skills, should put them on every run\'s agent', () => {
+    const jobs = scenarioJobs('x.sudo', sc(), { runs: 2, maxSteps: 8, now: 5, preloadSkills: ['tool-calling'] });
+    expect(jobs.map((j) => j.agent.preloadSkills)).toEqual([['tool-calling'], ['tool-calling']]);
+  });
+  it('given none, should leave skill pickup to the agent', () => {
+    const [job] = scenarioJobs('x.sudo', sc(), { runs: 1, maxSteps: 8, now: 5 });
+    expect(job.agent.preloadSkills).toBeUndefined();
+  });
+});

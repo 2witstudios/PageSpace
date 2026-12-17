@@ -51,7 +51,7 @@ import { buildTimestampSystemPrompt } from '../core/timestamp-utils';
 import { finishModelRequest, prepareHistoryForModel } from '../core/context-assembly';
 import { resolveProviderModel } from '../core/ai-providers-config';
 import { resolveBuiltinInjection } from '../core/command-resolver';
-import { buildSkillLoadResult } from '../core/command-processor';
+import { buildCommandPromptSection, buildSkillLoadResult } from '../core/command-processor';
 import { finishTool, FINISH_TOOL_NAME } from '../tools/finish-tool';
 import { notifyUserTools } from '../tools/notify-user-tools';
 import { askUserTools, ASK_USER_TOOL_NAME } from '../tools/ask-user-tools';
@@ -74,6 +74,13 @@ export interface ReplayAgentConfig {
   /** As stored on the agent; null/'default' resolve to the platform default. */
   provider: string | null;
   model: string | null;
+  /**
+   * Built-in skills injected into this turn exactly as if the user had invoked
+   * `/<trigger>` (the command-prompt slot of the volatile turn context), to
+   * measure a skill's value apart from whether the agent finds it. Absent in
+   * replays: those leave skill pickup to the agent, as production does today.
+   */
+  preloadSkills?: string[];
 }
 
 export interface HermeticCall {
@@ -120,6 +127,14 @@ const REPLAY_ACTOR = { kind: 'user', userId: REPLAY_USER_ID } as unknown as Acce
  * the same resolver the tool uses (pure for skills); anything else is a user
  * command, which lives in the database, so it goes to the executor.
  */
+/** The /skill injection for each preloaded skill; one that does not resolve fails the job. */
+async function preloadedSkillsPrompt(triggers: readonly string[]): Promise<string> {
+  const plans = await Promise.all(triggers.map((t) => resolveBuiltinInjection(t, REPLAY_ACTOR, { driveId: null })));
+  const missing = plans.flatMap((p, i) => (p.kind === 'skip' ? [triggers[i]] : []));
+  if (missing.length > 0) throw new Error(`Cannot preload ${missing.join(', ')}: no such built-in skill on this ref`);
+  return buildCommandPromptSection(plans);
+}
+
 async function hermeticLoadSkill(input: unknown, execute: HermeticExecutor): Promise<unknown> {
   const name = typeof input === 'object' && input !== null ? (input as { name?: unknown }).name : undefined;
   if (typeof name === 'string') {
@@ -237,12 +252,13 @@ export async function renderReplaySurface(input: ReplaySurfaceInput): Promise<Re
   allowedToolNames = [...allowedToolNames, ASK_USER_TOOL_NAME];
 
   const modelMessages = await prepareMessages(input.history, tools, system, model);
+  const commandPrompt = await preloadedSkillsPrompt(agent.preloadSkills ?? []);
   const messages = appendTurnContextToLastUserMessage(
     modelMessages,
     buildVolatileTurnContext({
       timestampPrompt: buildTimestampSystemPrompt(input.timezone, input.now),
       mentionPrompt: '',
-      commandPrompt: '',
+      commandPrompt,
       experience: { history: input.history, availableTools: allowedToolNames },
     } as Parameters<typeof buildVolatileTurnContext>[0]),
   );

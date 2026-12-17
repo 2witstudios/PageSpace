@@ -9,6 +9,7 @@
  *   bun scripts/ai-evals.ts 'apps/web/ai-evals/x/*.sudo' --scenarios pu/x --ref origin/master
  *                                   # a branch's scenarios, run against master (the A/B baseline)
  *   --model glm:glm-5.3              # pin every run's model (provider:model), overriding the scenarios'
+ *   --preload-skills tool-calling    # inject skills as if the user invoked /tool-calling (skill value apart from pickup)
  *
  * Needs OPENROUTER_DEFAULT_API_KEY (judge + OpenRouter-served models; or
  * `--judge glm:glm-5.3` / `google:<model>` / `claude:<model>` (local claude CLI) to judge elsewhere) and
@@ -37,6 +38,8 @@ interface Args {
   scenarios: string | null;
   /** provider:model for every run, overriding the scenarios' own. */
   model: { provider: string; model: string } | null;
+  /** Built-in skills injected into every run as if invoked with /<trigger> (value apart from pickup). */
+  preloadSkills: string[];
   runs: number;
   threshold: number;
   judge: string;
@@ -52,6 +55,7 @@ function parseArgs(argv: string[]): Args {
     ref: null,
     scenarios: null,
     model: null,
+    preloadSkills: [],
     runs: 4,
     threshold: 75,
     judge: 'anthropic/claude-sonnet-5.5',
@@ -69,6 +73,7 @@ function parseArgs(argv: string[]): Args {
     };
     if (a === '--ref') args.ref = next();
     else if (a === '--scenarios') args.scenarios = next();
+    else if (a === '--preload-skills') args.preloadSkills = next().split(',').filter(Boolean);
     else if (a === '--model') {
       const v = next();
       const at = v.indexOf(':');
@@ -136,7 +141,7 @@ async function main(): Promise<void> {
 
   await mkdir(args.out, { recursive: true });
   const now = Date.now();
-  const jobs = [...scenarios].flatMap(([file, s]) => scenarioJobs(file, s, { runs: args.runs, maxSteps: args.maxSteps, now, ...(args.model && { modelOverride: args.model }) }));
+  const jobs = [...scenarios].flatMap(([file, s]) => scenarioJobs(file, s, { runs: args.runs, maxSteps: args.maxSteps, now, ...(args.model && { modelOverride: args.model }), preloadSkills: args.preloadSkills }));
   const jobsPath = join(args.out, 'jobs.jsonl');
   const resultsPath = join(args.out, 'results.jsonl');
   await writeFile(jobsPath, `${jobs.map((j) => JSON.stringify(j)).join('\n')}\n`);

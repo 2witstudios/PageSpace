@@ -171,7 +171,7 @@ export function parseSudo(file: string, source: string): SudoScenario {
 /** Mirrors apps/web/ai-evals/harness/worker.ts WorkerJob (see replay-jobs.ts). */
 export interface ScenarioJob {
   id: string;
-  agent: ScenarioAgent & { title: string };
+  agent: ScenarioAgent & { title: string; preloadSkills?: string[] };
   history: Array<{ id: string; role: 'user'; parts: Array<{ type: 'text'; text: string }> }>;
   now: number;
   timezone: string;
@@ -188,7 +188,7 @@ export interface ScenarioJob {
 export function scenarioJobs(
   file: string,
   scenario: SudoScenario,
-  options: { runs: number; maxSteps: number; now: number; modelOverride?: { provider: string; model: string } },
+  options: { runs: number; maxSteps: number; now: number; modelOverride?: { provider: string; model: string }; preloadSkills?: string[] },
 ): ScenarioJob[] {
   const recorded = scenario.fixtures.map((f) => ({
     type: `tool-${f.toolName}`,
@@ -199,7 +199,11 @@ export function scenarioJobs(
   }));
   return Array.from({ length: options.runs }, (_, run) => ({
     id: `${file}::${run}`,
-    agent: { ...scenario.agent, title: scenario.skills.length > 0 ? `Eval: ${scenario.skills.join(', ')}` : 'Eval' },
+    agent: {
+      ...scenario.agent,
+      title: scenario.skills.length > 0 ? `Eval: ${scenario.skills.join(', ')}` : 'Eval',
+      ...(options.preloadSkills?.length && { preloadSkills: options.preloadSkills }),
+    },
     history: [{ id: `user-${run}`, role: 'user' as const, parts: [{ type: 'text' as const, text: scenario.userPrompt }] }],
     now: options.now,
     timezone: 'UTC',

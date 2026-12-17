@@ -121,4 +121,17 @@ describe('makeHermetic', () => {
     const out = makeHermetic({ ask: tool }, vi.fn());
     expect(out.ask).toBe(tool);
   });
+
+  it('given preloaded skills, should inject each into the turn the way an invoked /skill command is, and nothing without them', async () => {
+    const lastUserText = (surface: Awaited<ReturnType<typeof render>>['surface']) => JSON.stringify(surface.messages.at(-1));
+    const plain = await render({ toolExposureMode: 'search' });
+    expect(lastUserText(plain.surface)).not.toContain('## COMMAND: /');
+    const pinned = await render({ toolExposureMode: 'search', preloadSkills: ['find-anything'] });
+    expect(lastUserText(pinned.surface)).toContain('## COMMAND: /find-anything');
+    expect(pinned.surface.system).toBe(plain.surface.system);
+  });
+
+  it('given a preloaded skill that does not exist on this ref, should fail loudly rather than run unpinned', async () => {
+    await expect(render({ preloadSkills: ['no-such-skill'] })).rejects.toThrow(/no-such-skill/);
+  });
 });
