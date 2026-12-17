@@ -31,6 +31,8 @@ import { PageHead } from '../../files/page-head/page-head';
 import { ConversationHead } from '../../messages/dm-head/conversation-head';
 import { AppBanner } from '../banners/app-banner';
 import { TabBar } from '../tabs/tab-bar';
+import { useSidebarHotkey } from '../hotkeys/use-sidebar-hotkey';
+import { useHotkeyPreferences } from '@/retained/hooks/useHotkeyPreferences';
 import { sectionPath } from '../tabs/tabs-model';
 import type { Columns } from '../stage/columns';
 import { AccountNavPane, DriveSettingsNavPane } from '../../settings/settings-nav/settings-nav-pane';
@@ -268,6 +270,15 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     sizes,
   }, { tier, rowWidth: row.width }, missing);
   const { list: layout, columns, docked } = workspace;
+  // Bindings chosen on /account/hotkeys, for the palette's, the tab bar's and this frame's keys.
+  useHotkeyPreferences();
+  // ⌘B does what the head's Close sidebar / Show sidebar would; on a phone it opens or shuts the drawer.
+  useSidebarHotkey(() => {
+    if (phone) return dispatch(phoneDrawerOpen ? transactions.closePhoneDrawer : transactions.openPhoneDrawer, undefined);
+    if (!isHideableSection(stage.section)) return;
+    if (columns.pane) dispatch(transactions.collapseSection, stage.section);
+    else if (columns.showSidebarIn !== null) dispatch(transactions.expandSection, stage.section);
+  });
   const focus = useWorkspaceFocus(workspace);
   const drive = drives?.find((entry) => entry.id === stage.driveId);
   const title = missing ? 'Not found' : stageTitle(stage);

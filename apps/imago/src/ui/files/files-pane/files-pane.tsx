@@ -11,6 +11,7 @@ import { RetainedSurface } from '@/retained-adapters/retained-provider';
 import PageTree from '@/retained/components/layout/left-sidebar/page-tree/PageTree';
 import { useUIStore } from '@/retained/stores/useUIStore';
 import { useDriveStore } from '@/retained/hooks/useDrive';
+import { useTouchDevice } from '@/retained/hooks/useTouchDevice';
 import { useFavorites } from '../favorites/favorites';
 import { ageLabel, drivePageHref, useRecents } from '../recents/recents';
 import { PaneGroup, PaneRow } from './pane-groups';
@@ -41,10 +42,12 @@ const filterClass = 'mx-px mb-2 flex h-filter flex-none items-center gap-2 round
  * their ages) and Pages, classic's page tree reused as it is, each group folding under its
  * label. Switched to All drives, Favorites and Recents are every drive's, each naming its drive,
  * and Pages gives way to the drives to pick from. On a phone (its own screen, or the drawer's
- * list) the rows are 44px.
+ * list) and on any touch screen (an iPad too) the rows are 44px, a finger's target.
  */
 export function FilesPane({ driveId, createDriveId, scope, selectedPageId, variant, title, leading, trailing }: FilesPaneProps) {
   const phone = usePhone();
+  const touch = useTouchDevice();
+  const roomy = phone || touch;
   const drives = useDriveStore((state) => state.drives);
   const fetchDrives = useDriveStore((state) => state.fetchDrives);
   useEffect(() => {
@@ -76,7 +79,7 @@ export function FilesPane({ driveId, createDriveId, scope, selectedPageId, varia
       {favorites.length === 0 ? null : (
         <PaneGroup label="Favorites" stateKey={`${controlsKey}:Favorites`}>
           {favorites.map((page) => (
-            <PaneRow key={page.id} href={withAllDrives(drivePageHref(page.driveId, page.id), allDrives)} title={page.title} type={page.type} current={page.id === selectedPageId} imago={page.id === imagoPageId} meta={driveName(page.driveId)} roomy={phone} />
+            <PaneRow key={page.id} href={withAllDrives(drivePageHref(page.driveId, page.id), allDrives)} title={page.title} type={page.type} current={page.id === selectedPageId} imago={page.id === imagoPageId} meta={driveName(page.driveId)} roomy={roomy} />
           ))}
         </PaneGroup>
       )}
@@ -91,7 +94,7 @@ export function FilesPane({ driveId, createDriveId, scope, selectedPageId, varia
               current={page.id === selectedPageId}
               imago={page.id === imagoPageId}
               meta={[driveName(page.driveId), ageLabel(page.viewedAt, now)].filter(Boolean).join(' · ')}
-              roomy={phone}
+              roomy={roomy}
             />
           ))}
         </PaneGroup>
@@ -103,7 +106,7 @@ export function FilesPane({ driveId, createDriveId, scope, selectedPageId, varia
       ) : (
         <PaneGroup label="Pages" stateKey={`${controlsKey}:Pages`}>
           <RetainedSurface fill={false} className="bg-transparent">
-            <PageTree driveId={driveId} searchQuery={filter} roomyRows={phone} />
+            <PageTree driveId={driveId} searchQuery={filter} roomyRows={roomy} />
           </RetainedSurface>
         </PaneGroup>
       )}

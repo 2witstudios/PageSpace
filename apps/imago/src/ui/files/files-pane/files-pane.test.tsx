@@ -6,14 +6,23 @@ import { setUiState, getUiState } from '@/ui/store/store';
 import { useUIStore } from '@/retained/stores/useUIStore';
 const drive = vi.hoisted(() => ({ permission: undefined as boolean | undefined, fetch: async () => {} }));
 vi.mock('@/retained/hooks/useDrive', () => ({ useDriveStore: <T,>(selector: (state: { drives: { id: string; canCreatePages?: boolean }[]; fetchDrives: () => Promise<void> }) => T) => selector({ drives: [{ id: 'd1', canCreatePages: drive.permission }], fetchDrives: drive.fetch }) }));
-vi.mock('@/retained/components/layout/left-sidebar/page-tree/PageTree', () => ({ default: ({ driveId, searchQuery }: { driveId: string; searchQuery: string }) => <div data-retained-tree={driveId} data-filter={searchQuery} /> }));
+vi.mock('@/retained/components/layout/left-sidebar/page-tree/PageTree', () => ({ default: ({ driveId, searchQuery, roomyRows }: { driveId: string; searchQuery: string; roomyRows?: boolean }) => <div data-retained-tree={driveId} data-filter={searchQuery} data-roomy={String(roomyRows)} /> }));
+const pointer = vi.hoisted(() => ({ touch: false }));
+vi.mock('@/retained/hooks/useTouchDevice', () => ({ useTouchDevice: () => pointer.touch }));
 vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: import('react').ReactNode }) => children }));
 const { FilesPane } = await import('./files-pane');
-beforeEach(() => { drive.permission = undefined; setUiState(createInitialState()); useUIStore.getState().closeQuickCreate(); });
+beforeEach(() => { pointer.touch = false; drive.permission = undefined; setUiState(createInitialState()); useUIStore.getState().closeQuickCreate(); });
 afterEach(unmountAll);
 const show = () => mount(<FilesPane driveId="d1" createDriveId="d1" scope={null} selectedPageId="p1" variant="tree" title="Files" />);
 it('mounts the retained tree in the existing list pane', () => {
   const container = show(); expect(container.querySelector('[data-retained-tree]')?.getAttribute('data-retained-tree')).toBe('d1');
+});
+it('a touch tablet gets the 44px page rows a phone has', () => {
+  const desktop = show().querySelector('[data-retained-tree]')?.getAttribute('data-roomy');
+  unmountAll();
+  pointer.touch = true;
+  const tablet = show().querySelector('[data-retained-tree]')?.getAttribute('data-roomy');
+  expect([desktop, tablet]).toEqual(['false', 'true']);
 });
 it.each([undefined, false])('creation fails closed for permission %s', permission => {
   drive.permission = permission; const container = show(); expect((container.querySelector('[aria-label="New page"]') as HTMLButtonElement).disabled).toBe(true);

@@ -19,17 +19,29 @@ const retainedToken = (name: string): string | undefined => {
   return value;
 };
 
-/** What the retained coarse-pointer field rule sets, by property. */
-const retainedFieldFloor = (): Map<string, string> => {
+/**
+ * What the retained field floor sets, by property, under one touch gate: the coarse-pointer media
+ * query, or the <html data-pointer="coarse"> stamp a desktop-class iPad needs (it reports fine).
+ */
+const retainedFieldFloor = (gate: 'media' | 'stamp' = 'media'): Map<string, string> => {
   const decls = new Map<string, string>();
-  sheet.walkAtRules('media', (media) => {
-    if (media.params !== '(pointer: coarse)') return;
-    media.walkRules((rule) => {
-      if (!rule.selector.startsWith(':scope :is(input') || !rule.selector.includes('[data-mention-overlay]')) return;
-      rule.walkDecls((decl) => {
-        decls.set(decl.prop, decl.value);
+  const take = (rule: { walkDecls: (fn: (decl: { prop: string; value: string }) => void) => void }) =>
+    rule.walkDecls((decl) => {
+      decls.set(decl.prop, decl.value);
+    });
+  if (gate === 'media') {
+    sheet.walkAtRules('media', (media) => {
+      if (media.params !== '(pointer: coarse)') return;
+      media.walkRules((rule) => {
+        if (!rule.selector.startsWith(':scope :is(input') || !rule.selector.includes('[data-mention-overlay]')) return;
+        take(rule);
       });
     });
+    return decls;
+  }
+  sheet.walkRules((rule) => {
+    if (!/^:where\(\[data-pointer='coarse'\]\) :scope :is\(input/.test(rule.selector) || !rule.selector.includes('[data-mention-overlay]')) return;
+    take(rule);
   });
   return decls;
 };
@@ -44,6 +56,14 @@ describe('the retained touch-screen field floor', () => {
       should: 'floor each type token at 16px over the retained scale’s own rem (text-base is 1rem there, not imago’s 0.875rem)',
       actual: sizes.map((name) => floor.get(name)),
       expected: sizes.map((name) => `max(16px, ${retainedToken(name)})`),
+    });
+
+    const stamped = retainedFieldFloor('stamp');
+    assert({
+      given: 'a field inside a retained surface on an iPad in desktop mode (stamped, but a fine pointer)',
+      should: 'take the same floor as the coarse-pointer query',
+      actual: sizes.map((name) => stamped.get(name)),
+      expected: sizes.map((name) => floor.get(name)),
     });
 
     assert({

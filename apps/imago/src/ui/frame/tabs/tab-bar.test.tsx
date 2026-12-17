@@ -215,3 +215,49 @@ describe('TabBar (IMC-1.5)', () => {
     });
   });
 });
+
+describe('TabBar hardware-keyboard keys (classic’s, from /account/hotkeys)', () => {
+  const press = (init: KeyboardEventInit, target: EventTarget = document.body) => {
+    const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+    act(() => {
+      target.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
+  const loaded = async (root: HTMLElement) =>
+    settle(() => {
+      if (tabs(root).length !== 3) throw new Error('tabs not loaded');
+    });
+
+  test('Ctrl-Tab, Ctrl-Shift-Tab and Ctrl-3 (⌘3 on a Mac or iPad) move between tabs', async () => {
+    const root = render();
+    await loaded(root);
+    const handled = [
+      press({ key: 'Tab', code: 'Tab', ctrlKey: true }),
+      press({ key: 'Tab', code: 'Tab', ctrlKey: true, shiftKey: true }),
+      press({ key: '3', code: 'Digit3', ctrlKey: true }),
+    ];
+    assert({
+      given: 'Q4 Launch Plan active, then Ctrl-Tab, Ctrl-Shift-Tab and the go-to-3 key',
+      should: 'open the next tab, step back, and open the third tab',
+      actual: [handled, navigation.pushed],
+      expected: [[true, true, true], ['/d1/files/pricing', '/d1/files/plan', '/d1/messages/ops']],
+    });
+  });
+
+  test('the close key closes the active tab, but not while typing', async () => {
+    const root = render();
+    await loaded(root);
+    const field = document.createElement('input');
+    document.body.append(field);
+    const typing = press({ key: 'w', code: 'KeyW', ctrlKey: true }, field);
+    field.remove();
+    const closed = press({ key: 'w', code: 'KeyW', ctrlKey: true });
+    assert({
+      given: 'the close key in a text field, then outside one, with Q4 Launch Plan active',
+      should: 'leave the field’s key alone, then close Q4 Launch Plan and open its neighbour',
+      actual: [typing, closed, tabs(root).length, navigation.pushed],
+      expected: [false, true, 2, ['/d1/files/pricing']],
+    });
+  });
+});

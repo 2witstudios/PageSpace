@@ -116,11 +116,16 @@ output.append(postcss.parse(`
   /* Touch screens: imago's globals.css floors fields at 16px over IMAGO's scale (text-base
      0.875rem). Retained fields size from Tailwind's scale (text-base 1rem), so they are floored
      again over their own rems; unlayered, this wins over imago's layered rule, and a larger
-     text-size setting still enlarges them past 16px. */
+     text-size setting still enlarges them past 16px. An iPad in desktop-class mode reports a fine
+     pointer, so <html data-pointer="coarse"> (stamped pre-paint) floors them too; only the
+     subject of a scoped selector has to be in scope, so the stamp can sit above :scope. */
   @media (pointer: coarse) {
     :scope :is(input, textarea, [data-mention-overlay], select, [contenteditable]:not([contenteditable='false'])) {
       ${fieldFloor}
     }
+  }
+  :where([data-pointer='coarse']) :scope :is(input, textarea, [data-mention-overlay], select, [contenteditable]:not([contenteditable='false'])) {
+    ${fieldFloor}
   }
 }
 `));
