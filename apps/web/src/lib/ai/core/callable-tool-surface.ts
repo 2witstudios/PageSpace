@@ -29,6 +29,7 @@ import {
   type ToolRunOutcome,
 } from '@pagespace/lib/callable-tools/callable-tool-core';
 import { compileToolInputSchema } from '@pagespace/lib/callable-tools/input-schema';
+import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
 export interface LoadedCallableTool {
   id: string;
@@ -164,3 +165,27 @@ export async function withCallableTools({ tools, allowlist, load, recordRun }: W
 }
 
 export { isCallableToolKey };
+
+/**
+ * {@link withCallableTools} bound to the database, for every surface that
+ * assembles an agent's tools (page chat, Global Assistant/Imago, workflows,
+ * consults). The runtime is imported lazily — only when the turn can run code
+ * — exactly as integration tools are, so a surface without bash never loads
+ * the store.
+ */
+export async function addCallableToolsForTurn(input: {
+  tools: ToolSet;
+  allowlist: readonly string[] | null;
+  actor: AccessActor;
+  driveId: string | null;
+}): Promise<ToolSet> {
+  if (!input.tools.bash || !input.tools.writeFile) return input.tools;
+  const runtime = await import('@/lib/ai/tools/callable-tool-tools-runtime').catch(() => null);
+  if (!runtime) return input.tools;
+  return withCallableTools({
+    tools: input.tools,
+    allowlist: input.allowlist,
+    load: () => runtime.loadCallableToolsForTurn(input.actor, input.driveId),
+    recordRun: runtime.recordCallableToolRun,
+  });
+}

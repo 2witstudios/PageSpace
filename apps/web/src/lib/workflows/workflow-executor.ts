@@ -8,8 +8,7 @@ import { createAIProvider, isProviderError, type ProviderRequest } from '@/lib/a
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { MODEL_ENTITLEMENT_MESSAGES, modelEntitlement } from '@/lib/ai/core/model-entitlement';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
-import { withCallableTools } from '@/lib/ai/core/callable-tool-surface';
-import { loadCallableToolsForTurn, recordCallableToolRun } from '@/lib/ai/tools/callable-tool-tools-runtime';
+import { addCallableToolsForTurn } from '@/lib/ai/core/callable-tool-surface';
 import { automationRunUnreserved, automationSpend } from '@pagespace/lib/billing/spend-target';
 import { automationRefFor } from '@pagespace/lib/billing/automation-attribution';
 import { isBillingEnabled } from '@pagespace/lib/deployment-mode';
@@ -945,11 +944,11 @@ async function runExecution(
     // its allowlist — a scheduled run is exactly where a script saved as a tool
     // beats a runbook re-typed into a fresh sandbox. Only when bash survived
     // every gate above, since a callable tool runs through it.
-    availableTools = await withCallableTools({
+    availableTools = await addCallableToolsForTurn({
       tools: availableTools,
       allowlist: enabledTools,
-      load: () => loadCallableToolsForTurn(workflowActor(input), agent.driveId ?? input.driveId),
-      recordRun: recordCallableToolRun,
+      actor: workflowActor(input),
+      driveId: agent.driveId ?? input.driveId,
     });
 
     // 6d. Every run persists into a REAL conversation (#2686). `messages.

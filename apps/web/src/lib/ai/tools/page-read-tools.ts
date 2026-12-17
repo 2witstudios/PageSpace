@@ -1,6 +1,5 @@
 import { tool } from 'ai';
 import { describeToolsBackedByPage } from '@pagespace/lib/callable-tools/callable-tool-core';
-import { findCallableToolsForSourcePage } from './callable-tool-tools-runtime';
 import { z } from 'zod';
 import { db } from '@pagespace/db/db'
 import { decryptField } from '@pagespace/lib/encryption/field-crypto'
@@ -1459,7 +1458,11 @@ export const pageReadTools = {
         // reads the script page first, and should call the tool rather than
         // copy the script into a sandbox by hand.
         const savedTools = page.type === 'CODE'
-          ? describeToolsBackedByPage(await findCallableToolsForSourcePage(userId, page))
+          ? describeToolsBackedByPage(
+            await import('./callable-tool-tools-runtime')
+              .then((runtime) => runtime.findCallableToolsForSourcePage(userId, page))
+              .catch(() => []),
+          )
           : null;
 
         return {

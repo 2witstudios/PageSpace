@@ -370,6 +370,9 @@ async function runPhase(sc: Scenario, phaseIdx: number, world: World, arm: 'A' |
   let inputTokens = 0;
   let outputTokens = 0;
   let error: string | undefined;
+  // Rate limits are infrastructure, not agent behaviour: wait and retry the
+  // whole generation rather than scoring a run the provider refused.
+  for (let attempt = 0; ; attempt++) {
   try {
     const result = await generateText({
       model: model(modelName),
@@ -384,8 +387,17 @@ async function runPhase(sc: Scenario, phaseIdx: number, world: World, arm: 'A' |
     steps = result.steps.length;
     inputTokens = result.totalUsage.inputTokens ?? 0;
     outputTokens = result.totalUsage.outputTokens ?? 0;
+    error = undefined;
+    break;
   } catch (e) {
     error = (e as Error).message.slice(0, 300);
+    if (!/rate limit|429|overloaded|temporarily/i.test(error) || attempt >= 6) break;
+    // A refused run may have half-run tools; start this phase clean.
+    counters.calls = {};
+    counters.errors = 0;
+    counters.trace.length = 0;
+    await new Promise((r) => setTimeout(r, 30_000 * (attempt + 1)));
+  }
   }
   const latencyMs = Date.now() - started;
   const toolCalls = Object.values(counters.calls).reduce((a, b) => a + b, 0);
@@ -399,10 +411,24 @@ async function runPhase(sc: Scenario, phaseIdx: number, world: World, arm: 'A' |
 
 async function main() {
   mkdirSync(OUT, { recursive: true });
-  const results: RunResult[] = [];
+  const resultsPath = join(OUT, 'results.json');
+  // --resume: keep every job whose phases all finished without an infrastructure
+  // error, and rerun the rest from scratch (a later phase depends on an earlier one).
+  const previous: RunResult[] = args.get('resume') === 'true' && existsSync(resultsPath)
+    ? JSON.parse(readFileSync(resultsPath, 'utf8')) : [];
+  const jobKey = (r: { scenario: string; model: string; arm: string; rep: number }) => `${r.scenario}|${r.model}|${r.arm}|${r.rep}`;
+  const done = new Set<string>();
+  for (const sc of SCENARIOS) {
+    for (const key of new Set(previous.filter((r) => r.scenario === sc.id).map(jobKey))) {
+      const runs = previous.filter((r) => jobKey(r) === key);
+      if (runs.length === sc.phases.length && runs.every((r) => !r.error)) done.add(key);
+    }
+  }
+  const results: RunResult[] = previous.filter((r) => done.has(jobKey(r)));
   const scenarios = SCENARIOS.filter((s) => !ONLY || ONLY.includes(s.id));
   const jobs: (() => Promise<void>)[] = [];
   for (const sc of scenarios) for (const m of MODELS) for (const arm of ARMS) for (let rep = 1; rep <= N; rep++) {
+    if (done.has(jobKey({ scenario: sc.id, model: m, arm, rep }))) continue;
     jobs.push(async () => {
       const world = newWorld(sc.seed(arm));
       world.commands.push(...(sc.seedCommands?.(arm) ?? []));
@@ -420,7 +446,8 @@ async function main() {
         const r = await runPhase(sc, i, world, arm, m, rep);
         results.push(r);
         console.log(`${sc.id} ${m} ${arm} #${rep} p${i + 1}: success=${r.success} reused=${r.reused} saved=${r.savedReusable} calls=${r.toolCalls} err=${r.toolErrors} ${Math.round(r.latencyMs / 1000)}s${r.error ? ' ERROR ' + r.error : ''}`);
-        writeFileSync(join(OUT, 'results.json'), JSON.stringify(results, null, 2));
+        writeFileSync(resultsPath, JSON.stringify(results, null, 2));
+        if (r.error) break;
       }
     });
   }

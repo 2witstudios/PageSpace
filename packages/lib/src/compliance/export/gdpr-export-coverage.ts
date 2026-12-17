@@ -424,6 +424,13 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
     // `content_tags` above, with the name joined in.
     'tags',
     'commands',
+    // Saved callable tools: the same answer as `commands` beside them — a
+    // registration (name, description, input schema) of a CODE page, which the
+    // export carries under pages, plus the code snapshots published from it and
+    // run counters. A drive tool belongs to the drive; a personal one is the
+    // registration of the subject's own page.
+    'callable_tools',
+    'callable_tool_versions',
     'email_broadcasts',
     'broadcast_templates',
     'broadcast_recipients',

@@ -19,8 +19,7 @@ import { markManagedConversation, resolveModelKeySource, type ModelKeyDecision }
 import { createByokUnavailableResponse } from '@/lib/ai/core/byok-responses';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
-import { withCallableTools } from '@/lib/ai/core/callable-tool-surface';
-import { loadCallableToolsForTurn, recordCallableToolRun } from '@/lib/ai/tools/callable-tool-tools-runtime';
+import { addCallableToolsForTurn } from '@/lib/ai/core/callable-tool-surface';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
 import { getUserTimezone } from '@/lib/ai/core/personalization-utils';
 import { DEFAULT_PROVIDER, DEFAULT_MODEL, resolveProviderModel } from '@/lib/ai/core/ai-providers-config';
@@ -713,11 +712,11 @@ export async function POST(request: Request) {
         : accountTools;
 
     // Saved callable tools (tool__<name>), only where bash survived the gates above.
-    const withSavedTools = await withCallableTools({
+    const withSavedTools = await addCallableToolsForTurn({
       tools: availableTools as ToolSet,
       allowlist: Array.isArray(enabledTools) ? enabledTools : [],
-      load: () => loadCallableToolsForTurn(actorFromAuth(auth), agent.driveId),
-      recordRun: recordCallableToolRun,
+      actor: actorFromAuth(auth),
+      driveId: agent.driveId,
     });
 
     // INTEGRATION TOOLS: resolve and merge integration tools for this agent

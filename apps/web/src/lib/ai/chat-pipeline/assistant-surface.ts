@@ -42,8 +42,7 @@ import { shouldExposeImageGen } from '@/lib/ai/core/image-gen-access';
 import { splitToolsForExposure, excludeAlwaysUpfront, ALWAYS_UPFRONT_TOOLS } from '@/lib/ai/tools/tool-exposure';
 import { createExecuteTool } from '@/lib/ai/tools/execute-tool';
 import { createToolSearchTool } from '@/lib/ai/tools/tool-search-tool';
-import { withCallableTools } from '@/lib/ai/core/callable-tool-surface';
-import { loadCallableToolsForTurn, recordCallableToolRun } from '@/lib/ai/tools/callable-tool-tools-runtime';
+import { addCallableToolsForTurn } from '@/lib/ai/core/callable-tool-surface';
 import { listEligibleSkills } from '@/lib/ai/core/skill-catalog';
 import { loadUserCommandCatalog, type UserCommandCatalog } from '@/lib/commands/command-catalog-loader';
 import { buildLocationTurnPrompt, type LocationAgentAccess } from '@/lib/ai/core/location-prompt';
@@ -134,11 +133,11 @@ export async function selectAssistantTools(input: AssistantToolSelectionInput): 
   // The user's saved callable tools (tool__<name>) and those of the drive in
   // view, only where bash can already run: they execute through these same
   // writeFile/bash tools, so every gate above still decides.
-  const allTools = await withCallableTools({
+  const allTools = await addCallableToolsForTurn({
     tools: withLogins,
     allowlist: null,
-    load: () => loadCallableToolsForTurn(input.actor, input.commandDriveId),
-    recordRun: recordCallableToolRun,
+    actor: input.actor,
+    driveId: input.commandDriveId,
   });
   input.timer?.mark('callable_tools_loaded');
 

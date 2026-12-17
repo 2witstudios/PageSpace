@@ -130,8 +130,7 @@ import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { convertMCPToolsToAISDKSchemas, parseMCPToolName, sanitizeToolNamesForProvider } from '@/lib/ai/core/mcp-tool-converter';
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
 import { applyToolExposureMode, ALWAYS_UPFRONT_TOOLS } from '@/lib/ai/tools/tool-exposure';
-import { withCallableTools } from '@/lib/ai/core/callable-tool-surface';
-import { loadCallableToolsForTurn, recordCallableToolRun } from '@/lib/ai/tools/callable-tool-tools-runtime';
+import { addCallableToolsForTurn } from '@/lib/ai/core/callable-tool-surface';
 import { buildBuiltinSkillCatalog, listEligibleSkills } from '@/lib/ai/core/skill-catalog';
 import { buildNonCoreToolNamesPrompt } from '@/lib/ai/core/system-prompt';
 import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
@@ -1509,11 +1508,11 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       // where bash can already run — they execute through this turn's own
       // writeFile/bash, so every sandbox gate above still decides — and a
       // configured allowlist must name them, as execute_tool will demand.
-      filteredTools = await withCallableTools({
+      filteredTools = await addCallableToolsForTurn({
         tools: filteredTools,
         allowlist: agentEnabledTools,
-        load: () => loadCallableToolsForTurn(turnActor, page.driveId ?? null),
-        recordRun: recordCallableToolRun,
+        actor: turnActor,
+        driveId: page.driveId ?? null,
       });
       turnTimer.mark('callable_tools_loaded');
       // spawn_session/send_session used to be stripped for MCP-authenticated
