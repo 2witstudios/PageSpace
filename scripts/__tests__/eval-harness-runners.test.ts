@@ -489,3 +489,10 @@ describe('harness overlay', () => {
     expect(existsSync(join(tree, 'h/c.ts.overlay'))).toBe(true);
   });
 });
+
+describe('scenario executor', () => {
+  it('should mark every scenario job to use the fixture executor (no fake successes)', () => {
+    const jobs = scenarioJobs('x.sudo', parseSudo('x.sudo', 'userPrompt = """\nhi\n"""\n\n- Given a, should b\n'), { runs: 2, maxSteps: 8, now: 5 });
+    expect(jobs.every((j) => j.executor === 'fixtures')).toBe(true);
+  });
+});

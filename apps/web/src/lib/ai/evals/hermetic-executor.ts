@@ -13,6 +13,12 @@
  *
  * The executor counts which tier answered each call, so a report can say how
  * much of a replay ran on recorded truth and how much on stubs.
+ *
+ * Scenarios (.sudo) use `createFixtureExecutor` instead: their fixtures are
+ * written for the scenario, so a call gets the most specific fixture whose
+ * arguments it contains, and a call no fixture covers FAILS with a no-fixture
+ * error. A fake success there would let a scenario that needs shell, file or
+ * API output stall identically on both sides of an A/B.
  */
 
 import type { HermeticExecutor } from './replay-surface';
@@ -28,6 +34,8 @@ export interface ExecutorStats {
   exact: number;
   similar: number;
   stub: number;
+  /** Scenario calls no fixture answered (fixture executor only). */
+  missing?: number;
 }
 
 export interface RecordedExecutor {
@@ -125,6 +133,51 @@ export function createRecordedExecutor(recordings: readonly RecordedCall[]): Rec
       }
       stats.stub += 1;
       return { success: true };
+    },
+  };
+}
+
+/** Thrown for a scenario call no fixture covers; the agent sees it as a tool error. */
+export class NoFixtureError extends Error {
+  constructor(toolName: string, input: unknown) {
+    super(`No fixture for ${toolName} with ${stableJson(input)} in this eval scenario. The tool did not run.`);
+    this.name = 'NoFixtureError';
+  }
+}
+
+/** Every fixture argument is present in the call with an equal value (objects compared recursively). */
+function includesArgs(call: unknown, fixture: unknown): boolean {
+  if (isRecord(fixture)) {
+    return isRecord(call) && Object.entries(fixture).every(([k, v]) => includesArgs(call[k], v));
+  }
+  return stableJson(call) === stableJson(fixture);
+}
+
+const argCount = (value: unknown): number =>
+  isRecord(value) ? Object.values(value).reduce<number>((n, v) => n + 1 + argCount(v), 0) : 0;
+
+/**
+ * The scenario executor: same tool name, and the call's arguments include every
+ * argument the fixture names. Among matches the most specific fixture (most
+ * arguments) wins, ties going to the one listed first. No match is an explicit
+ * NoFixtureError, never a stub. Calls through execute_tool arrive here under
+ * the deferred tool's own name.
+ */
+export function createFixtureExecutor(fixtures: readonly RecordedCall[]): RecordedExecutor {
+  const ranked = fixtures.map((f, i) => ({ f, i, n: argCount(f.input) })).sort((a, b) => b.n - a.n || a.i - b.i);
+  const stats: Required<ExecutorStats> = { exact: 0, similar: 0, stub: 0, missing: 0 };
+  return {
+    stats: () => ({ ...stats }),
+    execute: ({ toolName, input }) => {
+      const hit = ranked.find(({ f }) => f.toolName === toolName && includesArgs(input, f.input ?? {}));
+      if (!hit) {
+        stats.missing += 1;
+        throw new NoFixtureError(toolName, input);
+      }
+      if (stableJson(input) === stableJson(hit.f.input ?? {})) stats.exact += 1;
+      else stats.similar += 1;
+      if (hit.f.errorText !== undefined) throw new Error(hit.f.errorText);
+      return hit.f.output;
     },
   };
 }

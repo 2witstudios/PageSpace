@@ -14,7 +14,7 @@ Keys: `OPENROUTER_DEFAULT_API_KEY` (judge, labelers, every OpenRouter-served mod
 
 `apps/web/src/lib/ai/evals/replay-surface.ts` composes the same pure builders `page-chat-turn.ts` and `global-chat-turn.ts` call, in the same order: registry → presentation/read-only filters → allowlist → sandbox switch → runtime toggles → exposure mode (`tool_search`/`execute_tool`) → `finish`/`notify_user`/`ask_user` → system prompt → history preparation → volatile turn context. The turn then runs through `generateText` with the product's stop conditions and per-step preparation (`apps/web/ai-evals/harness/replay-turn.ts`). The model-calling modules (`replay-turn.ts`, `replay-model.ts`) live in `ai-evals/harness/`, outside `src/`: they are eval-only, and the codebase's guards require every model call and provider constructor under `src/` to go through the production gates.
 
-- **Tools never run.** Every `execute` is replaced by a hermetic executor (`hermetic-executor.ts`). Schemas and validation are real: a bad `execute_tool` call gets the real `Invalid parameters` error. `tool_search`, `execute_tool` and built-in `load_skill` bodies run for real (they are pure). Results come from what the original conversation recorded (the same call, then the same target such as `pageId`), else `{ success: true }`; reports show the stubbed share.
+- **Tools never run.** Every `execute` is replaced by a hermetic executor (`hermetic-executor.ts`). Schemas and validation are real: a bad `execute_tool` call gets the real `Invalid parameters` error. `tool_search`, `execute_tool` and built-in `load_skill` bodies run for real (they are pure). Results come from what the original conversation recorded (the same call, then the same target such as `pageId`), else `{ success: true }`; reports show the stubbed share. (`.sudo` scenarios use their own fixtures instead, and an uncovered call there is an error: see §2.)
 - **Not reproduced** (database state at turn time, identical across the refs compared): personalization, agent memory, page tree, drive prompt, active plan, user command catalog, location and environment prompts.
 - **A ref is measured with its own code.** The worker runs inside a `git archive` export of the ref (`scripts/lib/eval-harness/refs.ts`, cached in `.eval-harness-cache/`, no git worktree). Its workspace links resolve to the ref's packages, and third-party dependencies are shared with this checkout. The harness files are copied in only when the ref predates them.
 
@@ -89,7 +89,7 @@ model: glm:glm-5.3                         # provider:model as stored on an agen
 systemPrompt: You are the release agent.   # optional owner prompt (a blank slate, as in the product)
 """
 
-fixtures = """                             # optional: what tools return (else { success: true })
+fixtures = """                             # what tools return; a call no fixture covers fails with a no-fixture error
 read_page {"pageId":"p1"} => {"success":true,"content":"# Plan\n..."}
 """
 
@@ -104,7 +104,7 @@ The user's message for this turn.
 Rules that keep scenarios meaningful:
 
 - **The skill is not force-fed.** `import 'skill:x'` tags the scenario. Whether the agent finds the skill (catalog plus `load_skill` today, the router later) is part of what is measured, so the same file stays valid when routing changes.
-- **How fixtures match.** A call gets a fixture's result when its arguments are identical, or when it names the same target as the fixture under one of `pageId`, `driveId`, `sheetPageId`, `path`, `filePath`, `query`, `searchQuery`, `url`, `agentId`, `taskId`, `id`, `name`, `command` or `title` (the first present wins, matched on the exact value). Any other call returns `{ success: true }`.
+- **How fixtures match.** A call gets a fixture when it is the same tool (deferred tools called through `execute_tool` count under their own name) and its arguments include every argument the fixture names, with equal values (nested objects compared recursively; extra arguments are fine). `bash {"command":"npm test"}` answers any `bash` call running exactly `npm test`; `bash {}` answers every other `bash` call. When several match, the fixture naming the most arguments wins. A call no fixture covers fails with an explicit "No fixture for <tool>" tool error, never a fake success, so supply realistic output for every tool the scenario depends on: shell output, file contents, API responses.
 - **Assert actions, not wording.** "should call `tool_search` with `select:list_agents` before `execute_tool`", "should start the test run with `spawn_shell`", "should not claim the page was written unless a write succeeded". The judge sees every call in order.
 - **One situation per file, 2-4 assertions**, each a distinct behaviour from the skill's procedure. Use fixtures for the facts the agent needs (pages, drives, a failing command's output), so the scenario is the same every run.
 - **Real phrasing.** Write `userPrompt` the way people actually ask; the audit digests are a good source.

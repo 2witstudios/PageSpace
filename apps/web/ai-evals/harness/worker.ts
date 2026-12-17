@@ -33,6 +33,12 @@ export interface WorkerJob {
   maxSteps: number;
   /** Replay with a different model than the agent's (e.g. when its own is unavailable). */
   modelOverride?: { provider: string; model: string };
+  /**
+   * 'fixtures' (.sudo scenarios): partial-argument fixture matching, and an
+   * uncovered call fails with a no-fixture error. Absent (replays): recorded
+   * results with a stub fallback.
+   */
+  executor?: 'fixtures';
 }
 
 export interface WorkerResult {
@@ -66,7 +72,7 @@ async function main(): Promise<void> {
   if (!jobsPath || !outPath) throw new Error('usage: worker.ts --jobs <jobs.jsonl> --out <results.jsonl> [--concurrency N]');
 
   const { renderReplaySurface } = await import('../../src/lib/ai/evals/replay-surface');
-  const { createRecordedExecutor, recordingsFrom } = await import('../../src/lib/ai/evals/hermetic-executor');
+  const { createFixtureExecutor, createRecordedExecutor, recordingsFrom } = await import('../../src/lib/ai/evals/hermetic-executor');
   const { runReplayTurn } = await import('./replay-turn');
   const { createReplayModel } = await import('./replay-model');
 
@@ -76,7 +82,8 @@ async function main(): Promise<void> {
     .map((line) => JSON.parse(line) as WorkerJob);
 
   const runJob = async (job: WorkerJob): Promise<WorkerResult> => {
-    const executor = createRecordedExecutor(recordingsFrom(job.recordedConversation));
+    const recorded = recordingsFrom(job.recordedConversation);
+    const executor = job.executor === 'fixtures' ? createFixtureExecutor(recorded) : createRecordedExecutor(recorded);
     const surface = await renderReplaySurface({
       agent: job.agent,
       history: job.history,

@@ -180,6 +180,8 @@ export interface ScenarioJob {
   maxSteps: number;
   /** Pins the model for every run (the --model flag); otherwise the scenario's, else the ref's default. */
   modelOverride?: { provider: string; model: string };
+  /** Scenario fixtures: partial-argument matching, and no fixture means a tool error, not a fake success. */
+  executor: 'fixtures';
 }
 
 /** One worker job per run: the user prompt as a fresh conversation, fixtures as recorded results. */
@@ -204,6 +206,7 @@ export function scenarioJobs(
     codeExecutionEnabled: true,
     recordedConversation: recorded.length > 0 ? [{ parts: recorded }] : [],
     maxSteps: options.maxSteps,
+    executor: 'fixtures' as const,
     ...(options.modelOverride && { modelOverride: options.modelOverride }),
   }));
 }
