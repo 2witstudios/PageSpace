@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { fromAuditFile } from './lib/agent-quality-metrics/load';
 import type { Transcript } from './lib/agent-quality-metrics/metrics';
 import { candidateCases, selectCases, type ReplayCase } from './lib/eval-harness/cases';
-import { materializeRef } from './lib/eval-harness/refs';
+import { materializeRef, resolveCommit } from './lib/eval-harness/refs';
 import { buildJobs, jobProvider, parseJobId, parseVariant, pendingJobs, type AgentSnapshot, type VariantSpec } from './lib/eval-harness/replay-jobs';
 import { renderReplayReport } from './lib/eval-harness/replay-report';
 import { compareVariants, scoreRun, summarizeCase, summarizeVariant, type CaseSummary, type ReplayRun, type ScoredRun } from './lib/eval-harness/score';
@@ -162,8 +162,12 @@ async function cmdRun(flags: Flags): Promise<void> {
   // Variants run one after another (one worker at a time), and a rerun with the
   // same --out resumes: jobs that already have a result are skipped.
   const records: VariantRecord[] = [];
-  for (const spec of variants) {
-    const ref = materializeRef(REPO_ROOT, spec.ref, cacheDir);
+  // Every ref is resolved to a commit NOW: a variant that starts hours later
+  // (they run one after another) must not pick up a branch that moved meanwhile.
+  const pinned = variants.map((spec) => ({ spec, commit: resolveCommit(REPO_ROOT, spec.ref) }));
+  for (const { spec, commit } of pinned) console.error(`[${spec.name}] ${spec.ref} = ${commit.slice(0, 9)}`);
+  for (const { spec, commit } of pinned) {
+    const ref = { ...materializeRef(REPO_ROOT, commit, cacheDir), ref: spec.ref };
     records.push({ spec, commit: ref.commit, overlaid: ref.overlaid });
     const vdir = join(outDir, spec.name);
     await mkdir(vdir, { recursive: true });
