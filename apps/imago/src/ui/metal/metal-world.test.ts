@@ -62,6 +62,42 @@ describe('paintWorld()', () => {
     });
   });
 
+  test('surfaces in the viewport', () => {
+    const fills: { style: unknown; rect: number[] }[] = [];
+    let fillStyle: unknown = null;
+    let rect: number[] = [];
+    const ctx = new Proxy({} as CanvasRenderingContext2D, {
+      get: (_target, key) => {
+        if (key === 'roundRect') return (...args: number[]) => (rect = args);
+        if (key === 'fill') return () => fills.push({ style: fillStyle, rect });
+        return () => undefined;
+      },
+      set: (_target, key, value) => {
+        if (key === 'fillStyle') fillStyle = value;
+        return true;
+      },
+    });
+    const canvas = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
+    const surface = (slot: string, background: string, box: DOMRect) => {
+      const el = document.createElement('div');
+      el.dataset['slot'] = slot;
+      el.style.backgroundColor = background;
+      el.style.borderTopLeftRadius = '12px';
+      document.body.append(el);
+      vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(box);
+    };
+    surface('rail', 'rgb(10, 20, 30)', new DOMRect(0, 0, 60, 400));
+    surface('list', 'transparent', new DOMRect(60, 0, 200, 400));
+    surface('object', 'rgb(40, 50, 60)', new DOMRect(window.innerWidth + 50, 0, 200, 400));
+    paintWorld(canvas, document);
+    assert({
+      given: 'an opaque slot in view, a transparent one, and an opaque one parked off-screen',
+      should: 'fill only the visible opaque surface, in its colour, with its corner radius',
+      actual: fills,
+      expected: [{ style: 'rgb(10, 20, 30)', rect: [0, 0, 60, 400, 12] }],
+    });
+  });
+
   test('a column parked off-screen', () => {
     const { offScreen } = shell(40);
     const styled = vi.spyOn(window, 'getComputedStyle');

@@ -18,7 +18,8 @@ import { streamText, stepCountIs, asSchema, type Tool, type ToolSet } from 'ai';
 import type { ModelMessage } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 import { assert } from '@/test/riteway';
-import { createExecuteTool } from '../execute-tool';
+import { createExecuteTool, MISSING_TOOL_NAME_ERROR } from '../execute-tool';
+import { repairDeferredToolCall } from '../execute-tool-envelope';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 
 // Derived from the mock's own signature rather than imported from
@@ -92,12 +93,21 @@ function providerEmitting(nextInput: () => string): DoStream {
   };
 }
 
-/** Drive one real streamText step and return the error text the model is handed back. */
-async function toolErrorTextFor(inputText: string): Promise<string> {
+/**
+ * Drive one real streamText step and report what the model is handed back:
+ * an SDK tool error (which the stream redacts to "An error occurred." for the
+ * client and every later turn), or an error carried in a tool RESULT (which
+ * survives intact).
+ */
+async function modelFeedbackFor(
+  inputText: string,
+  { repair = false }: { repair?: boolean } = {},
+): Promise<{ toolError: string; resultError: string }> {
   const result = streamText({
     model: new MockLanguageModelV3({ doStream: providerEmitting(() => inputText) }),
     messages: [{ role: 'user', content: 'apply the next chunk' }],
     tools: { execute_tool: createExecuteTool(registry) },
+    ...(repair ? { experimental_repairToolCall: repairDeferredToolCall } : {}),
     stopWhen: [stepCountIs(1)],
   });
   for await (const _part of result.fullStream) {
@@ -105,53 +115,38 @@ async function toolErrorTextFor(inputText: string): Promise<string> {
   }
   const content = await result.content;
   const toolError = content.find((part) => part.type === 'tool-error');
-  return toolError && 'error' in toolError ? String(toolError.error) : '';
+  const toolResult = content.find((part) => part.type === 'tool-result') as
+    | { output?: { error?: unknown } }
+    | undefined;
+  return {
+    toolError: toolError && 'error' in toolError ? String(toolError.error) : '',
+    resultError: typeof toolResult?.output?.error === 'string' ? toolResult.output.error : '',
+  };
+}
+
+/** Whatever error text reaches the model, from either channel. */
+async function toolErrorTextFor(inputText: string, options?: { repair?: boolean }): Promise<string> {
+  const { toolError, resultError } = await modelFeedbackFor(inputText, options);
+  return toolError || resultError;
 }
 
 describe('issue #2461 — execute_tool "tool_name" validation failure', () => {
-  it('an empty argument string reproduces the reported failure', async () => {
-    const errorText = await toolErrorTextFor('');
-
-    // The reported error:
-    //   Invalid input for tool execute_tool: Type validation failed.
-    //   Error: [{ "expected": "string", "code": "invalid_type",
-    //             "path": ["tool_name"],
-    //             "message": "Invalid input: expected string, received undefined" }]
+  it('an empty argument string reaches execute_tool as {} and is answered there', async () => {
+    // The reported error was a zod rejection at path tool_name: the AI SDK
+    // coerces a call that carried NO argument tokens to `{}` before validating
+    // (parseToolCall → doParseToolCall: `toolCall.input.trim() === ''`). Nothing
+    // ever stripped a field — the model sent no arguments whatsoever.
     //
-    // Everything asserted here is the MECHANISM, which is permanent: an
-    // argument-less provider response fails type validation, at path tool_name,
-    // for this tool. The stock zod sentence quoted on the last line above is the
-    // one part the fix deliberately replaces — that wording is what made the
-    // failure unactionable — so it is pinned in the fix test below, not here.
+    // That rejection was an SDK tool error, which the stream redacts to "An
+    // error occurred." for the client and every later turn. The envelope is
+    // now accepted at the schema layer and read by execute_tool itself, so the
+    // same `{}` comes back as a tool RESULT whose explanation survives.
+    const feedback = await modelFeedbackFor('');
     assert({
       given: 'a provider that emits execute_tool with no argument tokens at all',
-      should: 'fail type validation at tool_name, exactly as reported in #2461',
-      actual: {
-        namesTheTool: errorText.includes('Invalid input for tool execute_tool'),
-        typeValidation: errorText.includes('Type validation failed'),
-        blamesToolName: errorText.includes('"path"') && errorText.includes('tool_name'),
-      },
-      expected: {
-        namesTheTool: true,
-        typeValidation: true,
-        blamesToolName: true,
-      },
-    });
-  });
-
-  it('the empty call is validated as {} — nothing ever stripped a field', async () => {
-    const errorText = await toolErrorTextFor('');
-
-    // `Value: {}` is the tell. The AI SDK coerces an empty argument string to an
-    // empty object before validating (parseToolCall → doParseToolCall:
-    // `toolCall.input.trim() === '' ? safeValidateTypes({ value: {}, schema })`),
-    // so zod reports the REQUIRED `tool_name` as missing. The model never sent a
-    // tool_name for anything to strip — it sent no arguments whatsoever.
-    assert({
-      given: 'the empty-argument call that reproduces #2461',
-      should: 'show the SDK validated an empty object, not a field-stripped envelope',
-      actual: errorText.includes('Value: {}'),
-      expected: true,
+      should: 'answer with the missing-tool_name explanation as a tool result, not a tool error',
+      actual: feedback,
+      expected: { toolError: '', resultError: MISSING_TOOL_NAME_ERROR },
     });
   });
 
@@ -172,6 +167,24 @@ describe('issue #2461 — execute_tool "tool_name" validation failure', () => {
         reportedTypeFailure: errorText.includes('Type validation failed'),
       },
       expected: { jsonParseFailure: true, reportedTypeFailure: false },
+    });
+  });
+
+  it('with the repair hook, a truncated payload comes back as a readable result', async () => {
+    const feedback = await modelFeedbackFor(
+      '{"tool_name":"edit_sheet_cells","parameters":{"pageId":"p1","cel',
+      { repair: true },
+    );
+    assert({
+      given: 'arguments cut off mid-JSON, on a stream wired with repairDeferredToolCall',
+      should: 'name the JSON failure, the possible truncation and the tool, as a tool result',
+      actual: {
+        toolError: feedback.toolError,
+        notJson: feedback.resultError.includes('not valid JSON'),
+        truncation: feedback.resultError.includes('cut off'),
+        tool: feedback.resultError.includes('"edit_sheet_cells"'),
+      },
+      expected: { toolError: '', notJson: true, truncation: true, tool: true },
     });
   });
 
@@ -227,14 +240,17 @@ describe('issue #2461 — the fixes', () => {
       JSON.stringify({ parameters: { pageId: 'p1', cells: [] } })
     );
 
+    // Now that execute_tool reads the whole envelope it CAN tell the two apart,
+    // so it names what did arrive instead of hedging between both causes.
     assert({
       given: 'a call carrying a valid parameters object but no tool_name',
-      should: 'offer the omitted-field recovery without claiming the call was empty',
+      should: 'name the keys that arrived and show the shape, without the truncation story',
       actual: {
-        offersTheFieldFix: errorText.includes('re-send the same call with tool_name set'),
-        claimsNothingArrived: errorText.includes('carried no arguments at all'),
+        namesWhatArrived: errorText.includes('keys received: parameters'),
+        showsShape: errorText.includes('execute_tool({"tool_name"'),
+        borrowsTruncationWording: errorText.includes('cut off before the arguments'),
       },
-      expected: { offersTheFieldFix: true, claimsNothingArrived: false },
+      expected: { namesWhatArrived: true, showsShape: true, borrowsTruncationWording: false },
     });
   });
 
@@ -246,17 +262,17 @@ describe('issue #2461 — the fixes', () => {
       given: 'a tool_name that arrived but is not a string',
       should: 'report the type, not the truncation story',
       actual: {
-        namesTheType: errorText.includes('tool_name must be a string (received number)'),
+        namesTheType: errorText.includes('tool_name must be a non-empty string (received number)'),
         borrowsTruncationWording: errorText.includes('cut off before the arguments'),
       },
       expected: { namesTheType: true, borrowsTruncationWording: false },
     });
   });
 
-  it('the friendlier error did not change the tool contract the provider is sent', async () => {
-    // The fix rewrites zod's MESSAGE, which must stay invisible to the provider:
-    // if `required` or the property types drifted, models would start omitting
-    // tool_name for real and the fix would have manufactured the bug it explains.
+  it('the provider is still told tool_name is a required string', async () => {
+    // Accepting every envelope at the schema layer must stay invisible to the
+    // provider: if tool_name stopped being required, models would start
+    // omitting it for real and the fix would manufacture the bug it explains.
     const schema = await asSchema(
       createExecuteTool(registry).inputSchema as Parameters<typeof asSchema>[0]
     ).jsonSchema;
@@ -266,11 +282,11 @@ describe('issue #2461 — the fixes', () => {
       should: 'still require tool_name as a plain string',
       actual: {
         required: (schema as { required?: string[] }).required,
-        toolName: (schema as { properties?: Record<string, unknown> }).properties?.tool_name,
+        toolNameType: (schema as { properties?: Record<string, { type?: string }> }).properties?.tool_name?.type,
       },
       expected: {
-        required: ['tool_name'],
-        toolName: { type: 'string' },
+        required: ['tool_name', 'parameters'],
+        toolNameType: 'string',
       },
     });
   });
