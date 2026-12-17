@@ -130,6 +130,7 @@ import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { convertMCPToolsToAISDKSchemas, parseMCPToolName, sanitizeToolNamesForProvider } from '@/lib/ai/core/mcp-tool-converter';
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
 import { applyToolExposureMode, ALWAYS_UPFRONT_TOOLS } from '@/lib/ai/tools/tool-exposure';
+import { repairDeferredToolCall } from '@/lib/ai/tools/execute-tool-envelope';
 import { buildBuiltinSkillCatalog, listEligibleSkills } from '@/lib/ai/core/skill-catalog';
 import { buildNonCoreToolNamesPrompt } from '@/lib/ai/core/system-prompt';
 import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
@@ -2261,6 +2262,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
                 ? async ({ usage }) => { onStepFinishForCredits(usage); }
                 : undefined,
               experimental_context: toolExecutionContext,
+              // Unparseable execute_tool arguments become
+              // readable execute_tool results instead of redacted tool errors (see execute-tool-envelope.ts).
+              experimental_repairToolCall: repairDeferredToolCall,
               maxRetries: 20, // Increase from default 2 to 20 for better handling of rate limits
               onError: createStreamErrorHandler(loggers.ai, 'AI Chat API: Stream step error', {
                 userId: maskIdentifier(userId!),

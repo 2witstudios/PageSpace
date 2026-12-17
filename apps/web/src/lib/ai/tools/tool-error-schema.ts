@@ -255,6 +255,36 @@ export function formatInvalidParametersError(
   ].join('\n');
 }
 
+/** Longest re-send line `formatExecuteToolCallExample` will produce. */
+const MAX_CALL_EXAMPLE_CHARS = 600;
+
+/**
+ * A ready-to-fill `execute_tool` call for `toolName`: every REQUIRED key of its
+ * schema, each with a `<type>` placeholder.
+ *
+ * The schema alone tells a model what the keys are; it does not tell it where
+ * they go. The audit behind this found agents that had the schema in hand still
+ * putting the arguments beside `tool_name`, or `tool_name` inside `parameters`.
+ * One literal line of the envelope with the keys already in place removes that
+ * last step of inference. Required keys only, narrowed exactly as
+ * `describeToolSchema` narrows them, so the line never invites a fabricated
+ * optional field (see that function on why that can cause a wrong write).
+ *
+ * Returns `undefined` when no schema can be derived, or when the line would not
+ * fit — a clipped call is worse than none, because it reads as complete.
+ */
+export function formatExecuteToolCallExample(toolName: string, schema: unknown): string | undefined {
+  if (toolName.length > MAX_TOOL_NAME_CHARS) return undefined;
+  const json = toJsonSchema(schema);
+  if (json === undefined) return undefined;
+  const properties = json.properties ?? {};
+  const fields = (json.required ?? [])
+    .filter((key) => Object.hasOwn(properties, key))
+    .map((key) => `${JSON.stringify(key)}:<${clip(describeType(properties[key]), MAX_OUTLINE_TYPE_CHARS)}>`);
+  const line = `execute_tool({"tool_name":${JSON.stringify(toolName)},"parameters":{${fields.join(',')}}})`;
+  return line.length <= MAX_CALL_EXAMPLE_CHARS ? line : undefined;
+}
+
 /**
  * The line an unknown-tool call returns.
  *
