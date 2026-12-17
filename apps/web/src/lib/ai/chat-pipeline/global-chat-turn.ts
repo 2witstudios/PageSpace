@@ -102,7 +102,7 @@ import { newUserMessageOf, type TurnIntent } from './turn-request';
 import { readRegenerateTarget, supersedeForRegenerate, visionRefusalFor } from './regenerate-turn';
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
-import { buildBuiltinSkillCatalog } from '@/lib/ai/core/skill-catalog';
+import { startSkillRoutingForTurn, buildRoutedSkillsPrompt } from '@/lib/ai/skill-router/turn-router';
 import {
   buildAgentSystemPrompt,
   buildVolatileTurnContext,
@@ -967,9 +967,18 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     const filteredAllTools = toolSelection.allTools;
     const userCommandCatalog = toolSelection.userCommandCatalog;
     const availableToolNames = Object.keys(filteredAllTools);
-    const skillCatalogPrompt = buildBuiltinSkillCatalog(availableToolNames);
+    // The skill router runs while the rest of the prompt is assembled; its
+    // result is awaited once, inside execute, under a ~250ms deadline.
+    const skillRouting = startSkillRoutingForTurn({
+      history: conversationHistory,
+      allowedToolNames: availableToolNames,
+      commands: userCommandCatalog.commands,
+      commandPlans,
+      permittedSkills: undefined,
+      log: { surface: 'global', conversationId },
+    });
 
-    // Active plan pointer. Same volatility class as the skill catalog: it
+    // Active plan pointer. Same volatility class as Agent Memory: it
     // changes only when the agent calls set_plan/clear_plan, never on
     // navigation, so it is cache-stable per conversation. It has to be here
     // rather than in the volatile block — the compaction summary is lossy, and
@@ -987,7 +996,6 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       readOnly: readOnlyMode,
       personalization,
       allowedToolNames: availableToolNames,
-      skillCatalog: skillCatalogPrompt,
       activePlan: activePlanPrompt,
       pageTree: pageTreePrompt,
       conversationType: conversation.type,
@@ -1298,23 +1306,6 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
         writeTurnPreamble(writer, { messageId: serverAssistantMessageId!, credit, commandPlans });
         // Resolve once outside the per-attempt factory (the factory is synchronous).
         const modelCapabilitiesForTools = await getModelCapabilities(currentModel, currentProvider);
-        // Volatile per-turn data (timestamp/location/mention/command) is appended to the
-        // last user message so the system prefix stays byte-stable and provider prefix
-        // caches survive. One definition, so the abort-billing prompt estimate prices
-        // exactly what the provider was sent.
-        const toSentMessages = (messages: ModelMessage[]): ModelMessage[] =>
-          appendTurnContextToLastUserMessage(
-            messages,
-            buildVolatileTurnContext({
-              timestampPrompt: timestampSystemPrompt,
-              locationPrompt,
-              environmentPrompt: envApproval.environmentPrompt,
-              mentionPrompt: mentionSystemPrompt,
-              commandCatalogPrompt: userCommandCatalog.catalogPrompt,
-              commandPrompt: commandSystemPrompt,
-              experience: { history: conversationHistory, availableTools: availableToolNames },
-            }),
-          );
         // Server-side, in-request retry: transparently re-drive the loop under one
         // message envelope when an attempt drops mid-loop or ends without finishing.
         // The loop lives inside execute(), so onFinish still fires exactly once below.
@@ -1354,6 +1345,25 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           // restricts the forger. 0 for a direct user request.
           agentCallDepth: agentDispatchDepth,
         };
+        // The router's selection, resolved for this actor through load_skill's own path.
+        const routedSkillsPrompt = await buildRoutedSkillsPrompt(await skillRouting, toolExecutionContext);
+        // Volatile per-turn data (timestamp/location/mention/command) is appended to the
+        // last user message so the system prefix stays byte-stable and provider prefix
+        // caches survive. One definition, so the abort-billing prompt estimate prices
+        // exactly what the provider was sent.
+        const toSentMessages = (messages: ModelMessage[]): ModelMessage[] =>
+          appendTurnContextToLastUserMessage(
+            messages,
+            buildVolatileTurnContext({
+              timestampPrompt: timestampSystemPrompt,
+              locationPrompt,
+              environmentPrompt: envApproval.environmentPrompt,
+              mentionPrompt: mentionSystemPrompt,
+              commandPrompt: commandSystemPrompt,
+              routedSkillsPrompt,
+              experience: { history: conversationHistory, availableTools: availableToolNames },
+            }),
+          );
         const runResult = await runAgentWithRetry({
           writer,
           // The COMPOSED signal: this loop checks `abortSignal.aborted` before

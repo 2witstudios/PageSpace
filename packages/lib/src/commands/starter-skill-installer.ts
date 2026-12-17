@@ -186,6 +186,7 @@ export async function installStarterSkills(
           userId,
           trigger: skill.trigger,
           description: skill.description,
+          examples: [...skill.examples],
           entryPageId: pageId,
           type: 'document',
           createdById: userId,

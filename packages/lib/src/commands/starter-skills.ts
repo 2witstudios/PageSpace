@@ -26,14 +26,18 @@ export interface StarterSkillDefinition {
   /** Title of the installed page. */
   title: string;
   /**
-   * The command description. Kept short on purpose: a personal command rides
-   * the VOLATILE `AVAILABLE COMMANDS` block, which has a char budget and
-   * degrades to shorter clips when exceeded. Long starter descriptions would
-   * push the user's own commands down the degradation ladder.
+   * The command description: the skill router's label for it, so plain,
+   * trigger-first and specific.
    */
   description: string;
   /** Markdown seeded as the page content — the skill body. */
   body: string;
+  /**
+   * 3-5 real user requests the skill router indexes with the description.
+   * Seeded with the command, so a starter is routable from its first turn
+   * without waiting for save-time generation.
+   */
+  examples: readonly string[];
 }
 
 /** Root folder in Home that holds installed starter skill pages. */
@@ -46,6 +50,13 @@ export const STARTER_SKILLS: readonly StarterSkillDefinition[] = [
     description:
       'Research a multi-step request, write a reviewable plan document, and get agreement before making changes. Use before non-trivial work.',
     body: PLAN_STARTER_SKILL_BODY,
+    // Written for this starter, not taken from any conversation: the repo is public.
+    examples: [
+      'plan out the move to the new billing system before we change anything',
+      'put together a step-by-step plan for the onboarding redesign and check it with me first',
+      'map out what we need to do for the spring launch',
+      'before you start, write up how you would restructure these docs',
+    ],
   },
 ];
 

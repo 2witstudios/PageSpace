@@ -4,7 +4,7 @@
  * A CALL GETS THE REAL SYSTEM PROMPT. Voice is a transport onto a conversation
  * PageSpace already has, so it is handed the same assembly the typed surface
  * builds — `buildAgentSystemPrompt`, with the same workspace knowledge, the
- * same skill catalog, the same tool-discovery block naming every deferred tool.
+ * same skills line, the same tool-discovery block naming every deferred tool.
  * That block is the whole reason this file changed: `tool_search` and
  * `execute_tool` rode every session while nothing ever named them, so the
  * calendar family, `spawn_session`, `create_task` and the workflow tools were

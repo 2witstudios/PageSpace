@@ -1,34 +1,33 @@
 /**
- * Per-request loader for the user/drive command catalog (volatile prompt
- * section + tool_search corpus entries). Membership is re-verified here —
- * the requested drive id is caller knowledge, not a trusted fact — mirroring
- * the command resolver's contract. Any failure degrades to an empty catalog:
- * capability discovery must never fail a chat request.
+ * Per-request loader for the user's and drive's commands: the skill router's
+ * candidates and the tool_search corpus entries. Membership is re-verified
+ * here — the requested drive id is caller knowledge, not a trusted fact —
+ * mirroring the command resolver's contract. Any failure degrades to no
+ * commands: capability discovery must never fail a chat request.
+ *
+ * Nothing here is rendered into a prompt. The router injects the bodies of the
+ * skills it selects; everything else is found with tool_search.
  */
 
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import type { CommandSummary } from '@pagespace/lib/commands/command-core';
 import { loadAvailableCommands } from './available-commands';
-import {
-  buildUserCommandCatalog,
-  commandsToSearchEntries,
-  type SkillSearchEntry,
-} from '@/lib/ai/core/skill-catalog';
+import { commandsToSearchEntries, type SkillSearchEntry } from '@/lib/ai/core/skill-catalog';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
 export interface UserCommandCatalog {
-  /** Volatile AVAILABLE COMMANDS section ('' when the user has none). */
-  catalogPrompt: string;
+  /** The user's and drive's commands (precedence winners, built-ins excluded). */
+  commands: CommandSummary[];
   /** The same commands as tool_search corpus entries. */
   searchEntries: SkillSearchEntry[];
 }
 
-const EMPTY: UserCommandCatalog = { catalogPrompt: '', searchEntries: [] };
+export const EMPTY_USER_COMMAND_CATALOG: UserCommandCatalog = { commands: [], searchEntries: [] };
 
 export async function loadUserCommandCatalog(
   actor: AccessActor,
   requestedDriveId: string | null,
-  availableTools?: readonly string[]
 ): Promise<UserCommandCatalog> {
   try {
     const driveId =
@@ -37,11 +36,11 @@ export async function loadUserCommandCatalog(
         : null;
     const { winners } = await loadAvailableCommands(actor, driveId);
     return {
-      catalogPrompt: buildUserCommandCatalog(winners, undefined, availableTools),
+      commands: winners.filter((command) => command.scope !== 'builtin'),
       searchEntries: commandsToSearchEntries(winners),
     };
   } catch (error) {
     loggers.ai.error('User command catalog failed; proceeding without it', error as Error);
-    return EMPTY;
+    return EMPTY_USER_COMMAND_CATALOG;
   }
 }

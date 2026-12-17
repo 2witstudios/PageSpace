@@ -41,6 +41,11 @@
       "import": "./dist/commands/command-core.js",
       "require": "./dist/commands/command-core.js"
     },
+    "./commands/skill-description-lint": {
+      "types": "./dist/commands/skill-description-lint.d.ts",
+      "import": "./dist/commands/skill-description-lint.js",
+      "require": "./dist/commands/skill-description-lint.js"
+    },
     "./commands/starter-skills": {
       "types": "./dist/commands/starter-skills.d.ts",
       "import": "./dist/commands/starter-skills.js",

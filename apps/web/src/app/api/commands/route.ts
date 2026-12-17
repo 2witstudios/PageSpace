@@ -1,4 +1,5 @@
 import { isPrincipalDriveOwnerOrAdmin } from '@/lib/auth/principal-permissions';
+import { refreshCommandExamples } from '@/lib/commands/skill-examples';
 import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db';
 import { and, eq, or, inArray } from '@pagespace/db/operators';
@@ -250,6 +251,9 @@ export async function POST(request: Request) {
         loggers.api.error('[COMMANDS_POST_BROADCAST]', broadcastError as Error);
       }
     }
+
+    // The skill router indexes examples; generated off the request path.
+    void refreshCommandExamples(created.id, userId);
 
     return NextResponse.json({ command: toCommandResponse(created) }, { status: 201 });
   } catch (error) {

@@ -1,4 +1,5 @@
 import { isPrincipalDriveOwnerOrAdmin } from '@/lib/auth/principal-permissions';
+import { refreshCommandExamples } from '@/lib/commands/skill-examples';
 import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db';
 import { and, eq, ne } from '@pagespace/db/operators';
@@ -207,6 +208,11 @@ export async function PATCH(request: Request, context: RouteContext) {
       } catch (broadcastError) {
         loggers.api.error('[COMMANDS_PATCH_BROADCAST]', broadcastError as Error);
       }
+    }
+
+    // What the skill router indexes changed: regenerate its examples off the request path.
+    if (updateData.description !== undefined || updateData.entryPageId !== undefined) {
+      void refreshCommandExamples(command.id, userId);
     }
 
     return NextResponse.json({ command: toCommandResponse(updated) });

@@ -8,6 +8,8 @@
  * of truth.
  */
 
+import { skillDescriptionErrors } from './skill-description-lint';
+
 /** Where a command lives. Collision precedence: builtin > user > drive. */
 export type CommandScope = 'builtin' | 'user' | 'drive';
 
@@ -28,6 +30,12 @@ export interface CommandSummary {
   enabled?: boolean;
   /** Set on a precedence winner that hides a lower-precedence command. */
   shadows?: CommandScope;
+  /**
+   * 3-5 example user requests the skill router indexes alongside the trigger
+   * and description. Only user and drive commands have them, generated when the
+   * command is saved; built-ins carry none. Never rendered into a prompt.
+   */
+  examples?: readonly string[];
   /**
    * 'skill' marks a built-in with a code-shipped instruction body that the
    * model can load on demand (skill catalog + load_skill). Absent for plain
@@ -447,8 +455,9 @@ export function validateCommandTrigger(trigger: unknown): CommandValidationResul
 }
 
 /**
- * Validate a command description: required, 1-1024 chars (Agent Skills spec).
- * Write it as "what it does + when to use it".
+ * Validate a command description: required, 1-1024 chars (Agent Skills spec),
+ * and free of text aimed at the skill router or the model
+ * (skill-description-lint errors). Write it as "what it does + when to use it".
  */
 export function validateCommandDescription(description: unknown): CommandValidationResult {
   if (typeof description !== 'string') {
@@ -463,6 +472,10 @@ export function validateCommandDescription(description: unknown): CommandValidat
       error: `Description must be ${COMMAND_DESCRIPTION_MAX_LENGTH} characters or less`,
     };
   }
+  // The skill router matches requests against this text, so text aimed at
+  // the router or the model is rejected here, on every save path.
+  const [lintError] = skillDescriptionErrors(description);
+  if (lintError) return { valid: false, error: lintError.message };
   return { valid: true };
 }
 

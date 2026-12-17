@@ -137,7 +137,7 @@ export async function selectAssistantTools(input: AssistantToolSelectionInput): 
   // Built-in skills and the per-viewer command list feed tool_search's corpus,
   // so discovery has one search surface.
   const toolNames = Object.keys(allTools);
-  const userCommandCatalog = await loadUserCommandCatalog(input.actor, input.commandDriveId, toolNames);
+  const userCommandCatalog = await loadUserCommandCatalog(input.actor, input.commandDriveId);
   input.timer?.mark('commands_loaded');
 
   const tools: ToolSet = {
