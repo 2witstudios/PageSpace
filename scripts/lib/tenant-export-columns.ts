@@ -161,7 +161,7 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
     columns: [
       'id', 'title', 'type', 'content', 'contentMode', 'isPaginated',
       'position', 'isTrashed', 'aiProvider', 'aiModel', 'systemPrompt',
-      'enabledTools', 'includeDrivePrompt', 'agentDefinition',
+      'enabledTools', 'enabledSkills', 'pinnedSkills', 'includeDrivePrompt', 'agentDefinition',
       'visibleToGlobalAssistant', 'includePageTree', 'pageTreeScope',
       'toolExposureMode', 'sandboxEnabled', 'userScopedAccess', 'dreamEnabled', 'siteMode', 'description',
       'fileSize', 'mimeType', 'originalFileName', 'filePath', 'fileMetadata',

@@ -19,6 +19,7 @@ import { applyToolExposureMode } from '../tools/tool-exposure';
 import { toolInputJsonSchema } from '../tools/tool-input-schema';
 import { filterToolsForAgentAllowlist } from '../core/tool-filtering';
 import { listEligibleSkills } from '../core/skill-catalog';
+import { FULL_SKILL_ACCESS, type AgentSkillSettings } from '@pagespace/lib/commands/skill-access';
 import type { RealtimeTool } from './session';
 
 /**
@@ -161,6 +162,7 @@ export type RealtimeToolExposure = {
 export function buildRealtimeToolExposure(
   tools: ToolSet,
   allowlist: ToolAllowlist = null,
+  skills: AgentSkillSettings = FULL_SKILL_ACCESS,
 ): RealtimeToolExposure {
   const allowed = filterToolsForAgentAllowlist(
     tools,
@@ -179,7 +181,7 @@ export function buildRealtimeToolExposure(
       allowed,
       'search',
       NO_COMPOSER_OVERRIDES,
-      listEligibleSkills(allowedToolNames),
+      listEligibleSkills(allowedToolNames, skills),
     ),
     allowedToolNames,
   };

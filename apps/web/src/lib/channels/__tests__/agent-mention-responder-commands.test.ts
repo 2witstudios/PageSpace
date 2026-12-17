@@ -206,6 +206,19 @@ describe('triggerMentionedAgentResponses — universal commands', () => {
     expect(sendOptions.experimental_context.commandExecution).toEqual([{ label: 'release-checklist', status: 'skipped', reason: 'no_access' }]);
   });
 
+  it('given a mentioned agent whose skill settings do not allow the command, should skip it rather than inject it', async () => {
+    mockPagesFindMany.mockResolvedValue([
+      { id: 'agent-1', title: 'Helper', enabledTools: ['send_channel_message'], enabledSkills: ['spreadsheets'], pinnedSkills: [] },
+    ]);
+    mockPlanCommandExecutions.mockResolvedValue([injectPlan]);
+    await triggerMentionedAgentResponses(baseParams);
+
+    const askArgs = mockAskAgentExecute.mock.calls[0][0] as { context: string };
+    expect(askArgs.context).not.toContain('Step 1: run tests');
+    const sendOptions = mockSendChannelExecute.mock.calls[0][1] as { experimental_context: { commandExecution?: unknown } };
+    expect(sendOptions.experimental_context.commandExecution).toEqual([{ label: 'release-checklist', status: 'skipped', reason: 'not_allowed' }]);
+  });
+
   it('passes the skip notice into the ask context for a skipped command', async () => {
     mockPlanCommandExecutions.mockResolvedValue([skipPlan]);
     await triggerMentionedAgentResponses(baseParams);

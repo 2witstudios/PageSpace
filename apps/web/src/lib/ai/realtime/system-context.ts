@@ -37,6 +37,7 @@ import type { RealtimeTool } from './session';
 import { buildVoiceInstructions } from './instructions';
 import type { PersonalizationInfo } from '../core/system-prompt';
 import { buildBuiltinSkillCatalog } from '../core/skill-catalog';
+import { FULL_SKILL_ACCESS, type AgentSkillSettings } from '@pagespace/lib/commands/skill-access';
 import { filterToolsForSandboxEnablement } from '../core/tool-filtering';
 import {
   buildRealtimeToolExposure,
@@ -69,6 +70,8 @@ export type BoundAgent = {
   readonly enabledTools: string[] | null;
   /** The per-agent sandbox switch — see `AgentPage` in `binding-loader.ts`. */
   readonly sandboxEnabled: boolean;
+  /** The agent's skill settings (skill-access). */
+  readonly skills: AgentSkillSettings;
 };
 
 /** The conversation's own coordinates, which the Global Assistant reports back to the model. */
@@ -194,7 +197,8 @@ export const buildVoiceCallContext = async (
   const registry = request.agent
     ? (filterToolsForSandboxEnablement(deps.buildTools(), request.agent.sandboxEnabled) as ToolSet)
     : deps.buildTools();
-  const exposure = buildRealtimeToolExposure(registry, allowlist);
+  const skills = request.agent?.skills ?? FULL_SKILL_ACCESS;
+  const exposure = buildRealtimeToolExposure(registry, allowlist, skills);
   // The PRE-split names, not `Object.keys(exposure.tools)`. After the split that
   // object holds the core tools and the two scaffolding tools, so gating on its
   // keys would drop the task-management, delegation and automation guidance for
@@ -204,7 +208,7 @@ export const buildVoiceCallContext = async (
   // call, and the skill catalog is the documented block to cut before the tool
   // catalog. tool_search (whose corpus has every eligible skill) supplies the
   // description on the turn that needs one.
-  const skillCatalog = buildBuiltinSkillCatalog(allowedToolNames, { compact: true });
+  const skillCatalog = buildBuiltinSkillCatalog(allowedToolNames, { compact: true, settings: skills });
 
   const [activePlan, personalization] = await Promise.all([
     request.conversationId
@@ -239,6 +243,7 @@ export const buildVoiceCallContext = async (
       memberDriveContextPrefix: '',
       agentMemory,
       toolDiscovery: exposure.toolDiscoveryPrompt,
+      skills,
     });
 
     return {

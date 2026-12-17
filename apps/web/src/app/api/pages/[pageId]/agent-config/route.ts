@@ -15,6 +15,8 @@ import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { getDreamOwnerId } from '@/lib/dreams/dream-owner';
+import { agentSkillSettings, parseSkillSettingsUpdate } from '@pagespace/lib/commands/skill-access';
+import { listSelectableSkills } from '@/lib/commands/selectable-skills';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -67,6 +69,12 @@ export async function GET(
       description: tool.description || `${toolName} tool`,
     }));
 
+    // The skills this viewer can choose between: built-in skills, their own
+    // personal skills and the agent's drive's skills (loadAvailableCommands
+    // applies the owner gate and entry-page access; membership verified here).
+    const skillSettings = agentSkillSettings(page);
+    const availableSkills = await listSelectableSkills(actor, page.driveId);
+
     // Fetch the drive's prompt for reference in UI
     let drivePrompt: string | null = null;
     try {
@@ -100,6 +108,10 @@ export async function GET(
       sandboxEnabled: page.sandboxEnabled ?? false,
       defaultEnvId: page.defaultEnvId ?? null,
       dreamEnabled: page.dreamEnabled ?? false,
+      // null = every skill the agent's tools support; a list = only those.
+      enabledSkills: skillSettings.enabledSkills,
+      pinnedSkills: skillSettings.pinnedSkills,
+      availableSkills,
     });
   } catch (error) {
     loggers.api.error('Error fetching page agent configuration:', error as Error);
@@ -141,8 +153,14 @@ export async function PATCH(
       sandboxEnabled,
       defaultEnvId,
       dreamEnabled,
+      enabledSkills,
+      pinnedSkills,
       expectedRevision,
     } = body;
+    const skillUpdate = parseSkillSettingsUpdate({ enabledSkills, pinnedSkills });
+    if (!skillUpdate.ok) {
+      return NextResponse.json({ error: skillUpdate.error }, { status: 400 });
+    }
 
     // Check MCP token scope before page access
     const scopeError = await checkMCPPageScope(auth, pageId);
@@ -200,6 +218,13 @@ export async function PATCH(
     if (enabledTools !== undefined) {
       // Preserve empty arrays - don't convert to null
       updateData.enabledTools = Array.isArray(enabledTools) ? enabledTools : null;
+    }
+
+    if (skillUpdate.value.enabledSkills !== undefined) {
+      updateData.enabledSkills = skillUpdate.value.enabledSkills;
+    }
+    if (skillUpdate.value.pinnedSkills !== undefined) {
+      updateData.pinnedSkills = skillUpdate.value.pinnedSkills;
     }
 
     if (requestedProvider !== undefined) {
@@ -394,6 +419,7 @@ export async function PATCH(
       sandboxEnabled: responsePage.sandboxEnabled ?? false,
       defaultEnvId: responsePage.defaultEnvId ?? null,
       dreamEnabled: responsePage.dreamEnabled ?? false,
+      ...agentSkillSettings(responsePage),
     });
   } catch (error) {
     loggers.api.error('Error updating page agent configuration:', error as Error);

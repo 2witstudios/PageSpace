@@ -6,6 +6,7 @@
  * Tests should mock this repository, not the ORM chains.
  */
 
+import { agentSkillSettings } from '../commands/skill-access';
 import { db } from '@pagespace/db/db';
 import { eq, and } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
@@ -34,6 +35,9 @@ export interface AgentRecord {
   sandboxEnabled: boolean;
   toolExposureMode: 'upfront' | 'search';
   userScopedAccess: boolean;
+  /** null = every skill the agent's tools support (skill-access). */
+  enabledSkills: string[] | null;
+  pinnedSkills: string[];
   revision: number;
   stateHash?: string | null;
 }
@@ -75,6 +79,8 @@ export const agentRepository = {
         sandboxEnabled: pages.sandboxEnabled,
         toolExposureMode: pages.toolExposureMode,
         userScopedAccess: pages.userScopedAccess,
+        enabledSkills: pages.enabledSkills,
+        pinnedSkills: pages.pinnedSkills,
         revision: pages.revision,
         stateHash: pages.stateHash,
       })
@@ -99,7 +105,8 @@ export const agentRepository = {
       sandboxEnabled: agent.sandboxEnabled ?? false,
       toolExposureMode: agent.toolExposureMode ?? 'upfront',
       userScopedAccess: agent.userScopedAccess ?? false,
-    };
+      ...agentSkillSettings(agent),
+    } as AgentRecord;
   },
 
   /**
