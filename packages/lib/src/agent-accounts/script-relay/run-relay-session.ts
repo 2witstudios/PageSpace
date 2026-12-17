@@ -60,8 +60,9 @@ export const RELAY_MAX_WINDOW_MS = 200_000;
 
 /** Clamp the requested window to [1 ms, RELAY_MAX_WINDOW_MS]; a non-finite value gets the maximum. */
 export function relayWindowMs(requestedMs: number): number {
-  if (!Number.isFinite(requestedMs)) return RELAY_MAX_WINDOW_MS;
-  return Math.min(Math.max(Math.trunc(requestedMs), 1), RELAY_MAX_WINDOW_MS);
+  if (!(requestedMs <= RELAY_MAX_WINDOW_MS)) return RELAY_MAX_WINDOW_MS; // also NaN and +Infinity
+  if (requestedMs < 1) return 1;
+  return Math.trunc(requestedMs);
 }
 
 export function runRelaySession({
@@ -217,8 +218,11 @@ export function runRelaySession({
     exec.onError(() => {
       void finish('transport_error', null);
     });
+    const windowMs = relayWindowMs(timeoutMs);
+    // Explicit bound at the sink (T11): the window can never exceed the bash maximum.
+    if (windowMs > RELAY_MAX_WINDOW_MS) throw new Error('relay window out of bounds');
     timer = setTimeout(() => {
       void finish('timeout', null);
-    }, relayWindowMs(timeoutMs));
+    }, windowMs);
   });
 }
