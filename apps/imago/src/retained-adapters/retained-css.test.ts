@@ -180,3 +180,33 @@ describe('what the retained stylesheet is built from', () => {
     });
   });
 });
+
+/** Every rule in the sheet whose selector matches, with its declarations. */
+const rulesWhere = (match: (selector: string) => boolean): Array<Record<string, string>> => {
+  const found: Array<Record<string, string>> = [];
+  sheet.walkRules((rule) => {
+    if (!match(rule.selector)) return;
+    const decls: Record<string, string> = {};
+    rule.walkDecls((decl) => {
+      decls[decl.prop] = decl.value;
+    });
+    found.push(decls);
+  });
+  return found;
+};
+
+describe('classic’s iOS-app document rules inside the retained scope', () => {
+  test('a retained surface is never pinned over the screen in the iOS app', () => {
+    // Classic pins <body> (`.capacitor-ios body { position: fixed; … }`); rescoped, `body` became
+    // `:scope`, which would pin every .retained-ui surface (a sheet, the portals) full-screen
+    // once Imago stamps capacitor-ios on <html>.
+    const pinned = rulesWhere((selector) => /\.capacitor-ios[^,{]*:scope/.test(selector));
+
+    assert({
+      given: 'html.capacitor-ios in the iOS app, and the scoped retained styles',
+      should: 'carry no rule that positions or sizes the .retained-ui root (Imago’s frame owns the document)',
+      actual: pinned,
+      expected: [],
+    });
+  });
+});

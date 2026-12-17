@@ -47,7 +47,9 @@ export function renderShell(props: ShellRenderProps): ReactNode {
     <div
       ref={props.frameRef}
       onFocusCapture={props.onFocusCapture}
-      className={phone ? phoneShellClass : shellClass}
+      // Above a phone the frame insets itself from the iOS app's status bar and home indicator
+      // (frame-safe-area); the phone frame pads with its own phone-safe-* utilities.
+      className={phone ? phoneShellClass : `${shellClass} frame-safe-area`}
       style={keyboard === null ? undefined : { top: keyboard.top, height: keyboard.height }}
       data-section={stage.section}
       data-list={workspace.list.list}
