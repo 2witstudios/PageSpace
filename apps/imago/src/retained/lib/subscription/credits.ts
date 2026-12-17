@@ -44,15 +44,17 @@ export { formatCreditCount as formatWholeCredits } from '@pagespace/lib/billing/
 /**
  * Credit-balance explanations for the Usage card and the header tooltip.
  *
- * Where billing is hidden (the iOS app, Guideline 3.1.1) the copy states the
- * balance and when it renews, never how to buy more: no top-up, no upgrade.
+ * Where nothing may be sold (an iOS binary without StoreKit, Guideline 3.1.1) the
+ * copy states the balance and when it renews, never how to buy more: no top-up, no
+ * upgrade. `canPurchase` is `useBillingVisibility().showPurchases`: Stripe on the web,
+ * In-App Purchase in the iOS app with StoreKit.
  */
-export function creditBalanceCopy({ isFree, showBilling }: { isFree: boolean; showBilling: boolean }): {
+export function creditBalanceCopy({ isFree, canPurchase }: { isFree: boolean; canPurchase: boolean }): {
   description: string;
   inDebt: string;
   overage: string;
 } {
-  if (!showBilling) {
+  if (!canPurchase) {
     return isFree
       ? {
           description: 'Credits power AI features. Your starter credits are a one-time grant.',

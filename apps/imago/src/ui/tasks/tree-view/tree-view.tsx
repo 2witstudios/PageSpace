@@ -1,27 +1,20 @@
 'use client';
 
 // The Tree view bound to a list's writes. Rows reorder within their own
-// level by drag (@dnd-kit/sortable, pointer or keyboard) or by the row
+// level by drag (@dnd-kit/sortable, mouse, touch or keyboard) or by the row
 // menu's Move up / Move down; either way it is useTaskList's move, so the
 // new order shows at once and rolls back if the server refuses it. A row is
 // never dragged into another level: nesting is a different edit.
 
 import { useState, type ReactNode } from 'react';
-import {
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from '@dnd-kit/core';
+import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { RenderTaskFields } from '../task-detail/task-row-fields';
 import type { Task, TaskList } from '../task-model/task';
 import { locate } from '../task-tree/task-tree';
 import type { ActionResult, TaskActions } from '../use-tasks/use-tasks';
+import { useTaskDragSensors } from '../drag-sensors/drag-sensors';
 import { TaskRowMenu } from './task-row-menu';
 import { renderTreeView, type RowDrag, type TaskNotice, type TreeSorting } from './tree-view.render';
 
@@ -66,10 +59,7 @@ export function TreeView({ list, actions, expandedIds, toggleExpanded, expand, t
   const [notice, setNotice] = useState<TaskNotice | null>(null);
   const report = (at: string) => (result: ActionResult) =>
     setNotice(result.ok ? null : { at, message: result.refusal });
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
+  const sensors = useTaskDragSensors({ coordinateGetter: sortableKeyboardCoordinates });
 
   const move = (taskId: string, toIndex: number) => {
     void actions.move(taskId, toIndex).then(report(taskId));

@@ -31,7 +31,7 @@ const props = (overrides: Partial<ThreadViewRenderProps> = {}): ThreadViewRender
   older: 'none',
   loadOlder: () => {},
   canPost: true,
-  composer: { draft: '', error: null, typeDraft: () => {}, send: () => {} },
+  composer: { draft: '', error: null, enterSends: true, typeDraft: () => {}, send: () => {} },
   ...overrides,
 });
 

@@ -163,9 +163,22 @@ describe('renderShell()', () => {
   test('the frame', () => {
     assert({
       given: 'the shell',
-      should: 'fill the viewport on the spine’s blue rather than float in it',
-      actual: markup('/drive-1').includes('class="flex h-dvh w-full overflow-hidden bg-spine"'),
+      should: 'fill the viewport on the spine’s blue rather than float in it, inset from the safe areas',
+      actual: markup('/drive-1').includes('class="flex h-dvh w-full overflow-hidden bg-spine frame-safe-area"'),
       expected: true,
+    });
+  });
+});
+
+describe('renderShell() safe areas', () => {
+  test('every tier above a phone clears the status bar and home indicator; the phone pads itself once', () => {
+    const frameClass = (tier: ViewportTier) => markup('/drive-1', [], false, {}, tier).match(/^<div[^>]*class="([^"]*)"/)?.[1] ?? '';
+    const tiers: readonly ViewportTier[] = ['desktop', 'overlay', 'narrow', 'phone'];
+    assert({
+      given: 'the frame at each tier (the iOS app draws under the status bar and home indicator)',
+      should: 'carry frame-safe-area above a phone, and on the phone only phone-safe-frame, so nothing pads twice',
+      actual: tiers.map((tier) => [frameClass(tier).includes('frame-safe-area'), frameClass(tier).includes('phone-safe-frame')]),
+      expected: [[true, false], [true, false], [true, false], [false, true]],
     });
   });
 });

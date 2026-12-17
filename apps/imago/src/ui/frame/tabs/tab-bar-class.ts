@@ -4,7 +4,7 @@ import { cn } from '../../cn';
 export const tabBarClass =
   'flex h-tab-bar flex-none items-center gap-1 border-b-0 bg-shell-well px-2';
 
-/** Back, Forward and New tab: 28px ghost controls. */
+/** Back, Forward and New tab: 28px ghost controls (44px on touch, from the token). */
 export const tabControlClass =
   'flex size-head-control flex-none cursor-pointer items-center justify-center self-center rounded-md border-0 bg-transparent text-ink-muted hover:bg-fill disabled:cursor-default disabled:text-ink-faint disabled:hover:bg-transparent';
 
@@ -20,9 +20,13 @@ export const tabLinkClass =
 
 export const tabTitleClass = 'min-w-0 truncate';
 
-/** A tab's ×, shown on the active tab and on hover or focus. */
+/**
+ * A tab's ×, shown on the active tab and on hover or focus. A touch screen has no hover, so an
+ * inactive tab's × leaves the layout there rather than sit invisible but tappable over the tab,
+ * as Safari's iPad tabs do: tap a tab to open it, then close it.
+ */
 export const tabCloseClass = (selected: boolean): string =>
   cn(
     'flex size-tab-close flex-none cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent text-ink-muted hover:bg-fill focus-visible:opacity-100',
-    selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+    selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 touch:hidden',
   );

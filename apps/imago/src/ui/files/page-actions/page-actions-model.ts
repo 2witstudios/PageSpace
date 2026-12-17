@@ -113,6 +113,12 @@ export type PageActionsState = {
   readonly surface: PageActionSurface;
   /** Publish as the head offers it (publishMenuStateOf); null for none. A row never offers it. */
   readonly publish: PublishMenuState | null;
+  /**
+   * A new tab is a browser tab that shares the session. False in the native app, where
+   * Capacitor hands one to Safari, signed out: there Open in new tab is left out, as
+   * classic hides its tab actions on native.
+   */
+  readonly browserTabs: boolean;
 };
 
 const publishItemOf = (publish: PublishMenuState | null): PageActionItem[] => {
@@ -145,7 +151,7 @@ const pageToolsOf = (state: PageActionsState): PageActionItem[] => {
  */
 export const pageActionGroups = (state: PageActionsState): readonly PageActionGroup[] => {
   const navigation: PageActionItem[] = [
-    { kind: 'open-new-tab', label: 'Open in new tab' },
+    ...(state.browserTabs ? [{ kind: 'open-new-tab', label: 'Open in new tab' } as const] : []),
     { kind: 'dialog', dialog: 'add-child', label: 'Add child page' },
     { kind: 'dialog', dialog: 'rename', label: 'Rename' },
     { kind: 'favorite', label: favoriteLabel(state.isFavorite) },

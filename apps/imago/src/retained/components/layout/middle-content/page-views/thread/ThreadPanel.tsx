@@ -237,7 +237,7 @@ export function ThreadPanel({
   // Clear the unread-thread badge for this root the moment the panel opens.
   // Subsequent fan-outs while the panel is open could re-bump the badge; the
   // page-side mount unsubscribes from the badge by closing the panel.
-  const { isOpen: isKeyboardOpen, height: keyboardHeight } = useMobileKeyboard();
+  const { isOpen: isKeyboardOpen } = useMobileKeyboard();
   const clearThreadBadge = useThreadInboxStore((state) => state.clearRoot);
   useEffect(() => {
     clearThreadBadge({ source, contextId, rootMessageId: parentId });
@@ -935,8 +935,10 @@ export function ThreadPanel({
       <div
         className="border-t border-border p-3"
         style={{
+          // Imago's frame ends at the on-screen keyboard (the shell's keyboard frame), so the
+          // composer adds no keyboard height of its own; the keyboard covers the home indicator.
           paddingBottom: isKeyboardOpen
-            ? `calc(0.75rem + ${keyboardHeight}px)`
+            ? '0.75rem'
             : 'calc(0.75rem + var(--safe-bottom-offset, 0px))',
         }}
       >

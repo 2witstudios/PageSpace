@@ -37,6 +37,8 @@ import {
   sortButtonClass,
   tableClass,
   tileClass,
+  tileMoreClass,
+  tileShellClass,
   tileTitleClass,
   tilesClass,
   viewButtonClass,
@@ -203,41 +205,47 @@ const listRow = (row: BrowserRow): ReactNode => (
     <td className={dateCellClass} data-created="">
       {row.created ?? '—'}
     </td>
-    <td className="w-10 pr-2 text-right">
-      <button
-        type="button"
-        aria-label={row.menuLabel}
-        aria-haspopup="menu"
-        aria-expanded={row.menuOpen}
-        data-menu-trigger=""
-        className={moreButtonClass(row.menuOpen)}
-        onClick={(event) => {
-          const box = event.currentTarget.getBoundingClientRect();
-          row.onOpenMenu(box.right, box.bottom);
-        }}
-      >
-        <Icon name="more" size={15} />
-      </button>
-    </td>
+    <td className="w-10 pr-2 text-right">{moreButton(row, moreButtonClass(row.menuOpen))}</td>
   </tr>
 );
 
-const tile = (row: BrowserRow): ReactNode => (
-  <Link
-    key={row.id}
-    href={row.href}
-    prefetch
-    title={row.title}
-    data-page-type={row.pageType}
-    className={tileClass(row.menuOpen)}
-    onContextMenu={(event) => {
-      event.preventDefault();
-      row.onContextMenu(event.clientX, event.clientY);
+/** A row's or a tile's "…" button: it opens the page's menu under itself. */
+const moreButton = (row: BrowserRow, className: string): ReactNode => (
+  <button
+    type="button"
+    aria-label={row.menuLabel}
+    aria-haspopup="menu"
+    aria-expanded={row.menuOpen}
+    data-menu-trigger=""
+    className={className}
+    onClick={(event) => {
+      const box = event.currentTarget.getBoundingClientRect();
+      row.onOpenMenu(box.right, box.bottom);
     }}
   >
-    {pageIcon(row, 48)}
-    <span className={tileTitleClass}>{row.title}</span>
-  </Link>
+    <Icon name="more" size={15} />
+  </button>
+);
+
+/* A tile is a link with its "…" beside it, not in it: iOS fires no contextmenu on a long press,
+   so a right-click must never be the only way to a page's actions. */
+const tile = (row: BrowserRow): ReactNode => (
+  <div key={row.id} data-page-type={row.pageType} className={tileShellClass}>
+    <Link
+      href={row.href}
+      prefetch
+      title={row.title}
+      className={tileClass(row.menuOpen)}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        row.onContextMenu(event.clientX, event.clientY);
+      }}
+    >
+      {pageIcon(row, 48)}
+      <span className={tileTitleClass}>{row.title}</span>
+    </Link>
+    {moreButton(row, tileMoreClass(row.menuOpen))}
+  </div>
 );
 
 const listing = (props: FilesBrowserRenderProps): ReactNode => {

@@ -203,6 +203,8 @@
         "@capacitor/core": "^7.0.0",
         "@capacitor/haptics": "^7.0.3",
         "@capacitor/preferences": "^7.0.0",
+        "@capacitor/push-notifications": "^7.0.4",
+        "@capawesome/capacitor-badge": "^7.0.0",
         "@capgo/capacitor-social-login": "^7.0.5",
         "@dnd-kit/core": "^6.3.1",
         "@dnd-kit/sortable": "^10.0.0",
@@ -439,7 +441,7 @@
       "name": "web",
       "version": "0.1.0",
       "dependencies": {
-        "@ai-sdk/anthropic": "^3",
+        "@ai-sdk/anthropic": "^3.0.148",
         "@ai-sdk/openai-compatible": "^2.0.52",
         "@ai-sdk/react": "^3.0.214",
         "@aws-sdk/client-s3": "^3.1045.0",

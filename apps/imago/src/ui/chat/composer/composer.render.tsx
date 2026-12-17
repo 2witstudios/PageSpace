@@ -20,6 +20,8 @@ export type ComposerRenderProps = {
   readonly streaming: boolean;
   /** Nowhere to send yet (no agent): Send stays off. */
   readonly disabled: boolean;
+  /** Whether Enter sends (useEnterToSend): not with an on-screen keyboard, where Return is a new line. */
+  readonly enterSends: boolean;
   /** Void action: commits the typed draft to the shell state. */
   readonly typeDraft: (draft: string) => void;
   readonly send: () => void;
@@ -29,11 +31,12 @@ export type ComposerRenderProps = {
 };
 
 /**
- * Enter sends and Shift+Enter breaks the line. Enter that confirms an IME
- * composition (Safari reports it as keyCode 229) belongs to the composition.
+ * Enter sends and Shift+Enter breaks the line, where Enter sends at all (not on an on-screen
+ * keyboard, whose Return never carries Shift). Enter that confirms an IME composition (Safari
+ * reports it as keyCode 229) belongs to the composition.
  */
-const sendsOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>): boolean =>
-  event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229;
+const sendsOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>, enterSends: boolean): boolean =>
+  enterSends && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229;
 
 /**
  * The floating composer (DEC-7: send, stop and draft only). The draft lives
@@ -41,7 +44,7 @@ const sendsOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>): boolean =>
  * reply streams it stays editable, and Stop stands where Send was.
  */
 export function renderComposer(props: ComposerRenderProps): ReactNode {
-  const { draft, label, placeholder, density, streaming, disabled, typeDraft, send, stop, fieldRef } = props;
+  const { draft, label, placeholder, density, streaming, disabled, enterSends, typeDraft, send, stop, fieldRef } = props;
   const canSend = !disabled && !streaming && draft.trim() !== '';
   return (
     <form
@@ -61,7 +64,7 @@ export function renderComposer(props: ComposerRenderProps): ReactNode {
             className={composerFieldClass(density)}
             onChange={(event) => typeDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (!sendsOnEnter(event)) return;
+              if (!sendsOnEnter(event, enterSends)) return;
               event.preventDefault();
               if (canSend) send();
             }}
