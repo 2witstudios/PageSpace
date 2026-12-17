@@ -1,0 +1,17 @@
+{
+  "//": "bun --tsconfig-override for the replay worker: resolves workspace packages from SOURCE (no build step per git ref) and stubs the two Next-only modules, mirroring apps/web/vitest.config.ts aliases.",
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": "../../../..",
+    "paths": {
+      "@/*": ["apps/web/src/*"],
+      "@pagespace/db/*": ["packages/db/src/*"],
+      "@pagespace/browser-worker/*": ["packages/browser-worker/src/*"],
+      "@pagespace/editor/*": ["packages/editor/src/*"],
+      "@pagespace/lib/*": ["packages/lib/src/*"],
+      "@pagespace/*": ["packages/*/src"],
+      "server-only": ["apps/web/src/test/server-only-stub.ts"],
+      "next/server": ["apps/web/src/test/next-server-stub.ts"]
+    }
+  }
+}
