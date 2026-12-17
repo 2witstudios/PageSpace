@@ -105,7 +105,7 @@ export function isSoloBuiltinCommandIgnoringMentions(content: string, trigger: s
 }
 
 /** Why a command was skipped instead of injected (UX spec §7.2). */
-export type CommandSkipReason = 'page_trashed' | 'no_access' | 'not_found' | 'disabled';
+export type CommandSkipReason = 'page_trashed' | 'no_access' | 'not_found' | 'disabled' | 'not_allowed';
 
 /** Exact spec §7.2 reason copy, shared by the AI notice and the client pill. */
 export const COMMAND_SKIP_REASON_TEXT: Record<CommandSkipReason, string> = {
@@ -113,6 +113,7 @@ export const COMMAND_SKIP_REASON_TEXT: Record<CommandSkipReason, string> = {
   no_access: 'you no longer have access to its page',
   not_found: 'the command no longer exists',
   disabled: 'the command is disabled',
+  not_allowed: "this agent's skill settings don't allow it",
 };
 
 /** "Skipped /foo — {reason}" — the visible skip notice (UX spec §7.2). */
@@ -266,23 +267,24 @@ export function buildCommandSystemPrompt(injection: CommandInjection): string {
  * tool results are weighted as information by default, so the framing is
  * load-bearing, not decoration.
  */
+/**
+ * A skill's instruction text: the entry page (capped), a built-in's body, or
+ * the bare description. Shared by load_skill results and pinned skills.
+ */
+export function skillInstructionText(injection: CommandInjection): string {
+  if (injection.entryPage) {
+    const content = injection.entryPage.serializedContent;
+    return content.length > COMMAND_CONTENT_CHAR_LIMIT
+      ? content.slice(0, COMMAND_CONTENT_CHAR_LIMIT) +
+          `\n\n[Content truncated — the page is unusually large. Use read_page with pageId "${injection.entryPage.id}" to read the rest on demand.]`
+      : content;
+  }
+  return injection.dynamicContent || injection.description;
+}
+
 export function buildSkillLoadResult(injection: CommandInjection): string {
   const lines: string[] = [`<skill_instructions name="${injection.trigger}">`];
-
-  if (injection.entryPage) {
-    let content = injection.entryPage.serializedContent;
-    if (content.length > COMMAND_CONTENT_CHAR_LIMIT) {
-      content =
-        content.slice(0, COMMAND_CONTENT_CHAR_LIMIT) +
-        `\n\n[Content truncated — the page is unusually large. Use read_page with pageId "${injection.entryPage.id}" to read the rest on demand.]`;
-    }
-    lines.push(content);
-  } else if (injection.dynamicContent) {
-    lines.push(injection.dynamicContent);
-  } else {
-    lines.push(injection.description);
-  }
-
+  lines.push(skillInstructionText(injection));
   lines.push('</skill_instructions>');
   lines.push(
     '',

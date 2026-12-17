@@ -90,4 +90,7 @@ export const AGENT_CONFIG_ROLLBACK_FIELDS = [
   // that decides whether they can.
   'sandboxEnabled',
   'userScopedAccess',
+  // Which skills the agent may use and which load every turn (skill-access).
+  'enabledSkills',
+  'pinnedSkills',
 ] as const;

@@ -9,7 +9,12 @@
 // Do NOT list tool names here — the model already receives a flat tool list and can call tool_search.
 // Add a bullet only when the model predictably gets it wrong without explicit guidance.
 
-import { BUILTIN_SKILLS, isSkillEligible } from '@pagespace/lib/commands/command-core';
+import {
+  BUILTIN_SKILL_SUMMARIES,
+  FULL_SKILL_ACCESS,
+  listPermittedSkills,
+  type AgentSkillSettings,
+} from '@pagespace/lib/commands/skill-access';
 
 // ---------------------------------------------------------------------------
 // Shared sections — identical in both page-context and global-assistant flows
@@ -23,8 +28,8 @@ import { BUILTIN_SKILLS, isSkillEligible } from '@pagespace/lib/commands/command
  * audit's second-biggest failure was a false "I can't" from an agent holding
  * the tool: the pointer sits where that decision is made.
  */
-function buildWorkspaceRules(availableTools?: string[]): string {
-  const readBeforeWrite = skillPointerUsable(availableTools, 'page-editing')
+function buildWorkspaceRules(availableTools?: string[], skills?: AgentSkillSettings): string {
+  const readBeforeWrite = skillPointerUsable(availableTools, 'page-editing', skills)
     ? '• Always read before write, one write per page at a time. FILE pages are read-only (uploads). Before multi-step or HTML/CANVAS edits, load the page-editing skill.'
     : '• Always read before write. FILE pages are read-only (uploads).';
   const lines = [
@@ -34,8 +39,8 @@ function buildWorkspaceRules(availableTools?: string[]): string {
     '• Provide both driveId and driveSlug for operations.',
     '• Before creating a page, list_pages its destination to check for existing duplicates',
   ];
-  const canCheck = skillPointerUsable(availableTools, 'tool-calling');
-  const canBuild = skillPointerUsable(availableTools, 'code-your-own-tools');
+  const canCheck = skillPointerUsable(availableTools, 'tool-calling', skills);
+  const canBuild = skillPointerUsable(availableTools, 'code-your-own-tools', skills);
   if (canCheck && canBuild) {
     lines.push("• Before telling the user something can't be done, load the tool-calling skill; when no tool does the job, load the code-your-own-tools skill and build it");
   } else if (canCheck) {
@@ -72,7 +77,7 @@ const PAGE_TYPE_BULLETS: ReadonlyArray<{
    * choosing between fixed strings. Used where a bullet names several tools and
    * any of them may be absent from a saved allowlist.
    */
-  compose?: (availableTools?: string[]) => string;
+  compose?: (availableTools?: string[], skills?: AgentSkillSettings) => string;
   /** Appended to a composed bullet when its skill pointer is usable. */
   slimSuffix?: string;
 }> = [
@@ -83,8 +88,8 @@ const PAGE_TYPE_BULLETS: ReadonlyArray<{
     // copy_content existed has one, and telling those agents to call it buys an
     // unknown-tool round trip. The skill/slim branch is reproduced here because
     // `compose` takes precedence over `slim` in buildPageTypes.
-    compose: (availableTools?: string[]) => {
-      if (skillPointerUsable(availableTools, 'writing-documents')) {
+    compose: (availableTools?: string[], skills?: AgentSkillSettings) => {
+      if (skillPointerUsable(availableTools, 'writing-documents', skills)) {
         return '• DOCUMENT: Markdown or rich text stored as HTML (check contentMode). Load the writing-documents skill before non-trivial writing or line-range editing.';
       }
       const parts = [
@@ -154,19 +159,25 @@ const PAGE_TYPE_BULLETS: ReadonlyArray<{
 ];
 
 /** Whether a builtin skill's pointer is actionable for this tool set. */
-function skillPointerUsable(availableTools: string[] | undefined, trigger: string): boolean {
+function skillPointerUsable(
+  availableTools: string[] | undefined,
+  trigger: string,
+  skills: AgentSkillSettings = FULL_SKILL_ACCESS
+): boolean {
   if (availableTools === undefined || !availableTools.includes('load_skill')) return false;
-  const definition = BUILTIN_SKILLS.find((skill) => skill.trigger === trigger);
-  return definition !== undefined && isSkillEligible(definition, availableTools);
+  // The same rule the catalog and load_skill answer to (skill-access): never
+  // point at a skill this agent may not use.
+  return listPermittedSkills({ commands: BUILTIN_SKILL_SUMMARIES, availableTools, settings: skills })
+    .some((skill) => skill.name === trigger);
 }
 
-function buildPageTypes(availableTools?: string[]): string {
+function buildPageTypes(availableTools?: string[], skills?: AgentSkillSettings): string {
   const lines = PAGE_TYPE_BULLETS.map((bullet) => {
     const usesSkillPointer =
-      Boolean(bullet.skill) && skillPointerUsable(availableTools, bullet.skill!);
+      Boolean(bullet.skill) && skillPointerUsable(availableTools, bullet.skill!, skills);
 
     if (bullet.compose) {
-      const composed = bullet.compose(availableTools);
+      const composed = bullet.compose(availableTools, skills);
       return usesSkillPointer && bullet.slimSuffix
         ? `${composed.replace(/\.$/, '')}; ${bullet.slimSuffix}`
         : composed;
@@ -188,8 +199,8 @@ const TASK_MANAGEMENT_WITH_SKILLS = `TASK MANAGEMENT:
 • Tasks nest to any depth; a parent can't complete while direct subtasks remain open
 • Load the task-management skill for statuses, assignees, triggers, and completion semantics`;
 
-function buildTaskManagement(availableTools?: string[]): string {
-  return skillPointerUsable(availableTools, 'task-management')
+function buildTaskManagement(availableTools?: string[], skills?: AgentSkillSettings): string {
+  return skillPointerUsable(availableTools, 'task-management', skills)
     ? TASK_MANAGEMENT_WITH_SKILLS
     : TASK_MANAGEMENT_FULL;
 }
@@ -328,8 +339,8 @@ const SEARCH_BASE = `SEARCH:
 • Try at least two angles before declaring something not found; a single failed search is not "not found"
 • For external knowledge or a user-provided URL: web_search to discover, web_fetch to read a specific page`;
 
-function buildSearch(availableTools?: string[]): string {
-  if (!skillPointerUsable(availableTools, 'find-anything')) return SEARCH_BASE;
+function buildSearch(availableTools?: string[], skills?: AgentSkillSettings): string {
+  if (!skillPointerUsable(availableTools, 'find-anything', skills)) return SEARCH_BASE;
   return SEARCH_BASE.replace(
     'a single failed search is not "not found"',
     'a single failed search is not "not found" — when it still misses, load the find-anything skill (other drives, type filters, trash, old conversations)'
@@ -338,8 +349,8 @@ function buildSearch(availableTools?: string[]): string {
 
 const AFTER_TOOLS_BASE = 'AFTER TOOLS:\nProvide a brief summary of what was done. Suggest logical next steps when appropriate.';
 
-function buildAfterTools(availableTools?: string[]): string {
-  if (!skillPointerUsable(availableTools, 'verify-before-done')) return AFTER_TOOLS_BASE;
+function buildAfterTools(availableTools?: string[], skills?: AgentSkillSettings): string {
+  if (!skillPointerUsable(availableTools, 'verify-before-done', skills)) return AFTER_TOOLS_BASE;
   return `${AFTER_TOOLS_BASE}\nClaim only what a tool result shows. Before reporting multi-step work as done, load the verify-before-done skill.`;
 }
 
@@ -390,7 +401,10 @@ function hasAny(availableTools: string[] | undefined, toolNames: string[]): bool
  * is turn-volatile data injected separately via the volatile turn-context
  * block (location-prompt.ts), not baked in here.
  */
-export function buildInlineInstructions(availableTools?: string[]): string {
+export function buildInlineInstructions(
+  availableTools?: string[],
+  skills: AgentSkillSettings = FULL_SKILL_ACCESS
+): string {
   const includeTaskManagement = hasAny(availableTools, ['create_task', 'update_task', 'delete_task', 'create_task_status', 'reorder_task', 'get_assigned_tasks']);
   const includeAgents = hasAny(availableTools, ['spawn_session', 'list_agents', 'multi_drive_list_agents', 'update_agent_config', 'list_models']);
   // Deliberately excludes delete_task_trigger/delete_calendar_trigger/list_workflows:
@@ -403,15 +417,15 @@ export function buildInlineInstructions(availableTools?: string[]): string {
   const includeFollowUps = hasAny(availableTools, ['schedule_wakeup', 'watch']);
 
   const sections = [
-    buildWorkspaceRules(availableTools),
-    buildPageTypes(availableTools),
-    includeTaskManagement ? buildTaskManagement(availableTools) : null,
+    buildWorkspaceRules(availableTools, skills),
+    buildPageTypes(availableTools, skills),
+    includeTaskManagement ? buildTaskManagement(availableTools, skills) : null,
     includeAgents ? buildAgents(availableTools) : null,
     includeAutomation ? buildAutomation(availableTools) : null,
     includeFollowUps ? buildFollowUps(availableTools) : null,
-    includeSearch ? buildSearch(availableTools) : null,
+    includeSearch ? buildSearch(availableTools, skills) : null,
     includeAskUser ? ASK_USER_SECTION : null,
-    buildAfterTools(availableTools),
+    buildAfterTools(availableTools, skills),
     buildMentions(),
   ].filter(Boolean);
 

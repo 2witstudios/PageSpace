@@ -9,6 +9,13 @@ const FULL = [
 ];
 
 describe('buildSelfExtensionPrompt', () => {
+  it('given an agent not allowed the self-extension skills, should not point at them', () => {
+    const prompt = buildSelfExtensionPrompt(FULL, { enabledSkills: [], pinnedSkills: [] });
+
+    expect(prompt).toContain('BUILD WHAT YOU LACK');
+    expect(prompt).not.toContain('load_skill(');
+  });
+
   it('tells a fully-equipped agent to build what it lacks, with every route it holds', () => {
     const prompt = buildSelfExtensionPrompt(FULL);
     expect(prompt).toContain('BUILD WHAT YOU LACK');

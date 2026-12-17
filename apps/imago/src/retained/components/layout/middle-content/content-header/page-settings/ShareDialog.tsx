@@ -301,7 +301,7 @@ export function ShareDialog({
           </Button>
         </DialogTrigger>
       )}
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Share &ldquo;{page.title}&rdquo;</DialogTitle>
           <DialogDescription>

@@ -431,6 +431,24 @@ describe('agentsConfigHandler', () => {
     });
   });
 
+  it('given skill settings, should forward the selection and pins (null restores every supported skill)', async () => {
+    const updateConfig = vi.fn(async () => UPDATE_CONFIG_RESULT);
+    const ctx = createFakeContext({ sdk: fakeSdk({ agents: { updateConfig } }) });
+
+    await agentsConfigHandler(
+      ctx,
+      commandIntent(['ag1', '--set', 'enabledSkills=["spreadsheets","plan"]', '--set', 'pinnedSkills=["plan"]']),
+    );
+    await agentsConfigHandler(ctx, commandIntent(['ag1', '--set', 'enabledSkills=null']));
+
+    expect(updateConfig).toHaveBeenNthCalledWith(1, {
+      agentId: 'ag1',
+      enabledSkills: ['spreadsheets', 'plan'],
+      pinnedSkills: ['plan'],
+    });
+    expect(updateConfig).toHaveBeenNthCalledWith(2, { agentId: 'ag1', enabledSkills: null });
+  });
+
   it('does not maintain its own key allowlist — forwards an unrecognized --set key as-is and lets the server/schema reject it', async () => {
     const updateConfig = vi.fn(async () => UPDATE_CONFIG_RESULT);
     const ctx = createFakeContext({ sdk: fakeSdk({ agents: { updateConfig } }) });

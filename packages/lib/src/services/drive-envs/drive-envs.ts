@@ -447,7 +447,7 @@ export async function reissueLocalEnvEnrollmentCode({
 }
 
 export interface LocalEnvIdentityServiceDeps {
-  store: Pick<DriveEnvStore, 'findLocalByEnrollmentId' | 'pinMachineKey' | 'setChallenge' | 'consumeChallenge'>;
+  store: Pick<DriveEnvStore, 'findLocalByEnrollmentId' | 'pinMachineKey' | 'setChallenge' | 'consumeChallenge' | 'isDriveTrashed'>;
   now: () => Date;
   identity: LocalEnvIdentityDeps;
   /**
@@ -462,6 +462,11 @@ export interface LocalEnvIdentityServiceDeps {
    * C4). Wired to the real session revoker; a fake records the call.
    */
   revokeToken: (token: string, machine: { envId: string; enrollmentId: string; reason: 'revoked_during_mint' }) => Promise<void>;
+  /**
+   * Does the machine's owner still own or administer its drive? Pairing a computer needs that role, and a token
+   * is the owner's, so an owner who has lost it gets none. Asked by the machine's own path, never through a login.
+   */
+  ownerAdministersDrive: (machine: { ownerId: string; driveId: string }) => Promise<boolean>;
 }
 
 export type EnrollLocalDriveEnvResult =
@@ -586,6 +591,8 @@ export async function issueLocalEnvChallenge({
   if (!row) return { ok: false, reason: 'not_found' };
   if (row.revokedAt !== null) return { ok: false, reason: 'revoked' };
   if (row.enrolledAt === null) return { ok: false, reason: 'not_enrolled' };
+  // The drive's state (trashed, the owner's role) is answered only at redeem, after the machine proves its key:
+  // this step is unauthenticated, and must not tell a holder of the enrollment id anything about the drive.
   const now = deps.now();
   const pending = pendingChallengeMs(row, now);
   if (pending !== null) return { ok: false, reason: 'challenge_pending', retryAfterMs: pending };
@@ -609,7 +616,12 @@ export async function issueLocalEnvChallenge({
 
 export type RedeemLocalEnvChallengeResult =
   | { ok: true; token: string; expiresInMs: number; envId: string }
-  | { ok: false; reason: 'not_found' | 'not_enrolled' | 'revoked' | 'no_challenge' | 'race' | ChallengeDenyReason };
+  | { ok: false; reason: 'not_found' | 'not_enrolled' | 'revoked' | 'no_challenge' | 'race' | ChallengeDenyReason }
+  /**
+   * The drive is in the trash, or the owner no longer owns or administers it: no token until that changes. Refused,
+   * never revoked — the machine keeps its key and reconnects once the drive is restored or the role given back.
+   */
+  | { ok: false; reason: 'drive_trashed' | 'owner_not_admin' };
 
 /**
  * The machine's signature over the outstanding nonce → an `env:bridge` token.
@@ -662,6 +674,11 @@ export async function redeemLocalEnvChallenge({
     now: now.getTime(),
   });
   if (!verdict.ok) return { ok: false, reason: verdict.reason };
+  // Checked by the machine's own path, so they hold whoever is signed in where (an owner's login is no liveness
+  // check). Refused, not revoked: nothing is consumed or minted, and the machine keeps its key for when the drive is
+  // restored or the role given back.
+  if (await deps.store.isDriveTrashed(row.driveId)) return { ok: false, reason: 'drive_trashed' };
+  if (!await deps.ownerAdministersDrive({ ownerId: row.ownerId, driveId: row.driveId })) return { ok: false, reason: 'owner_not_admin' };
 
   const consumed = await deps.store.consumeChallenge({ envId: row.envId, nonce: row.challengeNonce, now });
   if (!consumed) return { ok: false, reason: 'race' };

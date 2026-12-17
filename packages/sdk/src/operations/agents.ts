@@ -179,6 +179,9 @@ const agentConfigSchema = z.object({
   aiModel: z.string(),
   hasSystemPrompt: z.boolean(),
   toolExposureMode: toolExposureModeSchema,
+  /** `null` = every skill the agent's tools support. Optional: older servers omit it. */
+  enabledSkills: z.array(z.string()).nullable().optional(),
+  pinnedSkills: z.array(z.string()).optional(),
 });
 
 const updateAgentConfigOutputSchema = z.object({
@@ -221,12 +224,20 @@ export const updateAgentConfig = defineOperation({
      * to be able to set this.
      */
     sandboxEnabled: z.boolean().optional(),
+    /**
+     * The skills the agent may use, by name (built-in skills and personal/drive
+     * skill names). `null` = every skill its tools support (the default);
+     * `[]` = none. The agent never receives a skill outside this list.
+     */
+    enabledSkills: z.array(z.string()).nullable().optional(),
+    /** Skills whose instructions load into every turn (at most 5), while permitted. */
+    pinnedSkills: z.array(z.string()).optional(),
     expectedRevision: z.number().optional(),
   }),
   outputSchema: updateAgentConfigOutputSchema,
   requiredScope: 'drive',
   description:
-    'Update an AI agent\'s configuration (systemPrompt, enabledTools, aiProvider/aiModel, agentDefinition, visibleToGlobalAssistant, toolExposureMode, sandboxEnabled). The response reports the EFFECTIVE tool surface beside the stored one (`effectiveTools`, `blockedTools`, `warnings`): naming sandbox tools in `enabledTools` grants nothing while `sandboxEnabled` is false. Route rejects a call with no updatable field (400), a non-boolean `sandboxEnabled` (400), and an `expectedRevision` mismatch (409/428) — all surface as a classified HttpError, not a schema mismatch.',
+    'Update an AI agent\'s configuration (systemPrompt, enabledTools, aiProvider/aiModel, agentDefinition, visibleToGlobalAssistant, toolExposureMode, sandboxEnabled, enabledSkills, pinnedSkills). `enabledSkills` limits which skills the agent may use (null = every skill its tools support); `pinnedSkills` load into every turn. The response reports the EFFECTIVE tool surface beside the stored one (`effectiveTools`, `blockedTools`, `warnings`): naming sandbox tools in `enabledTools` grants nothing while `sandboxEnabled` is false. Route rejects a call with no updatable field (400), a non-boolean `sandboxEnabled` (400), and an `expectedRevision` mismatch (409/428) — all surface as a classified HttpError, not a schema mismatch.',
 });
 
 // ---------------------------------------------------------------------------

@@ -39,6 +39,23 @@ const classes = unique([
   ...(Object.values(datePicker) as readonly unknown[]).filter((value): value is string => typeof value === 'string'),
 ]);
 
+describe('a long popover or menu (the drive scope menu) on a small screen', () => {
+  test('never grows past the room Radix measured to the screen edge, and scrolls instead', async () => {
+    const css = await compile(['popper-fit']);
+    const rule = css.slice(css.indexOf('.popper-fit'), css.indexOf('}', css.indexOf('.popper-fit')));
+    assert({
+      given: 'popoverContentClass and the popper-fit utility it carries',
+      should: 'cap the height at --radix-popper-available-height and scroll',
+      actual: [
+        popoverContentClass('menu').split(' ').includes('popper-fit'),
+        /max-height:\s*var\(--radix-popper-available-height/.test(rule),
+        /overflow-y:\s*auto/.test(rule),
+      ],
+      expected: [true, true, true],
+    });
+  });
+});
+
 describe('popover, menu and date picker classes against the theme', () => {
   test('every class resolves', async () => {
     const css = await compile(classes);
@@ -66,7 +83,7 @@ describe('popover, menu and date picker classes against the theme', () => {
       },
       expected: {
         popover:
-          'z-popover flex flex-col gap-1 rounded-lg border border-hairline p-1 shadow-2 surface-glass-raised outline-none w-popover',
+          'z-popover flex flex-col gap-1 rounded-lg border border-hairline p-1 shadow-2 surface-glass-raised outline-none popper-fit w-popover',
         menu: true,
         auto: false,
         row: true,

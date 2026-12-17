@@ -181,7 +181,7 @@ export function StatusConfigManager({
           <span>{triggerLabel}</span>
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-md">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Manage Status Categories</DialogTitle>
         </DialogHeader>

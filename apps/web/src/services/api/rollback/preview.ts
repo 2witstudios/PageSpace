@@ -703,6 +703,8 @@ export async function previewFromActivity(
         pageTreeScope: pages.pageTreeScope,
         toolExposureMode: pages.toolExposureMode,
         userScopedAccess: pages.userScopedAccess,
+        enabledSkills: pages.enabledSkills,
+        pinnedSkills: pages.pinnedSkills,
       })
       .from(pages)
       .where(eq(pages.id, activity.pageId))
@@ -726,6 +728,8 @@ export async function previewFromActivity(
       pageTreeScope: currentAgent[0].pageTreeScope,
       toolExposureMode: currentAgent[0].toolExposureMode,
       userScopedAccess: currentAgent[0].userScopedAccess,
+      enabledSkills: currentAgent[0].enabledSkills,
+      pinnedSkills: currentAgent[0].pinnedSkills,
     };
 
     // Check for conflicts and distinguish internal vs external

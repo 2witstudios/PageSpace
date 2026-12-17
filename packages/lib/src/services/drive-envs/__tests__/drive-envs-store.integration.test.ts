@@ -745,6 +745,17 @@ describe('the local-env identity slice — compare-and-set predicates, in SQL', 
     expect((await store.listLocalFacts(driveId)).map((r) => r.envId)).toEqual([envId]);
   });
 
+  it('isDriveTrashed: reads the drive\'s trash flag — false for a live drive or an unknown one, true once trashed', async () => {
+    expect(await store.isDriveTrashed(driveId)).toBe(false);
+    expect(await store.isDriveTrashed(`drive_${createId()}`)).toBe(false);
+    await db.update(drives).set({ isTrashed: true }).where(eq(drives.id, driveId));
+    try {
+      expect(await store.isDriveTrashed(driveId)).toBe(true);
+    } finally {
+      await db.update(drives).set({ isTrashed: false }).where(eq(drives.id, driveId));
+    }
+  });
+
   it('pinMachineKey: should enroll ONCE — the second attempt loses the compare-and-set, and a revoked row cannot be enrolled at all', async () => {
     const { envId } = await createLocal();
     const pin = { envId, machinePublicKey: 'pk', machineKeyFingerprint: 'sha256:fp', serverKeyId: 'k1', enrollmentCodeHash: 'hash', now: NOW };

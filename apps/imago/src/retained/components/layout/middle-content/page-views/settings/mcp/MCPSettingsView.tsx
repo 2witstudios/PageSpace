@@ -713,7 +713,7 @@ export default function MCPSettingsView() {
                 New token
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-md">
+            <DialogContent className="sm:max-w-md">
               <DialogHeader>
                 <DialogTitle>Create New MCP Token</DialogTitle>
                 <DialogDescription>
@@ -859,7 +859,7 @@ export default function MCPSettingsView() {
             setEditDriveRoles({});
           }
         }}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Edit Token Drive Scopes</DialogTitle>
             <DialogDescription>

@@ -367,7 +367,7 @@ export function MobileCalendarView({
                   <SlidersHorizontal className="h-4 w-4" />
                 </Button>
               </SheetTrigger>
-              <SheetContent side="bottom" className="h-auto max-h-[60vh]">
+              <SheetContent side="bottom" className="h-auto max-h-[calc(var(--visual-viewport-height,100vh)*0.6)]">
                 <SheetHeader>
                   <SheetTitle>Calendars</SheetTitle>
                 </SheetHeader>

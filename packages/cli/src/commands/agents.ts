@@ -317,7 +317,7 @@ function extractSetFlags(args: readonly string[]): SetFlagsResult {
 }
 
 export const agentsConfigHandler: CommandHandler = async (ctx, intent) => {
-  const usage = 'Usage: pagespace agents config <agentPageId> --set <key>=<value> [--set <key>=<value> ...]\n';
+  const usage = 'Usage: pagespace agents config <agentPageId> --set <key>=<value> [--set <key>=<value> ...]\n  e.g. --set enabledSkills=["spreadsheets"] --set pinnedSkills=["spreadsheets"] (enabledSkills=null: every skill its tools support)\n';
 
   const [agentId, ...rest0] = intent.args;
   if (!agentId) {

@@ -382,6 +382,15 @@ describe('buildInlineInstructions — skill-aware slimming', () => {
     expect(result).not.toContain('Load the canvas-websites skill');
   });
 
+  it('given an agent whose owner did not select a skill, should keep that bullet full instead of pointing at it', () => {
+    const result = buildInlineInstructions(ALL_SKILL_TOOLS, { enabledSkills: ['spreadsheets'], pinnedSkills: [] });
+
+    expect(result).toContain('load the spreadsheets skill');
+    expect(result).not.toContain('Load the canvas-websites skill');
+    expect(result).toContain('provision_form_target');
+    expect(result).not.toContain('Load the task-management skill');
+  });
+
   it('slims TASK MANAGEMENT but keeps the predictably-wrong bullets', () => {
     const result = buildInlineInstructions(ALL_SKILL_TOOLS);
     expect(result).toContain('Read the task list with read_page before any mutations');

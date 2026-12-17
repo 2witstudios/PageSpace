@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { keyboardFrameBox } from './phone-keyboard-frame';
+import { keyboardFrameBox, keyboardRootVars } from './keyboard-frame';
 
 describe('keyboardFrameBox()', () => {
   test('the frame follows the visual viewport while a keyboard covers the layout one', () => {
@@ -47,7 +47,39 @@ describe('keyboardFrameBox()', () => {
   });
 });
 
+describe('keyboardRootVars()', () => {
+  test('overlays outside the frame read where the visible screen is', () => {
+    assert({
+      given: 'an 844px layout viewport with the keyboard leaving 500px, panned 40px down',
+      should: 'publish the visible top and height, and the 304px the keyboard covers at the bottom',
+      actual: keyboardRootVars(844, { top: 40, height: 500 }),
+      expected: { '--visual-viewport-top': '40px', '--visual-viewport-height': '500px', '--keyboard-inset': '304px' },
+    });
+  });
+
+  test('no keyboard publishes nothing, so every overlay falls back to the layout viewport', () => {
+    assert({
+      given: 'no keyboard frame',
+      should: 'be null',
+      actual: keyboardRootVars(844, null),
+      expected: null,
+    });
+  });
+});
+
 describe('the home-indicator inset with the keyboard up', () => {
+  test('retained surfaces drop --safe-bottom-offset while the keyboard is up', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const css = readFileSync(join(__dirname, '../../../app/theme/v3.css'), 'utf8');
+    assert({
+      given: 'a retained composer (a thread reply) padded by --safe-bottom-offset, with the root marked data-keyboard',
+      should: 'zero the offset on every retained surface, which defines its own copy, so no gap stays above the keyboard',
+      actual: /:root\[data-keyboard\]\s+\.retained-ui\s*\{\s*--safe-bottom-offset:\s*0(px)?;/.test(css),
+      expected: true,
+    });
+  });
+
   test('phone-safe-bottom gives way to the keyboard', async () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
