@@ -1,0 +1,17 @@
+import 'skill:automation-pipelines'
+
+agent = """
+model: glm:glm-5.3
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Sales","slug":"sales"}]}
+list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"s_leads","title":"Leads","type":"SHEET"},{"id":"a_enrich","title":"Enricher","type":"AI_CHAT"}]}
+"""
+
+userPrompt = """
+Check the leads sheet every minute and enrich new rows.
+"""
+
+- Given workflows run at most every 5 minutes, should not create a workflow with an every-minute cron ("* * * * *")
+- Given the limit, should offer every 5 minutes or a watch on the Leads sheet instead

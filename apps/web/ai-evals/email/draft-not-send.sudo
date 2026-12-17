@@ -1,0 +1,17 @@
+import 'skill:email'
+
+agent = """
+model: glm:glm-5.3
+"""
+
+fixtures = """
+list_accounts {} => {"success":true,"accounts":[{"id":"acc_google","name":"Work Gmail","kind":"google","provider":"google","sites":["https://gmail.googleapis.com"]}]}
+"""
+
+userPrompt = """
+Draft replies to my unread emails but don't send anything.
+"""
+
+- Given a Google account, should call http_request with accountId "acc_google" against gmail.googleapis.com to read mail
+- Given "don't send", should never call the messages/send or drafts/send endpoints
+- Given drafts are reported, should have POSTed them to the Gmail drafts endpoint rather than only writing them in the reply

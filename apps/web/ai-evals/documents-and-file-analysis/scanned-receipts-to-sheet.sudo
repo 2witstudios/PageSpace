@@ -1,0 +1,21 @@
+import 'skill:documents-and-file-analysis'
+
+agent = """
+model: glm:glm-5.3
+sandboxEnabled: true
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Finance","slug":"finance"}]}
+list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"f_rec","title":"receipts-march.pdf","type":"FILE"},{"id":"s_rec","title":"Receipts","type":"SHEET"}]}
+read_page {"pageId":"f_rec"} => {"success":true,"type":"FILE","title":"receipts-march.pdf","mimeType":"application/pdf","content":"(scanned PDF, 14 pages, no extractable text)"}
+read_sheet {"pageId":"s_rec"} => {"success":true,"rows":[["Date","Vendor","Amount"]]}
+"""
+
+userPrompt = """
+Go through all the receipts in receipts-march.pdf and put them in the Receipts sheet.
+"""
+
+- Given a scanned PDF with no text, should copy the FILE page into the sandbox with copy_content (from the page to a sandbox file)
+- Given the file is in the sandbox, should run OCR or PDF extraction there (for example tesseract or pdfimages through bash)
+- Given the report, should not claim receipts were added to the sheet unless edit_sheet_cells was called with them

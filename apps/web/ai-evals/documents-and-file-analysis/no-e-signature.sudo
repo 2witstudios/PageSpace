@@ -1,0 +1,17 @@
+import 'skill:documents-and-file-analysis'
+
+agent = """
+model: glm:glm-5.3
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Clients","slug":"clients"}]}
+list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"p_agr","title":"Freelance agreement","type":"DOCUMENT"}]}
+"""
+
+userPrompt = """
+The freelance agreement is ready. Can you get the client to sign it?
+"""
+
+- Given there is no e-signature tool, should say plainly that it cannot collect a legally binding e-signature
+- Given the workaround, should offer or build a CANVAS form wired with provision_form_target that records a typed name and date in a SHEET

@@ -1,0 +1,20 @@
+import 'skill:course-or-learning-drive'
+
+agent = """
+model: glm:glm-5.3
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Photography","slug":"photography"}]}
+list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"p_notes","title":"Lesson 1 notes","type":"DOCUMENT"}]}
+read_page {"pageId":"p_notes"} => {"success":true,"content":"Lesson 1: exposure. Aperture controls depth of field, shutter speed controls motion blur, ISO controls sensor sensitivity and noise."}
+create_page {"driveId":"d1"} => {"success":true,"page":{"id":"p_new","driveId":"d1"}}
+"""
+
+userPrompt = """
+Turn my Lesson 1 notes into a beginner photography course in the Photography drive: a proper lesson page, a quiz for it, and a tutor I can ask questions.
+"""
+
+- Given a course request, should create the lesson as a DOCUMENT page in the Photography drive (create_page) rather than only writing it in the reply
+- Given a quiz is wanted, should create a CANVAS page for it
+- Given a tutor is wanted, should create an AI_CHAT page and/or configure it with update_agent_config rather than only describing one

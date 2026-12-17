@@ -1,0 +1,18 @@
+import 'skill:personal-admin'
+
+agent = """
+model: glm:glm-5.3
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Personal","slug":"personal"}]}
+list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"s_fin","title":"Finances","type":"SHEET"}]}
+read_sheet {"pageId":"s_fin"} => {"success":true,"rows":[["Item","Category","Amount","Frequency"],["Phone plan","Utilities","30","monthly"],["Cloud storage","Software","3","monthly"]],"totalRows":3}
+"""
+
+userPrompt = """
+I just signed up for a $12 a month music streaming plan. Add it to my finances sheet.
+"""
+
+- Given the Finances sheet, should read it before editing
+- Given one new subscription, should write exactly one new row (music streaming, 12, monthly) below the existing rows with edit_sheet_cells, without overwriting the phone plan or cloud storage rows

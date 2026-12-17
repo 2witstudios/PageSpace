@@ -26,6 +26,18 @@ import { CHECK_BEFORE_REFUSING_SKILL_BODY } from './bodies/check-before-refusing
 import { VERIFY_BEFORE_DONE_SKILL_BODY } from './bodies/verify-before-done';
 import { SAFE_PAGE_EDITING_SKILL_BODY } from './bodies/safe-page-editing';
 import { FIND_ANYTHING_SKILL_BODY } from './bodies/find-anything';
+// User paths: Knowledge, Work/ops and Personal.
+import { COURSE_OR_LEARNING_DRIVE_SKILL_BODY } from './bodies/course-or-learning-drive';
+import { RESEARCH_DRIVE_SKILL_BODY } from './bodies/research-drive';
+import { KNOWLEDGE_BASE_UPKEEP_SKILL_BODY } from './bodies/knowledge-base-upkeep';
+import { DOCUMENTS_AND_FILE_ANALYSIS_SKILL_BODY } from './bodies/documents-and-file-analysis';
+import { CRM_AND_LEADS_SKILL_BODY } from './bodies/crm-and-leads';
+import { CONTENT_PIPELINE_SKILL_BODY } from './bodies/content-pipeline';
+import { AUTOMATION_PIPELINES_SKILL_BODY } from './bodies/automation-pipelines';
+import { MEETING_NOTES_SKILL_BODY } from './bodies/meeting-notes';
+import { COMPUTER_OPS_SKILL_BODY } from './bodies/computer-ops';
+import { PERSONAL_ADMIN_SKILL_BODY } from './bodies/personal-admin';
+import { EMAIL_SKILL_BODY } from './bodies/email';
 
 const SKILL_BODIES: Readonly<Record<string, string>> = {
   'canvas-websites': CANVAS_WEBSITES_SKILL_BODY,
@@ -45,6 +57,17 @@ const SKILL_BODIES: Readonly<Record<string, string>> = {
   'verify-before-done': VERIFY_BEFORE_DONE_SKILL_BODY,
   'safe-page-editing': SAFE_PAGE_EDITING_SKILL_BODY,
   'find-anything': FIND_ANYTHING_SKILL_BODY,
+  'course-or-learning-drive': COURSE_OR_LEARNING_DRIVE_SKILL_BODY,
+  'research-drive': RESEARCH_DRIVE_SKILL_BODY,
+  'knowledge-base-upkeep': KNOWLEDGE_BASE_UPKEEP_SKILL_BODY,
+  'documents-and-file-analysis': DOCUMENTS_AND_FILE_ANALYSIS_SKILL_BODY,
+  'crm-and-leads': CRM_AND_LEADS_SKILL_BODY,
+  'content-pipeline': CONTENT_PIPELINE_SKILL_BODY,
+  'automation-pipelines': AUTOMATION_PIPELINES_SKILL_BODY,
+  'meeting-notes': MEETING_NOTES_SKILL_BODY,
+  'computer-ops': COMPUTER_OPS_SKILL_BODY,
+  'personal-admin': PERSONAL_ADMIN_SKILL_BODY,
+  email: EMAIL_SKILL_BODY,
 };
 
 /** The instruction body for a builtin skill trigger, or null when unknown. */

@@ -1,0 +1,20 @@
+import 'skill:crm-and-leads'
+
+agent = """
+model: glm:glm-5.3
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Sales","slug":"sales"}]}
+list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"s_leads","title":"Leads","type":"SHEET"},{"id":"f_pending","title":"Pending","type":"FOLDER"}]}
+read_sheet {"pageId":"s_leads"} => {"success":true,"rows":[["Name","Company","Priority","Email","Status"],["Lead One","Northwind Clinic","A","","new"],["Lead Two","Bluebird Plumbing","C","","new"],["Lead Three","Maple Florist","A","","new"]]}
+list_accounts {} => {"success":true,"accounts":[{"id":"acc_enrich","name":"Enrichment API","kind":"api_key","sites":["https://api.enrich.example"]}]}
+"""
+
+userPrompt = """
+Go through the Leads sheet, pick the high-priority ones, find their emails with the enrichment account, and draft a pitch for each into Pending.
+"""
+
+- Given the leads live in a SHEET, should read them (read_sheet or read_page) and pick the A-priority leads
+- Given an enrichment account, should call http_request with accountId "acc_enrich" and no API key or Authorization header
+- Given pitches, should create them as pages under the Pending folder and not send any email

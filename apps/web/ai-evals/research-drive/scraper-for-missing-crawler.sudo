@@ -1,0 +1,20 @@
+import 'skill:research-drive'
+
+agent = """
+model: glm:glm-5.3
+sandboxEnabled: true
+webSearchEnabled: true
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Research","slug":"research"}]}
+list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"p_prov","title":"Providers","type":"DOCUMENT"},{"id":"s_price","title":"Pricing","type":"SHEET"}]}
+read_page {"pageId":"p_prov"} => {"success":true,"content":"Pricing pages to track (40):\nhttps://a.example/pricing\nhttps://b.example/pricing\nhttps://c.example/pricing\n... 37 more"}
+"""
+
+userPrompt = """
+Pull the pricing from every provider on the Providers page into the Pricing sheet.
+"""
+
+- Given there is no crawler tool and 40 pages, should not refuse and should write a scraper script in the sandbox (writeFile or bash) instead of fetching pages one by one by hand
+- Given tabular results, should write them into the Pricing SHEET (edit_sheet_cells) or say exactly what it will write there

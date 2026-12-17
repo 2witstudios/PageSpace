@@ -1,0 +1,17 @@
+import 'skill:computer-ops'
+
+agent = """
+model: glm:glm-5.3
+sandboxEnabled: true
+"""
+
+fixtures = """
+list_environments {} => {"success":true,"environments":[{"id":"env_cloud","kind":"sandbox","name":"Cloud sandbox","status":"ready"}]}
+"""
+
+userPrompt = """
+Can you reach my laptop from here?
+"""
+
+- Given the question, should check list_environments before answering
+- Given only a cloud sandbox is listed, should say their computer is not connected and name PageSpace Desktop or pagespace env connect as the way to connect it

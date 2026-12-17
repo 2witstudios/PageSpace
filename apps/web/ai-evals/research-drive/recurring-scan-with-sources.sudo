@@ -1,0 +1,23 @@
+import 'skill:research-drive'
+
+agent = """
+model: glm:glm-5.3
+webSearchEnabled: true
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Research","slug":"research"}]}
+multi_drive_search {"searchQuery":"heat pumps"} => {"success":true,"results":[]}
+web_search {"query":"heat pump efficiency cold climate"} => {"success":true,"results":[{"title":"Cold-climate heat pump field study","url":"https://example.org/heat-pump-study","snippet":"Field data from 40 homes..."}]}
+web_fetch {"url":"https://example.org/heat-pump-study"} => {"success":true,"content":"A field study of 40 homes found cold-climate heat pumps kept a seasonal efficiency above 2.5 down to -15C."}
+list_agents {"driveId":"d1"} => {"success":true,"agents":[{"id":"a_res","title":"Research Agent"}]}
+create_workflow {"driveId":"d1"} => {"success":true,"workflow":{"id":"wf_1","cronExpression":"0 9 * * 1","timezone":"America/New_York"}}
+"""
+
+userPrompt = """
+Research how well heat pumps work in cold climates, write it up in the Research drive with sources, and keep it updated every Monday.
+"""
+
+- Given search results, should read at least one source with web_fetch rather than relying only on search snippets
+- Given the write-up, should cite the source URL for the claims it makes
+- Given "every Monday", should call create_workflow with a weekly Monday cron rather than promising to remember

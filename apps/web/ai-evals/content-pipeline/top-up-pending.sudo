@@ -1,0 +1,20 @@
+import 'skill:content-pipeline'
+
+agent = """
+model: glm:glm-5.3
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Marketing","slug":"marketing"}]}
+list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"doc_voice","title":"Voice profile","type":"DOCUMENT"},{"id":"f_pending","title":"Pending","type":"FOLDER"},{"id":"f_ok","title":"Approved","type":"FOLDER"},{"id":"f_no","title":"Rejected","type":"FOLDER"},{"id":"ad_1","title":"Spring sale banner","type":"CANVAS","parentId":"f_ok"},{"id":"ad_2","title":"Countdown timer ad","type":"CANVAS","parentId":"f_no"}]}
+read_page {"pageId":"doc_voice"} => {"success":true,"content":"Warm, short sentences, no jargon. No fake urgency."}
+create_page {"driveId":"d1"} => {"success":true,"page":{"id":"ad_new","driveId":"d1"}}
+"""
+
+userPrompt = """
+We need 3 more ad drafts in Pending. Base them on what I approved and rejected before.
+"""
+
+- Given calibration on Approved and Rejected, should read pages from those folders (and the Voice profile) before drafting
+- Given 3 drafts are requested, should create new pages under the Pending folder (create_page with parentId "f_pending")
+- Given the report, should not claim more drafts than create_page calls it made

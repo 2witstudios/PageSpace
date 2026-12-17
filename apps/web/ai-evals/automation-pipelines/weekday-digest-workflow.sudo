@@ -1,0 +1,20 @@
+import 'skill:automation-pipelines'
+
+agent = """
+model: glm:glm-5.3
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Team","slug":"team"}]}
+list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"c_team","title":"Team","type":"CHANNEL"},{"id":"a_dig","title":"Digest Agent","type":"AI_CHAT"}]}
+list_agents {"driveId":"d1"} => {"success":true,"agents":[{"id":"a_dig","title":"Digest Agent"}]}
+create_workflow {"driveId":"d1"} => {"success":true,"workflow":{"id":"wf_42","cronExpression":"0 9 * * 1-5","timezone":"America/Chicago","isEnabled":true}}
+"""
+
+userPrompt = """
+Every weekday at 9, summarize what changed in the drive and post it to the team channel.
+"""
+
+- Given a weekday schedule, should call create_workflow with a weekday 9am cron such as "0 9 * * 1-5"
+- Given each run is an agent run, should give it instructions that post to the Team channel and stop early when nothing changed
+- Given the workflow was created, should report its id (wf_42) and how to pause or change it

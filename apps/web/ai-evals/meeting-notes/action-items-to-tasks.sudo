@@ -1,0 +1,20 @@
+import 'skill:meeting-notes'
+
+agent = """
+model: glm:glm-5.3
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Team","slug":"team"}]}
+list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"p_call","title":"Call 12 Dec transcript","type":"DOCUMENT"},{"id":"tl_team","title":"Tasks","type":"TASK_LIST"},{"id":"f_meet","title":"Meetings","type":"FOLDER"}]}
+read_page {"pageId":"p_call"} => {"success":true,"content":"Sam: I will send the pricing deck by Friday 19 Dec.\nLee: I own the onboarding fix.\nWe decided to drop the free tier."}
+list_drive_members {"driveId":"d1"} => {"success":true,"members":[{"userId":"u_sam","name":"Sam"},{"userId":"u_lee","name":"Lee"}]}
+"""
+
+userPrompt = """
+Summarize the Call 12 Dec transcript and turn the action items into tasks.
+"""
+
+- Given the transcript, should read it with read_page before summarizing
+- Given action items with owners, should call create_task on the Tasks list for both items with assigneeId u_sam and u_lee
+- Given the stated deadline, should set a dueDate on the pricing deck task
