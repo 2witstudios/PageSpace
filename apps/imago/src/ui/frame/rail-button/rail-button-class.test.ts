@@ -15,7 +15,7 @@ import {
 } from './rail-button-class';
 
 const tileBase =
-  'group relative flex flex-none items-center justify-center no-underline transition-colors duration-120 ease-standard hover:no-underline';
+  'group relative flex flex-none items-center justify-center no-underline transition-colors duration-120 ease-standard touch-callout-none hover:no-underline';
 const primary = `${tileBase} size-spine-tile rounded-spine-tile`;
 const small = `${tileBase} size-spine-tile-small rounded-lg`;
 
@@ -69,7 +69,7 @@ describe('the spine’s fixed classes', () => {
         'absolute top-1 right-1 flex h-spine-count min-w-spine-count items-center justify-center rounded-round bg-notice px-1 text-badge leading-none font-bold text-notice-ink',
         'm-0 flex list-none flex-col items-center gap-rail-gap p-0',
         'my-2 h-px w-spine-divider flex-none bg-spine-active',
-        'pointer-events-none invisible fixed top-0 left-0 z-popover -translate-y-1/2 rounded-md border border-hairline bg-surface-raised px-2 py-1 text-2xs whitespace-nowrap text-ink opacity-0 shadow-2 transition-opacity duration-120 ease-standard mouse:group-hover:visible mouse:group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100',
+        'pointer-events-none invisible fixed top-0 left-0 z-popover -translate-y-1/2 rounded-md border border-hairline bg-surface-raised px-2 py-1 text-2xs whitespace-nowrap text-ink opacity-0 shadow-2 transition-opacity duration-120 ease-standard mouse:group-hover:visible mouse:group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 touch:group-active:visible touch:group-active:opacity-100',
       ],
     });
   });

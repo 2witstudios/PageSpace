@@ -70,6 +70,9 @@
   /* The resize seam's hit area, centred on the hairline it straddles. */
   --spacing-resize-hit: 8px;
   --spacing-resize-half: 4px;
+  /* The smallest target a finger gets on a touch screen (Apple's 44pt). The touch sizes of the
+     tokens above are set on <body> in globals.css. */
+  --spacing-touch-target: 44px;
 
   /* Stage fills. Every pane carries an explicit width and the widths of each
      stage sum to the frame, so moving between stages is one width
@@ -155,6 +158,12 @@
    falls back to a solid surface. */
 @custom-variant reduced-transparency (@media (prefers-reduced-transparency: reduce));
 @custom-variant pane-overlay (&:where([data-pane-overlay] *));
+
+/* No iOS link preview or callout on a long press, where a press-and-hold means something else
+   (a spine tile shows its label while held). */
+@utility touch-callout-none {
+  -webkit-touch-callout: none;
+}
 
 @utility stage-guardrail-lip {
   &::after {

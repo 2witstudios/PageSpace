@@ -114,4 +114,16 @@ describe('PageTreeItem row actions without a right-click', () => {
       vi.useRealTimers();
     }
   });
+
+  test('a roomy row’s chevron is a finger-sized target', () => {
+    const parent = { ...item, children: [{ ...item, id: 'child' }] } as unknown as TreePage;
+    show({ item: parent, roomyRows: true });
+    const chevron = screen.getByRole('button', { name: 'Expand' });
+    assert({
+      given: 'a page with children in a roomy (phone or touch) row',
+      should: 'make its disclosure the row’s full 44px height and 24px wide, not a 16px square',
+      actual: ['h-11', 'w-6'].every((token) => chevron.classList.contains(token)) && !chevron.classList.contains('h-4'),
+      expected: true,
+    });
+  });
 });

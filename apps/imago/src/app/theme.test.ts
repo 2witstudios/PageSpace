@@ -621,3 +621,43 @@ describe('the touch and mouse variants', () => {
     });
   });
 });
+
+describe('touch-sized frame controls', () => {
+  /** What the compiled sheet sets on <body> under one touch gate. */
+  const touchTokens = (css: Root, gate: 'media' | 'stamp'): Map<string, string> => {
+    const decls = new Map<string, string>();
+    css.walkRules((rule) => {
+      if (rule.selector !== 'body') return;
+      rule.each((node) => {
+        const media = node.type === 'atrule' && node.name === 'media' && node.params === '(pointer: coarse)';
+        const stamped = node.type === 'rule' && /\[data-pointer=["']coarse["']\]/.test(node.selector);
+        if (gate === 'media' ? !media : !stamped) return;
+        (node as AtRule | Rule).walkDecls(/^--spacing-/, (decl) => {
+          decls.set(decl.prop, decl.value);
+        });
+      });
+    });
+    return decls;
+  };
+
+  test('head controls, tabs and resize seams grow to a finger on touch', async () => {
+    const css = await compile([]);
+    const names = [
+      '--spacing-head-control',
+      '--spacing-tab-bar',
+      '--spacing-tab-close',
+      '--spacing-tab-min',
+      '--spacing-resize-hit',
+      '--spacing-resize-half',
+    ];
+    for (const gate of ['media', 'stamp'] as const) {
+      const tokens = touchTokens(css, gate);
+      assert({
+        given: `a touch screen (${gate} gate)`,
+        should: 'make head controls and tabs 44px in a 48px bar, a 32px tab ×, and a 24px seam centred on its rule',
+        actual: names.map((name) => tokens.get(name)),
+        expected: ['44px', '48px', '32px', '112px', '24px', '12px'],
+      });
+    }
+  });
+});

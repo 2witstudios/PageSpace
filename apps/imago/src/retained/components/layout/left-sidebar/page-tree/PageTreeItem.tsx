@@ -100,7 +100,7 @@ export interface PageTreeItemProps {
   onOpenCreateDialog: (parentId: string | null) => void;
   mutate: () => void;
   isTrashView?: boolean;
-  /** Phone rows are 44px tall (C-Resp-Phone-Tree). */
+  /** Phone and touch-screen rows are 44px tall (C-Resp-Phone-Tree), with a finger-sized chevron. */
   roomyRows?: boolean;
   /** Move up / Move down: reorder among siblings without dragging. Absent where order is fixed. */
   onMoveStep?: (id: string, direction: "up" | "down") => void;
@@ -478,7 +478,12 @@ export const PageTreeItem = React.memo(function PageTreeItem({
                   onPointerDown={(e) => e.stopPropagation()}
                   aria-expanded={isExpanded}
                   aria-label={isExpanded ? "Collapse" : "Expand"}
-                  className="absolute flex items-center justify-center w-4 h-4 rounded hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors cursor-pointer"
+                  className={cn(
+                    "absolute flex items-center justify-center rounded hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors cursor-pointer",
+                    // A roomy (phone or touch) row's chevron takes the row's full height, nudged
+                    // left into the indent so it does not cover the drag handle beside it.
+                    roomyRows ? "h-11 w-6 -ml-1" : "w-4 h-4"
+                  )}
                   style={{ left: `${depth * 8}px` }}
                 >
                   <ChevronRight

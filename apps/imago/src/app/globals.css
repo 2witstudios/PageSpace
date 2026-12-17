@@ -345,6 +345,24 @@
   }
 }
 
+/* Touch screens size the frame's controls to a finger: head controls and tabs take the 44px
+   touch target in a 48px tab bar, a tab's × is 32px (shown on the active tab only, as Safari's
+   iPad tabs do), a tab keeps room for its title beside it, and a resize seam is a 24px hit centred
+   on its rule. Redefined on <body>, below the <html> the touch stamp sits on, so every utility
+   that reads these tokens follows. The phone frame's own sizes (phone:) still win inside it. */
+@layer base {
+  body {
+    @variant touch {
+      --spacing-head-control: 44px;
+      --spacing-tab-bar: 48px;
+      --spacing-tab-close: 32px;
+      --spacing-tab-min: 112px;
+      --spacing-resize-hit: 24px;
+      --spacing-resize-half: 12px;
+    }
+  }
+}
+
 /* The text-size setting (lib/text-size): <html data-text-size> scales the root font size, and
    every type token is rem, so all text follows while px spacing keeps the layout. The root
    layout renders it from the imago-text-size cookie, so nothing flashes. Default sets nothing. */

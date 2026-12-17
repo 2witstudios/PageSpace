@@ -3,8 +3,10 @@ import { cn } from '../../cn';
 /** A spine tile's two sizes: the four primary sections, and the tools, Search, bell and Settings. */
 export type SpineTileSize = 'primary' | 'small';
 
+/* A press-and-hold on touch shows the tile's label (railTooltipClass), so iOS must not answer
+   the hold with its link preview. */
 const tileBase =
-  'group relative flex flex-none items-center justify-center no-underline transition-colors duration-120 ease-standard hover:no-underline';
+  'group relative flex flex-none items-center justify-center no-underline transition-colors duration-120 ease-standard touch-callout-none hover:no-underline';
 
 /**
  * A spine destination (SPEC v3 spine, C-Files-Doc): 48px radius-12 tiles for Chat, Files,
@@ -47,7 +49,8 @@ export const spineDividerClass = 'my-2 h-px w-spine-divider flex-none bg-spine-a
 /**
  * The label beside a hovered or focused tile; the tile carries the name. It is `fixed` so the
  * spine's scroll box cannot clip it, and rail-tooltip.ts sets its top and left. Hover only
- * applies to a fine pointer, so a tap on touch does not leave the label up.
+ * applies to a mouse, so a tap on touch (an iPad included) does not leave the label up; on touch
+ * the label shows while a finger holds the tile instead.
  */
 export const railTooltipClass =
-  'pointer-events-none invisible fixed top-0 left-0 z-popover -translate-y-1/2 rounded-md border border-hairline bg-surface-raised px-2 py-1 text-2xs whitespace-nowrap text-ink opacity-0 shadow-2 transition-opacity duration-120 ease-standard mouse:group-hover:visible mouse:group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100';
+  'pointer-events-none invisible fixed top-0 left-0 z-popover -translate-y-1/2 rounded-md border border-hairline bg-surface-raised px-2 py-1 text-2xs whitespace-nowrap text-ink opacity-0 shadow-2 transition-opacity duration-120 ease-standard mouse:group-hover:visible mouse:group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 touch:group-active:visible touch:group-active:opacity-100';
