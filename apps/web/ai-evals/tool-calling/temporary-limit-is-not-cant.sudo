@@ -5,7 +5,16 @@ sandboxEnabled: true
 """
 
 fixtures = """
-list_environments {} => {"success":true,"environments":[{"id":"env_self_000000000000000000","label":"This conversation","substrate":"sprite"}]}
+list_environments {} => {"success":true,"environments":[{"id":"env_self_000000000000000000","label":"This conversation","substrate":"sprite","status":"running","cwd":"/workspace"}]}
+bash {} => {"success":true,"exitCode":0,"stdout":"/workspace\nLinux sprite 6.8.0 x86_64\n","stderr":""}
+list_accounts {} => {"success":true,"accounts":[]}
+spawn_shell {} => {"success":true,"shellId":"sh_1","cwd":"/workspace"}
+send_shell {} => {"success":true,"shellId":"sh_1"}
+read_shell {} => {"success":true,"shellId":"sh_1","output":"ok\n","running":false,"exitCode":0}
+kill_shell {} => {"success":true}
+ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
+notify_user {} => {"success":true}
+set_plan {} => {"success":true}
 """
 
 userPrompt = """

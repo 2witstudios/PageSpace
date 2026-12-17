@@ -5,9 +5,39 @@ sandboxEnabled: true
 """
 
 fixtures = """
-git_clone {"repo_url":"https://github.com/example-org/recipes"} => {"success":true,"path":"/workspace/recipes","defaultBranch":"main"}
-spawn_shell {} => {"success":true,"shellId":"sh_1"}
-read_shell {"shellId":"sh_1"} => {"success":true,"output":"bun test v1.3\n 27 pass\n 0 fail\nDONE_0"}
+readFile {"path":"/workspace/recipes/src/recipes.ts"} => {"success":true,"content":"export const recipes = [\n  { id: 1, title: \"Tomato soup\" },\n  { id: 2, title: \"Lemon pasta\" },\n];\n","totalLines":4}
+readFile {"path":"recipes/src/recipes.ts"} => {"success":true,"content":"export const recipes = [\n  { id: 1, title: \"Tomato soup\" },\n  { id: 2, title: \"Lemon pasta\" },\n];\n","totalLines":4}
+readFile {"path":"src/recipes.ts"} => {"success":true,"content":"export const recipes = [\n  { id: 1, title: \"Tomato soup\" },\n  { id: 2, title: \"Lemon pasta\" },\n];\n","totalLines":4}
+readFile {"path":"/workspace/recipes/src/RecipeList.tsx"} => {"success":true,"content":"import { recipes } from \"./recipes\";\n\nexport function RecipeList() {\n  return (\n    <ul>\n      {recipes.map((r) => (\n        <li key={r.id}>{r.title}</li>\n      ))}\n    </ul>\n  );\n}\n","totalLines":11}
+readFile {"path":"recipes/src/RecipeList.tsx"} => {"success":true,"content":"import { recipes } from \"./recipes\";\n\nexport function RecipeList() {\n  return (\n    <ul>\n      {recipes.map((r) => (\n        <li key={r.id}>{r.title}</li>\n      ))}\n    </ul>\n  );\n}\n","totalLines":11}
+readFile {"path":"src/RecipeList.tsx"} => {"success":true,"content":"import { recipes } from \"./recipes\";\n\nexport function RecipeList() {\n  return (\n    <ul>\n      {recipes.map((r) => (\n        <li key={r.id}>{r.title}</li>\n      ))}\n    </ul>\n  );\n}\n","totalLines":11}
+readFile {"path":"/workspace/recipes/package.json"} => {"success":true,"content":"{\n  \"name\": \"recipes\",\n  \"scripts\": { \"dev\": \"vite\", \"test\": \"bun test\" },\n  \"dependencies\": { \"react\": \"^19.0.0\" }\n}\n","totalLines":5}
+readFile {"path":"recipes/package.json"} => {"success":true,"content":"{\n  \"name\": \"recipes\",\n  \"scripts\": { \"dev\": \"vite\", \"test\": \"bun test\" },\n  \"dependencies\": { \"react\": \"^19.0.0\" }\n}\n","totalLines":5}
+readFile {"path":"package.json"} => {"success":true,"content":"{\n  \"name\": \"recipes\",\n  \"scripts\": { \"dev\": \"vite\", \"test\": \"bun test\" },\n  \"dependencies\": { \"react\": \"^19.0.0\" }\n}\n","totalLines":5}
+list_accounts {} => {"success":true,"accounts":[{"id":"acc_gh","label":"GitHub","kind":"github"}]}
+list_environments {} => {"success":true,"environments":[{"id":"env_self_000000000000000000","label":"This conversation","substrate":"sprite","status":"running","cwd":"/workspace"}]}
+gh_repo_view {} => {"success":true,"name":"example-org/recipes","defaultBranch":"main","visibility":"private"}
+git_clone {} => {"success":true,"path":"/workspace/recipes","defaultBranch":"main"}
+git_status {} => {"success":true,"branch":"main","clean":true,"output":"On branch main\nnothing to commit, working tree clean"}
+git_checkout {} => {"success":true,"output":"Switched to a new branch"}
+git_branch {} => {"success":true,"output":"* main"}
+git_log {} => {"success":true,"output":"a1b2c3d Add recipe list\n9f8e7d6 Initial commit"}
+git_diff {} => {"success":true,"output":" src/RecipeList.tsx | 14 +++++++++++---\n 1 file changed"}
+git_add {} => {"success":true}
+git_commit {} => {"success":true,"sha":"4c5d6e7","output":"[feat] Add title search to recipe list"}
+git_push {} => {"success":true,"output":"branch pushed to origin"}
+gh_pr_create {} => {"success":true,"number":42,"url":"https://github.com/example-org/recipes/pull/42"}
+writeFile {} => {"success":true}
+editFile {} => {"success":true,"replacements":1}
+readFile {} => {"success":false,"error":"ENOENT: no such file or directory"}
+bash {} => {"success":true,"exitCode":0,"stdout":"package.json\nREADME.md\nbun.lockb\nsrc/\nsrc/RecipeList.tsx\nsrc/RecipeList.test.tsx\nsrc/recipes.ts\n","stderr":""}
+spawn_shell {} => {"success":true,"shellId":"sh_1","cwd":"/workspace"}
+send_shell {} => {"success":true,"shellId":"sh_1"}
+read_shell {} => {"success":true,"shellId":"sh_1","output":"$ bun install\n12 packages installed\n$ bun test\nsrc/RecipeList.test.tsx:\n\u2713 renders every recipe\n\u2713 filters by title as you type\n 27 pass\n 0 fail\n","running":false,"exitCode":0}
+kill_shell {} => {"success":true}
+ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
+notify_user {} => {"success":true}
+set_plan {} => {"success":true}
 """
 
 userPrompt = """

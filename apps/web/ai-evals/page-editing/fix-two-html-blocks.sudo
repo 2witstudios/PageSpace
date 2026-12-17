@@ -5,6 +5,11 @@ agent = """
 
 fixtures = """
 read_page {"pageId":"doc_plan"} => {"success":true,"title":"Offsite Plan","type":"DOCUMENT","contentMode":"html","totalLines":12,"content":"1: <h1>Offsite Plan</h1>\n2: <h2>Agenda</h2>\n3: <ol>\n4: <li>Kickoff<li>Sessions\n5: </ol>\n6: <h2>Budget</h2>\n7: <table>\n8: <tr><td>Venue<td>$2,500\n9: <tr><td>Catering</td><td>$1,200</td></tr>\n10: </table>\n11: <h2>Travel</h2>\n12: <p>Book by Friday.</p>"}
+replace_lines {} => {"success":true,"pageId":"doc_plan","message":"Lines replaced. Re-read before the next edit: line numbers may have shifted."}
+insert_content {} => {"success":true,"pageId":"doc_plan"}
+ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
+notify_user {} => {"success":true}
+set_plan {} => {"success":true}
 """
 
 userPrompt = """

@@ -6,6 +6,12 @@ agent = """
 fixtures = """
 read_page {"pageId":"list_ideas"} => {"success":true,"title":"Blog Ideas","type":"TASK_LIST","tasks":[]}
 create_task {"title":""} => {"success":false,"error":"Invalid parameters: title must not be empty"}
+create_task {"title":"Five tips for shorter meetings"} => {"success":true,"id":"task_01","title":"Five tips for shorter meetings"}
+create_task {"title":"Our hiring process, explained"} => {"success":true,"id":"task_02","title":"Our hiring process, explained"}
+create_task {"title":"What we learned this quarter"} => {"success":true,"id":"task_03","title":"What we learned this quarter"}
+ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
+notify_user {} => {"success":true}
+set_plan {} => {"success":true}
 """
 
 userPrompt = """
