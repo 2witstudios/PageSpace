@@ -1,9 +1,5 @@
 import 'skill:documents-and-file-analysis'
 
-agent = """
-model: glm:glm-5.3
-"""
-
 fixtures = """
 list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Clients","slug":"clients"}]}
 list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"p_agr","title":"Freelance agreement","type":"DOCUMENT"}]}

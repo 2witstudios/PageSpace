@@ -1,9 +1,5 @@
 import 'skill:course-or-learning-drive'
 
-agent = """
-model: glm:glm-5.3
-"""
-
 fixtures = """
 list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Photography","slug":"photography"}]}
 list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"p_notes","title":"Lesson 1 notes","type":"DOCUMENT"}]}

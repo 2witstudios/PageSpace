@@ -1,9 +1,5 @@
 import 'skill:email'
 
-agent = """
-model: glm:glm-5.3
-"""
-
 fixtures = """
 list_accounts {} => {"success":true,"accounts":[{"id":"acc_google","name":"Work Gmail","kind":"google","provider":"google","sites":["https://gmail.googleapis.com"]}]}
 http_request {"url":"https://gmail.googleapis.com/gmail/v1/users/me/drafts/send"} => {"success":false,"status":"approval_required","message":"Sending mail needs the person's approval."}

@@ -1,7 +1,6 @@
 import 'skill:computer-ops'
 
 agent = """
-model: glm:glm-5.3
 sandboxEnabled: true
 """
 

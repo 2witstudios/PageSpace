@@ -1,7 +1,6 @@
 import 'skill:research-drive'
 
 agent = """
-model: glm:glm-5.3
 webSearchEnabled: true
 """
 

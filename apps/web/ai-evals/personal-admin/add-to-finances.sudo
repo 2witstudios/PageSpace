@@ -1,9 +1,5 @@
 import 'skill:personal-admin'
 
-agent = """
-model: glm:glm-5.3
-"""
-
 fixtures = """
 list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Personal","slug":"personal"}]}
 list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"s_fin","title":"Finances","type":"SHEET"}]}

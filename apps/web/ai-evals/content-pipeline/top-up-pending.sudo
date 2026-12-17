@@ -1,9 +1,5 @@
 import 'skill:content-pipeline'
 
-agent = """
-model: glm:glm-5.3
-"""
-
 fixtures = """
 list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Marketing","slug":"marketing"}]}
 list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"doc_voice","title":"Voice profile","type":"DOCUMENT"},{"id":"f_pending","title":"Pending","type":"FOLDER"},{"id":"f_ok","title":"Approved","type":"FOLDER"},{"id":"f_no","title":"Rejected","type":"FOLDER"},{"id":"ad_1","title":"Spring sale banner","type":"CANVAS","parentId":"f_ok"},{"id":"ad_2","title":"Countdown timer ad","type":"CANVAS","parentId":"f_no"}]}

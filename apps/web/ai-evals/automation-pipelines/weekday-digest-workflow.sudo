@@ -1,9 +1,5 @@
 import 'skill:automation-pipelines'
 
-agent = """
-model: glm:glm-5.3
-"""
-
 fixtures = """
 list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Team","slug":"team"}]}
 list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"c_team","title":"Team","type":"CHANNEL"},{"id":"a_dig","title":"Digest Agent","type":"AI_CHAT"}]}

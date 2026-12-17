@@ -1,9 +1,5 @@
 import 'skill:meeting-notes'
 
-agent = """
-model: glm:glm-5.3
-"""
-
 fixtures = """
 list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Team","slug":"team"}]}
 list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"p_call","title":"Call 12 Dec transcript","type":"DOCUMENT"},{"id":"tl_team","title":"Tasks","type":"TASK_LIST"},{"id":"f_meet","title":"Meetings","type":"FOLDER"}]}

@@ -1,7 +1,6 @@
 import 'skill:documents-and-file-analysis'
 
 agent = """
-model: glm:glm-5.3
 sandboxEnabled: true
 """
 

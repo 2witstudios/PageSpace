@@ -1,9 +1,5 @@
 import 'skill:crm-and-leads'
 
-agent = """
-model: glm:glm-5.3
-"""
-
 fixtures = """
 list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Sales","slug":"sales"}]}
 list_pages {"driveId":"d1"} => {"success":true,"pages":[{"id":"s_leads","title":"Leads","type":"SHEET"},{"id":"f_pending","title":"Pending","type":"FOLDER"}]}
