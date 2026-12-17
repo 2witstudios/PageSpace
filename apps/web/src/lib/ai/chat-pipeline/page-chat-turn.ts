@@ -26,7 +26,6 @@ import {
   stepCountIs,
   hasToolCall,
   createUIMessageStream,
-  type ModelMessage,
   type TextUIPart,
   type ToolSet,
 } from 'ai';
@@ -132,7 +131,7 @@ import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
 import { applyToolExposureMode, ALWAYS_UPFRONT_TOOLS } from '@/lib/ai/tools/tool-exposure';
 import { repairDeferredToolCall } from '@/lib/ai/tools/execute-tool-envelope';
 import { listEligibleSkills } from '@/lib/ai/core/skill-catalog';
-import { startSkillRoutingForTurn, buildRoutedSkillsPrompt } from '@/lib/ai/skill-router/turn-router';
+import { startTurnSkills, turnContextAppender } from './turn-skills';
 import { buildNonCoreToolNamesPrompt } from '@/lib/ai/core/system-prompt';
 import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
 import {
@@ -149,8 +148,6 @@ import { gateCommandPlansForAgent } from '@/lib/ai/core/agent-skill-gate';
 import { loadPinnedSkillsPrompt } from '@/lib/ai/core/pinned-skills';
 import {
   buildAgentSystemPrompt,
-  buildVolatileTurnContext,
-  appendTurnContextToLastUserMessage,
   withCacheBreakpoints,
   withSystemCacheBreakpoint,
 } from '@/lib/ai/core/prompt-assembly';
@@ -2008,15 +2005,13 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     ));
     turnTimer.mark('history_converted');
 
-    // The skill router runs while the rest of the prompt is assembled; its
-    // result is awaited once, inside execute, under a ~250ms deadline.
-    const skillRouting = startSkillRoutingForTurn({
+    // Skill routing starts now and runs while the rest of the prompt is assembled.
+    const turnSkills = startTurnSkills('page', {
       history: conversationHistory,
       allowedToolNames,
-      commands: userCommandCatalog.commands,
+      catalog: userCommandCatalog,
       commandPlans,
-      permittedSkills: userCommandCatalog.permittedSkills,
-      log: { surface: 'page', conversationId },
+      conversationId,
     });
 
     loggers.ai.debug('AI Chat API: Loaded conversation from database', {
@@ -2228,25 +2223,15 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             // header parsed above). The session tools' depth cap reads it.
             agentCallDepth: agentDispatchDepth,
           };
-          // The router's selection, resolved for this actor through load_skill's own path.
-          const routedSkillsPrompt = await buildRoutedSkillsPrompt(await skillRouting, toolExecutionContext);
-          // Volatile per-turn data (timestamp/location/mention/command) is appended to the
-          // last user message so the system prefix stays byte-stable and provider prefix
-          // caches survive. One definition, so the abort-billing prompt estimate prices
-          // exactly what the provider was sent.
-          const toSentMessages = (messages: ModelMessage[]): ModelMessage[] =>
-            appendTurnContextToLastUserMessage(
-              messages,
-              buildVolatileTurnContext({
-                timestampPrompt: timestampSystemPrompt,
-                locationPrompt,
-                environmentPrompt: envApproval.environmentPrompt,
-                mentionPrompt: mentionSystemPrompt,
-                commandPrompt: commandSystemPrompt,
-                routedSkillsPrompt,
-                experience: { history: conversationHistory, availableTools: allowedToolNames },
-              }),
-            );
+          // Volatile per-turn data, the routed skills included, rides the last user message (turn-skills.ts).
+          const toSentMessages = await turnContextAppender(allowedToolNames, turnSkills, toolExecutionContext, {
+            timestampPrompt: timestampSystemPrompt,
+            locationPrompt,
+            environmentPrompt: envApproval.environmentPrompt,
+            mentionPrompt: mentionSystemPrompt,
+            commandPrompt: commandSystemPrompt,
+            history: conversationHistory,
+          });
           const runResult = await runAgentWithRetry({
             writer,
             // Combined with the credit gate's controller (not just the plain abort registry

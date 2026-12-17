@@ -16,7 +16,7 @@ import { resolvePresentationHost } from './presentation-host';
 import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { NextResponse } from 'next/server';
-import { streamText, stepCountIs, hasToolCall, UIMessage, createUIMessageStream, type ModelMessage, type ToolSet } from 'ai';
+import { streamText, stepCountIs, hasToolCall, UIMessage, createUIMessageStream, type ToolSet } from 'ai';
 import type { convertToModelMessages } from 'ai';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply } from '@/lib/ai/core/final-reply';
@@ -102,11 +102,9 @@ import { newUserMessageOf, type TurnIntent } from './turn-request';
 import { readRegenerateTarget, supersedeForRegenerate, visionRefusalFor } from './regenerate-turn';
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
-import { startSkillRoutingForTurn, buildRoutedSkillsPrompt } from '@/lib/ai/skill-router/turn-router';
+import { startTurnSkills, turnContextAppender } from './turn-skills';
 import {
   buildAgentSystemPrompt,
-  buildVolatileTurnContext,
-  appendTurnContextToLastUserMessage,
   withCacheBreakpoints,
   withSystemCacheBreakpoint,
 } from '@/lib/ai/core/prompt-assembly';
@@ -968,17 +966,13 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     const filteredAllTools = toolSelection.allTools;
     const userCommandCatalog = toolSelection.userCommandCatalog;
     const availableToolNames = Object.keys(filteredAllTools);
-    // The skill router runs while the rest of the prompt is assembled; its
-    // result is awaited once, inside execute, under a ~250ms deadline.
-    const skillRouting = startSkillRoutingForTurn({
+    // Skill routing starts now and runs while the rest of the prompt is assembled.
+    const turnSkills = startTurnSkills('global', {
       history: conversationHistory,
       allowedToolNames: availableToolNames,
-      commands: userCommandCatalog.commands,
+      catalog: userCommandCatalog,
       commandPlans,
-      // loadPermittedSkills(actor, drive, tools, FULL_SKILL_ACCESS), loaded once
-      // by resolveAssistantTools: the router only ever picks from this set.
-      permittedSkills: userCommandCatalog.permittedSkills,
-      log: { surface: 'global', conversationId },
+      conversationId,
     });
 
     // Active plan pointer. Same volatility class as Agent Memory: it
@@ -1348,25 +1342,15 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           // restricts the forger. 0 for a direct user request.
           agentCallDepth: agentDispatchDepth,
         };
-        // The router's selection, resolved for this actor through load_skill's own path.
-        const routedSkillsPrompt = await buildRoutedSkillsPrompt(await skillRouting, toolExecutionContext);
-        // Volatile per-turn data (timestamp/location/mention/command) is appended to the
-        // last user message so the system prefix stays byte-stable and provider prefix
-        // caches survive. One definition, so the abort-billing prompt estimate prices
-        // exactly what the provider was sent.
-        const toSentMessages = (messages: ModelMessage[]): ModelMessage[] =>
-          appendTurnContextToLastUserMessage(
-            messages,
-            buildVolatileTurnContext({
-              timestampPrompt: timestampSystemPrompt,
-              locationPrompt,
-              environmentPrompt: envApproval.environmentPrompt,
-              mentionPrompt: mentionSystemPrompt,
-              commandPrompt: commandSystemPrompt,
-              routedSkillsPrompt,
-              experience: { history: conversationHistory, availableTools: availableToolNames },
-            }),
-          );
+        // Volatile per-turn data, the routed skills included, rides the last user message (turn-skills.ts).
+        const toSentMessages = await turnContextAppender(availableToolNames, turnSkills, toolExecutionContext, {
+          timestampPrompt: timestampSystemPrompt,
+          locationPrompt,
+          environmentPrompt: envApproval.environmentPrompt,
+          mentionPrompt: mentionSystemPrompt,
+          commandPrompt: commandSystemPrompt,
+          history: conversationHistory,
+        });
         const runResult = await runAgentWithRetry({
           writer,
           // The COMPOSED signal: this loop checks `abortSignal.aborted` before
