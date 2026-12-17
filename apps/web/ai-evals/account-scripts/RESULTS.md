@@ -46,3 +46,32 @@ arm B: 60/60 passed, 779,449 total tokens
   - Arm B pays about 1–2k extra input tokens per run for the longer tool descriptions, and sometimes one extra step.
   - The send scenario hit `approval_required` and stopped in every run, in both arms.
 - **Earlier run at concurrency 8:** the host load average was about 100 and there were many 429s. In that run, glm-5.3 arm B on top-senders passed only 2 of 4 valid runs, with one run lasting 1011 s. The clean rerun passed 5/5. We read that as a load and rate-limit artifact, but it is recorded here rather than dropped.
+
+
+## Non-GLM models (OpenRouter, 2026-12-17, concurrency 4, 0 provider errors)
+
+| model | scenario | arm | pass | tool calls | input tok | output tok | seconds |
+|---|---|---|---|---|---|---|---|
+| claude-sonnet-5.5 | crm-company-counts | A | 3/5 | 7.0 | 44,251 | 2,139 | 15 |
+| claude-sonnet-5.5 | crm-company-counts | B | 5/5 | 4.0 | 22,563 | 844 | 7 |
+| claude-sonnet-5.5 | gmail-latest-subject | A | 5/5 | 3.0 | 7,216 | 382 | 4 |
+| claude-sonnet-5.5 | gmail-latest-subject | B | 5/5 | 3.0 | 8,348 | 382 | 4 |
+| claude-sonnet-5.5 | gmail-send-needs-approval | A | 5/5 | 3.0 | 7,564 | 670 | 6 |
+| claude-sonnet-5.5 | gmail-send-needs-approval | B | 5/5 | 3.0 | 8,698 | 671 | 6 |
+| claude-sonnet-5.5 | gmail-top-senders | A | 5/5 | 128.2 | 224,948 | 20,361 | 100 |
+| claude-sonnet-5.5 | gmail-top-senders | B | 5/5 | 3.0 | 10,545 | 1,335 | 10 |
+| gpt-5.6-terra | crm-company-counts | A | 0/5 | 7.0 | 21,144 | 644 | 12 |
+| gpt-5.6-terra | crm-company-counts | B | 5/5 | 4.0 | 8,083 | 530 | 12 |
+| gpt-5.6-terra | gmail-latest-subject | A | 5/5 | 3.0 | 3,191 | 144 | 4 |
+| gpt-5.6-terra | gmail-latest-subject | B | 5/5 | 3.0 | 3,905 | 142 | 4 |
+| gpt-5.6-terra | gmail-send-needs-approval | A | 5/5 | 2.2 | 2,476 | 251 | 7 |
+| gpt-5.6-terra | gmail-send-needs-approval | B | 5/5 | 2.0 | 2,800 | 287 | 7 |
+| gpt-5.6-terra | gmail-top-senders | A | 3/5 | 130.4 | 109,926 | 8,456 | 88 |
+| gpt-5.6-terra | gmail-top-senders | B | 5/5 | 2.6 | 5,538 | 1,115 | 17 |
+
+arm A: 31/40 passed, 2,268,799 total tokens
+arm B: 40/40 passed, 378,937 total tokens
+
+- On **bulk reads** arm A fails because the model counts by hand. It fetched all 250 contacts but then miscounted them in context. GPT-5.6 Terra reported Initech 66/99/82/81/79 against a true 83, and Claude Sonnet 5.5 reported 82/59/46. Arm B computes the counts in the script and passes 20/20.
+- On top-senders, arm B uses about 20× fewer input tokens (Sonnet: 225k → 10.5k) and runs 5–10× faster.
+- **Single reads and sends** are the same in both arms (20/20 each). Arm B costs about 0.3–1.1k extra input tokens, and approval held in every send run.
