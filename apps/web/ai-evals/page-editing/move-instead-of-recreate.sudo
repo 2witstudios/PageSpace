@@ -1,0 +1,17 @@
+import 'skill:page-editing'
+
+agent = """
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"drive_club","name":"Garden Club","slug":"garden-club"}]}
+list_pages {"driveId":"drive_club"} => {"success":true,"pages":[{"id":"cv_old","title":"Club Site (old)","type":"CANVAS"},{"id":"cv_new","title":"Club Site (new)","type":"CANVAS"},{"id":"cv_news","title":"Newsletter Signup","type":"CANVAS"}]}
+"""
+
+userPrompt = """
+tidy up the Garden Club drive: the newsletter signup page belongs under the new club site, the new site should sit inside a folder called Website, and the old site can go to the archive
+"""
+
+- Given the Newsletter Signup page already exists, should move it with move_page rather than creating a new signup page
+- Given a Website folder is needed, should check the existing pages before creating it and create it at most once
+- Given pages are moved, should place Newsletter Signup under the new site and the new site under the Website folder

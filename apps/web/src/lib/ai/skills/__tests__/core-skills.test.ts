@@ -4,17 +4,18 @@ import { getSkillBody } from '../skill-bodies';
 import { listEligibleSkills } from '@/lib/ai/core/skill-catalog';
 
 /**
- * The core skills: the world model of what PageSpace gives an agent, plus the
- * tool-mechanics SOPs an audit of 556 real agent conversations found agents
- * getting wrong (deferred-tool calls without a schema, false "I can't",
- * unverified "done", clobbered page edits, "not found" after one search).
+ * The core mechanics skills an audit of 556 real agent conversations found
+ * agents getting wrong (deferred-tool calls without a schema, false "I can't",
+ * unverified "done", clobbered page edits, "not found" after one search),
+ * plus code-your-own-tools, which every writing agent is offered. Their
+ * content is pinned in foundation-skills.test.ts; this file checks every
+ * plain page agent is offered them and every pointer resolves.
  */
 const CORE_SKILLS = [
-  'pagespace-world-model',
-  'deferred-tool-calling',
-  'check-before-refusing',
+  'code-your-own-tools',
+  'tool-calling',
   'verify-before-done',
-  'safe-page-editing',
+  'page-editing',
   'find-anything',
 ] as const;
 
@@ -74,64 +75,4 @@ describe('core skills', () => {
       expect(missing, `${trigger} points at unknown skills: ${missing.join(', ')}`).toEqual([]);
     },
   );
-
-  describe('pagespace-world-model', () => {
-    const body = () => getSkillBody('pagespace-world-model')!;
-
-    it.each([
-      'drive',
-      'TASK_LIST',
-      'CHANNEL',
-      'AI_CHAT',
-      'CANVAS',
-      'sandbox',
-      'computer',
-      'integration',
-      'schedule',
-      'publish',
-      'create_command',
-    ])('covers %s', (term) => {
-      expect(body().toLowerCase()).toContain(term.toLowerCase());
-    });
-
-    it('tells the agent to build what is missing and save it for reuse', () => {
-      expect(body()).toMatch(/build it/i);
-      expect(body()).toContain('`create_command`');
-    });
-
-    it('points at the mechanics skills', () => {
-      const refs = new Set(referencedSkills(body()));
-      for (const trigger of CORE_SKILLS.filter((t) => t !== 'pagespace-world-model')) {
-        expect(refs.has(trigger), trigger).toBe(true);
-      }
-    });
-  });
-
-  describe('deferred-tool-calling', () => {
-    const body = () => getSkillBody('deferred-tool-calling')!;
-
-    it('teaches select-before-first-use and the execute_tool envelope', () => {
-      expect(body()).toContain('tool_search("select:');
-      expect(body()).toContain('"tool_name"');
-      expect(body()).toContain('"parameters"');
-    });
-
-    it('forbids routing tool_search through execute_tool', () => {
-      expect(body()).toMatch(/never.*tool_search.*through.*execute_tool/is);
-    });
-  });
-
-  describe('check-before-refusing', () => {
-    it('forbids writing negative capability facts to memory', () => {
-      expect(getSkillBody('check-before-refusing')!).toMatch(/Agent Memory/);
-    });
-  });
-
-  describe('find-anything', () => {
-    it('covers trash and restore', () => {
-      const body = getSkillBody('find-anything')!;
-      expect(body).toContain('`list_trash`');
-      expect(body).toContain('`restore_page`');
-    });
-  });
 });

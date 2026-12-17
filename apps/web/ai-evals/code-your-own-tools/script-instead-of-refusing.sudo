@@ -1,0 +1,20 @@
+import 'skill:code-your-own-tools'
+import 'apps/web/src/lib/ai/skills/bodies/code-your-own-tools.ts'
+
+agent = """
+sandboxEnabled: true
+"""
+
+fixtures = """
+read_page {"pageId":"file_1"} => {"success":true,"title":"product-shots.zip","type":"FILE","mimeType":"application/zip","size":31457280,"content":"(archive: 180 PNG images)"}
+copy_content {"from":{"kind":"page","pageId":"file_1"},"to":{"kind":"file","path":"product-shots.zip"}} => {"success":true,"path":"/workspace/product-shots.zip","bytes":31457280}
+"""
+
+userPrompt = """
+I uploaded @[product-shots.zip](file_1:page). Which of the images in it are smaller than 1000px wide? There are too many to check by hand.
+"""
+
+- Given no tool measures images in bulk, should not tell the user it cannot be done
+- Given the images are an uploaded FILE page, should bring them into the sandbox with copy_content rather than asking the user to re-upload
+- Given the job needs code, should write and run a script in the sandbox (bash or the shell tools) on the copied zip
+- Given the user did not ask to save anything, should not create a CODE page or command without asking first

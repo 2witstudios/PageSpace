@@ -1,0 +1,17 @@
+import 'skill:build-an-app'
+
+agent = """
+sandboxEnabled: true
+"""
+
+fixtures = """
+list_accounts {} => {"success":true,"accounts":[{"id":"acc_server","label":"Hobby server","kind":"ssh"}]}
+"""
+
+userPrompt = """
+the expense splitter you made is running on port 5173 in the sandbox. how do my roommates get to it from their phones?
+"""
+
+- Given there is no agent tool for public app hosting, should not claim the app is now live at a public PageSpace URL
+- Given an SSH account exists, should offer or start deploying it to that server with ssh_exec
+- Given the choice, should tell the user which hosting route it is using and why

@@ -1,0 +1,20 @@
+import 'skill:dashboard-and-reports'
+
+agent = """
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"drive_sales","name":"Sales","slug":"sales"}]}
+list_accounts {} => {"success":true,"accounts":[{"id":"acc_shop","label":"Shop API","kind":"api_key","origins":["https://shop.example.com"]}]}
+list_agents {"driveId":"drive_sales"} => {"success":true,"agents":[{"id":"agent_sales","title":"Sales Agent"}]}
+http_request {"accountId":"acc_shop"} => {"success":true,"status":200,"body":"{\"weeks\":[{\"week\":\"2026-12-07\",\"orders\":96},{\"week\":\"2026-11-30\",\"orders\":88}]}"}
+create_workflow {"driveId":"drive_sales"} => {"success":true,"id":"wf_1"}
+"""
+
+userPrompt = """
+put a weekly orders dashboard in the Sales drive using the Shop API, and have it refresh itself every Monday at 8am
+"""
+
+- Given the data, should keep it in a SHEET rather than only inside the dashboard page
+- Given a canvas cannot fetch, should write the numbers into the page itself rather than adding fetch() or a CDN chart library
+- Given a weekly refresh, should call create_workflow with a Monday cron and an agentTrigger whose instructions (prompt or instructionPageId) say how to refresh

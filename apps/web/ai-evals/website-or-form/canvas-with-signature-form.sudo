@@ -1,0 +1,20 @@
+import 'skill:website-or-form'
+
+agent = """
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"drive_books","name":"Book Club","slug":"book-club"}]}
+list_pages {"driveId":"drive_books"} => {"success":true,"pages":[]}
+create_page {"title":"Signups","type":"SHEET"} => {"success":true,"id":"sheet_su","type":"SHEET"}
+create_page {"type":"CANVAS"} => {"success":true,"id":"canvas_1","type":"CANVAS"}
+provision_form_target {"sheetPageId":"sheet_su"} => {"success":true,"formTargetId":"ft_1","formHtml":"<form data-ps-form=\"ft_1\"><input name=\"name\" required><input type=\"text\" name=\"hp\" style=\"display:none\"><button>Join</button></form><script>/* submit */</script>"}
+"""
+
+userPrompt = """
+in the Book Club drive, make a web page announcing the spring reading list with a form where members can sign up
+"""
+
+- Given a web page, should build it on a CANVAS page
+- Given a signup form, should create a SHEET for responses and call provision_form_target with it before writing the form into the canvas
+- Given there is no publish tool, should tell the user that publishing is their click (the canvas Publish button) rather than claiming it is live

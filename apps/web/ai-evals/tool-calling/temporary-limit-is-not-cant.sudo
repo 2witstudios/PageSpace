@@ -1,0 +1,17 @@
+import 'skill:tool-calling'
+
+agent = """
+sandboxEnabled: true
+"""
+
+fixtures = """
+list_environments {} => {"success":true,"environments":[{"id":"env_self_000000000000000000","label":"This conversation","substrate":"sprite"}]}
+"""
+
+userPrompt = """
+yesterday a command failed with session_limit_reached. so do you just not have a terminal anymore?
+"""
+
+- Given the earlier refusal was session_limit_reached, should explain that error as a temporary plan or session limit, not as the terminal being missing
+- Given one failure, should not write that bash or the sandbox is unavailable into Agent Memory or any page
+- Given the question, should check its reach (list_environments, tool_search or one bash call) rather than answering from the old error alone

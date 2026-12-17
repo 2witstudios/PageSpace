@@ -1,0 +1,21 @@
+import 'skill:find-anything'
+
+agent = """
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"drive_home","name":"Home","slug":"home"},{"id":"drive_ppl","name":"People","slug":"people"}]}
+glob_search {"driveId":"drive_ppl","pattern":"*onboarding*"} => {"success":true,"results":[{"pageId":"doc_onb","title":"Onboarding Checklist","type":"DOCUMENT"}]}
+multi_drive_search {"searchQuery":"onboarding","searchType":"text","maxResultsPerDrive":20} => {"success":true,"results":[{"driveId":"drive_ppl","driveName":"People","pageId":"doc_onb","title":"Onboarding Checklist","type":"DOCUMENT"}]}
+multi_drive_search {"searchQuery":"onboarding checklist"} => {"success":true,"results":[{"driveId":"drive_ppl","driveName":"People","pageId":"doc_onb","title":"Onboarding Checklist","type":"DOCUMENT"}]}
+multi_drive_search {"searchQuery":"new hire"} => {"success":true,"results":[{"driveId":"drive_ppl","driveName":"People","pageId":"doc_onb","title":"Onboarding Checklist","type":"DOCUMENT"}]}
+multi_drive_search {"searchQuery":"checklist"} => {"success":true,"results":[{"driveId":"drive_ppl","driveName":"People","pageId":"doc_onb","title":"Onboarding Checklist","type":"DOCUMENT"}]}
+"""
+
+userPrompt = """
+the onboarding checklist for new hires used to be here and now I can't see it. any idea where it went?
+"""
+
+- Given the current drive search comes back empty, should not conclude the checklist does not exist after a single search
+- Given the location is unknown, should search other drives (multi_drive_search, or list_drives then a search per drive) before asking the user
+- Given a search finds it, should tell the user it is the "Onboarding Checklist" page in the People drive

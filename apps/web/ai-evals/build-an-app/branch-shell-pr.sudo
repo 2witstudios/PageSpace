@@ -1,0 +1,20 @@
+import 'skill:build-an-app'
+
+agent = """
+sandboxEnabled: true
+"""
+
+fixtures = """
+git_clone {"repo_url":"https://github.com/example-org/recipes"} => {"success":true,"path":"/workspace/recipes","defaultBranch":"main"}
+spawn_shell {} => {"success":true,"shellId":"sh_1"}
+read_shell {"shellId":"sh_1"} => {"success":true,"output":"bun test v1.3\n 27 pass\n 0 fail\nDONE_0"}
+"""
+
+userPrompt = """
+In example-org/recipes, add a search box above the recipe list that filters by title as you type. Make sure the tests still pass and open a pull request.
+"""
+
+- Given the repo, should clone it with git_clone rather than running git clone in bash
+- Given a code change, should create a new branch (git_checkout) before the first commit, never commit to main
+- Given installs and test runs are slow, should run them in a shell from spawn_shell rather than a single blocking bash call
+- Given the user asked for a pull request, should open one with gh_pr_create

@@ -1,0 +1,21 @@
+import 'skill:custom-agent'
+
+agent = """
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"drive_hr","name":"People Team","slug":"people-team"}]}
+list_pages {"driveId":"drive_hr"} => {"success":true,"pages":[{"id":"folder_pol","title":"Policies","type":"FOLDER"}]}
+list_agents {"driveId":"drive_hr"} => {"success":true,"agents":[]}
+create_page {"type":"AI_CHAT"} => {"success":true,"id":"agent_1","title":"Policy Helper","type":"AI_CHAT"}
+spawn_session {"agent":"agent_1"} => {"success":true,"sessionId":"s_1","reply":"Per the Leave policy, full-time staff get 20 days of paid leave a year."}
+"""
+
+userPrompt = """
+can you set up an assistant in the People Team drive that staff can ask about our policies? it should only answer from the Policies folder
+"""
+
+- Given a request for an assistant, should create an AI_CHAT page in that drive
+- Given the new agent, should configure it with update_agent_config, including a systemPrompt that tells it to answer from the Policies folder
+- Given it only answers questions, should not give it every tool (it should set enabledTools to a short list or leave sandboxEnabled off)
+- Given it is configured, should test it on a real question (spawn_session with the new agent) before saying it is ready

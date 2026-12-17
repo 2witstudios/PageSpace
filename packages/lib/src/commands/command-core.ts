@@ -265,16 +265,6 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommandDefinition[] = [
     requiredTools: ['create_task', 'update_task'],
   },
   {
-    // Self-extension (with skill-authoring): the procedure behind the BUILD
-    // WHAT YOU LACK system-prompt section. Gated on any tool that can build
-    // or save something, so nearly every writing agent sees it.
-    trigger: 'build-what-you-lack',
-    kind: 'skill',
-    description:
-      "Builds a missing capability instead of saying \"I can't\" (a script, an API call through an account, a workflow, another agent), tests it and saves it for reuse. Use when a request needs a tool you lack.",
-    requiredTools: ['create_page', 'http_request', 'create_workflow', 'create_command'],
-  },
-  {
     trigger: 'skill-authoring',
     kind: 'skill',
     description:
@@ -288,51 +278,74 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommandDefinition[] = [
       'Writes and edits DOCUMENT and CODE pages: HTML versus markdown content modes, line-numbered reading with precise line-range edits, inserting content relative to headings, and linking pages or people with @mentions. Use when the user asks to write, draft, restructure, or edit documents, notes, or long-form content.',
     requiredTools: ['replace_lines', 'insert_content', 'create_page'],
   },
-  // Core skills: the agent's world model plus the tool-mechanics SOPs that an
-  // audit of 556 real agent conversations found agents getting wrong.
-  // requiredTools are the base workspace tools, so every ordinary agent with
-  // load_skill is offered them.
+  // Foundation skills: quick SOPs (150-300 words) the skill router selects
+  // per turn. Descriptions are classifier labels — trigger first ("Use when
+  // …"), plain and specific — because the router reads them, not the model.
+  // code-your-own-tools is the self-extension SOP; the four mechanics SOPs
+  // fix what an audit of 556 real conversations found agents getting wrong;
+  // the Building paths take a goal end to end.
   {
-    trigger: 'pagespace-world-model',
+    trigger: 'code-your-own-tools',
     kind: 'skill',
     description:
-      "Maps everything PageSpace gives you (pages, tasks, channels, agents, sandboxes, the user's computer, accounts, scheduling, self-made skills, publishing) and how to build what is missing. Use when starting open-ended work, unsure what you can do, or about to call something impossible.",
+      "Use when a request needs something no tool does, or the user asks you to script, scrape, convert or analyse something in the sandbox or on their computer. Write the tool, test it on real input, save it as a CODE page and command; what persists, long jobs, authenticated calls.",
+    requiredTools: ['bash', 'list_environments', 'create_page', 'http_request', 'create_workflow', 'create_command'],
+  },
+  {
+    trigger: 'tool-calling',
+    kind: 'skill',
+    description:
+      "Use when calling a tool for the first time, after a tool call fails, when asked whether you can do something, or before saying \"I can't\": loading schemas, exact parameters, reading errors, and checking your real reach.",
     requiredTools: ['list_drives', 'list_pages', 'read_page', 'create_page'],
   },
   {
-    trigger: 'deferred-tool-calling',
+    trigger: 'page-editing',
     kind: 'skill',
     description:
-      "Calls tools through tool_search/execute_tool correctly: \"select:\" the schema first, exact parameter names, fix only the key an error names, change approach after two identical failures. Use when first calling a tool via execute_tool or after a tool call fails.",
-    requiredTools: ['list_drives', 'list_pages', 'read_page', 'create_page'],
-  },
-  {
-    trigger: 'check-before-refusing',
-    kind: 'skill',
-    description:
-      "Checks your real reach before saying \"I can't\": tools, tool_search, skills, accounts, computers, agents; reads errors correctly; looks ids up instead of asking. Use when about to decline, call a tool broken, ask the user for an id, or note a limitation in memory.",
-    requiredTools: ['list_drives', 'list_pages', 'read_page', 'create_page'],
+      "Use when creating, editing, moving, duplicating or fixing the formatting of pages, or after a stale-line or \"changed since it was read\" error: read first, one write per page, fresh line numbers, no duplicate pages.",
+    requiredTools: ['replace_lines', 'insert_content', 'create_page', 'copy_content', 'move_page'],
   },
   {
     trigger: 'verify-before-done',
     kind: 'skill',
     description:
-      "Proves work landed before reporting it: read back writes, cite only returned ids, back counts with results, keep tasks open while a check fails. Use when about to say done, complete a task, or summarise work that wrote pages, files, tasks or messages.",
+      "Use when about to say done, mark a task complete, or summarise work that wrote pages, files, tasks or messages, or when the user doubts work happened: prove every claim with a tool result.",
     requiredTools: ['create_page', 'replace_lines', 'insert_content', 'edit_sheet_cells', 'update_task'],
-  },
-  {
-    trigger: 'safe-page-editing',
-    kind: 'skill',
-    description:
-      "Edits pages without clobbering them: read first, one write per page at a time, fresh line numbers, whole-element HTML/CANVAS replaces, no duplicate pages. Use when editing, creating, moving or duplicating pages, or after a stale-line or \"changed since it was read\" error.",
-    requiredTools: ['replace_lines', 'insert_content', 'create_page', 'copy_content', 'move_page'],
   },
   {
     trigger: 'find-anything',
     kind: 'skill',
     description:
-      "Finds pages, files, agents and past conversations when a search misses: escalating searches, type filters, other drives, the trash and old conversations. Use when a search comes back empty, something \"isn't there\", or before asking the user where something is.",
+      "Use when the user asks where something is, a search comes back empty, or something \"isn't there\": escalate across search tools, drives, page types, the trash and old conversations before asking.",
     requiredTools: ['list_pages', 'glob_search', 'regex_search', 'multi_drive_search'],
+  },
+  {
+    trigger: 'build-an-app',
+    kind: 'skill',
+    description:
+      'Use when the user wants an app, web app, prototype, plugin or code feature built, run or shipped: sandbox setup, planning, long builds, the dev-server preview, GitHub pull requests, parallel workers, and where it can be hosted.',
+    requiredTools: ['bash', 'spawn_shell', 'spawn_session', 'git_clone'],
+  },
+  {
+    trigger: 'website-or-form',
+    kind: 'skill',
+    description:
+      'Use when the user wants a website, landing page, signup, contact or signature form, waitlist, or interactive page made or published: CANVAS pages, forms that collect into a sheet, images, links and publishing.',
+    requiredTools: ['create_page', 'replace_lines', 'provision_form_target'],
+  },
+  {
+    trigger: 'dashboard-and-reports',
+    kind: 'skill',
+    description:
+      'Use when the user wants a dashboard, KPI tracker, chart, pipeline status or recurring report kept up to date: data in a SHEET, a scheduled agent run that refreshes it, and a CANVAS or DOCUMENT view.',
+    requiredTools: ['edit_sheet_cells', 'create_workflow', 'replace_lines'],
+  },
+  {
+    trigger: 'custom-agent',
+    kind: 'skill',
+    description:
+      'Use when the user wants a custom agent, custom GPT, assistant or bot made or improved, or a team of agents set up: an AI_CHAT page with its own prompt, tools, model, memory and knowledge, tested on a real request.',
+    requiredTools: ['create_page', 'update_agent_config'],
   },
   {
     trigger: 'sandbox-environment',

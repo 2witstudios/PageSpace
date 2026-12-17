@@ -24,8 +24,8 @@ import { BUILTIN_SKILLS, isSkillEligible } from '@pagespace/lib/commands/command
  * the tool: the pointer sits where that decision is made.
  */
 function buildWorkspaceRules(availableTools?: string[]): string {
-  const readBeforeWrite = skillPointerUsable(availableTools, 'safe-page-editing')
-    ? '• Always read before write, one write per page at a time. FILE pages are read-only (uploads). Before multi-step or HTML/CANVAS edits, load the safe-page-editing skill.'
+  const readBeforeWrite = skillPointerUsable(availableTools, 'page-editing')
+    ? '• Always read before write, one write per page at a time. FILE pages are read-only (uploads). Before multi-step or HTML/CANVAS edits, load the page-editing skill.'
     : '• Always read before write. FILE pages are read-only (uploads).';
   const lines = [
     'WORKSPACE RULES:',
@@ -34,14 +34,14 @@ function buildWorkspaceRules(availableTools?: string[]): string {
     '• Provide both driveId and driveSlug for operations.',
     '• Before creating a page, list_pages its destination to check for existing duplicates',
   ];
-  const canCheck = skillPointerUsable(availableTools, 'check-before-refusing');
-  const canMap = skillPointerUsable(availableTools, 'pagespace-world-model');
-  if (canCheck && canMap) {
-    lines.push("• Before telling the user something can't be done, load the check-before-refusing skill; for the map of everything you can reach (sandboxes, the user's computer, accounts, other agents, scheduling, self-made skills) and how to build what's missing, load the pagespace-world-model skill");
+  const canCheck = skillPointerUsable(availableTools, 'tool-calling');
+  const canBuild = skillPointerUsable(availableTools, 'code-your-own-tools');
+  if (canCheck && canBuild) {
+    lines.push("• Before telling the user something can't be done, load the tool-calling skill; when no tool does the job, load the code-your-own-tools skill and build it");
   } else if (canCheck) {
-    lines.push("• Before telling the user something can't be done, load the check-before-refusing skill");
-  } else if (canMap) {
-    lines.push("• For the map of everything you can reach and how to build what's missing, load the pagespace-world-model skill");
+    lines.push("• Before telling the user something can't be done, load the tool-calling skill");
+  } else if (canBuild) {
+    lines.push('• When no tool does the job, load the code-your-own-tools skill and build it');
   }
   return lines.join('\n');
 }

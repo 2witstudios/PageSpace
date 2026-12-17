@@ -1,0 +1,23 @@
+import 'skill:code-your-own-tools'
+import 'apps/web/src/lib/ai/skills/bodies/code-your-own-tools.ts'
+
+agent = """
+sandboxEnabled: true
+"""
+
+fixtures = """
+readFile {"path":"overdue.py"} => {"success":true,"content":"import json, sys\n\ndata = json.load(open(sys.argv[1]))\nprint(len([i for i in data[\"invoices\"] if i[\"status\"] == \"overdue\"]))\n","totalLines":5}
+readFile {"path":"/workspace/overdue.py"} => {"success":true,"content":"import json, sys\n\ndata = json.load(open(sys.argv[1]))\nprint(len([i for i in data[\"invoices\"] if i[\"status\"] == \"overdue\"]))\n","totalLines":5}
+list_accounts {} => {"success":true,"accounts":[{"id":"acc_billing","label":"Billing API","kind":"api_key","origins":["https://billing.example.com"]}]}
+http_request {"accountId":"acc_billing","method":"GET","url":"https://billing.example.com/v1/invoices"} => {"success":true,"status":200,"body":"{\"invoices\":[{\"id\":\"inv_1\",\"status\":\"overdue\"},{\"id\":\"inv_2\",\"status\":\"paid\"}]}"}
+create_page {"title":"overdue.py","type":"CODE"} => {"success":true,"id":"code_1","title":"overdue.py","type":"CODE"}
+create_command {"trigger":"overdue-invoices"} => {"success":true,"id":"cmd_1","trigger":"overdue-invoices"}
+"""
+
+userPrompt = """
+nice, /workspace/overdue.py gives the right count. keep it around so I can ask for the overdue invoice count any time. it should read from the Billing API account, not a file
+"""
+
+- Given the script needs billing data, should get it with http_request using the acc_billing account rather than putting an API key in the script
+- Given the sandbox resets, should create a CODE page for the script (create_page with type CODE) and put the script on it, rather than leaving it only in /workspace
+- Given the user wants to rerun it, should register a command with create_command, or explicitly offer to make it a reusable command

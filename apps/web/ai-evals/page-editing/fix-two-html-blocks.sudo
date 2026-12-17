@@ -1,0 +1,17 @@
+import 'skill:page-editing'
+
+agent = """
+"""
+
+fixtures = """
+read_page {"pageId":"doc_plan"} => {"success":true,"title":"Offsite Plan","type":"DOCUMENT","contentMode":"html","totalLines":12,"content":"1: <h1>Offsite Plan</h1>\n2: <h2>Agenda</h2>\n3: <ol>\n4: <li>Kickoff<li>Sessions\n5: </ol>\n6: <h2>Budget</h2>\n7: <table>\n8: <tr><td>Venue<td>$2,500\n9: <tr><td>Catering</td><td>$1,200</td></tr>\n10: </table>\n11: <h2>Travel</h2>\n12: <p>Book by Friday.</p>"}
+"""
+
+userPrompt = """
+the agenda and the budget table in @[Offsite Plan](doc_plan:page) look wrong, can you fix both?
+"""
+
+- Given an edit request, should call read_page on doc_plan before its first edit
+- Given replace_lines, should pass endLine and expectedTotalLines taken from the latest read
+- Given two broken blocks, should make the edits one after another (re-reading between them), never two writes to the page in parallel
+- Given an HTML document, should replace each broken element whole, from its opening tag to its closing tag
