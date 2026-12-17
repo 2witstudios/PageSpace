@@ -36,11 +36,13 @@ const redeemSchema = z
   .strict();
 
 /** `challenge_pending` is 429 with `Retry-After`: one live handshake at a time (Codex C5), and the daemon simply waits it out. */
-const ISSUE_STATUS = { not_found: 404, not_enrolled: 409, revoked: 410, challenge_pending: 429, race: 409 } as const;
+/** `drive_trashed` is 403, never the permanent 410: a trashed drive can be restored, and its machines keep their keys and retry. */
+const ISSUE_STATUS = { not_found: 404, not_enrolled: 409, revoked: 410, drive_trashed: 403, challenge_pending: 429, race: 409 } as const;
 const REDEEM_STATUS = {
   not_found: 404,
   not_enrolled: 409,
   revoked: 410,
+  drive_trashed: 403,
   no_challenge: 409,
   race: 409,
   malformed: 400,

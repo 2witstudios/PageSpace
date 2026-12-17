@@ -144,6 +144,8 @@ describe('GET /api/env-bridge/token — the challenge', () => {
     ['revoked', 410],
     // A lost issue race is retryable; it must never read as the permanent 410.
     ['race', 409],
+    // A trashed drive is restorable: refused, never the permanent 410, so the machine keeps its key and retries.
+    ['drive_trashed', 403],
   ] as const)('given the service refuses with %s, should answer %i and audit', async (reason, status) => {
     vi.mocked(issueEnvChallenge).mockResolvedValue({ ok: false, reason });
     const response = await challenge(challengeReq());
@@ -184,6 +186,7 @@ describe('POST /api/env-bridge/token — the redeem', () => {
     ['not_found', 404],
     ['not_enrolled', 409],
     ['revoked', 410],
+    ['drive_trashed', 403],
     ['no_challenge', 409],
     ['race', 409],
     ['malformed', 400],

@@ -532,6 +532,32 @@ describe('issueLocalEnvChallenge / redeemLocalEnvChallenge — proof of possessi
     expect(await redeemLocalEnvChallenge({ enrollmentId: 'enr-1', response: { enrollmentId: 'enr-1', nonce: 'n', signature: 'AAAA' }, deps: h.deps })).toEqual({ ok: false, reason: 'no_challenge' });
   });
 
+  // A trashed drive's computers stop connecting until it is restored, by the machine's own key path rather than an
+  // owner's login (PR #3148): refused, not revoked, so the daemon keeps its key and reconnects once the drive is back.
+  it('given the env\'s drive is in the trash, should refuse to issue a challenge with drive_trashed — and issue again once it is restored', async () => {
+    const h = harness();
+    await enrolled(h);
+    h.fake.trashedDrives.add(DRIVE_ID);
+    expect(await issueLocalEnvChallenge({ enrollmentId: 'enr-1', deps: h.deps })).toEqual({ ok: false, reason: 'drive_trashed' });
+    h.fake.trashedDrives.delete(DRIVE_ID);
+    expect((await issueLocalEnvChallenge({ enrollmentId: 'enr-1', deps: h.deps })).ok).toBe(true);
+  });
+
+  it('given the drive is trashed after the challenge was issued, should refuse to redeem it with drive_trashed and mint nothing', async () => {
+    const h = harness();
+    await enrolled(h);
+    const challenge = await issueLocalEnvChallenge({ enrollmentId: 'enr-1', deps: h.deps });
+    if (!challenge.ok) throw new Error(challenge.reason);
+    h.fake.trashedDrives.add(DRIVE_ID);
+    const result = await redeemLocalEnvChallenge({
+      enrollmentId: 'enr-1',
+      response: { enrollmentId: 'enr-1', nonce: challenge.nonce, signature: signChallenge(machine.privateKey, challenge.nonce, challenge.expiresAt.getTime()) },
+      deps: h.deps,
+    });
+    expect(result).toEqual({ ok: false, reason: 'drive_trashed' });
+    expect(h.minted).toHaveLength(0);
+  });
+
   it('given a revoked enrollment, should refuse to issue or redeem, even with a valid proof', async () => {
     const h = harness();
     const env = await enrolled(h);

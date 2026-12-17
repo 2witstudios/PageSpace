@@ -447,7 +447,7 @@ export async function reissueLocalEnvEnrollmentCode({
 }
 
 export interface LocalEnvIdentityServiceDeps {
-  store: Pick<DriveEnvStore, 'findLocalByEnrollmentId' | 'pinMachineKey' | 'setChallenge' | 'consumeChallenge'>;
+  store: Pick<DriveEnvStore, 'findLocalByEnrollmentId' | 'pinMachineKey' | 'setChallenge' | 'consumeChallenge' | 'isDriveTrashed'>;
   now: () => Date;
   identity: LocalEnvIdentityDeps;
   /**
@@ -555,6 +555,8 @@ export async function enrollLocalDriveEnv({
 export type IssueLocalEnvChallengeResult =
   | { ok: true; nonce: string; expiresAt: Date }
   | { ok: false; reason: 'not_found' | 'not_enrolled' | 'revoked' }
+  /** The env's drive is in the trash: no token until it is restored. Refused, never revoked — the machine keeps its key. */
+  | { ok: false; reason: 'drive_trashed' }
   /** A live, unconsumed challenge is outstanding; ask again once it has expired (`retryAfterMs`). */
   | { ok: false; reason: 'challenge_pending'; retryAfterMs: number }
   /** The compare-and-set lost to a concurrent issue that has since been consumed or expired; retry now. Never `revoked` (Codex P2 on #2537). */
@@ -586,6 +588,8 @@ export async function issueLocalEnvChallenge({
   if (!row) return { ok: false, reason: 'not_found' };
   if (row.revokedAt !== null) return { ok: false, reason: 'revoked' };
   if (row.enrolledAt === null) return { ok: false, reason: 'not_enrolled' };
+  // Checked by the machine's own path, so it holds whoever is signed in where (an owner's login is no liveness check).
+  if (await deps.store.isDriveTrashed(row.driveId)) return { ok: false, reason: 'drive_trashed' };
   const now = deps.now();
   const pending = pendingChallengeMs(row, now);
   if (pending !== null) return { ok: false, reason: 'challenge_pending', retryAfterMs: pending };
@@ -609,7 +613,7 @@ export async function issueLocalEnvChallenge({
 
 export type RedeemLocalEnvChallengeResult =
   | { ok: true; token: string; expiresInMs: number; envId: string }
-  | { ok: false; reason: 'not_found' | 'not_enrolled' | 'revoked' | 'no_challenge' | 'race' | ChallengeDenyReason };
+  | { ok: false; reason: 'not_found' | 'not_enrolled' | 'revoked' | 'drive_trashed' | 'no_challenge' | 'race' | ChallengeDenyReason };
 
 /**
  * The machine's signature over the outstanding nonce → an `env:bridge` token.
@@ -662,6 +666,8 @@ export async function redeemLocalEnvChallenge({
     now: now.getTime(),
   });
   if (!verdict.ok) return { ok: false, reason: verdict.reason };
+  // A drive trashed since the challenge was issued: nothing is consumed, nothing minted.
+  if (await deps.store.isDriveTrashed(row.driveId)) return { ok: false, reason: 'drive_trashed' };
 
   const consumed = await deps.store.consumeChallenge({ envId: row.envId, nonce: row.challengeNonce, now });
   if (!consumed) return { ok: false, reason: 'race' };
