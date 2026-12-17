@@ -145,7 +145,7 @@ describe('buildCallableTool', () => {
       const r = runners();
       const t = buildCallableTool(def({ timeoutMs: 30000 }), r.tools, undefined, async () => def({ timeoutMs: 5000, environmentId: 'env_2' })) as Tool;
       await exec(t, { csvPath: 'x' });
-      expect(r.bash.mock.calls[0][0]).toMatchObject({ timeoutMs: 5000, environmentId: 'env_2' });
+      expect((r.bash.mock.calls[0] as unknown as [unknown])[0]).toMatchObject({ timeoutMs: 5000, environmentId: 'env_2' });
       expect(r.writeFile.mock.calls[0][0]).toMatchObject({ environmentId: 'env_2' });
     });
   });

@@ -34,7 +34,7 @@ const baseInput = {
   commandDriveId: 'drv_view',
 };
 
-const loadedDrive = () => (addCallableToolsForTurn.mock.calls.at(-1)?.[0] as { driveId: string | null }).driveId;
+const loadedDrive = () => (addCallableToolsForTurn.mock.calls.at(-1)?.[0] as unknown as { driveId: string | null }).driveId;
 
 describe('selectAssistantTools — saved tools on the person\'s own key', () => {
   beforeEach(() => {
