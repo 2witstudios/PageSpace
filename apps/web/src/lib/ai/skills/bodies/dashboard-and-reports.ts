@@ -9,10 +9,10 @@ A CANVAS cannot fetch: no \`fetch()\`, no API calls, no CDN scripts. So a dashbo
 
 ## Recipe
 
-1. **Data lives in a SHEET:** one row per record, a header row, formulas for totals and rates. Read it with \`read_sheet\`, write it with \`edit_sheet_cells\` (load_skill("spreadsheets")).
-2. **Pick the source route.** Public pages: \`web_fetch\` or \`web_search\`. An API: \`http_request\` with an account from \`list_accounts\`. Scraping or heavy analysis: a sandbox script (load_skill("code-your-own-tools")). Uploaded files: \`read_page\` on the FILE page.
-3. **Write the view with the data in it**, straight after fetching: one CANVAS write holding the numbers and charts inline (SVG or canvas JS with the values as literals) and a "last updated" time. A written report is a DOCUMENT.
-4. **Schedule the regeneration** with \`create_workflow\`: a cron no more often than every 5 minutes, and an agentTrigger with the agentPageId of an agent in the same drive and a prompt that is the whole procedure (sources, sheet ranges, the page to rewrite, how to check it), since a scheduled run starts cold. A long procedure goes on a page, passed as instructionPageId. Other triggers: load_skill("automation-scheduling").
+1. **Fetch the data.** Public pages: \`web_fetch\` or \`web_search\`. An API: \`http_request\` with an account from \`list_accounts\`. Scraping or heavy analysis: a sandbox script (load_skill("code-your-own-tools")). Uploaded files: \`read_page\` on the FILE page.
+2. **Write the view first, with the data in it:** one CANVAS write holding the numbers and charts inline (SVG or canvas JS with the values as literals) and a "last updated" time. A written report is a DOCUMENT.
+3. **Store the rows in a SHEET** with one \`edit_sheet_cells\` call: a header row, one row per record, formulas for totals. Formatting depth: load_skill("spreadsheets").
+4. **Schedule the regeneration** with \`create_workflow\`: a cron no more often than every 5 minutes, and an agentTrigger with the agentPageId of an agent in the same drive and a prompt (or instructionPageId) holding the whole procedure: sources, sheet range, page to rewrite, how to check it. A scheduled run starts cold. Other triggers: load_skill("automation-scheduling").
 5. **Read the page back** and show the user the page and the schedule.
 
 ## Gaps
