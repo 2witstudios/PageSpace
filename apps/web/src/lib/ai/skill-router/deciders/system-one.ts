@@ -14,40 +14,27 @@ import { clipDescription } from '@pagespace/lib/commands/command-core';
 import type { Decider, DecisionCandidate, DecisionResult } from './types';
 
 const DESCRIPTION_LIMIT = 600;
-const EXAMPLE_LIMIT = 160;
-const MAX_EXAMPLES = 5;
 
 export interface DecisionQuestion {
   readonly type: 'noul';
   readonly instructions: string;
-  /** What a yes and a no look like. Sent when the skill has example requests. */
-  readonly criteria?: { readonly true: string; readonly false: string };
 }
 
 /**
- * The question for one candidate. The instructions carry the playbook; a
- * skill's example requests go in the yes criterion, the decision API's field for
- * what qualifies. Descriptions and examples of user skills are user-authored, so
- * they are flattened to one line and clipped: they may shape the yes/no answer,
- * never the structure of the request.
+ * The question for one candidate: the playbook's description and nothing else.
+ * Example requests (in the instructions or the noul criteria) lowered set F1 in
+ * the bake-off. User skill descriptions are user-authored, so they are flattened
+ * to one line and clipped: they may shape the yes/no answer, never the
+ * structure of the request.
  */
 export function buildDecisionQuestion(candidate: DecisionCandidate): DecisionQuestion {
-  const instructions = [
-    `Should the assistant follow the playbook "${candidate.trigger}" to answer the user's latest message?`,
-    'Answer yes only if the playbook clearly applies to what the user is asking for right now.',
-    `Playbook: ${clipDescription(candidate.description, DESCRIPTION_LIMIT)}`,
-  ].join(' ');
-  const examples = candidate.examples
-    .slice(0, MAX_EXAMPLES)
-    .map((example) => `"${clipDescription(example, EXAMPLE_LIMIT)}"`);
-  if (examples.length === 0) return { type: 'noul', instructions };
   return {
     type: 'noul',
-    instructions,
-    criteria: {
-      true: `The latest message asks for the kind of work this playbook covers, as in these requests: ${examples.join('; ')}.`,
-      false: `The latest message needs no "${candidate.trigger}" playbook: small talk, a direct answer, a plain continuation, or a different kind of task.`,
-    },
+    instructions: [
+      `Should the assistant follow the playbook "${candidate.trigger}" to answer the user's latest message?`,
+      'Answer yes only if the playbook clearly applies to what the user is asking for right now.',
+      `Playbook: ${clipDescription(candidate.description, DESCRIPTION_LIMIT)}`,
+    ].join(' '),
   };
 }
 

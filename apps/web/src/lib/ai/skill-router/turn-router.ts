@@ -46,8 +46,6 @@ export function routerCandidates({
   const builtins = BUILTIN_SKILLS.filter((skill) => isSkillEligible(skill, allowedToolNames)).map((skill) => ({
     trigger: skill.trigger,
     description: skill.description,
-    // Built-in skills ship no example requests: in the bake-off they lowered set F1.
-    examples: [],
     scope: 'builtin' as const,
   }));
   const userAndDrive = commands
@@ -55,7 +53,6 @@ export function routerCandidates({
     .map((command) => ({
       trigger: command.trigger,
       description: command.description,
-      examples: command.examples ?? [],
       scope: command.scope,
     }));
   return [...builtins, ...userAndDrive];

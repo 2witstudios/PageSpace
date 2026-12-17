@@ -31,12 +31,6 @@ export interface CommandSummary {
   /** Set on a precedence winner that hides a lower-precedence command. */
   shadows?: CommandScope;
   /**
-   * 3-5 example user requests the skill router indexes alongside the trigger
-   * and description. Only user and drive commands have them, generated when the
-   * command is saved; built-ins carry none. Never rendered into a prompt.
-   */
-  examples?: readonly string[];
-  /**
    * 'skill' marks a built-in with a code-shipped instruction body that the
    * model can load on demand (skill catalog + load_skill). Absent for plain
    * built-ins (/help) and for user/drive commands, whose bodies live in

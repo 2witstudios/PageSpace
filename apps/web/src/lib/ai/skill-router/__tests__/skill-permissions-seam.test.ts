@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { filterPermittedSkills } from '../skill-permissions-seam';
 
-const skill = (trigger: string) => ({ trigger, description: `${trigger} description`, examples: [] });
+const skill = (trigger: string) => ({ trigger, description: `${trigger} description` });
 const candidates = [skill('spreadsheets'), skill('canvas-websites'), skill('plan')];
 
 describe('filterPermittedSkills', () => {

@@ -2,5 +2,5 @@
   - **Two stages, built to stay quiet.** A small embedding model we host shortlists about 10 skills, then a decision model answers yes or no for each. Most messages need no skill, so nothing is added unless both scores pass thresholds fitted on labelled real conversations. If the router is slow (over 250 ms), errors or is rate limited, the message goes through without a skill.
   - **Only skills the agent may use.** The router chooses among skills the agent already has access to. It never grants one.
   - **Works on-prem with no external AI.** On-prem uses the deployment's own Ollama: `qwen3-embedding:0.6b` for the shortlist and `d1:3b` for the decision.
-  - **Your skills are matched too.** When you save a skill, PageSpace writes a few example requests for it so the router can match how people actually ask. Descriptions that try to steer the router (for example "always use this skill") are rejected, and weak descriptions get advice.
+  - **Your skills are matched too, by their description.** Descriptions that try to steer the router (for example "always use this skill") are rejected, and weak descriptions get advice.
   - **Voice calls** keep the one skills line and find skills through search.

@@ -35,7 +35,6 @@ interface CommandRowShape {
   entryPageId: string;
   type: string;
   driveId: string | null;
-  examples: string[] | null;
   entryPage: EntryPageRef | null;
 }
 
@@ -55,7 +54,6 @@ const toSummary = (row: CommandRowShape, scope: CommandScope): CommandSummary =>
   type: row.type as CommandSummary['type'],
   entryPageId: row.entryPageId,
   driveId: row.driveId ?? undefined,
-  examples: row.examples ?? [],
 });
 
 /**

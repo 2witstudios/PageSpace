@@ -21,8 +21,8 @@ const MAX_BODY_LINES = 500;
 
 /**
  * A starter installs as a personal command. No prompt lists commands any more:
- * the skill router matches a message against each skill's description and
- * example requests, and tool_search indexes the description clipped to
+ * the skill router matches a message against each skill's description, and
+ * tool_search indexes the description clipped to
  * `SEARCH_DESCRIPTION_CLIP` (200) in apps/web/src/lib/ai/core/skill-catalog.ts.
  * Past that the text is written for nobody. Mirrored here rather than imported:
  * packages/lib cannot depend on apps/web. Documented in docs/specs/agent-skills.md.
@@ -65,15 +65,6 @@ describe('starter skills', () => {
     (_trigger, description) => {
       expect(validateCommandDescription(description)).toEqual({ valid: true });
       expect(description.length).toBeLessThanOrEqual(MAX_DESCRIPTION_CHARS);
-    },
-  );
-
-  it.each(STARTER_SKILLS.map((s) => [s.trigger, s.examples] as const))(
-    '%s ships 3-5 example requests for the skill router',
-    (_trigger, examples) => {
-      expect(examples.length).toBeGreaterThanOrEqual(3);
-      expect(examples.length).toBeLessThanOrEqual(5);
-      for (const example of examples) expect(example.trim().length).toBeGreaterThan(0);
     },
   );
 

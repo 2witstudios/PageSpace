@@ -1,1 +1,0 @@
-ALTER TABLE "commands" ADD COLUMN "examples" jsonb DEFAULT '[]'::jsonb NOT NULL;

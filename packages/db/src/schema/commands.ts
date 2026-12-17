@@ -12,7 +12,6 @@ import {
   text,
   timestamp,
   boolean,
-  jsonb,
   index,
   unique,
   check,
@@ -45,10 +44,6 @@ export const commands = pgTable(
     entryPageId: text('entry_page_id')
       .notNull()
       .references(() => pages.id, { onDelete: 'cascade' }),
-
-    // 3-5 example user requests for the skill router's index, generated when
-    // the command is saved (lib/commands/skill-examples.ts). Empty until then.
-    examples: jsonb('examples').$type<string[]>().notNull().default([]),
 
     // 'document' in v1; 'prompt_template' and 'builtin' reserved for later
     type: text('type').notNull().default('document'),

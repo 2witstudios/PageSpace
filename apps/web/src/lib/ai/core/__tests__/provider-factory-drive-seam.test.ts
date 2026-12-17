@@ -36,7 +36,6 @@ const MAY_BE_NO_DRIVE: Record<string, string> = {
   'app/api/v1/chat/completions/route.ts': "the session the completion runs in (its spend drive, else the agent page's drive: never null), and the agent page's drive is always named as a content drive (D-OW-64)",
   'lib/ai/core/compaction/compaction-service.ts': "conversation compaction runs in its turn's spend drive (spendDriveId), none for personal spend",
   'lib/ai/tools/agent-communication-tools.ts': "ask_agent: the caller's spend drive (none for personal spend), and the consulted agent's drive is always named as a content drive",
-  'lib/commands/skill-examples.ts': "a skill's example requests run in the skill's drive, else its entry page's drive; none for a personal skill with no page",
   'lib/ai/tools/image-generation-tools.ts': "the turn's spend drive (none for personal spend), and the destination drive is named as a content drive",
 };
 

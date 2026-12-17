@@ -1,5 +1,5 @@
 /**
- * Bake-off plumbing (pure): the dev/test split, the leakage guard, the
+ * Bake-off plumbing (pure): the dev/test split, the
  * eval-harness prediction shape, latency percentiles and the report. The CLI
  * (apps/web/scripts/skill-router-bakeoff.ts) does the I/O.
  */
@@ -19,30 +19,6 @@ export function splitOf(conversationId: string): Split {
 /** A turn's published split (eval-harness `router-eval.jsonl`) when it carries one, else the hash split. */
 export function splitOfTurn(turn: { readonly conversationId: string; readonly split?: Split }): Split {
   return turn.split ?? splitOf(turn.conversationId);
-}
-
-const normalize = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
-
-/** Shorter shared text than this is coincidence ("go ahead"), not a leaked example. */
-const MIN_LEAK_CHARS = 20;
-
-/**
- * Turns that overlap an indexed example request would be scored against
- * themselves. Drop a turn when it equals an example, contains one, or is
- * quoted inside one (examples are often a verbatim opening sentence), so real
- * phrasing used as an example can never inflate the eval.
- */
-export function dropLeakedTurns<T extends { text: string }>(turns: readonly T[], examples: readonly string[]): T[] {
-  const indexed = [...new Set(examples.map(normalize))];
-  return turns.filter((turn) => {
-    const text = normalize(turn.text);
-    return !indexed.some(
-      (example) =>
-        example === text ||
-        (example.length >= MIN_LEAK_CHARS && text.includes(example)) ||
-        (text.length >= MIN_LEAK_CHARS && example.includes(text)),
-    );
-  });
 }
 
 /** eval-harness `score` input: [{ id, candidates: [{ skill, p }] }], with the stage-A floor applied. */

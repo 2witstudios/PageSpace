@@ -4,7 +4,7 @@
  * two-stage router (stage A embeddings + stage B decision model), fit the
  * thresholds on the dev split and report the held-out test split.
  *
- *   # the candidate skills: the current registry, or a JSON file [{trigger, description, examples, kind}]
+ *   # the candidate skills: the current registry, or a JSON file [{trigger, description, kind}]
  *   bun scripts/skill-router-bakeoff.ts dump-skills --out skills.json
  *
  *   # one run per decider; resumable (skips ids already in --out)
@@ -41,7 +41,7 @@ import { shortlist, SHORTLIST_SIZE } from '@/lib/ai/skill-router/shortlist';
 import { buildRouterQuery } from '@/lib/ai/skill-router/query';
 import { skillDocumentText, type SkillDocument } from '@/lib/ai/skill-router/skill-document';
 import type { ScoredTurn } from '@/lib/ai/skill-router/eval/metrics';
-import { dropLeakedTurns, renderBakeoffReport, toHarnessPredictions } from '@/lib/ai/skill-router/eval/bakeoff';
+import { renderBakeoffReport, toHarnessPredictions } from '@/lib/ai/skill-router/eval/bakeoff';
 import { fitThresholds } from '@/lib/ai/skill-router/eval/metrics';
 import { splitOfTurn, type Split } from '@/lib/ai/skill-router/eval/bakeoff';
 
@@ -87,7 +87,6 @@ function registrySkills(): CandidateSkill[] {
   return BUILTIN_SKILLS.map((s) => ({
     trigger: s.trigger,
     description: s.description,
-    examples: [],
     kind: 'builtin' as const,
   }));
 }
@@ -121,11 +120,7 @@ async function cmdScore(flags: Flags) {
     ? JSON.parse(await readFile(one(flags, 'skills'), 'utf8'))
     : registrySkills();
   const allRows = await readJsonl<EvalRow>(one(flags, 'eval'));
-  const unleaked = dropLeakedTurns(
-    allRows.map((r) => ({ ...r, text: r.query })),
-    skills.flatMap((s) => s.examples),
-  );
-  const turns = unleaked.slice(0, Number(one(flags, 'limit', '1000000')));
+  const turns = allRows.map((r) => ({ ...r, text: r.query })).slice(0, Number(one(flags, 'limit', '1000000')));
   const out = one(flags, 'out');
   const done = new Set((await readJsonl<ScoredRow>(out)).map((r) => r.id));
 
@@ -141,7 +136,7 @@ async function cmdScore(flags: Flags) {
   }
   const byTrigger = new Map(skills.map((s) => [s.trigger, s]));
 
-  console.log(`${turns.length} labelled turns (${allRows.length - unleaked.length} dropped as example leaks), ${done.size} already scored`);
+  console.log(`${turns.length} labelled turns, ${done.size} already scored`);
   let finished = 0;
   await mapLimit(turns.filter((t) => !done.has(t.id)), Number(one(flags, 'concurrency', '4')), async (turn) => {
     const messages = [
@@ -181,7 +176,7 @@ async function cmdReport(flags: Flags) {
     const [name, path] = spec.split('=');
     loaded.push({ name, rows: await readJsonl<ScoredRow>(path) });
   }
-  // Compare every run on the same turns: a run with examples drops the turns its examples leak.
+  // Compare every run on the same turns: a resumed or partial run may have scored fewer.
   const common = loaded.reduce<Set<string> | null>(
     (ids, run) => (ids ? new Set(run.rows.map((r) => r.id).filter((id) => ids.has(id))) : new Set(run.rows.map((r) => r.id))),
     null,

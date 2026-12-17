@@ -7,7 +7,6 @@
 export interface DecisionCandidate {
   readonly trigger: string;
   readonly description: string;
-  readonly examples: readonly string[];
 }
 
 export interface DecisionResult {

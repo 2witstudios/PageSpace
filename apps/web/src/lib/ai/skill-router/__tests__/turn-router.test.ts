@@ -19,11 +19,11 @@ import type { ToolExecutionContext } from '@/lib/ai/core/types';
 const ctx = { userId: 'u1' } as ToolExecutionContext;
 
 describe('routerCandidates', () => {
-  it('offers the eligible built-in skills plus the user and drive commands, with their examples', () => {
+  it('offers the eligible built-in skills plus the user and drive commands', () => {
     const candidates = routerCandidates({
       allowedToolNames: ['load_skill', 'create_page', 'replace_lines'],
       commands: [
-        { id: 'c1', trigger: 'release-notes', description: 'Writes release notes.', scope: 'user', type: 'document', examples: ['draft the notes'] },
+        { id: 'c1', trigger: 'release-notes', description: 'Writes release notes.', scope: 'user', type: 'document' },
         { id: 'builtin:help', trigger: 'help', description: 'x', scope: 'builtin', type: 'builtin' },
       ],
     });
@@ -34,7 +34,6 @@ describe('routerCandidates', () => {
     expect(candidates.find((c) => c.trigger === 'release-notes')).toEqual({
       trigger: 'release-notes',
       description: 'Writes release notes.',
-      examples: ['draft the notes'],
       scope: 'user',
     });
   });
@@ -101,7 +100,7 @@ describe('buildRoutedSkillsPrompt', () => {
 describe('startTurnSkillRouting', () => {
   it('abstains without calling anything when no router is configured', async () => {
     const outcome = await startTurnSkillRouting(
-      { messages: [], candidates: [{ trigger: 'a', description: 'd', examples: [] }], exclude: new Set(), log: { surface: 'page', conversationId: 'c' } },
+      { messages: [], candidates: [{ trigger: 'a', description: 'd' }], exclude: new Set(), log: { surface: 'page', conversationId: 'c' } },
       { router: null },
     );
     expect(outcome).toMatchObject({ status: 'no-router', selected: [] });
@@ -113,8 +112,8 @@ describe('startTurnSkillRouting', () => {
       {
         messages: [],
         candidates: [
-          { trigger: 'a', description: 'd', examples: [] },
-          { trigger: 'b', description: 'd', examples: [] },
+          { trigger: 'a', description: 'd' },
+          { trigger: 'b', description: 'd' },
         ],
         exclude: new Set(['a']),
         log: { surface: 'global', conversationId: 'c' },
@@ -126,7 +125,7 @@ describe('startTurnSkillRouting', () => {
 
   it('turns an unexpected router throw into an error outcome', async () => {
     const outcome = await startTurnSkillRouting(
-      { messages: [], candidates: [{ trigger: 'a', description: 'd', examples: [] }], exclude: new Set(), log: { surface: 'page', conversationId: 'c' } },
+      { messages: [], candidates: [{ trigger: 'a', description: 'd' }], exclude: new Set(), log: { surface: 'page', conversationId: 'c' } },
       { router: { route: async () => { throw new Error('boom'); } } },
     );
     expect(outcome).toMatchObject({ status: 'error', selected: [] });

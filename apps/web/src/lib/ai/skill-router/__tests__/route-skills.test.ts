@@ -7,9 +7,9 @@ import type { Decider } from '../deciders/types';
 const user = (text: string): UIMessage => ({ id: text, role: 'user', parts: [{ type: 'text', text }] });
 
 const skills = [
-  { trigger: 'canvas-websites', description: 'Builds websites.', examples: ['landing page'] },
-  { trigger: 'spreadsheets', description: 'Edits sheets.', examples: ['budget'] },
-  { trigger: 'task-management', description: 'Tasks.', examples: ['todo'] },
+  { trigger: 'canvas-websites', description: 'Builds websites.' },
+  { trigger: 'spreadsheets', description: 'Edits sheets.' },
+  { trigger: 'task-management', description: 'Tasks.' },
 ];
 
 /** Embeds by keyword: a query mentioning "site" points at canvas-websites. */

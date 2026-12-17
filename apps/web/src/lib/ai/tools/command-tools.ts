@@ -1,6 +1,5 @@
 import { tool } from 'ai';
 import { lintSkillDescription } from '@pagespace/lib/commands/skill-description-lint';
-import { refreshCommandExamples } from '@/lib/commands/skill-examples';
 import { z } from 'zod';
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray, ne, or } from '@pagespace/db/operators';
@@ -168,8 +167,6 @@ export const commandTools = {
           .returning();
 
         if (commandDriveId !== null) void broadcastCommandChange(commandDriveId);
-        // The skill router indexes examples; generated off the request path.
-        void refreshCommandExamples(created.id, userId);
 
         return {
           success: true,
@@ -274,9 +271,6 @@ export const commandTools = {
           .returning();
 
         if (command.driveId !== null) void broadcastCommandChange(command.driveId);
-        if (updateData.description !== undefined || updateData.entryPageId !== undefined) {
-          void refreshCommandExamples(updated.id, userId);
-        }
 
         return {
           success: true,

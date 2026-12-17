@@ -2,8 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { createRerankerDecider, rerankDocument } from '../deciders/reranker';
 
 const candidates = [
-  { trigger: 'a', description: 'Does A.', examples: ['please a'] },
-  { trigger: 'b', description: 'Does B.', examples: [] },
+  { trigger: 'a', description: 'Does A.' },
+  { trigger: 'b', description: 'Does B.' },
 ];
 
 describe('reranker decider (TEI /rerank, CPU, no GPU)', () => {

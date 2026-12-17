@@ -22,8 +22,8 @@ const env = {
 };
 
 const skills = [
-  { trigger: 'canvas-websites', description: 'Builds websites and landing pages.', examples: ['make me a landing page'] },
-  { trigger: 'spreadsheets', description: 'Edits sheet cells and formulas.', examples: ['add a totals row'] },
+  { trigger: 'canvas-websites', description: 'Builds websites and landing pages.' },
+  { trigger: 'spreadsheets', description: 'Edits sheet cells and formulas.' },
 ];
 const user = (text: string): UIMessage => ({ id: text, role: 'user', parts: [{ type: 'text', text }] });
 
