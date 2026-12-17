@@ -257,6 +257,17 @@ describe('RootLayout viewport', () => {
     });
   });
 
+  test('on-screen keyboard', async () => {
+    const { viewport } = await import('./layout');
+
+    assert({
+      given: 'the root viewport',
+      should: 'let the on-screen keyboard resize the layout viewport (Chrome/Firefox Android), so 100dvh ends at the keyboard there',
+      actual: viewport.interactiveWidget,
+      expected: 'resizes-content',
+    });
+  });
+
   test('pinch zoom', async () => {
     const { viewport } = await import('./layout');
 
