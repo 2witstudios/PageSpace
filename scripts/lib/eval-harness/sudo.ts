@@ -14,6 +14,7 @@
  *   enabledTools: bash, readFile, read_page
  *   model: glm:glm-5.3                        # provider:model, as stored on an agent
  *   systemPrompt: You are the release manager.
+ *   maxSteps: 6                               # optional; this file's step cap, over --max-steps
  *   """
  *
  *   fixtures = """                            # optional recorded tool results
@@ -49,6 +50,8 @@ export interface SudoScenario {
   skills: string[];
   contextImports: string[];
   agent: ScenarioAgent;
+  /** The file's own step cap (agent block `maxSteps:`); every run of it uses this, over --max-steps. */
+  maxSteps: number | null;
   fixtures: ScenarioFixture[];
   userPrompt: string;
   assertions: string[];
@@ -83,9 +86,10 @@ const bool = (file: string, key: string, value: string): boolean => {
   throw new SudoParseError(file, `agent.${key} must be true or false, got "${value}"`);
 };
 
-function parseAgent(file: string, text: string | null): ScenarioAgent {
+function parseAgent(file: string, text: string | null): { agent: ScenarioAgent; maxSteps: number | null } {
   const agent: ScenarioAgent = { ...DEFAULT_SCENARIO_AGENT };
-  if (!text) return agent;
+  let maxSteps: number | null = null;
+  if (!text) return { agent, maxSteps };
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (!line) continue;
@@ -121,11 +125,17 @@ function parseAgent(file: string, text: string | null): ScenarioAgent {
         agent.model = value.slice(colon + 1);
         break;
       }
+      case 'maxSteps': {
+        const n = Number(value);
+        if (!Number.isInteger(n) || n < 1) throw new SudoParseError(file, 'agent.maxSteps must be a positive integer');
+        maxSteps = n;
+        break;
+      }
       default:
         throw new SudoParseError(file, `unknown agent key "${key}"`);
     }
   }
-  return agent;
+  return { agent, maxSteps };
 }
 
 function parseFixtures(file: string, text: string | null): ScenarioFixture[] {
@@ -158,10 +168,12 @@ export function parseSudo(file: string, source: string): SudoScenario {
   const outside = source.replace(/"""[\s\S]*?"""/g, '');
   const assertions = [...outside.matchAll(/^\s*-\s+(Given .+)$/gim)].map((m) => m[1].trim());
   if (assertions.length === 0) throw new SudoParseError(file, 'no "- Given X, should Y" assertions');
+  const { agent, maxSteps } = parseAgent(file, block(source, 'agent'));
   return {
     skills: imports.filter((i) => i.startsWith('skill:')).map((i) => i.slice('skill:'.length)),
     contextImports: imports.filter((i) => !i.startsWith('skill:')),
-    agent: parseAgent(file, block(source, 'agent')),
+    agent,
+    maxSteps,
     fixtures: parseFixtures(file, block(source, 'fixtures')),
     userPrompt,
     assertions,
@@ -209,7 +221,7 @@ export function scenarioJobs(
     timezone: 'UTC',
     codeExecutionEnabled: true,
     recordedConversation: recorded.length > 0 ? [{ parts: recorded }] : [],
-    maxSteps: options.maxSteps,
+    maxSteps: scenario.maxSteps ?? options.maxSteps,
     executor: 'fixtures' as const,
     ...(options.modelOverride && { modelOverride: options.modelOverride }),
   }));

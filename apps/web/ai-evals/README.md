@@ -88,6 +88,7 @@ webSearchEnabled: false
 enabledTools: read_page, create_page       # optional allowlist; omit for every tool
 model: glm:glm-5.3                         # provider:model as stored on an agent; omit for the platform default
 systemPrompt: You are the release agent.   # optional owner prompt (a blank slate, as in the product)
+maxSteps: 6                                # optional step cap for this file; overrides --max-steps, so every comparison runs it the same
 """
 
 fixtures = """                             # what tools return; a call no fixture covers fails with a no-fixture error

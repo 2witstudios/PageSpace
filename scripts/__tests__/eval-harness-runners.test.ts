@@ -519,3 +519,19 @@ describe('preloaded skills', () => {
     expect(job.agent.preloadSkills).toBeUndefined();
   });
 });
+
+describe('per-scenario step cap', () => {
+  const src = (agent: string) => `agent = """\n${agent}\n"""\n\nuserPrompt = """\nhi\n"""\n\n- Given a, should b\n`;
+  it('given maxSteps in the agent block, should run every job with it, over the CLI default', () => {
+    const jobs = scenarioJobs('x.sudo', parseSudo('x.sudo', src('maxSteps: 6')), { runs: 2, maxSteps: 12, now: 5 });
+    expect(jobs.map((j) => j.maxSteps)).toEqual([6, 6]);
+  });
+  it('given no maxSteps, should use the CLI default', () => {
+    const [job] = scenarioJobs('x.sudo', parseSudo('x.sudo', src('toolExposureMode: search')), { runs: 1, maxSteps: 12, now: 5 });
+    expect(job.maxSteps).toBe(12);
+  });
+  it('given a non-positive or non-integer maxSteps, should reject the file', () => {
+    expect(() => parseSudo('x.sudo', src('maxSteps: 0'))).toThrow(SudoParseError);
+    expect(() => parseSudo('x.sudo', src('maxSteps: lots'))).toThrow(SudoParseError);
+  });
+});
