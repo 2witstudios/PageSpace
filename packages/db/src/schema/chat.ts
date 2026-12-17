@@ -13,7 +13,7 @@ import { createId } from '@paralleldrive/cuid2';
 export interface ChannelCommandExecution {
   label: string;
   status: 'used' | 'skipped';
-  reason?: 'page_trashed' | 'no_access' | 'not_found' | 'disabled';
+  reason?: 'page_trashed' | 'no_access' | 'not_found' | 'disabled' | 'not_allowed';
   entryPageTitle?: string;
 }
 
