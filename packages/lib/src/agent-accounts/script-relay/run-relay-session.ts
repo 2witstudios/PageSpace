@@ -18,6 +18,7 @@
 import type { HttpRequestToolResult } from '../to-http-request-tool-result';
 import type { DuplexExec } from '../../services/sandbox/sandbox-client/types';
 import { createLineSplitter, encodeHostResponse, parseGuestFrame, RELAY_MAX_FRAME_BYTES } from './relay-frames';
+import { decideRelayRequest, RELAY_MAX_REQUESTS_PER_RUN, type RelayRequest, type RelayRequestRefusal } from './decide-relay-request';
 
 export { RELAY_MAX_FRAME_BYTES };
 
@@ -26,7 +27,6 @@ export { RELAY_MAX_FRAME_BYTES };
  * that overruns it still hears relay_limit_reached for a while; past this, the run is ended.
  */
 export const RELAY_MAX_REQUEST_FRAMES = 2 * RELAY_MAX_REQUESTS_PER_RUN;
-import { decideRelayRequest, RELAY_MAX_REQUESTS_PER_RUN, type RelayRequest, type RelayRequestRefusal } from './decide-relay-request';
 
 export type { DuplexExec };
 
