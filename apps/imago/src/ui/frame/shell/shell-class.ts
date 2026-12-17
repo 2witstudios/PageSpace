@@ -24,11 +24,3 @@ export const railClass =
 
 /** The object and chat columns inside their panes. */
 export const columnClass = 'flex h-full w-full min-w-0 flex-col';
-
-/**
- * The frame above a phone. viewport-fit=cover draws the page under the iOS app's status bar and
- * home indicator (and a landscape iPhone's notch): frame-safe-area insets it by them, with the
- * spine's blue running underneath. Every inset is 0 where nothing covers the page (a desktop
- * browser, Electron). The phone frame pads itself with the phone-safe-* utilities instead.
- */
-export const shellFrameClass = `${shellClass} frame-safe-area`;

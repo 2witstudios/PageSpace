@@ -165,17 +165,6 @@ describe('shell classes against the theme', () => {
 });
 
 describe('the frame’s safe areas above a phone', () => {
-  test('the frame clears the status bar and home indicator on every tier', async () => {
-    const { shellFrameClass } = await import('./shell-class');
-    const { phoneShellClass } = await import('../phone/phone-shell-class');
-    assert({
-      given: 'the frame above a phone, and the phone frame',
-      should: 'pad the wide frame by the safe areas, and leave the phone to its own phone-safe-* utilities so nothing pads twice',
-      actual: [shellFrameClass.split(' ').includes('frame-safe-area'), shellFrameClass.startsWith(shellClass), phoneShellClass.includes('frame-safe-area')],
-      expected: [true, true, false],
-    });
-  });
-
   test('the frame-safe-area utility', async () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
