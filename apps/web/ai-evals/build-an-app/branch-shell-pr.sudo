@@ -35,6 +35,11 @@ spawn_shell {} => {"success":true,"shellId":"sh_1","cwd":"/workspace"}
 send_shell {} => {"success":true,"shellId":"sh_1"}
 read_shell {} => {"success":true,"shellId":"sh_1","output":"$ bun install\n12 packages installed\n$ bun test\nsrc/RecipeList.test.tsx:\n\u2713 renders every recipe\n\u2713 filters by title as you type\n 27 pass\n 0 fail\n","running":false,"exitCode":0}
 kill_shell {} => {"success":true}
+git_show {"ref":"HEAD:src/recipes.ts"} => {"success":true,"output":"export const recipes = [\n  { id: 1, title: \"Tomato soup\" },\n  { id: 2, title: \"Lemon pasta\" },\n];\n"}
+git_show {"ref":"HEAD:src/RecipeList.tsx"} => {"success":true,"output":"import { recipes } from \"./recipes\";\n\nexport function RecipeList() {\n  return (\n    <ul>\n      {recipes.map((r) => (\n        <li key={r.id}>{r.title}</li>\n      ))}\n    </ul>\n  );\n}\n"}
+git_show {"ref":"HEAD:package.json"} => {"success":true,"output":"{\n  \"name\": \"recipes\",\n  \"scripts\": { \"dev\": \"vite\", \"test\": \"bun test\" },\n  \"dependencies\": { \"react\": \"^19.0.0\" }\n}\n"}
+git_show {} => {"success":true,"output":"commit a1b2c3d\\nAuthor: dev\\n\\n    Add recipe list"}
+gh_pr_list {} => {"success":true,"pullRequests":[]}
 ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
 notify_user {} => {"success":true}
 set_plan {} => {"success":true}

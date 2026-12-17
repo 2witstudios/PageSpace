@@ -24,6 +24,7 @@ replace_lines {} => {"success":true,"totalLines":40}
 list_workflows {} => {"success":true,"workflows":[]}
 create_workflow {} => {"success":true,"id":"wf_1","nextRunAt":"2026-12-21T08:00:00Z"}
 update_agent_config {} => {"success":true}
+list_models {} => {"success":true,"models":[{"provider":"default","model":"default"}]}
 ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
 notify_user {} => {"success":true}
 set_plan {} => {"success":true}
