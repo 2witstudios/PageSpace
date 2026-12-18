@@ -46,7 +46,7 @@ type HttpRequestRendererProps = {
 };
 
 /** The approval card: a person approves THIS exact request (its digest) once, from their own session. */
-function ApprovalCard({ approval }: { readonly approval: NonNullable<HttpRequestToolOutput['approval']> }) {
+export function AccountApprovalCard({ approval }: { readonly approval: NonNullable<HttpRequestToolOutput['approval']> }) {
   const [state, setState] = useState<'idle' | 'sending' | 'approved' | 'failed'>('idle');
   const { subject } = approval;
   const approve = async () => {
@@ -134,7 +134,7 @@ function ApprovalCard({ approval }: { readonly approval: NonNullable<HttpRequest
  * exact request, or the refusal's guidance. Never shows a credential: none is ever in the result.
  */
 export const HttpRequestRenderer: React.FC<HttpRequestRendererProps> = memo(function HttpRequestRenderer({ method, url, output }) {
-  if (output.error === 'approval_required' && output.approval) return <ApprovalCard approval={output.approval} />;
+  if (output.error === 'approval_required' && output.approval) return <AccountApprovalCard approval={output.approval} />;
   const ok = output.ok === true;
   return (
     <div className="rounded-lg border bg-card overflow-hidden my-2 shadow-sm">
@@ -179,7 +179,7 @@ export type SshCommandToolOutput = {
 
 /** SshCommandRenderer — an `ssh_exec` call (slice 5): the approval card, the command's output and exit code, or the refusal's guidance. */
 export const SshCommandRenderer: React.FC<{ readonly command?: string; readonly output: SshCommandToolOutput }> = memo(function SshCommandRenderer({ command, output }) {
-  if (output.error === 'approval_required' && output.approval) return <ApprovalCard approval={output.approval} />;
+  if (output.error === 'approval_required' && output.approval) return <AccountApprovalCard approval={output.approval} />;
   const ok = output.ok === true;
   return (
     <div className="rounded-lg border bg-card overflow-hidden my-2 shadow-sm">
@@ -226,7 +226,7 @@ export type BrowserLoginToolOutput = {
  * which fields it filled, or the refusal's guidance. There is no password to show: none is ever in the result.
  */
 export const BrowserLoginRenderer: React.FC<{ readonly origin?: string; readonly output: BrowserLoginToolOutput }> = memo(function BrowserLoginRenderer({ origin, output }) {
-  if (output.error === 'approval_required' && output.approval) return <ApprovalCard approval={output.approval} />;
+  if (output.error === 'approval_required' && output.approval) return <AccountApprovalCard approval={output.approval} />;
   const ok = output.ok === true;
   const site = output.site ?? origin?.replace(/^https:\/\//, '');
   const filled = output.filled === undefined ? [] : [output.filled.username && 'username', output.filled.password && 'password', output.filled.totp && 'authenticator code'].filter((part): part is string => typeof part === 'string');

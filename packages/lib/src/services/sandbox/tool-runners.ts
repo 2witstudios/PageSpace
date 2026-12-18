@@ -54,6 +54,11 @@ import type { ExecDenyReason } from '../../env-bridge/decide-execution';
 import { wasDisconnectedBeforeStart, SandboxCommandTimeoutError, SandboxOutputLimitError } from './sandbox-client/operation-errors';
 import { findSentinel } from './sandbox-client/stdout-sentinel';
 import type { CodeExecutionAuditInput, CodeExecutionAnomaly } from './audit';
+import { relayLaunch } from '../../agent-accounts/script-relay/guest-stub';
+import { runRelaySession, type RelaySessionResult } from '../../agent-accounts/script-relay/run-relay-session';
+import { summarizeRelayRun, type RelayRunSummary } from '../../agent-accounts/script-relay/summarize-relay-run';
+import type { RelayRequest } from '../../agent-accounts/script-relay/decide-relay-request';
+import type { HttpRequestToolResult } from '../../agent-accounts/to-http-request-tool-result';
 import type { UsageTrackingOutcome } from '../../monitoring/ai-monitoring';
 import { ORG_COMPUTE_REFUSAL_MESSAGES, isOrgComputeRefusal, type ComputeCharge, type OrgComputeGateRefusal } from '../../billing/compute-charge';
 
@@ -567,6 +572,8 @@ export type SandboxToolDenialReason =
    * The message points to the permission controls on the paired computer.
    */
   | 'local_machine_denied'
+  | 'account_relay_unavailable'
+  | 'account_relay_protocol'
   | 'error';
 
 /**
@@ -609,10 +616,25 @@ export function nameEnvironmentOnResult<T extends object>(
 }
 
 /** A failure that carries the daemon's challenge id (only `local_approval_required` does). */
-export type SandboxToolFailure = { success: false; error: string; reason: SandboxToolDenialReason; challengeId?: string; envId?: string };
+export type SandboxToolFailure = {
+  success: false;
+  error: string;
+  reason: SandboxToolDenialReason;
+  challengeId?: string;
+  envId?: string;
+  /** A relayed run (ADR 0012) that failed still reports the account requests it made. */
+  accounts?: RelayRunSummary;
+};
+
+/** The account relay for one `bash` run (ADR 0012): the declared accounts and the authority the requests go to. */
+export interface BashAccountRelay {
+  readonly accountIds: readonly string[];
+  /** Authorizes and sends one script request exactly as the `http_request` tool would, for this run's caller. */
+  readonly forward: (request: RelayRequest) => Promise<HttpRequestToolResult>;
+}
 
 export type BashToolResult =
-  | { success: true; stdout: string; stderr: string; exitCode: number; truncated: boolean }
+  | { success: true; stdout: string; stderr: string; exitCode: number; truncated: boolean; accounts?: RelayRunSummary }
   | SandboxToolFailure;
 
 export type WriteFileToolResult =
@@ -732,6 +754,9 @@ export const DENIAL_MESSAGES: Record<SandboxToolDenialReason, string> = {
   local_machine_denied:
     "The person's own computer refused this request under its policy file (~/.pagespace/env-policy.json on that machine). "
     + 'Retrying will not help — tell the person what was refused and how to fix it.',
+  account_relay_unavailable:
+    'Scripts cannot use accounts in this environment (it needs python3 and a cloud sandbox), so nothing ran. Run it without accounts, or make the calls with http_request.',
+  account_relay_protocol: 'The script broke the account relay protocol, so the run was stopped. Requests it already made are listed in accounts.',
   error: 'Code execution could not be completed.',
 };
 
@@ -1292,6 +1317,7 @@ export async function runBashInSandbox({
   timeoutMs,
   ctx,
   deps,
+  relay,
 }: {
   command: string;
   cwd?: string;
@@ -1299,6 +1325,8 @@ export async function runBashInSandbox({
   timeoutMs?: number;
   ctx: SandboxActorContext;
   deps: SandboxRunDeps;
+  /** Run under the account relay (ADR 0012). The caller has already admitted it (`decideRelayAdmission`). */
+  relay?: BashAccountRelay;
 }): Promise<BashToolResult> {
   if (!deps.isEnabled()) return fail('kill_switch_off');
 
@@ -1350,6 +1378,11 @@ export async function runBashInSandbox({
     const checkpointed = await maybeCheckpointBeforeBatch({ ctx, deps, sandbox: session.sandbox });
     if (!checkpointed.ok) return fail(checkpointed.reason);
 
+    const effectiveTimeoutMs = Math.min(Math.max(timeoutMs ?? SANDBOX_TIMEOUT_MS, 1), SANDBOX_MAX_TIMEOUT_MS);
+    if (relay !== undefined) {
+      return await runRelayedBash({ command, cwd: resolvedCwd, timeoutMs: effectiveTimeoutMs, ctx, deps, session, relay });
+    }
+
     const startedAt = deps.now();
     let run: SandboxRunResult;
     try {
@@ -1358,7 +1391,7 @@ export async function runBashInSandbox({
         args: ['-c', command],
         cwd: resolvedCwd,
         env: deps.buildEnv(),
-        timeoutMs: Math.min(Math.max(timeoutMs ?? SANDBOX_TIMEOUT_MS, 1), SANDBOX_MAX_TIMEOUT_MS),
+        timeoutMs: effectiveTimeoutMs,
         maxBytes: SANDBOX_MAX_OUTPUT_BYTES,
       });
     } catch (error) {
@@ -1423,6 +1456,78 @@ export async function runBashInSandbox({
     session.release();
   }
   });
+}
+
+/**
+ * The relayed half of `runBashInSandbox` (ADR 0012): the command runs under the
+ * guest stub on the sandbox's duplex exec, and every request the script makes
+ * is answered by `relay.forward`. Output is screened and capped exactly like
+ * the batch path; the result adds a body-free summary of the requests, on
+ * failure too, because a request the plane already sent is a fact the agent
+ * must not lose. A substrate without a duplex exec refuses; nothing weaker is
+ * tried.
+ */
+async function runRelayedBash({
+  command,
+  cwd,
+  timeoutMs,
+  ctx,
+  deps,
+  session,
+  relay,
+}: {
+  command: string;
+  cwd: string;
+  timeoutMs: number;
+  ctx: SandboxActorContext;
+  deps: SandboxRunDeps;
+  session: { sandbox: ExecutableSandbox; workspaceId: string };
+  relay: BashAccountRelay;
+}): Promise<BashToolResult> {
+  if (session.sandbox.openDuplexExec === undefined) return fail('account_relay_unavailable');
+  const launch = relayLaunch(command);
+  const startedAt = deps.now();
+  let relayed: RelaySessionResult;
+  try {
+    const exec = session.sandbox.openDuplexExec({ cmd: launch.cmd, args: launch.args, cwd, env: deps.buildEnv() });
+    relayed = await runRelaySession({ exec, declaredAccountIds: relay.accountIds, forward: relay.forward, timeoutMs, maxOutputBytes: SANDBOX_MAX_OUTPUT_BYTES });
+  } catch (error) {
+    await safeAudit(deps, ctx, { profile: 'account-relay', code: command, exitCode: null, durationMs: deps.now().getTime() - startedAt.getTime(), anomaly: 'timeout' });
+    return reportOperationFailure(error, ctx, deps, session);
+  }
+  const durationMs = deps.now().getTime() - startedAt.getTime();
+  const accounts = summarizeRelayRun(relayed.requests);
+  const auditCode = `${command}\n# account relay: ${JSON.stringify(accounts.byAccount)}`;
+  if (relayed.outcome !== 'exited' || relayed.exitCode === null) {
+    const reason: SandboxToolDenialReason =
+      relayed.outcome === 'timeout' ? 'execution_timeout' : relayed.outcome === 'protocol_violation' ? 'account_relay_protocol' : 'execution_uncertain';
+    await safeAudit(deps, ctx, { profile: 'account-relay', code: auditCode, exitCode: null, durationMs, anomaly: 'timeout' });
+    return { ...fail(reason), accounts };
+  }
+  if (relayed.relayNeverStarted) {
+    await safeAudit(deps, ctx, { profile: 'account-relay', code: auditCode, exitCode: relayed.exitCode, durationMs, anomaly: anomalyForExit(relayed.exitCode) });
+    return { ...fail('account_relay_unavailable'), accounts };
+  }
+  const screenedStdout = deps.screenOutput ? await deps.screenOutput(relayed.stdout) : relayed.stdout;
+  const screenedStderr = deps.screenOutput ? await deps.screenOutput(relayed.stderr) : relayed.stderr;
+  const stdout = truncateToBytes({ text: screenedStdout, maxBytes: SANDBOX_MAX_OUTPUT_BYTES });
+  const stderr = truncateToBytes({ text: screenedStderr, maxBytes: SANDBOX_MAX_OUTPUT_BYTES });
+  await safeAudit(deps, ctx, { profile: 'account-relay', code: auditCode, exitCode: relayed.exitCode, durationMs, anomaly: anomalyForExit(relayed.exitCode) });
+  void safeNotifyShellActivity(deps, {
+    workspaceId: session.workspaceId,
+    command,
+    output: [stdout.text, stderr.text].filter((text) => text.length > 0).join('\n'),
+    exitCode: relayed.exitCode,
+    agentLabel: ctx.actorDisplayName ?? 'AI agent',
+  });
+  return {
+    success: true,
+    stdout: stdout.text,
+    stderr: stderr.text,
+    exitCode: relayed.exitCode,
+    truncated: relayed.truncated || stdout.truncated || stderr.truncated,
+    accounts,
+  };
 }
 
 export async function writeSandboxFile({

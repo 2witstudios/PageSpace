@@ -88,6 +88,8 @@ const DENIAL_STATUS: Record<SandboxToolDenialReason, number> = {
   execution_timeout: 504,
   output_limit: 422,
   execution_failed: 500,
+  account_relay_unavailable: 409,
+  account_relay_protocol: 502,
   error: 500,
 };
 

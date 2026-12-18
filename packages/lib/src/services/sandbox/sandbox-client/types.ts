@@ -81,6 +81,29 @@ export interface FsOpOptions {
  * The runners reconnect to this via `client.get` after the lifecycle gate has
  * authorized the conversation.
  */
+/** Arguments for a server-opened exec whose stdin stays open (the account relay, ADR 0012). */
+export interface DuplexExecArgs {
+  cmd: string;
+  args?: readonly string[];
+  cwd?: string;
+  env?: Record<string, string>;
+}
+
+/**
+ * A server-opened exec with a live stdin, streaming its output: the channel
+ * the account relay rides (ADR 0012). Opened by the SERVER on the provider's
+ * authenticated channel; nothing the guest sends identifies it. The caller
+ * owns timeouts and byte caps.
+ */
+export interface DuplexExec {
+  write(data: string): void;
+  onStdout(listener: (chunk: Buffer) => void): void;
+  onStderr(listener: (chunk: Buffer) => void): void;
+  onExit(listener: (code: number) => void): void;
+  onError(listener: (error: unknown) => void): void;
+  kill(): void;
+}
+
 export interface ExecutableSandbox extends SandboxHandle {
   /**
    * What the substrate behind this sandbox can actually serve, carried across
@@ -106,6 +129,12 @@ export interface ExecutableSandbox extends SandboxHandle {
    * rejects on failure; the caller decides fail-open policy.
    */
   createCheckpoint(comment: string): Promise<void>;
+  /**
+   * Open a duplex exec (ADR 0012). ABSENT means the substrate cannot host the
+   * account relay (a local environment's bridge has no mid-run channel), and
+   * callers refuse the relay rather than fall back to anything weaker.
+   */
+  openDuplexExec?(args: DuplexExecArgs): DuplexExec;
 }
 
 /** Extends the PR2 lifecycle seam so one client serves both layers. */

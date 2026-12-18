@@ -20,7 +20,7 @@ import type { FormatOpInput, RegionInput, RuleInput } from '@/lib/ai/tools/sheet
 import { AgentConfigRenderer, type AgentConfigData } from './AgentConfigRenderer';
 import { ModelListRenderer, type ModelListProvider } from './ModelListRenderer';
 import { WebFetchRenderer } from './WebFetchRenderer';
-import { BrowserLoginRenderer, HttpRequestRenderer, SshCommandRenderer, type BrowserLoginToolOutput, type HttpRequestToolOutput, type SshCommandToolOutput } from './HttpRequestRenderer';
+import { AccountApprovalCard, BrowserLoginRenderer, HttpRequestRenderer, SshCommandRenderer, type BrowserLoginToolOutput, type HttpRequestToolOutput, type SshCommandToolOutput } from './HttpRequestRenderer';
 import { TaskStatusRenderer } from './TaskStatusRenderer';
 import { CalendarEventRenderer, type CalendarEventData } from './calendar/CalendarEventRenderer';
 import { CalendarEventListRenderer } from './calendar/CalendarEventListRenderer';
@@ -1423,7 +1423,7 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     );
   },
 
-  bash: ({ parsedInput, output }) => {
+  bash: ({ parsedInput, parsedOutput, output }) => {
     const command = parsedInput?.command as string | undefined;
     const stdout = typeof output === 'string' ? output : null;
     if (!command && !stdout) return null;
@@ -1432,7 +1432,19 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     const content = [command ? `$ ${command}` : null, stdout ? preview : null]
       .filter(Boolean)
       .join('\n');
-    return <RichContentRenderer title="Bash" content={content} />;
+    // A script that used the agent's accounts (ADR 0012) may have hit requests that wait for a
+    // person: the same card http_request shows, one per distinct request.
+    const accounts = parsedOutput?.accounts as { approvalsRequired?: NonNullable<HttpRequestToolOutput['approval']>[] } | undefined;
+    const approvals = Array.isArray(accounts?.approvalsRequired) ? accounts.approvalsRequired : [];
+    if (approvals.length === 0) return <RichContentRenderer title="Bash" content={content} />;
+    return (
+      <>
+        <RichContentRenderer title="Bash" content={content} />
+        {approvals.map((approval) => (
+          <AccountApprovalCard key={`${approval.accountId}:${approval.requestDigest}`} approval={approval} />
+        ))}
+      </>
+    );
   },
 
   /**

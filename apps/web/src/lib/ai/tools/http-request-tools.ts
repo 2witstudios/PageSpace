@@ -18,7 +18,7 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import type { AgentPageId, ConversationId, RunId, SessionId, UserId } from '@pagespace/lib/agent-accounts/grant';
-import { toHttpRequestToolResult } from '@pagespace/lib/agent-accounts/to-http-request-tool-result';
+import { toHttpRequestToolResult, type HttpRequestToolResult } from '@pagespace/lib/agent-accounts/to-http-request-tool-result';
 import { toSshToolResult } from '@pagespace/lib/agent-accounts/ssh/to-ssh-tool-result';
 import { getAccountAuthority } from '@/lib/agent-accounts/account-authority-client';
 import type { ToolExecutionContext } from '../core/types';
@@ -45,6 +45,34 @@ export function callerOf(context: ToolExecutionContext) {
     runId: context.turnId as RunId,
     callerCeiling: { allowedDriveIds: context.mcpAllowedDriveIds ?? [], originatingMcpTokenId: context.mcpTokenId ?? null },
   };
+}
+
+export type AccountRequestInput = {
+  readonly accountId: string;
+  readonly method: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  readonly url: string;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly body?: string;
+};
+
+/**
+ * One account request for this run's caller: what `http_request` does, and
+ * the ONLY thing a script's request through the account relay does (ADR 0012).
+ * One function, so the two can never authorize differently.
+ */
+export async function sendAccountRequest(context: ToolExecutionContext | undefined, { accountId, method, url, headers, body }: AccountRequestInput): Promise<HttpRequestToolResult> {
+  const authority = getAccountAuthority();
+  if (context?.userId === undefined || authority === null) {
+    return toHttpRequestToolResult({ accountId, result: { ok: false, reason: 'account_unavailable' } });
+  }
+  const result = await authority.requestOperation({
+    actor: toolActor(context),
+    caller: callerOf(context),
+    accountId,
+    request: { channel: 'http-executor', method, url, headers: { ...(headers ?? {}) }, body: new TextEncoder().encode(body ?? '') },
+  });
+  const droppedHeaders = Object.keys(headers ?? {}).filter((name) => !PROJECTED_HEADERS.has(name.trim().toLowerCase()));
+  return toHttpRequestToolResult({ accountId, result, droppedHeaders });
 }
 
 export const httpRequestTools = {
@@ -82,7 +110,7 @@ export const httpRequestTools = {
   }),
 
   http_request: tool({
-    description: `Make an HTTPS request to an external API using one of this agent's accounts (added by a person in the agent's Accounts settings, or in their personal settings for the global assistant). Pass the account id (list_accounts shows them), never a key: the account supplies its own credential, so do not set Authorization, Cookie or Host. Only the account's allowed origins can be reached, redirects are not followed, and credential-like values are removed from what comes back. Requests may need a person's approval first; if the result says approval_required, ask the person to approve it, then repeat the identical request. A Google account (provider "google") calls Google's own APIs as that Google user: Gmail at https://gmail.googleapis.com/gmail/v1/users/me/... (to send, POST {"raw": "<base64url RFC 2822 message>"} to /gmail/v1/users/me/messages/send), Calendar at https://www.googleapis.com/calendar/v3/..., Drive at https://www.googleapis.com/drive/v3/... — only the services the person connected. Sending mail, deleting and sharing always need the person's approval.`,
+    description: `Make an HTTPS request to an external API using one of this agent's accounts (added by a person in the agent's Accounts settings, or in their personal settings for the global assistant). Pass the account id (list_accounts shows them), never a key: the account supplies its own credential, so do not set Authorization, Cookie or Host. Only the account's allowed origins can be reached, redirects are not followed, and credential-like values are removed from what comes back. Requests may need a person's approval first; if the result says approval_required, ask the person to approve it, then repeat the identical request. A Google account (provider "google") calls Google's own APIs as that Google user: Gmail at https://gmail.googleapis.com/gmail/v1/users/me/... (to send, POST {"raw": "<base64url RFC 2822 message>"} to /gmail/v1/users/me/messages/send), Calendar at https://www.googleapis.com/calendar/v3/..., Drive at https://www.googleapis.com/drive/v3/... — only the services the person connected. Sending mail, deleting and sharing always need the person's approval. For many calls (paging, bulk reads, loops), write a script and run it with bash, listing the account ids in its accounts field: the script makes these same requests itself and only what it prints comes back.`,
     inputSchema: z.object({
       accountId: z.string().min(1).max(64).describe('The id of the account to use, as listed in the agent settings.'),
       method: z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']),
@@ -90,21 +118,7 @@ export const httpRequestTools = {
       headers: z.record(z.string(), z.string()).optional().describe('Extra request headers such as accept or content-type. Never credentials.'),
       body: z.string().max(MAX_BODY_CHARS).optional().describe('The request body as text (for example JSON).'),
     }),
-    execute: async ({ accountId, method, url, headers, body }, { experimental_context }) => {
-      const context = experimental_context as ToolExecutionContext | undefined;
-      const authority = getAccountAuthority();
-      if (context?.userId === undefined || authority === null) {
-        return toHttpRequestToolResult({ accountId, result: { ok: false, reason: 'account_unavailable' } });
-      }
-      const result = await authority.requestOperation({
-        actor: toolActor(context),
-        caller: callerOf(context),
-        accountId,
-        request: { channel: 'http-executor', method, url, headers: headers ?? {}, body: new TextEncoder().encode(body ?? '') },
-      });
-      const droppedHeaders = Object.keys(headers ?? {}).filter((name) => !PROJECTED_HEADERS.has(name.trim().toLowerCase()));
-      return toHttpRequestToolResult({ accountId, result, droppedHeaders });
-    },
+    execute: async (input, { experimental_context }) => sendAccountRequest(experimental_context as ToolExecutionContext | undefined, input),
   }),
 
   ssh_exec: tool({
