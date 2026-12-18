@@ -104,7 +104,7 @@ function storeFor(world: World): CallableToolStore {
       const id = `tl_${world.nextId++}`;
       const rec: CallableToolRecord = {
         id, userId: input.userId, driveId: input.driveId, name: input.name, description: input.description,
-        sourcePageId: input.sourcePageId, environmentId: input.environmentId, timeoutMs: input.timeoutMs,
+        sourcePageId: input.sourcePageId, environmentId: input.environmentId, timeoutMs: input.timeoutMs, accounts: input.accounts,
         currentVersion: 1, enabled: true, runCount: 0, failureCount: 0, lastRunAt: null, lastError: null,
       };
       world.tools.set(id, rec);
@@ -142,7 +142,7 @@ function loadedTools(world: World): LoadedCallableTool[] {
     const v = (world.versions.get(t.id) ?? []).find((x) => x.version === t.currentVersion) as CallableToolVersionRecord;
     return {
       id: t.id, name: t.name, description: t.description, sourcePageId: t.sourcePageId, environmentId: t.environmentId,
-      timeoutMs: t.timeoutMs, version: v.version, runtime: v.runtime, code: v.code, inputSchema: v.inputSchema,
+      timeoutMs: t.timeoutMs, accounts: t.accounts, version: v.version, runtime: v.runtime, code: v.code, inputSchema: v.inputSchema,
     };
   });
 }
@@ -433,7 +433,7 @@ async function main() {
         for (const t of sc.seedTools ?? []) {
           const page = world.pages.get(t.sourcePageId) as Page;
           await store.createTool(
-            { userId: USER_ID, driveId: null, name: t.name, description: t.description, sourcePageId: t.sourcePageId, environmentId: null, timeoutMs: null, createdById: USER_ID },
+            { userId: USER_ID, driveId: null, name: t.name, description: t.description, sourcePageId: t.sourcePageId, environmentId: null, timeoutMs: null, accounts: null, createdById: USER_ID },
             { runtime: t.runtime, code: page.content, codeSha256: String(page.content.length), inputSchema: t.inputSchema, sourcePageId: t.sourcePageId, publishedById: USER_ID },
           );
         }

@@ -140,8 +140,11 @@ describe('code-your-own-tools', () => {
     expect(text()).toContain('`create_command`');
   });
 
-  it('keeps account calls outside a saved tool: the tool takes the response as input', () => {
-    expect(text()).toMatch(/saved tools get no credentials/i);
+  it('lets scripts and saved tools call accounts through the relay, never with a key, and says the fallback', () => {
+    expect(text()).toContain('`$PAGESPACE_ACCOUNTS_URL`');
+    expect(text()).toContain("`create_tool`'s accounts");
+    expect(text()).toMatch(/never paste a key/i);
+    expect(text()).toMatch(/Refused .*`http_request`.*as a file/);
   });
 
   it('says what persists and where a saved tool lives', () => {

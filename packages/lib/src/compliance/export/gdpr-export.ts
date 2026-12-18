@@ -2016,6 +2016,8 @@ export interface UserSavedToolExport {
   sourcePageId: string | null;
   environmentId: string | null;
   timeoutMs: number | null;
+  /** Connected-account ids the tool's script calls through the account relay; ids only, never a credential. */
+  accounts: string[] | null;
   currentVersion: number;
   enabled: boolean;
   runCount: number;
@@ -2044,6 +2046,7 @@ export async function collectUserSavedTools(database: DB, userId: string): Promi
       sourcePageId: callableTools.sourcePageId,
       environmentId: callableTools.environmentId,
       timeoutMs: callableTools.timeoutMs,
+      accounts: callableTools.accounts,
       currentVersion: callableTools.currentVersion,
       enabled: callableTools.enabled,
       runCount: callableTools.runCount,

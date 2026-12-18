@@ -28,6 +28,7 @@ import {
   inferRuntime,
   validateCallableToolDescription,
   validateCallableToolName,
+  validateToolAccounts,
   validateToolCode,
   type CallableToolRuntime,
 } from '@pagespace/lib/callable-tools/callable-tool-core';
@@ -45,6 +46,8 @@ export interface CallableToolRecord {
   sourcePageId: string | null;
   environmentId: string | null;
   timeoutMs: number | null;
+  /** Account ids the script calls through the account relay (ADR 0012); null = none. */
+  accounts: string[] | null;
   currentVersion: number;
   enabled: boolean;
   runCount: number;
@@ -82,7 +85,7 @@ export interface CallableToolSourcePage {
 }
 
 export type CallableToolPatch = Partial<
-  Pick<CallableToolRecord, 'description' | 'enabled' | 'environmentId' | 'timeoutMs' | 'currentVersion' | 'sourcePageId'>
+  Pick<CallableToolRecord, 'description' | 'enabled' | 'environmentId' | 'timeoutMs' | 'accounts' | 'currentVersion' | 'sourcePageId'>
 >;
 
 export interface CallableToolStore {
@@ -95,6 +98,7 @@ export interface CallableToolStore {
       sourcePageId: string;
       environmentId: string | null;
       timeoutMs: number | null;
+      accounts: string[] | null;
       createdById: string;
     },
     version: NewCallableToolVersion,
@@ -139,6 +143,21 @@ const inputSchemaField = z
       'Flat only: no nested objects. The script receives the validated input as JSON on stdin.',
   );
 
+const accountsField = z
+  .array(z.string())
+  .describe(
+    'Account ids (from list_accounts) the script calls: it POSTs the http_request JSON ({accountId, method, url, headers?, body?}) to $PAGESPACE_ACCOUNTS_URL. ' +
+      'Each run passes them to bash as accounts, so every request is checked against the CALLER\'s own account permissions and approvals; the key never reaches the script.',
+  );
+
+/** Validated, or null when the tool calls no account. */
+function accountsOrThrow(accounts: string[] | null | undefined): string[] | null {
+  if (accounts === undefined || accounts === null) return null;
+  const check = validateToolAccounts(accounts);
+  if (!check.valid) throw new Error(check.error);
+  return accounts;
+}
+
 function readContext(options: unknown): ToolExecutionContext {
   const context = (options as { experimental_context?: ToolExecutionContext })?.experimental_context;
   if (!context?.userId) throw new Error('User authentication required');
@@ -164,6 +183,7 @@ function summarize(record: CallableToolRecord) {
     driveId: record.driveId,
     sourcePageId: record.sourcePageId,
     environmentId: record.environmentId,
+    accounts: record.accounts,
     version: record.currentVersion,
     enabled: record.enabled,
     runs: record.runCount,
@@ -233,6 +253,7 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
         'Turn a script you wrote and TESTED into a reusable tool that you and other agents call by name with typed input, instead of re-copying the script next time. ' +
         'Save the script as a CODE page first (title with its extension, e.g. dedupe_leads.py). The script reads its input as JSON from stdin and prints its result to stdout (JSON preferred); a non-zero exit is reported as a failure. ' +
         'The tool runs a snapshot of the page in the caller\'s own sandbox or computer (or in environmentId, for tools that need saved state), with the same limits and approvals as bash. ' +
+        'A script that calls an API with a connected account lists it in accounts and calls it through $PAGESPACE_ACCOUNTS_URL, exactly as when you tested it with bash. ' +
         'Test the script with sample input BEFORE saving; the saved tool is callable as tool__<name> from the next message. Personal tools are yours; drive tools are shared with the drive and need owner or admin. Ask the user before saving a tool they did not ask for.',
       inputSchema: z.object({
         name: z.string().describe('lower snake_case, e.g. "dedupe_leads". Agents call it as tool__<name>.'),
@@ -243,6 +264,7 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
         driveId: z.string().optional().describe('Share with this drive (owner/admin only). Omit for a personal tool.'),
         environmentId: z.string().optional().describe('Run in this persistent environment (copy the id from list_environments) when the tool needs installed packages or files that outlive a conversation. Omit to run on the caller\'s machine for the conversation.'),
         timeoutMs: z.number().int().positive().optional().describe('Per-run timeout; omit for the default. Clamped to the sandbox maximum.'),
+        accounts: accountsField.optional(),
       }),
       execute: async (input, options) => {
         const context = readContext(options);
@@ -251,6 +273,7 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
         const descriptionCheck = validateCallableToolDescription(input.description);
         if (!descriptionCheck.valid) throw new Error(descriptionCheck.error);
         compileOrThrow(input.inputSchema);
+        const accounts = accountsOrThrow(input.accounts);
 
         const driveId = input.driveId ?? null;
         if (driveId !== null) {
@@ -272,6 +295,7 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
             sourcePageId: input.sourcePageId,
             environmentId: input.environmentId ?? null,
             timeoutMs: clampTimeout(input.timeoutMs ?? null),
+            accounts,
             createdById: context.userId,
           },
           { ...snap, inputSchema: input.inputSchema, sourcePageId: input.sourcePageId, publishedById: context.userId },
@@ -291,7 +315,7 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
       description:
         'Change a saved tool. republish: true snapshots the source page again as a new version (do this after fixing the script). ' +
         'A new inputSchema or sourcePageId also publishes a new version. rollbackToVersion makes an earlier version current again. ' +
-        'description, enabled, environmentId (null to clear) and timeoutMs change in place. Use list_tools to find tool ids and versions.',
+        'description, enabled, environmentId, timeoutMs and accounts (null clears any of the last three) change in place. Use list_tools to find tool ids and versions.',
       inputSchema: z.object({
         toolId: z.string(),
         description: z.string().optional(),
@@ -303,6 +327,7 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
         enabled: z.boolean().optional(),
         environmentId: z.string().nullable().optional(),
         timeoutMs: z.number().int().positive().nullable().optional(),
+        accounts: accountsField.nullable().optional(),
       }),
       execute: async (input, options) => {
         const context = readContext(options);
@@ -312,15 +337,16 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
           throw new Error('rollbackToVersion cannot be combined with publishing a new version');
         }
         const changesInPlace = input.description !== undefined || input.enabled !== undefined ||
-          input.environmentId !== undefined || input.timeoutMs !== undefined;
+          input.environmentId !== undefined || input.timeoutMs !== undefined || input.accounts !== undefined;
         if (!publishes && input.rollbackToVersion === undefined && !changesInPlace) {
-          throw new Error('Nothing to change: pass republish, inputSchema, sourcePageId, runtime, rollbackToVersion, description, enabled, environmentId or timeoutMs');
+          throw new Error('Nothing to change: pass republish, inputSchema, sourcePageId, runtime, rollbackToVersion, description, enabled, environmentId, timeoutMs or accounts');
         }
         if (input.description !== undefined) {
           const check = validateCallableToolDescription(input.description);
           if (!check.valid) throw new Error(check.error);
         }
         if (input.inputSchema !== undefined) compileOrThrow(input.inputSchema);
+        const accounts = input.accounts === undefined ? undefined : accountsOrThrow(input.accounts);
 
         const record = await loadForManage(context, input.toolId);
         const patch: CallableToolPatch = {
@@ -328,6 +354,7 @@ export function createCallableToolManagementTools(deps: CallableToolManagementDe
           ...(input.enabled !== undefined && { enabled: input.enabled }),
           ...(input.environmentId !== undefined && { environmentId: input.environmentId }),
           ...(input.timeoutMs !== undefined && { timeoutMs: clampTimeout(input.timeoutMs) }),
+          ...(accounts !== undefined && { accounts }),
         };
 
         if (publishes) {

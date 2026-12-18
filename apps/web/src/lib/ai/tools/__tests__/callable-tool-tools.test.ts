@@ -34,7 +34,7 @@ function fakeStore(pages: CallableToolSourcePage[]) {
       const id = `tl_${nextId++}`;
       const record: CallableToolRecord = {
         id, userId: input.userId, driveId: input.driveId, name: input.name, description: input.description,
-        sourcePageId: input.sourcePageId, environmentId: input.environmentId, timeoutMs: input.timeoutMs,
+        sourcePageId: input.sourcePageId, environmentId: input.environmentId, timeoutMs: input.timeoutMs, accounts: input.accounts,
         currentVersion: 1, enabled: true, runCount: 0, failureCount: 0, lastRunAt: null, lastError: null,
       };
       tools.set(id, record);
@@ -133,6 +133,29 @@ describe('create_tool', () => {
     expect(s.records.get(result.toolId as string)?.timeoutMs).toBe(200_000);
     await run(s.tools.update_tool, { toolId: result.toolId, timeoutMs: null });
     expect(s.records.get(result.toolId as string)?.timeoutMs).toBeNull();
+  });
+
+  it('saves the accounts its script calls through the relay, shown by list_tools', async () => {
+    const result = await run(s.tools.create_tool, {
+      name: 'billing_report', description: 'Report', sourcePageId: 'pg_code', inputSchema: SCHEMA, accounts: ['acct_billing'],
+    });
+    expect(result).toMatchObject({ success: true, accounts: ['acct_billing'] });
+    expect(s.records.get(result.toolId as string)?.accounts).toEqual(['acct_billing']);
+    const plain = await run(s.tools.create_tool, { name: 'plain', description: 'x', sourcePageId: 'pg_code', inputSchema: SCHEMA });
+    expect(s.records.get(plain.toolId as string)?.accounts).toBeNull();
+  });
+
+  it('refuses an empty, oversized or duplicated accounts list', async () => {
+    const base = { name: 'a', description: 'x', sourcePageId: 'pg_code', inputSchema: SCHEMA };
+    await expect(run(s.tools.create_tool, { ...base, accounts: [] })).rejects.toThrow(/at least one/);
+    await expect(run(s.tools.create_tool, { ...base, accounts: ['a', 'b', 'c', 'd', 'e', 'f'] })).rejects.toThrow(/at most 5/);
+    await expect(run(s.tools.create_tool, { ...base, accounts: ['a', 'a'] })).rejects.toThrow(/twice/);
+  });
+
+  it('points a script with a literal key at the account relay instead', async () => {
+    s = setup({ pages: [page({ content: 'KEY = "sk_live_' + 'a'.repeat(24) + '"' })] });
+    await expect(run(s.tools.create_tool, { name: 'a', description: 'x', sourcePageId: 'pg_code', inputSchema: SCHEMA }))
+      .rejects.toThrow(/PAGESPACE_ACCOUNTS_URL/);
   });
 
   it('rejects a bad name, a bad schema, and a duplicate name in the same scope', async () => {
@@ -235,6 +258,16 @@ describe('update_tool', () => {
     expect(back).toMatchObject({ version: 1 });
     await expect(run(s.tools.update_tool, { toolId, rollbackToVersion: 9 })).rejects.toThrow(/does not exist/);
     await expect(run(s.tools.update_tool, { toolId, republish: true, rollbackToVersion: 1 })).rejects.toThrow(/cannot be combined/);
+  });
+
+  it('changes or clears the declared accounts in place, without a new version', async () => {
+    const s = setup();
+    const toolId = await created(s);
+    const set = await run(s.tools.update_tool, { toolId, accounts: ['acct_billing'] });
+    expect(set).toMatchObject({ success: true, version: 1, accounts: ['acct_billing'] });
+    await expect(run(s.tools.update_tool, { toolId, accounts: [] })).rejects.toThrow(/at least one/);
+    await run(s.tools.update_tool, { toolId, accounts: null });
+    expect(s.records.get(toolId)?.accounts).toBeNull();
   });
 
   it('refuses an empty update', async () => {

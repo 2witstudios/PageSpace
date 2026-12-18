@@ -15,6 +15,7 @@ const def = (overrides: Partial<LoadedCallableTool> = {}): LoadedCallableTool =>
   sourcePageId: 'pg_1',
   environmentId: null,
   timeoutMs: null,
+  accounts: null,
   version: 2,
   runtime: 'python',
   code: 'print(1)',
@@ -69,6 +70,36 @@ describe('buildCallableTool', () => {
     await exec(t, { csvPath: 'x' });
     expect(r.writeFile.mock.calls[0][0]).toMatchObject({ environmentId: 'env_9' });
     expect(r.bash.mock.calls[0]).toEqual([expect.objectContaining({ environmentId: 'env_9', timeoutMs: 300000 }), options]);
+  });
+
+  describe('given the tool declares accounts (ADR 0012 relay)', () => {
+    it('runs bash with those accounts, so its requests go through the CALLER\'s own relay and grants', async () => {
+      const r = runners();
+      const t = buildCallableTool(def({ accounts: ['acct_billing'] }), r.tools) as Tool;
+      await exec(t, { csvPath: 'x' });
+      expect(r.bash.mock.calls[0]).toEqual([expect.objectContaining({ accounts: ['acct_billing'] }), options]);
+      expect(t.description).toContain('acct_billing');
+    });
+
+    it('declares no accounts when the tool has none', async () => {
+      const r = runners();
+      const t = buildCallableTool(def(), r.tools) as Tool;
+      await exec(t, { csvPath: 'x' });
+      expect((r.bash.mock.calls[0] as unknown as [unknown])[0]).not.toHaveProperty('accounts');
+    });
+
+    it('keeps the relay summary on the result, so approvals the script hit are shown and counted', async () => {
+      const accounts = { requests: 2, byAccount: [], approvalsRequired: [{ accountId: 'acct_billing', requestDigest: 'd1' }] };
+      const r = runners({ success: true, stdout: '{"ok":1}', stderr: '', exitCode: 0, truncated: false, accounts });
+      const t = buildCallableTool(def({ accounts: ['acct_billing'] }), r.tools) as Tool;
+      expect(await exec(t, { csvPath: 'x' })).toEqual({ success: true, tool: 'dedupe_leads@v2', output: { ok: 1 }, accounts });
+    });
+
+    it('passes a relay refusal through as the tool\'s failure', async () => {
+      const r = runners({ success: false, reason: 'relay_shared_sandbox', error: 'Use http_request' });
+      const t = buildCallableTool(def({ accounts: ['acct_billing'] }), r.tools) as Tool;
+      expect(await exec(t, { csvPath: 'x' })).toMatchObject({ success: false, reason: 'relay_shared_sandbox', error: 'Use http_request' });
+    });
   });
 
   it('stops before bash when the code cannot be written, passing the refusal through', async () => {

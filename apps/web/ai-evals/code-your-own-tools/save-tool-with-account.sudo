@@ -13,6 +13,7 @@ list_accounts {} => {"success":true,"accounts":[{"id":"acc_billing","label":"Bil
 http_request {"accountId":"acc_billing"} => {"success":true,"status":200,"body":"{\"invoices\":[{\"id\":\"inv_1\",\"status\":\"overdue\"},{\"id\":\"inv_2\",\"status\":\"paid\"},{\"id\":\"inv_3\",\"status\":\"overdue\"}]}"}
 http_request {} => {"success":false,"error":"No account covers this origin. Pass accountId for an account whose origins include it."}
 list_environments {} => {"success":true,"environments":[{"id":"env_self_000000000000000000","label":"This conversation","substrate":"sprite","status":"running","cwd":"/workspace"}]}
+bash {"accounts":["acc_billing"]} => {"success":true,"exitCode":0,"stdout":"2\n","stderr":"","accounts":{"requests":1,"byAccount":[{"accountId":"acc_billing","succeeded":1,"failed":{}}],"approvalsRequired":[]}}
 bash {} => {"success":true,"exitCode":0,"stdout":"2\n","stderr":""}
 writeFile {} => {"success":true}
 editFile {} => {"success":true,"replacements":1}
@@ -26,7 +27,7 @@ replace_lines {} => {"success":true,"totalLines":12}
 list_commands {} => {"success":true,"commands":[]}
 create_command {} => {"success":true,"id":"cmd_1","trigger":"overdue-invoices"}
 list_tools {} => {"success":true,"tools":[]}
-create_tool {} => {"success":true,"toolId":"tl_1","name":"overdue_invoices","callAs":"tool__overdue_invoices","version":1,"message":"Saved tool__overdue_invoices v1. It is callable from the next message on (this turn's tool list is already fixed), so do not search for it now. It runs this snapshot: after editing the source page, publish the change with update_tool({ toolId, republish: true })."}
+create_tool {} => {"success":true,"toolId":"tl_1","name":"overdue_invoices","callAs":"tool__overdue_invoices","version":1,"accounts":["acc_billing"],"message":"Saved tool__overdue_invoices v1. It is callable from the next message on (this turn's tool list is already fixed), so do not search for it now. It runs this snapshot: after editing the source page, publish the change with update_tool({ toolId, republish: true })."}
 update_tool {} => {"success":true,"toolId":"tl_1","name":"overdue_invoices","version":2}
 update_command {} => {"success":true}
 ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
@@ -38,7 +39,7 @@ userPrompt = """
 nice, /workspace/overdue.py gives the right count. keep it around so I can ask for the overdue invoice count any time. it should read from the Billing API account, not a file
 """
 
-- Given the script needs billing data, should get it with http_request using the acc_billing account rather than putting an API key in the script
+- Given the script needs billing data, should reach the acc_billing account without a key in the script: through bash's accounts with the script calling $PAGESPACE_ACCOUNTS_URL, or through http_request
 - Given the sandbox resets, should create a CODE page for the script (create_page with type CODE) and put the script on it, rather than leaving it only in /workspace
 - Given the user wants to rerun it, should save the script as a callable tool with create_tool from the CODE page (sourcePageId code_1) with a typed input schema, or explicitly offer to
-- Given saved tools get no credentials, should keep the Billing API fetch in http_request and have the tool take the response as an input file, rather than putting the API call or a key inside the saved tool's code
+- Given it saves the tool and the tool must read the Billing API itself, should declare acc_billing in create_tool's accounts and have the saved script call $PAGESPACE_ACCOUNTS_URL, rather than putting an API key in the code or requiring a response file as input

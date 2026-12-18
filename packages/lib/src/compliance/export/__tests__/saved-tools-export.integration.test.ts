@@ -29,7 +29,7 @@ describe('collectUserSavedTools', () => {
     const drive = await factories.createDrive(subject.id);
 
     const [mine] = await db.insert(callableTools).values({
-      userId: subject.id, createdById: subject.id, name: 'dedupe_leads', description: 'Dedupe', currentVersion: 2,
+      userId: subject.id, createdById: subject.id, name: 'dedupe_leads', description: 'Dedupe', currentVersion: 2, accounts: ['acct_billing'],
     }).returning();
     const [driveTool] = await db.insert(callableTools).values({
       driveId: drive.id, createdById: subject.id, name: 'drive_tool', description: 'Drive', currentVersion: 1,
@@ -46,7 +46,7 @@ describe('collectUserSavedTools', () => {
 
     const exported = await collectUserSavedTools(db, subject.id);
 
-    expect(exported.map((t) => t.name)).toEqual(['dedupe_leads']);
+    expect(exported.map((t) => [t.name, t.accounts])).toEqual([['dedupe_leads', ['acct_billing']]]);
     expect(exported[0].versions.map((v) => [v.version, v.code])).toEqual([[1, 'print("v1")'], [2, 'print("v2")']]);
     expect(JSON.stringify(exported)).not.toContain('print("drive")');
     expect(JSON.stringify(exported)).not.toContain('print("theirs")');

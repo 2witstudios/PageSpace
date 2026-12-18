@@ -12,6 +12,7 @@ import {
   MAX_TOOL_CODE_BYTES,
   MAX_TOOL_INPUT_BYTES,
   describeToolsBackedByPage,
+  validateToolAccounts,
 } from '../callable-tool-core';
 
 describe('callable tool names', () => {
@@ -177,6 +178,16 @@ describe('shapeToolRunResult', () => {
     expect((shaped as unknown as { fix: string }).fix).toMatch(/update_tool/);
   });
 
+  it('keeps the account relay summary on success and on a non-zero exit', () => {
+    const accounts = { requests: 3, byAccount: [], approvalsRequired: [] };
+    expect(shapeToolRunResult(meta, {
+      success: true, stdout: 'ok', stderr: '', exitCode: 0, truncated: false, accounts,
+    })).toEqual({ success: true, tool: 'dedupe_leads@v3', output: 'ok', accounts });
+    expect(shapeToolRunResult(meta, {
+      success: true, stdout: '', stderr: 'boom', exitCode: 1, truncated: false, accounts,
+    })).toMatchObject({ success: false, exitCode: 1, accounts });
+  });
+
   it('passes a runner refusal through, naming the tool', () => {
     const shaped = shapeToolRunResult(meta, { success: false, error: 'Sandbox is busy', retryAfter: 5 });
     expect(shaped).toEqual({ success: false, tool: 'dedupe_leads@v3', error: 'Sandbox is busy', retryAfter: 5 });
@@ -213,5 +224,20 @@ describe('describeToolsBackedByPage', () => {
     expect(result?.savedAsTools[0]).toMatchObject({ toolId: 'tl_d', shadowed: true });
     expect(result?.note).not.toMatch(/call that tool/);
     expect(result?.note).toMatch(/your own tool of the same name/);
+  });
+});
+
+describe('validateToolAccounts', () => {
+  it('accepts 1 to 5 distinct account ids', () => {
+    expect(validateToolAccounts(['acct_1'])).toEqual({ valid: true });
+    expect(validateToolAccounts(['a', 'b', 'c', 'd', 'e'])).toEqual({ valid: true });
+  });
+
+  it('refuses an empty list (omit it, or pass null to clear), more than 5, duplicates and bad ids', () => {
+    expect(validateToolAccounts([]).valid).toBe(false);
+    expect(validateToolAccounts(['a', 'b', 'c', 'd', 'e', 'f']).valid).toBe(false);
+    expect(validateToolAccounts(['a', 'a']).valid).toBe(false);
+    expect(validateToolAccounts(['']).valid).toBe(false);
+    expect(validateToolAccounts(['x'.repeat(65)]).valid).toBe(false);
   });
 });

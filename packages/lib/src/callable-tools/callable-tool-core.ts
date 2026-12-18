@@ -18,6 +18,8 @@
  * run until someone allowed to manage the tool publishes a new version.
  */
 
+import { RELAY_MAX_DECLARED_ACCOUNTS } from '../agent-accounts/script-relay/decide-relay-admission';
+
 export const CALLABLE_TOOL_PREFIX = 'tool__';
 export const CALLABLE_TOOL_NAME_MAX_LENGTH = 48;
 /** Lower snake_case: starts with a letter, single underscores between words. */
@@ -108,7 +110,8 @@ const SECRET_PATTERNS: readonly { kind: string; pattern: RegExp }[] = [
 /**
  * Credential shapes written literally into code. A tool's code is stored and
  * shown to everyone who can call it, so a key pasted into it is a key leaked
- * to the whole drive. Scripts read secrets at run time instead.
+ * to the whole drive. A script that calls an API declares the connected account
+ * and calls it through the account relay, which never hands it the key.
  */
 export function findLiteralSecrets(code: string): string[] {
   return SECRET_PATTERNS.filter(({ pattern }) => pattern.test(code)).map(({ kind }) => kind);
@@ -125,8 +128,32 @@ export function validateToolCode(code: string): Validation {
   if (secrets.length > 0) {
     return {
       valid: false,
-      error: `The code contains what looks like a literal ${secrets.join(', ')}. Everyone who can call this tool can read its code, so remove the secret and have the script read it at run time instead.`,
+      error: `The code contains what looks like a literal ${secrets.join(', ')}. Everyone who can call this tool can read its code, so remove the secret. To call an API with a connected account, declare it in accounts and have the script POST to $PAGESPACE_ACCOUNTS_URL: the key never enters the script.`,
     };
+  }
+  return { valid: true };
+}
+
+/** A connected-account id a tool's script may call through the account relay (ADR 0012). */
+const ACCOUNT_ID_MAX_LENGTH = 64;
+
+/**
+ * The accounts a tool declares: 1–5 distinct ids, exactly what `bash` accepts
+ * as `accounts`. Declaring one grants nothing: each request the script makes
+ * is authorized against the CALLER's own grants when it arrives.
+ */
+export function validateToolAccounts(accounts: readonly string[]): Validation {
+  if (accounts.length === 0) {
+    return { valid: false, error: 'accounts must list at least one account id; omit it (or pass null to clear) for a tool that calls none' };
+  }
+  if (accounts.length > RELAY_MAX_DECLARED_ACCOUNTS) {
+    return { valid: false, error: `A tool can declare at most ${RELAY_MAX_DECLARED_ACCOUNTS} accounts` };
+  }
+  if (accounts.some((id) => id.length === 0 || id.length > ACCOUNT_ID_MAX_LENGTH)) {
+    return { valid: false, error: 'Copy account ids exactly from list_accounts' };
+  }
+  if (new Set(accounts).size !== accounts.length) {
+    return { valid: false, error: 'accounts lists the same id twice' };
   }
   return { valid: true };
 }
@@ -198,7 +225,7 @@ export interface ToolRunMeta {
 
 /** What the caller's `bash` returned: a run, or a refusal that never ran. */
 export type ToolRunOutcome =
-  | { success: true; stdout: string; stderr: string; exitCode: number; truncated: boolean; environment?: unknown }
+  | { success: true; stdout: string; stderr: string; exitCode: number; truncated: boolean; environment?: unknown; accounts?: unknown }
   | ({ success: false; error: string } & Record<string, unknown>);
 
 export type CallableToolResult = Record<string, unknown> & { success: boolean; tool: string };
@@ -233,6 +260,8 @@ export function shapeToolRunResult(meta: ToolRunMeta, outcome: ToolRunOutcome): 
     return { success: false, tool, ...rest };
   }
   const environment = outcome.environment !== undefined ? { environment: outcome.environment } : {};
+  // A relayed run's request summary (ADR 0012): per-account counts and any approval still waiting on the person.
+  const accounts = outcome.accounts !== undefined ? { accounts: outcome.accounts } : {};
   if (outcome.exitCode === 0) {
     const stderr = outcome.stderr.trim();
     return {
@@ -241,6 +270,7 @@ export function shapeToolRunResult(meta: ToolRunMeta, outcome: ToolRunOutcome): 
       output: parseOutput(outcome.stdout),
       ...(stderr ? { stderr: tail(stderr, SUCCESS_STDERR_TAIL_CHARS) } : {}),
       ...(outcome.truncated ? { truncated: true } : {}),
+      ...accounts,
       ...environment,
     };
   }
@@ -256,6 +286,7 @@ export function shapeToolRunResult(meta: ToolRunMeta, outcome: ToolRunOutcome): 
     fix:
       'The same input will fail the same way unless the cause was transient (network, rate limit). ' +
       `Read the source page, fix and test the script, then publish the fix with update_tool({ toolId: "${meta.toolId}", republish: true }).`,
+    ...accounts,
     ...environment,
   };
 }

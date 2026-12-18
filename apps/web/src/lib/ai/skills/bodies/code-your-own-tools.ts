@@ -18,7 +18,7 @@ No tool does the job? Write one. \`bash\`, \`readFile\`, \`writeFile\` and \`edi
 4. **Save it.** \`copy_content\` the script into a CODE page titled with its extension. With \`create_tool\`, make it a tool from that page with a typed input schema (\`tool__<name>\`, callable from the next message); without it, note on the page how to run it. A procedure around it is a \`create_command\`. Ask before saving anything the user didn't ask for.
 5. **Report** what you built, the evidence, and where it lives.
 
-A saved tool runs a snapshot of its page: after a fix, update the page and publish with \`update_tool\` (republish: true).
+A saved tool runs a snapshot of its page: after a fix, update the page, then \`update_tool\` (republish: true).
 
 ## What persists
 
@@ -30,5 +30,5 @@ One \`bash\` call stops at 120 s (200 s with timeoutMs). Run long work in a shel
 
 ## Authenticated calls
 
-Scripts and saved tools get no credentials. Call the API with \`http_request\` and an account from \`list_accounts\`, then pass the response in as a file. GitHub goes through the git_*/gh_* tools, never bash. Never paste a key into a script or a page.
+Never paste a key into a script or page. List account ids from \`list_accounts\` in \`bash\`'s accounts (a saved tool: \`create_tool\`'s accounts); scripts POST \`http_request\` JSON to \`$PAGESPACE_ACCOUNTS_URL\`. Refused (shared drive, local computer)? Use \`http_request\`; pass the response in as a file. GitHub: git_*/gh_* tools, never bash.
 `;

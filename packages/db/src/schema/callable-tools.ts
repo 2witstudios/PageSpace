@@ -55,6 +55,13 @@ export const callableTools = pgTable(
     // Optional per-run timeout; the sandbox runner clamps it to its own maximum.
     timeoutMs: integer('timeout_ms'),
 
+    // Connected-account ids the script may call through the account relay
+    // (ADR 0012), passed to the caller's `bash` as `accounts`. Declaring one
+    // grants nothing: every request is authorized against the CALLER's own
+    // grants as it arrives, so a drive tool cannot lend its author's accounts.
+    // Null = the tool calls no account.
+    accounts: jsonb('accounts').$type<string[]>(),
+
     currentVersion: integer('current_version').notNull(),
     enabled: boolean('enabled').default(true).notNull(),
 
