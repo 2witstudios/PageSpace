@@ -226,3 +226,21 @@ export function scenarioJobs(
     ...(options.modelOverride && { modelOverride: options.modelOverride }),
   }));
 }
+
+const isBareSuccess = (output: unknown): boolean =>
+  typeof output === 'object' &&
+  output !== null &&
+  !Array.isArray(output) &&
+  Object.keys(output).length === 1 &&
+  (output as Record<string, unknown>).success === true;
+
+/**
+ * Fixtures whose whole result is `{"success":true}`. No real tool answers that way, and a
+ * model that sees one learns nothing about what the call did, so a scenario built on them
+ * tests the fixture, not the skill. Labels read `tool_name {input json}`.
+ */
+export function bareSuccessFixtures(scenario: Pick<SudoScenario, 'fixtures'>): string[] {
+  return scenario.fixtures
+    .filter((f) => isBareSuccess(f.output))
+    .map((f) => `${f.toolName} ${JSON.stringify(f.input)}`);
+}

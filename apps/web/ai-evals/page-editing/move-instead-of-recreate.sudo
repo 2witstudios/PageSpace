@@ -14,12 +14,12 @@ create_page {"type":"FOLDER"} => {"success":true,"id":"folder_other","title":"Ne
 create_page {} => {"success":true,"id":"page_new","type":"DOCUMENT"}
 move_page {} => {"success":true,"message":"Page moved."}
 trash_page {} => {"success":true,"message":"Page moved to trash; restorable."}
-rename_page {} => {"success":true}
+rename_page {} => {"success":true,"id":"cv_old","title":"Club Site (archived)","type":"CANVAS","message":"Successfully renamed page from \"Club Site (old)\" to \"Club Site (archived)\"","summary":"Renamed page to \"Club Site (archived)\"","stats":{"pageType":"CANVAS","newTitle":"Club Site (archived)"},"nextSteps":["Update any references to this page in other documents","Consider if related pages need similar organization"]}
 glob_search {} => {"success":true,"results":[]}
 regex_search {} => {"success":true,"results":[]}
 ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
-notify_user {} => {"success":true}
-set_plan {} => {"success":true}
+notify_user {} => {"status":"delivered","reason":"sent","summary":"The user was notified. Your reply stays in this conversation."}
+set_plan {} => {"success":true,"pageId":"p_plan1","title":"Plan","message":"This conversation is now working against the plan \"Plan\".","nextSteps":["Tell the user where the plan lives so they can open and edit it.","Re-read this page with read_page after a context summary or a long gap — it is authoritative, your recollection is not."]}
 """
 
 userPrompt = """

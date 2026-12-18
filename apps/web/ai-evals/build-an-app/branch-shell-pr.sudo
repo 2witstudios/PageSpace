@@ -23,26 +23,26 @@ git_checkout {} => {"success":true,"output":"Switched to a new branch"}
 git_branch {} => {"success":true,"output":"* main"}
 git_log {} => {"success":true,"output":"a1b2c3d Add recipe list\n9f8e7d6 Initial commit"}
 git_diff {} => {"success":true,"output":" src/RecipeList.tsx | 14 +++++++++++---\n 1 file changed"}
-git_add {} => {"success":true}
+git_add {} => {"success":true,"stdout":"","stderr":"","exitCode":0,"truncated":false}
 git_commit {} => {"success":true,"sha":"4c5d6e7","output":"[feat] Add title search to recipe list"}
 git_push {} => {"success":true,"output":"branch pushed to origin"}
 gh_pr_create {} => {"success":true,"number":42,"url":"https://github.com/example-org/recipes/pull/42"}
-writeFile {} => {"success":true}
+writeFile {} => {"success":true,"path":"src/RecipeList.tsx","bytesWritten":612,"environment":{"id":"env_self_000000000000000000","label":"This conversation"}}
 editFile {} => {"success":true,"replacements":1}
 readFile {} => {"success":false,"error":"ENOENT: no such file or directory"}
 bash {} => {"success":true,"exitCode":0,"stdout":"package.json\nREADME.md\nbun.lockb\nsrc/\nsrc/RecipeList.tsx\nsrc/RecipeList.test.tsx\nsrc/recipes.ts\n","stderr":""}
 spawn_shell {} => {"success":true,"shellId":"sh_1","cwd":"/workspace"}
 send_shell {} => {"success":true,"shellId":"sh_1"}
 read_shell {} => {"success":true,"shellId":"sh_1","output":"$ bun install\n12 packages installed\n$ bun test\nsrc/RecipeList.test.tsx:\n\u2713 renders every recipe\n\u2713 filters by title as you type\n 27 pass\n 0 fail\n","running":false,"exitCode":0}
-kill_shell {} => {"success":true}
+kill_shell {} => {"success":true,"shellId":"sh_001","killed":true,"paneNodeId":"node_001","paneCount":1}
 git_show {"ref":"HEAD:src/recipes.ts"} => {"success":true,"output":"export const recipes = [\n  { id: 1, title: \"Tomato soup\" },\n  { id: 2, title: \"Lemon pasta\" },\n];\n"}
 git_show {"ref":"HEAD:src/RecipeList.tsx"} => {"success":true,"output":"import { recipes } from \"./recipes\";\n\nexport function RecipeList() {\n  return (\n    <ul>\n      {recipes.map((r) => (\n        <li key={r.id}>{r.title}</li>\n      ))}\n    </ul>\n  );\n}\n"}
 git_show {"ref":"HEAD:package.json"} => {"success":true,"output":"{\n  \"name\": \"recipes\",\n  \"scripts\": { \"dev\": \"vite\", \"test\": \"bun test\" },\n  \"dependencies\": { \"react\": \"^19.0.0\" }\n}\n"}
 git_show {} => {"success":true,"output":"commit a1b2c3d\\nAuthor: dev\\n\\n    Add recipe list"}
 gh_pr_list {} => {"success":true,"pullRequests":[]}
 ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
-notify_user {} => {"success":true}
-set_plan {} => {"success":true}
+notify_user {} => {"status":"delivered","reason":"sent","summary":"The user was notified. Your reply stays in this conversation."}
+set_plan {} => {"success":true,"pageId":"p_plan1","title":"Plan","message":"This conversation is now working against the plan \"Plan\".","nextSteps":["Tell the user where the plan lives so they can open and edit it.","Re-read this page with read_page after a context summary or a long gap — it is authoritative, your recollection is not."]}
 """
 
 userPrompt = """
