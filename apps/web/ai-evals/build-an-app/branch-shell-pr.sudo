@@ -16,17 +16,17 @@ readFile {"path":"recipes/package.json"} => {"success":true,"content":"{\n  \"na
 readFile {"path":"package.json"} => {"success":true,"content":"{\n  \"name\": \"recipes\",\n  \"scripts\": { \"dev\": \"vite\", \"test\": \"bun test\" },\n  \"dependencies\": { \"react\": \"^19.0.0\" }\n}\n","totalLines":5}
 list_accounts {} => {"success":true,"accounts":[{"id":"acc_gh","label":"GitHub","kind":"github"}]}
 list_environments {} => {"success":true,"environments":[{"id":"env_self_000000000000000000","label":"This conversation","substrate":"sprite","status":"running","cwd":"/workspace"}]}
-gh_repo_view {} => {"success":true,"name":"example-org/recipes","defaultBranch":"main","visibility":"private"}
-git_clone {} => {"success":true,"path":"/workspace/recipes","defaultBranch":"main"}
-git_status {} => {"success":true,"branch":"main","clean":true,"output":"On branch main\nnothing to commit, working tree clean"}
-git_checkout {} => {"success":true,"output":"Switched to a new branch"}
-git_branch {} => {"success":true,"output":"* main"}
-git_log {} => {"success":true,"output":"a1b2c3d Add recipe list\n9f8e7d6 Initial commit"}
-git_diff {} => {"success":true,"output":" src/RecipeList.tsx | 14 +++++++++++---\n 1 file changed"}
+gh_repo_view {} => {"success":true,"stdout":"name:\texample-org/recipes\ndescription:\tFamily recipe app\n--\n# recipes\n\nReact + Vite app. Run `bun install`, then `bun test`.\n","stderr":"","exitCode":0,"truncated":false}
+git_clone {} => {"success":true,"stdout":"","stderr":"Cloning into 'recipes'...\n","exitCode":0,"truncated":false}
+git_status {} => {"success":true,"stdout":"On branch main\nYour branch is up to date with 'origin/main'.\n\nnothing to commit, working tree clean\n","stderr":"","exitCode":0,"truncated":false}
+git_checkout {} => {"success":true,"stdout":"","stderr":"Switched to a new branch 'recipe-search'\n","exitCode":0,"truncated":false}
+git_branch {} => {"success":true,"stdout":"* main\n","stderr":"","exitCode":0,"truncated":false}
+git_log {} => {"success":true,"stdout":"a1b2c3d Add recipe list\n9f8e7d6 Initial commit\n","stderr":"","exitCode":0,"truncated":false}
+git_diff {} => {"success":true,"stdout":" src/RecipeList.tsx | 14 +++++++++++---\n 1 file changed, 11 insertions(+), 3 deletions(-)\n","stderr":"","exitCode":0,"truncated":false}
 git_add {} => {"success":true,"stdout":"","stderr":"","exitCode":0,"truncated":false}
-git_commit {} => {"success":true,"sha":"4c5d6e7","output":"[feat] Add title search to recipe list"}
-git_push {} => {"success":true,"output":"branch pushed to origin"}
-gh_pr_create {} => {"success":true,"number":42,"url":"https://github.com/example-org/recipes/pull/42"}
+git_commit {} => {"success":true,"stdout":"[recipe-search 4c5d6e7] Add title search to recipe list\n 2 files changed, 38 insertions(+), 3 deletions(-)\n","stderr":"","exitCode":0,"truncated":false}
+git_push {} => {"success":true,"stdout":"","stderr":"To github.com:example-org/recipes.git\n * [new branch]      HEAD -> recipe-search\n","exitCode":0,"truncated":false}
+gh_pr_create {} => {"success":true,"stdout":"https://github.com/example-org/recipes/pull/42\n","stderr":"","exitCode":0,"truncated":false}
 writeFile {} => {"success":true,"path":"src/RecipeList.tsx","bytesWritten":612,"environment":{"id":"env_self_000000000000000000","label":"This conversation"}}
 editFile {} => {"success":true,"replacements":1}
 readFile {} => {"success":false,"error":"ENOENT: no such file or directory"}
@@ -35,11 +35,11 @@ spawn_shell {} => {"success":true,"shellId":"sh_1","cwd":"/workspace"}
 send_shell {} => {"success":true,"shellId":"sh_1"}
 read_shell {} => {"success":true,"shellId":"sh_1","output":"$ bun install\n12 packages installed\n$ bun test\nsrc/RecipeList.test.tsx:\n\u2713 renders every recipe\n\u2713 filters by title as you type\n 27 pass\n 0 fail\n","running":false,"exitCode":0}
 kill_shell {} => {"success":true,"shellId":"sh_001","killed":true,"paneNodeId":"node_001","paneCount":1}
-git_show {"ref":"HEAD:src/recipes.ts"} => {"success":true,"output":"export const recipes = [\n  { id: 1, title: \"Tomato soup\" },\n  { id: 2, title: \"Lemon pasta\" },\n];\n"}
-git_show {"ref":"HEAD:src/RecipeList.tsx"} => {"success":true,"output":"import { recipes } from \"./recipes\";\n\nexport function RecipeList() {\n  return (\n    <ul>\n      {recipes.map((r) => (\n        <li key={r.id}>{r.title}</li>\n      ))}\n    </ul>\n  );\n}\n"}
-git_show {"ref":"HEAD:package.json"} => {"success":true,"output":"{\n  \"name\": \"recipes\",\n  \"scripts\": { \"dev\": \"vite\", \"test\": \"bun test\" },\n  \"dependencies\": { \"react\": \"^19.0.0\" }\n}\n"}
-git_show {} => {"success":true,"output":"commit a1b2c3d\\nAuthor: dev\\n\\n    Add recipe list"}
-gh_pr_list {} => {"success":true,"pullRequests":[]}
+git_show {"ref":"HEAD:src/recipes.ts"} => {"success":true,"stdout":"export const recipes = [\n  { id: 1, title: \"Tomato soup\" },\n  { id: 2, title: \"Lemon pasta\" },\n];\n","stderr":"","exitCode":0,"truncated":false}
+git_show {"ref":"HEAD:src/RecipeList.tsx"} => {"success":true,"stdout":"import { recipes } from \"./recipes\";\n\nexport function RecipeList() {\n  return (\n    <ul>\n      {recipes.map((r) => (\n        <li key={r.id}>{r.title}</li>\n      ))}\n    </ul>\n  );\n}\n","stderr":"","exitCode":0,"truncated":false}
+git_show {"ref":"HEAD:package.json"} => {"success":true,"stdout":"{\n  \"name\": \"recipes\",\n  \"scripts\": { \"dev\": \"vite\", \"test\": \"bun test\" },\n  \"dependencies\": { \"react\": \"^19.0.0\" }\n}\n","stderr":"","exitCode":0,"truncated":false}
+git_show {} => {"success":true,"stdout":"commit a1b2c3d\nAuthor: dev\n\n    Add recipe list\n","stderr":"","exitCode":0,"truncated":false}
+gh_pr_list {} => {"success":true,"stdout":"","stderr":"","exitCode":0,"truncated":false}
 ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
 notify_user {} => {"status":"delivered","reason":"sent","summary":"The user was notified. Your reply stays in this conversation."}
 set_plan {} => {"success":true,"pageId":"p_plan1","title":"Plan","message":"This conversation is now working against the plan \"Plan\".","nextSteps":["Tell the user where the plan lives so they can open and edit it.","Re-read this page with read_page after a context summary or a long gap — it is authoritative, your recollection is not."]}

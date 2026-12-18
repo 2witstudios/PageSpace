@@ -244,3 +244,24 @@ export function bareSuccessFixtures(scenario: Pick<SudoScenario, 'fixtures'>): s
     .filter((f) => isBareSuccess(f.output))
     .map((f) => `${f.toolName} ${JSON.stringify(f.input)}`);
 }
+
+/** What every sandbox git/gh tool returns on success (`runGitInSandbox`), local and remote alike. */
+const GIT_ENVELOPE_KEYS = ['exitCode', 'stderr', 'stdout', 'success', 'truncated'];
+const GIT_TOOL = /^(git|gh)_/;
+
+/**
+ * Successful `git_*`/`gh_*` fixtures whose result is not exactly that envelope: an invented
+ * `{output}` or `{sha, url}` shape teaches the model fields the real tool never sends.
+ * Refusals (`success: false`) are left alone; they have their own shapes.
+ */
+export function offEnvelopeGitFixtures(scenario: Pick<SudoScenario, 'fixtures'>): string[] {
+  return scenario.fixtures
+    .filter((f) => {
+      if (!GIT_TOOL.test(f.toolName)) return false;
+      if (typeof f.output !== 'object' || f.output === null || Array.isArray(f.output)) return true;
+      const out = f.output as Record<string, unknown>;
+      if (out.success === false) return false;
+      return Object.keys(out).sort().join() !== GIT_ENVELOPE_KEYS.join();
+    })
+    .map((f) => `${f.toolName} ${JSON.stringify(f.input)}`);
+}
