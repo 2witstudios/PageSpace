@@ -37,10 +37,13 @@ const SUCCESS_STDERR_TAIL_CHARS = 2000;
 export type CallableToolRuntime = 'python' | 'node' | 'bash';
 export const CALLABLE_TOOL_RUNTIMES: readonly CallableToolRuntime[] = ['python', 'node', 'bash'];
 
-const RUNTIME_SPEC: Record<CallableToolRuntime, { file: string; interpreter: string }> = {
-  python: { file: 'main.py', interpreter: 'python3 -u' },
-  node: { file: 'main.mjs', interpreter: 'node' },
-  bash: { file: 'main.sh', interpreter: 'bash' },
+// Node scripts run as .js, not .mjs: Node detects ESM or CommonJS from the code itself (and
+// honours an enclosing package.json "type"), so a script runs in the module format it was
+// tested in, whether the page was titled .js or .mjs.
+const RUNTIME_SPEC: Record<CallableToolRuntime, { ext: string; interpreter: string }> = {
+  python: { ext: 'py', interpreter: 'python3 -u' },
+  node: { ext: 'js', interpreter: 'node' },
+  bash: { ext: 'sh', interpreter: 'bash' },
 };
 
 export type Validation = { valid: true } | { valid: false; error: string };
@@ -198,14 +201,16 @@ export function planToolRun(input: ToolRunPlanInput): ToolRunPlan {
   const spec = RUNTIME_SPEC[runtime];
   // Name for a readable path, id so same-name tools (personal vs drive) never share files.
   const dir = `.pagespace/tools/${name}-${toolId}/v${version}`;
-  const script = `${dir}/${spec.file}`;
+  // Per call, like the input: a concurrent call to the same version rewrites only its own copy,
+  // never the file another call is running.
+  const script = `${dir}/main-${callId}.${spec.ext}`;
   const inputFile = `${dir}/in-${callId}.json`;
   // Runs from the environment root, as a hand-typed bash call does, so a
   // relative path in the input means the same thing it would to the caller.
   const command =
     `: pagespace-tool ${name}@v${version}; ` +
     `PAGESPACE_TOOL_INPUT=${inputFile} ${spec.interpreter} ${script} < ${inputFile}; ` +
-    `status=$?; rm -f ${inputFile}; exit $status`;
+    `status=$?; rm -f ${inputFile} ${script}; exit $status`;
   return {
     ok: true,
     files: [
@@ -285,7 +290,10 @@ export function shapeToolRunResult(meta: ToolRunMeta, outcome: ToolRunOutcome): 
     sourcePageId: meta.sourcePageId,
     fix:
       'The same input will fail the same way unless the cause was transient (network, rate limit). ' +
-      `Read the source page, fix and test the script, then publish the fix with update_tool({ toolId: "${meta.toolId}", republish: true }).`,
+      (meta.sourcePageId !== null
+        ? `Read the source page, fix and test the script, then publish the fix with update_tool({ toolId: "${meta.toolId}", republish: true }).`
+        : 'The source page was deleted: put the fixed, tested script on a new CODE page, then publish it with ' +
+          `update_tool({ toolId: "${meta.toolId}", sourcePageId: "<the new page's id>" }).`),
     ...accounts,
     ...environment,
   };
@@ -311,7 +319,8 @@ export function describeToolsBackedByPage(
   const callable = savedAsTools.filter((t) => t.enabled && !t.shadowed).map((t) => t.callAs);
   const shadowed = savedAsTools.filter((t) => t.enabled && t.shadowed).map((t) => t.callAs);
   const call = callable.length > 0
-    ? `This script is saved as ${callable.join(', ')}: call that tool with typed input instead of copying the script into a sandbox. `
+    ? `This script is saved as ${callable.join(', ')}: if your tools include it, call that tool with typed input instead of copying the script into a sandbox. ` +
+      '(They do not when this agent cannot run code or its tool list leaves it out; then run the script yourself.) '
     : shadowed.length > 0
       ? `This script backs the drive tool ${shadowed.join(', ')}, but your own tool of the same name runs under that name instead, so calling it will not run this script. `
       : 'This script backs a saved tool that is disabled. ';

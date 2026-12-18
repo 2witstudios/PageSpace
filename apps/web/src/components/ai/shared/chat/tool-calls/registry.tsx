@@ -1247,10 +1247,11 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   },
 
   // === SAVED (CALLABLE) TOOLS ===
+  // Success only when the result says so: a rejected call is an `{ error }` envelope with no `success`.
   create_tool: ({ parsedOutput }) => (
     <ActionResultRenderer
       actionType="create"
-      success={parsedOutput.success !== false}
+      success={parsedOutput.success === true}
       title={typeof parsedOutput.callAs === 'string' ? parsedOutput.callAs : undefined}
       message={parsedOutput.message as string | undefined}
       errorMessage={parsedOutput.error as string | undefined}
@@ -1260,7 +1261,7 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   update_tool: ({ parsedOutput }) => (
     <ActionResultRenderer
       actionType="update"
-      success={parsedOutput.success !== false}
+      success={parsedOutput.success === true}
       title={typeof parsedOutput.callAs === 'string' ? parsedOutput.callAs : undefined}
       message={parsedOutput.message as string | undefined}
       errorMessage={parsedOutput.error as string | undefined}
@@ -1270,7 +1271,7 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   delete_tool: ({ parsedOutput }) => (
     <ActionResultRenderer
       actionType="delete"
-      success={parsedOutput.success !== false}
+      success={parsedOutput.success === true}
       title={typeof parsedOutput.name === 'string' ? `tool__${parsedOutput.name}` : undefined}
       message={parsedOutput.message as string | undefined}
       errorMessage={parsedOutput.error as string | undefined}

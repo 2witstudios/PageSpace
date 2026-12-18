@@ -164,7 +164,10 @@ function wrap(name: string, t: Tool, counters: Counters): Tool {
       counters.calls[name] = (counters.calls[name] ?? 0) + 1;
       try {
         const out = await exec(input, options);
-        const failed = typeof out === 'object' && out !== null && ((out as { success?: boolean }).success === false || 'error' in (out as object));
+        // A refusal, an error envelope, or a script that exited nonzero: the same failure counts once
+        // whether it ran through bash (success: true, exitCode 1) or a saved tool (success: false).
+        const o = typeof out === 'object' && out !== null ? (out as { success?: boolean; exitCode?: unknown }) : null;
+        const failed = o !== null && (o.success === false || 'error' in o || (typeof o.exitCode === 'number' && o.exitCode !== 0));
         if (failed) counters.errors++;
         counters.trace.push(`${name}(${JSON.stringify(input).slice(0, inputTraceLimit(name))}) -> ${JSON.stringify(out).slice(0, 160)}`);
         return out;

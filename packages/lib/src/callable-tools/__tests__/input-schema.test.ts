@@ -127,4 +127,32 @@ describe('compileToolInputSchema', () => {
     expect(compile(proto).ok).toBe(false);
     expect(compile({ type: 'object', properties: { constructor: { type: 'string' } } }).ok).toBe(false);
   });
+
+  it('refuses length and item bounds that are not nonnegative integers, but keeps fractional and negative minimum/maximum', () => {
+    const prop = (p: Record<string, unknown>) => compile({ type: 'object', properties: { a: p } });
+    expect(prop({ type: 'string', maxLength: -1 }).ok).toBe(false);
+    expect(prop({ type: 'string', minLength: 1.5 }).ok).toBe(false);
+    expect(prop({ type: 'string', enum: ['x'], maxLength: -1 }).ok).toBe(false);
+    expect(prop({ type: 'array', items: { type: 'string' }, maxItems: 1.5 }).ok).toBe(false);
+    expect(prop({ type: 'array', items: { type: 'string' }, minItems: -2 }).ok).toBe(false);
+    expect(prop({ type: 'number', minimum: -1.5, maximum: 2.25 }).ok).toBe(true);
+  });
+
+  it('does not drop a required or unsupported key named with the empty string', () => {
+    expect(compile({ type: 'object', properties: {}, required: [''] }).ok).toBe(false);
+    expect(compile({ type: 'object', properties: { a: { type: 'string', '': 1 } } }).ok).toBe(false);
+    expect(compile({ type: 'object', '': 1 }).ok).toBe(false);
+  });
+
+  it('counts string length in characters, as JSON Schema does, and still emits the bounds', () => {
+    const result = compile({ type: 'object', properties: { a: { type: 'string', maxLength: 1, description: 'one char' }, b: { type: 'string', minLength: 2 } } });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.schema.safeParse({ a: '😀' }).success).toBe(true);
+    expect(result.schema.safeParse({ a: 'ab' }).success).toBe(false);
+    expect(result.schema.safeParse({ b: '😀' }).success).toBe(false);
+    const json = z.toJSONSchema(result.schema) as { properties: Record<string, Record<string, unknown>> };
+    expect(json.properties.a).toMatchObject({ type: 'string', maxLength: 1, description: 'one char' });
+    expect(json.properties.b).toMatchObject({ minLength: 2 });
+    expect(compile({ type: 'object', properties: { a: { type: 'string', enum: ['😀'], maxLength: 1 } } }).ok).toBe(true);
+  });
 });

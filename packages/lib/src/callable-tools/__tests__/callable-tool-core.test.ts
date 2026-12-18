@@ -94,18 +94,25 @@ describe('planToolRun', () => {
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
     expect(plan.files).toEqual([
-      { path: '.pagespace/tools/dedupe_leads-tl1abc/v3/main.py', content: base.code },
+      { path: '.pagespace/tools/dedupe_leads-tl1abc/v3/main-abc123.py', content: base.code },
       { path: '.pagespace/tools/dedupe_leads-tl1abc/v3/in-abc123.json', content: '{"csvPath":"leads.csv"}' },
     ]);
   });
 
-  it('runs the script with the args on stdin, labels the run for the audit log, and cleans up the input file', () => {
+  it('runs the script with the args on stdin, labels the run for the audit log, and cleans up this call\'s files', () => {
     const plan = planToolRun(base);
     if (!plan.ok) throw new Error('expected ok');
     const dir = '.pagespace/tools/dedupe_leads-tl1abc/v3';
     expect(plan.command.startsWith(': pagespace-tool dedupe_leads@v3;')).toBe(true);
-    expect(plan.command).toContain(`PAGESPACE_TOOL_INPUT=${dir}/in-abc123.json python3 -u ${dir}/main.py < ${dir}/in-abc123.json`);
-    expect(plan.command).toMatch(/rm -f \.pagespace\/tools\/dedupe_leads-tl1abc\/v3\/in-abc123\.json; exit \$status$/);
+    expect(plan.command).toContain(`PAGESPACE_TOOL_INPUT=${dir}/in-abc123.json python3 -u ${dir}/main-abc123.py < ${dir}/in-abc123.json`);
+    expect(plan.command.endsWith(`rm -f ${dir}/in-abc123.json ${dir}/main-abc123.py; exit $status`)).toBe(true);
+  });
+
+  it('gives each call its own copy of the script, so a concurrent call never truncates the one running', () => {
+    const a = planToolRun({ ...base, callId: 'callAAA' });
+    const b = planToolRun({ ...base, callId: 'callBBB' });
+    if (!a.ok || !b.ok) throw new Error('expected ok');
+    expect(a.files[0].path).not.toBe(b.files[0].path);
   });
 
   it('runs from the environment root, so relative input paths mean what they mean to bash', () => {
@@ -118,10 +125,11 @@ describe('planToolRun', () => {
     const node = planToolRun({ ...base, runtime: 'node' });
     const bash = planToolRun({ ...base, runtime: 'bash' });
     if (!node.ok || !bash.ok) throw new Error('expected ok');
-    expect(node.files[0].path.endsWith('/main.mjs')).toBe(true);
-    expect(node.command).toContain('node .pagespace/tools/dedupe_leads-tl1abc/v3/main.mjs');
-    expect(bash.files[0].path.endsWith('/main.sh')).toBe(true);
-    expect(bash.command).toContain('bash .pagespace/tools/dedupe_leads-tl1abc/v3/main.sh');
+    // .js, not .mjs: Node detects ESM or CommonJS from the code itself, as it did when the script was tested.
+    expect(node.files[0].path.endsWith('/main-abc123.js')).toBe(true);
+    expect(node.command).toContain('node .pagespace/tools/dedupe_leads-tl1abc/v3/main-abc123.js');
+    expect(bash.files[0].path.endsWith('/main-abc123.sh')).toBe(true);
+    expect(bash.command).toContain('bash .pagespace/tools/dedupe_leads-tl1abc/v3/main-abc123.sh');
   });
 
   it('refuses a call id or name that could break out of the quoted command', () => {
@@ -160,6 +168,15 @@ describe('shapeToolRunResult', () => {
     expect(shaped).toEqual({
       success: true, tool: 'dedupe_leads@v3', output: 'done', stderr: 'warning: slow', truncated: true,
     });
+  });
+
+  it('given the source page was deleted, should say to publish from a new CODE page instead of reading the old one', () => {
+    const shaped = shapeToolRunResult({ ...meta, sourcePageId: null }, {
+      success: true, stdout: '', stderr: 'boom', exitCode: 1, truncated: false,
+    }) as unknown as { fix: string };
+    expect(shaped.fix).toMatch(/source page was deleted/);
+    expect(shaped.fix).toMatch(/sourcePageId/);
+    expect(shaped.fix).not.toMatch(/Read the source page/);
   });
 
   it('reports a non-zero exit as a tool failure with stderr, the source page and how to fix it', () => {
@@ -210,7 +227,8 @@ describe('describeToolsBackedByPage', () => {
   it('tells the reader to call the tool instead of copying the script, and how edits take effect', () => {
     const result = describeToolsBackedByPage([{ id: 'tl_1', name: 'dedupe_leads', currentVersion: 2, enabled: true }]);
     expect(result?.savedAsTools).toEqual([{ toolId: 'tl_1', callAs: 'tool__dedupe_leads', version: 2, enabled: true }]);
-    expect(result?.note).toMatch(/saved as tool__dedupe_leads: call that tool/);
+    expect(result?.note).toMatch(/saved as tool__dedupe_leads: if your tools include it, call that tool/);
+    expect(result?.note).toMatch(/cannot run code|leaves it out/);
     expect(result?.note).toMatch(/republish: true/);
   });
 

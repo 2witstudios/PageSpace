@@ -60,4 +60,12 @@ describe('selectAssistantTools — saved tools on the person\'s own key', () => 
     expect(loadedDrive()).toBe('drv_view');
     expect(drivePolicyOrgId).not.toHaveBeenCalled();
   });
+
+  it('given a token scoped to other drives, should load no tools from the drive in view', async () => {
+    drivePolicyOrgId.mockResolvedValue(null);
+    await selectAssistantTools({ ...baseInput, modelKeySource: 'managed', allowedDriveIds: ['drv_other'] });
+    expect(loadedDrive()).toBeNull();
+    await selectAssistantTools({ ...baseInput, modelKeySource: 'managed', allowedDriveIds: ['drv_view'] });
+    expect(loadedDrive()).toBe('drv_view');
+  });
 });

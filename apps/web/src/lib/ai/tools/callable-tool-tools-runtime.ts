@@ -19,9 +19,10 @@ import {
 } from '@pagespace/lib/callable-tools/callable-tool-core';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
-import { canActorViewPage, driveDeniedForActor, filterDriveIdsForActor, toolActor } from './actor-permissions';
+import { canActorViewPage, driveDeniedByAppToken, filterDriveIdsByAppTokenScope, toolActor } from './actor-permissions';
 import {
   createCallableToolManagementTools,
+  type CallableToolAccess,
   type CallableToolRecord,
   type CallableToolStore,
 } from './callable-tool-tools';
@@ -164,16 +165,26 @@ export const callableToolStore: CallableToolStore = {
   },
 };
 
+/**
+ * Drive checks for the management tools. Each applies the caller's whole ceiling, not only the
+ * user's own rights: a drive the user keeps the agent out of, a scoped token's drives and role
+ * (managing needs an OWNER/ADMIN token role), the org's sign-in policy, and the model policy (on
+ * the person's own key an org drive's tools are neither listed nor changed).
+ */
+export const callableToolAccess: CallableToolAccess = {
+  canViewPage: (context, pageId) => canActorViewPage(context, pageId),
+  canManageDrive: async (context, driveId) =>
+    !(await driveDeniedByAppToken(context, driveId, 'view')) &&
+    !(await driveDeniedByAppToken(context, driveId, 'manage')) &&
+    isDriveOwnerOrAdmin(toolActor(context), driveId),
+  driveDenied: (context, driveId) => driveDeniedByAppToken(context, driveId, 'view'),
+  memberDriveIds: async (context) =>
+    filterDriveIdsByAppTokenScope(context, await getMemberDriveIds(toolActor(context), { includeTrashed: false })),
+};
+
 export const callableToolManagementTools = createCallableToolManagementTools({
   store: callableToolStore,
-  access: {
-    canViewPage: (context, pageId) => canActorViewPage(context, pageId),
-    canManageDrive: async (context, driveId) =>
-      !(await driveDeniedForActor(context, driveId)) && isDriveOwnerOrAdmin(toolActor(context), driveId),
-    driveDenied: (context, driveId) => driveDeniedForActor(context, driveId),
-    memberDriveIds: async (context) =>
-      filterDriveIdsForActor(context, await getMemberDriveIds(toolActor(context), { includeTrashed: false })),
-  },
+  access: callableToolAccess,
   hashCode: (code) => createHash('sha256').update(code, 'utf8').digest('hex'),
 });
 
@@ -182,7 +193,9 @@ const loadedToolColumns = {
   userId: callableTools.userId,
   name: callableTools.name,
   description: callableTools.description,
-  sourcePageId: callableTools.sourcePageId,
+  // The source of the version that RUNS (after a rollback it can differ from the tool's
+  // publishing pointer), and null once that page is gone, so a failure's repair hint is true.
+  sourcePageId: pages.id,
   environmentId: callableTools.environmentId,
   timeoutMs: callableTools.timeoutMs,
   accounts: callableTools.accounts,
@@ -210,7 +223,8 @@ function selectLoadedTools() {
     .innerJoin(
       callableToolVersions,
       and(eq(callableToolVersions.toolId, callableTools.id), eq(callableToolVersions.version, callableTools.currentVersion)),
-    );
+    )
+    .leftJoin(pages, eq(pages.id, callableToolVersions.sourcePageId));
 }
 
 function toLoaded(row: { userId: string | null; runtime: string } & Omit<LoadedCallableTool, 'runtime'>): LoadedCallableTool {

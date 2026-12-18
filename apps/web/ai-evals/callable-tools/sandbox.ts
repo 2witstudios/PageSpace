@@ -5,7 +5,7 @@
  * `wsPath` is the containment check for the host-side file tools.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
@@ -36,11 +36,17 @@ export function sandboxExec(ws: string, command: string, timeoutMs = 60_000) {
     cwd: real, encoding: 'utf8', timeout: Math.min(timeoutMs, 120_000), env: { NODE_ENV: 'production', PATH: process.env.PATH, HOME: real, LANG: 'en_US.UTF-8' },
     maxBuffer: 4 * 1024 * 1024,
   });
-  const clip = (s: string) => (s.length > 30_000 ? s.slice(0, 30_000) + '\n…[truncated]' : s);
+  const LIMIT = 30_000;
+  const clip = (s: string) => (s.length > LIMIT ? s.slice(0, LIMIT) + '\n…[truncated]' : s);
   if (r.error && (r.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') {
     return { success: false as const, error: 'Command timed out', reason: 'timeout' };
   }
-  return { success: true as const, stdout: clip(r.stdout ?? ''), stderr: clip(r.stderr ?? ''), exitCode: r.status ?? 1, truncated: false };
+  const stdout = r.stdout ?? '';
+  const stderr = r.stderr ?? '';
+  return {
+    success: true as const, stdout: clip(stdout), stderr: clip(stderr), exitCode: r.status ?? 1,
+    truncated: stdout.length > LIMIT || stderr.length > LIMIT,
+  };
 }
 
 /**
@@ -49,11 +55,22 @@ export function sandboxExec(ws: string, command: string, timeoutMs = 60_000) {
  * ancestor, so neither `../ws-sibling/x` nor a link the model made in the workspace can
  * point a host-side read or write outside it.
  */
+function lexists(p: string): boolean {
+  try {
+    lstatSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function wsPath(ws: string, p: string) {
   const root = realpathSync(ws);
   const abs = resolve(root, p.replace(/^\/workspace\/?/, ''));
   let existing = abs;
-  while (!existsSync(existing)) existing = dirname(existing);
+  // lstat, not exists: a dangling symlink is an entry, so realpathSync below throws on it
+  // instead of the walk skipping it and accepting a path that writes through the link.
+  while (!lexists(existing)) existing = dirname(existing);
   const resolved = join(realpathSync(existing), relative(existing, abs));
   const rel = relative(root, resolved);
   if (rel.startsWith('..') || isAbsolute(rel)) throw new Error('The path is invalid or escapes the sandbox root');

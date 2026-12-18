@@ -53,13 +53,13 @@ describe('buildCallableTool', () => {
     const result = await exec(t, { csvPath: 'leads.csv' });
     expect(result).toEqual({ success: true, tool: 'dedupe_leads@v2', output: { kept: 3 } });
     expect(r.writeFile).toHaveBeenCalledTimes(2);
-    expect(r.writeFile.mock.calls[0]).toEqual([{ path: '.pagespace/tools/dedupe_leads-tl_1/v2/main.py', content: 'print(1)' }, options]);
+    expect(r.writeFile.mock.calls[0]).toEqual([{ path: '.pagespace/tools/dedupe_leads-tl_1/v2/main-call_abcdef123.py', content: 'print(1)' }, options]);
     expect(r.writeFile.mock.calls[1][0]).toEqual({
       path: '.pagespace/tools/dedupe_leads-tl_1/v2/in-call_abcdef123.json', content: '{"csvPath":"leads.csv"}',
     });
     const [bashInput, bashOptions] = r.bash.mock.calls[0] as unknown as [{ command: string }, unknown];
     expect(bashInput.command).toContain(
-      'python3 -u .pagespace/tools/dedupe_leads-tl_1/v2/main.py < .pagespace/tools/dedupe_leads-tl_1/v2/in-call_abcdef123.json',
+      'python3 -u .pagespace/tools/dedupe_leads-tl_1/v2/main-call_abcdef123.py < .pagespace/tools/dedupe_leads-tl_1/v2/in-call_abcdef123.json',
     );
     expect(bashOptions).toBe(options);
   });
@@ -102,6 +102,24 @@ describe('buildCallableTool', () => {
     });
   });
 
+  it('given bash refuses with nothing pending, should blank this call\'s staged script and input', async () => {
+    const r = runners({ success: false, reason: 'relay_shared_sandbox', error: 'Use http_request' });
+    const t = buildCallableTool(def({ accounts: ['acct_billing'] }), r.tools) as Tool;
+    await exec(t, { csvPath: 'private.csv' });
+    const blanked = r.writeFile.mock.calls.slice(2).map(([input]) => input);
+    expect(blanked).toEqual([
+      { path: '.pagespace/tools/dedupe_leads-tl_1/v2/main-call_abcdef123.py', content: '' },
+      { path: '.pagespace/tools/dedupe_leads-tl_1/v2/in-call_abcdef123.json', content: '' },
+    ]);
+  });
+
+  it('given bash is waiting on a local approval, should leave the staged files for the approved command', async () => {
+    const r = runners({ success: false, reason: 'local_approval_required', challengeId: 'ch_1', error: 'Approve on your computer' });
+    const t = buildCallableTool(def(), r.tools) as Tool;
+    await exec(t, { csvPath: 'x' });
+    expect(r.writeFile).toHaveBeenCalledTimes(2);
+  });
+
   it('stops before bash when the code cannot be written, passing the refusal through', async () => {
     const r = runners();
     r.writeFile.mockResolvedValueOnce({ success: false, error: 'Approve this on your computer', reason: 'local_approval_required', challengeId: 'ch_1' } as never);
@@ -113,13 +131,14 @@ describe('buildCallableTool', () => {
     expect(r.bash).not.toHaveBeenCalled();
   });
 
-  it('reports a script failure and records it for list_tools', async () => {
+  it('reports a script failure to the caller with stderr, but records only the runner\'s reason for shared health', async () => {
     const r = runners({ success: true, stdout: '', stderr: 'KeyError: email', exitCode: 1, truncated: false });
     const recordRun = vi.fn(async () => undefined);
     const t = buildCallableTool(def(), r.tools, recordRun) as Tool;
     const result = await exec(t, { csvPath: 'x' });
     expect(result).toMatchObject({ success: false, exitCode: 1, stderr: 'KeyError: email', sourcePageId: 'pg_1' });
-    expect(recordRun).toHaveBeenCalledWith('tl_1', { success: false, error: 'dedupe_leads v2 exited with code 1: KeyError: email' });
+    // A drive tool's health is readable by every member: the caller's stderr (their input, their accounts' data) stays out.
+    expect(recordRun).toHaveBeenCalledWith('tl_1', { success: false, error: 'dedupe_leads v2 exited with code 1' });
   });
 
   it('never lets a failing health write fail the call', async () => {
@@ -140,7 +159,7 @@ describe('buildCallableTool', () => {
       const result = await exec(t, { csvPath: 'x' });
       expect(current).toHaveBeenCalledWith('tl_1');
       expect(result).toMatchObject({ success: true, tool: 'dedupe_leads@v3' });
-      expect(r.writeFile.mock.calls[0][0]).toEqual({ path: '.pagespace/tools/dedupe_leads-tl_1/v3/main.py', content: 'print(3)' });
+      expect(r.writeFile.mock.calls[0][0]).toEqual({ path: '.pagespace/tools/dedupe_leads-tl_1/v3/main-call_abcdef123.py', content: 'print(3)' });
     });
 
     it('refuses input the new version\'s schema rejects, and says when the new input is callable', async () => {

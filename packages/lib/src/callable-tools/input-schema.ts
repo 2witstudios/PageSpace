@@ -50,6 +50,19 @@ function optionalNumber(prop: Record<string, unknown>, key: string, where: strin
   return value;
 }
 
+/** A length or item-count bound: JSON Schema requires a nonnegative integer. */
+function optionalCount(prop: Record<string, unknown>, key: string, where: string): number | undefined | Fail {
+  const value = prop[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    return fail(`${where}: "${key}" must be a nonnegative integer`);
+  }
+  return value;
+}
+
+/** Length in characters (code points), as JSON Schema counts it, not UTF-16 units. */
+const charLength = (value: string): number => [...value].length;
+
 function isFail(value: unknown): value is Fail {
   return isRecord(value) && value.ok === false;
 }
@@ -74,7 +87,7 @@ function compileLeaf(prop: unknown, where: string, allowArray: boolean): Leaf {
     );
   }
   const unknownKey = Object.keys(prop).find((key) => !ALLOWED_KEYS[type].has(key));
-  if (unknownKey) return fail(`${where}: "${unknownKey}" is not supported for type ${type}`);
+  if (unknownKey !== undefined) return fail(`${where}: "${unknownKey}" is not supported for type ${type}`);
 
   switch (type) {
     case 'string': {
@@ -84,21 +97,25 @@ function compileLeaf(prop: unknown, where: string, allowArray: boolean): Leaf {
           !values.every((v): v is string => typeof v === 'string')) {
           return fail(`${where}: "enum" must be 1-${MAX_ENUM_VALUES} strings`);
         }
-        const enumMin = optionalNumber(prop, 'minLength', where);
+        const enumMin = optionalCount(prop, 'minLength', where);
         if (isFail(enumMin)) return enumMin;
-        const enumMax = optionalNumber(prop, 'maxLength', where);
+        const enumMax = optionalCount(prop, 'maxLength', where);
         if (isFail(enumMax)) return enumMax;
-        const misfit = values.find((v) => (enumMin !== undefined && v.length < enumMin) || (enumMax !== undefined && v.length > enumMax));
+        const misfit = values.find((v) => (enumMin !== undefined && charLength(v) < enumMin) || (enumMax !== undefined && charLength(v) > enumMax));
         if (misfit !== undefined) return fail(`${where}: enum value "${misfit}" breaks its own minLength/maxLength`);
         return withDescription(z.enum(values as [string, ...string[]]), prop, where);
       }
-      let schema = z.string();
-      const min = optionalNumber(prop, 'minLength', where);
+      const min = optionalCount(prop, 'minLength', where);
       if (isFail(min)) return min;
-      const max = optionalNumber(prop, 'maxLength', where);
+      const max = optionalCount(prop, 'maxLength', where);
       if (isFail(max)) return max;
-      if (min !== undefined) schema = schema.min(min);
-      if (max !== undefined) schema = schema.max(max);
+      if (min === undefined && max === undefined) return withDescription(z.string(), prop, where);
+      // Checked in characters (zod's .min/.max count UTF-16 units); the bounds still reach the model's JSON Schema.
+      const schema = z
+        .string()
+        .refine((v) => min === undefined || charLength(v) >= min, { message: `Must be at least ${min} characters` })
+        .refine((v) => max === undefined || charLength(v) <= max, { message: `Must be at most ${max} characters` })
+        .meta({ ...(min !== undefined && { minLength: min }), ...(max !== undefined && { maxLength: max }) });
       return withDescription(schema, prop, where);
     }
     case 'number':
@@ -118,9 +135,9 @@ function compileLeaf(prop: unknown, where: string, allowArray: boolean): Leaf {
       const items = compileLeaf(prop.items, `${where}.items`, false);
       if (!items.ok) return fail(`${where}: ${items.error}`);
       let schema = z.array(items.schema);
-      const min = optionalNumber(prop, 'minItems', where);
+      const min = optionalCount(prop, 'minItems', where);
       if (isFail(min)) return min;
-      const max = optionalNumber(prop, 'maxItems', where);
+      const max = optionalCount(prop, 'maxItems', where);
       if (isFail(max)) return max;
       if (min !== undefined) schema = schema.min(min);
       if (max !== undefined) schema = schema.max(max);
@@ -136,7 +153,7 @@ export function compileToolInputSchema(input: unknown): CompiledInputSchema {
   const unknownTop = Object.keys(input).find(
     (key) => !['type', 'properties', 'required', 'additionalProperties', 'description'].includes(key),
   );
-  if (unknownTop) return fail(`inputSchema: "${unknownTop}" is not supported at the top level`);
+  if (unknownTop !== undefined) return fail(`inputSchema: "${unknownTop}" is not supported at the top level`);
   if (input.additionalProperties !== undefined && input.additionalProperties !== false) {
     return fail('inputSchema: additionalProperties must be false or omitted (tool inputs are always closed)');
   }
@@ -151,7 +168,7 @@ export function compileToolInputSchema(input: unknown): CompiledInputSchema {
     return fail('inputSchema: "required" must be an array of property names');
   }
   const missing = required.find((name) => !names.includes(name));
-  if (missing) return fail(`inputSchema: required property "${missing}" is not defined in properties`);
+  if (missing !== undefined) return fail(`inputSchema: required property "${missing}" is not defined in properties`);
 
   const shape: Record<string, z.ZodType> = {};
   for (const name of names) {
