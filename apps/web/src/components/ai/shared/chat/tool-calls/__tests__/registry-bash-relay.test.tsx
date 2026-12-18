@@ -1,0 +1,37 @@
+/**
+ * ADR 0012 T3 — a relayed `bash` run whose script hit requests that need a
+ * person's approval shows the same approval card `http_request` shows, once
+ * per distinct request; a run without pending approvals renders as before.
+ */
+import { describe, expect, it } from 'vitest';
+import { isValidElement, type ReactElement, type ReactNode } from 'react';
+import { toolRenderers } from '../registry';
+import { RichContentRenderer } from '../RichContentRenderer';
+import { AccountApprovalCard } from '../HttpRequestRenderer';
+
+const render = (parsedOutput: Record<string, unknown>) =>
+  toolRenderers['bash']({ toolName: 'bash', parsedInput: { command: 'python3 sync.py' }, parsedOutput, output: parsedOutput } as Parameters<(typeof toolRenderers)['bash']>[0]);
+
+function collectTypes(node: ReactNode, into: unknown[] = []): unknown[] {
+  if (Array.isArray(node)) node.forEach((child) => collectTypes(child, into));
+  else if (isValidElement(node)) {
+    into.push(node.type);
+    collectTypes((node as ReactElement<{ children?: ReactNode }>).props.children, into);
+  }
+  return into;
+}
+
+const approval = (digest: string) => ({ accountId: 'acct_1', requestDigest: digest, subject: { headline: 'Send email' }, stepUp: false });
+
+describe('bash renderer with an account relay', () => {
+  it('given pending approvals, should render the command and one approval card per request', () => {
+    const result = render({ success: true, stdout: 'queued 2', exitCode: 0, accounts: { requests: 2, byAccount: [], approvalsRequired: [approval('d1'), approval('d2')] } });
+    const types = collectTypes(result);
+    expect({ content: types.filter((type) => type === RichContentRenderer).length, cards: types.filter((type) => type === AccountApprovalCard).length }).toEqual({ content: 1, cards: 2 });
+  });
+
+  it('given no pending approvals, should render only the command', () => {
+    const result = render({ success: true, stdout: 'ok', exitCode: 0, accounts: { requests: 3, byAccount: [], approvalsRequired: [] } });
+    expect(isValidElement(result) && result.type).toBe(RichContentRenderer);
+  });
+});

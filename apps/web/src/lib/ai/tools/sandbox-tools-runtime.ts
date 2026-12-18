@@ -73,6 +73,7 @@ import {
   type EnsureGlobalSandboxSessionFailureReason,
 } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { toolActor } from './tool-actor';
+import { productionAccountRelayResolver } from '@/lib/agent-accounts/account-relay-runtime';
 import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import type { ToolExecutionContext } from '../core/types';
@@ -908,5 +909,6 @@ export function buildSandboxTools(): {
     gateDiscovery: productionSandboxDiscoveryGate,
     listEnvironments: productionListReachableEnvironments,
     resolveEnvironment: productionResolveEnvironmentTarget,
+    resolveAccountRelay: productionAccountRelayResolver,
   });
 }
