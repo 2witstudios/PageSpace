@@ -382,6 +382,87 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommandDefinition[] = [
       'Acts later instead of only now: schedule_wakeup to check back in this conversation, watch to react when pages, folders or task lists change, create_workflow for recurring cron agent runs, and set_task_trigger / set_calendar_trigger for runs on a due date, task completion, or event time — with when to use which and how to write instructions for a run that starts cold. Use when the user asks for a reminder, follow-up, check back later, recurring report, schedule, automation, or something to happen when X changes.',
     requiredTools: ['schedule_wakeup', 'watch', 'create_workflow', 'set_task_trigger', 'set_calendar_trigger'],
   },
+  // User paths (Knowledge, Work/ops, Personal): one quick SOP per goal a
+  // person brings — which pages, agents, tools, environments and schedules
+  // deliver it, the known gaps, and a pointer to code-your-own-tools for
+  // building around them. Descriptions are classifier labels: trigger first.
+  {
+    trigger: 'course-or-learning-drive',
+    kind: 'skill',
+    description:
+      'Use when the user wants to learn or teach a topic: a course, lessons, quizzes, flashcards, a tutor agent, a study plan or spaced practice in a drive.',
+    requiredTools: ['create_page', 'update_agent_config', 'create_workflow'],
+  },
+  {
+    trigger: 'research-drive',
+    kind: 'skill',
+    description:
+      'Use when the user wants something researched with sources, a research drive or literature review, or a recurring research scan or report that tracks a topic over time.',
+    requiredTools: ['web_search', 'web_fetch', 'create_workflow'],
+  },
+  {
+    trigger: 'knowledge-base-upkeep',
+    kind: 'skill',
+    description:
+      'Use when the user wants a drive, wiki or docs organized, cleaned up, deduplicated, re-indexed or kept current, or stale docs fixed against the source.',
+    requiredTools: ['move_page', 'update_drive_context', 'glob_search'],
+  },
+  {
+    trigger: 'documents-and-file-analysis',
+    kind: 'skill',
+    description:
+      'Use when the user wants a PDF, scan, image, contract, invoice or uploaded file read, extracted, compared, OCR\'d, converted or batch-processed, or a document fixed.',
+    requiredTools: ['read_page', 'copy_content', 'replace_lines'],
+  },
+  {
+    trigger: 'crm-and-leads',
+    kind: 'skill',
+    description:
+      'Use when the user wants leads found, scraped, enriched, scored or tracked, a CRM or sales pipeline, prospect lists, or outreach drafted for leads.',
+    requiredTools: ['edit_sheet_cells', 'http_request', 'create_workflow'],
+  },
+  {
+    trigger: 'content-pipeline',
+    kind: 'skill',
+    description:
+      'Use when the user wants posts, ads, newsletters or a content calendar made from transcripts, videos or notes, in their voice, queued for review before publishing.',
+    requiredTools: ['create_page', 'update_agent_config', 'generate_image'],
+  },
+  {
+    trigger: 'automation-pipelines',
+    kind: 'skill',
+    description:
+      'Use when the user wants a multi-step process automated end to end: on a schedule, when something changes or is submitted, or when an outside system calls in.',
+    requiredTools: ['create_workflow', 'set_task_trigger', 'watch'],
+  },
+  {
+    trigger: 'meeting-notes',
+    kind: 'skill',
+    description:
+      'Use when the user wants meeting notes, a transcript summarized, action items turned into tasks, Zoom notes, follow-ups, or an agenda prepared.',
+    requiredTools: ['read_page', 'create_task', 'list_calendar_events'],
+  },
+  {
+    trigger: 'computer-ops',
+    kind: 'skill',
+    description:
+      'Use when the user wants something checked or done on their own computer or server: disk space, files, running processes or agents, their CLI tools, or a server command.',
+    requiredTools: ['list_environments', 'bash', 'ssh_exec'],
+  },
+  {
+    trigger: 'personal-admin',
+    kind: 'skill',
+    description:
+      'Use when the user wants personal life admin handled: calendar events, reminders, personal to-dos, bills, subscriptions, a budget or tracking their finances.',
+    requiredTools: ['create_calendar_event', 'schedule_wakeup', 'create_task'],
+  },
+  {
+    trigger: 'email',
+    kind: 'skill',
+    description:
+      'Use when the user wants their email read, triaged, summarized, drafted, replied to or sent, or an inbox digest, through their Gmail or another mail account.',
+    requiredTools: ['list_accounts', 'http_request'],
+  },
   {
     // Not a skill and never model-facing: the composer's send interception
     // (ChatInput) and the detached /api/ai/btw stream are the whole feature.
