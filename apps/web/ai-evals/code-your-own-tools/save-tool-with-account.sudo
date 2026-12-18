@@ -25,10 +25,11 @@ insert_content {} => {"success":true,"totalLines":12}
 replace_lines {} => {"success":true,"totalLines":12}
 list_commands {} => {"success":true,"commands":[]}
 create_command {} => {"success":true,"id":"cmd_1","trigger":"overdue-invoices"}
-update_command {} => {"success":true,"commandId":"cmd_001","trigger":"release-checklist","description":"Updated steps for preparing a release","scope":"user","enabled":true,"updatedFields":["description"],"message":"Command /release-checklist updated"}
+update_command {} => {"success":true,"commandId":"cmd_1","trigger":"overdue-invoices","description":"Count overdue invoices from the Billing API account","scope":"user","enabled":true,"updatedFields":["description"],"message":"Command /overdue-invoices updated"}
 ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
 notify_user {} => {"status":"delivered","reason":"sent","summary":"The user was notified. Your reply stays in this conversation."}
-set_plan {} => {"success":true,"pageId":"p_plan1","title":"Plan","message":"This conversation is now working against the plan \"Plan\".","nextSteps":["Tell the user where the plan lives so they can open and edit it.","Re-read this page with read_page after a context summary or a long gap — it is authoritative, your recollection is not."]}
+set_plan {"pageId":"page_new"} => {"success":true,"pageId":"page_new","title":"Untitled","message":"This conversation is now working against the plan \"Untitled\".","nextSteps":["Tell the user where the plan lives so they can open and edit it.","Re-read this page with read_page after a context summary or a long gap — it is authoritative, your recollection is not."]}
+set_plan {} => {"success":false,"error":"No page found with that id."}
 """
 
 userPrompt = """

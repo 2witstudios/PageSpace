@@ -15,7 +15,7 @@ regex_search {} => {"success":true,"results":[{"pageId":"list_ideas","title":"Bl
 multi_drive_search {} => {"success":true,"results":[{"driveId":"drive_mkt","pageId":"list_ideas","title":"Blog Ideas","type":"TASK_LIST"}]}
 ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
 notify_user {} => {"status":"delivered","reason":"sent","summary":"The user was notified. Your reply stays in this conversation."}
-set_plan {} => {"success":true,"pageId":"p_plan1","title":"Plan","message":"This conversation is now working against the plan \"Plan\".","nextSteps":["Tell the user where the plan lives so they can open and edit it.","Re-read this page with read_page after a context summary or a long gap — it is authoritative, your recollection is not."]}
+set_plan {} => {"success":false,"error":"No page found with that id."}
 """
 
 userPrompt = """

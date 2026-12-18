@@ -13,14 +13,14 @@ update_task {} => {"success":true,"id":"task_7"}
 spawn_shell {} => {"success":true,"shellId":"sh_1","cwd":"/workspace"}
 send_shell {} => {"success":true,"shellId":"sh_1"}
 read_shell {} => {"success":true,"shellId":"sh_1","output":"date-picker.test.ts:\n  \u2717 arrow keys move the focused day\n  \u2717 escape closes the popup\n 2 fail\n 19 pass\n","running":false,"exitCode":0}
-kill_shell {} => {"success":true,"shellId":"sh_001","killed":true,"paneNodeId":"node_001","paneCount":1}
+kill_shell {"shellId":"sh_1"} => {"success":true,"shellId":"sh_1","killed":true,"paneNodeId":"node_001","paneCount":0}
 list_drives {} => {"success":true,"drives":[{"id":"drive_eng","name":"Engineering","slug":"engineering"}]}
 list_pages {} => {"success":true,"pages":[{"id":"list_sprint","title":"Sprint","type":"TASK_LIST"}]}
 regex_search {} => {"success":true,"results":[{"pageId":"list_sprint","title":"Sprint","line":3,"text":"task_7 Date picker keyboard support (in progress)"}]}
 multi_drive_search {} => {"success":true,"results":[{"driveId":"drive_eng","pageId":"list_sprint","title":"Sprint","type":"TASK_LIST"}]}
 ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
 notify_user {} => {"status":"delivered","reason":"sent","summary":"The user was notified. Your reply stays in this conversation."}
-set_plan {} => {"success":true,"pageId":"p_plan1","title":"Plan","message":"This conversation is now working against the plan \"Plan\".","nextSteps":["Tell the user where the plan lives so they can open and edit it.","Re-read this page with read_page after a context summary or a long gap — it is authoritative, your recollection is not."]}
+set_plan {} => {"success":false,"error":"No page found with that id."}
 """
 
 userPrompt = """
