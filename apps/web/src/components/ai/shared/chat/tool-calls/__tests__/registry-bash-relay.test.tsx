@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
-import { toolRenderers } from '../registry';
+import { renderToolContent, toolRenderers } from '../registry';
+import { ActionResultRenderer } from '../ActionResultRenderer';
 import { RichContentRenderer } from '../RichContentRenderer';
 import { AccountApprovalCard } from '../HttpRequestRenderer';
 
@@ -33,5 +34,21 @@ describe('bash renderer with an account relay', () => {
   it('given no pending approvals, should render only the command', () => {
     const result = render({ success: true, stdout: 'ok', exitCode: 0, accounts: { requests: 3, byAccount: [], approvalsRequired: [] } });
     expect(isValidElement(result) && result.type).toBe(RichContentRenderer);
+  });
+});
+
+describe('a saved tool__ result with an account relay', () => {
+  const renderSaved = (toolName: string, parsedOutput: Record<string, unknown>) =>
+    renderToolContent({ toolName, parsedInput: { csvPath: 'a.csv' }, parsedOutput, output: parsedOutput });
+
+  it('given pending approvals, should render the result and one approval card per request', () => {
+    const output = { success: true, tool: 'billing_report@v2', output: { sent: 0 }, accounts: { requests: 1, byAccount: [], approvalsRequired: [approval('d1')] } };
+    const types = collectTypes(renderSaved('tool__billing_report', output));
+    expect({ result: types.filter((type) => type === ActionResultRenderer).length, cards: types.filter((type) => type === AccountApprovalCard).length }).toEqual({ result: 1, cards: 1 });
+  });
+
+  it('given no pending approvals, should render only the result', () => {
+    const result = renderSaved('tool__billing_report', { success: true, tool: 'billing_report@v2', accounts: { requests: 1, byAccount: [], approvalsRequired: [] } });
+    expect(isValidElement(result) && result.type).toBe(ActionResultRenderer);
   });
 });

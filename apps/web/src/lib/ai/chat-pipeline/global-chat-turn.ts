@@ -963,6 +963,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       // above so the surface stays correct if the auth methods ever widen.
       driveScoped: isDriveScopedPrincipal(auth),
       commandDriveId: locationContext?.currentDrive?.id ?? null,
+      modelKeySource: assistantKeySource,
       timer: turnTimer,
     });
     const filteredAllTools = toolSelection.allTools;

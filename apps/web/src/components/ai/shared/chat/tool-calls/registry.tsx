@@ -261,6 +261,25 @@ function renderPageEditDiff(parsedOutput: Record<string, unknown>, changeSummary
   return null;
 }
 
+/**
+ * A script that used the agent's accounts (ADR 0012) — in a `bash` run or a saved
+ * `tool__` — may have hit requests that wait for a person: the same card
+ * http_request shows, one per distinct request, after the run's own content.
+ */
+function withAccountApprovals(content: React.ReactNode, parsedOutput: Record<string, unknown> | null | undefined): React.ReactNode {
+  const accounts = parsedOutput?.accounts as { approvalsRequired?: NonNullable<HttpRequestToolOutput['approval']>[] } | undefined;
+  const approvals = Array.isArray(accounts?.approvalsRequired) ? accounts.approvalsRequired : [];
+  if (approvals.length === 0) return content;
+  return (
+    <>
+      {content}
+      {approvals.map((approval) => (
+        <AccountApprovalCard key={`${approval.accountId}:${approval.requestDigest}`} approval={approval} />
+      ))}
+    </>
+  );
+}
+
 export const toolRenderers: Record<string, ToolRenderer> = {
   // === DRIVE TOOLS ===
   list_drives: ({ parsedOutput }) => {
@@ -1227,6 +1246,55 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     );
   },
 
+  // === SAVED (CALLABLE) TOOLS ===
+  // Success only when the result says so: a rejected call is an `{ error }` envelope with no `success`.
+  create_tool: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="create"
+      success={parsedOutput.success === true}
+      title={typeof parsedOutput.callAs === 'string' ? parsedOutput.callAs : undefined}
+      message={parsedOutput.message as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  update_tool: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="update"
+      success={parsedOutput.success === true}
+      title={typeof parsedOutput.callAs === 'string' ? parsedOutput.callAs : undefined}
+      message={parsedOutput.message as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  delete_tool: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="delete"
+      success={parsedOutput.success === true}
+      title={typeof parsedOutput.name === 'string' ? `tool__${parsedOutput.name}` : undefined}
+      message={parsedOutput.message as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  list_tools: ({ parsedOutput }) => {
+    const tools = parsedOutput.tools;
+    if (!Array.isArray(tools) || tools.length === 0) return null;
+    return (
+      <PageTreeRenderer
+        tree={(tools as Array<{ toolId: string; callAs: string; version: number }>).map((t) => ({
+          path: t.callAs,
+          title: `${t.callAs} v${t.version}`,
+          type: 'CODE',
+          pageId: t.toolId,
+          children: [],
+        }))}
+        title="Saved tools"
+      />
+    );
+  },
+
   // load_skill returns the instruction body as a plain string (`output`;
   // `parsedOutput` is {}). Render a collapsed "Loaded skill" acknowledgement
   // like pi's [skill] row rather than dumping the full instruction pack —
@@ -1432,19 +1500,7 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     const content = [command ? `$ ${command}` : null, stdout ? preview : null]
       .filter(Boolean)
       .join('\n');
-    // A script that used the agent's accounts (ADR 0012) may have hit requests that wait for a
-    // person: the same card http_request shows, one per distinct request.
-    const accounts = parsedOutput?.accounts as { approvalsRequired?: NonNullable<HttpRequestToolOutput['approval']>[] } | undefined;
-    const approvals = Array.isArray(accounts?.approvalsRequired) ? accounts.approvalsRequired : [];
-    if (approvals.length === 0) return <RichContentRenderer title="Bash" content={content} />;
-    return (
-      <>
-        <RichContentRenderer title="Bash" content={content} />
-        {approvals.map((approval) => (
-          <AccountApprovalCard key={`${approval.accountId}:${approval.requestDigest}`} approval={approval} />
-        ))}
-      </>
-    );
+    return withAccountApprovals(<RichContentRenderer title="Bash" content={content} />, parsedOutput);
   },
 
   /**
@@ -1551,7 +1607,7 @@ export function renderToolContent(ctx: {
 
   // Generic success/failure for any tool exposing a boolean `success`.
   if (typeof parsedOutput.success === 'boolean') {
-    return (
+    const result = (
       <ActionResultRenderer
         actionType="update"
         success={parsedOutput.success}
@@ -1560,6 +1616,8 @@ export function renderToolContent(ctx: {
         errorMessage={parsedOutput.error as string | undefined}
       />
     );
+    // A saved tool's script may have used the caller's accounts through the relay.
+    return toolName.startsWith('tool__') ? withAccountApprovals(result, parsedOutput) : result;
   }
 
   // Raw output fallback for unhandled shapes (preserves debugging visibility).

@@ -1,0 +1,1 @@
+ALTER TABLE "callable_tools" ADD COLUMN "accounts" jsonb;

@@ -2640,6 +2640,20 @@
       "when": 1797440915824,
       "tag": "0407_agent_skill_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 377,
+      "version": "7",
+      "when": 1797543349848,
+      "tag": "0408_callable_tools",
+      "breakpoints": true
+    },
+    {
+      "idx": 378,
+      "version": "7",
+      "when": 1797554282313,
+      "tag": "0409_callable_tool_accounts",
+      "breakpoints": true
     }
   ]
 }

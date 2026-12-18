@@ -1,4 +1,5 @@
 import { tool } from 'ai';
+import { describeToolsBackedByPage } from '@pagespace/lib/callable-tools/callable-tool-core';
 import { z } from 'zod';
 import { db } from '@pagespace/db/db'
 import { decryptField } from '@pagespace/lib/encryption/field-crypto'
@@ -1453,6 +1454,17 @@ export const pageReadTools = {
         // the numbers itself (RichContentRenderer).
         const selectedText = selectedLines.join('\n');
 
+        // A CODE page that is the source of a saved tool says so: the agent
+        // reads the script page first, and should call the tool rather than
+        // copy the script into a sandbox by hand.
+        const savedTools = page.type === 'CODE'
+          ? describeToolsBackedByPage(
+            await import('./callable-tool-tools-runtime')
+              .then((runtime) => runtime.findCallableToolsForSourcePage(userId, page))
+              .catch(() => []),
+          )
+          : null;
+
         return {
           success: true,
           pageId: page.id,
@@ -1466,6 +1478,7 @@ export const pageReadTools = {
           ...(contentModeWarning && { contentModeWarning }),
           content: numberedContent,
           ...(fileNote && { fileNote }),
+          ...(savedTools && { savedAsTools: savedTools.savedAsTools, savedToolNote: savedTools.note }),
           summary: isRangeRequest
             ? `Read lines ${effectiveStart}-${effectiveEnd} of "${page.title}" (${selectedLines.length} of ${totalLines} lines)`
             : `Read "${page.title}" (${totalLines} lines, ${page.type.toLowerCase()})${isTaskLinked ? ' - linked to task' : ''}`,
@@ -1480,7 +1493,7 @@ export const pageReadTools = {
             'This page is linked to a task - use task management tools to update the task status',
             'DO NOT delete this page directly - it would break the task link',
             'Use the content for context in task progress tracking'
-          ] : [
+          ] : savedTools ? [savedTools.note] : [
             'Use the content for context in creating related documents',
             'Use edit tools to modify this document if needed',
             'Reference this content when answering user questions'
