@@ -192,7 +192,8 @@ describe('shapeToolRunResult', () => {
       stdout: 'partial',
       sourcePageId: 'pg_1',
     });
-    expect((shaped as unknown as { fix: string }).fix).toMatch(/update_tool/);
+    // The running version's page, so a fix after a rollback is not published from another page.
+    expect((shaped as unknown as { fix: string }).fix).toContain('update_tool({ toolId: "tl_1", sourcePageId: "pg_1", republish: true })');
   });
 
   it('keeps the account relay summary on success and on a non-zero exit', () => {

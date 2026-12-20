@@ -156,6 +156,36 @@ interface Counters { calls: Record<string, number>; errors: number; trace: strin
 const SAVE_TOOLS = new Set(['create_tool', 'update_tool', 'create_command']);
 const inputTraceLimit = (name: string) => (SAVE_TOOLS.has(name) ? 4000 : 160);
 
+const totalCalls = (counters: Counters) => Object.values(counters.calls).reduce((sum, n) => sum + n, 0);
+
+/**
+ * execute_tool delegates to the wrapped target, which counts itself. A call it refuses BEFORE
+ * dispatch (unknown tool, bad parameters) reaches no target, so it is counted here, once.
+ */
+function wrapDispatcher(t: Tool, counters: Counters): Tool {
+  const exec = t.execute as (i: unknown, o: unknown) => Promise<unknown>;
+  return {
+    ...t,
+    execute: async (input: unknown, options: unknown) => {
+      const before = totalCalls(counters);
+      const record = (outcome: string) => {
+        counters.calls.execute_tool = (counters.calls.execute_tool ?? 0) + 1;
+        counters.errors++;
+        counters.trace.push(`execute_tool(${JSON.stringify(input).slice(0, 160)}) ${outcome.slice(0, 160)}`);
+      };
+      try {
+        const out = await exec(input, options);
+        const o = typeof out === 'object' && out !== null ? (out as { success?: boolean }) : null;
+        if (totalCalls(counters) === before && o !== null && (o.success === false || 'error' in o)) record(`-> ${JSON.stringify(out)}`);
+        return out;
+      } catch (e) {
+        if (totalCalls(counters) === before) record(`!! ${(e as Error).message}`);
+        throw e;
+      }
+    },
+  } as Tool;
+}
+
 function wrap(name: string, t: Tool, counters: Counters): Tool {
   const exec = t.execute as (i: unknown, o: unknown) => Promise<unknown>;
   return {
@@ -363,6 +393,7 @@ async function runPhase(sc: Scenario, phaseIdx: number, world: World, arm: 'A' |
     const fullTools = buildTools(world, ws, arm, counters);
     const exposure = applyToolExposureMode(fullTools, 'search', ALWAYS_UPFRONT_TOOLS);
     exposure.tools.tool_search = wrap('tool_search', exposure.tools.tool_search as Tool, counters);
+    exposure.tools.execute_tool = wrapDispatcher(exposure.tools.execute_tool as Tool, counters);
     return { ws, counters, exposure, toolNames: Object.keys(fullTools), started: Date.now() };
   };
   let attempt = freshAttempt();

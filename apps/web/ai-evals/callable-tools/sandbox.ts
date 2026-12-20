@@ -33,7 +33,7 @@ export function sandboxExec(ws: string, command: string, timeoutMs = 60_000) {
   ].join('');
   const cmd = command.replaceAll('/workspace', real);
   const r = spawnSync('/usr/bin/sandbox-exec', ['-p', profile, '/bin/bash', '-c', cmd], {
-    cwd: real, encoding: 'utf8', timeout: Math.min(timeoutMs, 120_000), env: { NODE_ENV: 'production', PATH: process.env.PATH, HOME: real, LANG: 'en_US.UTF-8' },
+    cwd: real, encoding: 'utf8', timeout: Math.min(timeoutMs, 120_000), killSignal: 'SIGKILL', env: { NODE_ENV: 'production', PATH: process.env.PATH, HOME: real, LANG: 'en_US.UTF-8' },
     maxBuffer: 4 * 1024 * 1024,
   });
   const LIMIT = 30_000;

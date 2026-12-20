@@ -291,7 +291,9 @@ export function shapeToolRunResult(meta: ToolRunMeta, outcome: ToolRunOutcome): 
     fix:
       'The same input will fail the same way unless the cause was transient (network, rate limit). ' +
       (meta.sourcePageId !== null
-        ? `Read the source page, fix and test the script, then publish the fix with update_tool({ toolId: "${meta.toolId}", republish: true }).`
+        // Names the RUNNING version's page: after a rollback the tool's default source can be another one.
+        ? `Read the source page (${meta.sourcePageId}), fix and test the script, then publish the fix with ` +
+          `update_tool({ toolId: "${meta.toolId}", sourcePageId: "${meta.sourcePageId}", republish: true }).`
         : 'The source page was deleted: put the fixed, tested script on a new CODE page, then publish it with ' +
           `update_tool({ toolId: "${meta.toolId}", sourcePageId: "<the new page's id>" }).`),
     ...accounts,

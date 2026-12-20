@@ -280,6 +280,22 @@ function withAccountApprovals(content: React.ReactNode, parsedOutput: Record<str
   );
 }
 
+/** A saved tool's result as text: output on success; error, stderr, stdout and the fix on failure. */
+function savedToolContent(out: Record<string, unknown>): string {
+  const text = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+  const lines: string[] = [];
+  if (typeof out.tool === 'string') lines.push(out.tool);
+  if (out.success === true) {
+    if (out.output !== undefined && out.output !== '') lines.push(text(out.output));
+  } else if (typeof out.error === 'string') {
+    lines.push(out.error);
+  }
+  for (const key of ['stderr', 'stdout', 'fix'] as const) {
+    if (typeof out[key] === 'string' && out[key] !== '') lines.push(`${key}:\n${out[key] as string}`);
+  }
+  return lines.join('\n\n');
+}
+
 export const toolRenderers: Record<string, ToolRenderer> = {
   // === DRIVE TOOLS ===
   list_drives: ({ parsedOutput }) => {
@@ -1605,6 +1621,12 @@ export function renderToolContent(ctx: {
 
   if (!parsedOutput) return null;
 
+  // A saved tool (`tool__<name>`): what the script printed, or why it failed and how to fix it,
+  // then any approval cards its account requests are waiting on.
+  if (toolName.startsWith('tool__') && typeof parsedOutput.success === 'boolean') {
+    return withAccountApprovals(<RichContentRenderer title={toolName} content={savedToolContent(parsedOutput)} />, parsedOutput);
+  }
+
   // Generic success/failure for any tool exposing a boolean `success`.
   if (typeof parsedOutput.success === 'boolean') {
     const result = (
@@ -1616,8 +1638,7 @@ export function renderToolContent(ctx: {
         errorMessage={parsedOutput.error as string | undefined}
       />
     );
-    // A saved tool's script may have used the caller's accounts through the relay.
-    return toolName.startsWith('tool__') ? withAccountApprovals(result, parsedOutput) : result;
+    return result;
   }
 
   // Raw output fallback for unhandled shapes (preserves debugging visibility).
