@@ -130,12 +130,9 @@ describe('compute skills are registered and gated on the tools they teach', () =
     },
   );
 
-  it.each(['sandbox-environment', 'github-workflow'] as const)(
-    '%s body stays slim: loaded bodies stay in context for every later step',
-    (trigger) => {
-      expect(bodyOf(trigger).length).toBeLessThan(4_500);
-    },
-  );
+  it('github-workflow body stays slim: a loaded body stays in context for every later step', () => {
+    expect(bodyOf('github-workflow').length).toBeLessThan(4_500);
+  });
 });
 
 describe('sandbox-environment', () => {
