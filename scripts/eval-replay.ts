@@ -11,7 +11,7 @@
  *   # 3. replay and score
  *   bun scripts/eval-replay.ts run --cases <dir>/cases.json --convos <audit>/convos --agents <dir>/agents.json \
  *     --variant pre3138=2d80ede22^1 --variant master=origin/master --variant branch=HEAD \
- *     --baseline pre3138 --runs 3 --out <dir>/run [--env-file .env] [--max-steps 12] [--concurrency 4]
+ *     --baseline pre3138 --runs 3 --out <dir>/run [--env-file .env] [--max-steps N (default: production AGENT_MAX_STEPS)] [--concurrency 4]
  *     [--providers glm,openai]  [--model-override provider:model]
  *   # 4. re-render a report from saved results
  *   bun scripts/eval-replay.ts report --out <dir>/run --baseline pre3138
@@ -29,6 +29,7 @@ import { buildJobs, jobProvider, parseJobId, parseVariant, pendingJobs, type Age
 import { renderReplayReport } from './lib/eval-harness/replay-report';
 import { compareVariants, scoreRun, summarizeCase, summarizeVariant, type CaseSummary, type ReplayRun, type ScoredRun } from './lib/eval-harness/score';
 import { splitAtTurn } from './lib/eval-harness/turns';
+import { assertSameStepCap, resolveMaxSteps, type VariantRunMeta } from './lib/eval-harness/max-steps';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const KEY_NAMES = ['OPENROUTER_DEFAULT_API_KEY', 'OPENROUTER_BASE_URL', 'GLM_CODER_DEFAULT_API_KEY', 'ANTHROPIC_DEFAULT_API_KEY'];
@@ -149,7 +150,7 @@ async function cmdRun(flags: Flags): Promise<void> {
   const agents = flags.has('agents') ? (JSON.parse(await readFile(one(flags, 'agents'), 'utf8')) as Record<string, AgentSnapshot>) : {};
   const keys = flags.has('env-file') ? await readEnvFile(one(flags, 'env-file')) : {};
   const runs = Number(one(flags, 'runs', '3'));
-  const maxSteps = Number(one(flags, 'max-steps', '12'));
+  const maxSteps = resolveMaxSteps(flags.get('max-steps')?.[0]);
   const concurrency = Number(one(flags, 'concurrency', '4'));
   const override = flags.get('model-override')?.[0];
   const modelOverride = override ? { provider: override.split(':')[0], model: override.split(':').slice(1).join(':') } : undefined;
@@ -166,11 +167,20 @@ async function cmdRun(flags: Flags): Promise<void> {
   // (they run one after another) must not pick up a branch that moved meanwhile.
   const pinned = variants.map((spec) => ({ spec, commit: resolveCommit(REPO_ROOT, spec.ref) }));
   for (const { spec, commit } of pinned) console.error(`[${spec.name}] ${spec.ref} = ${commit.slice(0, 9)}`);
+  // A resume appends to each variant's results, so its step cap must match the recorded one.
+  // Checked for every variant up front, before any job runs.
+  const metaPath = (name: string) => join(outDir, name, 'run-meta.json');
+  for (const { spec } of pinned) {
+    const stored = existsSync(metaPath(spec.name)) ? (JSON.parse(await readFile(metaPath(spec.name), 'utf8')) as VariantRunMeta) : undefined;
+    assertSameStepCap(join(outDir, spec.name), stored, maxSteps);
+  }
   for (const { spec, commit } of pinned) {
     const ref = { ...materializeRef(REPO_ROOT, commit, cacheDir), ref: spec.ref };
     records.push({ spec, commit: ref.commit, overlaid: ref.overlaid });
     const vdir = join(outDir, spec.name);
     await mkdir(vdir, { recursive: true });
+    // Recorded only for a fresh directory: rows from before this record existed have an unknown cap.
+    if (!existsSync(metaPath(spec.name)) && !existsSync(join(vdir, 'results.jsonl'))) await writeFile(metaPath(spec.name), `${JSON.stringify({ maxSteps } satisfies VariantRunMeta)}\n`);
     const codeExecutionEnabled = (spec.env.CODE_EXECUTION_ENABLED ?? 'true') === 'true';
     const all = cases.flatMap((c) => {
       const t = transcripts.get(c.conversationId);
