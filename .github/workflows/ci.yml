@@ -453,7 +453,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage-${{ matrix.suite }}
+          name: suite-coverage-${{ matrix.suite }}
           path: |
             apps/*/coverage/coverage-summary.json
             packages/*/coverage/coverage-summary.json
@@ -468,7 +468,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vitest-json-${{ matrix.suite }}
+          name: suite-vitest-json-${{ matrix.suite }}
           path: |
             packages/*/test-results/*.json
             apps/*/test-results/*.json
@@ -486,16 +486,24 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
+      # The per-suite artifacts carry a `suite-` prefix so these patterns can never match this
+      # job's own merged outputs (`coverage-reports`, `vitest-json-results`). Artifacts outlive
+      # their attempt, so on a re-run the old unprefixed patterns also pulled the PREVIOUS
+      # attempt's merged copy and extracted it in parallel with the fresh suite artifact into
+      # the same paths (merge-multiple): two writers on one file left
+      # packages/cli/test-results/vitest-results.json as interleaved bytes and failed the
+      # spec-coverage gate with a JSON parse error. Within the prefix, download-artifact keeps
+      # only the latest artifact per name, so a re-run suite replaces its earlier attempt.
       - name: Download coverage suites
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: coverage-*
+          pattern: suite-coverage-*
           merge-multiple: true
       - name: Download Vitest suites
         if: always()
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: vitest-json-*
+          pattern: suite-vitest-json-*
           merge-multiple: true
       - name: Coverage report
         if: always()

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
 import type { MyWallets } from '@pagespace/lib/services/drive-wallet-service';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
@@ -160,8 +161,13 @@ describe('Settings › Usage › Wallets', () => {
     expect(screen.getByRole('radio', { name: /My own credits/ }).textContent).toContain('A conversation can still switch to a wallet');
     expect(screen.getByText('Always my own credits')).toBeTruthy();
 
+    // Both switches stay disabled until the read lands and while a save is in flight
+    // (put, then the wallets refresh); a click before then is rightly ignored, so act
+    // only once the control is live, as a person would.
+    await waitFor(() => expect(screen.getByTestId('always-own-credits-global')).toBeEnabled());
     fireEvent.click(screen.getByTestId('always-own-credits-global'));
     await waitFor(() => expect(put).toHaveBeenCalledWith('/api/wallets/always-own-credits', { driveId: null, enabled: true }));
+    await waitFor(() => expect(screen.getByTestId('always-own-credits-drive')).toBeEnabled());
     fireEvent.click(screen.getByTestId('always-own-credits-drive'));
     await waitFor(() => expect(put).toHaveBeenCalledWith('/api/wallets/always-own-credits', { driveId: 'd-product', enabled: true }));
     expect(state.refresh).toHaveBeenCalled();
