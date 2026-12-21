@@ -46,6 +46,8 @@ export type AssigneePickerProps = Omit<AssigneeOptionsProps, 'offered'> &
     readonly triggerContent?: ReactNode;
     /** The trigger's accessible name, when its content does not give one. */
     readonly triggerLabel?: string;
+    /** Marks the trigger as a row's field (data-field), so a menu can open it. */
+    readonly field?: string;
   };
 
 /** Everyone on offer: the assignable, then anyone on the task who no longer is. */
@@ -117,7 +119,7 @@ export function AssigneePicker(props: AssigneePickerProps): ReactNode {
     <Popover
       label="Assignees"
       trigger={
-        <button type="button" className={props.triggerClass ?? taskChipClass} aria-label={props.triggerLabel}>
+        <button type="button" className={props.triggerClass ?? taskChipClass} aria-label={props.triggerLabel} data-field={props.field}>
           {props.triggerContent ?? (
             <>
               {assigned.length === 0 ? (

@@ -55,6 +55,7 @@ import {
   boardToolbarClass,
 } from './board-view-class';
 import { assigneeFace } from '../task-model/assignee-label';
+import type { TaskField } from '../task-detail/task-row-fields';
 
 export type BoardRenderProps = {
   /** The board's accessible name. */
@@ -246,16 +247,29 @@ export type CardMenuRenderProps = {
   readonly setConfirming: (confirming: boolean) => void;
   /** Void action: opens a field to add a subtask under the card. */
   readonly addSubtask: () => void;
+  /**
+   * Void action: opens one of the card's own field controls (IMX-6.13); null where the card
+   * draws none (read-only, or no fields given).
+   */
+  readonly editField: ((field: TaskField) => void) | null;
   /** Void action: deletes the task. */
   readonly remove: () => void;
 };
 
+/** The card's settable fields, as its ⋯ menu names them. */
+const FIELD_ITEMS: readonly { readonly field: TaskField; readonly label: string }[] = [
+  { field: 'priority', label: 'Set priority…' },
+  { field: 'assignees', label: 'Assign…' },
+  { field: 'due', label: 'Set due date…' },
+];
+
 /**
- * A card's ⋯ menu: Open, Add subtask and Delete. Delete asks first, in the
+ * A card's ⋯ menu: Open, its priority, people and due date (which open the card's own
+ * controls for them), Add subtask and Delete. Delete asks first, in the
  * menu itself, so the question is read where the focus already is.
  */
 export function renderCardMenu(props: CardMenuRenderProps): ReactNode {
-  const { title, taskId, href, open, setOpen, confirming, setConfirming, addSubtask, remove } = props;
+  const { title, taskId, href, open, setOpen, confirming, setConfirming, addSubtask, remove, editField } = props;
   const items = confirming ? (
     <>
       <p className={boardMenuNoteClass}>{`Delete ${title}?`}</p>
@@ -273,7 +287,21 @@ export function renderCardMenu(props: CardMenuRenderProps): ReactNode {
           Open
         </Link>
       )}
-      <button type="button" role="menuitem" autoFocus={href === undefined} className={boardMenuItemClass} onClick={addSubtask}>
+      {editField === null
+        ? null
+        : FIELD_ITEMS.map(({ field, label }, index) => (
+            <button
+              key={field}
+              type="button"
+              role="menuitem"
+              autoFocus={href === undefined && index === 0}
+              className={boardMenuItemClass}
+              onClick={() => editField(field)}
+            >
+              {label}
+            </button>
+          ))}
+      <button type="button" role="menuitem" autoFocus={href === undefined && editField === null} className={boardMenuItemClass} onClick={addSubtask}>
         Add subtask
       </button>
       <button type="button" role="menuitem" className={boardMenuDangerClass} onClick={() => setConfirming(true)}>

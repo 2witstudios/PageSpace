@@ -18,6 +18,22 @@ import { TaskRelationships } from './task-relationships';
 
 export type RenderTaskFields = (task: Task, list: TaskList) => ReactNode;
 
+/** A field a row's controls set, as its trigger's data-field names it. */
+export type TaskField = 'priority' | 'assignees' | 'due';
+
+/**
+ * Opens one of a row's field controls inside `scope` (a card's ⋯ menu offers them, IMX-6.13),
+ * with focus on its trigger. The priority menu (Radix's menu) opens on Down; the people and
+ * due-date popovers open on a click; each ignores the other's way in.
+ */
+export const openTaskField = (scope: Element | null | undefined, field: TaskField): void => {
+  const trigger = scope?.querySelector<HTMLElement>(`[data-field="${field}"]`);
+  if (trigger === null || trigger === undefined) return;
+  trigger.focus();
+  trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  trigger.click();
+};
+
 const chip = 'cursor-pointer rounded-md px-1 py-1 text-xs text-ink-muted hover:bg-surface-overlay hover:text-ink focus-visible:text-ink';
 const field = 'w-full rounded-md border border-hairline bg-background px-2 py-1 text-sm text-ink';
 const quiet = 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 aria-expanded:opacity-100 touch:opacity-100';
@@ -96,6 +112,7 @@ function EditableFields({ task, list, driveId, today, actions, relationships }: 
         offered={offered}
         toggle={(person) => { void actions.toggleAssignee(task.id, person).then(report); }}
         triggerClass={cn(chip, 'inline-flex items-center gap-1', task.assignees.length === 0 && quiet)}
+        field="assignees"
       />
       <ChoiceMenu
         label="Priority"
@@ -104,10 +121,10 @@ function EditableFields({ task, list, driveId, today, actions, relationships }: 
         choose={(value) => {
           if (isPriority(value)) void actions.update(task.id, { priority: value }).then(report);
         }}
-        trigger={<button type="button" className={cn(chip, task.priority === 'medium' && quiet)} aria-label={`Priority: ${priority}`}><Icon name="flag" size={13} /></button>}
+        trigger={<button type="button" data-field="priority" className={cn(chip, task.priority === 'medium' && quiet)} aria-label={`Priority: ${priority}`}><Icon name="flag" size={13} /></button>}
       />
       <Popover label="Due date" trigger={
-        <button type="button" className={cn(chip, 'inline-flex items-center gap-1', task.dueDate === null && quiet)} aria-label={task.dueDate === null ? 'Set due date' : `Due date: ${dueLabel(task.dueDate, today)}`}>
+        <button type="button" data-field="due" className={cn(chip, 'inline-flex items-center gap-1', task.dueDate === null && quiet)} aria-label={task.dueDate === null ? 'Set due date' : `Due date: ${dueLabel(task.dueDate, today)}`}>
           <Icon name="calendar" size={13} />
           {task.dueDate === null ? null : dueLabel(task.dueDate, today)}
         </button>
