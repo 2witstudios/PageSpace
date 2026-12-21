@@ -382,72 +382,16 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommandDefinition[] = [
       'Acts later instead of only now: schedule_wakeup to check back in this conversation, watch to react when pages, folders or task lists change, create_workflow for recurring cron agent runs, and set_task_trigger / set_calendar_trigger for runs on a due date, task completion, or event time — with when to use which and how to write instructions for a run that starts cold. Use when the user asks for a reminder, follow-up, check back later, recurring report, schedule, automation, or something to happen when X changes.',
     requiredTools: ['schedule_wakeup', 'watch', 'create_workflow', 'set_task_trigger', 'set_calendar_trigger'],
   },
-  // User paths (Knowledge, Work/ops, Personal): one quick SOP per goal a
-  // person brings — which pages, agents, tools, environments and schedules
-  // deliver it, the known gaps, and a pointer to code-your-own-tools for
-  // building around them. Descriptions are classifier labels: trigger first.
-  {
-    trigger: 'course-or-learning-drive',
-    kind: 'skill',
-    description:
-      "Use when the user wants to learn or teach a topic: a course, lessons, quizzes, flashcards, a tutor agent or a study plan.",
-    requiredTools: ['create_page', 'update_agent_config', 'create_workflow'],
-  },
-  {
-    trigger: 'research-drive',
-    kind: 'skill',
-    description:
-      "Use when the user wants a topic researched with cited sources, a literature review, or a recurring research scan.",
-    requiredTools: ['web_search', 'web_fetch', 'create_workflow'],
-  },
+  // User paths: one quick SOP per goal a person brings — which pages, agents,
+  // tools, environments and schedules deliver it, the known gaps, and a
+  // pointer to code-your-own-tools for building around them. Descriptions are
+  // classifier labels: trigger first.
   {
     trigger: 'knowledge-base-upkeep',
     kind: 'skill',
     description:
       "Use when the user wants a drive, wiki or docs reorganized, deduplicated, cleaned up or kept current.",
     requiredTools: ['move_page', 'update_drive_context', 'glob_search'],
-  },
-  {
-    trigger: 'documents-and-file-analysis',
-    kind: 'skill',
-    description:
-      "Use when the user wants a PDF, scan, image or uploaded file read, OCR'd, extracted, compared or converted.",
-    requiredTools: ['read_page', 'copy_content', 'replace_lines'],
-  },
-  {
-    trigger: 'crm-and-leads',
-    kind: 'skill',
-    description:
-      "Use when the user wants leads found, enriched, scored or tracked, a CRM or pipeline, or outreach drafted.",
-    requiredTools: ['edit_sheet_cells', 'http_request', 'create_workflow'],
-  },
-  {
-    trigger: 'content-pipeline',
-    kind: 'skill',
-    description:
-      "Use when the user wants posts or ads drafted in their voice from transcripts or notes and queued for review.",
-    requiredTools: ['create_page', 'update_agent_config', 'generate_image'],
-  },
-  {
-    trigger: 'meeting-notes',
-    kind: 'skill',
-    description:
-      "Use when the user wants a meeting transcript summarized, action items turned into tasks, or an agenda.",
-    requiredTools: ['read_page', 'create_task', 'list_calendar_events'],
-  },
-  {
-    trigger: 'personal-admin',
-    kind: 'skill',
-    description:
-      "Use when the user wants their personal life admin run: calendar, reminders, bills and subscriptions across tools.",
-    requiredTools: ['create_calendar_event', 'schedule_wakeup', 'create_task'],
-  },
-  {
-    trigger: 'email',
-    kind: 'skill',
-    description:
-      "Use when the user wants email read, triaged, summarized, drafted, replied to or sent through their mail account.",
-    requiredTools: ['list_accounts', 'http_request'],
   },
   {
     // Not a skill and never model-facing: the composer's send interception

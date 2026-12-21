@@ -1,6 +1,5 @@
 /**
- * The user-path skills (Knowledge, Work/ops and Personal): one quick SOP per
- * goal a person brings, saying which pages, agents, tools, environments and
+ * The user-path skills: one quick SOP per goal a person brings, saying which pages, agents, tools, environments and
  * schedules deliver it end to end, which parts PageSpace lacks, and where to
  * go to code around them.
  *
@@ -17,26 +16,10 @@ import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { BUILTIN_SKILLS } from '@pagespace/lib/commands/command-core';
 import { getSkillBody } from '../skill-bodies';
-import * as CourseOrLearningDriveModule from '../bodies/course-or-learning-drive';
-import * as ResearchDriveModule from '../bodies/research-drive';
 import * as KnowledgeBaseUpkeepModule from '../bodies/knowledge-base-upkeep';
-import * as DocumentsAndFileAnalysisModule from '../bodies/documents-and-file-analysis';
-import * as CrmAndLeadsModule from '../bodies/crm-and-leads';
-import * as ContentPipelineModule from '../bodies/content-pipeline';
-import * as MeetingNotesModule from '../bodies/meeting-notes';
-import * as PersonalAdminModule from '../bodies/personal-admin';
-import * as EmailModule from '../bodies/email';
 
 const PATH_SKILLS = [
-  'course-or-learning-drive',
-  'research-drive',
   'knowledge-base-upkeep',
-  'documents-and-file-analysis',
-  'crm-and-leads',
-  'content-pipeline',
-  'meeting-notes',
-  'personal-admin',
-  'email',
 ];
 
 const bodyOf = (trigger: string): string => {
@@ -78,15 +61,7 @@ describe('path skills: shape', () => {
   // of 3 routers, so path skills are indexed by name and description only.
   // They come back only if a router eval shows synthetic examples help.
   const bodyModules: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
-    'course-or-learning-drive': CourseOrLearningDriveModule,
-    'research-drive': ResearchDriveModule,
     'knowledge-base-upkeep': KnowledgeBaseUpkeepModule,
-    'documents-and-file-analysis': DocumentsAndFileAnalysisModule,
-    'crm-and-leads': CrmAndLeadsModule,
-    'content-pipeline': ContentPipelineModule,
-    'meeting-notes': MeetingNotesModule,
-    'personal-admin': PersonalAdminModule,
-    'email': EmailModule,
   };
   it.each(PATH_SKILLS)('%s exports no router examples', (trigger) => {
     expect(Object.keys(bodyModules[trigger]).filter((name) => name.endsWith('_EXAMPLES'))).toEqual([]);
@@ -120,32 +95,8 @@ describe('path skills: shape', () => {
 
 /** The recipe facts each path must carry (tools, page types, the known gap), not its wording. */
 const RECIPE: Record<string, { mentions: (string | RegExp)[] }> = {
-  'course-or-learning-drive': {
-    mentions: ['FOLDER', 'DOCUMENT', 'CANVAS', '`update_agent_config`', '`create_workflow`', '`notify_user`', /progress/i],
-  },
-  'research-drive': {
-    mentions: ['`web_search`', '`web_fetch`', '`read_page`', '`multi_drive_search`', '`create_workflow`', /cite|source/i],
-  },
   'knowledge-base-upkeep': {
     mentions: ['`update_drive_context`', '`glob_search`', '`regex_search`', '`move_page`', '`get_activity`', '`watch`', /confirm|approval|ask/i],
-  },
-  'documents-and-file-analysis': {
-    mentions: ['`read_page`', '`copy_content`', '`replace_lines`', 'new_file_page', /e-?signature/i],
-  },
-  'crm-and-leads': {
-    mentions: ['SHEET', '`http_request`', '`provision_form_target`', '`create_workflow`', /Pending/, /approv/i],
-  },
-  'content-pipeline': {
-    mentions: ['FILE', '`update_agent_config`', /Pending/, '`set_calendar_trigger`', /no .*post(ing)? tool|no tool .*post/i],
-  },
-  'meeting-notes': {
-    mentions: ['Zoom', /action items/i, '`create_task`', '`read_page`', /transcript/i],
-  },
-  'personal-admin': {
-    mentions: ['`create_calendar_event`', '`check_calendar_availability`', '`schedule_wakeup`', '`notify_user`', 'SHEET', /Google/],
-  },
-  email: {
-    mentions: ['`list_accounts`', '`http_request`', 'gmail.googleapis.com', /drafts/, /approv/i],
   },
 };
 
