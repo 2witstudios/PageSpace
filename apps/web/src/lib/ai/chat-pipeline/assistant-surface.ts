@@ -42,6 +42,7 @@ import { shouldExposeImageGen } from '@/lib/ai/core/image-gen-access';
 import { splitToolsForExposure, excludeAlwaysUpfront, ALWAYS_UPFRONT_TOOLS } from '@/lib/ai/tools/tool-exposure';
 import { createExecuteTool } from '@/lib/ai/tools/execute-tool';
 import { createToolSearchTool } from '@/lib/ai/tools/tool-search-tool';
+import { addCallableToolsForTurn } from '@/lib/ai/core/callable-tool-surface';
 import { listEligibleSkills } from '@/lib/ai/core/skill-catalog';
 import { loadUserCommandCatalog, type UserCommandCatalog } from '@/lib/commands/command-catalog-loader';
 import { buildLocationTurnPrompt, type LocationAgentAccess } from '@/lib/ai/core/location-prompt';
@@ -85,6 +86,11 @@ export interface AssistantToolSelectionInput {
   allowedDriveIds?: readonly string[];
   /** The drive whose commands join the catalog: the drive in view, or null. */
   commandDriveId: string | null;
+  /**
+   * BYOK (ADR 0009 I6): whose key the turn runs on. On the person's own key an org's drive is
+   * out of reach for saved tools, exactly as `buildAssistantContext` keeps it out of the context.
+   */
+  modelKeySource?: 'managed' | 'user_key';
   presentationHost?: PresentationHost;
   timer?: TurnTimer;
 }
@@ -104,6 +110,24 @@ export interface AssistantToolSelection {
 }
 
 /** The Global Assistant's tools for a caller and their toggles. */
+/**
+ * The drive whose saved tools a Global Assistant / Imago turn may load: none outside a scoped
+ * token's drives. On the person's own
+ * key an org's drive contributes nothing (its tools' descriptions and schemas would reach a
+ * model the org did not approve); personal tools and non-org drives are unaffected.
+ */
+async function savedToolDriveFor(
+  driveId: string | null,
+  modelKeySource: 'managed' | 'user_key' | undefined,
+  allowedDriveIds: readonly string[] | undefined,
+): Promise<string | null> {
+  if (driveId === null) return null;
+  // A scoped token's drive ceiling (empty = unscoped): a drive outside it contributes no tools.
+  if (allowedDriveIds && allowedDriveIds.length > 0 && !allowedDriveIds.includes(driveId)) return null;
+  if (modelKeySource !== 'user_key') return driveId;
+  return (await drivePolicyOrgId(driveId)) === null ? driveId : null;
+}
+
 export async function selectAssistantTools(input: AssistantToolSelectionInput): Promise<AssistantToolSelection> {
   // The COMPUTE tools (bash/files, git+gh, PTY shells — not the free
   // chat-session family) are stripped for a tier-ineligible payer BEFORE
@@ -124,11 +148,21 @@ export async function selectAssistantTools(input: AssistantToolSelectionInput): 
     ),
     shouldExposeImageGen({ imageGenEnabled: input.imageGen, isAdmin: input.isAdmin, hasToolDef: true }),
   ) as ToolSet;
-  const allTools = 'browser_login' in filtered ? (filterToolsForLoginAccounts(filtered, await hasUsableLoginAccount({
+  const withLogins = 'browser_login' in filtered ? (filterToolsForLoginAccounts(filtered, await hasUsableLoginAccount({
     actor: input.actor,
     owner: input.imagoPageId ? { kind: 'imago', agentPageId: input.imagoPageId } : { kind: 'user' },
     ...(input.allowedDriveIds && { allowedDriveIds: input.allowedDriveIds }),
   })) as ToolSet) : filtered;
+  // The user's saved callable tools (tool__<name>) and those of the drive in
+  // view, only where bash can already run: they execute through these same
+  // writeFile/bash tools, so every gate above still decides.
+  const allTools = await addCallableToolsForTurn({
+    tools: withLogins,
+    allowlist: null,
+    actor: input.actor,
+    driveId: await savedToolDriveFor(input.commandDriveId, input.modelKeySource, input.allowedDriveIds),
+  });
+  input.timer?.mark('callable_tools_loaded');
 
   // Core tools (plus the always-upfront runtime toggles) go to the model with
   // full schemas; everything else is reachable only via execute_tool.
