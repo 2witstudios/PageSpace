@@ -19,6 +19,8 @@ import {
 } from './rail-items';
 import { renderRail } from './rail.render';
 import { attachRailTooltips } from './rail-tooltip';
+import { useDisclosure } from '../disclosure/use-disclosure';
+import { focusFirstMenuItem } from '../disclosure/menu-keys';
 
 export type RailProps = {
   readonly stage: Stage;
@@ -44,10 +46,17 @@ export function Rail({ stage, layout, homeDriveId, brand, footer }: RailProps) {
 
   useEffect(() => attachRailTooltips(), []);
 
+  // More closes on Escape, a press outside it and a choice; opened, focus enters its first item.
+  const more = useDisclosure();
+  useEffect(() => {
+    if (more.open) focusFirstMenuItem(more.ref.current?.querySelector<HTMLElement>('[role="menu"]') ?? null);
+  }, [more.open, more.ref]);
+
   return renderRail({
     items: railItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),
     tools: secondaryItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),
     more: moreItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),
+    moreMenu: { open: more.open, onToggle: more.setOpen, onPick: () => more.setOpen(false), ref: more.ref },
     settings: settingsItem(driveId),
     activeId: activeRailItem(stage),
     activeAt: activeRailPlace(stage),
