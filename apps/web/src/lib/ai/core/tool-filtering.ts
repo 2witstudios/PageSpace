@@ -89,6 +89,10 @@ export const WRITE_TOOLS = new Set([
   'create_command',
   'update_command',
   'delete_command',
+  // Callable tool operations (publishing code others will run)
+  'create_tool',
+  'update_tool',
+  'delete_tool',
   // Image generation — creates a FILE page in the drive
   'generate_image',
   // Sandbox / code-execution operations — all mutate the persistent sandbox

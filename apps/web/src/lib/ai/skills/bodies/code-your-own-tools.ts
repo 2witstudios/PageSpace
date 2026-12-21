@@ -13,20 +13,22 @@ No tool does the job? Write one. \`bash\`, \`readFile\`, \`writeFile\` and \`edi
 ## The loop
 
 1. **Confirm it is missing.** load_skill("tool-calling") covers the reach check. Code won't fix a permission, limit or approval.
-2. **Write the smallest script that does the real job.** Bring drive files in with \`copy_content\` (uploads arrive as real bytes).
-3. **Test it on real input from this task.** Check the output is what the user wanted; exit code 0 proves nothing.
-4. **Save it.** \`create_page\` a CODE page titled with the file extension, \`copy_content\` the script into it, and note how to run it on the page. A repeatable procedure becomes a command with \`create_command\` (load_skill("skill-authoring")). Ask before saving anything the user didn't ask for.
+2. **Write the smallest script that does the real job.** Bring drive files in with \`copy_content\`.
+3. **Test it on real input from this task.** Exit code 0 proves nothing; check the output.
+4. **Save it.** \`copy_content\` the script into a CODE page titled with its extension. With \`create_tool\`, make it a tool from that page with a typed input schema (\`tool__<name>\`, callable from the next message); without it, note on the page how to run it. A procedure around it is a \`create_command\`. Ask before saving anything the user didn't ask for.
 5. **Report** what you built, the evidence, and where it lives.
+
+A saved tool runs a snapshot of its page: after a fix, update the page, then \`update_tool\` (republish: true).
 
 ## What persists
 
-\`/workspace\` lasts for this conversation's workspace. A new conversation or a scheduled run usually starts empty, so check with \`ls -la /workspace\` first. Pages, repos and persistent environments outlive it; restore a saved tool by copying its CODE page back to a file.
+\`/workspace\` lasts for this conversation's workspace; a new conversation or a scheduled run usually starts empty. Call a saved \`tool__\` name, or copy the CODE page back to a file.
 
 ## Long jobs
 
-One \`bash\` call stops at 120 s (200 s with timeoutMs). Run installs, builds, scrapers and servers in a shell (\`spawn_shell\`, \`send_shell\`, \`read_shell\`) or as a nohup job whose log you poll. Details: load_skill("sandbox-environment"); for the user's machine, load_skill("local-computer").
+One \`bash\` call stops at 120 s (200 s with timeoutMs). Run long work in a shell (\`spawn_shell\`, \`send_shell\`, \`read_shell\`). Details: load_skill("sandbox-environment"); for the user's machine, load_skill("local-computer").
 
 ## Authenticated calls
 
-Scripts get no credentials. Call the API with \`http_request\` and an account id from \`list_accounts\` (the account adds the key), then give the response to your script as a file. GitHub goes through the git_*/gh_* tools, never bash. Never paste a key into a script or a page.
+Never paste a key into a script or page. List account ids from \`list_accounts\` in \`bash\`'s accounts (a saved tool: \`create_tool\`'s accounts); scripts POST \`http_request\` JSON to \`$PAGESPACE_ACCOUNTS_URL\`. Refused (shared drive, local computer)? Use \`http_request\`; pass the response in as a file. GitHub: git_*/gh_* tools, never bash.
 `;

@@ -327,6 +327,10 @@
       "types": "./dist/schema/commands.d.ts",
       "default": "./dist/schema/commands.js"
     },
+    "./schema/callable-tools": {
+      "types": "./dist/schema/callable-tools.d.ts",
+      "default": "./dist/schema/callable-tools.js"
+    },
     "./schema/content-tags": {
       "types": "./dist/schema/content-tags.d.ts",
       "default": "./dist/schema/content-tags.js"

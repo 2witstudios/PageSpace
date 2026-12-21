@@ -117,17 +117,40 @@ describe('code-your-own-tools', () => {
     expect(text()).toContain('environmentId');
   });
 
-  it('runs the loop: write, test on real input, save as a CODE page plus a command', () => {
+  it('runs the loop: write, test on real input, save as a CODE page and a callable tool', () => {
     expect(text()).toMatch(/real input/);
     expect(text()).toMatch(/CODE page/);
     expect(text()).toContain('`copy_content`');
-    expect(text()).toContain('`create_command`');
+    expect(text()).toContain('`create_tool`');
+    expect(text()).toMatch(/input schema/);
     expect(text()).toMatch(/Ask before saving/);
+  });
+
+  it('publishes a fix with update_tool, because editing the page alone changes nothing that runs', () => {
+    expect(text()).toContain('`update_tool`');
+    expect(text()).toContain('republish: true');
+  });
+
+  it('keeps a save path for an agent whose allowlist has no create_tool', () => {
+    expect(text()).toMatch(/With `create_tool`/);
+    expect(text()).toMatch(/without it, note on the page how to run it/);
+  });
+
+  it('keeps commands for multi-step procedures, not as the way to save a script', () => {
+    expect(text()).toContain('`create_command`');
+  });
+
+  it('lets scripts and saved tools call accounts through the relay, never with a key, and says the fallback', () => {
+    expect(text()).toContain('`$PAGESPACE_ACCOUNTS_URL`');
+    expect(text()).toContain("`create_tool`'s accounts");
+    expect(text()).toMatch(/never paste a key/i);
+    expect(text()).toMatch(/Refused .*`http_request`.*as a file/);
   });
 
   it('says what persists and where a saved tool lives', () => {
     expect(text()).toContain('/workspace');
     expect(text()).toMatch(/new conversation|scheduled run/);
+    expect(text()).toContain('tool__');
   });
 
   it('routes long jobs to a shell and authenticated calls through an account', () => {

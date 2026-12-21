@@ -135,6 +135,7 @@ export function buildNativeExportFiles(data: AllUserData): ExportFile[] {
     { name: 'local-environment-activity.json', description: 'What your agent asked local machines to run: each request, whether PageSpace signed it and how the machine answered, and when', recordCount: data.localEnvironmentActivity.length, data: data.localEnvironmentActivity },
     { name: 'local-environment-approvals.json', description: 'Approvals you gave in the chat for local machines to run without asking, and approvals standing on machines you own — including revoked and expired ones', recordCount: data.localEnvironmentApprovals.length, data: data.localEnvironmentApprovals },
     { name: 'agent-wakeups.json', description: 'Wakeups and watches your agents scheduled for you: each prompt, when it fired or will fire, what a watch observes, and how each ended', recordCount: data.agentWakeups.length, data: data.agentWakeups },
+    { name: 'saved-tools.json', description: 'Tools you saved from your own scripts: name, description, input schema, run health, and the code of every version you published', recordCount: data.savedTools.length, data: data.savedTools },
     { name: 'stream-state.json', description: 'Checkpointed AI generation state, including content from generations that were interrupted', recordCount: data.streamState.length, data: data.streamState },
     // Inferences the memory cron drew about the subject, with the quotes of
     // their own messages it kept as justification. Shipped unconditionally
@@ -287,6 +288,7 @@ export function toPortableExport(data: AllUserData): Record<string, unknown> {
       { '@type': 'PropertyValue', name: 'wallet', value: data.wallet },
       { '@type': 'PropertyValue', name: 'agentIdentity', value: data.agentIdentity },
       { '@type': 'PropertyValue', name: 'agentWakeups', value: data.agentWakeups },
+      { '@type': 'PropertyValue', name: 'savedTools', value: data.savedTools },
     ],
   };
 }

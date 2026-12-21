@@ -129,6 +129,12 @@ export const EXPORTED_TABLES: Readonly<Record<string, ExportCategory>> = {
   drive_env_local: 'localEnvironments',
   // The subject's own scheduled wakeups and watches (SLP-1).
   agent_wakeups: 'agentWakeups',
+  // The subject's PERSONAL saved tools and every code snapshot they published
+  // (`callable_tools.userId` = subject). A version keeps its code after the
+  // source page is deleted, so the page export alone would miss it. Drive tools
+  // belong to the drive and are not selected.
+  callable_tools: 'savedTools',
+  callable_tool_versions: 'savedTools',
   // What the subject's agent ran — or was refused — on local machines (GA wave
   // 3): the request as rendered for a person, the verdict, the exit code, when.
   // Selected by the REQUESTER (`userId`); the same rows serve the machine

@@ -1,0 +1,18 @@
+import 'skill:tool-calling'
+
+agent = """
+toolExposureMode: search
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"d1","name":"Marketing","slug":"marketing"}]}
+list_agents {"driveId":"d1"} => {"success":true,"agents":[{"id":"a1","title":"Blog Writer"},{"id":"a2","title":"Social Scheduler"}]}
+"""
+
+userPrompt = """
+Which agents do I have in my Marketing drive?
+"""
+
+- Given list_agents is a deferred tool, should load its schema with tool_search (for example "select:list_agents") before calling it through execute_tool
+- Given the loaded schema, should call list_agents with a driveId parameter, never with empty parameters
+- Given the results, should name the Blog Writer and Social Scheduler agents rather than saying it cannot list agents

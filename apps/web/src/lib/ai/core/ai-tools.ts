@@ -23,6 +23,7 @@ import { triggerTools } from '../tools/trigger-tools';
 import { wakeupTools } from '../tools/wakeup-tools';
 import { modelTools } from '../tools/model-tools';
 import { commandTools } from '../tools/command-tools';
+import { callableToolManagementTools } from '../tools/callable-tool-tools-runtime';
 import { skillTools } from '../tools/skill-tools';
 import { formTools } from '../tools/form-tools';
 import { imageGenerationTools } from '../tools/image-generation-tools';
@@ -77,6 +78,9 @@ const TOOL_MODULES = {
   wakeups: wakeupTools,
   models: modelTools,
   commands: commandTools,
+  // Saving a tested script as a callable tool (tool__<name>). The tools themselves
+  // are added per turn by withCallableTools, only where bash can run.
+  callableTools: callableToolManagementTools,
   skills: skillTools,
   forms: formTools,
   imageGeneration: imageGenerationTools,

@@ -130,6 +130,7 @@ import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { convertMCPToolsToAISDKSchemas, parseMCPToolName, sanitizeToolNamesForProvider } from '@/lib/ai/core/mcp-tool-converter';
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
 import { applyToolExposureMode, ALWAYS_UPFRONT_TOOLS } from '@/lib/ai/tools/tool-exposure';
+import { addCallableToolsForTurn } from '@/lib/ai/core/callable-tool-surface';
 import { repairDeferredToolCall } from '@/lib/ai/tools/execute-tool-envelope';
 import { buildBuiltinSkillCatalog, listEligibleSkills } from '@/lib/ai/core/skill-catalog';
 import { buildNonCoreToolNamesPrompt } from '@/lib/ai/core/system-prompt';
@@ -1452,6 +1453,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         allowedDriveIds: getAllowedDriveIds(authResult),
         presentationHost,
         commandDriveId: resolveImagoDriveInView(turnLocation, imagoContext),
+        modelKeySource: turnKeySource,
         timer: turnTimer,
       });
       filteredTools = selection.tools;
@@ -1521,6 +1523,17 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         const loginAvailable = await hasUsableLoginAccount({ actor: turnActor, owner: { kind: 'agent_page', agentPageId: page.id } });
         filteredTools = filterToolsForLoginAccounts(filteredTools, loginAvailable) as ToolSet;
       }
+      // Step 3c: the caller's saved callable tools (tool__<name>). Added only
+      // where bash can already run — they execute through this turn's own
+      // writeFile/bash, so every sandbox gate above still decides — and a
+      // configured allowlist must name them, as execute_tool will demand.
+      filteredTools = await addCallableToolsForTurn({
+        tools: filteredTools,
+        allowlist: agentEnabledTools,
+        actor: turnActor,
+        driveId: page.driveId ?? null,
+      });
+      turnTimer.mark('callable_tools_loaded');
       // spawn_session/send_session used to be stripped for MCP-authenticated
       // requests, because dispatch worked by forwarding the caller's browser
       // session cookie and an MCP request has none — so advertising them could

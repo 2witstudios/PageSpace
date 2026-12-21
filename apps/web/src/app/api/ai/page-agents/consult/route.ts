@@ -1,6 +1,6 @@
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 import { NextResponse } from 'next/server';
-import { convertToModelMessages, generateText, stepCountIs } from 'ai';
+import { convertToModelMessages, generateText, stepCountIs, type ToolSet } from 'ai';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
@@ -19,6 +19,7 @@ import { markManagedConversation, resolveModelKeySource, type ModelKeyDecision }
 import { createByokUnavailableResponse } from '@/lib/ai/core/byok-responses';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
+import { addCallableToolsForTurn } from '@/lib/ai/core/callable-tool-surface';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
 import { getUserTimezone } from '@/lib/ai/core/personalization-utils';
 import { DEFAULT_PROVIDER, DEFAULT_MODEL, resolveProviderModel } from '@/lib/ai/core/ai-providers-config';
@@ -710,8 +711,16 @@ export async function POST(request: Request) {
         ? filterToolsForLoginAccounts(accountTools, await hasUsableLoginAccount({ actor: actorFromAuth(auth), owner: { kind: 'agent_page', agentPageId: agentId }, allowedDriveIds: getAllowedDriveIds(auth) }))
         : accountTools;
 
+    // Saved callable tools (tool__<name>), only where bash survived the gates above.
+    const withSavedTools = await addCallableToolsForTurn({
+      tools: availableTools as ToolSet,
+      allowlist: Array.isArray(enabledTools) ? enabledTools : [],
+      actor: actorFromAuth(auth),
+      driveId: agent.driveId,
+    });
+
     // INTEGRATION TOOLS: resolve and merge integration tools for this agent
-    let toolsForRun: Record<string, unknown> = availableTools;
+    let toolsForRun: Record<string, unknown> = withSavedTools;
     let integrationToolCount = 0;
     try {
       const { resolvePageAgentIntegrationTools } = await import('@/lib/ai/core/integration-tool-resolver');

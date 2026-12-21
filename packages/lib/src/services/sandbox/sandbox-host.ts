@@ -21,7 +21,7 @@
  * by both a caller and a driver without pulling either concrete backend in.
  */
 
-import type { RunCommandArgs, SandboxRunResult, WriteFileEntry, FsOpOptions } from './sandbox-client/types';
+import type { RunCommandArgs, SandboxRunResult, WriteFileEntry, FsOpOptions, DuplexExec, DuplexExecArgs } from './sandbox-client/types';
 import type { SandboxCreateOptions } from './sandbox-options';
 
 /**
@@ -423,6 +423,8 @@ export interface SandboxHandle {
    */
   readonly egressPolicyToken?: string;
   exec(args: RunCommandArgs): Promise<SandboxRunResult>;
+  /** A duplex exec for the account relay (ADR 0012); absent on a substrate that cannot serve one. */
+  openDuplexExec?(args: DuplexExecArgs): DuplexExec;
   writeFiles(files: WriteFileEntry[], options?: FsOpOptions): Promise<void>;
   readFile(args: { path: string } & FsOpOptions): Promise<Buffer | null>;
   stream(args: SandboxStreamOptions): Promise<SandboxStream>;
