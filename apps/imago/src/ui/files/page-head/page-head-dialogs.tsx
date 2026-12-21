@@ -25,7 +25,7 @@ export type PageHeadDialogsProps = {
 };
 
 /**
- * The dialogs the page head's "…" menu opens (Rename, Move to…, Copy to…, Trash, Permissions),
+ * The dialogs the page's "…" menu opens (Rename, Share, Move to…, Copy to…, Trash, Permissions),
  * the retained dialogs with the same calls the Files tree's rows make. Add child page opens the
  * create palette instead.
  */
@@ -87,8 +87,8 @@ export function PageHeadDialogs({ pageId, driveId, dialog, onClose }: PageHeadDi
       <CopyPageDialog isOpen={dialog === 'copy'} onClose={onClose} pages={selected} onSuccess={() => void refresh()} />
       <ShareDialog
         pageId={pageId}
-        defaultTab="permissions"
-        open={dialog === 'permissions'}
+        defaultTab={dialog === 'share' ? 'share' : 'permissions'}
+        open={dialog === 'permissions' || dialog === 'share'}
         onOpenChange={(open) => {
           if (!open) onClose();
         }}

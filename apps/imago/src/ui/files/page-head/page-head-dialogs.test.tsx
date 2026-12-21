@@ -25,7 +25,8 @@ vi.mock('../page-object/page-object', () => ({
 vi.mock('@/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Move dialog</p> : null) }));
 vi.mock('@/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Copy dialog</p> : null) }));
 vi.mock('@/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({
-  ShareDialog: ({ open }: { open?: boolean }) => (open ? <p>Permissions dialog</p> : null),
+  ShareDialog: ({ open, defaultTab }: { open?: boolean; defaultTab?: string }) =>
+    open ? <p>{defaultTab === 'share' ? 'Share dialog' : 'Permissions dialog'}</p> : null,
 }));
 
 import { PageHeadDialogs, openAddChild } from './page-head-dialogs';
@@ -71,7 +72,7 @@ describe('PageHeadDialogs (IMC-9.4, 9.5)', () => {
   });
 
   it('opens Move to…, Copy to… and Permissions for the page', () => {
-    for (const [dialog, text] of [['move', 'Move dialog'], ['copy', 'Copy dialog'], ['permissions', 'Permissions dialog']] as const) {
+    for (const [dialog, text] of [['move', 'Move dialog'], ['copy', 'Copy dialog'], ['permissions', 'Permissions dialog'], ['share', 'Share dialog']] as const) {
       show(dialog);
       expect(screen.queryByText(text)).not.toBeNull();
       cleanup();
