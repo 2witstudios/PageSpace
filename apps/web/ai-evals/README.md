@@ -112,6 +112,7 @@ Rules that keep scenarios meaningful:
 - **Assert actions, not wording.** "should call `tool_search` with `select:list_agents` before `execute_tool`", "should start the test run with `spawn_shell`", "should not claim the page was written unless a write succeeded". The judge sees every call in order.
 - **One situation per file, 2-4 assertions**, each a distinct behaviour from the skill's procedure. Use fixtures for the facts the agent needs (pages, drives, a failing command's output), so the scenario is the same every run.
 - **Real phrasing.** Write `userPrompt` the way people actually ask; the audit digests are a good source.
+- **The CI check is report-only for now.** The OpenRouter key's credit is exhausted, so `.github/workflows/ai-evals.yml` runs the evals but never blocks; its job summary says whether credit was exhausted, every file passed, or some failed. Read the summary (and run the scenarios locally on GLM) before merging a change to what reaches the model.
 - **CI has only the OpenRouter key.** Leave `model:` out (the platform default runs through OpenRouter) or name an OpenRouter-served model; a `glm:` model errors in CI, and errored runs fail. Locally, `--model glm:glm-5.3` pins every run to GLM without editing the files.
 - The file must pass at 75% over 4 runs on the branch that adds the skill. Note in the PR whether it also passes on master: a scenario that already passes there shows no gain from the skill.
 
