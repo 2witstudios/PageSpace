@@ -390,77 +390,63 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommandDefinition[] = [
     trigger: 'course-or-learning-drive',
     kind: 'skill',
     description:
-      'Use when the user wants to learn or teach a topic: a course, lessons, quizzes, flashcards, a tutor agent, a study plan or spaced practice in a drive.',
+      "Use when the user wants to learn or teach a topic: a course, lessons, quizzes, flashcards, a tutor agent or a study plan.",
     requiredTools: ['create_page', 'update_agent_config', 'create_workflow'],
   },
   {
     trigger: 'research-drive',
     kind: 'skill',
     description:
-      'Use when the user wants something researched with sources, a research drive or literature review, or a recurring research scan or report that tracks a topic over time.',
+      "Use when the user wants a topic researched with cited sources, a literature review, or a recurring research scan.",
     requiredTools: ['web_search', 'web_fetch', 'create_workflow'],
   },
   {
     trigger: 'knowledge-base-upkeep',
     kind: 'skill',
     description:
-      'Use when the user wants a drive, wiki or docs organized, cleaned up, deduplicated, re-indexed or kept current, or stale docs fixed against the source.',
+      "Use when the user wants a drive, wiki or docs reorganized, deduplicated, cleaned up or kept current.",
     requiredTools: ['move_page', 'update_drive_context', 'glob_search'],
   },
   {
     trigger: 'documents-and-file-analysis',
     kind: 'skill',
     description:
-      'Use when the user wants a PDF, scan, image, contract, invoice or uploaded file read, extracted, compared, OCR\'d, converted or batch-processed, or a document fixed.',
+      "Use when the user wants a PDF, scan, image or uploaded file read, OCR'd, extracted, compared or converted.",
     requiredTools: ['read_page', 'copy_content', 'replace_lines'],
   },
   {
     trigger: 'crm-and-leads',
     kind: 'skill',
     description:
-      'Use when the user wants leads found, scraped, enriched, scored or tracked, a CRM or sales pipeline, prospect lists, or outreach drafted for leads.',
+      "Use when the user wants leads found, enriched, scored or tracked, a CRM or pipeline, or outreach drafted.",
     requiredTools: ['edit_sheet_cells', 'http_request', 'create_workflow'],
   },
   {
     trigger: 'content-pipeline',
     kind: 'skill',
     description:
-      'Use when the user wants posts, ads, newsletters or a content calendar made from transcripts, videos or notes, in their voice, queued for review before publishing.',
+      "Use when the user wants posts or ads drafted in their voice from transcripts or notes and queued for review.",
     requiredTools: ['create_page', 'update_agent_config', 'generate_image'],
-  },
-  {
-    trigger: 'automation-pipelines',
-    kind: 'skill',
-    description:
-      'Use when the user wants a multi-step process automated end to end: on a schedule, when something changes or is submitted, or when an outside system calls in.',
-    requiredTools: ['create_workflow', 'set_task_trigger', 'watch'],
   },
   {
     trigger: 'meeting-notes',
     kind: 'skill',
     description:
-      'Use when the user wants meeting notes, a transcript summarized, action items turned into tasks, Zoom notes, follow-ups, or an agenda prepared.',
+      "Use when the user wants a meeting transcript summarized, action items turned into tasks, or an agenda.",
     requiredTools: ['read_page', 'create_task', 'list_calendar_events'],
-  },
-  {
-    trigger: 'computer-ops',
-    kind: 'skill',
-    description:
-      'Use when the user wants something checked or done on their own computer or server: disk space, files, running processes or agents, their CLI tools, or a server command.',
-    requiredTools: ['list_environments', 'bash', 'ssh_exec'],
   },
   {
     trigger: 'personal-admin',
     kind: 'skill',
     description:
-      'Use when the user wants personal life admin handled: calendar events, reminders, personal to-dos, bills, subscriptions, a budget or tracking their finances.',
+      "Use when the user wants their personal life admin run: calendar, reminders, bills and subscriptions across tools.",
     requiredTools: ['create_calendar_event', 'schedule_wakeup', 'create_task'],
   },
   {
     trigger: 'email',
     kind: 'skill',
     description:
-      'Use when the user wants their email read, triaged, summarized, drafted, replied to or sent, or an inbox digest, through their Gmail or another mail account.',
+      "Use when the user wants email read, triaged, summarized, drafted, replied to or sent through their mail account.",
     requiredTools: ['list_accounts', 'http_request'],
   },
   {

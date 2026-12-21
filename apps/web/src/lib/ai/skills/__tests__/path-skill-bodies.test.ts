@@ -8,7 +8,7 @@
  * already run over these bodies (every backticked tool exists, every call
  * example matches the real schema). This file pins what makes a PATH skill:
  * a short SOP (150-300 words), a classifier-label description that leads with
- * the trigger, 3-5 real-phrased example requests for the router index, a gaps
+ * the trigger, no router examples, a gaps
  * section that points at code-your-own-tools instead of repeating it, and the
  * recipe facts each path must carry.
  */
@@ -23,9 +23,7 @@ import * as KnowledgeBaseUpkeepModule from '../bodies/knowledge-base-upkeep';
 import * as DocumentsAndFileAnalysisModule from '../bodies/documents-and-file-analysis';
 import * as CrmAndLeadsModule from '../bodies/crm-and-leads';
 import * as ContentPipelineModule from '../bodies/content-pipeline';
-import * as AutomationPipelinesModule from '../bodies/automation-pipelines';
 import * as MeetingNotesModule from '../bodies/meeting-notes';
-import * as ComputerOpsModule from '../bodies/computer-ops';
 import * as PersonalAdminModule from '../bodies/personal-admin';
 import * as EmailModule from '../bodies/email';
 
@@ -36,9 +34,7 @@ const PATH_SKILLS = [
   'documents-and-file-analysis',
   'crm-and-leads',
   'content-pipeline',
-  'automation-pipelines',
   'meeting-notes',
-  'computer-ops',
   'personal-admin',
   'email',
 ];
@@ -73,9 +69,9 @@ describe('path skills: shape', () => {
   it.each(PATH_SKILLS)('%s description is a trigger-first classifier label', (trigger) => {
     const { description } = BUILTIN_SKILLS.find((s) => s.trigger === trigger)!;
     expect(description.startsWith('Use when')).toBe(true);
-    // A label, not a manual: short enough that the router (and, until the
-    // router lands, the in-prompt catalog) pays little for it.
-    expect(description.length).toBeLessThanOrEqual(260);
+    // A label, not a manual: until the router lands every description rides
+    // the in-prompt SKILLS catalog on every step, so keep each one short.
+    expect(description.length).toBeLessThanOrEqual(130);
   });
 
   // No router examples: in the router bake-off, examples lowered set F1 for 2
@@ -88,9 +84,7 @@ describe('path skills: shape', () => {
     'documents-and-file-analysis': DocumentsAndFileAnalysisModule,
     'crm-and-leads': CrmAndLeadsModule,
     'content-pipeline': ContentPipelineModule,
-    'automation-pipelines': AutomationPipelinesModule,
     'meeting-notes': MeetingNotesModule,
-    'computer-ops': ComputerOpsModule,
     'personal-admin': PersonalAdminModule,
     'email': EmailModule,
   };
@@ -144,14 +138,8 @@ const RECIPE: Record<string, { mentions: (string | RegExp)[] }> = {
   'content-pipeline': {
     mentions: ['FILE', '`update_agent_config`', /Pending/, '`set_calendar_trigger`', /no .*post(ing)? tool|no tool .*post/i],
   },
-  'automation-pipelines': {
-    mentions: ['`create_workflow`', '`set_task_trigger`', '`watch`', '`http_request`', '`ssh_exec`', /5 minutes/, /LLM|model cost|credits/i],
-  },
   'meeting-notes': {
     mentions: ['Zoom', /action items/i, '`create_task`', '`read_page`', /transcript/i],
-  },
-  'computer-ops': {
-    mentions: ['`list_environments`', '`bash`', 'environmentId', '`request_env_approval`', '`ssh_exec`', /read-only|confirm/i],
   },
   'personal-admin': {
     mentions: ['`create_calendar_event`', '`check_calendar_availability`', '`schedule_wakeup`', '`notify_user`', 'SHEET', /Google/],
@@ -193,5 +181,32 @@ describe('path skills: recipe facts', () => {
     };
     const missing = RECIPE[trigger].mentions.filter((m) => !has(m));
     expect(missing.map(String), `${trigger} is missing recipe facts`).toEqual([]);
+  });
+});
+
+/**
+ * Paths that duplicated an existing skill were folded into it rather than
+ * shipped as a second catalog line the agent never picked (A/B on #3144: it
+ * loaded automation-scheduling and local-computer instead every time).
+ */
+describe('path skills folded into existing skills', () => {
+  it.each(['automation-pipelines', 'computer-ops'])('%s is not a separate skill', (trigger) => {
+    expect(BUILTIN_SKILLS.find((s) => s.trigger === trigger)).toBeUndefined();
+  });
+
+  it('automation-scheduling carries the pipeline facts: inbound webhooks, per-run cost, no script-only jobs', () => {
+    const body = bodyOf('automation-scheduling');
+    expect(body).toMatch(/Incoming Webhook/);
+    expect(body).toMatch(/model credits/);
+    expect(body).toMatch(/stop early/);
+    expect(body).toMatch(/script-only/);
+  });
+
+  it('local-computer carries the ops facts: before/after proof, servers over ssh_exec, no GUI', () => {
+    const body = bodyOf('local-computer');
+    expect(body).toMatch(/before and after/);
+    expect(body).toContain('`ssh_exec`');
+    expect(body).toMatch(/60-second/);
+    expect(body).toMatch(/No GUI/);
   });
 });

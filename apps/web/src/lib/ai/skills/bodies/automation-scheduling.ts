@@ -79,6 +79,12 @@ A workflow or trigger run is a **new conversation**. The agent doesn't remember 
 
 Keep the instructions on a page (\`instructionPageId\`) so people can read and fix them. Do one supervised run first: run the steps yourself in this conversation, confirm the output, then schedule it.
 
+## Outside triggers, and what each run costs
+
+- **An outside system calling in:** the person adds an Incoming Webhook on a CHANNEL or agent page. Its deliveries post to the channel or start a workflow bound to it. No agent tool can create one, so tell them where to add it.
+- **Every run is an agent run.** It uses model credits even when nothing changed, so write instructions that stop early ("if there are no new rows, stop without posting").
+- **No script-only jobs.** A scheduled script still runs through the workflow's agent, which executes the saved script (the \`code-your-own-tools\` skill covers saving one).
+
 ## Verify and report
 
 After creating anything scheduled, tell the person exactly what you set up: the mechanism, when it fires (in their local time, as the tool returned it), what it will do, and the id needed to change or cancel it. Quote ids and times from the tool result, never from memory.
