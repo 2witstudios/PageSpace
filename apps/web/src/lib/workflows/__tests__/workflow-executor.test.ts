@@ -1169,6 +1169,26 @@ describe('executeWorkflow', () => {
       expect(vi.mocked(generateText).mock.invocationCallOrder[0]).toBeLessThan(release.mock.invocationCallOrder[0]);
     });
 
+    test('SPEND-6 (partial) an admitted run does not report completion until its hold is released', async () => {
+      // A fire-and-forget release let executeWorkflow return while the hold row still
+      // existed: the cron/trigger callers reported done with a hold still counting
+      // against the wallet (and SPEND-6's integration check saw a live hold).
+      setupSelectChain([mockAgent], [mockDrive]);
+      let deleteHold: () => void = () => undefined;
+      const release = vi.fn(() => new Promise<void>((resolve) => { deleteHold = resolve; }));
+      let done = false;
+
+      const run = executeWorkflow(createInputFixture(), {
+        admit: vi.fn().mockResolvedValue({ admitted: true, release }),
+      }).then((result) => { done = true; return result; });
+      await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(done).toBe(false);
+
+      deleteHold();
+      expect((await run).success).toBe(true);
+    });
+
     test('an admitted run releases when the run fails', async () => {
       setupSelectChain([mockAgent], [mockDrive]);
       vi.mocked(generateText).mockRejectedValue(new Error('Agent crashed'));

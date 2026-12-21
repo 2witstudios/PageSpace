@@ -178,12 +178,13 @@ export interface WorkflowExecutionInput {
 export type RunCreditSpend = NonNullable<ToolExecutionContext['creditSpend']>;
 
 /**
- * A caller's go/no-go for a claimed run. `release` runs once the run settles.
+ * A caller's go/no-go for a claimed run. `release` runs once the run settles, and is awaited
+ * before the run reports completion, so a credit hold never outlives the result.
  * A credit refusal names its gate `reason`, so the executor can tell a
  * transient refusal (give the claim back, retry next tick) from a settled one.
  */
 export type RunAdmission =
-  | { admitted: true; release: () => void; creditSpend?: RunCreditSpend }
+  | { admitted: true; release: () => void | Promise<void>; creditSpend?: RunCreditSpend }
   | { admitted: false; error: string; reason?: GateReason };
 
 /** A gate reason that denied a run (the gate's allow reasons excluded). */
@@ -247,7 +248,7 @@ export async function executeWorkflow(
 
   const runId = runRow.id;
   let result: WorkflowExecutionResult;
-  let release: (() => void) | undefined;
+  let release: (() => void | Promise<void>) | undefined;
 
   try {
     // [D-OW-36] Nothing runs under a missing person. Read fresh inside the claim, before the policy, the admission
@@ -333,7 +334,7 @@ export async function executeWorkflow(
       error: errorMessage,
     };
   } finally {
-    release?.();
+    await release?.();
   }
 
   return settleRun(runId, result);

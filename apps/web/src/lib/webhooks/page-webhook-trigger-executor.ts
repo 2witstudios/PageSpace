@@ -271,12 +271,13 @@ export async function executePageWebhookTrigger(
 
     // executeWorkflow calls AIMonitoring.trackUsage → consumeCredits internally.
     // Release the hold here so the user's spendable balance is accurate after
-    // execution, whether it succeeds, fails, or throws.
+    // execution, whether it succeeds, fails, or throws. Awaited, or the trigger
+    // would report done while the hold still counts (and never throws: a failed release is the hold's TTL to clean up).
     let result: WorkflowExecutionResult;
     try {
       result = await executeWorkflow(input, { creditSpend: { spend, walletId } });
     } finally {
-      if (holdId) void releaseHold(holdId).catch(() => {});
+      if (holdId) await releaseHold(holdId).catch(() => {});
     }
 
     logger.info('Page webhook trigger executed', {
