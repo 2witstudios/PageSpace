@@ -104,6 +104,17 @@ describe('fixture executor: fixtures that answer what the agent actually did', (
     expect(ex.execute({ toolName: 'readFile', input: { path: 'other.py' } })).toEqual({ success: false, error: 'ENOENT: no such file or directory' });
   });
 
+  it('given $files in an output, should record those files as written (keys templated) and leave them out of the result', () => {
+    const ex = createFixtureExecutor([
+      { toolName: 'bash', input: { command: { $match: '^cat ([\\w./-]+)$' } }, output: { stdout: '{{file match.1}}' } },
+      { toolName: 'bash', input: { command: { $match: '> ([\\w./-]+)$' } }, output: { stdout: '', $files: { '{{match.1}}': '23 images\n' } } },
+      { toolName: 'readFile', input: { path: { $written: true } }, output: { content: '{{file input.path}}' } },
+    ]);
+    expect(ex.execute({ toolName: 'bash', input: { command: 'python3 scan.py > report.txt' } })).toEqual({ stdout: '' });
+    expect(ex.execute({ toolName: 'readFile', input: { path: '/workspace/report.txt' } })).toEqual({ content: '23 images\n' });
+    expect(ex.execute({ toolName: 'bash', input: { command: 'cat ./report.txt' } })).toEqual({ stdout: '23 images\n' });
+  });
+
   it('given $after, should match only when the most recent call to that tool matches, so a shell read answers what was typed', () => {
     const ex = createFixtureExecutor([
       { toolName: 'send_shell', input: {}, output: { success: true, shellId: 'sh_1' } },

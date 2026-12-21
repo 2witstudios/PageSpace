@@ -238,7 +238,9 @@ function fillTemplates(output: unknown, input: unknown, groups: readonly string[
  * So a scenario can answer what the agent actually ran instead of one canned
  * result for every command, fixtures may use `$match`, `$written` and `$after`
  * (see matchArgs) and output templates (see fillTemplates). A `writeFile`
- * call's content is remembered for `$written` and `{{file ...}}`.
+ * call's content is remembered for `$written` and `{{file ...}}`, as are the
+ * files a fixture's output lists under `$files` (keys templated, e.g.
+ * `{"$files": {"{{match.1}}": "..."}}` for a redirect target).
  */
 export function createFixtureExecutor(fixtures: readonly RecordedCall[]): RecordedExecutor {
   // Fixtures with the same tool and arguments form a sequence: the 1st call
@@ -279,7 +281,16 @@ export function createFixtureExecutor(fixtures: readonly RecordedCall[]): Record
       if (stableJson(input) === stableJson(f.input ?? {})) stats.exact += 1;
       else stats.similar += 1;
       if (f.errorText !== undefined) throw new Error(f.errorText);
-      return fillTemplates(f.output, input, captured, files);
+      const filled = fillTemplates(f.output, input, captured, files);
+      // `$files` declares what the command wrote (a script's report, a
+      // redirect): recorded for `$written` / `{{file ...}}`, never returned.
+      if (!isRecord(filled) || !isRecord(filled.$files)) return filled;
+      const { $files: written, ...result } = filled;
+      for (const [path, content] of Object.entries(written)) {
+        const filledPath = fillTemplates(path, input, captured, files);
+        if (typeof filledPath === 'string' && filledPath && typeof content === 'string') files.set(normalizePath(filledPath), content);
+      }
+      return result;
     },
   };
 }
