@@ -1,0 +1,1 @@
+- **A drive wallet's balance is right the moment an automation finishes.** Scheduled workflows, task, webhook, calendar and Zoom triggers now free their credit reservation before reporting done, so it no longer counts against the wallet's spendable balance for a moment afterwards.
