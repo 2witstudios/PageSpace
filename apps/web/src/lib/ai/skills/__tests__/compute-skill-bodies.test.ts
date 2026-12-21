@@ -112,9 +112,26 @@ describe('compute skills are registered and gated on the tools they teach', () =
     }
   });
 
-  it.each(COMPUTE_SKILLS)('%s description says when to use it', (trigger) => {
+  it.each(COMPUTE_SKILLS)('%s description is a short, trigger-first catalog line', (trigger) => {
     const skill = BUILTIN_SKILLS.find((s) => s.trigger === trigger)!;
-    expect(skill.description).toMatch(/Use when/);
+    // The catalog rides every step of every turn for agents holding these
+    // tools; a GLM replay measured the long #3138 entries as standing cost.
+    expect(skill.description.length).toBeLessThanOrEqual(150);
+    expect(skill.description).toMatch(/^Use when\b/);
+  });
+
+  it.each(['sandbox-environment', 'github-workflow'] as const)(
+    '%s description scopes itself out of turns that only mention files or commits',
+    (trigger) => {
+      // These two over-loaded 9x/6x on page-editing turns that never touched
+      // git or the sandbox; the label has to say when NOT to load.
+      const skill = BUILTIN_SKILLS.find((s) => s.trigger === trigger)!;
+      expect(skill.description).toMatch(/\bNot for\b/);
+    },
+  );
+
+  it('github-workflow body stays slim: a loaded body stays in context for every later step', () => {
+    expect(bodyOf('github-workflow').length).toBeLessThan(4_500);
   });
 });
 
