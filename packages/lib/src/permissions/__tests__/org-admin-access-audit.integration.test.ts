@@ -156,6 +156,11 @@ describe('ORG-4 (partial) audit dedupe (integration)', () => {
     const { priya, omar, jono } = f.people;
     const finance = f.drives.finance.id;
     const salaries = f.pages.financePrivatePage.id;
+    // Pin the clock inside one 15-minute UTC window: on the real clock a run that straddles a
+    // boundary (14:14:59 → 14:15:02) rightly writes a second row and the "still one" check fails.
+    // Only Date is faked: Postgres sockets and the audit write's timers stay real.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2031-03-07T09:01:00.000Z'));
 
     // A page payload on its own is an access: Jono (org Owner; his leftover OWNER row on Finance counts for
     // nothing) opens Salaries through org power, and the payload alone writes the event.
