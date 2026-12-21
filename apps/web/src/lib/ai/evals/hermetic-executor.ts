@@ -145,16 +145,86 @@ export class NoFixtureError extends Error {
   }
 }
 
-/** Every fixture argument is present in the call with an equal value (objects compared recursively). */
-function includesArgs(call: unknown, fixture: unknown): boolean {
-  if (isRecord(fixture)) {
-    return isRecord(call) && Object.entries(fixture).every(([k, v]) => includesArgs(call[k], v));
-  }
-  return stableJson(call) === stableJson(fixture);
+/**
+ * What a fixture match can depend on besides the call's own arguments: files
+ * written earlier in the run, the latest call to each tool, and the regex
+ * groups a `$match` captured (for `{{match.N}}` in the output).
+ */
+interface MatchState {
+  files: ReadonlyMap<string, string>;
+  lastCall: ReadonlyMap<string, unknown>;
 }
 
-const argCount = (value: unknown): number =>
-  isRecord(value) ? Object.values(value).reduce<number>((n, v) => n + 1 + argCount(v), 0) : 0;
+/** Sandbox paths compared from the root: `/workspace/x`, `./x` and `x` are one file. */
+const normalizePath = (path: string): string => path.replace(/^\/workspace\//, '').replace(/^\.\//, '');
+
+const isMatcher = (value: unknown, key: '$match' | '$written'): value is Record<string, unknown> =>
+  isRecord(value) && Object.keys(value).length === 1 && key in value;
+
+/**
+ * Every fixture argument is present in the call with an equal value (objects
+ * compared recursively). Two matcher values stand in for a literal:
+ * `{"$match": "<regex>"}` tests a string argument, and `{"$written": true}`
+ * accepts a path written earlier in this run. A top-level `$after: {tool,
+ * input}` requires the most recent call to `tool` to match `input`.
+ * Returns the `$match` groups (first matcher wins), or null for no match.
+ */
+function matchArgs(call: unknown, fixture: unknown, state: MatchState, groups: string[] = []): string[] | null {
+  if (isMatcher(fixture, '$match')) {
+    if (typeof call !== 'string') return null;
+    const m = new RegExp(String(fixture.$match)).exec(call);
+    if (!m) return null;
+    return groups.length ? groups : [...m];
+  }
+  if (isMatcher(fixture, '$written')) {
+    return typeof call === 'string' && state.files.has(normalizePath(call)) ? groups : null;
+  }
+  if (isRecord(fixture)) {
+    if (!isRecord(call)) return null;
+    let acc: string[] | null = groups;
+    for (const [k, v] of Object.entries(fixture)) {
+      if (k === '$after' && isRecord(v)) {
+        const prior = state.lastCall.get(String(v.tool));
+        acc = prior === undefined ? null : matchArgs(prior, v.input ?? {}, state, acc);
+      } else {
+        acc = matchArgs(call[k], v, state, acc);
+      }
+      if (!acc) return null;
+    }
+    return acc;
+  }
+  return stableJson(call) === stableJson(fixture) ? groups : null;
+}
+
+const argCount = (value: unknown): number => {
+  if (isMatcher(value, '$match') || isMatcher(value, '$written')) return 0;
+  return isRecord(value) ? Object.values(value).reduce<number>((n, v) => n + 1 + argCount(v), 0) : 0;
+};
+
+const TEMPLATE = /\{\{\s*(?:(bytes|file)\s+)?(input\.[A-Za-z0-9_]+|match\.\d+)\s*\}\}/g;
+
+/**
+ * Fill a fixture's output from the call: `{{input.KEY}}`, `{{bytes input.KEY}}`
+ * (UTF-8 length), `{{file input.KEY}}` (what was written at that path) and
+ * `{{match.N}}`. A string that is exactly one template keeps the value's type,
+ * so `"bytesWritten": "{{bytes input.content}}"` is a number.
+ */
+function fillTemplates(output: unknown, input: unknown, groups: readonly string[], files: ReadonlyMap<string, string>): unknown {
+  const resolve = (fn: string | undefined, ref: string): unknown => {
+    const raw = ref.startsWith('match.') ? groups[Number(ref.slice(6))] ?? '' : isRecord(input) ? input[ref.slice(6)] : undefined;
+    if (fn === 'bytes') return typeof raw === 'string' ? Buffer.byteLength(raw, 'utf8') : 0;
+    if (fn === 'file') return typeof raw === 'string' ? files.get(normalizePath(raw)) ?? '' : '';
+    return raw ?? '';
+  };
+  if (typeof output === 'string') {
+    const whole = /^\{\{\s*(?:(bytes|file)\s+)?(input\.[A-Za-z0-9_]+|match\.\d+)\s*\}\}$/.exec(output);
+    if (whole) return resolve(whole[1], whole[2]);
+    return output.replace(TEMPLATE, (_, fn: string | undefined, ref: string) => String(resolve(fn, ref)));
+  }
+  if (Array.isArray(output)) return output.map((v) => fillTemplates(v, input, groups, files));
+  if (isRecord(output)) return Object.fromEntries(Object.entries(output).map(([k, v]) => [k, fillTemplates(v, input, groups, files)]));
+  return output;
+}
 
 /**
  * The scenario executor: same tool name, and the call's arguments include every
@@ -164,6 +234,11 @@ const argCount = (value: unknown): number =>
  * No match is an explicit
  * NoFixtureError, never a stub. Calls through execute_tool arrive here under
  * the deferred tool's own name.
+ *
+ * So a scenario can answer what the agent actually ran instead of one canned
+ * result for every command, fixtures may use `$match`, `$written` and `$after`
+ * (see matchArgs) and output templates (see fillTemplates). A `writeFile`
+ * call's content is remembered for `$written` and `{{file ...}}`.
  */
 export function createFixtureExecutor(fixtures: readonly RecordedCall[]): RecordedExecutor {
   // Fixtures with the same tool and arguments form a sequence: the 1st call
@@ -176,11 +251,24 @@ export function createFixtureExecutor(fixtures: readonly RecordedCall[]): Record
   }
   const ranked = [...groups].map(([key, seq], i) => ({ key, seq, i, n: argCount(seq[0].input) })).sort((a, b) => b.n - a.n || a.i - b.i);
   const used = new Map<string, number>();
+  const files = new Map<string, string>();
+  const lastCall = new Map<string, unknown>();
   const stats: Required<ExecutorStats> = { exact: 0, similar: 0, stub: 0, missing: 0 };
   return {
     stats: () => ({ ...stats }),
     execute: ({ toolName, input }) => {
-      const hit = ranked.find(({ seq }) => seq[0].toolName === toolName && includesArgs(input, seq[0].input ?? {}));
+      const state: MatchState = { files, lastCall };
+      let captured: string[] = [];
+      const hit = ranked.find(({ seq }) => {
+        if (seq[0].toolName !== toolName) return false;
+        const m = matchArgs(input, seq[0].input ?? {}, state);
+        if (m) captured = m;
+        return m !== null;
+      });
+      lastCall.set(toolName, input);
+      if (toolName === 'writeFile' && isRecord(input) && typeof input.path === 'string' && typeof input.content === 'string') {
+        files.set(normalizePath(input.path), input.content);
+      }
       if (!hit) {
         stats.missing += 1;
         throw new NoFixtureError(toolName, input);
@@ -191,7 +279,7 @@ export function createFixtureExecutor(fixtures: readonly RecordedCall[]): Record
       if (stableJson(input) === stableJson(f.input ?? {})) stats.exact += 1;
       else stats.similar += 1;
       if (f.errorText !== undefined) throw new Error(f.errorText);
-      return f.output;
+      return fillTemplates(f.output, input, captured, files);
     },
   };
 }
