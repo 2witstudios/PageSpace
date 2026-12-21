@@ -1,21 +1,18 @@
 import { taskHref } from '../task-object/task-route';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { AvatarPhoto } from '../../components/avatar/avatar-photo';
 import { Checkbox } from '../../components/checkbox/checkbox';
 import { renderErrorState } from '../../frame/edge-state/edge-state.render';
 import type { StatusGroupFilter } from '../task-model/task';
 import type { GroundRow, GroundSection } from './ground-rows';
+import { GroundRowFields, renderPeople, renderPriorityBars, type GroundRowEdits } from './ground-row-fields';
 import {
-  avatarClass,
-  avatarOverlapClass,
   dueClass,
   groundClass,
   groundHeadingClass,
   groundInnerClass,
   groundNoticeClass,
   groundSubtitleClass,
-  priorityBarClass,
   priorityClass,
   peopleClass,
   rowClass,
@@ -31,7 +28,6 @@ import {
   statusOptionClass,
   statusPillClass,
 } from './tasks-ground-class';
-import { assigneeLabel } from '../task-model/assignee-label';
 
 const STATUS_OPTIONS: readonly { readonly value: StatusGroupFilter; readonly label: string }[] = [
   { value: 'active', label: 'Active' },
@@ -52,28 +48,21 @@ export type TasksGroundRenderProps = {
   readonly onStatus: (status: StatusGroupFilter) => void;
   /** Void action: ticks a row done, or opens it again. */
   readonly toggleComplete: (taskId: string) => void;
-  /** Why the last tick was refused, under the row it was made on. */
+  /** Why the last tick or edit was refused, under the row it was made on. */
   readonly notice: { readonly at: string; readonly message: string } | null;
+  /** Sets a row's priority, people and due date in place (IMX-6.13); without it they only show. */
+  readonly edits?: GroundRowEdits;
   readonly state:
     | { readonly kind: 'loading' }
     | { readonly kind: 'error'; readonly retry: () => void }
     | { readonly kind: 'ready'; readonly sections: readonly GroundSection[] };
 };
 
-/** The three priority bars, shortest first: their heights as the theme's h-1, h-2 and h-3. */
-const PRIORITY_BARS = [4, 8, 12] as const;
-
-const initials = (name: string): string => {
-  const letters = name.trim().split(/\s+/).map((part) => part.charAt(0)).join('').slice(0, 2).toUpperCase();
-  return letters === '' ? '?' : letters;
-};
-
-type RowContext = Pick<TasksGroundRenderProps, 'toggleComplete' | 'notice' | 'taskLink'>;
+type RowContext = Pick<TasksGroundRenderProps, 'toggleComplete' | 'notice' | 'taskLink' | 'edits'>;
 
 /** One row: its checkbox, the title and list, its status, priority, people and due date; a refusal under it. */
-function renderRow(row: GroundRow, { toggleComplete, notice, taskLink }: RowContext): ReactNode {
+function renderRow(row: GroundRow, { toggleComplete, notice, taskLink, edits }: RowContext): ReactNode {
   const href = taskLink?.(row) ?? taskHref(row.driveId, row.pageId);
-  const priorityLevel = row.priority === 'high' ? 3 : row.priority === 'medium' ? 2 : 1;
   return (
     <div key={row.id} className={rowWrapClass}>
       <div role="row" className={rowClass(row.done)}>
@@ -88,23 +77,17 @@ function renderRow(row: GroundRow, { toggleComplete, notice, taskLink }: RowCont
           <span aria-hidden="true" className={statusDotClass(row.statusGroup)} />
           {row.statusLabel}
         </span>
-        <span role="img" aria-label={`Priority ${row.priority}`} className={priorityClass}>
-          {PRIORITY_BARS.map((height, index) => (
-            <span key={height} aria-hidden="true" className={priorityBarClass(index < priorityLevel, height, row.priority)} />
-          ))}
-        </span>
-        <span className={peopleClass}>
-          {row.people.map((person, index) => (
-            <span
-              key={`${person.type}-${person.id}`}
-              title={assigneeLabel(person)}
-              className={`${avatarClass(person.type === 'agent')} ${index > 0 ? avatarOverlapClass : ''}`}
-            >
-              <AvatarPhoto key={person.image} src={person.image}>{initials(person.name)}</AvatarPhoto>
+        {edits === undefined ? (
+          <>
+            <span role="img" aria-label={`Priority ${row.priority}`} className={priorityClass}>
+              {renderPriorityBars(row.priority)}
             </span>
-          ))}
-        </span>
-        <span className={dueClass(row.dueTone)}>{row.due}</span>
+            <span className={peopleClass}>{renderPeople(row.people)}</span>
+            <span className={dueClass(row.dueTone)}>{row.due}</span>
+          </>
+        ) : (
+          <GroundRowFields row={row} edits={edits} />
+        )}
       </div>
       {notice?.at === row.id ? (
         <p role="status" className={rowNoticeClass}>
@@ -127,6 +110,7 @@ export function renderTasksGround({
   onStatus,
   toggleComplete,
   notice,
+  edits,
   state,
 }: TasksGroundRenderProps): ReactNode {
   const rows = state.kind === 'ready' ? state.sections.reduce((count, section) => count + section.rows.length, 0) : null;
@@ -169,7 +153,7 @@ export function renderTasksGround({
                   {section.name}
                   <span className={sectionCountClass}>{section.rows.length}</span>
                 </h3>
-                {section.rows.map((row) => renderRow(row, { toggleComplete, notice, taskLink }))}
+                {section.rows.map((row) => renderRow(row, { toggleComplete, notice, taskLink, edits }))}
               </section>
             ))
         )}

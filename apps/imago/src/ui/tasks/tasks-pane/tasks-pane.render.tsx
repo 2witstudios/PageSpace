@@ -8,8 +8,11 @@ import { renderEmptyState, renderErrorState } from '../../frame/edge-state/edge-
 import type { Progress } from '../task-tree/task-tree';
 import type { TaskViewId } from '../task-views/task-views';
 import type { GroundRow } from '../tasks-ground/ground-rows';
-import { dueClass } from '../tasks-ground/tasks-ground-class';
+import { dueClass, rowNoticeClass } from '../tasks-ground/tasks-ground-class';
+import { GroundRowFields, type GroundRowEdits } from '../tasks-ground/ground-row-fields';
 import {
+  taskGlanceItemClass,
+  taskGlanceLinkClass,
   taskListBarClass,
   taskListCountClass,
   taskListEmptyClass,
@@ -95,6 +98,10 @@ export type TaskGlanceRenderProps = {
   /** Where See all goes: the view that holds every one of them. */
   readonly moreHref: string;
   readonly taskLink?: (row: GroundRow) => string;
+  /** Sets a row's priority, people and due date in place (IMX-6.13); without it the row only links. */
+  readonly edits?: GroundRowEdits;
+  /** Why the last edit was refused, under the row it was made on. */
+  readonly notice?: { readonly at: string; readonly message: string } | null;
 };
 
 /**
@@ -102,24 +109,37 @@ export type TaskGlanceRenderProps = {
  * useful beside the chat before anything opens. Each row opens its task; nothing shows when
  * nothing is due.
  */
-export function renderTaskGlance({ rows, more, moreHref, taskLink }: TaskGlanceRenderProps): ReactNode {
+export function renderTaskGlance({ rows, more, moreHref, taskLink, edits, notice = null }: TaskGlanceRenderProps): ReactNode {
   if (rows === undefined || rows.length === 0) return null;
   return (
     <section aria-label="Needs attention" className="flex flex-col gap-px pt-3">
       <p className={tasksPaneLabelClass}>Needs attention</p>
       <ul className="flex flex-col gap-px">
-        {rows.map((row) => (
-          <li key={row.id}>
-            <Link
-              href={taskLink?.(row) ?? taskHref(row.driveId, row.pageId)}
-              prefetch
-              className={taskGlanceRowClass}
-            >
-              <span className="min-w-0 flex-1 truncate">{row.title}</span>
-              <span className={dueClass(row.dueTone)}>{row.due}</span>
-            </Link>
-          </li>
-        ))}
+        {rows.map((row) => {
+          const href = taskLink?.(row) ?? taskHref(row.driveId, row.pageId);
+          return edits === undefined ? (
+            <li key={row.id}>
+              <Link href={href} prefetch className={taskGlanceRowClass}>
+                <span className="min-w-0 flex-1 truncate">{row.title}</span>
+                <span className={dueClass(row.dueTone)}>{row.due}</span>
+              </Link>
+            </li>
+          ) : (
+            <li key={row.id}>
+              <div className={taskGlanceItemClass}>
+                <Link href={href} prefetch className={taskGlanceLinkClass}>
+                  <span className="min-w-0 flex-1 truncate">{row.title}</span>
+                </Link>
+                <GroundRowFields row={row} edits={edits} compact />
+              </div>
+              {notice?.at === row.id ? (
+                <p role="status" className={rowNoticeClass}>
+                  {notice.message}
+                </p>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
       {more > 0 ? (
         <Link href={moreHref} prefetch className={taskGlanceMoreClass}>

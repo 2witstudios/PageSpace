@@ -31,7 +31,7 @@ export const rowWrapClass = 'flex flex-col border-b border-hairline';
 /** A row; a done one is dimmed. */
 export const rowClass = (done: boolean): string =>
   cn(
-    'flex min-h-10 items-center gap-3 px-2 transition-colors duration-120 ease-standard hover:bg-surface-overlay',
+    'group/row flex min-h-10 items-center gap-3 px-2 transition-colors duration-120 ease-standard hover:bg-surface-overlay',
     done && 'opacity-60',
   );
 
@@ -74,10 +74,24 @@ export const avatarClass = (agent: boolean): string =>
 
 export const avatarOverlapClass = '-ml-1 first:ml-0';
 
-export const dueClass = (tone: DueTone | null): string =>
-  cn(
-    'w-16 flex-none text-right text-sm',
-    tone === 'overdue' ? 'font-medium text-status-danger' : tone === 'soon' ? 'font-medium text-status-warning-ink' : 'text-ink-muted',
-  );
+const dueTone = (tone: DueTone | null): string =>
+  tone === 'overdue' ? 'font-medium text-status-danger' : tone === 'soon' ? 'font-medium text-status-warning-ink' : 'text-ink-muted';
+
+export const dueClass = (tone: DueTone | null): string => cn('w-16 flex-none text-right text-sm', dueTone(tone));
+
+/** A Needs attention row's due date: the ground's tones, at the pane's size and its own width. */
+export const glanceDueClass = (tone: DueTone | null): string => cn('flex-none text-xs', dueTone(tone));
 
 export const groundNoticeClass = 'py-6 text-sm text-ink-muted';
+
+/** A row's priority, people or due date as a control that sets it (IMX-6.13): the same look, pressable. */
+export const fieldButtonClass =
+  'flex flex-none cursor-pointer items-center justify-end gap-1 rounded-md border-0 bg-transparent p-1 hover:bg-surface-sunken aria-expanded:bg-surface-sunken';
+
+/** An unset field's control: hidden until its row is hovered or holds focus, and always on touch. */
+export const quietFieldClass =
+  'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 aria-expanded:opacity-100 touch:opacity-100';
+
+/** An unset field's icon, in faint ink. */
+export const fieldIconClass = 'text-ink-faint';
+
