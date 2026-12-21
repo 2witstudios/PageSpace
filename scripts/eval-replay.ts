@@ -29,7 +29,7 @@ import { buildJobs, jobProvider, parseJobId, parseVariant, pendingJobs, type Age
 import { renderReplayReport } from './lib/eval-harness/replay-report';
 import { compareVariants, scoreRun, summarizeCase, summarizeVariant, type CaseSummary, type ReplayRun, type ScoredRun } from './lib/eval-harness/score';
 import { splitAtTurn } from './lib/eval-harness/turns';
-import { resolveMaxSteps } from './lib/eval-harness/max-steps';
+import { assertSameStepCap, resolveMaxSteps, type VariantRunMeta } from './lib/eval-harness/max-steps';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const KEY_NAMES = ['OPENROUTER_DEFAULT_API_KEY', 'OPENROUTER_BASE_URL', 'GLM_CODER_DEFAULT_API_KEY', 'ANTHROPIC_DEFAULT_API_KEY'];
@@ -167,11 +167,20 @@ async function cmdRun(flags: Flags): Promise<void> {
   // (they run one after another) must not pick up a branch that moved meanwhile.
   const pinned = variants.map((spec) => ({ spec, commit: resolveCommit(REPO_ROOT, spec.ref) }));
   for (const { spec, commit } of pinned) console.error(`[${spec.name}] ${spec.ref} = ${commit.slice(0, 9)}`);
+  // A resume appends to each variant's results, so its step cap must match the recorded one.
+  // Checked for every variant up front, before any job runs.
+  const metaPath = (name: string) => join(outDir, name, 'run-meta.json');
+  for (const { spec } of pinned) {
+    const stored = existsSync(metaPath(spec.name)) ? (JSON.parse(await readFile(metaPath(spec.name), 'utf8')) as VariantRunMeta) : undefined;
+    assertSameStepCap(join(outDir, spec.name), stored, maxSteps);
+  }
   for (const { spec, commit } of pinned) {
     const ref = { ...materializeRef(REPO_ROOT, commit, cacheDir), ref: spec.ref };
     records.push({ spec, commit: ref.commit, overlaid: ref.overlaid });
     const vdir = join(outDir, spec.name);
     await mkdir(vdir, { recursive: true });
+    // Recorded only for a fresh directory: rows from before this record existed have an unknown cap.
+    if (!existsSync(metaPath(spec.name)) && !existsSync(join(vdir, 'results.jsonl'))) await writeFile(metaPath(spec.name), `${JSON.stringify({ maxSteps } satisfies VariantRunMeta)}\n`);
     const codeExecutionEnabled = (spec.env.CODE_EXECUTION_ENABLED ?? 'true') === 'true';
     const all = cases.flatMap((c) => {
       const t = transcripts.get(c.conversationId);
