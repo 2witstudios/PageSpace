@@ -396,7 +396,11 @@ function DriveRow({ drive, group, isCurrent, isFavorite, onSelect, onToggleFavor
         }}
         className={cn(
           "flex h-6 w-6 items-center justify-center rounded-sm transition-opacity hover:bg-accent",
-          isTouchDevice || isFavorite ? "opacity-100" : "opacity-0 group-hover/row:opacity-100"
+          // The highlighted row (cmdk's data-selected) shows its star as hover does,
+          // so the keyboard sees what Shift+Enter will toggle.
+          isTouchDevice || isFavorite
+            ? "opacity-100"
+            : "opacity-0 group-hover/row:opacity-100 group-data-[selected=true]/row:opacity-100"
         )}
       >
         <Star

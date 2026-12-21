@@ -416,7 +416,8 @@ export const PageTreeItem = React.memo(function PageTreeItem({
               <div
                 className={cn(
                   "flex items-center ml-2 transition-opacity duration-200",
-                  isTouchDevice || isHovered ? "opacity-100" : "opacity-0"
+                  // Tab reaches these buttons without a hover: they show while one holds focus.
+                  isTouchDevice || isHovered ? "opacity-100" : "opacity-0 focus-within:opacity-100"
                 )}
               >
                 <button

@@ -126,4 +126,15 @@ describe('PageTreeItem row actions without a right-click', () => {
       expected: true,
     });
   });
+
+  test('the hover controls show while one holds focus (IMX-6.12)', () => {
+    show();
+    const controls = screen.getByRole('button', { name: 'Add child page' }).parentElement;
+    assert({
+      given: 'a row not hovered, its Add child and actions buttons reached by Tab',
+      should: 'stay hidden only until focus is inside them, rather than take focus invisibly',
+      actual: [controls?.classList.contains('opacity-0'), controls?.classList.contains('focus-within:opacity-100')],
+      expected: [true, true],
+    });
+  });
 });

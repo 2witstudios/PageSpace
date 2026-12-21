@@ -21,12 +21,12 @@ export const tabLinkClass =
 export const tabTitleClass = 'min-w-0 truncate';
 
 /**
- * A tab's ×, shown on the active tab and on hover or focus. A touch screen has no hover, so an
- * inactive tab's × leaves the layout there rather than sit invisible but tappable over the tab,
- * as Safari's iPad tabs do: tap a tab to open it, then close it.
+ * A tab's ×, shown on the active tab and on hover or focus. A touch screen has no hover, so
+ * there every tab shows its × (IMX-6.12): a tab closes without being opened first, and no ×
+ * sits invisible but tappable over its tab.
  */
 export const tabCloseClass = (selected: boolean): string =>
   cn(
     'flex size-tab-close flex-none cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent text-ink-muted hover:bg-fill focus-visible:opacity-100',
-    selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 touch:hidden',
+    selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 touch:opacity-100',
   );
