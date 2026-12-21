@@ -76,6 +76,9 @@ Be straight about what it means: commands run as them, with their privileges, on
 
 - **Read before you write.** \`ls\`, \`git status\` and \`cat\` first. Say what a command will change before you run it, especially deletes, moves, installs and anything that touches credentials.
 - **Prefer reversible steps:** a new branch, a copy, a dry run.
+- **Show the effect.** Before anything destructive, show what you found and the exact commands you'd run, and confirm. Afterwards rerun the same read-only check (\`df -h\` before and after a cleanup) so the change is proven.
+- **Servers:** a server is reached through its SSH account (find it with \`list_accounts\`) and \`ssh_exec\`, which runs one non-interactive command per call with a 60-second limit. Start long jobs with nohup and check back.
+- **No GUI control.** Work through CLIs and scripts; a helper script you'll reuse belongs in a saved tool (the \`code-your-own-tools\` skill).
 - **GitHub:** \`bash\` refuses \`git clone\`/\`fetch\`/\`pull\`/\`push\` and \`gh\` everywhere, this machine included. Use the git_*/gh_* tools (the \`github-workflow\` skill). Local-only git (\`status\`, \`diff\`, \`log\`, \`commit\`) is fine in \`bash\`.
 - **Long jobs:** the same rules as the sandbox (the \`sandbox-environment\` skill). Run them in the background with a log file, and poll.
 - **Results:** save what matters to a PageSpace page, so it's available when the computer is off.

@@ -28,6 +28,8 @@ import { BUILD_AN_APP_SKILL_BODY } from './bodies/build-an-app';
 import { WEBSITE_OR_FORM_SKILL_BODY } from './bodies/website-or-form';
 import { DASHBOARD_AND_REPORTS_SKILL_BODY } from './bodies/dashboard-and-reports';
 import { CUSTOM_AGENT_SKILL_BODY } from './bodies/custom-agent';
+// User paths: Knowledge, Work/ops and Personal.
+import { KNOWLEDGE_BASE_UPKEEP_SKILL_BODY } from './bodies/knowledge-base-upkeep';
 
 const SKILL_BODIES: Readonly<Record<string, string>> = {
   'code-your-own-tools': CODE_YOUR_OWN_TOOLS_SKILL_BODY,
@@ -49,6 +51,7 @@ const SKILL_BODIES: Readonly<Record<string, string>> = {
   'local-computer': LOCAL_COMPUTER_SKILL_BODY,
   'agent-handoff': AGENT_HANDOFF_SKILL_BODY,
   'automation-scheduling': AUTOMATION_SCHEDULING_SKILL_BODY,
+  'knowledge-base-upkeep': KNOWLEDGE_BASE_UPKEEP_SKILL_BODY,
 };
 
 
