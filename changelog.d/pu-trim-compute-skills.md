@@ -1,0 +1,1 @@
+- **Agents spend fewer tokens on turns that don't touch code.** The sandbox, GitHub, local-computer, hand-off and scheduling skills now have one-line catalog entries. The GitHub and sandbox guides now load only for real repo or code-execution work, and they are about half as long.
