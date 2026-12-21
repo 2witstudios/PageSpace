@@ -5,7 +5,7 @@ import tailwind from '@tailwindcss/postcss';
 import postcss from 'postcss';
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { chatHistoryNoteClass, chatHistoryRowClass, chatHistoryTitleClass } from './chat-history-class';
+import { chatHistoryItemClass, chatHistoryNoteClass, chatHistoryRowClass, chatHistoryTitleClass } from './chat-history-class';
 
 const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../app');
 const appRoot = join(appDir, '..', '..');
@@ -27,18 +27,19 @@ describe('chat history classes', () => {
     assert({
       given: 'a past chat, the open one, a row title and a note',
       should: 'draw a quiet 32px row that lifts to full ink on hover and takes the soft accent when open',
-      actual: [chatHistoryRowClass(false), chatHistoryRowClass(true), chatHistoryTitleClass, chatHistoryNoteClass],
+      actual: [chatHistoryRowClass(false), chatHistoryRowClass(true), chatHistoryTitleClass, chatHistoryNoteClass, chatHistoryItemClass],
       expected: [
         'flex h-8 w-full cursor-pointer items-center rounded-lg px-2 text-left text-sm font-normal transition-colors duration-120 ease-standard text-ink-muted hover:bg-surface-overlay hover:text-ink',
         'flex h-8 w-full cursor-pointer items-center rounded-lg px-2 text-left text-sm font-normal transition-colors duration-120 ease-standard bg-accent-soft text-ink',
         'min-w-0 flex-1 truncate',
         'px-2 text-sm text-ink-muted',
+        'flex items-center gap-1',
       ],
     });
   });
 
   test('every class resolves against the theme', async () => {
-    const classes = [chatHistoryRowClass(false), chatHistoryRowClass(true), chatHistoryTitleClass, chatHistoryNoteClass]
+    const classes = [chatHistoryRowClass(false), chatHistoryRowClass(true), chatHistoryTitleClass, chatHistoryNoteClass, chatHistoryItemClass]
       .flatMap((list) => list.split(' '))
       .filter((cls, index, all) => all.indexOf(cls) === index);
     const css = await compile(classes);

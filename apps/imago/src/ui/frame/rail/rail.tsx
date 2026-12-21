@@ -1,6 +1,11 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { isNativeApp } from '@/retained/lib/capacitor-bridge';
+import { ObjectMenu } from '../../components/object-menu/object-menu';
+import { objectMenuLabel } from '../../components/object-menu/object-menu-model';
+import { useObjectMenuGestures } from '../../components/object-menu/use-object-menu';
+import { MenuAnchor } from '../../components/object-menu/menu-anchor';
 import { dispatch, transactions } from '../../store/transactions';
 import { isHideableSection, type PaneLayout, type Stage } from '../stage/stage';
 import { useUnreadBadges } from '../../messages/use-messages/use-messages';
@@ -32,6 +37,33 @@ export type RailProps = {
 };
 
 /**
+ * A spine tile's menu (IMX-6.8): Open in new tab, from right-click, long-press and the menu key,
+ * anchored at the tile. A tile with nowhere to go has none, and neither does the native app,
+ * where a new tab is Safari without the session.
+ */
+export function RailTileMenu({ label, href, children }: { readonly label: string; readonly href: string | null; readonly children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const gestures = useObjectMenuGestures(() => {
+    if (!isNativeApp()) setOpen(true);
+  });
+  if (href === null) return children;
+  const name = objectMenuLabel(label);
+  return (
+    <div className="relative" {...gestures}>
+      {children}
+      <ObjectMenu
+        label={name}
+        groups={[[{ kind: 'link', key: 'open-new-tab', label: 'Open in new tab', icon: 'arrowUpRight', href, newTab: true }]]}
+        open={open}
+        onOpenChange={setOpen}
+        align="start"
+        trigger={<MenuAnchor />}
+      />
+    </div>
+  );
+}
+
+/**
  * Binds the spine to the URL's stage, the store and apps/web's counts (unread messages and
  * notifications), which realtime keeps live on every stage. The shell mounts it once, so the
  * counts' requests survive every navigation.
@@ -60,5 +92,10 @@ export function Rail({ stage, layout, homeDriveId, brand, footer }: RailProps) {
         : undefined,
     brand,
     footer,
+    withTileMenu: (entry, tile) => (
+      <RailTileMenu label={entry.label} href={entry.href}>
+        {tile}
+      </RailTileMenu>
+    ),
   });
 }

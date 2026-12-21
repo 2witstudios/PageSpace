@@ -963,6 +963,7 @@
     "lib/theme/css-color-resolution.ts",
     "lib/tokens/message-tokens.ts",
     "lib/tree/sortable-tree.ts",
+    "lib/tree/tree-keyboard.ts",
     "lib/tree/tree-utils.ts",
     "lib/upload/attachment-client.ts",
     "lib/upload/content-hash.ts",

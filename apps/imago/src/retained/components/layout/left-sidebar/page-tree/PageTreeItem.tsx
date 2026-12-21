@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useMemo, CSSProperties, MouseEvent } from "react";
+import React, { useState, useCallback, useMemo, CSSProperties, MouseEvent, KeyboardEvent } from "react";
 import Link from "@/retained-adapters/link";
 import { useParams } from "@/retained-adapters/navigation";
 import { useTabsStore } from "@/retained/stores/useTabsStore";
@@ -56,6 +56,7 @@ import { ShareDialog } from "@/retained/components/layout/middle-content/content
 import { patch, del, post } from "@/retained/lib/auth/auth-fetch";
 import { Projection } from "@/retained/lib/tree/sortable-tree";
 import { cn } from "@/retained/lib/utils";
+import { treeKeyAction, treeKeyTarget } from "@/retained/lib/tree/tree-keyboard";
 import { useSortable } from "@dnd-kit/sortable";
 import { useMultiSelectStore, SelectedPageInfo } from "@/retained/stores/useMultiSelectStore";
 import { PageViewersInline } from "@/retained/components/common/PageViewers";
@@ -73,6 +74,16 @@ type MenuKit = {
 };
 const contextKit: MenuKit = { Item: ContextMenuItem, Separator: ContextMenuSeparator };
 const dropdownKit: MenuKit = { Item: DropdownMenuItem, Separator: DropdownMenuSeparator };
+
+/** Focuses the title of the visible row an arrow key lands on, within the row's tree. */
+const focusTreeRow = (row: HTMLElement, action: "next" | "prev" | "first-child" | "parent") => {
+  const tree = row.closest("nav") ?? row.ownerDocument.body;
+  const rows = Array.from(tree.querySelectorAll<HTMLElement>("[data-tree-node-id]"));
+  const depths = rows.map((candidate) => Number(candidate.dataset.treeDepth ?? 0));
+  const target = treeKeyTarget(depths, rows.indexOf(row), action);
+  if (target === null) return;
+  rows[target]?.querySelector<HTMLElement>("a[href]")?.focus();
+};
 
 interface HandleProps {
   ref: (element: HTMLElement | null) => void;
@@ -146,6 +157,7 @@ export const PageTreeItem = React.memo(function PageTreeItem({
   const [isMoveOpen, setMoveOpen] = useState(false);
   const [isCopyOpen, setCopyOpen] = useState(false);
   const [isPermissionsOpen, setPermissionsOpen] = useState(false);
+  const [isActionsOpen, setActionsOpen] = useState(false);
   const params = useParams();
   const { addFavorite, removeFavorite, isFavorite } = useFavorites();
   const createTab = useTabsStore((state) => state.createTab);
@@ -321,6 +333,35 @@ export const PageTreeItem = React.memo(function PageTreeItem({
     }
   };
 
+  // The row's keyboard (IMX-6.7): arrows move between rows and open or close them, F2 renames,
+  // Delete trashes, Shift+F10 and the ContextMenu key open the ⋯ menu. Keys from the row's menus,
+  // portalled out of the row, and from a row being dragged are not the row's.
+  const handleRowKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (isActive || !event.currentTarget.contains(event.target as Node)) return;
+    const target = event.target as HTMLElement;
+    if (target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA") return;
+    const action = treeKeyAction(event, { hasChildren: Boolean(hasChildren), isExpanded, isTrashView });
+    if (action === null) return;
+    event.preventDefault();
+    switch (action) {
+      case "expand":
+      case "collapse":
+        onToggleExpand(item.id);
+        return;
+      case "rename":
+        setRenameOpen(true);
+        return;
+      case "trash":
+        setConfirmTrashOpen(true);
+        return;
+      case "menu":
+        setActionsOpen(true);
+        return;
+      default:
+        focusTreeRow(event.currentTarget, action);
+    }
+  };
+
   const menuItems = ({ Item, Separator }: MenuKit) =>
     isTrashView ? (
       <>
@@ -441,6 +482,8 @@ export const PageTreeItem = React.memo(function PageTreeItem({
             <div
               {...handleProps.attributes}
               data-tree-node-id={item.id}
+              data-tree-depth={depth}
+              onKeyDown={handleRowKeyDown}
               className={cn(
                 "group relative flex items-center px-1 py-1.5 rounded-lg transition-all duration-200 outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0",
                 showDropIndicator && dropPosition === "inside" &&
@@ -565,7 +608,18 @@ export const PageTreeItem = React.memo(function PageTreeItem({
                 >
                   <Plus className="h-3 w-3 text-gray-500" />
                 </button>
-                <DropdownMenu>
+              </div>
+
+              {/* Row actions ⋯ (IMX-6.7): the same actions as the context menu, for a pointer that
+                  has no right-click and a keyboard (Shift+F10 opens it). Shown on hover and keyboard
+                  focus, and always on a touch screen, which has no hover. */}
+              <div
+                className={cn(
+                  "flex items-center transition-opacity duration-200 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100",
+                  (isTouchDevice || isActionsOpen) && "opacity-100"
+                )}
+              >
+                <DropdownMenu open={isActionsOpen} onOpenChange={setActionsOpen}>
                   <DropdownMenuTrigger asChild>
                     <button
                       className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-700 cursor-pointer"

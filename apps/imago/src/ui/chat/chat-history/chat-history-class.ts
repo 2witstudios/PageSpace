@@ -12,6 +12,9 @@ export const chatHistoryRowClass = (selected: boolean): string =>
 
 export const chatHistoryTitleClass = 'min-w-0 flex-1 truncate';
 
+/** A row that carries its ⋯ (IMX-6.5): the row's button fills it, the ⋯ sits at its end. */
+export const chatHistoryItemClass = 'flex items-center gap-1';
+
 /** Why the history has no rows: loading, failed or empty. */
 export const chatHistoryNoteClass = 'px-2 text-sm text-ink-muted';
 

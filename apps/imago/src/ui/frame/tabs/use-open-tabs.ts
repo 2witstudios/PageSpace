@@ -9,6 +9,7 @@ import type { Stage } from '../stage/stage';
 import { useRouteAddress } from '../drives/use-section-scope';
 import { useHomeDriveId } from '../drives/home-drive-context';
 import { IMAGO_BASE_PATH } from '@/lib/auth/sign-in-url';
+import { closeOtherTabs, closeTabsToRight, moveTab, pinTab, unpinTab, type Closed } from './tabs-menu-model';
 import { closeTab, createTabId, imagoPathOf, popDirection, sectionPath, serializeTabs, tabsStorageKey, type Tab } from './tabs-model';
 
 const selectTabs = (state: UiState) => state.resources.openTabs;
@@ -63,13 +64,25 @@ export type OpenTabs = {
   readonly closeAll: () => void;
 };
 
+/** What the tab bar's tab menu and drag do besides (IMX-6.6). */
+export type TabArrangement = {
+  /** Closes every tab but this one and the pinned. */
+  readonly closeOthers: (id: string) => void;
+  /** Closes the tabs after this one, but the pinned. */
+  readonly closeToRight: (id: string) => void;
+  readonly pin: (id: string) => void;
+  readonly unpin: (id: string) => void;
+  /** A dragged tab dropped on another's place. */
+  readonly move: (fromId: string, toId: string) => void;
+};
+
 /**
  * The open tabs of a browsing scope, browser-style as in classic: a navigation loads the place into the
  * active tab as a step in that tab's own history (a new tab only when there is none, or one was
  * asked for), and tabs persist per browsing scope under imago's own key. The tab bar and the phone's
  * open-pages sheet both read them.
  */
-export function useOpenTabs(stage: Stage, driveKey: string): OpenTabs {
+export function useOpenTabs(stage: Stage, driveKey: string): OpenTabs & TabArrangement {
   const address = useRouteAddress();
   const homeDriveId = useHomeDriveId();
   const router = useRouter();
@@ -113,6 +126,21 @@ export function useOpenTabs(stage: Stage, driveKey: string): OpenTabs {
 
   const isCurrent = (tab: Tab) => tab.id === activeId && tab.path === address;
 
+  /**
+   * Keeps what is left; when the tab on screen closed, the neighbour (`next`) becomes active and
+   * opens, and with none it goes to the section ('section') or stays ('stay').
+   */
+  const settle = (result: Closed, onScreen: boolean, whenLast: 'section' | 'stay') => {
+    dispatch(transactions.setTabs, result.tabs);
+    // The neighbour becomes active even off screen (on a section or the chat), so the next
+    // page loads into it rather than opening a tab.
+    if (result.next !== null) dispatch(transactions.activateTab, result.next.id);
+    if (!onScreen) return;
+    if (result.next !== null) router.push(result.next.path);
+    else if (whenLast === 'section') router.push(sectionPath(stage, homeDriveId));
+  };
+  const activeOnScreen = () => tabs.some((tab) => isCurrent(tab));
+
   return {
     tabs,
     activeId,
@@ -121,16 +149,14 @@ export function useOpenTabs(stage: Stage, driveKey: string): OpenTabs {
     select: (id) => dispatch(transactions.activateTab, id),
     close: (id, whenLast = 'section') => {
       const closing = tabs.find((tab) => tab.id === id);
-      const onScreen = closing !== undefined && isCurrent(closing);
-      const result = closeTab({ tabs, active: activeId }, id);
-      dispatch(transactions.setTabs, result.tabs);
-      // The neighbour becomes active even off screen (on a section or the chat), so the next
-      // page loads into it rather than opening a tab.
-      if (result.next !== null) dispatch(transactions.activateTab, result.next.id);
-      if (!onScreen) return;
-      if (result.next !== null) router.push(result.next.path);
-      else if (whenLast === 'section') router.push(sectionPath(stage, homeDriveId));
+      settle(closeTab({ tabs, active: activeId }, id), closing !== undefined && isCurrent(closing), whenLast);
     },
     closeAll: () => dispatch(transactions.setTabs, []),
+    // The tab these keep is always left, so they only ever move to it ('stay' otherwise).
+    closeOthers: (id) => settle(closeOtherTabs({ tabs, active: activeId }, id), activeOnScreen(), 'stay'),
+    closeToRight: (id) => settle(closeTabsToRight({ tabs, active: activeId }, id), activeOnScreen(), 'stay'),
+    pin: (id) => dispatch(transactions.setTabs, pinTab(tabs, id)),
+    unpin: (id) => dispatch(transactions.setTabs, unpinTab(tabs, id)),
+    move: (fromId, toId) => dispatch(transactions.setTabs, moveTab(tabs, fromId, toId)),
   };
 }

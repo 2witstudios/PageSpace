@@ -55,6 +55,14 @@ describe('PageHeadDialogs (IMC-9.4, 9.5)', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('refreshes the Files tree the folder page and browser read, not only the page tree (IMX-6.3)', async () => {
+    show('rename');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Q1 Plan' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    await waitFor(() => expect(state.mutate).toHaveBeenCalledWith(['imago:file-tree', 'd1']));
+    expect(state.mutate).toHaveBeenCalledWith('/api/drives/d1/pages');
+  });
+
   it('Trash with pages inside offers both variants; "page only" keeps the contents', async () => {
     show('trash');
     fireEvent.click(screen.getByRole('button', { name: 'Move Page Only' }));

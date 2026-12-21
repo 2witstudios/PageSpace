@@ -1,11 +1,14 @@
 import { PanelLeftClose, Plus, Search } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { renderButton } from '../../components/button/button.render';
+import { ObjectMenu } from '../../components/object-menu/object-menu';
+import { ObjectMenuRow } from '../../components/object-menu/object-menu-row';
+import { objectMenuLabel, type ObjectMenuGroups } from '../../components/object-menu/object-menu-model';
 import { renderListGroup } from '../../components/list-group/list-group.render';
 import { listBodyClassFor, listPaneClass } from '../../frame/list-pane/list-pane-class';
 import { paneControlClass } from '../../frame/pane/pane-class';
 import { renderPaneHeader } from '../../frame/pane/pane-header';
-import { chatHistoryFilterClass, chatHistoryNoteClass, chatHistoryRowClass, chatHistoryTimeClass, chatHistoryTitleClass } from './chat-history-class';
+import { chatHistoryFilterClass, chatHistoryItemClass, chatHistoryNoteClass, chatHistoryRowClass, chatHistoryTimeClass, chatHistoryTitleClass } from './chat-history-class';
 import type { HistoryDay } from './history-days';
 
 /** The history's rows, or why there are none. */
@@ -40,6 +43,8 @@ export type ChatHistoryRenderProps = {
   readonly timeOf: (iso: string) => string;
   /** The list under the phone drawer's section rows: "Recent chats", with no Close sidebar. */
   readonly drawer?: boolean;
+  /** A row's menu (Rename, Delete; IMX-6.5); a row with no entries draws no ⋯. */
+  readonly menuFor?: (conversation: { readonly id: string; readonly title: string }) => ObjectMenuGroups;
 };
 
 /** lucide at stroke 1.5 / 16px (DEC-8); the control carries the name. */
@@ -57,18 +62,25 @@ const renderDay = ({ label, conversations }: HistoryDay, props: ChatHistoryRende
       label,
       children: conversations.map((conversation) => {
         const selected = conversation.id === props.activeId;
+        const row = (
+          <button
+            type="button"
+            className={chatHistoryRowClass(selected)}
+            aria-current={selected ? 'page' : undefined}
+            onClick={() => props.selectConversation(conversation.id)}
+          >
+            <span className={chatHistoryTitleClass}>{conversation.title}</span>
+            <span className={chatHistoryTimeClass}>{props.timeOf(conversation.updatedAt)}</span>
+          </button>
+        );
+        const groups = props.menuFor?.(conversation) ?? [];
+        if (groups.length === 0) return <li key={conversation.id}>{row}</li>;
+        // The row opens its menu from its ⋯, right-click, long-press, Shift+F10 and the menu key.
         return (
-          <li key={conversation.id}>
-            <button
-              type="button"
-              className={chatHistoryRowClass(selected)}
-              aria-current={selected ? 'page' : undefined}
-              onClick={() => props.selectConversation(conversation.id)}
-            >
-              <span className={chatHistoryTitleClass}>{conversation.title}</span>
-              <span className={chatHistoryTimeClass}>{props.timeOf(conversation.updatedAt)}</span>
-            </button>
-          </li>
+          <ObjectMenuRow key={conversation.id} as="li" className={chatHistoryItemClass}>
+            {row}
+            <ObjectMenu label={objectMenuLabel(conversation.title)} groups={groups} />
+          </ObjectMenuRow>
         );
       }),
     })}

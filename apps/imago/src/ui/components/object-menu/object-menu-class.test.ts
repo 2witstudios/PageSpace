@@ -6,6 +6,7 @@ import postcss from 'postcss';
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import {
+  objectMenuAnchorClass,
   objectMenuIconClass,
   objectMenuItemClass,
   objectMenuRowClass,
@@ -35,14 +36,15 @@ describe('object menu classes', () => {
     assert({
       given: 'the row, its ⋯, a separator, a danger item and an icon',
       should: 'keep the reviewed class lists',
-      actual: [objectMenuRowClass, objectMenuTriggerClass, objectMenuSeparatorClass, objectMenuItemClass(true), objectMenuItemClass(false), objectMenuIconClass],
+      actual: [objectMenuRowClass, objectMenuTriggerClass, objectMenuSeparatorClass, objectMenuItemClass(true), objectMenuItemClass(false), objectMenuIconClass, objectMenuAnchorClass],
       expected: [
         'group touch-callout-none',
-        'inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-md bg-transparent text-ink-muted opacity-0 transition-opacity duration-120 ease-standard hover:bg-surface-overlay hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 touch:size-touch-target touch:opacity-100',
+        'inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-md bg-transparent text-ink-muted opacity-0 transition-opacity duration-120 ease-standard hover:bg-surface-overlay hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 touch:opacity-100',
         'my-1 h-px bg-hairline',
         'flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-row-y text-left text-sm no-underline outline-none hover:bg-surface-overlay hover:no-underline focus-visible:bg-surface-overlay data-highlighted:bg-surface-overlay data-disabled:cursor-default data-disabled:opacity-40 text-status-danger',
         'flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-row-y text-left text-sm no-underline outline-none hover:bg-surface-overlay hover:no-underline focus-visible:bg-surface-overlay data-highlighted:bg-surface-overlay data-disabled:cursor-default data-disabled:opacity-40 text-ink',
         'flex-none text-ink-muted',
+        'sr-only',
       ],
     });
   });

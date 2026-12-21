@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { ImagoOrb } from '../../metal/imago-orb/imago-orb';
 import { Fragment, type DragEvent, type ReactNode } from 'react';
+import { ObjectMenuRow } from '../../components/object-menu/object-menu-row';
+import type { RowBehaviour } from './use-page-rows';
 import { renderButton } from '../../components/button/button.render';
 import { pageTypeIcons } from '../../components/page-type-icon/page-type-icon';
 import { Icon } from '../../components/icon/icon';
@@ -26,16 +28,14 @@ import {
   emptyTitleClass,
   headCellClass,
   hintClass,
-  menuClass,
-  menuItemClass,
-  menuSeparatorClass,
   metaCellClass,
-  moreButtonClass,
   nameCellClass,
   nameLinkClass,
   rowClass,
+  selectToggleClass,
   sortButtonClass,
   tableClass,
+  tileCheckClass,
   tileClass,
   tileMoreClass,
   tileShellClass,
@@ -59,35 +59,16 @@ export type BrowserRow = {
   readonly href: string;
   /** Drawn but not yet a page the server lists: no link. */
   readonly pending: boolean;
-  readonly menuLabel: string;
-  readonly menuOpen: boolean;
   /** Imago's own page: its orb in place of the type icon. */
   readonly imago?: true;
-  /** Opens the row's menu at the hover button's corner. */
-  readonly onOpenMenu: (x: number, y: number) => void;
-  /** Opens the row's menu at the pointer (right-click). */
-  readonly onContextMenu: (x: number, y: number) => void;
-};
-
-export type MenuEntry =
-  | { readonly kind: 'separator'; readonly key: string }
-  | {
-      readonly kind: 'item';
-      readonly key: string;
-      readonly label: string;
-      readonly icon?: IconName;
-      readonly danger?: boolean;
-      /** A link to the page (or folder) when set; otherwise an action button. */
-      readonly href?: string;
-      readonly newTab?: boolean;
-      readonly onSelect: () => void;
-    };
-
-export type OpenMenu = {
-  readonly label: string;
-  readonly x: number;
-  readonly y: number;
-  readonly entries: readonly MenuEntry[];
+  /** A folder the dragged pages would drop into. */
+  readonly dropTarget: boolean;
+  /** The row's keys and its drag and drop (usePageRows). */
+  readonly behaviour: RowBehaviour;
+  /** The page's ⋯ (PageObjectMenu); null while it is being created. */
+  readonly menu: ReactNode;
+  /** Its checkbox while Select multiple is on; null otherwise. */
+  readonly checkbox: ReactNode;
 };
 
 export type FilesBrowserRenderProps = {
@@ -115,8 +96,12 @@ export type FilesBrowserRenderProps = {
   readonly createError: string | null;
   /** What the last upload could not do, if anything. */
   readonly uploadNotice: string | null;
-  readonly menu: OpenMenu | null;
-  readonly onCloseMenu: () => void;
+  /** Select multiple is on. */
+  readonly selecting: boolean;
+  /** Void action: turns Select multiple on or off. */
+  readonly onToggleSelect: () => void;
+  /** The multi-select toolbar (nothing while Select multiple is off). */
+  readonly toolbar: ReactNode;
 };
 
 const COLUMNS: readonly { readonly key: SortKey; readonly label: string; readonly width: string }[] = [
@@ -134,37 +119,6 @@ const pageIcon = (row: BrowserRow, size: number): ReactNode => {
   return <Icon name={icon} size={size} className={`${hue} shrink-0`} />;
 };
 
-const menuEntry = (entry: MenuEntry): ReactNode => {
-  if (entry.kind === 'separator') return <div key={entry.key} role="separator" className={menuSeparatorClass} />;
-  const content = (
-    <>
-      {entry.icon ? <Icon name={entry.icon} size={15} className="text-ink-muted" /> : null}
-      <span>{entry.label}</span>
-    </>
-  );
-  if (entry.href !== undefined) {
-    return (
-      <Link
-        key={entry.key}
-        href={entry.href}
-        prefetch={false}
-        role="menuitem"
-        target={entry.newTab ? '_blank' : undefined}
-        rel={entry.newTab ? 'noopener noreferrer' : undefined}
-        onClick={entry.onSelect}
-        className={menuItemClass(entry.danger === true)}
-      >
-        {content}
-      </Link>
-    );
-  }
-  return (
-    <button key={entry.key} type="button" role="menuitem" onClick={entry.onSelect} className={menuItemClass(entry.danger === true)}>
-      {content}
-    </button>
-  );
-};
-
 const nameOf = (row: BrowserRow): ReactNode => (
   <>
     {pageIcon(row, 20)}
@@ -176,22 +130,20 @@ const nameOf = (row: BrowserRow): ReactNode => (
 );
 
 const listRow = (row: BrowserRow): ReactNode => (
-  <tr
+  <ObjectMenuRow
     key={row.id}
-    className={rowClass(row.pending, row.menuOpen)}
+    as="tr"
+    className={rowClass(row.pending, row.dropTarget)}
     data-page-type={row.pageType}
     aria-busy={row.pending ? 'true' : undefined}
-    onContextMenu={(event) => {
-      event.preventDefault();
-      row.onContextMenu(event.clientX, event.clientY);
-    }}
+    {...row.behaviour}
   >
-    <td className="h-10 w-10 pl-2">{pageIcon(row, 20)}</td>
+    <td className="h-10 w-10 pl-2">{row.checkbox ?? pageIcon(row, 20)}</td>
     <td className={nameCellClass}>
       {row.pending ? (
         <span className={nameLinkClass}>{nameOf(row)}</span>
       ) : (
-        <Link href={row.href} prefetch className={nameLinkClass}>
+        <Link href={row.href} prefetch className={nameLinkClass} data-row-focus="">
           {nameOf(row)}
         </Link>
       )}
@@ -205,52 +157,39 @@ const listRow = (row: BrowserRow): ReactNode => (
     <td className={dateCellClass} data-created="">
       {row.created ?? '—'}
     </td>
-    <td className="w-10 pr-2 text-right">{moreButton(row, moreButtonClass(row.menuOpen))}</td>
-  </tr>
+    <td className="w-10 pr-2 text-right">{row.menu}</td>
+  </ObjectMenuRow>
 );
 
-/** A row's or a tile's "…" button: it opens the page's menu under itself. */
-const moreButton = (row: BrowserRow, className: string): ReactNode => (
-  <button
-    type="button"
-    aria-label={row.menuLabel}
-    aria-haspopup="menu"
-    aria-expanded={row.menuOpen}
-    data-menu-trigger=""
-    className={className}
-    onClick={(event) => {
-      const box = event.currentTarget.getBoundingClientRect();
-      row.onOpenMenu(box.right, box.bottom);
-    }}
-  >
-    <Icon name="more" size={15} />
-  </button>
-);
-
-/* A tile is a link with its "…" beside it, not in it: iOS fires no contextmenu on a long press,
-   so a right-click must never be the only way to a page's actions. */
+/* A tile is a link with its ⋯ beside it, not in it: iOS fires no contextmenu on a long press,
+   so the ⋯ (always shown on touch) and the long-press both reach the page's actions. */
 const tile = (row: BrowserRow): ReactNode => (
-  <div key={row.id} data-page-type={row.pageType} className={tileShellClass}>
-    <Link
-      href={row.href}
-      prefetch
-      title={row.title}
-      className={tileClass(row.menuOpen)}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        row.onContextMenu(event.clientX, event.clientY);
-      }}
-    >
-      {pageIcon(row, 48)}
-      <span className={tileTitleClass}>{row.title}</span>
-    </Link>
-    {moreButton(row, tileMoreClass(row.menuOpen))}
-  </div>
+  <ObjectMenuRow key={row.id} data-page-type={row.pageType} className={tileShellClass} {...row.behaviour}>
+    {row.pending ? (
+      <span title={row.title} className={tileClass(row.dropTarget)}>
+        {pageIcon(row, 48)}
+        <span className={tileTitleClass}>{row.title}</span>
+      </span>
+    ) : (
+      <Link href={row.href} prefetch title={row.title} className={tileClass(row.dropTarget)} data-row-focus="">
+        {pageIcon(row, 48)}
+        <span className={tileTitleClass}>{row.title}</span>
+      </Link>
+    )}
+    {row.checkbox === null ? null : <span className={tileCheckClass}>{row.checkbox}</span>}
+    {row.menu === null ? null : <span className={tileMoreClass}>{row.menu}</span>}
+  </ObjectMenuRow>
 );
 
 const listing = (props: FilesBrowserRenderProps): ReactNode => {
   const { sort, onSort, rows, view } = props;
-  if (view === 'grid') return <div className={tilesClass}>{rows.map(tile)}</div>;
+  if (view === 'grid') {
+    return (
+      <div className={tilesClass} data-page-rows="">
+        {rows.map(tile)}
+      </div>
+    );
+  }
   return (
     <>
       <table className={tableClass} aria-label="Folder contents">
@@ -281,9 +220,12 @@ const listing = (props: FilesBrowserRenderProps): ReactNode => {
             </th>
           </tr>
         </thead>
-        <tbody>{rows.map(listRow)}</tbody>
+        <tbody data-page-rows="">{rows.map(listRow)}</tbody>
       </table>
-      <p className={hintClass}>Right-click a row (or use its “…”) for Open, Rename, Favorite, Move, Copy and Trash.</p>
+      <p className={hintClass}>
+        Right-click a row, press Shift+F10 or use its “…” for its actions. F2 renames, Delete trashes, and dragging a
+        page onto a folder moves it.
+      </p>
     </>
   );
 };
@@ -303,28 +245,13 @@ const emptyBox = (props: FilesBrowserRenderProps): ReactNode => (
   </div>
 );
 
-const menuOf = (menu: OpenMenu, onClose: () => void): ReactNode => (
-  <div
-    role="menu"
-    aria-label={menu.label}
-    data-menu=""
-    className={menuClass}
-    style={{ left: menu.x, top: menu.y }}
-    onKeyDown={(event) => {
-      if (event.key === 'Escape') onClose();
-    }}
-  >
-    {menu.entries.map(menuEntry)}
-  </div>
-);
-
 /**
  * The folder browser (C-Files-Browser): the Files strip (breadcrumb, List and
- * Grid, New Page), then the folder's contents as a sortable table or tiles, or
- * the empty state, with the row menu floating at its pointer.
+ * Grid, Select, New Page), then the folder's contents as a sortable table or
+ * tiles, each row with the page's one object menu, or the empty state.
  */
 export function renderFilesBrowser(props: FilesBrowserRenderProps): ReactNode {
-  const { crumbs, view, onView, onNewPage, dropCount, empty, createError, uploadNotice, menu, onCloseMenu } = props;
+  const { crumbs, view, onView, onNewPage, dropCount, empty, createError, uploadNotice } = props;
   return (
     <section
       className={browserClass}
@@ -354,6 +281,14 @@ export function renderFilesBrowser(props: FilesBrowserRenderProps): ReactNode {
             </Fragment>
           ))}
         </nav>
+        <button
+          type="button"
+          aria-pressed={props.selecting}
+          onClick={props.onToggleSelect}
+          className={selectToggleClass(props.selecting)}
+        >
+          Select
+        </button>
         <div role="group" aria-label="View" className={viewGroupClass}>
           <button
             type="button"
@@ -388,6 +323,7 @@ export function renderFilesBrowser(props: FilesBrowserRenderProps): ReactNode {
       <div className={browserBodyClass}>
         <div className={browserContentClass}>
           {props.picker}
+          {props.toolbar}
           {createError === null ? null : (
             <p role="alert" className={alertClass}>
               {createError}
@@ -403,7 +339,6 @@ export function renderFilesBrowser(props: FilesBrowserRenderProps): ReactNode {
           </div>
         </div>
       </div>
-      {menu === null ? null : menuOf(menu, onCloseMenu)}
     </section>
   );
 }

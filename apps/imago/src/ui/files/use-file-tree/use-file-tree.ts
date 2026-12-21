@@ -88,11 +88,14 @@ const isDriveEvent = (payload: unknown, driveId: string | null): boolean =>
 
 type Loaded = { readonly driveId: string | null; readonly byParent: LoadedChildren };
 
+/** The SWR key of a drive's Files tree: refreshing it reloads the folder page and the browser. */
+export const fileTreeKey = (driveId: string) => ['imago:file-tree', driveId] as const;
+
 /** A drive's page tree, live, with expansion and lazily loaded children. */
 export const useFileTree = (driveId: string | null): FileTree => {
   const client = useApiClient();
   const { data, error, isLoading, mutate } = useSWR(
-    driveId === null ? null : (['imago:file-tree', driveId] as const),
+    driveId === null ? null : fileTreeKey(driveId),
     async ([, id]): Promise<TreeAnswer> => {
       const at = tick();
       const pages = await client.apiFetch<readonly PageTreeResponse[]>(drivePagesPath(id));

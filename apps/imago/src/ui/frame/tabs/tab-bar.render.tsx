@@ -1,9 +1,12 @@
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, KeyboardEvent, ReactNode, Ref } from 'react';
 import type { IconName } from '../../components/icon/icon-names';
 import { renderIcon } from '../../components/icon/icon.render';
 import { renderPageIcon } from '../../metal/page-icon';
-import { tabBarClass, tabClass, tabCloseClass, tabControlClass, tabLinkClass, tabTitleClass } from './tab-bar-class';
+import { tabBarClass, tabClass, tabCloseClass, tabControlClass, tabLinkClass, tabListClass, tabTitleClass } from './tab-bar-class';
+
+/** What the pill carries from its container: drag (ref, style, listeners) and the menu's gestures. */
+export type TabRowProps = HTMLAttributes<HTMLDivElement> & { readonly ref?: Ref<HTMLDivElement> };
 
 export type TabRenderProps = {
   readonly path: string;
@@ -14,31 +17,72 @@ export type TabRenderProps = {
   /** Imago's own page: its orb in place of the type icon. */
   readonly imago?: boolean;
   readonly selected: boolean;
+  /** Pinned (IMX-6.6): its icon alone, no close button. */
+  readonly pinned?: boolean;
+  /** In the tab order: the selected tab, or the first when none is (roving tabindex). */
+  readonly focusable?: boolean;
   /** The tab's link was followed: make it the active tab. */
   readonly onOpen: () => void;
   readonly onClose: () => void;
+  /** The tab's menu (Close, Close others, Close to the right, Pin), anchored in the pill. */
+  readonly menu?: ReactNode;
+  readonly row?: TabRowProps;
 };
 
-/** One tab: its type icon and title as a link, then its close control. */
+/**
+ * One tab: a pill holding the tab itself (a link with its type icon and title), its close control
+ * and its menu's anchor. The tab holds nothing interactive; the × and the anchor sit beside it,
+ * out of the tab order and hidden from the tablist, which may hold only tabs: the keyboard closes
+ * with Delete or ⌘/Ctrl+W, and Shift+F10 or the menu key opens the menu.
+ */
 export function renderTab(props: TabRenderProps): ReactNode {
-  const { path, title, icon, hue, imago, selected, onOpen, onClose } = props;
+  const { path, title, icon, hue, imago, selected, pinned = false, focusable = selected, onOpen, onClose, menu, row } = props;
   return (
-    <div role="tab" aria-selected={selected} className={tabClass(selected)} data-tab-path={path}>
-      <Link href={path} prefetch={true} className={tabLinkClass} onClick={(event) => !event.defaultPrevented && onOpen()}>
+    <div {...row} className={tabClass(selected, pinned)} data-tab-path={path} data-pinned={pinned ? '' : undefined}>
+      <Link
+        href={path}
+        prefetch={true}
+        role="tab"
+        aria-selected={selected}
+        tabIndex={focusable ? 0 : -1}
+        aria-label={pinned ? title : undefined}
+        title={pinned ? title : undefined}
+        draggable={false}
+        className={tabLinkClass}
+        onClick={(event) => !event.defaultPrevented && onOpen()}
+        onKeyDown={(event) => {
+          if (event.key !== ' ') return;
+          event.preventDefault();
+          event.currentTarget.click();
+        }}
+      >
         <span className={hue ?? 'text-ink-muted'} aria-hidden="true">
           {renderPageIcon({ icon, size: 14, imago })}
         </span>
-        <span className={tabTitleClass}>{title}</span>
+        {pinned ? null : <span className={tabTitleClass}>{title}</span>}
       </Link>
-      <button type="button" className={tabCloseClass(selected)} aria-label={`Close ${title}`} title="Close tab" onClick={onClose}>
-        {renderIcon({ name: 'close', size: 10 })}
-      </button>
+      {pinned ? null : (
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          className={tabCloseClass(selected)}
+          aria-label={`Close ${title}`}
+          title="Close tab"
+          onClick={onClose}
+        >
+          {renderIcon({ name: 'close', size: 10 })}
+        </button>
+      )}
+      {menu}
     </div>
   );
 }
 
 export type TabBarRenderProps = {
   readonly tabs: ReactNode;
+  /** Arrow keys, Home and End move between the tabs; Delete closes one (IMX-6.6). */
+  readonly onTabsKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
   readonly canBack: boolean;
   readonly canForward: boolean;
   readonly onBack: () => void;
@@ -47,12 +91,13 @@ export type TabBarRenderProps = {
 };
 
 /**
- * The tab bar (SPEC v3.3): Back and Forward, the open tabs, and New tab. It spans every column
- * at the top of the stage sheet.
+ * The tab bar (SPEC v3.3): Back and Forward, the open tabs (a tablist of their own, so the
+ * controls are not in it), and New tab. It spans every column at the top of the stage sheet, the
+ * whole trough a window drag region on desktop.
  */
 export function renderTabBar(props: TabBarRenderProps): ReactNode {
   return (
-    <div role="tablist" aria-label="Open pages" data-desktop-drag="" className={tabBarClass}>
+    <div data-desktop-drag="" className={tabBarClass}>
       <div className="flex items-center gap-1 pr-2">
         <button type="button" className={tabControlClass} aria-label="Back" title="Back" disabled={!props.canBack} onClick={props.onBack}>
           {renderIcon({ name: 'chevronLeft', size: 15 })}
@@ -61,7 +106,9 @@ export function renderTabBar(props: TabBarRenderProps): ReactNode {
           {renderIcon({ name: 'chevronRight', size: 15 })}
         </button>
       </div>
-      {props.tabs}
+      <div role="tablist" aria-label="Open pages" aria-orientation="horizontal" className={tabListClass} onKeyDown={props.onTabsKeyDown}>
+        {props.tabs}
+      </div>
       <button type="button" className={`${tabControlClass} ml-1`} aria-label="New tab" title="New tab" onClick={props.onNew}>
         {renderIcon({ name: 'plus', size: 14 })}
       </button>

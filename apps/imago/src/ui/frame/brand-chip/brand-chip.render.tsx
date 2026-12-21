@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 import { renderIcon } from '../../components/icon/icon.render';
 import { renderRailTooltip } from '../rail-button/rail-button.render';
 import { renderDriveMark } from '../../components/drive-mark/drive-mark.render';
@@ -18,6 +18,12 @@ export type BrandChipRenderProps = {
   readonly onToggle: () => void;
   /** The switcher dialog, mounted beside the tile once the viewer has opened it. */
   readonly switcher?: ReactNode;
+  /**
+   * The open drive's menu (IMX-6.2), anchored at the tile, and the tile's gestures that open it:
+   * right-click, long-press, Shift+F10 and the menu key. A click still opens the switcher.
+   */
+  readonly menu?: ReactNode;
+  readonly gestures?: HTMLAttributes<HTMLDivElement>;
 };
 
 /**
@@ -37,7 +43,7 @@ export function renderBrandChip(props: BrandChipRenderProps): ReactNode {
     ? { name: props.organization.name, orgAvatarUrl: props.organization.avatarUrl }
     : drive && { ...drive, orgAvatarUrl: props.orgAvatarUrl };
   return (
-    <div className="relative">
+    <div className="relative" {...props.gestures}>
       <button type="button" className={brandSummaryClass} aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={onToggle}>
         {mark ? (
           renderDriveMark({ drive: mark, shape: brandChipShapeClass, fill: brandChipFillClass })
@@ -48,6 +54,7 @@ export function renderBrandChip(props: BrandChipRenderProps): ReactNode {
         )}
         {renderRailTooltip(current?.name ?? (currentId === null ? 'All drives' : 'Drives'))}
       </button>
+      {props.menu}
       {switcher}
     </div>
   );

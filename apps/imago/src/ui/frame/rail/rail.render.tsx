@@ -34,6 +34,11 @@ export type RailRenderProps = {
   readonly brand: ReactNode;
   /** At the foot, below Drive settings: the avatar menu. */
   readonly footer: ReactNode;
+  /**
+   * Wraps a destination tile in its menu (IMX-6.8: Open in new tab on right-click, long-press and
+   * the menu key); the tile as it is without one.
+   */
+  readonly withTileMenu?: (entry: { readonly label: string; readonly href: string | null }, tile: ReactNode) => ReactNode;
 };
 
 /** One row of a tools menu (the rail's More, the phone drawer's Drive settings): icon and label, disabled with no drive. */
@@ -58,6 +63,8 @@ export const renderToolMenuRow = (entry: Pick<SecondaryItem, 'icon' | 'label' | 
 export function renderRail(props: RailRenderProps): ReactNode {
   const { activeId, activeAt, unread, onReopen } = props;
   const current = (id: RailItemId) => (id === activeId ? activeAt : null);
+  const withMenu = (entry: { readonly label: string; readonly href: string | null }, tile: ReactNode): ReactNode =>
+    props.withTileMenu === undefined ? tile : props.withTileMenu(entry, tile);
   return (
     <>
       <div className={spineScrollClass}>
@@ -69,16 +76,19 @@ export function renderRail(props: RailRenderProps): ReactNode {
       <ul className={spineListClass}>
         {props.items.map((entry) => (
           <li key={entry.id}>
-            {renderRailButton({
-              icon: entry.icon,
-              imago: entry.imago,
-              label: entry.label,
-              href: entry.href,
-              current: current(entry.id),
-              unread: unread[entry.id] ?? 0,
-              size: 'primary',
-              onReopen: entry.id === activeId ? onReopen : undefined,
-            })}
+            {withMenu(
+              entry,
+              renderRailButton({
+                icon: entry.icon,
+                imago: entry.imago,
+                label: entry.label,
+                href: entry.href,
+                current: current(entry.id),
+                unread: unread[entry.id] ?? 0,
+                size: 'primary',
+                onReopen: entry.id === activeId ? onReopen : undefined,
+              }),
+            )}
           </li>
         ))}
       </ul>
@@ -86,14 +96,17 @@ export function renderRail(props: RailRenderProps): ReactNode {
       <ul className={spineListClass}>
         {props.tools.map((entry) => (
           <li key={entry.id}>
-            {renderRailButton({
-              icon: entry.icon,
-              label: entry.label,
-              href: entry.href,
-              current: current(entry.id),
-              unread: unread[entry.id] ?? 0,
-              onReopen: entry.id === activeId ? onReopen : undefined,
-            })}
+            {withMenu(
+              entry,
+              renderRailButton({
+                icon: entry.icon,
+                label: entry.label,
+                href: entry.href,
+                current: current(entry.id),
+                unread: unread[entry.id] ?? 0,
+                onReopen: entry.id === activeId ? onReopen : undefined,
+              }),
+            )}
           </li>
         ))}
       </ul>
@@ -117,14 +130,17 @@ export function renderRail(props: RailRenderProps): ReactNode {
         </li>
         <li>{props.bell}</li>
         <li>
-          {renderRailButton({
-            icon: props.settings.icon,
-            label: props.settings.label,
-            href: props.settings.href,
-            current: current(props.settings.id),
-            unread: 0,
-            onReopen: props.settings.id === activeId ? onReopen : undefined,
-          })}
+          {withMenu(
+            props.settings,
+            renderRailButton({
+              icon: props.settings.icon,
+              label: props.settings.label,
+              href: props.settings.href,
+              current: current(props.settings.id),
+              unread: 0,
+              onReopen: props.settings.id === activeId ? onReopen : undefined,
+            }),
+          )}
         </li>
         {props.footer === null ? null : <li className="mt-2">{props.footer}</li>}
       </ul>

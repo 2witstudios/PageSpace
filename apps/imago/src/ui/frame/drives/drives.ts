@@ -19,6 +19,8 @@ export type DriveSummary = {
   readonly color?: string | null;
   /** The owning org, whose avatar stands in for a drive with no mark of its own; null when personal. */
   readonly orgId?: string | null;
+  /** The viewer owns or administers it (IMX-6.2): only they rename, configure or trash it. */
+  readonly canManage?: true;
 };
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -26,7 +28,7 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 const summaryOf = (entry: unknown): DriveSummary | null => {
   if (!isRecord(entry) || entry.isTrashed === true) return null;
-  const { id, name, kind, lastAccessedAt, avatarUrl, color, orgId } = entry;
+  const { id, name, kind, lastAccessedAt, avatarUrl, color, orgId, isOwned, role } = entry;
   if (typeof id !== 'string' || id === '' || typeof name !== 'string') return null;
   if (kind !== 'HOME' && kind !== 'STANDARD') return null;
   return {
@@ -37,6 +39,7 @@ const summaryOf = (entry: unknown): DriveSummary | null => {
     avatarUrl: typeof avatarUrl === 'string' ? avatarUrl : null,
     color: typeof color === 'string' ? color : null,
     orgId: typeof orgId === 'string' ? orgId : null,
+    ...(isOwned === true || role === 'OWNER' || role === 'ADMIN' ? { canManage: true as const } : {}),
   };
 };
 

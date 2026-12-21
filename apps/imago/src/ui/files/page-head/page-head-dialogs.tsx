@@ -13,6 +13,7 @@ import { useUIStore } from '@/retained/stores/useUIStore';
 import { pageKey, usePage } from '../page-object/page-object';
 import { menuPageOf } from '../page-actions/page-actions';
 import type { PageActionDialog } from '../page-actions/page-actions-model';
+import { fileTreeKey } from '../use-file-tree/use-file-tree';
 import { driveTreeKey, hasChildrenIn, selectedPageOf } from './page-head-dialogs-model';
 
 export type PageHeadDialogsProps = {
@@ -37,6 +38,7 @@ export function PageHeadDialogs({ pageId, driveId, dialog, onClose }: PageHeadDi
 
   const refresh = async () => {
     await mutate(driveTreeKey(driveId));
+    await mutate(fileTreeKey(driveId));
     await mutate(pageKey(pageId));
   };
 
