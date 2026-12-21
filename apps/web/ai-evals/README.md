@@ -43,6 +43,7 @@ bun scripts/eval-replay.ts report --out $OUT/run --convos $AUDIT/convos --baseli
 ```
 
 - **Variants** are `name=ref[,KEY=VALUE...]`: any git ref (a branch, `origin/master`, a commit, `2d80ede22^1` for master before #3138), plus build config passed to that worker as environment (`CODE_EXECUTION_ENABLED=false`, for example).
+- **Step cap.** Both runners default `--max-steps` to production's `AGENT_MAX_STEPS` (100, `apps/web/src/lib/ai/core/run-agent-with-retry.ts`; `scripts/__tests__/eval-max-steps.test.ts` fails if they drift). A lower cap is fair for an A/B, since both sides are cut the same, but it understates absolute pass rates and truncates end-of-turn behaviour (the final report, verify-before-done). Results produced before this default changed used 12 steps. Pass a lower `--max-steps` only to save time, and say so next to the numbers.
 - `--providers glm,openai` replays only cases whose model runs on those providers. `--model-override provider:model` replays every case on one model.
 - **Failure types and how a case is selected** (`scripts/lib/eval-harness/turns.ts`): a turn's metrics are the conversation's agent-quality metrics (`scripts/lib/agent-quality-metrics/metrics.ts`) through that turn, minus those through the previous one.
 
