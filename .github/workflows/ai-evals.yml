@@ -7,9 +7,14 @@ name: AI Evals
 # anything merges"). See apps/web/ai-evals/README.md.
 #
 # Needs the OPENROUTER_API_KEY repository secret (the judge and every
-# OpenRouter-served model) and GLM_CODER_API_KEY for glm scenarios. Without
-# the OpenRouter key the job FAILS rather than skipping: a gate that silently
-# passes is not a gate.
+# OpenRouter-served model) and GLM_CODER_API_KEY for glm scenarios.
+#
+# REPORT-ONLY for now: the OpenRouter key's credit is exhausted and no new
+# spend is approved, so every run errors. The evals still run on every PR and
+# the job summary states the outcome (credit exhausted, passed, or failed), but
+# the check does not block. Once credit returns, runs complete and the summary
+# shows real results with no change here. To make it a gate again, remove
+# `continue-on-error` and the `exit 0` in "Report outcome".
 on:
   pull_request:
     branches: [main, master, 'pu/**']
@@ -45,10 +50,36 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Run scenario evals
+        id: evals
+        continue-on-error: true
         env:
           OPENROUTER_DEFAULT_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GLM_CODER_DEFAULT_API_KEY: ${{ secrets.GLM_CODER_API_KEY }}
-        run: bun scripts/ai-evals.ts --runs 4 --threshold 75
+        run: |
+          set -o pipefail
+          bun scripts/ai-evals.ts --runs 4 --threshold 75 2>&1 | tee ai-evals.log
+
+      - name: Report outcome
+        if: always()
+        env:
+          OUTCOME: ${{ steps.evals.outcome }}
+        run: |
+          {
+            echo '## Scenario evals (report-only)'
+            if [ "$OUTCOME" = success ]; then
+              echo 'All scenario files passed.'
+            elif grep -qE 'Key limit exceeded|Insufficient credits|\b402\b' ai-evals.log 2>/dev/null; then
+              echo '**OpenRouter credit is exhausted.** The agent and judge calls were refused, so no scenario ran and this result says nothing about the change. The check is report-only until credit returns.'
+            else
+              echo '**Scenario evals failed.** This check is report-only, so it does not block merging. Read the results below and the ai-eval-results artifact before merging.'
+            fi
+            echo
+            echo '```'
+            grep -E '^(PASS|FAIL) |scenario files passed' ai-evals.log 2>/dev/null || echo 'no results (the run did not get far enough to score)'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$OUTCOME" != success ]; then echo "::warning title=Scenario evals (report-only)::Evals did not pass; see the job summary."; fi
+          exit 0
 
       - name: Upload transcripts and TAP
         if: always()
