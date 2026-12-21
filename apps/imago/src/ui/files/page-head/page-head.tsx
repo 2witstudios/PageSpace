@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import { usePage } from '../page-object/page-object';
 import { usePageTrail } from '../../tasks/use-tasks/use-tasks';
@@ -15,7 +16,7 @@ import type { PageActionDialog } from '../page-actions/page-actions-model';
 import { usePageTools } from '../page-tools/page-tools';
 import { PageHeadDialogs, openAddChild } from './page-head-dialogs';
 import { crumbsOf, driveIdOf, isCollaborative } from './page-head-model';
-import { crumbClass, crumbSeparatorClass, crumbsClass, pageHeadClass } from './page-head-class';
+import { crumbClass, crumbLinkClass, crumbSeparatorClass, crumbsClass, pageHeadClass } from './page-head-class';
 
 export type PageHeadProps = {
   readonly pageId: string;
@@ -47,7 +48,7 @@ export function PageHead({ pageId, leading, trailing, onDialog }: PageHeadProps)
   // Joining the page's presence room was classic's header's job; the head keeps it.
   usePagePresence(pageId);
   const tools = usePageTools(pageId);
-  const crumbs = crumbsOf(trail, pageId, page?.type ?? null);
+  const crumbs = crumbsOf(trail, pageId, page?.type ?? null, driveId);
   return (
     <header className={pageHeadClass}>
       {leading}
@@ -59,9 +60,15 @@ export function PageHead({ pageId, leading, trailing, onDialog }: PageHeadProps)
                 ›
               </span>
             )}
-            <span className={crumbClass(crumb.current)} aria-current={crumb.current ? 'page' : undefined}>
-              {crumb.label}
-            </span>
+            {crumb.href === null ? (
+              <span className={crumbClass(crumb.current)} aria-current={crumb.current ? 'page' : undefined}>
+                {crumb.label}
+              </span>
+            ) : (
+              <Link href={crumb.href} prefetch={false} className={crumbLinkClass}>
+                {crumb.label}
+              </Link>
+            )}
           </li>
         ))}
       </ol>
