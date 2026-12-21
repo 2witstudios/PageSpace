@@ -177,12 +177,14 @@ export async function executeCalendarTrigger(
 
     // executeWorkflow calls AIMonitoring.trackUsage → consumeCredits internally,
     // which debits the balance directly (no holdId). Release the reservation here
-    // so the user's spendable balance is accurate immediately after execution.
+    // so the user's spendable balance is accurate immediately after execution:
+    // awaited, or the trigger would report done while the hold still counts
+    // (and never throws: a failed release is the hold's TTL to clean up).
     let result: WorkflowExecutionResult;
     try {
       result = await executeWorkflow(input, { creditSpend: { spend, walletId: gate.walletId } });
     } finally {
-      if (holdId) void releaseHold(holdId).catch(() => {});
+      if (holdId) await releaseHold(holdId).catch(() => {});
     }
 
     logger.info('Calendar trigger executed', {
