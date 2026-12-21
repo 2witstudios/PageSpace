@@ -55,10 +55,21 @@ describe('CI coverage topology', () => {
     expect(report.needs).toEqual(['unit-tests']);
     expect(report.if).toBe('always()');
     expect(report.steps.filter(step => step.uses?.startsWith('actions/download-artifact')).map(step => step.with)).toEqual([
-      { pattern: 'coverage-*', 'merge-multiple': true },
-      { pattern: 'vitest-json-*', 'merge-multiple': true },
+      { pattern: 'suite-coverage-*', 'merge-multiple': true },
+      { pattern: 'suite-vitest-json-*', 'merge-multiple': true },
     ]);
-    expect(report.steps.filter(step => step.uses?.startsWith('actions/upload-artifact')).map(step => step.with?.name)).toEqual(['coverage-reports', 'vitest-json-results']);
+    const merged = report.steps.filter(step => step.uses?.startsWith('actions/upload-artifact')).map(step => step.with?.name);
+    expect(merged).toEqual(['coverage-reports', 'vitest-json-results']);
+    // Artifacts outlive their attempt: a pattern that also matched a merged output pulled the
+    // PREVIOUS attempt's copy on a re-run and extracted it in parallel with the fresh suite
+    // artifact into the same paths, interleaving the JSON. Each pattern must match the suite
+    // uploads and none of this job's own outputs.
+    const suiteUploads = unit.steps.filter(step => step.uses?.startsWith('actions/upload-artifact')).map(step => String(step.with?.name));
+    for (const pattern of ['suite-coverage-*', 'suite-vitest-json-*']) {
+      const prefix = pattern.slice(0, -1);
+      expect(merged.filter(name => String(name).startsWith(prefix))).toEqual([]);
+      expect(suiteUploads.filter(name => name.startsWith(prefix))).toEqual([`${prefix}\${{ matrix.suite }}`]);
+    }
     expect(workflow.jobs['spec-coverage'].needs).toContain('coverage-report');
     expect(workflow.jobs['spec-coverage'].steps.find(step => step.name === 'Download Vitest JSON results')?.with?.name).toBe('vitest-json-results');
   });
