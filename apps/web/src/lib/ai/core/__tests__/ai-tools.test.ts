@@ -165,6 +165,15 @@ vi.mock('../../tools/command-tools', () => ({
   },
 }));
 
+vi.mock('../../tools/callable-tool-tools-runtime', () => ({
+  callableToolManagementTools: {
+    create_tool: { name: 'create_tool', description: 'Create tool' },
+    update_tool: { name: 'update_tool', description: 'Update tool' },
+    delete_tool: { name: 'delete_tool', description: 'Delete tool' },
+    list_tools: { name: 'list_tools', description: 'List tools' },
+  },
+}));
+
 vi.mock('../../tools/form-tools', () => ({
   formTools: {
     provision_form_target: { name: 'provision_form_target', description: 'Provision form target' },
@@ -213,6 +222,7 @@ import { triggerTools } from '../../tools/trigger-tools';
 import { wakeupTools } from '../../tools/wakeup-tools';
 import { modelTools } from '../../tools/model-tools';
 import { commandTools } from '../../tools/command-tools';
+import { callableToolManagementTools } from '../../tools/callable-tool-tools-runtime';
 import { skillTools } from '../../tools/skill-tools';
 import { formTools } from '../../tools/form-tools';
 import { imageGenerationTools } from '../../tools/image-generation-tools';
@@ -275,6 +285,7 @@ describe('ai-tools', () => {
         ...wakeupTools,
         ...modelTools,
         ...commandTools,
+        ...callableToolManagementTools,
         ...skillTools,
         ...formTools,
         ...imageGenerationTools,

@@ -73,7 +73,7 @@ function makeData(overrides: Partial<AllUserData> = {}): AllUserData {
     localEnvironments: [],
     localEnvironmentActivity: [],
     localEnvironmentApprovals: [],
-    agentWakeups: [],
+    agentWakeups: [], savedTools: [],
     organizations: [],
     orgMembership: { memberships: [], departures: [], joinRequests: [], guestHolds: [] },
     wallet: { wallet: null, fundingLegs: [], spendOverrides: [] },
@@ -291,7 +291,7 @@ describe('toPortableExport', () => {
       localEnvironments: [],
       localEnvironmentActivity: [],
       localEnvironmentApprovals: [],
-      agentWakeups: [],
+      agentWakeups: [], savedTools: [],
       agentIdentity: [],
     });
     const portable = toPortableExport(full);

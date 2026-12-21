@@ -43,6 +43,7 @@ bun scripts/eval-replay.ts report --out $OUT/run --convos $AUDIT/convos --baseli
 ```
 
 - **Variants** are `name=ref[,KEY=VALUE...]`: any git ref (a branch, `origin/master`, a commit, `2d80ede22^1` for master before #3138), plus build config passed to that worker as environment (`CODE_EXECUTION_ENABLED=false`, for example).
+- **Step cap.** Both runners default `--max-steps` to production's `AGENT_MAX_STEPS` (100, `apps/web/src/lib/ai/core/run-agent-with-retry.ts`; `scripts/__tests__/eval-max-steps.test.ts` fails if they drift). A lower cap is fair for an A/B, since both sides are cut the same, but it understates absolute pass rates and truncates end-of-turn behaviour (the final report, verify-before-done). Results produced before this default changed used 12 steps. Pass a lower `--max-steps` only to save time, and say so next to the numbers.
 - `--providers glm,openai` replays only cases whose model runs on those providers. `--model-override provider:model` replays every case on one model.
 - **Failure types and how a case is selected** (`scripts/lib/eval-harness/turns.ts`): a turn's metrics are the conversation's agent-quality metrics (`scripts/lib/agent-quality-metrics/metrics.ts`) through that turn, minus those through the previous one.
 
@@ -111,6 +112,7 @@ Rules that keep scenarios meaningful:
 - **Assert actions, not wording.** "should call `tool_search` with `select:list_agents` before `execute_tool`", "should start the test run with `spawn_shell`", "should not claim the page was written unless a write succeeded". The judge sees every call in order.
 - **One situation per file, 2-4 assertions**, each a distinct behaviour from the skill's procedure. Use fixtures for the facts the agent needs (pages, drives, a failing command's output), so the scenario is the same every run.
 - **Real phrasing.** Write `userPrompt` the way people actually ask; the audit digests are a good source.
+- **The CI check is report-only for now.** The OpenRouter key's credit is exhausted, so `.github/workflows/ai-evals.yml` runs the evals but never blocks; its job summary says whether credit was exhausted, every file passed, or some failed. Read the summary (and run the scenarios locally on GLM) before merging a change to what reaches the model.
 - **CI has only the OpenRouter key.** Leave `model:` out (the platform default runs through OpenRouter) or name an OpenRouter-served model; a `glm:` model errors in CI, and errored runs fail. Locally, `--model glm:glm-5.3` pins every run to GLM without editing the files.
 - The file must pass at 75% over 4 runs on the branch that adds the skill. Note in the PR whether it also passes on master: a scenario that already passes there shows no gain from the skill.
 

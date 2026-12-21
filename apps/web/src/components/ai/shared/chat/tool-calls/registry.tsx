@@ -261,6 +261,41 @@ function renderPageEditDiff(parsedOutput: Record<string, unknown>, changeSummary
   return null;
 }
 
+/**
+ * A script that used the agent's accounts (ADR 0012) — in a `bash` run or a saved
+ * `tool__` — may have hit requests that wait for a person: the same card
+ * http_request shows, one per distinct request, after the run's own content.
+ */
+function withAccountApprovals(content: React.ReactNode, parsedOutput: Record<string, unknown> | null | undefined): React.ReactNode {
+  const accounts = parsedOutput?.accounts as { approvalsRequired?: NonNullable<HttpRequestToolOutput['approval']>[] } | undefined;
+  const approvals = Array.isArray(accounts?.approvalsRequired) ? accounts.approvalsRequired : [];
+  if (approvals.length === 0) return content;
+  return (
+    <>
+      {content}
+      {approvals.map((approval) => (
+        <AccountApprovalCard key={`${approval.accountId}:${approval.requestDigest}`} approval={approval} />
+      ))}
+    </>
+  );
+}
+
+/** A saved tool's result as text: output on success; error, stderr, stdout and the fix on failure. */
+function savedToolContent(out: Record<string, unknown>): string {
+  const text = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+  const lines: string[] = [];
+  if (typeof out.tool === 'string') lines.push(out.tool);
+  if (out.success === true) {
+    if (out.output !== undefined && out.output !== '') lines.push(text(out.output));
+  } else if (typeof out.error === 'string') {
+    lines.push(out.error);
+  }
+  for (const key of ['stderr', 'stdout', 'fix'] as const) {
+    if (typeof out[key] === 'string' && out[key] !== '') lines.push(`${key}:\n${out[key] as string}`);
+  }
+  return lines.join('\n\n');
+}
+
 export const toolRenderers: Record<string, ToolRenderer> = {
   // === DRIVE TOOLS ===
   list_drives: ({ parsedOutput }) => {
@@ -1227,6 +1262,55 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     );
   },
 
+  // === SAVED (CALLABLE) TOOLS ===
+  // Success only when the result says so: a rejected call is an `{ error }` envelope with no `success`.
+  create_tool: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="create"
+      success={parsedOutput.success === true}
+      title={typeof parsedOutput.callAs === 'string' ? parsedOutput.callAs : undefined}
+      message={parsedOutput.message as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  update_tool: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="update"
+      success={parsedOutput.success === true}
+      title={typeof parsedOutput.callAs === 'string' ? parsedOutput.callAs : undefined}
+      message={parsedOutput.message as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  delete_tool: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="delete"
+      success={parsedOutput.success === true}
+      title={typeof parsedOutput.name === 'string' ? `tool__${parsedOutput.name}` : undefined}
+      message={parsedOutput.message as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  list_tools: ({ parsedOutput }) => {
+    const tools = parsedOutput.tools;
+    if (!Array.isArray(tools) || tools.length === 0) return null;
+    return (
+      <PageTreeRenderer
+        tree={(tools as Array<{ toolId: string; callAs: string; version: number }>).map((t) => ({
+          path: t.callAs,
+          title: `${t.callAs} v${t.version}`,
+          type: 'CODE',
+          pageId: t.toolId,
+          children: [],
+        }))}
+        title="Saved tools"
+      />
+    );
+  },
+
   // load_skill returns the instruction body as a plain string (`output`;
   // `parsedOutput` is {}). Render a collapsed "Loaded skill" acknowledgement
   // like pi's [skill] row rather than dumping the full instruction pack —
@@ -1432,19 +1516,7 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     const content = [command ? `$ ${command}` : null, stdout ? preview : null]
       .filter(Boolean)
       .join('\n');
-    // A script that used the agent's accounts (ADR 0012) may have hit requests that wait for a
-    // person: the same card http_request shows, one per distinct request.
-    const accounts = parsedOutput?.accounts as { approvalsRequired?: NonNullable<HttpRequestToolOutput['approval']>[] } | undefined;
-    const approvals = Array.isArray(accounts?.approvalsRequired) ? accounts.approvalsRequired : [];
-    if (approvals.length === 0) return <RichContentRenderer title="Bash" content={content} />;
-    return (
-      <>
-        <RichContentRenderer title="Bash" content={content} />
-        {approvals.map((approval) => (
-          <AccountApprovalCard key={`${approval.accountId}:${approval.requestDigest}`} approval={approval} />
-        ))}
-      </>
-    );
+    return withAccountApprovals(<RichContentRenderer title="Bash" content={content} />, parsedOutput);
   },
 
   /**
@@ -1549,9 +1621,15 @@ export function renderToolContent(ctx: {
 
   if (!parsedOutput) return null;
 
+  // A saved tool (`tool__<name>`): what the script printed, or why it failed and how to fix it,
+  // then any approval cards its account requests are waiting on.
+  if (toolName.startsWith('tool__') && typeof parsedOutput.success === 'boolean') {
+    return withAccountApprovals(<RichContentRenderer title={toolName} content={savedToolContent(parsedOutput)} />, parsedOutput);
+  }
+
   // Generic success/failure for any tool exposing a boolean `success`.
   if (typeof parsedOutput.success === 'boolean') {
-    return (
+    const result = (
       <ActionResultRenderer
         actionType="update"
         success={parsedOutput.success}
@@ -1560,6 +1638,7 @@ export function renderToolContent(ctx: {
         errorMessage={parsedOutput.error as string | undefined}
       />
     );
+    return result;
   }
 
   // Raw output fallback for unhandled shapes (preserves debugging visibility).

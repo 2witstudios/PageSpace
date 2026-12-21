@@ -36,6 +36,16 @@
       "import": "./dist/home-signals/composer.js",
       "require": "./dist/home-signals/composer.js"
     },
+    "./callable-tools/callable-tool-core": {
+      "types": "./dist/callable-tools/callable-tool-core.d.ts",
+      "import": "./dist/callable-tools/callable-tool-core.js",
+      "require": "./dist/callable-tools/callable-tool-core.js"
+    },
+    "./callable-tools/input-schema": {
+      "types": "./dist/callable-tools/input-schema.d.ts",
+      "import": "./dist/callable-tools/input-schema.js",
+      "require": "./dist/callable-tools/input-schema.js"
+    },
     "./commands/command-core": {
       "types": "./dist/commands/command-core.d.ts",
       "import": "./dist/commands/command-core.js",

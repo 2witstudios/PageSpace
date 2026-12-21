@@ -8,6 +8,7 @@
 import { hasSandboxComputeTools, SESSION_FAMILY_TOOL_NAMES } from './tool-filtering';
 import { ADDRESSED_SANDBOX_TOOL_NAMES, LIST_ENVIRONMENTS_TOOL_NAME } from '../tools/sandbox-tools';
 import { buildSelfExtensionPrompt } from './self-extension-prompt';
+import { isCallableToolKey } from '@pagespace/lib/callable-tools/callable-tool-core';
 import type { AgentSkillSettings } from '@pagespace/lib/commands/skill-access';
 
 export interface PersonalizationInfo {
@@ -78,6 +79,7 @@ const CATEGORY_MAP: Record<string, string> = {
   get_drive_role: 'permissions', create_drive_role: 'permissions', update_drive_role: 'permissions', delete_drive_role: 'permissions',
   set_role_page_permissions: 'permissions', set_role_drive_wide_permissions: 'permissions', remove_role_page_permissions: 'permissions',
   list_commands: 'commands', create_command: 'commands', update_command: 'commands', delete_command: 'commands',
+  list_tools: 'saved tools', create_tool: 'saved tools', update_tool: 'saved tools', delete_tool: 'saved tools',
 };
 
 export function buildNonCoreToolNamesPrompt(toolNames: string[]): string {
@@ -85,7 +87,7 @@ export function buildNonCoreToolNamesPrompt(toolNames: string[]): string {
 
   const groups = new Map<string, string[]>();
   for (const name of toolNames) {
-    const category = CATEGORY_MAP[name] ?? 'other';
+    const category = CATEGORY_MAP[name] ?? (isCallableToolKey(name) ? 'saved tools' : 'other');
     const bucket = groups.get(category) ?? [];
     bucket.push(name);
     groups.set(category, bucket);

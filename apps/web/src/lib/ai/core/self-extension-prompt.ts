@@ -36,7 +36,7 @@ export function buildSelfExtensionPrompt(
   );
   const routes = [
     has('bash') || (has('spawn_shell') && has('send_shell'))
-      ? `a script (sandbox${has('list_environments') ? " or the user's computer" : ''})`
+      ? `a script (sandbox${has('list_environments') ? " or the user's computer" : ''}${has('create_tool') ? '; create_tool makes it a callable tool' : ''})`
       : null,
     has('http_request') ? 'http_request via an account' : null,
     has('create_workflow') ? 'create_workflow' : null,

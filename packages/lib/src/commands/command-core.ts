@@ -382,6 +382,17 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommandDefinition[] = [
       'Use when the user wants a reminder, check-back, recurring run or a reaction when something changes: schedule_wakeup, watch, workflows, triggers.',
     requiredTools: ['schedule_wakeup', 'watch', 'create_workflow', 'set_task_trigger', 'set_calendar_trigger'],
   },
+  // User paths: one quick SOP per goal a person brings — which pages, agents,
+  // tools, environments and schedules deliver it, the known gaps, and a
+  // pointer to code-your-own-tools for building around them. Descriptions are
+  // classifier labels: trigger first.
+  {
+    trigger: 'knowledge-base-upkeep',
+    kind: 'skill',
+    description:
+      "Use when the user wants a drive, wiki or docs reorganized, deduplicated, cleaned up or kept current.",
+    requiredTools: ['move_page', 'update_drive_context', 'glob_search'],
+  },
   {
     // Not a skill and never model-facing: the composer's send interception
     // (ChatInput) and the detached /api/ai/btw stream are the whole feature.

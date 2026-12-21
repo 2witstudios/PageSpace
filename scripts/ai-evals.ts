@@ -26,6 +26,7 @@ import { parseSudo, scenarioJobs, type SudoScenario } from './lib/eval-harness/s
 import { aggregateAssertion, buildJudgePrompt, failedTurnJudgment, usageSummary, parseJudgment, renderTap, renderTurn, type AssertionResult, type Judgment } from './lib/eval-harness/judge';
 import { complete, ENDPOINT_KEY_NAMES, mapLimit, mergeKeys, parseEnvKeys, resolveEndpoint } from './lib/eval-harness/openrouter';
 import type { TranscriptPart } from './lib/agent-quality-metrics/metrics';
+import { DEFAULT_EVAL_MAX_STEPS, resolveMaxSteps } from './lib/eval-harness/max-steps';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DEFAULT_GLOB = 'apps/web/ai-evals/**/*.sudo';
@@ -60,7 +61,7 @@ function parseArgs(argv: string[]): Args {
     threshold: 75,
     judge: 'anthropic/claude-sonnet-5.5',
     concurrency: 4,
-    maxSteps: 12,
+    maxSteps: DEFAULT_EVAL_MAX_STEPS,
     out: join(REPO_ROOT, 'apps/web/ai-evals/.results'),
     envFile: null,
   };
@@ -84,7 +85,7 @@ function parseArgs(argv: string[]): Args {
     else if (a === '--threshold') args.threshold = Number(next());
     else if (a === '--judge') args.judge = next();
     else if (a === '--concurrency') args.concurrency = Number(next());
-    else if (a === '--max-steps') args.maxSteps = Number(next());
+    else if (a === '--max-steps') args.maxSteps = resolveMaxSteps(next());
     else if (a === '--out') args.out = resolve(next());
     else if (a === '--env-file') args.envFile = next();
     else if (a.startsWith('--')) throw new Error(`Unknown flag ${a}`);

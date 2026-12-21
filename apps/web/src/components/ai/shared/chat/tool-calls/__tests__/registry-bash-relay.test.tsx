@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
-import { toolRenderers } from '../registry';
+import { renderToolContent, toolRenderers } from '../registry';
 import { RichContentRenderer } from '../RichContentRenderer';
 import { AccountApprovalCard } from '../HttpRequestRenderer';
 
@@ -35,3 +35,33 @@ describe('bash renderer with an account relay', () => {
     expect(isValidElement(result) && result.type).toBe(RichContentRenderer);
   });
 });
+
+describe('a saved tool__ result with an account relay', () => {
+  const renderSaved = (toolName: string, parsedOutput: Record<string, unknown>) =>
+    renderToolContent({ toolName, parsedInput: { csvPath: 'a.csv' }, parsedOutput, output: parsedOutput });
+
+  it('given pending approvals, should render the result and one approval card per request', () => {
+    const output = { success: true, tool: 'billing_report@v2', output: { sent: 0 }, accounts: { requests: 1, byAccount: [], approvalsRequired: [approval('d1')] } };
+    const types = collectTypes(renderSaved('tool__billing_report', output));
+    expect({ result: types.filter((type) => type === RichContentRenderer).length, cards: types.filter((type) => type === AccountApprovalCard).length }).toEqual({ result: 1, cards: 1 });
+  });
+
+  it('given no pending approvals, should render only the result', () => {
+    const result = renderSaved('tool__billing_report', { success: true, tool: 'billing_report@v2', accounts: { requests: 1, byAccount: [], approvalsRequired: [] } });
+    expect(isValidElement(result) && result.type).toBe(RichContentRenderer);
+  });
+
+  it('given a run, should show its output, and on failure its stderr and how to fix it', () => {
+    const contentOf = (node: unknown) => (isValidElement(node) ? (node.props as { title: string; content: string }) : null);
+    const ok = contentOf(renderSaved('tool__overdue', { success: true, tool: 'overdue@v2', output: 2 }));
+    expect(ok).toMatchObject({ title: 'tool__overdue' });
+    expect(ok?.content).toContain('2');
+    const failed = contentOf(renderSaved('tool__overdue', {
+      success: false, tool: 'overdue@v2', error: 'overdue v2 exited with code 1', stderr: 'KeyError: status', fix: 'Read the source page', sourcePageId: 'pg_a',
+    }));
+    expect(failed?.content).toContain('overdue v2 exited with code 1');
+    expect(failed?.content).toContain('KeyError: status');
+    expect(failed?.content).toContain('Read the source page');
+  });
+});
+
