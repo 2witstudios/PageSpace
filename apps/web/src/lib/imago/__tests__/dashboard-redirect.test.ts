@@ -29,7 +29,6 @@ const request = (overrides: Partial<DashboardRequest> = {}): DashboardRequest =>
   search: '',
   method: 'GET',
   fetchDest: 'document',
-  rsc: null,
   userAgent: CHROME_MAC,
   uiChoice: null,
   imagoServed: true,
@@ -68,18 +67,15 @@ describe('decideDashboardRoute', () => {
     ).toEqual({ kind: 'imago', location: '/imago/drive1/files/page1?conversationId=c1' });
   });
 
-  it('given an App Router soft navigation, should send it to Imago', () => {
-    expect(decideDashboardRoute(request({ fetchDest: 'empty', rsc: '1' }))).toEqual({
-      kind: 'imago',
-      location: '/imago',
-    });
+  it('given an App Router soft navigation (Sec-Fetch-Dest: empty; Next strips RSC before middleware), should pass', () => {
+    expect(decideDashboardRoute(request({ fetchDest: 'empty' }))).toEqual({ kind: 'pass' });
   });
 
   it.each([
     ['Imago is not served here', { imagoServed: false }],
     ['the path is not under /dashboard', { pathname: '/settings' }],
     ['it is a fetch, not a navigation', { fetchDest: 'empty' }],
-    ['it has no Sec-Fetch-Dest and no RSC header', { fetchDest: null }],
+    ['it has no Sec-Fetch-Dest', { fetchDest: null }],
     ['it is a POST', { method: 'POST' }],
     ['it is an iframe load', { fetchDest: 'iframe' }],
     ['it is the desktop app', { userAgent: DESKTOP_SHELL }],
@@ -88,6 +84,8 @@ describe('decideDashboardRoute', () => {
     ['the person chose Classic', { uiChoice: 'classic' }],
     ['Imago has no equivalent', { pathname: '/dashboard/drive1/settings/environments' }],
     ['it opens a Global Assistant conversation', { search: '?c=conv1' }],
+    ['it finishes a desktop magic-link sign-in', { pathname: '/dashboard/drive1', search: '?desktopExchange=code1' }],
+    ['it carries an emailed step-up', { search: '?reauthenticate=1' }],
   ])('given %s, should pass', (_name, overrides: Partial<DashboardRequest>) => {
     expect(decideDashboardRoute(request(overrides))).toEqual({ kind: 'pass' });
   });

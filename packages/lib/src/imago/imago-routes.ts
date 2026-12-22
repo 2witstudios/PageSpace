@@ -23,17 +23,17 @@ export function isImagoServed(env: ImagoEnv = { IMAGO_ENABLED: process.env.IMAGO
 }
 
 /** Cross-drive sections under /dashboard/<section>, each a page of Imago's account area. */
-const ACCOUNT_SECTIONS: Readonly<Record<string, string>> = {
-  channels: 'messages',
-  tasks: 'tasks',
-  calendar: 'calendar',
-  activity: 'activity',
-  trash: 'trash',
-  agents: 'agents',
-  connections: 'connections',
-  storage: 'storage',
-  drives: 'drives',
-};
+const ACCOUNT_SECTIONS: ReadonlyMap<string, string> = new Map([
+  ['channels', 'messages'],
+  ['tasks', 'tasks'],
+  ['calendar', 'calendar'],
+  ['activity', 'activity'],
+  ['trash', 'trash'],
+  ['agents', 'agents'],
+  ['connections', 'connections'],
+  ['storage', 'storage'],
+  ['drives', 'drives'],
+]);
 
 /** A drive's single-screen tools: Imago opens their screen at /<drive>/<tool>/view. */
 const SCREEN_TOOLS: ReadonlySet<string> = new Set(['calendar', 'workflows', 'activity', 'trash']);
@@ -44,11 +44,23 @@ const DRIVE_SETTINGS_PAGES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Query parameters only classic can honour. `c` opens a Global Assistant
- * conversation, which has no home in Imago (agentMessagePath), so a classic URL
- * carrying it stays on classic.
+ * Query parameters only classic can act on, so a URL carrying one stays on classic:
+ *  - `desktopExchange`: a desktop magic-link sign-in finishing in the system browser.
+ *    Classic's dashboard layout hands the code to the desktop app (useDesktopExchangeHandler);
+ *    nothing in Imago reads it, so forwarding it would leave the desktop app signed out.
+ *  - `reauthenticate`: the emailed step-up link (REAUTH_RETURN_PATH). Imago's index drops
+ *    the query on its way to Home, so the grant would never be posted.
  */
-const CLASSIC_ONLY_PARAMS: readonly string[] = ['c'];
+const CLASSIC_ONLY_PARAMS: readonly string[] = ['desktopExchange', 'reauthenticate'];
+
+/**
+ * `c` names a conversation. On the Agents console (/dashboard/agents and
+ * /dashboard/<drive>/agents) Imago opens it too; anywhere else it is a Global
+ * Assistant conversation, which has no home in Imago (agentMessagePath).
+ */
+const CONVERSATION_PARAM = 'c';
+const isAgentsConsole = (segments: readonly string[]): boolean =>
+  (segments.length === 1 && segments[0] === 'agents') || (segments.length === 2 && segments[1] === 'agents');
 
 const isPlainSegment = (segment: string): boolean =>
   segment.length > 0 && segment !== '.' && segment !== '..';
@@ -66,7 +78,7 @@ function imagoRouteFor(segments: readonly string[]): string | null {
   if (first === 'channels' && second !== undefined) {
     return third === undefined ? `/p/${second}` : null;
   }
-  const accountSection = ACCOUNT_SECTIONS[first];
+  const accountSection = ACCOUNT_SECTIONS.get(first);
   if (accountSection !== undefined) {
     return second === undefined ? `/account/${accountSection}` : null;
   }
@@ -118,23 +130,8 @@ export function imagoPathForClassic(pathname: string, search = ''): string | nul
 
   const rest = pathname.slice(CLASSIC_HOME_PATH.length).replace(/\/$/, '');
   const segments = rest === '' ? [] : rest.slice(1).split('/');
+  if (params.has(CONVERSATION_PARAM) && !isAgentsConsole(segments)) return null;
   const route = imagoRouteFor(segments);
   if (route === null) return null;
   return `${IMAGO_BASE_PATH}${route}${query ? `?${query}` : ''}`;
-}
-
-/**
- * A link PageSpace generates (an email, a form notification) to a classic
- * path: the Imago equivalent where this deployment serves Imago and has one,
- * otherwise the classic path unchanged. `classicPath` may carry a query string.
- */
-export function signedInLinkPath(
-  classicPath: string,
-  env: ImagoEnv = { IMAGO_ENABLED: process.env.IMAGO_ENABLED },
-): string {
-  if (!isImagoServed(env)) return classicPath;
-  const queryAt = classicPath.indexOf('?');
-  const pathname = queryAt === -1 ? classicPath : classicPath.slice(0, queryAt);
-  const search = queryAt === -1 ? '' : classicPath.slice(queryAt);
-  return imagoPathForClassic(pathname, search) ?? classicPath;
 }

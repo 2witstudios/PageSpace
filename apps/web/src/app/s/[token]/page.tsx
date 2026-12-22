@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { FullPageLink } from '@/components/auth/FullPageLink';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { Button } from '@/components/ui/button';
 import { resolveShareToken } from '@pagespace/lib/permissions/share-link-service';
@@ -29,9 +29,9 @@ export default async function ShareLinkPage({ params }: ShareLinkPageProps) {
           <p className={V3_LEAD}>
             The link may have expired or been revoked. Ask the person who shared it to send a new one.
           </p>
-          <Link href="/dashboard" className={`${V3_BUTTON_SECONDARY} mt-6`}>
+          <FullPageLink href="/dashboard" className={`${V3_BUTTON_SECONDARY} mt-6`}>
             Go to dashboard
-          </Link>
+          </FullPageLink>
         </div>
       </AuthLayout>
     );
@@ -48,11 +48,11 @@ export default async function ShareLinkPage({ params }: ShareLinkPageProps) {
             The link may have expired or been revoked. Ask the person who shared it to send a new one.
           </p>
           <div className="mt-8">
-            <Link href="/dashboard">
+            <FullPageLink href="/dashboard">
               <Button variant="outline" className="w-full">
                 Go to dashboard
               </Button>
-            </Link>
+            </FullPageLink>
           </div>
         </div>
       </AuthLayout>

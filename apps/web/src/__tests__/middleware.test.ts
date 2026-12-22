@@ -728,6 +728,17 @@ describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () 
     expect(res.headers.get('location')).toBeNull();
   });
 
+  it('given a desktop magic-link sign-in finishing in the browser (?desktopExchange=), should serve classic, which hands the code to the app', async () => {
+    const res = await middleware(buildRequest('/dashboard/drive1?desktopExchange=code1', BROWSER));
+    expect(res.headers.get('location')).toBeNull();
+    expect(mockCreateSecureResponse).toHaveBeenCalled();
+  });
+
+  it('given an App Router soft navigation (Next strips RSC, Sec-Fetch-Dest is empty), should serve classic', async () => {
+    const res = await middleware(buildRequest('/dashboard', { ...BROWSER, 'sec-fetch-dest': 'empty', rsc: '1' }));
+    expect(res.headers.get('location')).toBeNull();
+  });
+
   it('given a fetch rather than a navigation, should serve classic', async () => {
     const res = await middleware(buildRequest('/dashboard', { ...BROWSER, 'sec-fetch-dest': 'empty' }));
     expect(res.headers.get('location')).toBeNull();

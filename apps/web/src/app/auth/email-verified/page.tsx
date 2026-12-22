@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { FullPageLink } from "@/components/auth/FullPageLink";
 import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,7 +24,7 @@ export default function EmailVerified() {
           title="Email Verified!"
           action={
             <Button asChild className="w-full">
-              <Link href={authHomePath()}>Go to Dashboard</Link>
+              <FullPageLink href={authHomePath()}>Go to Dashboard</FullPageLink>
             </Button>
           }
         >
@@ -67,7 +67,7 @@ export default function EmailVerified() {
               You can now access all features of PageSpace.
             </p>
             <Button asChild className="w-full">
-              <Link href={authHomePath()}>Go to Dashboard</Link>
+              <FullPageLink href={authHomePath()}>Go to Dashboard</FullPageLink>
             </Button>
           </div>
         </CardContent>

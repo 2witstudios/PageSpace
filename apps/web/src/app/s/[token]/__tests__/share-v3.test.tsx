@@ -3,6 +3,15 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const pushMock = vi.fn();
 
+// landSignedIn's browser/native choice is tested on its own (lib/imago/__tests__/land-signed-in);
+// here it stands in for the router so these tests keep asserting where the user lands.
+vi.mock('@/lib/imago/land-signed-in', () => ({
+  landSignedIn: (
+    destination: string,
+    options: { router: { push: (href: string) => void; replace: (href: string) => void }; history?: 'push' | 'replace' },
+  ) => (options.history === 'push' ? options.router.push(destination) : options.router.replace(destination)),
+}));
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
 }));

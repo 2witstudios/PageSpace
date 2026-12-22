@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { imagoPathForClassic, isImagoServed, signedInLinkPath } from '../imago-routes';
+import { imagoPathForClassic, isImagoServed } from '../imago-routes';
+import { agentMessagePath } from '../../notifications/agent-message-path';
 
 describe('imagoPathForClassic', () => {
   it.each([
@@ -85,9 +86,34 @@ describe('imagoPathForClassic', () => {
     expect(imagoPathForClassic('/dashboard', 'welcome=true')).toBe('/imago?welcome=true');
   });
 
-  it('given a Global Assistant conversation (?c=), should stay on classic', () => {
-    expect(imagoPathForClassic('/dashboard', '?c=conv1&messageId=m1')).toBeNull();
+  it.each([
+    ['/dashboard', '?c=conv1&messageId=m1'],
+    ['/dashboard/drive1/page1', '?c=conv1'],
+  ])('given a Global Assistant conversation (%s%s), should stay on classic', (path, search) => {
+    expect(imagoPathForClassic(path, search)).toBeNull();
   });
+
+  it.each([
+    ['/dashboard/drive1/agents', '?workspace=w1&c=conv1&agent=a1', '/imago/drive1/agents?workspace=w1&c=conv1&agent=a1'],
+    ['/dashboard/agents', '?c=conv1', '/imago/account/agents?c=conv1'],
+  ])('given an Agents console conversation (%s%s), should keep it in Imago', (path, search, imago) => {
+    expect(imagoPathForClassic(path, search)).toBe(imago);
+  });
+
+  it.each([
+    ['?desktopExchange=code1', 'a desktop magic-link exchange'],
+    ['?reauthenticate=1', 'an emailed step-up'],
+  ])('given %s (%s), should stay on classic, which alone acts on it', (search) => {
+    expect(imagoPathForClassic('/dashboard', search)).toBeNull();
+    expect(imagoPathForClassic('/dashboard/drive1/page1', search)).toBeNull();
+  });
+
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])(
+    'given /dashboard/%s, should treat it as a drive id, never an inherited key',
+    (key) => {
+      expect(imagoPathForClassic(`/dashboard/${key}`)).toBe(`/imago/${key}`);
+    },
+  );
 
   it('given an encoded segment, should pass it through unchanged', () => {
     expect(imagoPathForClassic('/dashboard/drive%201/page1')).toBe('/imago/drive%201/files/page1');
@@ -104,21 +130,23 @@ describe('isImagoServed', () => {
   });
 });
 
-describe('signedInLinkPath', () => {
-  const on = { IMAGO_ENABLED: 'true' };
-  const off = { IMAGO_ENABLED: undefined };
-
-  it('given Imago served and a mappable path, should return the Imago path with its query', () => {
-    expect(signedInLinkPath('/dashboard/connections?tab=pending', on)).toBe('/imago/account/connections?tab=pending');
+// IMX-1.7: emails keep linking classic paths, so a click passes web's middleware (which honours a
+// Classic choice and keeps the query through sign-in) and is forwarded to Imago. Every shape the
+// notification and form emails build must therefore have an Imago screen.
+describe('the links PageSpace emails', () => {
+  it.each([
+    ['/dashboard/drive1', '', '/imago/drive1'],
+    ['/dashboard/drive1/page1', '', '/imago/drive1/files/page1'],
+    ['/dashboard/dms/conv1', '', '/imago/dm/conv1'],
+    ['/dashboard/connections', '', '/imago/account/connections'],
+    ['/dashboard/connections', '?tab=pending', '/imago/account/connections?tab=pending'],
+  ])('given %s%s, should reach %s', (path, search, imago) => {
+    expect(imagoPathForClassic(path, search)).toBe(imago);
   });
 
-  it('given Imago not served, should return the classic path unchanged', () => {
-    expect(signedInLinkPath('/dashboard/connections?tab=pending', off)).toBe('/dashboard/connections?tab=pending');
-  });
-
-  it('given Imago served but no equivalent, should return the classic path unchanged', () => {
-    expect(signedInLinkPath('/dashboard/drive1/settings/environments?env=e1', on)).toBe(
-      '/dashboard/drive1/settings/environments?env=e1',
-    );
+  it('given an agent message, should reach the agent page in Imago with the conversation', () => {
+    const link = agentMessagePath({ driveId: 'drive1', agentPageId: 'agent1', conversationId: 'conv1', messageId: 'm1' });
+    const [path, query] = link.split('?');
+    expect(imagoPathForClassic(path, `?${query}`)).toBe('/imago/drive1/files/agent1?conversationId=conv1&messageId=m1');
   });
 });

@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { landSignedIn } from '@/lib/imago/land-signed-in';
+import { FullPageLink } from '@/components/auth/FullPageLink';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/hooks/useAuth';
@@ -61,8 +63,9 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
           if (!controller.signal.aborted) setError(data.message ?? 'Your request is waiting for approval.');
           return;
         }
-        // Classic's path: middleware forwards it to Imago where this deployment serves Imago.
-        router.push(`/dashboard/${data.driveId}`);
+        // Classic's path, loaded as a full page: middleware forwards it to Imago where this
+        // deployment serves Imago.
+        landSignedIn(`/dashboard/${data.driveId}`, { router, history: 'push' });
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
         if (!controller.signal.aborted) {
@@ -117,9 +120,9 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
           </Link>
         </p>
         <div className="mt-4 text-center">
-          <Link href="/dashboard" className={V3_FINE}>
+          <FullPageLink href="/dashboard" className={V3_FINE}>
             Not now
-          </Link>
+          </FullPageLink>
         </div>
       </div>
     );
@@ -200,9 +203,9 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
             {error ?? 'Something went wrong. Please try again.'}
           </p>
         </div>
-        <Link href="/dashboard">
+        <FullPageLink href="/dashboard">
           <Button variant="outline" className="w-full">Go to dashboard</Button>
-        </Link>
+        </FullPageLink>
       </div>
     );
   }

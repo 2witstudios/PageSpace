@@ -510,14 +510,13 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       return NextResponse.redirect(buildSigninUrl(req));
     }
 
-    // Signed in: a classic /dashboard navigation goes to its Imago equivalent where this
+    // Signed in: a classic /dashboard page load goes to its Imago equivalent where this
     // deployment serves Imago (IMX-1.3). See decideDashboardRoute for who stays on classic.
     const dashboardRoute = decideDashboardRoute({
       pathname,
       search: req.nextUrl.search,
       method: req.method,
       fetchDest: req.headers.get('sec-fetch-dest'),
-      rsc: req.headers.get('rsc'),
       userAgent: req.headers.get('user-agent'),
       uiChoice: cookieHeader ? parseCookie(cookieHeader)[UI_CHOICE_COOKIE] ?? null : null,
       // Literal property access: Next exposes only env vars named literally to the edge.

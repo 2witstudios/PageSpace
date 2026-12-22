@@ -157,10 +157,12 @@ services:
       - ADMIN_ERASER_DATABASE_URL=postgresql://admin_gdpr_eraser_user:admin-eraser-password@postgres-admin:5432/pagespace_admin
       - NEXT_PUBLIC_REALTIME_URL=${NEXT_PUBLIC_REALTIME_URL}
       - PROCESSOR_URL=http://processor:3003
-      # The same flag as the imago service's: read per request, so 'true' makes signed-in
-      # /dashboard navigations and generated links go to Imago (IMX-1.3, IMX-1.7). Off by
-      # default until on-prem switches to Imago (IMX-2.4).
-      - IMAGO_ENABLED=${IMAGO_ENABLED:-false}
+      # Web's own Imago switch, read per request: 'true' redirects signed-in /dashboard page
+      # loads to /imago on web's origin (IMX-1.3). Compose serves imago on its own port
+      # (:3006), not under web's /imago, so this is NOT the imago service's IMAGO_ENABLED
+      # (env_file would otherwise pass that one through) and stays off until /imago is
+      # served on web's origin (IMX-2.4).
+      - IMAGO_ENABLED=${WEB_IMAGO_ENABLED:-false}
       - PORT=3000
       - HOSTNAME=0.0.0.0
       - NODE_OPTIONS=--max-old-space-size=640

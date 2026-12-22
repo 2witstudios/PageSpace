@@ -43,8 +43,6 @@ export type DashboardRequest = {
   readonly method: string;
   /** `Sec-Fetch-Dest`: `document` for a top-level page load. */
   readonly fetchDest: string | null;
-  /** The `RSC` header: set on an App Router soft navigation. */
-  readonly rsc: string | null;
   readonly userAgent: string | null;
   /** The value of the {@link UI_CHOICE_COOKIE} cookie, if any. */
   readonly uiChoice: string | null;
@@ -68,16 +66,14 @@ const isDashboardPath = (pathname: string): boolean =>
   pathname === '/dashboard' || pathname.startsWith('/dashboard/');
 
 /**
- * A navigation, not a fetch, an asset or a prefetch: a top-level page load, or
- * an App Router soft navigation (`RSC: 1`). Prefetches never reach here (the
- * middleware matcher skips them). A soft navigation redirected into Imago, a
- * different Next build, is finished by the client as a full page load: Next's
- * fetchServerResponse falls back to an MPA navigation when the response's
- * build id is not its own. Classic's sign-in flows land with router.replace,
- * so without this they would stay on classic.
+ * A top-level page load (`Sec-Fetch-Dest: document`), never a fetch, an asset or a
+ * prefetch. App Router soft navigations cannot be told apart here: Next strips the `RSC`
+ * header (every FLIGHT_HEADERS entry) from the request before middleware sees it. So the
+ * signed-in landings that should reach Imago are full page loads in browsers
+ * (landSignedIn), and a soft navigation inside classic simply stays on classic.
  */
 const isNavigation = (req: DashboardRequest): boolean =>
-  (req.method === 'GET' || req.method === 'HEAD') && (req.fetchDest === 'document' || req.rsc === '1');
+  (req.method === 'GET' || req.method === 'HEAD') && req.fetchDest === 'document';
 
 /**
  * What a signed-in request for a classic /dashboard URL should do (IMX-1.3).
