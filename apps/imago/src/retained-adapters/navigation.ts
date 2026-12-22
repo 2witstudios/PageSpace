@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
+import { imagoPathForClassic } from '@pagespace/lib/imago/imago-routes';
 import { IMAGO_BASE_PATH, signInOrigin } from '@/lib/auth/sign-in-url';
 import { useRouter as useNextRouter, usePathname as useNextPathname } from 'next/navigation';
 export { useParams, useSearchParams, notFound, redirect, useSelectedLayoutSegment, useSelectedLayoutSegments } from 'next/navigation';
@@ -8,33 +9,19 @@ export { useParams, useSearchParams, notFound, redirect, useSelectedLayoutSegmen
 /** The single-screen drive tools, whose screen lives at /<drive>/<tool>/view. The Console opens a session by its query instead. */
 const screenTools = ['calendar', 'workflows', 'activity', 'trash'];
 
-/** Translate retained UI destinations, leaving API, preview and public URLs alone. */
+/**
+ * Translate retained UI destinations, leaving API, preview and public URLs alone. The map is
+ * apps/web's own (imagoPathForClassic), so a link followed here and one followed from outside
+ * open the same screen. Only /dashboard and /settings are classic's here: retained code also
+ * passes Imago's own /account, /orgs and /notifications paths through.
+ */
 export function imagoHref(href: string): string {
-  const suffixAt = href.search(/[?#]/);
-  const path = suffixAt === -1 ? href : href.slice(0, suffixAt);
-  const query = suffixAt === -1 ? '' : href.slice(suffixAt);
-  if (path === '/settings/usage/wallets') return '/account/wallets' + query;
-  if (path === '/settings' && new URLSearchParams(query.slice(1).split('#')[0]).get('createOrg') === '1') return '/account/organizations' + query;
-  if (path === '/dashboard') return '/' + query;
-  if (path === '/settings' || path.startsWith('/settings/')) return href.replace('/settings', '/account');
-  if (!href.startsWith('/dashboard/')) return href;
-  const segments = path.slice('/dashboard/'.length).split('/');
-  const [first, second, ...rest] = segments;
-  let destination: string;
-  if (first === 'channels' && second) destination = `/p/${second}`;
-  // The cross-drive sections are Home's; /account/<section> redirects there on the server.
-  else if (['channels', 'tasks', 'calendar', 'activity', 'trash'].includes(first)) destination = `/account/${first === 'channels' ? 'messages' : first}`;
-  else if (first === 'agents') destination = '/account/agents';
-  else if (first === 'dms') destination = `/dm${second ? `/${second}` : ''}`;
-  else if (['connections', 'storage', 'drives'].includes(first)) destination = `/account/${first}`;
-  else if (!second) destination = `/${first}`;
-  else if (second === 'channels') destination = `/${first}/messages${rest.length ? `/${rest.join('/')}` : ''}`;
-  // A tool's own screen is the object its pane opens (stage.ts): /view, or Members' /all.
-  else if (screenTools.includes(second) && rest.length === 0) destination = `/${first}/${second}/view`;
-  else if (second === 'members' && rest.length === 0) destination = `/${first}/members/all`;
-  else if (['files', 'tasks', 'settings', 'calendar', 'agents', 'workflows', 'activity', 'trash', 'members'].includes(second)) destination = `/${segments.join('/')}`;
-  else destination = `/${first}/files/${second}${rest.length ? `/${rest.join('/')}` : ''}`;
-  return destination + (query ?? '');
+  if (!/^\/(dashboard|settings)(?=[/?#]|$)/.test(href)) return href;
+  const [, path, search, hash] = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(href) ?? [];
+  const mapped = imagoPathForClassic(path, search);
+  if (mapped === null) return href;
+  const relative = mapped.slice(IMAGO_BASE_PATH.length);
+  return `${relative.startsWith('/') ? '' : '/'}${relative}${hash ?? ''}`;
 }
 
 /** Browser links and API return paths need the basePath, unlike Next router destinations. */
@@ -84,6 +71,8 @@ export function classicPathname(pathname: string | null): string {
   if (pathname === null) return '/dashboard';
   if (pathname === '/account/wallets') return '/settings/usage/wallets';
   if (pathname === '/account/organizations') return '/settings';
+  // /settings/agents is classic's list of claimed agents; Imago's /account/agents is the console.
+  if (pathname === '/account/claimed-agents') return '/settings/agents';
   if (pathname === '/orgs' || pathname.startsWith('/orgs/')) return pathname;
   if (pathname === '/') return '/dashboard';
   const globalSection = pathname.split('/')[2];

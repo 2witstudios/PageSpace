@@ -736,7 +736,7 @@ describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () 
     expect(res.headers.get('location')).toBe('http://localhost/imago');
   });
 
-  it('given the desktop app with no session cookie, should load classic, which signs in with its Bearer (never /imago, which reads only the cookie)', async () => {
+  it('given the desktop app with no session cookie, should let the page load, where ClassicGate restores the cookie and leaves for Imago', async () => {
     mockGetSessionFromCookies.mockReturnValue(null);
     const res = await middleware(buildRequest('/dashboard', DESKTOP));
     expect(res.headers.get('location')).toBeNull();

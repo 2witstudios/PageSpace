@@ -1,11 +1,15 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import useSWR from 'swr';
 import { EnvironmentsManager } from '@/retained/components/settings/EnvironmentsManager';
 import { Button } from '@/retained/components/ui/button';
 import { useDriveStore } from '@/retained/hooks/useDrive';
 import { computerSetupUrl } from '@/retained/lib/open-computer-setup';
-import { renderEmptyState, renderLoadingState } from '../../frame/edge-state/edge-state.render';
+import { renderEmptyState, renderErrorState, renderLoadingState } from '../../frame/edge-state/edge-state.render';
+
+/** The viewer's own computers. apps/web answers 404 where local environments are off. */
+const OWNER_MACHINES = '/api/env-bridge/machines';
 
 /**
  * A drive's environments. Owners and admins can connect this computer to the drive and remove
@@ -13,23 +17,38 @@ import { renderEmptyState, renderLoadingState } from '../../frame/edge-state/edg
  */
 export function DriveEnvironments({ driveId }: { readonly driveId: string }) {
   const drive = useDriveStore((state) => state.drives.find(({ id }) => id === driveId));
-  const isLoading = useDriveStore((state) => state.isLoading);
-  const lastFetched = useDriveStore((state) => state.lastFetched);
   const fetchDrives = useDriveStore((state) => state.fetchDrives);
+  const [read, setRead] = useState<'loading' | 'done' | 'failed'>('loading');
+  const { data: machines } = useSWR<unknown>(OWNER_MACHINES);
 
+  const readDrives = useCallback(
+    async (force: boolean) => {
+      setRead('loading');
+      const before = useDriveStore.getState().lastFetched;
+      await fetchDrives(false, force);
+      // The store swallows a failed read and leaves its timestamp alone.
+      const failed = force && useDriveStore.getState().lastFetched === before;
+      setRead(failed ? 'failed' : 'done');
+    },
+    [fetchDrives],
+  );
+
+  // A drive the saved list already has needs no fresh read before it is drawn.
+  const known = drive !== undefined;
   useEffect(() => {
-    void fetchDrives();
-  }, [fetchDrives]);
+    void readDrives(!known);
+  }, [readDrives, known]);
 
   if (drive === undefined) {
-    return isLoading || lastFetched === 0
-      ? renderLoadingState('Loading environments…')
+    if (read === 'loading') return renderLoadingState('Loading environments…');
+    return read === 'failed'
+      ? renderErrorState({ title: 'Could not load this drive', retry: () => void readDrives(true) })
       : renderEmptyState({ title: 'Drive not found', detail: 'You are not a member of this drive.' });
   }
   const canAdminister = drive.isOwned || drive.role === 'ADMIN';
   return (
     <div className="flex flex-col gap-6">
-      {canAdminister ? (
+      {canAdminister && machines !== undefined ? (
         <div>
           <Button asChild size="sm" variant="outline">
             <a href={computerSetupUrl(driveId)}>Connect this computer</a>

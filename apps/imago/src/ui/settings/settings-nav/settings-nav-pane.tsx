@@ -11,6 +11,7 @@ import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
 import { useOrgRealtime } from '@/retained/hooks/useOrgs';
 import { ListPane } from '../../frame/list-pane/list-pane';
 import { accountNav, activeNavHref, driveSettingsNav, type NavContext, type NavItem } from './settings-nav';
+import { useCanClaimAgents } from './use-can-claim-agents';
 import { navGroupLabelClass, navRowClass } from './settings-nav-class';
 
 const isDesktop = (): boolean =>
@@ -26,14 +27,16 @@ export const navContext = (billingChannel: BillingChannel = 'none'): NavContext 
   isNative: isNativeApp(),
   onPrem: isOnPrem(),
   hasOrganizations: false,
+  canClaimAgents: false,
 });
 
 /** Membership-based account visibility shares the org realtime cache with the retained surfaces. */
 export function useAccountNav() {
   const { organizations } = useMyOrganizations();
   const { channel } = useBillingVisibility();
+  const canClaimAgents = useCanClaimAgents();
   useOrgRealtime();
-  return accountNav({ ...navContext(channel), hasOrganizations: organizations.length > 0 });
+  return accountNav({ ...navContext(channel), hasOrganizations: organizations.length > 0, canClaimAgents });
 }
 
 const rows = (items: readonly NavItem[], active: string | null): ReactNode =>

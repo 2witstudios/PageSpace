@@ -112,7 +112,8 @@ function dashboardRoute(segments: readonly string[]): string | null {
   if (second === undefined) return drive;
   switch (second) {
     case 'channels':
-      return third === undefined ? `${drive}/messages` : null;
+      if (third === undefined) return `${drive}/messages`;
+      return rest.length === 0 ? `${drive}/messages/${third}` : null;
     case 'tasks':
     case 'agents':
     case 'workflows':

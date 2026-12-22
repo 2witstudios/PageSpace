@@ -2,7 +2,7 @@ import { describe, test, expect } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { accountNav, activeNavHref, driveSettingsNav, type NavContext } from './settings-nav';
 
-const cloud: NavContext = { isDesktop: false, billingChannel: 'stripe', isNative: false, onPrem: false, hasOrganizations: false };
+const cloud: NavContext = { isDesktop: false, billingChannel: 'stripe', isNative: false, onPrem: false, hasOrganizations: false, canClaimAgents: true };
 const labels = (groups: ReturnType<typeof accountNav>) => groups.map((group) => [group.label, group.items.map((item) => item.label)]);
 
 describe('driveSettingsNav() (IMC-1.11)', () => {
@@ -53,6 +53,15 @@ describe('driveSettingsNav() (IMC-1.11)', () => {
 });
 
 describe('accountNav()', () => {
+  test('no Claimed agents row for a viewer who cannot claim one', () => {
+    assert({
+      given: 'an AI agent’s own account, or a server without agent accounts',
+      should: 'leave Claimed agents out',
+      actual: accountNav({ ...cloud, canClaimAgents: false }).flatMap((group) => group.items).some((item) => item.label === 'Claimed agents'),
+      expected: false,
+    });
+  });
+
   test('no Privacy row in the native app', () => {
     assert({
       given: 'the native app',

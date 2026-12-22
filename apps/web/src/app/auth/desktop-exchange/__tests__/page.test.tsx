@@ -31,15 +31,18 @@ describe('the desktop-exchange page', () => {
     render(<DesktopExchangePage />);
     await waitFor(() => expect(location.href).toBe('pagespace://auth-exchange?code=abc'));
     expect(deepLink).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('You’re signed in')).toBeTruthy();
     expect(deepLink).toHaveBeenCalledWith('abc');
     expect(replaceState).toHaveBeenCalledWith(null, '', '/auth/desktop-exchange');
     expect(screen.getByRole('link', { name: 'Continue in this browser' }).getAttribute('href')).toBe('/imago/d1');
   });
 
-  it('opens nothing without a code', async () => {
+  it('opens nothing without a code, and never claims the visitor is signed in', async () => {
     location.search = '';
     render(<DesktopExchangePage />);
     await screen.findByRole('link', { name: 'Continue in this browser' });
     expect(deepLink).not.toHaveBeenCalled();
+    expect(screen.queryByText('You’re signed in')).toBeNull();
+    expect(screen.getByText('Nothing to finish here')).toBeTruthy();
   });
 });

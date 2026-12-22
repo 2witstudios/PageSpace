@@ -19,6 +19,8 @@ export type NavContext = {
   readonly onPrem: boolean;
   /** Organizations are shown only for a viewer with memberships. */
   readonly hasOrganizations: boolean;
+  /** The viewer is a person and this deployment lets AI agents hold accounts (useCanClaimAgents). */
+  readonly canClaimAgents: boolean;
 };
 
 type Gated = NavItem & { readonly when?: (ctx: NavContext) => boolean };
@@ -86,7 +88,7 @@ export const accountNav = (ctx: NavContext): readonly NavGroup[] =>
       items: keep(
         [
           { label: 'Agent accounts', href: '/account/agent-accounts' },
-          { label: 'Claimed agents', href: '/account/claimed-agents' },
+          { label: 'Claimed agents', href: '/account/claimed-agents', when: (c: NavContext) => c.canClaimAgents },
           { label: 'Commands', href: '/account/commands' },
         ],
         ctx,

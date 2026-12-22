@@ -31,6 +31,7 @@ describe('imagoPathForClassic', () => {
     ['/dashboard/drive1/files/folder1/ignored', '/imago/drive1/files/folder1'],
     // A drive's tools
     ['/dashboard/drive1/channels', '/imago/drive1/messages'],
+    ['/dashboard/drive1/channels/page1', '/imago/drive1/messages/page1'],
     ['/dashboard/drive1/tasks', '/imago/drive1/tasks'],
     ['/dashboard/drive1/agents', '/imago/drive1/agents'],
     ['/dashboard/drive1/calendar', '/imago/drive1/calendar/view'],
@@ -105,7 +106,7 @@ describe('imagoPathForClassic', () => {
     ['/dashboard/drive1/pages', '/imago/drive1'],
     ['/dashboard/drive1/members/user1/extra', '/imago/drive1/members/user1'],
     ['/dashboard/drive1/calendar/extra', '/imago/drive1/calendar/view'],
-    ['/dashboard/drive1/channels/extra', '/imago/drive1/messages'],
+    ['/dashboard/drive1/channels/page1/extra', '/imago/drive1/messages/page1'],
     ['/dashboard/tasks/extra', '/imago/account/tasks'],
     ['/dashboard/dms/conv1/extra', '/imago/dm/conv1'],
     ['/dashboard/channels/page1/extra', '/imago/p/page1'],
