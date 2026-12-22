@@ -6,8 +6,19 @@ type LandingLocation = {
   readonly href: string;
   readonly assign: (url: string) => void;
   readonly replace: (url: string) => void;
-  readonly reload: () => void;
 };
+type LandingHistory = { readonly state: unknown; readonly replaceState: (data: unknown, unused: string, url: string) => void };
+type LandingStorage = {
+  readonly getItem: (key: string) => string | null;
+  readonly setItem: (key: string, value: string) => void;
+  readonly removeItem: (key: string) => void;
+};
+
+/** Where the address moves before a forced load: any document other than the destination. */
+const STEP_OFF_PATH = '/auth/signin';
+export const LANDING_ATTEMPT_KEY = 'ps_land_attempt';
+/** A marker older than this belongs to an earlier landing, not to a loop. */
+export const LANDING_ATTEMPT_TTL_MS = 60_000;
 
 const withoutFragment = (url: URL): string => url.href.slice(0, url.href.length - url.hash.length);
 
@@ -28,6 +39,45 @@ export type LandSignedInOptions = {
   /** The Capacitor or desktop shell. Defaults to detecting it. */
   readonly nativeShell?: boolean;
   readonly location?: LandingLocation;
+  readonly windowHistory?: LandingHistory;
+  /** Holds the one-shot marker. `null` means no storage: the router fallback is used. */
+  readonly storage?: LandingStorage | null;
+  readonly now?: () => number;
+};
+
+const sessionStorageOrNull = (): LandingStorage | null => {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+};
+
+type LandingAttempt = { readonly href: string; readonly at: number };
+
+const isLandingAttempt = (value: unknown): value is LandingAttempt =>
+  typeof value === 'object' && value !== null &&
+  typeof (value as { href?: unknown }).href === 'string' &&
+  typeof (value as { at?: unknown }).at === 'number';
+
+/**
+ * Claim the one forced load for `href`. False when it was already spent within the TTL (the
+ * load came back to the same document, so another would loop) or there is nowhere to record it.
+ */
+const claimForcedLoad = (storage: LandingStorage | null, href: string, now: number): boolean => {
+  if (!storage) return false;
+  try {
+    const raw = storage.getItem(LANDING_ATTEMPT_KEY);
+    const previous: unknown = raw ? JSON.parse(raw) : null;
+    if (isLandingAttempt(previous) && previous.href === href && now - previous.at < LANDING_ATTEMPT_TTL_MS) {
+      storage.removeItem(LANDING_ATTEMPT_KEY);
+      return false;
+    }
+    storage.setItem(LANDING_ATTEMPT_KEY, JSON.stringify({ href, at: now }));
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 /**
@@ -48,13 +98,25 @@ export function landSignedIn(destination: string, options: LandSignedInOptions):
     return;
   }
   const location = options.location ?? window.location;
-  const sameDocument = isSameDocument(destination, location.href);
-  if (sameDocument && new URL(destination, location.href).href === location.href) {
-    location.reload();
+  if (isSameDocument(destination, location.href)) {
+    const href = new URL(destination, location.href).href;
+    const storage = options.storage === undefined ? sessionStorageOrNull() : options.storage;
+    const now = (options.now ?? Date.now)();
+    if (!claimForcedLoad(storage, href, now)) {
+      // The forced load already came back here (or can't be guarded): the router makes a
+      // same-origin server request, which carries the session, and cannot loop.
+      if (history === 'push') options.router.push(destination);
+      else options.router.replace(destination);
+      return;
+    }
+    // Step the address off the destination so location.replace is a cross-document load.
+    // Not reload(): Firefox keeps a reload of a page opened by a cross-site click cross-site,
+    // so a SameSite=Strict session cookie never arrives and recovery reloads forever.
+    const windowHistory = options.windowHistory ?? window.history;
+    windowHistory.replaceState(windowHistory.state, '', STEP_OFF_PATH);
+    location.replace(destination);
     return;
   }
   if (history === 'push') location.assign(destination);
   else location.replace(destination);
-  // The fragment navigation above updates the URL synchronously; reload loads it for real.
-  if (sameDocument) location.reload();
 }
