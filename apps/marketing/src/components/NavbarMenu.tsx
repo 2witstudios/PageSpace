@@ -27,7 +27,7 @@ export function NavbarMenu({ links }: { links: { href: string; label: string }[]
           sideOffset={10}
           collisionPadding={12}
           aria-label="Menu"
-          className="z-50 w-64 rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-lg outline-none lg:hidden"
+          className="z-50 max-h-(--radix-popover-content-available-height) w-64 overflow-y-auto rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-lg outline-none lg:hidden"
         >
           <nav aria-label="Main">
             {links.map(({ href, label }) => (
