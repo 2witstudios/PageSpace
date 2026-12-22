@@ -747,38 +747,3 @@ describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () 
     expect(res.headers.get('location')).toBe('http://localhost/imago/drive1/tasks');
   });
 });
-
-// IMX-2.4: Docker Compose has no edge, so web proxies /imago to the imago service (next.config
-// rewrites). Imago's own middleware sets its headers and gates its session.
-describe('middleware: /imago proxied by web (IMX-2.4)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockGetSessionFromCookies.mockReturnValue(null);
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it.each(['/imago', '/imago/drive1/files/page1', '/imago/_next/static/chunk.js', '/imago/api/health'])(
-    'given the proxy is on, should leave %s to imago: no session gate, no second CSP',
-    async (pathname) => {
-      vi.stubEnv('IMAGO_PROXY_ORIGIN', 'http://imago:3006');
-      const res = await middleware(buildRequest(pathname));
-      expect(res.headers.get('x-middleware-next')).toBe('1');
-      expect(mockCreateSecureResponse).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each(['/imagoes', '/dashboard', '/api/users'])('given the proxy is on, should still gate %s', async (pathname) => {
-    vi.stubEnv('IMAGO_PROXY_ORIGIN', 'http://imago:3006');
-    await middleware(buildRequest(pathname));
-    expect(mockGetSessionFromCookies).toHaveBeenCalled();
-  });
-
-  it('given no proxy (an edge routes /imago, or a tenant), should gate /imago like any page', async () => {
-    vi.stubEnv('IMAGO_PROXY_ORIGIN', '');
-    await middleware(buildRequest('/imago'));
-    expect(mockGetSessionFromCookies).toHaveBeenCalled();
-  });
-});

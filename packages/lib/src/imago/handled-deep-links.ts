@@ -1,4 +1,4 @@
-// Browser leaf (no imports): shared by apps/web and apps/imago.
+// Browser leaf (no imports): shared by classic's and Imago's deep-link handlers.
 //
 // Capacitor's App.getLaunchUrl() answers with the link the app was opened by for the
 // whole life of the process: iOS keeps the last link (ApplicationDelegateProxy.lastURL),

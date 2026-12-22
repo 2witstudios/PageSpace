@@ -288,6 +288,19 @@ describe('Security Headers', () => {
       expect(() => buildCSPPolicy('test-nonce')).not.toThrow();
     });
 
+    it('given a bucket name that cannot be a host name, keeps the endpoint the SDK then uses path-style', () => {
+      vi.stubEnv('AWS_ENDPOINT_URL_S3', 'http://s3.example.test:9000');
+      vi.stubEnv('BUCKET_NAME', 'page_files');
+
+      const directives = buildCSPPolicy('test-nonce').split('; ');
+
+      for (const name of ['connect-src', 'media-src']) {
+        const directive = directives.find((d) => d.startsWith(`${name} `)) ?? '';
+        expect(directive).toContain(' http://s3.example.test:9000');
+        expect(directive).not.toContain('page_files');
+      }
+    });
+
     it('given a malformed AWS_ENDPOINT_URL_S3 value, does not throw and omits the entry', () => {
       vi.stubEnv('AWS_ENDPOINT_URL_S3', 'not-a-valid-url');
 

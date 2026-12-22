@@ -73,8 +73,7 @@ export function isSafeReturnUrl(url: string | undefined): boolean {
  * here would re-introduce the URL-fragility this allowlist was designed to
  * mitigate.
  *
- * `/imago` is the Imago app (apps/imago), served same-origin under that
- * basePath; it sends signed-out users to `/auth/signin?next=/imago/…`.
+ * `/imago` is Imago (src/app/(imago)); it sends signed-out users to `/auth/signin?next=/imago/…`.
  */
 export const SIGNIN_NEXT_ALLOWED_PREFIXES = [
   '/dashboard',

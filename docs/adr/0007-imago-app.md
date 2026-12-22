@@ -1,6 +1,7 @@
 # ADR 0007 — Imago: a separate app over the existing platform
 
 - **Status:** Accepted (plan approved by Jonathan Woodall, 2026-10-04). **Superseded in part by ADR 0013** (one app, 2026-12-21): D-A (a separate app) and the §9 deferrals are superseded; D-B (no new auth), D-C (the design system), D-D (built-in Imago agents) and D-E (drive-scoped agent workspaces) stand. §8's rail stands, but its overflow no longer deep-links into classic. D-F (the `pu/imago` integration branch) belonged to the Imago epic and is not used by its successor, whose PRs target master (ADR 0013 §3).
+- **Update (IMX-3.1/3.2):** Imago now lives in `apps/web` (`src/app/(imago)`, `src/imago`). The `apps/imago` paths, port 3006 and separate image below describe what was built first and no longer exist.
 - **Date:** 2026-10-04
 - **Deciders:** Imago epic (plan page `i8mztmt39q5urnaw7y7aket4`, "Plan — Imago"; task IMG-1.1 `fqi53f9pi68ierlxfnazi2kg`), owner decisions D1–D6 of the decision record "Plan: Imago Rewrite — Architecture, Scope & Decisions" (`cvcgrh9zw4le485vo9foq540`), and the plan's DEC-1..DEC-12 defaults as approved.
 - **Related:** design source — myimago ADR 0029 "the Imago interface shell" (`~/Projects/myimago/docs/decisions/0029-imago-shell.md` on `feat/imago-shell-live`, SHELL-1..10). House style: ADR 0003.

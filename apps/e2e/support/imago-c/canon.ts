@@ -1,7 +1,7 @@
 /**
  * The CANON story data the Imago C v3 boards draw (PageSpace page g6lkehiixpit8fbujl1ecqxw),
  * as plain data for the imago-c specs' seed. Fixtures and e2e only: the product renders real
- * API data, so nothing in apps/imago reads this.
+ * API data, so nothing in apps/web reads this.
  */
 import type { PageTypeValue } from '@pagespace/lib/utils/enums';
 

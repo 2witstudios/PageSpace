@@ -370,7 +370,7 @@ whatever the certificate situation.
 **Magic links reach the same wall.** The shared web layer already treats Android as a
 device-bound platform: a magic link requested from the Android app is minted for this device and
 emailed as `https://pagespace.ai/auth/magic-link/<token>`, and
-`apps/web/src/app/auth/magic-link/[token]/page.tsx` would redeem it into the secure store exactly
+`apps/web/src/app/(classic)/auth/magic-link/[token]/page.tsx` would redeem it into the secure store exactly
 as it does on iOS. But with no https intent-filter registered, **Android never receives the tap** —
 Chrome opens the link and signs Chrome in with a cookie, which is what happens today and is no
 worse than before. It is not fixed for Android, and it cannot be until prerequisite 1 lands; the

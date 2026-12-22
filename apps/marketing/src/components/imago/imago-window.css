@@ -1,7 +1,7 @@
 /*
  * A drawing of Imago, PageSpace's interface, for the marketing site.
  *
- * Source of truth: apps/imago. The colour tokens are copied from its
+ * Source of truth: apps/web/src/imago. The colour tokens are copied from its
  * src/app/globals.css and src/app/theme/{v3,frame,phone}.css; the layout follows
  * ui/frame (rail, tab bar, stage) and ui/chat. When Imago changes, change this.
  *
@@ -139,7 +139,7 @@
 .imw .imw-avatar { display: grid; place-items: center; flex: none; border-radius: 50%; font-weight: 600; }
 .imw .imw-rail .imw-avatar { width: 30px; height: 30px; margin-top: 4px; background: oklch(0.89 0.045 235); color: oklch(0.35 0.08 235); font-size: 11px; }
 
-/* Imago's orb, still: apps/imago's orb-chrome */
+/* Imago's orb, still: its orb-chrome */
 .imw .imw-orb { display: block; flex: none; border-radius: 50%; background: radial-gradient(circle at 36% 30%, var(--imw-metal-key) 0 7%, var(--imw-metal-sky) 16%, color-mix(in oklch, var(--imw-metal-sky) 55%, var(--imw-metal-room)) 34%, var(--imw-metal-room) 52%, var(--imw-metal-flag) 70%, var(--imw-metal-sky) 92%, var(--imw-metal-room) 100%); }
 
 /* The stage: tab bar over the columns */

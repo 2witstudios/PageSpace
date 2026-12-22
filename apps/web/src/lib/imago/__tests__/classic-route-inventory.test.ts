@@ -5,18 +5,18 @@ import { imagoPathForClassic } from '@pagespace/lib/imago/imago-routes';
 
 // The two inventories, read from disk: a classic page added later must land on a screen Imago has.
 describe('every classic page has an Imago screen', () => {
-  const apps = path.resolve(__dirname, '../../../../../../apps');
+  const app = path.resolve(__dirname, '../../../app');
   const pagesUnder = (root: string): string[] =>
     readdirSync(root, { recursive: true, encoding: 'utf8' })
-      .filter((file) => path.basename(file) === 'page.tsx')
+      // A catch-all at the root is a 404 page, not a screen: it would match every one-segment address.
+      .filter((file) => path.basename(file) === 'page.tsx' && path.dirname(file) !== '[...missing]')
       .map((file) => `/${path.dirname(file).split(path.sep).filter((part) => part !== '.' && !/^\(.*\)$/.test(part)).join('/')}`);
 
-  const webApp = path.join(apps, 'web/src/app');
   const classicPages = ['dashboard', 'settings', 'orgs', 'notifications', 'account'].flatMap((area) =>
-    pagesUnder(path.join(webApp, area)).map((page) => (page === '/' ? `/${area}` : `/${area}${page}`)),
+    pagesUnder(path.join(app, '(classic)', area)).map((page) => (page === '/' ? `/${area}` : `/${area}${page}`)),
   );
   // `[[...path]]` also matches nothing; `[id]` matches any one segment.
-  const imagoScreens = pagesUnder(path.join(apps, 'imago/src/app')).map(
+  const imagoScreens = pagesUnder(path.join(app, '(imago)/imago')).map(
     (page) => new RegExp(`^/imago${page === '/' ? '' : page.replace(/\/\[\[\.\.\.[^\]]+\]\]/g, '(/.+)?').replace(/\[[^\]]+\]/g, '[^/]+')}$`),
   );
 

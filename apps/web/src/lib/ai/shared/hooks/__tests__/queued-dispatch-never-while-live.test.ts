@@ -25,7 +25,11 @@ import { join, relative } from 'node:path';
 
 const WEB_SRC = join(import.meta.dirname, '../../../../..');
 
-const DRAIN_HOOK = 'lib/ai/shared/hooks/useQueuedSends.ts';
+// Imago's retained copy has its own store, facade and drain, so the same rules hold for each.
+const DRAIN_HOOKS = [
+  'lib/ai/shared/hooks/useQueuedSends.ts',
+  'imago/retained/lib/ai/shared/hooks/useQueuedSends.ts',
+];
 
 const isComment = (line: string): boolean =>
   line.startsWith('//') || line.startsWith('*') || line.startsWith('/*');
@@ -38,8 +42,8 @@ const executableSource = (relPath: string): string =>
     .join('\n');
 
 describe('queued dispatch never while live', () => {
-  it('the drain has no timer — it fires only on the observed end of a stream', () => {
-    const source = executableSource(DRAIN_HOOK);
+  it.each(DRAIN_HOOKS)('the drain has no timer — it fires only on the observed end of a stream (%s)', (drainHook) => {
+    const source = executableSource(drainHook);
 
     expect(
       /setTimeout|setInterval|setImmediate/.test(source),
@@ -56,8 +60,8 @@ describe('queued dispatch never while live', () => {
     ).toBe(true);
   });
 
-  it('the drain keeps all four guards, in order, before it dispatches', () => {
-    const source = executableSource(DRAIN_HOOK);
+  it.each(DRAIN_HOOKS)('the drain keeps all four guards, in order, before it dispatches (%s)', (drainHook) => {
+    const source = executableSource(drainHook);
 
     const order = (marker: RegExp): number => {
       const match = source.match(marker);
@@ -87,6 +91,10 @@ describe('queued dispatch never while live', () => {
       'stores/conversationMessages/__tests__/queuedSends.test.ts',
       'lib/ai/shared/hooks/__tests__/useQueuedSends.test.tsx',
       'lib/ai/shared/hooks/__tests__/queued-dispatch-never-while-live.test.ts',
+      // Imago's store, facade and drain.
+      'imago/retained/stores/useConversationMessagesStore.ts',
+      'imago/retained/hooks/conversationMessagesActions.ts',
+      'imago/retained/lib/ai/shared/hooks/useQueuedSends.ts',
     ]);
 
     const offenders: string[] = [];

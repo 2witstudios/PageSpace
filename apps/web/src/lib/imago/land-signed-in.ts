@@ -80,8 +80,9 @@ const claimForcedLoad = (storage: LandingStorage | null, href: string, now: numb
  *
  * On every client this is a full page load, so web's middleware forwards /dashboard to Imago
  * (IMX-1.1, IMX-1.3) as a new document. It is also the only way to reach /imago itself, which
- * is another Next app this router has no routes for. The shells keep the load in their WebView
- * because `allowNavigation` lists pagespace.ai (apps/ios and apps/android capacitor.config.ts).
+ * has its own root layout and stylesheet, so moving there always needs a new document. The
+ * shells keep the load in their WebView because `allowNavigation` lists pagespace.ai
+ * (apps/ios and apps/android capacitor.config.ts).
  */
 export function landSignedIn(destination: string, options: LandSignedInOptions): void {
   const history = options.history ?? 'replace';

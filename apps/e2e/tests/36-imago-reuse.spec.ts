@@ -1,6 +1,7 @@
 import { createMcpToken } from '../support/db';
 import { mcpPost } from '../support/http';
 import { browserGet } from '../fixtures/browser-api.fixture';
+import { CLASSIC_ORIGIN } from '../support/origins';
 import { DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL } from '@pagespace/lib/ai/model-defaults';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
@@ -315,7 +316,8 @@ test('Classic and Imago persist an agent model independently of the account defa
   const nextAgentSave = () => page.waitForResponse(answer =>
     answer.request().method() === 'PATCH' && new URL(answer.url()).pathname === `/api/pages/${agent.id}/agent-config`);
 
-  await signIn(page, user, classicPath);
+  await signIn(page, user, imagoPath(user.homeDriveId));
+  await page.goto(`${CLASSIC_ORIGIN}${classicPath}`);
   await openClassicSettings();
   await expect(provider).toHaveText('OpenAI');
   await expect(model).toHaveText('GPT-6 Luna');
@@ -341,7 +343,7 @@ test('Classic and Imago persist an agent model independently of the account defa
   await expect(model).toHaveText('Claude Haiku 4.5');
 
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto('/settings/ai');
+  await page.goto(`${CLASSIC_ORIGIN}/settings/ai`);
   await expect(provider).toHaveText('Anthropic');
   await expect(model).toHaveText('Claude Haiku 5.5');
   const providerBox = await provider.boundingBox();

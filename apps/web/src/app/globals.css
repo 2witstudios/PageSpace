@@ -3,6 +3,11 @@
 @import "../styles/scrollbars.css";
 @import "tw-animate-css";
 
+/* Imago lives in this app with a stylesheet of its own ((imago)/globals.css),
+   and the two never load on one page: its classes must not be generated here. */
+@source not "../imago";
+@source not "./(imago)";
+
 /* Streamdown CSS classes for AI streaming markdown */
 @source "../../../node_modules/streamdown/dist/*.js";
 @source "../../../../packages/lib/src/env-bridge/desktop-pairing-screen.tsx";

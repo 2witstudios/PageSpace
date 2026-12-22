@@ -14,9 +14,9 @@ import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive
  * Imago browser fixtures (IMG-3.5, IMG-8.6).
  *
  * Imago specs run on one origin, as production does: the e2e proxy (support/e2e-proxy.ts)
- * serves /imago from apps/imago's production build, /socket.io from realtime and everything
- * else — classic's sign-in and /api included — from web. imago must be the production build:
- * its CSP has no 'unsafe-eval', which next dev needs to hydrate.
+ * serves /socket.io from realtime and everything else — /imago, sign-in and /api — from web.
+ * web must be the production build: its CSP has no 'unsafe-eval', which next dev needs to
+ * hydrate.
  */
 
 /** The shell frame; its data attributes name the stage. */

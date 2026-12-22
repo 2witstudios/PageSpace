@@ -5,7 +5,8 @@ AI-native knowledge management platform. bun workspace + Turbo monorepo.
 ## Monorepo Layout
 
 ```
-apps/            web (Next.js 15), realtime (Socket.IO), processor (file processing),
+apps/            web (Next.js 15; Imago, the UI at /imago, is src/app/(imago) + src/imago),
+                 realtime (Socket.IO), processor (file processing),
                  control-plane (billing/provisioning), admin (Next.js, port 3005),
                  marketing, atlas (React Flow viz), desktop (Electron),
                  ios/android (Capacitor), e2e (Playwright)

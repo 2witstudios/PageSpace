@@ -23,22 +23,18 @@ import { getSeedState } from '../fixtures/seed-state';
 /**
  * # The imago shell never remounts (IMG-3.5)
  *
- * The first browser spec for apps/imago. It runs on one origin, as production does: the e2e
- * proxy (support/e2e-proxy.ts) serves /imago from apps/imago and everything else — classic's
- * sign-in and /api included — from web. That is what makes the signed-out round trip real:
- * imago redirects to /auth/signin?next=/imago/…, and sign-in returns to that path on the same
- * origin. (Under `next dev` on its own port imago sends sign-in to web's origin, which then
- * returns to a /imago path web does not serve.)
+ * It runs on one origin, as production does: the e2e proxy (support/e2e-proxy.ts) puts web and
+ * realtime behind it. Imago redirects a signed-out visit to /auth/signin?next=/imago/…, and
+ * sign-in returns to that path on the same origin.
  *
- * imago runs as a PRODUCTION build (`next build`, served by its standalone server), as it ships:
- * the production CSP has no 'unsafe-eval'. (`next dev` hydrates too, since its CSP adds
- * 'unsafe-eval' in development only; spec 26 proves that.)
+ * web runs as a PRODUCTION build, as it ships: the production CSP has no 'unsafe-eval'.
+ * (`next dev` hydrates too, since its CSP adds 'unsafe-eval' in development only; spec 26 proves
+ * that.)
  *
  * ## Requires
  *
- *  - The CI e2e topology (.github/workflows/ci.yml, job `e2e`): web, realtime, and the proxy on
- *    E2E_BASE_URL with E2E_IMAGO_TARGET pointing at imago's standalone server, started with
- *    IMAGO_ENABLED=true and WEB_APP_URL set to the proxy's origin.
+ *  - The CI e2e topology (.github/workflows/ci.yml, job `e2e`): realtime, web started with
+ *    IMAGO_ENABLED=true and WEB_APP_URL set to the proxy's origin, and the proxy on E2E_BASE_URL.
  *
  * ## Proof technique
  *

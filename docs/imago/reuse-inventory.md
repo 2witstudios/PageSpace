@@ -6,7 +6,7 @@ Prompt: https://pagespace.ai/dashboard/omziyxp4skckh7ixi2sxzhuk/ovvk8mlw8kex4uz9
 Delivery log: https://pagespace.ai/dashboard/omziyxp4skckh7ixi2sxzhuk/jhc9sinhlno4l9b99re1ijk4
 
 Classic paths below are relative to `apps/web/src`. The retained copy is under
-`apps/imago/src/retained` at the same relative path. The machine-readable closure,
+`apps/web/src/imago/retained` at the same relative path. The machine-readable closure,
 including roots and source commit, is `reuse-source-manifest.json`. The copy script
 preserves maintained adapter edits and inventories imports; it does not mount the
 classic dashboard. Current master remains the PR target.

@@ -85,12 +85,13 @@ jobs:
           - service: web
             dockerfile: apps/web/Dockerfile
             context: .
-            # Realtime is same-origin: Caddy routes pagespace.ai/socket.io/* → realtime.
+            # No NEXT_PUBLIC_REALTIME_URL: unset, the browser opens its socket on the page's own
+            # origin. Caddy (pagespace.ai) and Traefik (tenants, which run this same image) both
+            # route /socket.io there to realtime; a fixed address would send tenants to cloud.
             # NEXT_PUBLIC_* are baked at build time — the fly.web.toml runtime [env] cannot
             # override them, so the storage cap MUST match (1024), not the old VPS-era 20.
             build_args: |
               NEXT_PUBLIC_APP_URL=https://pagespace.ai
-              NEXT_PUBLIC_REALTIME_URL=https://pagespace.ai
               NEXT_PUBLIC_ADMIN_APP_URL=https://admin.pagespace.ai
               NEXT_PUBLIC_STORAGE_MAX_FILE_SIZE_MB=1024
               NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID=636969838408-p2v0ov9j4klle7pj9uedo8339tikl2ii.apps.googleusercontent.com
@@ -99,12 +100,9 @@ jobs:
               NEXT_PUBLIC_PUBLISH_EDGE_IPV6=2a09:8280:1::118:198f:0
               NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET=pagespace-proxy.fly.dev
               NEXT_PUBLIC_COOKIE_DOMAIN=.pagespace.ai
-              # Imago rollout flag, inlined at build time: true since the IMG-11.2
-              # flip, with IMAGO_ENABLED=true set on the imago app's runtime env.
-              NEXT_PUBLIC_IMAGO_ENABLED=true
               # Imago-styled sign-in and edge pages (IMX-1.2). The look only: where those
               # pages send people is decided at request time by web's runtime IMAGO_ENABLED,
-              # so tenants, which run this same image without Imago, stay on classic.
+              # so a deployment of this same image that turns it off stays on classic.
               NEXT_PUBLIC_IMAGO_V3_AUTH=true
           - service: migrate
             dockerfile: apps/web/Dockerfile.migrate
@@ -133,18 +131,6 @@ jobs:
             context: .
             build_args: |
               NEXT_PUBLIC_WEB_APP_URL=https://pagespace.ai
-          # Built and published only: /imago production routing (and so any
-          # deploy-fly step for it) is human-only, IMG-11.1.
-          - service: imago
-            dockerfile: apps/imago/Dockerfile
-            context: .
-            build_args: |
-              NEXT_PUBLIC_REALTIME_URL=https://pagespace.ai
-              NEXT_PUBLIC_COOKIE_DOMAIN=.pagespace.ai
-              # Same publish edge as the web leg: settings/domains shows these.
-              NEXT_PUBLIC_PUBLISH_EDGE_IPV4=137.66.4.209
-              NEXT_PUBLIC_PUBLISH_EDGE_IPV6=2a09:8280:1::118:198f:0
-              NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET=pagespace-proxy.fly.dev
           - service: marketing
             dockerfile: apps/marketing/Dockerfile
             context: .
@@ -623,15 +609,6 @@ jobs:
             exit 1
           fi
           echo "cron: 1/1 machine started"
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-
-      - name: Deploy imago
-        run: |
-          docker pull "ghcr.io/2witstudios/pagespace-imago:$RELEASE_IMAGE_TAG"
-          docker tag "ghcr.io/2witstudios/pagespace-imago:$RELEASE_IMAGE_TAG" "registry.fly.io/pagespace-imago:$RELEASE_IMAGE_TAG"
-          docker push "registry.fly.io/pagespace-imago:$RELEASE_IMAGE_TAG"
-          flyctl deploy --app pagespace-imago --image "registry.fly.io/pagespace-imago:$RELEASE_IMAGE_TAG" --yes --wait-timeout 300
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 

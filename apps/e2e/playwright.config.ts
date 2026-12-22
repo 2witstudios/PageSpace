@@ -1,7 +1,7 @@
 import path from 'path';
 import { defineConfig, devices } from '@playwright/test';
+import { CLASSIC_ORIGIN, IMAGO_ORIGIN, IMAGO_SPECS } from './support/origins';
 
-const baseURL = process.env.E2E_BASE_URL ?? process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000';
 const stripePort = process.env.STRIPE_TEST_API_PORT;
 const mockPort = Number(process.env.E2E_MOCK_OPENROUTER_PORT ?? 4998);
 // Playwright hands `storageState` straight to readFile WITHOUT resolving it against the config
@@ -24,7 +24,6 @@ export default defineConfig({
     ? [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'test-results/playwright-results.json' }]]
     : 'list',
   use: {
-    baseURL,
     trace: 'on-first-retry',
   },
   // The metering specs need the web app to be running with its AI provider pointed at
@@ -52,9 +51,20 @@ export default defineConfig({
   globalTeardown: './global-teardown.ts',
   projects: [
     {
-      name: 'chromium',
+      name: 'classic',
+      testIgnore: IMAGO_SPECS,
       use: {
         ...devices['Desktop Chrome'],
+        baseURL: CLASSIC_ORIGIN,
+        storageState: storageStatePath,
+      },
+    },
+    {
+      name: 'imago',
+      testMatch: IMAGO_SPECS,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: IMAGO_ORIGIN,
         storageState: storageStatePath,
       },
     },

@@ -1,0 +1,90 @@
+name: Web Image
+
+# Proves apps/web/Dockerfile builds and the image boots, before merge. docker-images.yml's
+# deploy job needs every build-and-push leg, so a web image that first fails to build there
+# would skip the production deploy of every service. Cloud and tenants run this one image, and
+# it serves Imago to both, so the checks also cover what is decided at runtime.
+#
+# ci.yml already builds and tests the app itself on every PR. This runs only when something
+# the image adds to that changes. Build only: no registry login, no push, no deploy.
+on:
+  pull_request:
+    branches: [master, 'pu/**']
+    paths:
+      - 'apps/web/Dockerfile'
+      - 'apps/web/next.config.ts'
+      # The image installs from every workspace manifest and the root lockfile.
+      - 'apps/*/package.json'
+      - 'packages/*/package.json'
+      - 'package.json'
+      - 'bun.lock'
+      - '.dockerignore'
+      - '.github/workflows/web-image.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: web-image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-boot:
+    name: Build & boot web
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+        with:
+          # Public cache of the same Docker Hub tags; fallback remains Docker Hub.
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          push: false
+          load: true
+          tags: pagespace-web:ci
+          # Own scope so this never evicts docker-images.yml's cache.
+          cache-from: type=gha,scope=web-image
+          cache-to: type=gha,scope=web-image,mode=max
+
+      # No database: these requests are answered before anything reads one.
+      - name: Boot as a tenant, with Imago on and off
+        run: |
+          secret() { openssl rand -hex 32; }
+          boot() {
+            docker run -d --name "$1" -p "$2:3000" -e IMAGO_ENABLED="$3" -e DEPLOYMENT_MODE=tenant \
+              -e NEXT_PUBLIC_DEPLOYMENT_MODE=tenant -e DATABASE_URL=postgresql://none:none@127.0.0.1:1/none \
+              -e WEB_APP_URL="http://127.0.0.1:$2" -e CSRF_SECRET="$(secret)" -e ENCRYPTION_KEY="$(secret)" \
+              -e REALTIME_BROADCAST_SECRET="$(secret)" -e CRON_SECRET="$(secret)" \
+              -e SENTRY_DSN=local-dev-placeholder-not-a-real-dsn pagespace-web:ci
+          }
+          boot on 3000 true
+          boot off 3001 false
+          status() { curl -s -m 10 -o /dev/null -w '%{http_code} %{redirect_url}' "$1"; }
+          for port in 3000 3001; do
+            for _ in $(seq 1 30); do
+              [ "$(status "http://127.0.0.1:$port/auth/signin")" = "200 " ] && break
+              sleep 2
+            done
+          done
+
+          fail=0
+          check() { if grep -qE "^$3\$" <<< "$2"; then echo "ok: $1"; else echo "FAILED: $1: got '$2'"; fail=1; fi; }
+          check "Imago on: /imago asks for sign-in" "$(status http://127.0.0.1:3000/imago)" '307 .*/auth/signin\?next=%2Fimago'
+          check "Imago off: /imago is a 404" "$(status http://127.0.0.1:3001/imago)" '404 '
+          check "a missing build file is a 404" "$(status http://127.0.0.1:3000/_next/static/gone.js)" '404 '
+          check "the runtime deployment mode reaches the page" \
+            "$(curl -s -m 10 http://127.0.0.1:3000/auth/signin | grep -o 'data-deployment-mode="[a-z]*"' | head -1)" \
+            'data-deployment-mode="tenant"'
+          [ "$fail" = 0 ] || { docker logs on; docker logs off; exit 1; }

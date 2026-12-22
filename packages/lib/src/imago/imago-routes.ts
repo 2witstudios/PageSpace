@@ -1,7 +1,7 @@
 // Edge-safe leaf (no imports): apps/web's middleware imports it, so it must
 // never pull in Node-only code.
 
-/** Where Imago is served on PageSpace's own origin (apps/imago's basePath). */
+/** Where Imago is served on PageSpace's own origin (the route folder apps/web/src/app/(imago)/imago). */
 export const IMAGO_BASE_PATH = '/imago';
 
 /** Classic's signed-in home. */
@@ -13,8 +13,8 @@ export type ImagoEnv = { readonly IMAGO_ENABLED?: string | undefined };
 /**
  * Whether this deployment serves Imago, read from the runtime `IMAGO_ENABLED`
  * (only the exact value "true"). It is a runtime flag, never a build-time one:
- * tenants run the same web image as cloud but serve no Imago (DEC-X3), so only
- * the process environment can say whether /imago exists here. The default
+ * every deployment runs the same web image and any of them can turn Imago off,
+ * so only the process environment can say whether /imago exists here. The default
  * reads `process.env.IMAGO_ENABLED` by its literal name, which is what lets
  * Next expose it to the edge middleware at runtime.
  */
@@ -198,7 +198,7 @@ function nearestRoute(area: ClassicArea, segments: readonly string[]): string {
  * The Imago URL for any page of the classic UI, with its query string kept: its own
  * screen, or the nearest one when the path has none. Null only when the path is not a
  * classic page, so a caller never has a reason to stay on classic (IMX-4.5). The inverse
- * of Imago's `classicPathname` (apps/imago/src/retained-adapters/navigation.ts).
+ * of Imago's `classicPathname` (apps/web/src/imago/retained-adapters/navigation.ts).
  *
  * Pure. `search` is the raw query string, with or without its leading `?`.
  * The result always starts with `/imago`, so it can never leave the origin.
