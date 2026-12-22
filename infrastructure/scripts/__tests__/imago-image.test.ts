@@ -94,6 +94,14 @@ describe('tenants (IMX-3.10)', () => {
     expect(paths).toEqual(['/socket.io']);
   });
 
+  it("given the published web image, should bake in no socket address: tenants run it on their own host, and an unset one means the page's own", () => {
+    expect(read('.github/workflows/docker-images.yml')).not.toMatch(/^\s*NEXT_PUBLIC_REALTIME_URL=/m);
+  });
+
+  it('should tell web where realtime is: with no address, web sends no live updates and no access-removed disconnects', () => {
+    expect(tenant.web.environment).toMatchObject({ INTERNAL_REALTIME_URL: 'http://realtime:3001' });
+  });
+
   it('given UPGRADE.md, should have tenants run the agent backfill before Imago goes live', () => {
     const doc = read('infrastructure/UPGRADE.md');
     const section = doc.slice(doc.indexOf('Imago ships in the web image'), doc.indexOf('Imago is the default'));

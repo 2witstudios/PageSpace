@@ -1,3 +1,5 @@
 - **Imago for dedicated (tenant) deployments.** Tenants now open in Imago, served by the web image they already run. Set `IMAGO_ENABLED=false` in the tenant's `.env` to stay on classic. Existing tenants need the one-time agent backfill in `infrastructure/UPGRADE.md`.
   - Dedicated deployments no longer show cloud billing screens: the browser now reads the deployment mode from the running server instead of the shared image's build.
+  - Live updates now work on dedicated deployments. The browser connects to the deployment's own address, not to pagespace.ai.
+- **Uploads on self-hosted storage** work again when the bucket name contains an underscore.
 - **Self-hosting needs one container fewer.** Imago is part of the web app, so the `imago` service and port 3006 are gone. Upgrade with `docker compose up -d --build --remove-orphans`; `/imago` keeps its address.

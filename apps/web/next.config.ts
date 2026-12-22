@@ -255,6 +255,9 @@ export const nextConfig: NextConfig = {
       // its `/api/:path*` matcher covers both spellings identically, so auth is
       // unchanged. The contract PR deletes this block.
       afterFiles: [
+        // A build file that is gone: a tab left open across a deploy asks for the old
+        // build's. Without this, classic's catch-all renders its whole 404 page for each.
+        { source: "/_next/static/:path*", destination: "/api/prefetch-document" },
         // The BARE old path. It read `/api/agent-workspaces` →
         // `/api/agent-workspaces`, a rewrite to itself and a no-op — a sed
         // casualty from the rename, since the source is the one spelling here
