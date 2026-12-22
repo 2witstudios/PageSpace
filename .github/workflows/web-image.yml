@@ -66,7 +66,8 @@ jobs:
             docker run -d --name "$1" -p "$2:3000" -e IMAGO_ENABLED="$3" -e DEPLOYMENT_MODE=tenant \
               -e NEXT_PUBLIC_DEPLOYMENT_MODE=tenant -e DATABASE_URL=postgresql://none:none@127.0.0.1:1/none \
               -e WEB_APP_URL="http://127.0.0.1:$2" -e CSRF_SECRET="$(secret)" -e ENCRYPTION_KEY="$(secret)" \
-              -e REALTIME_BROADCAST_SECRET="$(secret)" -e CRON_SECRET="$(secret)" pagespace-web:ci
+              -e REALTIME_BROADCAST_SECRET="$(secret)" -e CRON_SECRET="$(secret)" \
+              -e SENTRY_DSN=local-dev-placeholder-not-a-real-dsn pagespace-web:ci
           }
           boot on 3000 true
           boot off 3001 false

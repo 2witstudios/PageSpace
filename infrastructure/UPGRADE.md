@@ -24,6 +24,8 @@ longer exist, and tenants get Imago from the web image they already run.
   the tenant's usual `docker compose -f … -p …` options:
   1. Append `IMAGO_ENABLED=true` to the tenant's `.env`, or `IMAGO_ENABLED=false` to keep that
      tenant on classic. `/imago` then answers 404 and steps 3 and 5 do not apply.
+     Append `SENTRY_DSN=<your Sentry DSN>` too if it is missing: web, realtime and the processor
+     do not start for a tenant without it.
   2. Update `docker-compose.tenant.yml` to this release, then pull and migrate:
      `docker compose pull && docker compose run --rm migrate`. If the migration stops with
      `agent_workspaces drive backfill (0411)`, run step 3 (also on a tenant staying on classic),

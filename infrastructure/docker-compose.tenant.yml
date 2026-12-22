@@ -136,6 +136,8 @@ services:
       - file_storage:/data/files
       - cache_storage:/data/cache
     environment:
+      # Required: this service will not start for a tenant without it.
+      SENTRY_DSN: ${SENTRY_DSN:-}
       DATABASE_URL: postgresql://${POSTGRES_USER:-pagespace}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-pagespace}
       ADMIN_DATABASE_URL: postgresql://admin_processor_user:${ADMIN_PROCESSOR_PASSWORD:?ADMIN_APP/PROCESSOR/READER_PASSWORD missing from .env - see infrastructure/UPGRADE.md (Phase 2 admin login users)}@postgres-admin:5432/${ADMIN_POSTGRES_DB:-pagespace_admin}
       # Fresh installs set true in .env (generator/template); upgrades leave it
@@ -198,6 +200,8 @@ services:
     volumes:
       - file_storage:/app/storage
     environment:
+      # Required: this service will not start for a tenant without it.
+      SENTRY_DSN: ${SENTRY_DSN:-}
       DEPLOYMENT_MODE: tenant
       NEXT_PUBLIC_DEPLOYMENT_MODE: tenant
       # Imago, served at /imago by this image (IMX-3.10). Read per request: 'true' also redirects
@@ -268,6 +272,8 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
+      # Required: this service will not start for a tenant without it.
+      SENTRY_DSN: ${SENTRY_DSN:-}
       # Realtime runs the terminal, and the terminal takes the SAME sandbox
       # gates the web tier does (`acquireCodeExecutionSlot` in
       # terminal/shell-access.ts). Those gates resolve the payer's effective

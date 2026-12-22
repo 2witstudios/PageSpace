@@ -87,6 +87,11 @@ WEB_APP_URL=${TENANT_URL}
 CORS_ORIGIN=${TENANT_URL}
 NEXT_PUBLIC_APP_URL=${TENANT_URL}
 
+# --- Error Reporting ---
+# Required: web, realtime and the processor do not start for a tenant without it.
+# Set it before the first start; nothing fills it in.
+SENTRY_DSN=
+
 # --- Storage Config ---
 STORAGE_DEFAULT_QUOTA_MB=500
 STORAGE_MAX_FILE_SIZE_MB=20

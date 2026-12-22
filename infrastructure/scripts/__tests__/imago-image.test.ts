@@ -102,6 +102,11 @@ describe('tenants (IMX-3.10)', () => {
     expect(tenant.web.environment).toMatchObject({ INTERNAL_REALTIME_URL: 'http://realtime:3001' });
   });
 
+  it.each(['web', 'realtime', 'processor'])('given %s, which refuses to start a tenant without SENTRY_DSN, should pass it from .env', (service) => {
+    expect(tenant[service].environment).toMatchObject({ SENTRY_DSN: '${SENTRY_DSN:-}' });
+    expect(read('infrastructure/UPGRADE.md')).toContain('Append `SENTRY_DSN=');
+  });
+
   it('given UPGRADE.md, should have tenants run the agent backfill before Imago goes live', () => {
     const doc = read('infrastructure/UPGRADE.md');
     const section = doc.slice(doc.indexOf('Imago ships in the web image'), doc.indexOf('Imago is the default'));
