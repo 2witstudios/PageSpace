@@ -21,6 +21,23 @@ vi.mock('../use-file-tree/use-file-tree', () => ({
 
 vi.mock('@/api/swr-provider', () => ({ useApiClient: () => ({}) }));
 
+// The row menu, the retained dialogs and the upload are seams: their own tests cover them.
+vi.mock('../page-object-menu/page-object-menu', async () => {
+  const { createElement } = await import('react');
+  return {
+    PageObjectMenu: (props: { readonly title: string }) =>
+      createElement('button', { type: 'button', 'aria-label': `Actions for ${props.title}`, 'data-page-menu': '' }, '…'),
+  };
+});
+vi.mock('@/retained-adapters/retained-provider', async () => {
+  const { createElement } = await import('react');
+  return { RetainedSurface: ({ children }: { readonly children: unknown }) => createElement('div', null, children as never) };
+});
+vi.mock('@/retained/components/dialogs/RenameDialog', () => ({ RenameDialog: () => null }));
+vi.mock('@/retained/components/dialogs/DeletePageDialog', () => ({ DeletePageDialog: () => null }));
+vi.mock('@/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: () => null }));
+vi.mock('@/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: () => null }));
+
 const { FolderView } = await import('./folder-view');
 
 const doc = (id: string, name: string): FileNode => ({

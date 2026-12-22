@@ -13,6 +13,10 @@ import { useFileTree } from '../use-file-tree/use-file-tree';
 import { withAllDrives } from '../../frame/drives/section-scope';
 import { useAllDrives } from '../../frame/drives/use-section-scope';
 import { browseHref } from '../files-browser/files-browser-model';
+import { rowCheckboxClass } from '../files-browser/files-browser-class';
+import { useFolderUpload } from '../files-browser/use-folder-upload';
+import { usePageRows } from '../files-browser/use-page-rows';
+import type { FileNode } from '../file-model/file-node';
 import { renderFolderView } from './folder-view.render';
 
 export type FolderViewProps = {
@@ -33,7 +37,8 @@ const systemNow = (): Date => new Date();
  * tree pane shows, so the browser lists exactly what the drive tree lists
  * and never asks the children route (which checks only the parent). It is
  * live with the tree; New document in the Folder tools strip creates a
- * document in this folder.
+ * document in this folder. Its rows share the files browser's: the page menu,
+ * the keys, drag to move and multi-select; files dropped on it upload into it.
  */
 export function FolderView({ driveId, folderId, now = systemNow }: FolderViewProps): ReactNode {
   const router = useRouter();
@@ -56,6 +61,8 @@ export function FolderView({ driveId, folderId, now = systemNow }: FolderViewPro
     revalidate: tree.retry,
     open,
   });
+  const upload = useFolderUpload({ driveId, parentId: folderId, uploaded: tree.retry });
+  const pageRows = usePageRows({ driveId, parentId: folderId, tree: drawn?.nodes ?? [], changed: tree.retry, renamed: tree.rename });
   const hrefFor = useCallback((pageId: string) => withAllDrives(fileHref(driveId, pageId), allDrives), [allDrives, driveId]);
   const filesHref = withAllDrives(`/${encodeURIComponent(driveId)}/files`, allDrives);
 
@@ -70,7 +77,7 @@ export function FolderView({ driveId, folderId, now = systemNow }: FolderViewPro
   if (path === undefined) {
     return renderNotFound({ ...PAGE_NOT_FOUND, homeHref: filesHref, linkLabel: 'Back to Pages' });
   }
-  return renderFolderView({
+  const view = renderFolderView({
     path,
     // The Browse files link opens this folder in the browser: its path of ids from the top of the drive.
     filesHref: withAllDrives(browseHref(driveId, path), allDrives),
@@ -80,5 +87,21 @@ export function FolderView({ driveId, folderId, now = systemNow }: FolderViewPro
     create: () => void create(),
     creating: isCreatingIn(pending, driveId),
     createError,
+    rowOf: (node: FileNode, pending: boolean) => ({
+      behaviour: pageRows.behaviour(node, pending),
+      dropTarget: pageRows.dropTargetId === node.id,
+      menu: pending ? null : pageRows.menu(node),
+      checkbox: pending ? null : pageRows.checkbox(node, rowCheckboxClass),
+    }),
+    selecting: pageRows.selection.active,
+    onToggleSelect: pageRows.selection.active ? pageRows.selection.exit : pageRows.selection.enter,
+    toolbar: pageRows.toolbar,
+    upload: { ...upload.dropHandlers, dropCount: upload.dropCount, picker: upload.picker, onUpload: upload.openPicker, notice: upload.notice },
   });
+  return (
+    <>
+      {view}
+      {pageRows.dialogs}
+    </>
+  );
 }

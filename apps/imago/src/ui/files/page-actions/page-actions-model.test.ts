@@ -38,14 +38,14 @@ describe('pageActionGroups() (IMC-9.3)', () => {
     });
   });
 
-  test('a document row offers the tree actions in PageTreeItem order, grouped as the board groups them', () => {
+  test('a document row offers the full action set in PageTreeItem order, grouped as the board groups them (IMX-6.3)', () => {
     assert({
-      given: 'a document on a tree row, the viewer cannot manage the drive of',
-      should: 'list Open in new tab, child, rename, favorite, protect, permissions | Export | select, move, copy | trash',
+      given: 'a document on a row, the viewer cannot manage the drive of',
+      should: 'list Open in new tab, copy link, child, rename, share, favorite, protect, permissions | history, Export | select, move, copy | trash',
       actual: labelsOf(base),
       expected: [
-        ['Open in new tab', 'Add child page', 'Rename', 'Favorite', 'Protect page', 'Permissions'],
-        ['Export'],
+        ['Open in new tab', 'Copy page link', 'Add child page', 'Rename', 'Share', 'Favorite', 'Protect page', 'Permissions'],
+        ['Version history', 'Export'],
         ['Select multiple', 'Move to...', 'Copy to...'],
         ['Trash'],
       ],
@@ -57,7 +57,7 @@ describe('pageActionGroups() (IMC-9.3)', () => {
       given: 'the menu in the iOS app, where a new tab is Safari, without the session',
       should: 'leave Open in new tab out, as classic hides its tab actions on native',
       actual: labelsOf({ ...base, browserTabs: false })[0],
-      expected: ['Add child page', 'Rename', 'Favorite', 'Protect page', 'Permissions'],
+      expected: ['Copy page link', 'Add child page', 'Rename', 'Share', 'Favorite', 'Protect page', 'Permissions'],
     });
   });
 
@@ -74,7 +74,7 @@ describe('pageActionGroups() (IMC-9.3)', () => {
     assert({
       given: 'a viewer who can manage the drive, on a page that is not home',
       should: 'offer Set as home page after Permissions',
-      actual: labelsOf({ ...base, canManageDrive: true }).at(0)?.slice(5),
+      actual: labelsOf({ ...base, canManageDrive: true }).at(0)?.slice(7),
       expected: ['Permissions', 'Set as home page'],
     });
   });
@@ -134,14 +134,14 @@ describe('pageActionGroups() — the page group, by type × surface × publish s
   });
 
   test.each([
-    ['DOCUMENT', ['Export']],
-    ['SHEET', ['Export']],
-    ['TASK_LIST', []],
-    ['CANVAS', []],
-  ] as const)('a %s tree row gets Export alone', (pageType, expected) => {
+    ['DOCUMENT', ['Version history', 'Published', 'Export']],
+    ['SHEET', ['Version history', 'Published', 'Export']],
+    ['TASK_LIST', ['Version history', 'Published']],
+    ['FOLDER', ['Version history', 'Published']],
+  ] as const)('a %s row gets the head\'s page tools but Format and Print (IMX-6.3)', (pageType, expected) => {
     assert({
-      given: `a ${pageType} tree row, even with a publish state`,
-      should: 'leave out Version history, Publish, Format and Print',
+      given: `a ${pageType} row with a publish state`,
+      should: 'offer Version history, Publish and Export, and leave out Format and Print, which act on the open page',
       actual: pageActionGroups({ ...base, pageType, surface: 'row', publish: PUBLISHED })
         .flat()
         .filter((item) => ['history', 'publish', 'published', 'format', 'export', 'print'].includes(item.kind))
@@ -153,10 +153,10 @@ describe('pageActionGroups() — the page group, by type × surface × publish s
   test('the head keeps the other groups unchanged around the page group', () => {
     assert({
       given: 'a sheet head',
-      should: 'put the page group second, between navigation and the tree group',
+      should: 'put the page group second, between navigation and the tree group, Share left to the head\'s own button',
       actual: labelsOf({ ...base, pageType: 'SHEET', surface: 'head', publish: null }),
       expected: [
-        ['Open in new tab', 'Add child page', 'Rename', 'Favorite', 'Protect page', 'Permissions'],
+        ['Open in new tab', 'Copy page link', 'Add child page', 'Rename', 'Favorite', 'Protect page', 'Permissions'],
         ['Version history', 'Export', 'Print'],
         ['Select multiple', 'Move to...', 'Copy to...'],
         ['Trash'],

@@ -59,11 +59,16 @@ describe('buildDesktopCss()', () => {
       macDrag: rulesFor(css, `${WIDE_FRAME} [data-desktop-mac-drag]`).map((rule) => rule.body),
       tabs: rulesFor(css, `${FRAME} [role="tab"]`).map((rule) => rule.body),
       tabChildren: rulesFor(css, `${FRAME} [role="tab"] *`).map((rule) => rule.body),
+      // The pill around a tab (its link, × and menu anchor) drags the tab, not the window.
+      tabPills: rulesFor(css, `${FRAME} [data-tab-path]`).map((rule) => rule.body),
+      tabPillChildren: rulesFor(css, `${FRAME} [data-tab-path] *`).map((rule) => rule.body),
     }).toStrictEqual({
       drag: ['-webkit-app-region: drag;'],
       macDrag: ['align-self: stretch; -webkit-app-region: drag;'],
       tabs: ['-webkit-app-region: no-drag;'],
       tabChildren: ['-webkit-app-region: no-drag;'],
+      tabPills: ['-webkit-app-region: no-drag;'],
+      tabPillChildren: ['-webkit-app-region: no-drag;'],
     });
     expect(rulesFor(buildDesktopCss(false), `${WIDE_FRAME} [data-desktop-mac-drag]`)).toHaveLength(0);
   });

@@ -13,6 +13,8 @@ export type Tab = {
   readonly back: readonly string[];
   /** The places Back left behind, nearest first. */
   readonly forward: readonly string[];
+  /** Pinned (IMX-6.6): it sits in the run at the start, with no close button. */
+  readonly pinned?: boolean;
 };
 
 /** How many places a tab remembers each way. */
@@ -36,9 +38,13 @@ export type TabStrip = { readonly tabs: readonly Tab[]; readonly active: string 
 
 export const activeTabOf = (strip: TabStrip): Tab | null => strip.tabs.find((tab) => tab.id === strip.active) ?? null;
 
-/** Inserts a tab just after the active one, or after the last when none is active. */
+/**
+ * Inserts a tab just after the active one, or after the last when none is active; beside a
+ * pinned tab, after the pinned run, as classic does.
+ */
 const insertBeside = (strip: TabStrip, tab: Tab): readonly Tab[] => {
-  const at = strip.tabs.findIndex((entry) => entry.id === strip.active);
+  const active = strip.tabs.findIndex((entry) => entry.id === strip.active);
+  const at = strip.tabs[active]?.pinned === true ? strip.tabs.findLastIndex((entry) => entry.pinned === true) : active;
   return at < 0 ? [...strip.tabs, tab] : [...strip.tabs.slice(0, at + 1), tab, ...strip.tabs.slice(at + 1)];
 };
 
@@ -176,11 +182,12 @@ const parseTabList = (value: unknown): readonly Tab[] => {
   const seen = new Set<string>();
   return value.flatMap((entry: unknown, index): Tab[] => {
     if (typeof entry !== 'object' || entry === null) return [];
-    const { id, path, back, forward } = entry as { id?: unknown; path?: unknown; back?: unknown; forward?: unknown };
+    const { id, path, back, forward, pinned } = entry as { id?: unknown; path?: unknown; back?: unknown; forward?: unknown; pinned?: unknown };
     if (!isImagoPath(path)) return [];
     const tabId = typeof id === 'string' && id !== '' && !seen.has(id) ? id : `stored-${index}`;
     seen.add(tabId);
-    return [{ id: tabId, path, back: pathsOf(back).slice(-TAB_HISTORY_LIMIT), forward: pathsOf(forward).slice(0, TAB_HISTORY_LIMIT) }];
+    const tab: Tab = { id: tabId, path, back: pathsOf(back).slice(-TAB_HISTORY_LIMIT), forward: pathsOf(forward).slice(0, TAB_HISTORY_LIMIT) };
+    return [pinned === true ? { ...tab, pinned: true } : tab];
   });
 };
 

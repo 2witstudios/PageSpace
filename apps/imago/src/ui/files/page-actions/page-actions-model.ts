@@ -23,11 +23,12 @@ export const exportLabel = (format: ExportFormat): string =>
   ({ docx: 'Export as DOCX', markdown: 'Export as Markdown', csv: 'Export as CSV', xlsx: 'Export as Excel' })[format];
 
 /** Dialogs the menu opens and the page's container owns (Rename, Share, Move/Copy, Trash…). */
-export type PageActionDialog = 'add-child' | 'rename' | 'permissions' | 'move' | 'copy' | 'trash';
+export type PageActionDialog = 'add-child' | 'rename' | 'share' | 'permissions' | 'move' | 'copy' | 'trash';
 
 /**
- * Where the menu opens: the page's own head (desktop and phone), or a tree row's hover "…". The
- * page's tools (Version history, Publish, Format, Print) are the head's alone.
+ * Where the menu opens: the page's own head (desktop and phone), or a row's ⋯ (a task, a
+ * favorite, a recent, a folder's page, a browser tile). Format and Print act on the open page,
+ * so they are the head's alone; Share is the row's, as the head has its own Share button.
  */
 export type PageActionSurface = 'head' | 'row';
 
@@ -89,6 +90,7 @@ export const FORMAT_CHOICES: readonly FormatChoice[] = [
 
 export type PageActionItem =
   | { readonly kind: 'open-new-tab'; readonly label: 'Open in new tab' }
+  | { readonly kind: 'copy-link'; readonly label: 'Copy page link' }
   | { readonly kind: 'dialog'; readonly dialog: PageActionDialog; readonly label: string }
   | { readonly kind: 'favorite'; readonly label: string }
   | { readonly kind: 'protect'; readonly label: string }
@@ -111,7 +113,7 @@ export type PageActionsState = {
   /** Owner or admin of the drive: only they set the drive's home page. */
   readonly canManageDrive: boolean;
   readonly surface: PageActionSurface;
-  /** Publish as the head offers it (publishMenuStateOf); null for none. A row never offers it. */
+  /** Publish as the menu offers it (publishMenuStateOf); null for none. */
   readonly publish: PublishMenuState | null;
   /**
    * A new tab is a browser tab that shares the session. False in the native app, where
@@ -128,19 +130,18 @@ const publishItemOf = (publish: PublishMenuState | null): PageActionItem[] => {
 };
 
 /**
- * The page's own items: on the head, Version history · Publish · Format (documents) · Export ·
- * Print (where the type exports); on a tree row, Export alone.
+ * The page's own items: Version history · Publish · Format (documents) · Export · Print (where
+ * the type exports). A row leaves out Format and Print, which act on the page that is open.
  */
 const pageToolsOf = (state: PageActionsState): PageActionItem[] => {
   const exportFormats = exportFormatsFor(state.pageType);
-  const exportItem: PageActionItem[] = exportFormats.length > 0 ? [{ kind: 'export', label: 'Export', formats: exportFormats }] : [];
-  if (state.surface === 'row') return exportItem;
+  const head = state.surface === 'head';
   return [
     { kind: 'history', label: 'Version history' },
     ...publishItemOf(state.publish),
-    ...(state.pageType === 'DOCUMENT' ? [{ kind: 'format', label: 'Format', choices: FORMAT_CHOICES } as const] : []),
-    ...exportItem,
-    ...(exportFormats.length > 0 ? [{ kind: 'print', label: 'Print' } as const] : []),
+    ...(head && state.pageType === 'DOCUMENT' ? [{ kind: 'format', label: 'Format', choices: FORMAT_CHOICES } as const] : []),
+    ...(exportFormats.length > 0 ? [{ kind: 'export', label: 'Export', formats: exportFormats } as const] : []),
+    ...(head && exportFormats.length > 0 ? [{ kind: 'print', label: 'Print' } as const] : []),
   ];
 };
 
@@ -152,8 +153,10 @@ const pageToolsOf = (state: PageActionsState): PageActionItem[] => {
 export const pageActionGroups = (state: PageActionsState): readonly PageActionGroup[] => {
   const navigation: PageActionItem[] = [
     ...(state.browserTabs ? [{ kind: 'open-new-tab', label: 'Open in new tab' } as const] : []),
+    { kind: 'copy-link', label: 'Copy page link' },
     { kind: 'dialog', dialog: 'add-child', label: 'Add child page' },
     { kind: 'dialog', dialog: 'rename', label: 'Rename' },
+    ...(state.surface === 'row' ? [{ kind: 'dialog', dialog: 'share', label: 'Share' } as const] : []),
     { kind: 'favorite', label: favoriteLabel(state.isFavorite) },
     { kind: 'protect', label: protectLabel(state.isPrivate) },
     { kind: 'dialog', dialog: 'permissions', label: 'Permissions' },

@@ -28,9 +28,33 @@ export const folderHeadClass = 'border-b border-hairline px-2 pb-2 text-left tex
 /** The Modified column's name, right-aligned over its times. */
 export const folderHeadEndClass = cn(folderHeadClass, 'text-right');
 
-/** A row, ruled by a hairline and tinted on hover; a row still being created is faded. */
-export const folderRowClass = (pending: boolean): string =>
-  cn('border-b border-hairline transition-colors duration-120 ease-standard hover:bg-surface-overlay', pending && 'opacity-60');
+/**
+ * A row (an ObjectMenuRow, so a `group` for its ⋯), ruled by a hairline and tinted on hover or
+ * focus; a folder that dragged pages would drop into takes the soft accent; a row still being
+ * created is faded.
+ */
+export const folderRowClass = (pending: boolean, dropTarget: boolean): string =>
+  cn(
+    'border-b border-hairline outline-none transition-colors duration-120 ease-standard hover:bg-surface-overlay focus-within:bg-surface-overlay',
+    dropTarget && 'bg-accent-soft',
+    pending && 'opacity-60',
+  );
+
+/** The name cell's leading checkbox and link, side by side while Select multiple is on. */
+export const folderNameCellClass = 'flex h-10 items-center gap-2 px-2';
+
+/** The row's ⋯ at its end. */
+export const folderMenuCellClass = 'h-10 w-10 pr-2 text-right';
+
+/** Files dragged over the folder: its contents take the accent border. */
+export const folderDropClass = (dropping: boolean): string =>
+  cn('rounded-xl border-2 border-dashed', dropping ? 'border-accent' : 'border-transparent');
+
+/** "Drop to upload <n> files into <folder>", under the contents while files are over them. */
+export const folderDropNoteClass = 'mt-3 text-center text-xs font-medium text-accent-deep';
+
+/** The empty folder's Upload files and Create page. */
+export const folderEmptyActionsClass = 'mt-4 flex justify-center gap-2';
 
 /** The name cell: the type dot and the title. */
 export const folderCellClass = 'h-10 px-2';

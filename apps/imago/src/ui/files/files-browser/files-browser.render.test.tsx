@@ -16,10 +16,14 @@ const row = (id: string, title: string, overrides: Partial<BrowserRow> = {}): Br
   created: '9/1/2026',
   href: `/d1/files/${id}`,
   pending: false,
-  menuLabel: `Actions for ${title}`,
-  menuOpen: false,
-  onOpenMenu: vi.fn(),
-  onContextMenu: vi.fn(),
+  dropTarget: false,
+  behaviour: { 'data-page-row': id },
+  menu: (
+    <button type="button" aria-label={`Actions for ${title}`} data-menu-stub="">
+      …
+    </button>
+  ),
+  checkbox: null,
   ...overrides,
 });
 
@@ -45,8 +49,9 @@ const base = (overrides: Partial<FilesBrowserRenderProps> = {}): FilesBrowserRen
   picker: null,
   createError: null,
   uploadNotice: null,
-  menu: null,
-  onCloseMenu: vi.fn(),
+  selecting: false,
+  onToggleSelect: vi.fn(),
+  toolbar: null,
   ...overrides,
 });
 
@@ -84,16 +89,37 @@ describe('the Files strip', () => {
 });
 
 describe('the grid', () => {
-  test('a tile has its own actions button, not only a right-click', () => {
-    const onOpenMenu = vi.fn();
-    const container = show(base({ view: 'grid', rows: [row('brief', 'Brief', { onOpenMenu })] }));
-    const trigger = container.querySelector('[data-page-type] button[data-menu-trigger]') as HTMLButtonElement | null;
-    trigger?.click();
+  test('a tile has its own ⋯ beside its link, not only a right-click (IMX-6.3)', () => {
+    const container = show(base({ view: 'grid', rows: [row('brief', 'Brief')] }));
+    const trigger = container.querySelector('[data-page-type] [data-menu-stub]');
     assert({
       given: 'a tile in the grid (iOS fires no contextmenu on a long press)',
-      should: 'carry an Actions button named for the page, outside its link, that opens the page’s menu',
-      actual: [trigger?.getAttribute('aria-label'), trigger?.closest('a') ?? null, onOpenMenu.mock.calls.length],
-      expected: ['Actions for Brief', null, 1],
+      should: 'carry the page menu named for the page, outside its link, in a row that is a group and focusable by its link',
+      actual: [
+        trigger?.getAttribute('aria-label'),
+        trigger?.closest('a') ?? null,
+        container.querySelector('[data-page-type]')?.className.includes('group'),
+        container.querySelector('[data-page-rows] [data-page-row="brief"] a[data-row-focus]')?.getAttribute('href'),
+      ],
+      expected: ['Actions for Brief', null, true, '/d1/files/brief'],
+    });
+  });
+
+  test('a selected tile shows its checkbox; a folder under dragged pages is lit', () => {
+    const container = show(
+      base({
+        view: 'grid',
+        rows: [row('brief', 'Brief', { checkbox: <input type="checkbox" aria-label="Select Brief" />, dropTarget: true })],
+      }),
+    );
+    assert({
+      given: 'Select multiple on and pages dragged over the tile',
+      should: 'draw the checkbox and the drop tint',
+      actual: [
+        container.querySelector('input[aria-label="Select Brief"]') !== null,
+        container.querySelector('[data-page-type] a')?.className.includes('bg-accent-soft'),
+      ],
+      expected: [true, true],
     });
   });
 });
@@ -115,7 +141,7 @@ describe('the list', () => {
     });
   });
 
-  test('a row: its type label, its date (or a dash), and its own actions button', () => {
+  test('a row: its type label, its date (or a dash), and its own ⋯', () => {
     const container = show(base());
     const rows = [...container.querySelectorAll('tbody tr')];
     assert({
@@ -124,7 +150,7 @@ describe('the list', () => {
       actual: rows.map((tr) => [
         tr.querySelector('[data-type]')?.textContent,
         tr.querySelector('[data-modified]')?.textContent,
-        tr.querySelector('button[data-menu-trigger]')?.getAttribute('aria-label'),
+        tr.querySelector('[data-menu-stub]')?.getAttribute('aria-label'),
       ]),
       expected: [
         ['Document', '10/5/2026', 'Actions for Brief'],
@@ -137,9 +163,39 @@ describe('the list', () => {
     const container = show(base());
     assert({
       given: 'a list of pages',
-      should: 'say how to reach the row actions',
-      actual: container.textContent?.includes('Right-click a row (or use its “…”) for Open, Rename, Favorite, Move, Copy and Trash.'),
-      expected: true,
+      should: 'say how to reach the row actions, the keys and drag to move',
+      actual: container.querySelector('p')?.textContent?.replace(/\s+/g, ' ').trim(),
+      expected:
+        'Right-click a row, press Shift+F10 or use its “…” for its actions. F2 renames, Delete trashes, and dragging a page onto a folder moves it.',
+    });
+  });
+
+  test('the rows are one keyboard list; a row with a checkbox while selecting', () => {
+    const container = show(base({ rows: [row('brief', 'Brief', { checkbox: <input type="checkbox" aria-label="Select Brief" /> })] }));
+    assert({
+      given: 'a list with Select multiple on',
+      should: 'mark the body as the rows, each row and its link focus target, and draw the checkbox in the first cell',
+      actual: [
+        container.querySelector('tbody')?.hasAttribute('data-page-rows'),
+        container.querySelector('tbody tr')?.getAttribute('data-page-row'),
+        container.querySelector('tbody tr td:first-child input[type="checkbox"]') !== null,
+      ],
+      expected: [true, 'brief', true],
+    });
+  });
+});
+
+describe('the Select toggle (IMX-6.9)', () => {
+  test('turns Select multiple on and off, and draws the toolbar it is given', () => {
+    const onToggleSelect = vi.fn();
+    const container = show(base({ selecting: true, onToggleSelect, toolbar: <div role="toolbar" aria-label="Multi-select" /> }));
+    const select = [...container.querySelectorAll('button')].find((candidate) => candidate.textContent === 'Select');
+    select?.click();
+    assert({
+      given: 'Select multiple on',
+      should: 'press Select, call the toggle, and show the multi-select toolbar',
+      actual: [select?.getAttribute('aria-pressed'), onToggleSelect.mock.calls.length, container.querySelector('[aria-label="Multi-select"]') !== null],
+      expected: ['true', 1, true],
     });
   });
 });
@@ -167,38 +223,6 @@ describe('the empty folder', () => {
       should: 'say they will be uploaded into the folder',
       actual: container.querySelector('[data-testid="files-empty-state"] p:last-child')?.textContent,
       expected: 'Drop to upload 3 files into Launch',
-    });
-  });
-});
-
-describe('the row menu', () => {
-  test('its items, in order, under the page’s label', () => {
-    const container = show(
-      base({
-        menu: {
-          label: 'Actions for Brief',
-          x: 10,
-          y: 20,
-          entries: [
-            { kind: 'item', key: 'open', label: 'Open', href: '/d1/files/brief', onSelect: vi.fn() },
-            { kind: 'item', key: 'rename', label: 'Rename', onSelect: vi.fn() },
-            { kind: 'item', key: 'favorite', label: 'Favorite', onSelect: vi.fn() },
-            { kind: 'separator', key: 'sep' },
-            { kind: 'item', key: 'trash', label: 'Trash', danger: true, onSelect: vi.fn() },
-          ],
-        },
-      }),
-    );
-    const menu = container.querySelector('[role="menu"]');
-    assert({
-      given: 'a row whose actions are open',
-      should: 'show a menu named for the page with its items as menu items, separated',
-      actual: [
-        menu?.getAttribute('aria-label'),
-        [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].map((item) => item.textContent),
-        menu?.querySelectorAll('[role="separator"]').length,
-      ],
-      expected: ['Actions for Brief', ['Open', 'Rename', 'Favorite', 'Trash'], 1],
     });
   });
 });

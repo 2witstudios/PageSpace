@@ -37,7 +37,7 @@ export const chatPaths = {
     `${agentConversations(agentId)}?page=${page}&pageSize=${CONVERSATIONS_PAGE_SIZE}`,
   /** Creates a conversation with an agent page; the server picks its id. */
   newConversation: (agentId: string) => agentConversations(agentId),
-  /** One conversation with an agent page (DELETE removes it). */
+  /** One conversation with an agent page (PATCH renames it, DELETE removes it). */
   conversation: (agentId: string, conversationId: string) => `${agentConversations(agentId)}/${segment(conversationId)}`,
   /** The viewer's own replies still streaming, on any agent (History's "Generating…"). */
   activeStreams: '/api/ai/chat/active-streams?scope=user',
@@ -134,3 +134,12 @@ export const createConversation = async (client: ApiClient, agentId: string, wal
 /** Deletes one of the viewer's conversations with an agent page. */
 export const deleteConversation = (client: ApiClient, agentId: string, conversationId: string): Promise<unknown> =>
   client.apiFetch<unknown>(chatPaths.conversation(agentId, conversationId), { method: 'DELETE' });
+
+/** Renames one of the viewer's conversations with an agent page (PATCH { title }). */
+export const renameConversation = (
+  client: ApiClient,
+  agentId: string,
+  conversationId: string,
+  title: string,
+): Promise<unknown> =>
+  client.apiFetch<unknown>(chatPaths.conversation(agentId, conversationId), { method: 'PATCH', json: { title } });

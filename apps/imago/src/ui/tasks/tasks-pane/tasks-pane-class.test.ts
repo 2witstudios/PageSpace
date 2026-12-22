@@ -1,6 +1,8 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import {
+  taskListLinkClass,
+  taskRowLinkClass,
   taskListCountClass,
   taskListEmptyClass,
   taskListRowClass,
@@ -11,15 +13,27 @@ import {
   taskGlanceLinkClass,
 } from './tasks-pane-class';
 
-const row = 'flex w-full cursor-pointer text-left text-sm no-underline transition-colors duration-120 ease-standard hover:no-underline flex-col gap-1 rounded-lg px-2 py-2';
+const row = 'flex w-full cursor-pointer text-left text-sm no-underline transition-colors duration-120 ease-standard hover:no-underline items-center gap-1 rounded-lg px-2 py-2';
 
 describe('tasks pane classes', () => {
   test('a list row', () => {
     assert({
       given: 'a list row at rest and the open one',
-      should: 'be the quiet sidebar row stacked over its bar, the open one on the soft accent at full ink',
+      should: 'be the quiet sidebar row holding its link and ⋯, the open one on the soft accent at full ink',
       actual: [taskListRowClass(false), taskListRowClass(true)],
       expected: [`${row} text-ink-muted hover:bg-surface-overlay hover:text-ink phone:text-ink`, `${row} bg-accent-soft text-ink`],
+    });
+  });
+
+  test('the row links beside the ⋯ (IMX-6.3)', () => {
+    assert({
+      given: 'a list row link and a one-line row link',
+      should: 'fill the row in the row ink, the list stacked over its bar',
+      actual: [taskListLinkClass, taskRowLinkClass],
+      expected: [
+        'flex min-w-0 flex-1 flex-col gap-1 text-inherit no-underline hover:no-underline',
+        'flex min-w-0 flex-1 items-center gap-2 self-stretch text-inherit no-underline hover:no-underline',
+      ],
     });
   });
 

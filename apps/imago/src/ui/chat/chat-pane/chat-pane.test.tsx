@@ -159,6 +159,13 @@ describe('History and New chat in the head', () => {
     expect(host.props?.conversationId).toBeNull();
   });
 
+  it('puts the open chat\'s ⋯ in the head, and none on a new chat (IMX-6.5)', async () => {
+    const { container } = show(); await settle();
+    expect(container.querySelector('button[aria-label="Chat actions"]')).not.toBeNull();
+    dispatch(transactions.startNewChat, undefined); await settle();
+    expect(container.querySelector('button[aria-label="Chat actions"]')).toBeNull();
+  });
+
   it('puts no context chip in the head; the placeholder names the context', async () => {
     const home = show('/d1').container; await settle();
     const files = show('/d1/files').container; await settle();

@@ -1,0 +1,6 @@
+- **Every row in Imago has an actions menu.** Pages, drives, channels, DMs, AI chats and tabs now open one shared menu from a ⋯ button, right-click, long-press on touch, Shift+F10 or the menu key, and it works fully from the keyboard.
+  - **Pages everywhere get the full set.** Task rows, Needs attention, Favorites, Recents, folder pages and the files browser offer the same actions as the page header, including Share, Permissions, Version history, Publish, Export and Copy page link.
+  - **Drives** offer Open, Open in new tab, Rename, Favorite, Settings, Members and Trash. **Channels and DMs** offer Open, Open in new tab, Mark as read and Favorite, and DMs also Block and Report. **AI chats** can be renamed and deleted from the history list and the chat header.
+  - **Tabs** can be pinned, closed with Close others or Close to the right, dragged to reorder, and moved between with the arrow keys. **Rail tiles** offer Open in new tab.
+  - **The page tree** has a ⋯ on every row, arrow-key navigation, F2 to rename and Delete to trash, and long-press now works on touch.
+  - **Folder pages and the files browser** accept dropped files, move pages dragged onto a folder, support Select multiple, and offer Upload and Create when empty.

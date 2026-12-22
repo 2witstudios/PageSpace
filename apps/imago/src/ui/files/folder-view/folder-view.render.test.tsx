@@ -61,6 +61,29 @@ const props = (overrides: Partial<FolderViewRenderProps> = {}): FolderViewRender
   create: () => {},
   creating: false,
   createError: null,
+  rowOf: (node) => ({
+    behaviour: { 'data-page-row': node.id },
+    dropTarget: false,
+    menu: (
+      <button type="button" aria-label={`Actions for ${node.name}`} data-menu-stub="">
+        …
+      </button>
+    ),
+    checkbox: null,
+  }),
+  selecting: false,
+  onToggleSelect: () => {},
+  toolbar: null,
+  upload: {
+    dropCount: 0,
+    onDragEnter: () => {},
+    onDragOver: () => {},
+    onDragLeave: () => {},
+    onDrop: () => {},
+    picker: null,
+    onUpload: () => {},
+    notice: null,
+  },
   ...overrides,
 });
 
@@ -139,6 +162,7 @@ describe('renderFolderView() contents', () => {
         ['Name', 'col'],
         ['Type', 'col'],
         ['Modified', 'col'],
+        ['Actions', 'col'],
       ],
     });
   });
@@ -163,13 +187,52 @@ describe('renderFolderView() contents', () => {
   });
 });
 
+describe('renderFolderView() rows (IMX-6.3, 6.9)', () => {
+  test('each row carries the page menu and its keys, in one keyboard list', () => {
+    const container = html();
+    assert({
+      given: 'a folder of three pages',
+      should: 'give each row its ⋯ at its end, mark the rows as one list, and the link as the focus target',
+      actual: [
+        [...container.querySelectorAll('tbody tr td:last-child [data-menu-stub]')].map((button) => button.getAttribute('aria-label')),
+        container.querySelector('tbody')?.hasAttribute('data-page-rows'),
+        container.querySelector('tbody tr')?.getAttribute('data-page-row'),
+        container.querySelector('tbody tr a')?.hasAttribute('data-row-focus'),
+      ],
+      expected: [['Actions for Drafts', 'Actions for Brief', 'Actions for Budget'], true, 'drafts', true],
+    });
+  });
+
+  test('a checkbox while selecting, and the Select toggle pressed', () => {
+    const container = html({
+      selecting: true,
+      rowOf: (node) => ({
+        behaviour: { 'data-page-row': node.id },
+        dropTarget: node.id === 'drafts',
+        menu: null,
+        checkbox: <input type="checkbox" aria-label={`Select ${node.name}`} />,
+      }),
+    });
+    assert({
+      given: 'Select multiple on, and pages dragged over Drafts',
+      should: 'draw a checkbox per row, press Select, and tint Drafts',
+      actual: [
+        container.querySelectorAll('tbody input[type="checkbox"]').length,
+        [...container.querySelectorAll('[role="toolbar"] button')].find((button) => button.textContent === 'Select')?.getAttribute('aria-pressed'),
+        container.querySelector('tbody tr')?.className.includes('bg-accent-soft'),
+      ],
+      expected: [3, 'true', true],
+    });
+  });
+});
+
 describe('renderFolderView() strip', () => {
   test('the folder’s name and page count, Browse files and New document', () => {
     assert({
       given: 'a folder holding three pages',
       should: 'show "<name> · <n> pages", a Browse files link to the files section and a New document button',
       actual: strip(html()),
-      expected: ['Launch · 3 pages', '/d1/files', ['New document']],
+      expected: ['Launch · 3 pages', '/d1/files', ['Select', 'New document']],
     });
   });
 
@@ -208,13 +271,14 @@ describe('renderFolderView() empty', () => {
     const empty = container.querySelector('[data-empty]');
     assert({
       given: 'an empty folder',
-      should: 'show the empty state in place of the table, with the strip still counting zero pages',
+      should: 'show the empty state with Upload files and Create page in place of the table, the strip still counting zero pages',
       actual: [
         empty?.querySelector('h2')?.textContent,
+        [...(empty?.querySelectorAll('button') ?? [])].map((button) => button.textContent),
         container.querySelector('table'),
         strip(container)[0],
       ],
-      expected: ['This folder is empty', null, 'Drafts · 0 pages'],
+      expected: ['This folder is empty', ['Upload files', 'Create page'], null, 'Drafts · 0 pages'],
     });
   });
 
@@ -245,7 +309,9 @@ describe('renderFolderView() empty', () => {
   });
 
   test('while a create is in flight', () => {
-    const button = html({ path: [drafts], creating: true }).querySelector('[role="toolbar"] button');
+    const button = [...html({ path: [drafts], creating: true }).querySelectorAll('[role="toolbar"] button')].find(
+      (candidate) => candidate.textContent === 'New document',
+    );
     assert({
       given: 'a create in this drive still waiting for the server',
       should: 'turn New document off',
@@ -261,6 +327,37 @@ describe('renderFolderView() empty', () => {
       should: 'say why, as an alert',
       actual: container.querySelector('[role="alert"]')?.textContent,
       expected: 'Could not create the page. Could not reach PageSpace.',
+    });
+  });
+
+  test('Upload files and Create page in the empty state (IMX-6.9)', () => {
+    const pressed: string[] = [];
+    const container = mount(
+      renderFolderView(
+        props({
+          path: [drafts],
+          create: () => pressed.push('create'),
+          upload: { ...props().upload, onUpload: () => pressed.push('upload') },
+        }),
+      ),
+    );
+    for (const label of ['Upload files', 'Create page']) {
+      click([...container.querySelectorAll('[data-empty] button')].find((button) => button.textContent === label) as HTMLButtonElement);
+    }
+    assert({
+      given: 'both empty-state buttons pressed',
+      should: 'open the picker, then create',
+      actual: pressed,
+      expected: ['upload', 'create'],
+    });
+  });
+
+  test('files dragged over the folder name the count and the folder (IMX-6.9)', () => {
+    assert({
+      given: 'two files over the folder',
+      should: 'say they will upload into it',
+      actual: html({ upload: { ...props().upload, dropCount: 2 } }).querySelector('section > div > div > p:last-child')?.textContent,
+      expected: 'Drop to upload 2 files into Launch',
     });
   });
 

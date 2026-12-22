@@ -13,6 +13,11 @@ import {
   folderCountClass,
   folderCreatingClass,
   folderDotClass,
+  folderDropClass,
+  folderDropNoteClass,
+  folderEmptyActionsClass,
+  folderMenuCellClass,
+  folderNameCellClass,
   folderHeadClass,
   folderHeadEndClass,
   folderKindClass,
@@ -37,7 +42,8 @@ const compile = async (classes: readonly string[]): Promise<string> => {
 
 const selectorOf = (cls: string): string => `.${cls.replace(/[:/.]/g, (char) => `\\${char}`)}`;
 
-const row = 'border-b border-hairline transition-colors duration-120 ease-standard hover:bg-surface-overlay';
+const row =
+  'border-b border-hairline outline-none transition-colors duration-120 ease-standard hover:bg-surface-overlay focus-within:bg-surface-overlay';
 
 const parts = [
   folderViewClass,
@@ -55,6 +61,12 @@ const parts = [
   folderCreatingClass,
   folderKindClass,
   folderWhenClass,
+  folderNameCellClass,
+  folderMenuCellClass,
+  folderDropClass(true),
+  folderDropClass(false),
+  folderDropNoteClass,
+  folderEmptyActionsClass,
 ];
 
 describe('folderRowClass()', () => {
@@ -62,8 +74,35 @@ describe('folderRowClass()', () => {
     assert({
       given: 'a row the drive tree lists, and a create the server has not answered',
       should: 'share one hairline-ruled row that tints on hover, fading the one still being created',
-      actual: [folderRowClass(false), folderRowClass(true)],
+      actual: [folderRowClass(false, false), folderRowClass(true, false)],
       expected: [row, `${row} opacity-60`],
+    });
+  });
+
+  test('a folder under dragged pages (IMX-6.9)', () => {
+    assert({
+      given: 'a folder row that dragged pages would drop into',
+      should: 'take the soft accent',
+      actual: folderRowClass(false, true),
+      expected: `${row} bg-accent-soft`,
+    });
+  });
+});
+
+describe('the folder’s rows, drop and empty state (IMX-6.3, 6.9)', () => {
+  test('exact classes', () => {
+    assert({
+      given: 'the name cell, the ⋯ cell, the drop border, its note and the empty actions',
+      should: 'keep the reviewed class lists',
+      actual: [folderNameCellClass, folderMenuCellClass, folderDropClass(true), folderDropClass(false), folderDropNoteClass, folderEmptyActionsClass],
+      expected: [
+        'flex h-10 items-center gap-2 px-2',
+        'h-10 w-10 pr-2 text-right',
+        'rounded-xl border-2 border-dashed border-accent',
+        'rounded-xl border-2 border-dashed border-transparent',
+        'mt-3 text-center text-xs font-medium text-accent-deep',
+        'mt-4 flex justify-center gap-2',
+      ],
     });
   });
 });
@@ -111,7 +150,7 @@ describe('folder browser parts', () => {
   });
 
   test('every class resolves against the theme', async () => {
-    const classes = [folderRowClass(false), folderRowClass(true), ...parts]
+    const classes = [folderRowClass(false, false), folderRowClass(true, true), ...parts]
       .flatMap((list) => list.split(' '))
       .filter((cls, index, all) => all.indexOf(cls) === index);
     const css = await compile(classes);

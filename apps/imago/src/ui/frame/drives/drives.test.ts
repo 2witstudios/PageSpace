@@ -34,10 +34,10 @@ describe('drivesFrom()', () => {
       should: 'keep only id, name, kind, last opened and the drive mark, with the Home drive first and the rest by name, ignoring case',
       actual: drivesFrom(body, 'home-1'),
       expected: [
-        { id: 'home-1', name: 'Home', kind: 'HOME', lastAccessedAt: null, avatarUrl: null, color: null, orgId: null },
-        { id: 'd-alpha', name: 'Alpha', kind: 'STANDARD', lastAccessedAt: null, avatarUrl: null, color: null, orgId: null },
-        { id: 'd-beta', name: 'beta', kind: 'STANDARD', lastAccessedAt: null, avatarUrl: null, color: null, orgId: null },
-        { id: 'd-zeta', name: 'zeta', kind: 'STANDARD', lastAccessedAt: null, avatarUrl: null, color: null, orgId: null },
+        { id: 'home-1', name: 'Home', kind: 'HOME', lastAccessedAt: null, avatarUrl: null, color: null, orgId: null, canManage: true },
+        { id: 'd-alpha', name: 'Alpha', kind: 'STANDARD', lastAccessedAt: null, avatarUrl: null, color: null, orgId: null, canManage: true },
+        { id: 'd-beta', name: 'beta', kind: 'STANDARD', lastAccessedAt: null, avatarUrl: null, color: null, orgId: null, canManage: true },
+        { id: 'd-zeta', name: 'zeta', kind: 'STANDARD', lastAccessedAt: null, avatarUrl: null, color: null, orgId: null, canManage: true },
       ],
     });
   });
@@ -77,7 +77,7 @@ describe('drivesFrom()', () => {
       given: 'trashed and malformed entries beside a drive',
       should: 'drop each instead of inventing a name or kind for it',
       actual: drivesFrom(body, null),
-      expected: [{ id: 'd-alpha', name: 'Alpha', kind: 'STANDARD', lastAccessedAt: null, avatarUrl: null, color: null, orgId: null }],
+      expected: [{ id: 'd-alpha', name: 'Alpha', kind: 'STANDARD', lastAccessedAt: null, avatarUrl: null, color: null, orgId: null, canManage: true }],
     });
 
     assert({
@@ -172,6 +172,22 @@ describe('drivesFrom() last access', () => {
       should: 'carry it through',
       actual: drivesFrom(body, null)?.[0]?.lastAccessedAt,
       expected: '2026-10-02T00:00:00.000Z',
+    });
+  });
+});
+
+describe('drivesFrom() — who manages a drive (IMX-6.2)', () => {
+  test('owners and admins manage; members do not', () => {
+    const body = [
+      { ...apiDrive('d-own', 'Own'), isOwned: true, role: 'OWNER' },
+      { ...apiDrive('d-admin', 'Admin'), isOwned: false, role: 'ADMIN' },
+      { ...apiDrive('d-member', 'Member'), isOwned: false, role: 'MEMBER' },
+    ];
+    assert({
+      given: 'a drive the viewer owns, one they administer and one they belong to',
+      should: 'mark the first two as managed',
+      actual: (drivesFrom(body, null) ?? []).map((drive) => [drive.id, drive.canManage === true]),
+      expected: [['d-admin', true], ['d-member', false], ['d-own', true]],
     });
   });
 });

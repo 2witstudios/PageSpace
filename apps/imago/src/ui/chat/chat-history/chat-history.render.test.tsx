@@ -136,3 +136,30 @@ describe('renderChatHistory', () => {
     });
   });
 });
+
+describe('renderChatHistory with row menus (IMX-6.5)', () => {
+  test('each row carries an "Actions for <title>" ⋯', () => {
+    const html = markup({
+      menuFor: (conversation) => [[{ kind: 'action', key: 'rename', label: `Rename ${conversation.title}`, onSelect: noop }]],
+    });
+    assert({
+      given: 'a menu for each past chat',
+      should: 'draw every row as a group item with its ⋯ named for the chat',
+      actual: [
+        /aria-label="Actions for Q3 launch"/.test(html),
+        /aria-label="Actions for Roadmap review"/.test(html),
+        (html.match(/<li class="group touch-callout-none flex items-center gap-1">/g) ?? []).length,
+      ],
+      expected: [true, true, 4],
+    });
+  });
+
+  test('no ⋯ when a row has no entries', () => {
+    assert({
+      given: 'no agent chosen yet (no entries)',
+      should: 'draw no ⋯',
+      actual: /Actions for/.test(markup({ menuFor: () => [] })),
+      expected: false,
+    });
+  });
+});

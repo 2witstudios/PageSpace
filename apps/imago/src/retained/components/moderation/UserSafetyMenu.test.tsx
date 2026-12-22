@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react"
-import { UserSafetyMenu } from "./UserSafetyMenu"
+import { UserSafetyDialogs, UserSafetyMenu } from "./UserSafetyMenu"
 
 const post = vi.fn()
 const toast = { success: vi.fn(), error: vi.fn() }
@@ -71,5 +71,29 @@ describe("UserSafetyMenu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Block" }))
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/users/u2/block"))
     await waitFor(() => expect(onBlocked).toHaveBeenCalledTimes(1))
+  })
+})
+
+describe("UserSafetyDialogs", () => {
+  afterEach(cleanup)
+
+  beforeEach(() => {
+    post.mockReset()
+    post.mockResolvedValue({})
+  })
+
+  it("opens Block from another menu and blocks on confirm, then closes", async () => {
+    const onDialogChange = vi.fn()
+    const onBlocked = vi.fn()
+    render(<UserSafetyDialogs userId="u2" displayName="Dana" dialog="block" onDialogChange={onDialogChange} onBlocked={onBlocked} />)
+    fireEvent.click(screen.getByRole("button", { name: "Block" }))
+    await waitFor(() => expect(onBlocked).toHaveBeenCalled())
+    expect(post).toHaveBeenCalledWith("/api/users/u2/block")
+    expect(onDialogChange).toHaveBeenCalledWith(null)
+  })
+
+  it("shows the Report dialog when asked for", () => {
+    render(<UserSafetyDialogs userId="u2" displayName="Dana" dialog="report" onDialogChange={vi.fn()} />)
+    expect(screen.getByRole("dialog", { name: "Report Dana" })).toBeTruthy()
   })
 })

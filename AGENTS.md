@@ -268,7 +268,7 @@ PageSpace has 17 specialized domain expert agents with deep knowledge of specifi
 
 ## 8. PLANNING & BOARD (PageSpace)
 
-Epics are planned and tracked in the **PageSpace - Dev** drive (`omziyxp4skckh7ixi2sxzhuk`) with the `pagespace` CLI and the `/task` skill. Never keep a plan or task list only in local files.
+Epics are planned and tracked in the **PageSpace** drive (`lng6q95adrfndmdnnf9z8g6p`), under its `Dev` folder, with the `pagespace` CLI and the `/task` skill. Plans, Tasks and the channels below all live there. Never keep a plan or task list only in local files.
 
 | What | Page / id |
 |------|-----------|
@@ -279,5 +279,7 @@ Epics are planned and tracked in the **PageSpace - Dev** drive (`omziyxp4skckh7i
 | Channels | Epic Updates `fo15daap3ns9hst5895qxv2a` · Incidents `oh8kvrr82mqjwtrvsxvjjdvd` |
 
 - Leaf statuses: To Do (`pending`) → Ready → In Progress → In Review → Done (`completed`); Blocked at any point. Done is granted only from an independent review record.
-- Task codes in use: `IMG` (Imago epic — `Plan — Imago` `i8mztmt39q5urnaw7y7aket4`; leaf PRs target the integration branch `pu/imago`).
+- Task codes in use:
+  - `IMG` (Imago epic — `Plan — Imago` `i8mztmt39q5urnaw7y7aket4`; leaf PRs target the integration branch `pu/imago`).
+  - `IMX` (Imago everywhere — `Plan — Imago everywhere` `cxasnpkwwpkrjzwefdpk1ny6`, board `bu3pd6vgxs97f0tti5s4pc5k` on Tasks; one PR per phase against master; ADR 0013). Deliveries are posted on Epic Updates (`pagespace channels send fo15daap3ns9hst5895qxv2a "…"`).
 - ADRs live in `docs/adr/` (next number = highest + 1).

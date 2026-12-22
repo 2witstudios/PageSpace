@@ -41,13 +41,28 @@ interface UserSafetyMenuProps {
   triggerLabel?: string;
 }
 
+/** Which of the safety dialogs is open. */
+export type UserSafetyDialog = 'report' | 'block' | null;
+
+interface UserSafetyDialogsProps {
+  userId: string;
+  displayName: string;
+  /** The conversation the report is about, when there is one. */
+  conversationId?: string;
+  onBlocked?: () => void;
+  dialog: UserSafetyDialog;
+  onDialogChange: (dialog: UserSafetyDialog) => void;
+}
+
 /**
- * Report and Block for another user (App Review Guideline 1.2). Reports go to
- * the support inbox; a block stops direct messages in both directions.
+ * The Report and Block dialogs on their own, for a menu that is not this one (an Imago DM row's
+ * menu) to open: the same requests and confirmations UserSafetyMenu makes.
  */
-export function UserSafetyMenu({ userId, displayName, conversationId, onBlocked, triggerLabel }: UserSafetyMenuProps) {
-  const [reportOpen, setReportOpen] = useState(false);
-  const [blockOpen, setBlockOpen] = useState(false);
+export function UserSafetyDialogs({ userId, displayName, conversationId, onBlocked, dialog, onDialogChange }: UserSafetyDialogsProps) {
+  const reportOpen = dialog === 'report';
+  const blockOpen = dialog === 'block';
+  const setReportOpen = (open: boolean) => onDialogChange(open ? 'report' : null);
+  const setBlockOpen = (open: boolean) => onDialogChange(open ? 'block' : null);
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -81,24 +96,6 @@ export function UserSafetyMenu({ userId, displayName, conversationId, onBlocked,
 
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label={triggerLabel ?? `More options for ${displayName}`}>
-            <MoreVertical className="h-4 w-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => setReportOpen(true)}>
-            <Flag className="h-4 w-4 mr-2" />
-            Report {displayName}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setBlockOpen(true)} className="text-destructive">
-            <Ban className="h-4 w-4 mr-2" />
-            Block {displayName}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-
       <Dialog open={reportOpen} onOpenChange={setReportOpen}>
         <DialogContent>
           <DialogHeader>
@@ -148,6 +145,43 @@ export function UserSafetyMenu({ userId, displayName, conversationId, onBlocked,
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </>
+  );
+}
+
+/**
+ * Report and Block for another user (App Review Guideline 1.2). Reports go to
+ * the support inbox; a block stops direct messages in both directions.
+ */
+export function UserSafetyMenu({ userId, displayName, conversationId, onBlocked, triggerLabel }: UserSafetyMenuProps) {
+  const [dialog, setDialog] = useState<UserSafetyDialog>(null);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label={triggerLabel ?? `More options for ${displayName}`}>
+            <MoreVertical className="h-4 w-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => setDialog('report')}>
+            <Flag className="h-4 w-4 mr-2" />
+            Report {displayName}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setDialog('block')} className="text-destructive">
+            <Ban className="h-4 w-4 mr-2" />
+            Block {displayName}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <UserSafetyDialogs
+        userId={userId}
+        displayName={displayName}
+        conversationId={conversationId}
+        onBlocked={onBlocked}
+        dialog={dialog}
+        onDialogChange={setDialog}
+      />
     </>
   );
 }
