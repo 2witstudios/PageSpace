@@ -40,6 +40,9 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-cta: var(--cta);
+  --color-cta-hover: var(--cta-hover);
+  --color-cta-foreground: var(--cta-foreground);
   --color-primary-soft: var(--primary-soft);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
@@ -71,6 +74,11 @@
   --primary: oklch(0.50 0.16 235);
   --primary-soft: oklch(0.50 0.16 235 / 0.10);
   --primary-foreground: oklch(0.98 0.005 235);
+  /* Filled buttons. The same in both themes: the dark theme's --primary is light
+     enough to read as text, which leaves a button only dark type on mid-blue. */
+  --cta: oklch(0.50 0.16 235);
+  --cta-hover: oklch(0.45 0.15 235);
+  --cta-foreground: oklch(0.99 0.003 235);
   --secondary: oklch(0.90 0.025 35);
   --secondary-foreground: oklch(0.15 0.01 220);
   --muted: oklch(0.94 0.003 230);

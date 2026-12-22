@@ -5,6 +5,7 @@ import { ImagoSWRProvider } from '@/api/swr-provider';
 import { mount, unmountAll } from '@/ui/test-support/dom';
 import { pointers } from '@/ui/chat/chat-model/fixtures';
 import { useAssistantSettingsStore } from '@/retained/stores/useAssistantSettingsStore';
+import { useMCPStore } from '@/retained/stores/useMCPStore';
 import { fakeWeb, type FakeRoute } from '@/ui/test-support/fake-web';
 import { createInitialState } from '@/ui/store/state';
 import { getUiState, setUiState, useUiState } from '@/ui/store/store';
@@ -89,6 +90,15 @@ it('creates on the first send and hands its content to the existing session pipe
   act(() => boundary.session?.onInitialSend?.(true));
   await settle();
   expect(boundary.session?.initialSend).toBeUndefined();
+});
+
+it('IMX-2.1: a local MCP server switched off in Imago’s draft composer stays off in the conversation it creates', async () => {
+  useMCPStore.setState({ perChatServerMCP: { global: { git: false } } });
+  const { container } = show(undefined, { imago: true }); await settle();
+  send(container, 'First real turn'); await settle();
+  expect(boundary.session?.conversationId).toBe('created');
+  expect(useMCPStore.getState().isServerEnabled('created', 'git')).toBe(false);
+  useMCPStore.setState({ perChatServerMCP: {} });
 });
 
 it('restores the draft when conversation creation is refused and allows a real retry', async () => {

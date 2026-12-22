@@ -33,9 +33,11 @@ test("capture og-image.png from the home hero", async ({ browser }) => {
     }
   });
   await page.goto(BASE_URL + "/", { waitUntil: "networkidle" });
+  // The phone and the App Store row hang below the window; a 630px card has no
+  // room for them, so it shows the window alone.
   // Give the hero exactly the card's height and centre its content in it.
   await page.addStyleTag({
-    content: `.lp .hero{min-height:${H}px;display:grid;align-items:center;padding:0 !important}.lp .hero-in{width:100%}`,
+    content: `.lp .hero{min-height:${H}px;display:grid;align-items:center;padding:0 !important}.lp .hero-in{width:100%}.lp .hero-app,.lp .hero-phone,.lp .hero-new{display:none}`,
   });
   // The hero plays its agent run on load (HeroDemo), so a fixed wait would bake
   // a half-drawn window into the social card for every page on the site. Wait

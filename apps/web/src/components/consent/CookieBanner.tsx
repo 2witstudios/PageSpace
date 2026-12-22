@@ -6,20 +6,21 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useConsentStore } from '@/stores/useConsentStore';
+import { V3_ACTION_COLORS } from '@/components/auth/auth-v3-styles';
 import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 
 // v3 (Imago-enabled) look, per the Cookie consent board. Classic markup keeps its own classes.
 const V3 = {
   dialog:
-    'fixed inset-x-4 bottom-4 z-[100] rounded-xl border border-[oklch(0.90_0.005_230/0.8)] bg-[oklch(0.995_0.002_240/0.95)] p-4 text-[oklch(0.15_0.01_220)] shadow-[0_10px_30px_rgb(0_0_0/0.12)] backdrop-blur-[12px]',
-  copy: 'text-[13.5px] leading-[1.55] text-[oklch(0.30_0.012_220)]',
-  panel: 'flex flex-col gap-2 rounded-[10px] bg-[oklch(0.15_0.01_220/0.035)] p-3',
+    'fixed inset-x-4 bottom-4 z-[100] rounded-xl border border-border bg-background/95 p-4 text-foreground shadow-[0_10px_30px_rgb(0_0_0/0.12)] backdrop-blur-[12px]',
+  copy: 'text-[13.5px] leading-[1.55] text-muted-foreground',
+  panel: 'flex flex-col gap-2 rounded-[10px] bg-muted/60 p-3',
   row: 'flex items-center gap-2.5',
   label: 'text-[13px] font-normal leading-[1.45]',
   button: 'h-8 rounded-lg px-3.5 text-[13px] font-medium shadow-none',
-  primary: 'bg-[oklch(0.50_0.16_235)] text-[oklch(0.98_0.005_235)] hover:bg-[oklch(0.46_0.16_235)]',
-  outline: 'border-[oklch(0.90_0.005_230)] bg-transparent text-[oklch(0.15_0.01_220)] hover:bg-[oklch(0.97_0.004_235)]',
-  ghost: 'text-[oklch(0.15_0.01_220)] hover:bg-[oklch(0.15_0.01_220/0.05)]',
+  primary: V3_ACTION_COLORS,
+  outline: 'border-border bg-transparent text-foreground hover:bg-accent',
+  ghost: 'text-foreground hover:bg-muted',
 } as const;
 
 /**

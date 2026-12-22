@@ -12,15 +12,16 @@ import { useCSRFToken } from '@/hooks/useCSRFToken';
 import type { ShareTokenInfo } from '@pagespace/lib/permissions/share-link-service';
 import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import {
-  V3_BUTTON_PRIMARY,
+  V3_PRIMARY_BUTTON,
+  V3_SECONDARY_BUTTON,
   V3_ACCENT,
-  V3_FINE,
-  V3_H1,
-  V3_LEAD,
+  V3_FINE_PRINT_BASE,
+  V3_HEADING,
+  V3_BODY,
   V3_LINK,
   V3_SPINNER,
   V3_STRONG,
-} from '@/components/auth/authCardV3';
+} from '@/components/auth/auth-v3-styles';
 
 interface DriveShareAcceptProps {
   token: string;
@@ -86,7 +87,7 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
   if (joining && isV3AuthEnabled()) {
     return (
       <div className="space-y-4">
-        <p className={V3_LEAD}>
+        <p className={V3_BODY}>
           Joining <strong className={V3_STRONG}>{driveName}</strong>…
         </p>
         <div className="flex justify-center">
@@ -99,28 +100,28 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
   if (!isAuthenticated && isV3AuthEnabled()) {
     return (
       <div>
-        <h1 className={V3_H1}>
+        <h1 className={V3_HEADING}>
           Join <span className={V3_ACCENT}>{info.driveName ?? 'this workspace'}</span>
         </h1>
-        <p className={V3_LEAD}>
+        <p className={V3_BODY}>
           <strong className={V3_STRONG}>{info.creatorName}</strong> shared an invite link. You&apos;ll join as a{' '}
           <span className={V3_STRONG}>{info.role ?? 'Member'}</span>.
         </p>
         <button
           type="button"
-          className={`${V3_BUTTON_PRIMARY} mt-6`}
+          className={`${V3_PRIMARY_BUTTON} mt-6`}
           onClick={() => router.push(`/auth/signin?next=${encodeURIComponent(`/s/${token}`)}`)}
         >
           Sign in to join
         </button>
-        <p className={`${V3_LEAD} text-center`}>
+        <p className={`${V3_BODY} text-center`}>
           New to PageSpace?{' '}
           <Link href={`/auth/signup?next=${encodeURIComponent(`/s/${token}`)}`} className={V3_LINK}>
             Create an account
           </Link>
         </p>
         <div className="mt-4 text-center">
-          <FullPageLink href="/dashboard" className={V3_FINE}>
+          <FullPageLink href="/dashboard" className={V3_FINE_PRINT_BASE}>
             Not now
           </FullPageLink>
         </div>
@@ -188,6 +189,18 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
             Not now
           </Link>
         </div>
+      </div>
+    );
+  }
+
+  if ((csrfError || error) && isV3AuthEnabled()) {
+    return (
+      <div>
+        <h1 className={V3_HEADING}>Something went wrong</h1>
+        <p className={V3_BODY} role="alert">{error ?? 'Something went wrong. Please try again.'}</p>
+        <FullPageLink href="/dashboard" className={`${V3_SECONDARY_BUTTON} mt-6`}>
+          Go to dashboard
+        </FullPageLink>
       </div>
     );
   }

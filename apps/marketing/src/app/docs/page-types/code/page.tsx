@@ -15,7 +15,7 @@ A Code page is a dedicated editor for code and other plain-text formats. It uses
 
 ## What you can do
 
-- Create a Code page from the **+** button in the sidebar or from the slash menu inside another page; pick **Code** as the type.
+- Create a Code page from the **+** button in the **Pages** list or from the slash menu inside another page; pick **Code** as the type.
 - Write, paste, and edit code with Monaco's editing surface — multi-cursor, column selection, bracket matching, code folding, and a minimap are all on by default.
 - Pick a language from the toolbar dropdown to set highlighting — 25 options ship in: JavaScript, TypeScript, Python, Go, Rust, Java, C, C++, C#, Ruby, PHP, Swift, Kotlin, SQL, Shell, HTML, CSS, SCSS, JSON, YAML, XML, GraphQL, Markdown, **SudoLang**, and **plain text** if you just want a text buffer.
 - Name the page with a file extension like \`deploy.sh\` or \`parser.ts\` and the language is detected for you; change it any time from the dropdown.

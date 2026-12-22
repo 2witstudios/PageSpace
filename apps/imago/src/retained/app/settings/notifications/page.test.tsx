@@ -60,7 +60,7 @@ const respondWithEmailPrefs = (overrides: Partial<Record<(typeof ALL_TYPES)[numb
 
 const setPopupLevel = (level: ToastNotificationLevel) => {
   const updateLevel = vi.fn(async () => undefined);
-  toastMock.mockReturnValue({ level, isLoading: false, updateLevel });
+  toastMock.mockReturnValue({ level, isLoading: false, isSaved: true, updateLevel });
   return updateLevel;
 };
 

@@ -3,7 +3,7 @@
  * classic card renders exactly as before when Imago is off.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const { mockInAppSpy, mockIsCapacitorApp, mockOnPrem, mockToastError, mockToastInfo, mockParams } =
   vi.hoisted(() => ({
@@ -54,7 +54,11 @@ vi.mock('../useSigninRecovery', () => ({ useSigninRecovery: () => ({ recovering:
 vi.mock('@/components/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/auth')>()),
   GoogleOneTap: () => null,
-  MagicLinkForm: () => <div data-testid="magic-link-form" />,
+  MagicLinkForm: ({ onSentChange }: { onSentChange?: (sent: boolean) => void }) => (
+    <div data-testid="magic-link-form">
+      <button type="button" onClick={() => onSentChange?.(true)}>simulate sent</button>
+    </div>
+  ),
   PasskeyLoginButton: ({ className }: { className?: string }) => (
     <button type="button" className={className}>
       Sign in with Passkey
@@ -83,7 +87,8 @@ describe('sign-in page — v3 frame (Imago enabled)', () => {
     render(<SignInPage />);
 
     const heading = await screen.findByRole('heading', { name: 'Welcome back' });
-    expect(heading).toHaveClass('text-[28px]', 'text-left');
+    expect(heading).toHaveClass('text-[28px]');
+    expect(heading.parentElement).toHaveClass('text-left');
     expect(screen.getByText('Sign in to your workspace')).toBeInTheDocument();
 
     const passkey = screen.getByRole('button', { name: 'Sign in with Passkey' });
@@ -95,10 +100,18 @@ describe('sign-in page — v3 frame (Imago enabled)', () => {
     expect(google.compareDocumentPosition(apple) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     expect(google).toHaveClass('h-10', 'rounded-[10px]');
-    expect(passkey).toHaveClass('bg-[oklch(0.50_0.16_235)]');
     expect(screen.getByRole('button', { name: 'Or use a magic link' })).toHaveClass('h-9');
     expect(screen.getByRole('button', { name: 'Cookie preferences' })).toBeInTheDocument();
     expect(screen.queryByTestId('magic-link-form')).not.toBeInTheDocument();
+  });
+
+  it('given the cloud default, states the terms once', async () => {
+    render(<SignInPage />);
+
+    await screen.findByRole('heading', { name: 'Welcome back' });
+    expect(screen.getAllByRole('link', { name: 'Terms' })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Privacy Policy' })).toHaveLength(1);
+    expect(screen.getByText(/By continuing with Google or Apple/)).toBeInTheDocument();
   });
 
   it('given magic_link_expired, shows the status pill with the board copy and no sonner toast', async () => {
@@ -139,6 +152,17 @@ describe('sign-in page — v3 frame (Imago enabled)', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Contact your administrator for an account.');
     expect(screen.queryByRole('button', { name: 'Continue with Google' })).not.toBeInTheDocument();
   });
+
+  it('given a magic link was sent, gives the check-your-email confirmation the whole card', async () => {
+    render(<SignInPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Or use a magic link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'simulate sent' }));
+
+    expect(screen.getByTestId('magic-link-form')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Welcome back' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continue with Google' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Sign up' })).not.toBeInTheDocument();
+  });
 });
 
 describe('sign-in page — classic frame (Imago off) is unchanged', () => {
@@ -158,6 +182,7 @@ describe('sign-in page — classic frame (Imago off) is unchanged', () => {
     const heading = await screen.findByRole('heading', { name: 'Welcome back' });
     expect(heading).toHaveClass('text-3xl', 'tracking-tight');
     expect(heading.parentElement).toHaveClass('text-center');
+    expect(screen.getAllByRole('link', { name: 'Terms' })).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Continue with Google' })).not.toHaveClass('h-10');
     expect(screen.getByRole('button', { name: 'Or use a magic link' })).toHaveClass('py-2');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
@@ -181,5 +206,14 @@ describe('sign-in page — classic frame (Imago off) is unchanged', () => {
     expect(alert).toHaveTextContent('Google sign-in is blocked in Instagram');
     expect(alert.compareDocumentPosition(screen.getByRole('heading', { name: 'Welcome back' })) &
       Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('given a magic link was sent, keeps the rest of the page', async () => {
+    render(<SignInPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Or use a magic link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'simulate sent' }));
+
+    expect(screen.getByTestId('magic-link-form')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
   });
 });

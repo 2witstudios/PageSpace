@@ -3,6 +3,9 @@
 import { useEffect, useId, useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { V3_HEADING, authPrimaryClass } from '@/components/auth/auth-v3-styles';
+import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
+import { cn } from '@/lib/utils';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useEditingStore } from '@/stores/useEditingStore';
@@ -53,7 +56,7 @@ export function AgentSecretReveal({ agentId, secret, redirectUrl, sessionStarted
   return (
     <section aria-labelledby="agent-secret-heading" className="space-y-5" data-testid="agent-secret-reveal">
       <div className="space-y-2">
-        <h1 id="agent-secret-heading" className="flex items-center gap-2 text-2xl font-bold tracking-tight">
+        <h1 id="agent-secret-heading" className={cn('flex items-center gap-2', isV3AuthEnabled() ? V3_HEADING : 'text-2xl font-bold tracking-tight')}>
           <KeyRound className="h-5 w-5" aria-hidden="true" />
           Save your agent secret
         </h1>
@@ -85,7 +88,7 @@ export function AgentSecretReveal({ agentId, secret, redirectUrl, sessionStarted
         <Label htmlFor="agent-secret-saved">I have saved my secret</Label>
       </div>
 
-      <Button type="button" className="w-full" disabled={!saved} onClick={() => onContinue(redirectUrl)}>
+      <Button type="button" className={cn('w-full', authPrimaryClass())} disabled={!saved} onClick={() => onContinue(redirectUrl)}>
         Continue
       </Button>
     </section>

@@ -14,6 +14,7 @@ const ANDROID_SHELL =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36';
 const DESKTOP_SHELL =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) PageSpace/1.4.0 Chrome/130.0.0.0 Electron/33.0.0 Safari/537.36';
+const CODER_SHELL = DESKTOP_SHELL.replace('PageSpace/', 'PageSpaceCoder/');
 
 const request = (overrides: Partial<DashboardRequest> = {}): DashboardRequest => ({
   pathname: '/dashboard',
@@ -60,7 +61,6 @@ describe('decideDashboardRoute', () => {
     ['it has no Sec-Fetch-Dest', { fetchDest: null }],
     ['it is a POST', { method: 'POST' }],
     ['it is an iframe load', { fetchDest: 'iframe' }],
-    ['it is the desktop app', { userAgent: DESKTOP_SHELL }],
     ['the person chose Classic', { uiChoice: 'classic' }],
     ['Imago has no equivalent', { pathname: '/dashboard/drive1/settings/environments' }],
     ['it opens a Global Assistant conversation', { search: '?c=conv1' }],
@@ -68,6 +68,24 @@ describe('decideDashboardRoute', () => {
     ['it carries an emailed step-up', { search: '?reauthenticate=1' }],
   ])('given %s, should pass', (_name, overrides: Partial<DashboardRequest>) => {
     expect(decideDashboardRoute(request(overrides))).toEqual({ kind: 'pass' });
+  });
+
+  it.each([
+    ['PageSpace', DESKTOP_SHELL, '/dashboard', '/imago'],
+    ['PageSpace Coder', CODER_SHELL, '/dashboard/agents', '/imago/account/agents'],
+    ['a deep link in PageSpace', DESKTOP_SHELL, '/dashboard/drive1/page1', '/imago/drive1/files/page1'],
+  ])('given the desktop app (%s), should send it to Imago (IMX-2.1)', (_name, userAgent, pathname, location) => {
+    expect(decideDashboardRoute(request({ userAgent, pathname }))).toEqual({ kind: 'imago', location });
+  });
+
+  it('given the desktop app whose person chose Classic, should keep it on classic at every launch', () => {
+    expect(decideDashboardRoute(request({ userAgent: DESKTOP_SHELL, uiChoice: 'classic' }))).toEqual({ kind: 'pass' });
+  });
+
+  it('given the desktop menu\'s "Edit permissions" page, should open the computer in Imago', () => {
+    expect(
+      decideDashboardRoute(request({ userAgent: DESKTOP_SHELL, pathname: '/dashboard/drive1/settings/environments', search: '?env=env1' })),
+    ).toEqual({ kind: 'imago', location: '/imago/account/local-envs?env=env1' });
   });
 
   it('given an unrecognised cookie value, should still send it to Imago', () => {
@@ -88,11 +106,15 @@ describe('decideDashboardRoute', () => {
       ).toEqual({ kind: 'choose-classic', location: '/dashboard/drive1?invited=1' });
     });
 
-    it.each([
-      ['Imago is not served here', { imagoServed: false }],
-      ['it is the desktop app, which stays on classic anyway', { userAgent: DESKTOP_SHELL }],
-    ])('given %s, should pass', (_name, overrides: Partial<DashboardRequest>) => {
-      expect(decideDashboardRoute(request({ search: '?ui=classic', ...overrides }))).toEqual({ kind: 'pass' });
+    it('given the desktop app, should remember Classic there too', () => {
+      expect(decideDashboardRoute(request({ search: '?ui=classic', userAgent: DESKTOP_SHELL }))).toEqual({
+        kind: 'choose-classic',
+        location: '/dashboard',
+      });
+    });
+
+    it('given Imago is not served here, should pass', () => {
+      expect(decideDashboardRoute(request({ search: '?ui=classic', imagoServed: false }))).toEqual({ kind: 'pass' });
     });
   });
 
@@ -110,10 +132,14 @@ describe('decideDashboardRoute', () => {
       ).toEqual({ kind: 'choose-imago', location: '/imago/drive1/tasks?x=1' });
     });
 
+    it('given Imago is not served here, should stay on classic, never open its 404 (IMX-2.4)', () => {
+      expect(decideDashboardRoute(request({ search: '?ui=imago', imagoServed: false }))).toEqual({ kind: 'pass' });
+    });
+
     it.each([
-      ['Imago is not yet flagged on for web', { imagoServed: false }],
-      ['it is the desktop app', { userAgent: DESKTOP_SHELL }],
-    ])('given %s, should still honour the explicit choice', (_name, overrides: Partial<DashboardRequest>) => {
+      ['the desktop app', { userAgent: DESKTOP_SHELL }],
+      ['a mobile shell', { userAgent: IOS_SHELL }],
+    ])('given %s, should honour the explicit choice', (_name, overrides: Partial<DashboardRequest>) => {
       expect(decideDashboardRoute(request({ search: '?ui=imago', ...overrides }))).toEqual({
         kind: 'choose-imago',
         location: '/imago',

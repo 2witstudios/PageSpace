@@ -1,5 +1,5 @@
 import * as os from 'node:os';
-import { app, ipcMain, session, shell } from 'electron';
+import { app, ipcMain, shell } from 'electron';
 import { store } from './store';
 import { getAppOrigin, getStartUrl } from './app-url';
 import { mainWindow, setCachedSession } from './state';
@@ -9,7 +9,7 @@ import { getWSClient } from './ws-client';
 import { logger } from './logger';
 import { getErrorMessage } from './error-utils';
 import { clearAuthSession, type StoredAuthSession } from './auth-storage';
-import { commitAuthSession, restoreSessionCookie } from './session-cookie';
+import { clearCookiesKeepingUiChoice, commitAuthSession, restoreSessionCookie } from './session-cookie';
 import { getMachineIdentifier, getOrLoadSession, withAuthSessionMutation } from './auth-session';
 import { getPowerState } from './power-monitor';
 import { triggerMCPStatusBroadcast } from './mcp-status';
@@ -145,7 +145,7 @@ export function registerIPCHandlers(): void {
         await whileBridges(async () => {
           await clearAuthSession();
           setCachedSession(null);
-          await session.defaultSession.clearStorageData({ storages: ['cookies'] });
+          await clearCookiesKeepingUiChoice();
         });
 
         if (mainWindow && !mainWindow.isDestroyed()) {

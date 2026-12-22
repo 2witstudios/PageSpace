@@ -28,7 +28,7 @@ describe('cookie banner — v3 frame', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Cookie consent' });
     expect(dialog).toHaveClass('inset-x-4', 'bottom-4', 'rounded-xl');
     expect(dialog).not.toHaveClass('border-t');
-    expect(screen.getByRole('button', { name: 'Accept all' })).toHaveClass('bg-[oklch(0.50_0.16_235)]');
+    expect(screen.getByRole('button', { name: 'Accept all' })).toHaveClass('bg-auth-action');
   });
 
   it('given Customize then Save choices, keeps the three checkboxes and persists the decision', async () => {
