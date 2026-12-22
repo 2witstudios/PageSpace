@@ -43,6 +43,7 @@ function warmStartHandler(): (event: { url: string }) => void {
 describe('DeepLinkHandler', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    sessionStorage.clear();
     mockIsCapacitorApp.mockReturnValue(true);
     mockGetLaunchUrl.mockResolvedValue(null);
     mockAddListener.mockResolvedValue({ remove: mockRemove });
@@ -129,6 +130,34 @@ describe('DeepLinkHandler', () => {
     await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1));
     warmStartHandler()({ url: 'https://pagespace.ai/invite/dup' });
     expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a link an earlier document already opened, should not open it again', async () => {
+    // getLaunchUrl() answers with the same URL for the life of the app process, and
+    // Imago and the sign-in pages are separate documents: without a memory that
+    // outlives the page, landing on Imago after an invite would reopen the invite.
+    mockGetLaunchUrl.mockResolvedValue({ url: 'https://pagespace.ai/invite/once' });
+    const first = render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockGetLaunchUrl).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('given the person taps the same link again in a later document, should open it', async () => {
+    const first = render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockAddListener).toHaveBeenCalled());
+    warmStartHandler()({ url: 'https://pagespace.ai/invite/again' });
+    first.unmount();
+    mockAddListener.mockClear();
+
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockAddListener).toHaveBeenCalled());
+    warmStartHandler()({ url: 'https://pagespace.ai/invite/again' });
+    expect(mockPush).toHaveBeenCalledTimes(2);
   });
 
   it('removes the listener on unmount', async () => {

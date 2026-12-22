@@ -1,20 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
   decideDashboardRoute,
-  isEmbeddedMobileWebView,
   type DashboardRequest,
 } from '../dashboard-redirect';
 
 const CHROME_MAC =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const SAFARI_MAC =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15';
-const SAFARI_IPHONE =
-  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
-const CHROME_IPHONE =
-  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1';
-const CHROME_ANDROID =
-  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 const IOS_SHELL =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
 const IPAD_SHELL_DESKTOP_MODE =
@@ -35,27 +26,6 @@ const request = (overrides: Partial<DashboardRequest> = {}): DashboardRequest =>
   ...overrides,
 });
 
-describe('isEmbeddedMobileWebView', () => {
-  it.each([
-    ['the iOS shell (WKWebView)', IOS_SHELL],
-    ['the iPad shell in desktop mode', IPAD_SHELL_DESKTOP_MODE],
-    ['the Android shell (WebView)', ANDROID_SHELL],
-  ])('given %s, should be true', (_name, ua) => {
-    expect(isEmbeddedMobileWebView(ua)).toBe(true);
-  });
-
-  it.each([
-    ['Chrome on macOS', CHROME_MAC],
-    ['Safari on macOS', SAFARI_MAC],
-    ['Safari on iPhone', SAFARI_IPHONE],
-    ['Chrome on iPhone', CHROME_IPHONE],
-    ['Chrome on Android', CHROME_ANDROID],
-    ['no user agent', null],
-  ])('given %s, should be false', (_name, ua) => {
-    expect(isEmbeddedMobileWebView(ua)).toBe(false);
-  });
-});
-
 describe('decideDashboardRoute', () => {
   it('given a browser page load of /dashboard with Imago served, should send it to /imago', () => {
     expect(decideDashboardRoute(request())).toEqual({ kind: 'imago', location: '/imago' });
@@ -65,6 +35,18 @@ describe('decideDashboardRoute', () => {
     expect(
       decideDashboardRoute(request({ pathname: '/dashboard/drive1/page1', search: '?conversationId=c1' })),
     ).toEqual({ kind: 'imago', location: '/imago/drive1/files/page1?conversationId=c1' });
+  });
+
+  it.each([
+    ['the iOS shell', IOS_SHELL],
+    ['the iPad shell in desktop mode', IPAD_SHELL_DESKTOP_MODE],
+    ['the Android shell', ANDROID_SHELL],
+  ])('given a page load in %s, should send it to Imago like a browser (IMX-2.2)', (_name, userAgent) => {
+    expect(decideDashboardRoute(request({ pathname: '/dashboard/drive1', userAgent }))).toEqual({
+      kind: 'imago',
+      location: '/imago/drive1',
+    });
+    expect(decideDashboardRoute(request({ userAgent, uiChoice: 'classic' }))).toEqual({ kind: 'pass' });
   });
 
   it('given an App Router soft navigation (Sec-Fetch-Dest: empty; Next strips RSC before middleware), should pass', () => {
@@ -79,8 +61,6 @@ describe('decideDashboardRoute', () => {
     ['it is a POST', { method: 'POST' }],
     ['it is an iframe load', { fetchDest: 'iframe' }],
     ['it is the desktop app', { userAgent: DESKTOP_SHELL }],
-    ['it is the iOS shell', { userAgent: IOS_SHELL }],
-    ['it is the Android shell', { userAgent: ANDROID_SHELL }],
     ['the person chose Classic', { uiChoice: 'classic' }],
     ['Imago has no equivalent', { pathname: '/dashboard/drive1/settings/environments' }],
     ['it opens a Global Assistant conversation', { search: '?c=conv1' }],

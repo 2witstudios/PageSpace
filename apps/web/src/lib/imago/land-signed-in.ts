@@ -1,4 +1,3 @@
-import { isCapacitorApp } from '@/lib/capacitor-bridge';
 import { isElectron } from '@/lib/utils/utils';
 
 type LandingRouter = { readonly push: (href: string) => void; readonly replace: (href: string) => void };
@@ -36,8 +35,8 @@ export type LandSignedInOptions = {
   readonly router: LandingRouter;
   /** `replace` (the default) leaves no history entry for the page being left. */
   readonly history?: 'push' | 'replace';
-  /** The Capacitor or desktop shell. Defaults to detecting it. */
-  readonly nativeShell?: boolean;
+  /** The Electron desktop app. Defaults to detecting it. */
+  readonly desktopShell?: boolean;
   readonly location?: LandingLocation;
   readonly windowHistory?: LandingHistory;
   /** Holds the one-shot marker. `null` means no storage: the router fallback is used. */
@@ -83,16 +82,17 @@ const claimForcedLoad = (storage: LandingStorage | null, href: string, now: numb
 /**
  * Leave a sign-in or edge page for a signed-in destination (usually /dashboard…).
  *
- * In a browser this is a full page load, so web's middleware sees a document request and
- * can forward /dashboard to Imago (IMX-1.1, IMX-1.3): it cannot see an App Router soft
- * navigation as one, because Next strips the RSC header before middleware runs. The
- * Capacitor and desktop shells keep the router: they stay on classic in phase 1, and in the
- * Capacitor WebView a top-level load outside /dashboard blanks the screen (MagicLinkRedeem).
+ * In a browser and in the iOS and Android shells this is a full page load, so web's
+ * middleware sees a document request and can forward /dashboard to Imago (IMX-1.1, IMX-1.3):
+ * it cannot see an App Router soft navigation as one, because Next strips the RSC header
+ * before middleware runs. It is also the only way to reach /imago itself, which is another
+ * Next app this router has no routes for. The shells keep the load in their WebView because
+ * `allowNavigation` lists pagespace.ai (apps/ios and apps/android capacitor.config.ts).
+ * The desktop app keeps the router: it stays on classic until IMX-2.1.
  */
 export function landSignedIn(destination: string, options: LandSignedInOptions): void {
   const history = options.history ?? 'replace';
-  const nativeShell = options.nativeShell ?? (isCapacitorApp() || isElectron());
-  if (nativeShell) {
+  if (options.desktopShell ?? isElectron()) {
     if (history === 'push') options.router.push(destination);
     else options.router.replace(destination);
     return;

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { deepLinkStorage, markDeepLinkHandled, wasDeepLinkHandled } from '@pagespace/lib/imago/handled-deep-links';
 import { isCapacitorApp } from '@/retained/lib/capacitor-bridge';
 import { openExternalUrl } from '@/retained/lib/navigation/app-navigation';
 import { resolveDeepLink } from './deep-links';
@@ -32,6 +33,7 @@ export function DeepLinkHandler() {
       lastHandled = url;
       const target = resolveDeepLink(url);
       if (!target) return;
+      markDeepLinkHandled(deepLinkStorage(), url);
       if (target.kind === 'route') {
         window.location.assign(target.path);
         return;
@@ -52,6 +54,8 @@ export function DeepLinkHandler() {
         }
         cleanup = () => void listener.remove();
         const launch = await App.getLaunchUrl();
+        // It keeps answering with a link an earlier document already opened.
+        if (launch?.url && wasDeepLinkHandled(deepLinkStorage(), launch.url)) return;
         handle(launch?.url);
       } catch {
         // Plugin unavailable: expected on the web, and never fatal.

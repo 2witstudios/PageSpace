@@ -324,13 +324,13 @@ describe('middleware — CORS for Bearer-authenticated API routes', () => {
   });
 });
 
-// The iOS shell remote-loads https://pagespace.ai/dashboard. Capacitor's
+// iOS builds before IMX-2.2 remote-load https://pagespace.ai/dashboard. Capacitor's
 // WKNavigationDelegate cancels any top-level navigation whose URL does not start
 // with that exact string and opens it in system Safari instead, leaving the
 // WebView with no document — the black screen on every cold launch with no
 // session cookie. A *redirect* to /auth/signin trips that. A *rewrite* is not a
 // navigation at all, so the signin page renders in place and the shell survives.
-// This is scoped to /dashboard (the shell's only entry point); everywhere else
+// This is scoped to /dashboard (those builds' only entry point); everywhere else
 // must keep the honest redirect and its correct URL bar.
 describe('middleware — unauthenticated /dashboard rewrites instead of redirecting', () => {
   beforeEach(() => {
@@ -715,6 +715,17 @@ describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () 
     const res = await middleware(buildRequest('/dashboard?ui=imago', { ...BROWSER, cookie: 'ps_ui=classic' }));
     expect(res.headers.get('location')).toBe('http://localhost/imago');
     expect(res.headers.get('set-cookie') ?? '').toMatch(/ps_ui=;.*(Max-Age=0|Expires=Thu, 01 Jan 1970)/);
+  });
+
+  it('given the iOS app, should redirect to Imago as a browser does (IMX-2.2)', async () => {
+    const res = await middleware(
+      buildRequest('/dashboard', {
+        ...BROWSER,
+        'user-agent':
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+      }),
+    );
+    expect(res.headers.get('location')).toBe('http://localhost/imago');
   });
 
   it('given the desktop app, should serve classic', async () => {

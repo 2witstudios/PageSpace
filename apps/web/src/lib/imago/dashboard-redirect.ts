@@ -17,25 +17,6 @@ export const UI_CHOICE_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 180;
  */
 export const UI_CHOICE_PARAM = 'ui';
 
-/**
- * True for the Capacitor iOS and Android shells, which must stay on classic
- * until phase 2 (DEC-X9). Neither shell adds its own user-agent token
- * (apps/ios and apps/android capacitor.config.ts set no appendUserAgent), so
- * this relies on what their WebViews send:
- *  - Android WebView marks itself with `; wv)` (Android's documented WebView token).
- *  - iOS WKWebView sends Safari's UA without the `Safari/` product token, which
- *    Safari and every iOS browser built on it (CriOS, FxiOS, EdgiOS) include. An
- *    iPad shell in desktop mode sends a Macintosh UA, likewise without `Safari/`.
- * Other in-app WebViews (a mail app's link viewer) also match and stay on
- * classic: the conservative side, since they keep working there.
- */
-export function isEmbeddedMobileWebView(userAgent: string | null | undefined): boolean {
-  if (!userAgent) return false;
-  if (/;\s?wv\)/.test(userAgent)) return true;
-  const appleWebKit = /AppleWebKit\//.test(userAgent) && !/Safari\//.test(userAgent);
-  return appleWebKit && /(iPhone|iPad|iPod|Macintosh)/.test(userAgent);
-}
-
 export type DashboardRequest = {
   readonly pathname: string;
   /** The raw query string, with its leading `?` (or empty). */
@@ -81,9 +62,11 @@ const isNavigation = (req: DashboardRequest): boolean =>
  *
  * It sends the browser to Imago only when every one of these holds: this
  * deployment serves Imago (runtime IMAGO_ENABLED, so tenants and on-prem stay
- * on classic), the request is a navigation, it is not the desktop app or a
- * mobile shell (both move in phase 2), the person has not chosen Classic, and
- * Imago has an equivalent screen. The query string is kept.
+ * on classic), the request is a navigation, it is not the desktop app (which
+ * moves separately, IMX-2.1), the person has not chosen Classic, and Imago has an
+ * equivalent screen. The query string is kept. The iOS and Android shells are
+ * treated as browsers (IMX-2.2): installed builds that still start at /dashboard
+ * reach Imago through this redirect.
  *
  * The two switch links are answered first: `?ui=imago` (classic's Try Imago) forgets a
  * Classic choice and goes to Imago; `?ui=classic` (Imago's Classic link) remembers it.
@@ -105,7 +88,7 @@ export function decideDashboardRoute(req: DashboardRequest): DashboardRoute {
   }
 
   if (!req.imagoServed) return PASS;
-  if (isElectronShell(req.userAgent) || isEmbeddedMobileWebView(req.userAgent)) return PASS;
+  if (isElectronShell(req.userAgent)) return PASS;
   if (choice === 'classic') return { kind: 'choose-classic', location: `${req.pathname}${search}` };
   if (req.uiChoice === UI_CHOICE_CLASSIC) return PASS;
   const location = imagoPathForClassic(req.pathname, req.search);

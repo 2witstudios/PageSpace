@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { deepLinkStorage, markDeepLinkHandled, wasDeepLinkHandled } from '@pagespace/lib/imago/handled-deep-links';
 import { isCapacitorApp } from '@/lib/capacitor-bridge';
 import { resolveDeepLink } from '@/lib/navigation/deep-links';
 import { openExternalUrl } from '@/lib/navigation/app-navigation';
@@ -11,19 +12,16 @@ import { openExternalUrl } from '@/lib/navigation/app-navigation';
  *
  * Both halves are required and they are not interchangeable:
  *
- * - **Cold start** — the shell launches, loads `server.url` (`/dashboard`), and
- *   the link is only recoverable from `App.getLaunchUrl()`.
+ * - **Cold start** — the shell launches, loads its start page (`/imago`, which sends a
+ *   signed-out person here to sign in), and the link is only recoverable from
+ *   `App.getLaunchUrl()`. Imago's own DeepLinkHandler does the same when signed in.
  * - **Warm start** — the app is already running. `Bridge.onNewIntent` (Android)
  *   and the iOS equivalent only *notify plugins*; neither calls `loadUrl`. So
  *   without a listener the WebView simply stays where it was and nothing at all
  *   happens.
  *
- * Navigation goes through the router, never `window.location`: in the iOS shell
- * a top-level location change is handed to Capacitor's `WKNavigationDelegate`,
- * which cancels anything outside `server.url`'s `/dashboard` prefix and opens
- * system Safari, blanking the WebView. `/invite/*` is outside that prefix, so
- * `window.location` would be exactly the wrong tool. A router transition is
- * pushState and never reaches the delegate.
+ * Navigation goes through the router: both targets are pages of this app, so it
+ * is a soft transition with no page load.
  */
 export function DeepLinkHandler() {
   const router = useRouter();
@@ -43,6 +41,7 @@ export function DeepLinkHandler() {
       lastHandled = url;
       const target = resolveDeepLink(url);
       if (!target) return;
+      markDeepLinkHandled(deepLinkStorage(), url);
       if (target.kind === 'route') {
         router.push(target.path);
         return;
@@ -70,6 +69,8 @@ export function DeepLinkHandler() {
         // Cold start: the launch URL is already spent by the time we mount, so
         // it is only recoverable here — the listener never sees it.
         const launch = await App.getLaunchUrl();
+        // It keeps answering with a link an earlier document already opened.
+        if (launch?.url && wasDeepLinkHandled(deepLinkStorage(), launch.url)) return;
         handle(launch?.url);
       } catch {
         // Plugin unavailable — expected on web, and never fatal.
