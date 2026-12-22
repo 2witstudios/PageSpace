@@ -57,7 +57,7 @@ export const V3_SECONDARY_BUTTON = `${BUTTON} border border-border bg-background
 
 /** The quiet text button under a page's main actions ("Or use a magic link", "Skip for now"). */
 export const V3_QUIET_BUTTON =
-  'flex h-9 w-full items-center justify-center gap-2 rounded-[10px] text-[13px] text-muted-foreground transition-colors hover:text-foreground';
+  'flex h-9 w-full items-center justify-center gap-2 rounded-[10px] text-[13px] text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none';
 
 export const V3_SPINNER =
   'size-5 animate-spin rounded-full border-2 border-primary border-t-transparent';

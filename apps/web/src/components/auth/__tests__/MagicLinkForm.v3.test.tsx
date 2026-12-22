@@ -119,6 +119,7 @@ describe('MagicLinkForm — v3 (Imago enabled)', () => {
 
       expect(screen.getByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /^resend/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /try a different email/i })).toBeDisabled();
       expect(onSentChange).not.toHaveBeenCalledWith(false);
 
       await act(async () => { finishResend(jsonResponse(200, { message: 'sent' })); });

@@ -106,15 +106,15 @@ export function ClaimFlow({ initialUserCode }: ClaimFlowProps) {
         <Heading className={v3 ? V3_HEADING : 'text-lg font-semibold'}>Claim this agent</Heading>
         <dl className={v3 ? 'mt-6 overflow-hidden rounded-xl border border-border bg-background divide-y' : 'mt-4 rounded border divide-y'}>
           <div className={rowClass}>
-            <dt className="text-muted-foreground">Name</dt>
+            <dt className="shrink-0 text-muted-foreground">Name</dt>
             <dd className="font-medium">{data.agent.name}</dd>
           </div>
           <div className={rowClass}>
-            <dt className="text-muted-foreground">Created</dt>
+            <dt className="shrink-0 text-muted-foreground">Created</dt>
             <dd>{formatCreated(data.agent.createdAt)}</dd>
           </div>
           <div className={rowClass}>
-            <dt className="text-muted-foreground">Source</dt>
+            <dt className="shrink-0 text-muted-foreground">Source</dt>
             <dd>{data.agent.source ?? 'Not stated'}</dd>
           </div>
         </dl>

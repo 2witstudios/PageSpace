@@ -229,7 +229,8 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
             >
               {cooldownSeconds > 0 ? `Resend in ${cooldownSeconds}s` : 'Resend link'}
             </Button>
-            <button type="button" className={V3_QUIET_BUTTON} onClick={handleReset}>
+            {/* Off during a resend: its late reply would replace the emptied form with this card. */}
+            <button type="button" className={V3_QUIET_BUTTON} disabled={isResending} onClick={handleReset}>
               <ArrowLeft className="h-4 w-4" />
               Try a different email
             </button>
@@ -293,6 +294,7 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
             type="button"
             variant="ghost"
             className="w-full"
+            disabled={isResending}
             onClick={handleReset}
           >
             <ArrowLeft className="mr-2 h-4 w-4" />
