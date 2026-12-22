@@ -1,0 +1,73 @@
+import { afterAll, beforeEach, describe, test, vi } from 'vitest';
+import { assert } from 'riteway/vitest';
+import { createId } from '@paralleldrive/cuid2';
+import { isRedirectError } from 'next/dist/client/components/redirect-error';
+import { getURLFromRedirectError } from 'next/dist/client/components/redirect';
+import { db, pool } from '@pagespace/db/db';
+import { eq } from '@pagespace/db/operators';
+import { users } from '@pagespace/db/schema/auth';
+import { conversations } from '@pagespace/db/schema/conversations';
+import { factories } from '@pagespace/db/test/factories';
+
+// getViewer() is proven in lib/auth/get-viewer.integration.test.ts; the lookup here is real.
+const getViewer = vi.hoisted(() => vi.fn());
+vi.mock('server-only', () => ({}));
+vi.mock('@/imago/lib/auth/get-viewer', () => ({ getViewer }));
+const getHomeDrive = vi.hoisted(() => vi.fn());
+vi.mock('@pagespace/lib/services/drive-service', () => ({ getHomeDrive }));
+vi.mock('@/imago/ui/tools/agents/open-conversation', () => ({ OpenConversation: () => null }));
+
+const { default: ConversationLink } = await import('./page');
+
+const visit = async (conversationId: string): Promise<unknown> => {
+  try {
+    const page = await ConversationLink({ params: Promise.resolve({ conversationId }) });
+    return (page as { props: unknown }).props;
+  } catch (error) {
+    if (isRedirectError(error)) return getURLFromRedirectError(error);
+    throw error;
+  }
+};
+
+const owned: string[] = [];
+const conversation = async (userId: string, type: string, contextId: string | null, isActive = true): Promise<string> => {
+  const id = createId();
+  await db.insert(conversations).values({ id, userId, type, contextId, title: 'Private title', isActive });
+  return id;
+};
+
+describe('/imago/c/<conversation>', () => {
+  beforeEach(() => { getHomeDrive.mockResolvedValue({ id: 'home-1' }); });
+  afterAll(async () => {
+    for (const id of owned) await db.delete(users).where(eq(users.id, id));
+    await pool.end();
+  });
+
+  test('whose conversation it is', async () => {
+    const viewer = await factories.createUser();
+    const other = await factories.createUser();
+    owned.push(viewer.id, other.id);
+    getViewer.mockResolvedValue({ userId: viewer.id });
+    const mine = await conversation(viewer.id, 'global', null);
+    const agents = await conversation(viewer.id, 'page', 'agent-1');
+    const theirs = await conversation(other.id, 'global', null);
+    const deleted = await conversation(viewer.id, 'global', null, false);
+    const api = await conversation(viewer.id, 'client', null);
+
+    assert({
+      given: 'the viewer’s own conversations',
+      should: 'open each, with its agent when it has one',
+      actual: [await visit(mine), await visit(agents)],
+      expected: [
+        { homeDriveId: 'home-1', conversationId: mine, agentPageId: null },
+        { homeDriveId: 'home-1', conversationId: agents, agentPageId: 'agent-1' },
+      ],
+    });
+    assert({
+      given: 'an id that is missing, somebody else’s, deleted, or an API one',
+      should: 'open Home, the same answer for each',
+      actual: [await visit(createId()), await visit(theirs), await visit(deleted), await visit(api)],
+      expected: ['/imago', '/imago', '/imago', '/imago'],
+    });
+  });
+});

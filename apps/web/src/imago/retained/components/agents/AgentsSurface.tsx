@@ -10,8 +10,6 @@ import { gridPanesOf } from '@/imago/retained/stores/agent-workspace/workspace-t
 import { useLatestRef } from '@/imago/retained/hooks/useLatestRef';
 import { useSessionRecord } from './useSessionRecord';
 import AgentPanes from './panes/AgentPanes';
-import AgentsPastConversationsList from './AgentsPastConversationsList';
-import AgentsListHeader from './AgentsListHeader';
 
 /**
  * The Agents console: mounted for the lifetime of the route, whatever is
@@ -205,22 +203,7 @@ export default function AgentsSurface({ driveId }: { driveId?: string }) {
             <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden="true" />
           </div>
         )
-      ) : (
-        // Keyed by drive: this surface's own `driveId` prop CAN change on an
-        // already-mounted instance (switching drives while staying on the
-        // agents tab re-renders with new `useParams()`, same as the
-        // `hydrateFromSearch({ driveId })` effect above already accounts
-        // for) — a bare prop change would leave the list's cursor/page state
-        // naming a position in the PREVIOUS drive's ordering. Remounting via
-        // `key` resets everything at once rather than chasing every piece of
-        // state that would otherwise need its own reset effect (review).
-        <div className="flex h-full flex-col">
-          <AgentsListHeader driveId={driveId} />
-          <div className="flex-1 min-h-0">
-            <AgentsPastConversationsList key={driveId ?? 'global'} driveId={driveId} />
-          </div>
-        </div>
-      )}
+      ) : null /* The Console pane lists the past conversations (ui/tools/agents/console-pane.tsx). */}
     </div>
   );
 }

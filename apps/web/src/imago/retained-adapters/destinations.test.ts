@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { classicPathname, imagoHref } from './navigation';
 
@@ -61,6 +62,7 @@ const DESTINATIONS: Readonly<Record<string, string>> = {
   '/dashboard/agents?workspace=id1&c=id2': '/account/agents?workspace=id1&c=id2',
   '/dashboard/calendar?eventId=id1': '/account/calendar?eventId=id1',
   '/settings/local-envs/connect/id1': '/account/local-envs/connect/id1',
+  '/dashboard?c=id1': '/c/id1',
   // Imago's own addresses, passed through.
   '/account': '/account',
   '/account/account': '/account/account',
@@ -95,12 +97,6 @@ const DESTINATIONS: Readonly<Record<string, string>> = {
   '/account/wallets': '/account/wallets',
 };
 
-/** Global Assistant conversations have no address in Imago yet, so these open home (IMX-4.6). */
-const OPEN_HOME: Readonly<Record<string, string>> = {
-  '/dashboard?c=id1': '/',
-  '/dashboard/id1?c=id2': '/id1',
-};
-
 const src = path.resolve(__dirname, '..');
 const filesUnder = (root: string): string[] =>
   readdirSync(root, { recursive: true, encoding: 'utf8' }).map((file) => path.join(root, file));
@@ -108,19 +104,32 @@ const filesUnder = (root: string): string[] =>
 const isSource = (file: string): boolean =>
   /\.tsx?$/.test(file) && !/\.test\.tsx?$|__tests__/.test(file) && file !== path.join(__dirname, 'navigation.ts');
 
-const ADDRESS = /[`'"](\/(?:dashboard|settings|account)(?=[/?#`'"])[^`'"\s]*)[`'"]/g;
-const withoutComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
-const withIds = (address: string): string => {
-  let count = 0;
-  return address.replace(/\$\{[^}]*\}/g, () => `id${(count += 1)}`);
+const ADDRESS = /^\/(?:dashboard|settings|account)(?=[/?#]|$)\S*$/;
+
+/** The addresses a file's strings hold, read from its syntax tree, so comments and nested quotes are what they are. */
+const addressesIn = (source: string, file = 'probe.tsx'): string[] => {
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    const text = ts.isStringLiteralLike(node)
+      ? node.text
+      : ts.isTemplateExpression(node)
+        ? node.templateSpans.reduce((address, span, index) => `${address}id${index + 1}${span.literal.text}`, node.head.text)
+        : null;
+    if (text !== null && ADDRESS.test(text)) found.push(text);
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false));
+  return found;
 };
 
 const addressesInSource = (): string[] => [
   ...new Set(
-    ['retained', 'retained-adapters', 'ui', 'lib']
-      .flatMap((area) => filesUnder(path.join(src, area)))
+    [...['retained', 'retained-adapters', 'ui', 'lib'].map((area) => path.join(src, area)), path.resolve(src, '../app/(imago)')]
+      .flatMap(filesUnder)
       .filter(isSource)
-      .flatMap((file) => [...withoutComments(readFileSync(file, 'utf8')).matchAll(ADDRESS)].map(([, address]) => withIds(address))),
+      .map((file) => [file, readFileSync(file, 'utf8')] as const)
+      .filter(([, source]) => /\/(?:dashboard|settings|account)/.test(source))
+      .flatMap(([file, source]) => addressesIn(source, file)),
   ),
 ].sort();
 
@@ -136,7 +145,7 @@ const idsIn = (address: string): string[] => address.match(/id\d+/g) ?? [];
 
 describe('every address Imago’s code links to opens its own screen', () => {
   it('lists each address in the source; add a new one with the screen it should open', () => {
-    expect(addressesInSource().filter((address) => !(address in DESTINATIONS) && !(address in OPEN_HOME))).toEqual([]);
+    expect(addressesInSource().filter((address) => !(address in DESTINATIONS) )).toEqual([]);
   });
 
   it.each(Object.entries(DESTINATIONS))('%s opens %s', (address, screen) => {
@@ -147,13 +156,22 @@ describe('every address Imago’s code links to opens its own screen', () => {
   });
 });
 
-it.each(Object.entries(OPEN_HOME))('%s opens home, a known gap', (address, home) => {
-  expect(imagoHref(address)).toBe(home);
+describe('the addresses read from the source', () => {
+  it.each([
+    ['after an image/* string', `<input accept="image/*" />; const a = '/dashboard/tasks'; /* end */`, ['/dashboard/tasks']],
+    ['with quotes and spaces inside its ${…}', "push(`/dashboard/${ids['a b'] ?? \"none\"}/tasks`)", ['/dashboard/id1/tasks']],
+    ['with a template inside its ${…}', 'push(`/dashboard/${`${a}-b`}?x=${b}`)', ['/dashboard/id1?x=id2']],
+    ['in an attribute', '<Link href="/settings/plan" />', ['/settings/plan']],
+    ['in a comment', "// '/dashboard/a'\n/* '/dashboard/b' */ const c = 1;", []],
+    ['in a sentence', "const text = '/dashboard is classic';", []],
+  ])('%s', (_, source, expected) => {
+    expect(addressesIn(source)).toEqual(expected);
+  });
 });
 
 describe('a screen that writes its own address back stays where it is', () => {
   // usePathname gives retained code the classic shape, and useRouter maps it back (canvas tabs, chat context).
-  const withAnId = routes.filter((route) => route.includes('[') && !route.startsWith('/p/'));
+  const withAnId = routes.filter((route) => route.includes('[') && !route.startsWith('/p/') && !route.startsWith('/c/'));
   it.each(withAnId)('%s', (route) => {
     const pathname = route.replace(/\[\[\.\.\.[^\]]+\]\]/, 'folder1/folder2').replace(/\[([^\]]+)\]/g, '$1');
     // The tools whose pane and screen are one classic page come back to the screen.

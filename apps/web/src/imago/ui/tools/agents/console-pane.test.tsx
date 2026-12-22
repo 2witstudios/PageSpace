@@ -10,12 +10,21 @@ vi.mock('@/imago/retained-adapters/retained-provider', () => ({
 }));
 vi.mock('@/imago/retained/components/layout/left-sidebar/AgentsSidebar', () => ({ default: () => <div data-agents-sidebar="" /> }));
 
+vi.mock('@/imago/retained/components/agents/AgentsPastConversationsList', () => ({
+  default: ({ driveId }: { driveId?: string }) => <div data-past={driveId ?? 'all'} />,
+}));
+const address = vi.hoisted(() => ({ search: '' }));
+vi.mock('@/imago/routing/navigation', async (original) => ({
+  ...(await original<typeof import('@/imago/routing/navigation')>()),
+  useSearchParams: () => new URLSearchParams(address.search),
+}));
+
 const { ConsolePane } = await import('./console-pane');
 const { useAgentSurfaceStore } = await import('@/imago/retained/stores/agents/useAgentSurfaceStore');
 const { getUiState } = await import('../../store/store');
 const { dispatch, transactions } = await import('../../store/transactions');
 
-afterEach(unmountAll);
+afterEach(() => { unmountAll(); address.search = ''; });
 
 describe('ConsolePane', () => {
   test("is classic's Agents sidebar under the Console head", () => {
@@ -29,6 +38,20 @@ describe('ConsolePane', () => {
         pane?.querySelector('[data-retained] [data-agents-sidebar]') !== null,
       ],
       expected: ['ConsoleClose sidebar', true],
+    });
+  });
+
+  test('lists past conversations while no session is open', () => {
+    const past = (search: string, allDrives: boolean, variant: 'list' | 'drawer') => {
+      address.search = search;
+      return mount(<ConsolePane driveId="d1" close={null} allDrives={allDrives} variant={variant} />)
+        .querySelector('[data-past]')?.getAttribute('data-past') ?? null;
+    };
+    assert({
+      given: 'a drive’s Console, All drives, the phone drawer, then an open session',
+      should: 'list that drive’s, every drive’s, the drawer’s, and none beside a session',
+      actual: [past('', false, 'list'), past('scope=all', true, 'list'), past('', false, 'drawer'), past('workspace=w1&c=c1', false, 'list')],
+      expected: ['d1', 'all', 'd1', null],
     });
   });
 

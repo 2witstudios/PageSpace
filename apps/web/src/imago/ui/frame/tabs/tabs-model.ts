@@ -33,6 +33,12 @@ export const opensTab = (path: string): boolean => {
   return stage.object !== null || isConsole(stage);
 };
 
+/**
+ * Whether an address is only a way in, replaced by the place it leads to (/c/<conversation>). A
+ * tab never records one, or the tab's Back would return to it and be sent on again.
+ */
+export const isWayIn = (path: string): boolean => /^\/c\/[^/?#]+(?:[?#]|$)/.test(path);
+
 /** The open tabs and the one the viewer is in (its id). */
 export type TabStrip = { readonly tabs: readonly Tab[]; readonly active: string | null };
 

@@ -163,12 +163,24 @@ describe('imagoPathForClassic', () => {
     expect(imagoPathForClassic('/dashboard', 'welcome=true')).toBe('/imago?welcome=true');
   });
 
-  // Imago opens a Global Assistant chat only in a Console session (until IMX-5.3), and there `c` means something else.
   it.each([
-    ['/dashboard', '?c=conv1&messageId=m1', '/imago'],
-    ['/dashboard', '?c=conv1&welcome=true', '/imago?welcome=true'],
+    ['/dashboard', '?c=conv1', '/imago/c/conv1'],
+    ['/dashboard/', '?c=conv1&agent=a1', '/imago/c/conv1'],
+    ['/dashboard', '?c=conv1&messageId=m1', '/imago/c/conv1'],
+    ['/dashboard/drive1', '?c=conv1', '/imago/c/conv1'],
+  ])('given a conversation on home or a drive (%s%s), should open it at %s (IMX-4.6)', (path, search, imago) => {
+    expect(imagoPathForClassic(path, search)).toBe(imago);
+  });
+
+  it.each([
+    ['/dashboard', '?c=', '/imago'],
+    ['/dashboard', '?c=..', '/imago'],
+    ['/dashboard', '?c=%2F%2Fevil.example', '/imago'],
+    ['/dashboard/drive1', '?c=a%2Fb&welcome=true', '/imago/drive1?welcome=true'],
     ['/dashboard/drive1/page1', '?c=conv1', '/imago/drive1/files/page1'],
-  ])('given a Global Assistant conversation (%s%s), should open %s without it', (path, search, imago) => {
+    ['/dashboard/tasks', '?c=conv1&messageId=m1', '/imago/account/tasks'],
+    ['/dashboard/dms', '?c=conv1', '/imago/dm'],
+  ])('given no conversation to open there (%s%s), should open %s without it', (path, search, imago) => {
     expect(imagoPathForClassic(path, search)).toBe(imago);
   });
 
