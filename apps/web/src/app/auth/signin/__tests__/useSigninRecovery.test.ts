@@ -281,6 +281,20 @@ describe('useSigninRecovery', () => {
     expect(replaceDocument).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['ios', 'android'] as const)('keeps an emailed step-up grant out of storage on %s', async (platform) => {
+    storagePlatform = platform;
+    getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid' });
+    mockBearerMe();
+    fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const destination = '/dashboard?reauthenticate=1#step_up_token=secret-grant';
+
+    renderHook(() => useSigninRecovery(destination, true));
+
+    await waitFor(() => expect(replaceDocument).toHaveBeenCalledWith(destination));
+    expect(sessionStorage.length).toBe(1);
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain('secret-grant');
+  });
+
   it('keeps cookie recovery on Android', async () => {
     storagePlatform = 'android';
     getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid', deviceToken: 'dt_valid' });

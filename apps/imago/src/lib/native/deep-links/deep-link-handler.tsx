@@ -27,6 +27,12 @@ export function DeepLinkHandler() {
     let cleanup: (() => void) | undefined;
     let lastHandled: string | undefined;
 
+    const openInBrowser = async (url: string) => {
+      await openExternalUrl(url);
+      // Only now: a page that goes away before the browser opens leaves the link to the next.
+      markDeepLinkHandled(deepLinkStorage(), url);
+    };
+
     const handle = (url: string | undefined | null) => {
       if (!mounted || !url) return;
       // A link that launches the app can surface through both paths: the first one wins.
@@ -39,8 +45,7 @@ export function DeepLinkHandler() {
         return;
       }
       // Claimed by the app but not routable here: the browser completes it.
-      markDeepLinkHandled(deepLinkStorage(), target.url);
-      void openExternalUrl(target.url);
+      void openInBrowser(target.url);
     };
 
     const setup = async () => {

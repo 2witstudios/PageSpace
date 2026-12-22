@@ -169,6 +169,17 @@ describe('DeepLinkHandler', () => {
     expect(mockOpenExternalUrl).toHaveBeenCalledTimes(1);
   });
 
+  it('given the page went away before the browser opened, should hand the link over again', async () => {
+    mockGetLaunchUrl.mockResolvedValue({ url: 'https://pagespace.ai/pricing' });
+    mockOpenExternalUrl.mockReturnValueOnce(new Promise(() => {}));
+    const first = render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockOpenExternalUrl).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockOpenExternalUrl).toHaveBeenCalledTimes(2));
+  });
+
   it('given the person taps the same link again in a later document, should open it', async () => {
     const first = render(<DeepLinkHandler />);
     await waitFor(() => expect(mockAddListener).toHaveBeenCalled());

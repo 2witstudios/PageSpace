@@ -158,13 +158,16 @@ export function useSigninRecovery(
         }
       }
       let navigationAttempt: string | null = null;
+      // The attempt as stored: no fragment, which can hold a step-up grant (`#step_up_token=…`).
+      let attemptKey = '';
       // Both mobile shells hold a bearer, but a page load carries only the cookie.
       if (storage.platform === 'ios' || storage.platform === 'android') {
         const [attemptTime, attemptedUrl] =
           (sessionStorage.getItem(SHELL_NAVIGATION_ATTEMPT_KEY) ?? '').split(' ', 2);
         navigationAttempt = new URL(destination, window.location.origin).href;
+        attemptKey = navigationAttempt.split('#')[0];
         if (
-          attemptedUrl === navigationAttempt
+          attemptedUrl === attemptKey
           && Date.now() - Number(attemptTime) < RECOVERY_FAILSAFE_TIMEOUT_MS
         ) {
           showForm();
@@ -225,7 +228,7 @@ export function useSigninRecovery(
 
               // A fresh document bypasses Next's cached rewrite. If the WebView
               // discarded the cookie and shows sign-in again, stop after this attempt.
-              sessionStorage.setItem(SHELL_NAVIGATION_ATTEMPT_KEY, `${Date.now()} ${navigationAttempt}`);
+              sessionStorage.setItem(SHELL_NAVIGATION_ATTEMPT_KEY, `${Date.now()} ${attemptKey}`);
               if (navigationAttempt === window.location.href) {
                 location.reload();
               } else {
