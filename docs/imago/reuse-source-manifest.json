@@ -1631,6 +1631,30 @@
         "hooks/useFileDrop.ts": "8feddb41058db090d1fe48ef97f074294480f3bf5b1a5bb3415e4f83579606eb",
         "lib/orgs/org-api.ts": "30dc46a34004e524cd4a8c1df91eed3926dec1e1474a1d3ce5785eb2c6b7a950"
       }
+    },
+    {
+      "sourceHashes": {
+        "app/settings/agent-accounts/ModelKeyCard.tsx": "583d9068df0375ecb0d2f1f66826337fe48d0bea2c9b6ab974db78b36ca32a29",
+        "app/settings/agent-accounts/page.tsx": "4b8c2a54d19ba0c453e427bd9facaeb00d33dcf7e0ea3e2408b7999093c85c68",
+        "components/agent-accounts/AddAgentAccountDialog.tsx": "25067bf6b66d47ba0df57d331372662193c49978e9aeac0dffc09f2ea1fc137a",
+        "components/agent-accounts/AgentAccountPermissionsDialog.tsx": "0d6364f09764f875400ba644c4ef83d2647232dea15bc0defb698bd60ce51caa",
+        "components/agent-accounts/AgentAccountsPanel.tsx": "c33432a7f34d6822a01a5a3b29e19e171cdced8b7292a14f8e42e9637ae3500b",
+        "hooks/useAgentAccountSettings.ts": "cca28ff630963846b3bc5992521b00aa00f2e5bfb653918b101a607dd647626a",
+        "hooks/useAgentAccounts.ts": "2aef09d04d8bf803f35d7368966dc4f9ecf909d51883fb9870f88fe6223bcd08"
+      },
+      "sourceCommit": "3fdd8adfc075d6a2a59a7966c7dba140878e1e14",
+      "roots": [
+        "app/settings/agent-accounts/page.tsx"
+      ],
+      "files": [
+        "app/settings/agent-accounts/ModelKeyCard.tsx",
+        "app/settings/agent-accounts/page.tsx",
+        "components/agent-accounts/AddAgentAccountDialog.tsx",
+        "components/agent-accounts/AgentAccountPermissionsDialog.tsx",
+        "components/agent-accounts/AgentAccountsPanel.tsx",
+        "hooks/useAgentAccountSettings.ts",
+        "hooks/useAgentAccounts.ts"
+      ]
     }
   ]
 }

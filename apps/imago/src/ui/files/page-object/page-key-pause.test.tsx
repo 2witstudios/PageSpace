@@ -19,7 +19,6 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => {} }) }));
 
 const { PageObject } = await import('./page-object');
 const { FileObject } = await import('../file-object/file-object');
-const { ClassicHandoff } = await import('../classic-handoff/classic-handoff');
 
 beforeEach(() => {
   setUiState(createInitialState());
@@ -43,7 +42,6 @@ function SWRProbe(): ReactNode {
 const hooks: readonly [string, () => ReactNode][] = [
   ['PageObject', () => <PageObject driveId="d1" pageId="notes">{null}</PageObject>],
   ['FileObject', () => <FileObject driveId="d1" pageId="notes">{null}</FileObject>],
-  ['ClassicHandoff', () => <ClassicHandoff driveId="d1" pageId="notes">{null}</ClassicHandoff>],
 ];
 
 /** GETs a revalidation of the page made while it was edited, then once it was not. */

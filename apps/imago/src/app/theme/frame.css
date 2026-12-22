@@ -150,9 +150,6 @@
   --spacing-palette-scope: 160px;
   /* Small capitals open up a little to read as a label. */
   --tracking-caps: 0.06em;
-
-  /* The object card of a page imago hands off to classic. */
-  --container-handoff: 360px;
 }
 
 /* Transparency is decoration: when the viewer asks for less of it, the glass
