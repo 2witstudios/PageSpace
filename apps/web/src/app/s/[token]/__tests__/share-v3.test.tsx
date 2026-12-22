@@ -149,7 +149,7 @@ describe('share links, Imago enabled (v3)', () => {
 
       expect(screen.getByRole('heading', { level: 1, name: 'This link is no longer valid' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Go to dashboard' })).toHaveAttribute('href', '/dashboard');
-      expect(screen.getByTestId('auth-frame-spine')).toBeInTheDocument();
+      expect(screen.getByTestId('auth-frame-brand')).toBeInTheDocument();
     });
   });
 });

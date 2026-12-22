@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 class ResizeObserverStub {
@@ -90,5 +90,42 @@ describe('MagicLinkForm — v3 (Imago enabled)', () => {
 
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: /sign-in link/i })).toBeDisabled();
+  });
+
+  it('given a resend in flight, should keep the confirmation on screen and never report leaving it', async () => {
+    let sends = 0;
+    let finishResend: (r: Response) => void = () => {};
+    global.fetch = vi.fn(async (url: string | URL | Request) => {
+      const u = String(url instanceof Request ? url.url : url);
+      if (u.includes('/api/auth/login-csrf')) return jsonResponse(200, { csrfToken: 'csrf' });
+      sends += 1;
+      if (sends === 1) return jsonResponse(200, { message: 'sent' });
+      return new Promise<Response>((resolve) => { finishResend = resolve; });
+    }) as unknown as typeof fetch;
+    const onSentChange = vi.fn();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<MagicLinkForm onSentChange={onSentChange} />);
+      await user.type(screen.getByLabelText(/email/i), 'lena@studio.example');
+      await user.click(screen.getByLabelText(/i agree/i));
+      await user.click(screen.getByRole('button', { name: /sign-in link/i }));
+      await screen.findByRole('heading', { name: 'Check your email' });
+      for (let i = 0; i < 61; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      onSentChange.mockClear();
+
+      await user.click(screen.getByRole('button', { name: /^resend/i }));
+      await waitFor(() => expect(sends).toBe(2));
+
+      expect(screen.getByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^resend/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /try a different email/i })).toBeDisabled();
+      expect(onSentChange).not.toHaveBeenCalledWith(false);
+
+      await act(async () => { finishResend(jsonResponse(200, { message: 'sent' })); });
+      expect(await screen.findByRole('button', { name: 'Resend in 60s' })).toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

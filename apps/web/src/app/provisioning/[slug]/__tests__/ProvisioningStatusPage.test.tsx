@@ -69,6 +69,6 @@ describe('ProvisioningStatusPage', () => {
     swrState.data = { slug: 'studio', status: 'active' };
     renderPage();
     expect(await screen.findByText('https://studio.pagespace.ai')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Go to your environment' })).toHaveClass('bg-[oklch(0.50_0.16_235)]');
+    expect(screen.getByRole('link', { name: 'Go to your environment' })).toHaveClass('bg-auth-action');
   });
 });

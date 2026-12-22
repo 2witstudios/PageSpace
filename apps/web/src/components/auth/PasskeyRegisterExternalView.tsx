@@ -1,7 +1,7 @@
 'use client';
 
-import { CheckCircle2, Info, Loader2, ShieldAlert } from 'lucide-react';
 import { AuthLayout } from '@/components/auth/AuthLayout';
+import { AuthProgressStatus } from '@/components/auth/AuthProgressStatus';
 import { HandoffCompleteCard } from '@/components/auth/HandoffCompleteCard';
 import type { PasskeyRegisterExternalErrorCode } from '@/components/auth/runPasskeyRegisterExternalCeremony';
 
@@ -26,25 +26,15 @@ export function PasskeyRegisterExternalView({
 
   return (
     <AuthLayout>
-      <div className="flex flex-col items-center gap-4 py-6 text-center">
-        {status.kind === 'error' ? (
-          <ErrorState status={status} />
-        ) : (
-          <>
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            <div>
-              <p className="text-sm font-medium text-foreground">
-                {status.kind === 'redirecting'
-                  ? 'Returning to the desktop app…'
-                  : 'Adding your passkey…'}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Use Touch ID, Windows Hello, or your security key when prompted.
-              </p>
-            </div>
-          </>
-        )}
-      </div>
+      {status.kind === 'error' ? (
+        <ErrorState status={status} />
+      ) : (
+        <AuthProgressStatus
+          kind="running"
+          title={status.kind === 'redirecting' ? 'Returning to the desktop app…' : 'Adding your passkey…'}
+          lines={['Use Touch ID, Windows Hello, or your security key when prompted.']}
+        />
+      )}
     </AuthLayout>
   );
 }
@@ -56,48 +46,19 @@ function ErrorState({
 }) {
   if (status.code === 'ALREADY_REGISTERED') {
     return (
-      <>
-        <CheckCircle2 className="h-8 w-8 text-muted-foreground" />
-        <div>
-          <p className="text-sm font-medium text-foreground">
-            This device is already set up
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">{status.message}</p>
-          <p className="mt-4 text-xs text-muted-foreground">
-            You can close this window and return to the desktop app.
-          </p>
-        </div>
-      </>
-    );
-  }
-
-  if (status.code === 'CANCELLED') {
-    return (
-      <>
-        <Info className="h-8 w-8 text-muted-foreground" />
-        <div>
-          <p className="text-sm font-medium text-foreground">
-            Registration cancelled
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">{status.message}</p>
-          <p className="mt-4 text-xs text-muted-foreground">
-            You can close this window and try again from the desktop app.
-          </p>
-        </div>
-      </>
+      <AuthProgressStatus
+        kind="done"
+        title="This device is already set up"
+        lines={[status.message, 'You can close this window and return to the desktop app.']}
+      />
     );
   }
 
   return (
-    <>
-      <ShieldAlert className="h-8 w-8 text-destructive" />
-      <div>
-        <p className="text-sm font-medium text-foreground">Registration failed</p>
-        <p className="mt-1 text-xs text-muted-foreground">{status.message}</p>
-        <p className="mt-4 text-xs text-muted-foreground">
-          You can close this window and try again from the desktop app.
-        </p>
-      </div>
-    </>
+    <AuthProgressStatus
+      kind={status.code === 'CANCELLED' ? 'notice' : 'failed'}
+      title={status.code === 'CANCELLED' ? 'Registration cancelled' : 'Registration failed'}
+      lines={[status.message, 'You can close this window and try again from the desktop app.']}
+    />
   );
 }

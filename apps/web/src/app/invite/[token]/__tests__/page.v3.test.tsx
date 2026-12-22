@@ -46,7 +46,7 @@ describe('InvitePage v3 branch', () => {
 
     await renderPage();
 
-    expect(screen.getByTestId('auth-frame-spine')).toBeInTheDocument();
+    expect(screen.getByTestId('auth-frame-brand')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'You’re invited to Studio' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sign in to join' })).toBeInTheDocument();
   });
@@ -58,7 +58,7 @@ describe('InvitePage v3 branch', () => {
     await renderPage();
 
     expect(screen.getByRole('heading', { level: 1, name: 'This invite is no longer valid' })).toBeInTheDocument();
-    expect(screen.getByTestId('auth-frame-spine')).toBeInTheDocument();
+    expect(screen.getByTestId('auth-frame-brand')).toBeInTheDocument();
   });
 
   it('Given Imago is off, should keep the classic invite markup', async () => {
@@ -70,7 +70,7 @@ describe('InvitePage v3 branch', () => {
 
     await renderPage();
 
-    expect(screen.queryByTestId('auth-frame-spine')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('auth-frame-brand')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Create account & join' })).toBeInTheDocument();
   });
 
@@ -88,6 +88,6 @@ describe('InvitePage v3 branch', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Join Northwind Labs' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sign in to join' })).toHaveAttribute('href', '/auth/signin?invite=tok');
     expect(screen.queryByRole('heading', { name: 'This invite is no longer valid' })).not.toBeInTheDocument();
-    expect(Boolean(screen.queryByTestId('auth-frame-spine'))).toBe(enabled === 'true');
+    expect(Boolean(screen.queryByTestId('auth-frame-brand'))).toBe(enabled === 'true');
   });
 });

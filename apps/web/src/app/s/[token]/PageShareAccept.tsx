@@ -10,12 +10,13 @@ import { useCSRFToken } from '@/hooks/useCSRFToken';
 import type { ShareTokenInfo } from '@pagespace/lib/permissions/share-link-service';
 import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import {
-  V3_BUTTON_PRIMARY,
-  V3_H1,
-  V3_LEAD,
+  V3_PRIMARY_BUTTON,
+  V3_SECONDARY_BUTTON,
+  V3_HEADING,
+  V3_BODY,
   V3_SPINNER,
   V3_STRONG,
-} from '@/components/auth/authCardV3';
+} from '@/components/auth/auth-v3-styles';
 
 interface PageShareAcceptProps {
   token: string;
@@ -70,13 +71,13 @@ export function PageShareAccept({ token, info }: PageShareAcceptProps) {
   if (!authLoading && !isAuthenticated && isV3AuthEnabled()) {
     return (
       <div>
-        <h1 className={V3_H1}>You’re invited</h1>
-        <p className={V3_LEAD}>
+        <h1 className={V3_HEADING}>You’re invited</h1>
+        <p className={V3_BODY}>
           Sign in to open <strong className={V3_STRONG}>{info.pageTitle ?? 'this page'}</strong>.
         </p>
         <button
           type="button"
-          className={`${V3_BUTTON_PRIMARY} mt-6`}
+          className={`${V3_PRIMARY_BUTTON} mt-6`}
           onClick={() => router.push(`/auth/signin?next=/s/${token}`)}
         >
           Sign in to continue
@@ -107,6 +108,18 @@ export function PageShareAccept({ token, info }: PageShareAcceptProps) {
     );
   }
 
+  if (error && isV3AuthEnabled()) {
+    return (
+      <div>
+        <h1 className={V3_HEADING}>Something went wrong</h1>
+        <p className={V3_BODY} role="alert">{error}</p>
+        <FullPageLink href="/dashboard" className={`${V3_SECONDARY_BUTTON} mt-6`}>
+          Go to dashboard
+        </FullPageLink>
+      </div>
+    );
+  }
+
   if (error) {
     return (
       <div className="text-center space-y-6">
@@ -126,7 +139,7 @@ export function PageShareAccept({ token, info }: PageShareAcceptProps) {
   if (isV3AuthEnabled()) {
     return (
       <div className="space-y-4">
-        <p className={V3_LEAD}>
+        <p className={V3_BODY}>
           Opening <strong className={V3_STRONG}>{info.pageTitle ?? 'page'}</strong>…
         </p>
         <div className="flex justify-center">

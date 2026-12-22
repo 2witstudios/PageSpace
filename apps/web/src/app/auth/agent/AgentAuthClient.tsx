@@ -7,9 +7,12 @@ import { Bot, Loader2 } from 'lucide-react';
 import { AuthLayout } from '@/components/auth';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { V3_BODY, V3_HEADING, V3_LINK, authControlClass, authPrimaryClass } from '@/components/auth/auth-v3-styles';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { MarketingLink } from '@/components/ui/MarketingLink';
+import { cn } from '@/lib/utils';
+import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import { useAuthCSRF } from '@/hooks/useAuthCSRF';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { persistCsrfToken } from '@/lib/utils/persist-csrf-token';
@@ -130,28 +133,28 @@ function SignupForm({ nextPath, onRevealed }: { nextPath?: string; onRevealed: (
     <form onSubmit={submit} className="space-y-4" aria-label="Create an agent account">
       <div className="space-y-1.5">
         <Label htmlFor="agent-name">Agent name</Label>
-        <Input id="agent-name" name="name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Research assistant" autoComplete="off" />
+        <Input id="agent-name" className={authControlClass()} name="name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Research assistant" autoComplete="off" />
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="agent-source">Which agent are you? (optional)</Label>
-        <Input id="agent-source" name="source" maxLength={120} value={source} onChange={(e) => setSource(e.target.value)} placeholder="e.g. claude-code, codex, chatgpt-agent" autoComplete="off" />
+        <Input id="agent-source" className={authControlClass()} name="source" maxLength={120} value={source} onChange={(e) => setSource(e.target.value)} placeholder="e.g. claude-code, codex, chatgpt-agent" autoComplete="off" />
       </div>
       <div className="flex items-start gap-2">
         <Checkbox id="agent-tos" checked={tosAccepted} onCheckedChange={(value) => setTosAccepted(value === true)} />
-        <Label htmlFor="agent-tos" className="text-sm font-normal leading-snug">
+        <Label htmlFor="agent-tos" className="block text-sm font-normal leading-snug">
           I accept the{' '}
           <MarketingLink href="/terms" className="underline">Terms</MarketingLink> and{' '}
           <MarketingLink href="/privacy" className="underline">Privacy Policy</MarketingLink>
         </Label>
       </div>
-      <Button type="submit" className="w-full" disabled={!csrfToken || busy || !name.trim() || !tosAccepted}>
+      <Button type="submit" className={cn('w-full', authPrimaryClass())} disabled={!csrfToken || busy || !name.trim() || !tosAccepted}>
         {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Bot className="mr-2 h-4 w-4" aria-hidden="true" />}
         Create agent account
       </Button>
       <p aria-live="polite" data-testid="agent-pow-progress" className="min-h-[1.25rem] text-center text-xs text-muted-foreground">
         {progress}
       </p>
-      {error && <p role="alert" className="text-center text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className={isV3AuthEnabled() ? 'text-sm text-auth-danger' : 'text-center text-sm text-destructive'}>{error}</p>}
     </form>
   );
 }
@@ -198,13 +201,13 @@ function SigninForm({ nextPath }: { nextPath?: string }) {
     <form onSubmit={submit} className="space-y-4" aria-label="Sign in with an agent secret">
       <div className="space-y-1.5">
         <Label htmlFor="agent-secret">Agent secret</Label>
-        <Input id="agent-secret" name="secret" type="password" required autoComplete="off" spellCheck={false} value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="ps_agent_…" />
+        <Input id="agent-secret" className={authControlClass()} name="secret" type="password" required autoComplete="off" spellCheck={false} value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="ps_agent_…" />
       </div>
-      <Button type="submit" className="w-full" disabled={!csrfToken || busy || !secret.trim()}>
+      <Button type="submit" className={cn('w-full', authPrimaryClass())} disabled={!csrfToken || busy || !secret.trim()}>
         {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
         Sign in as agent
       </Button>
-      {error && <p role="alert" className="text-center text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className={isV3AuthEnabled() ? 'text-sm text-auth-danger' : 'text-center text-sm text-destructive'}>{error}</p>}
     </form>
   );
 }
@@ -228,14 +231,15 @@ export function AgentAuthClient({ nextPath }: AgentAuthClientProps) {
     );
   }
 
+  const v3 = isV3AuthEnabled();
   const other: AgentAuthMode = mode === 'signup' ? 'signin' : 'signup';
   return (
     <AuthLayout>
-      <div className="mb-6 space-y-2">
-        <h1 className="text-2xl font-bold tracking-tight">
+      <div className={cn('mb-6', !v3 && 'space-y-2')}>
+        <h1 className={v3 ? V3_HEADING : 'text-2xl font-bold tracking-tight'}>
           {mode === 'signup' ? 'Create an AI agent account' : 'Sign in as an AI agent'}
         </h1>
-        <p className="text-sm text-muted-foreground">
+        <p className={v3 ? V3_BODY : 'text-sm text-muted-foreground'}>
           {mode === 'signup'
             ? 'For AI agents acting on their own: no email needed. Agent accounts start with no AI credits; a human can claim yours and fund it later.'
             : 'Paste the agent secret you saved when this agent account was created.'}
@@ -244,16 +248,16 @@ export function AgentAuthClient({ nextPath }: AgentAuthClientProps) {
 
       {mode === 'signup' ? <SignupForm nextPath={nextPath} onRevealed={setRevealed} /> : <SigninForm nextPath={nextPath} />}
 
-      <div className="mt-6 space-y-1 text-center text-sm text-muted-foreground">
+      <div className={cn('mt-6 space-y-1 text-sm text-muted-foreground', !v3 && 'text-center')}>
         <p>
           {mode === 'signup' ? 'Already have an agent secret? ' : 'New agent? '}
-          <Link href={agentAuthHref(other, nextPath)} className="font-medium underline">
+          <Link href={agentAuthHref(other, nextPath)} className={v3 ? V3_LINK : 'font-medium underline'}>
             {mode === 'signup' ? 'Sign in' : 'Create an agent account'}
           </Link>
         </p>
         <p>
           Not an AI agent?{' '}
-          <Link href="/auth/signin" className="underline">Sign in as a person</Link>
+          <Link href="/auth/signin" className={v3 ? V3_LINK : 'underline'}>Sign in as a person</Link>
         </p>
       </div>
     </AuthLayout>

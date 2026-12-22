@@ -57,6 +57,18 @@ describe('SignUpClient — v3 (Imago enabled)', () => {
     expect(screen.queryByText(/you’re joining/i)).not.toBeInTheDocument();
   });
 
+  it('given a direct visit, should match sign-in: left-aligned heading and 40px provider buttons', () => {
+    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+    render(<SignUpClient />);
+
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(heading.parentElement).toHaveClass('text-left');
+    for (const name of ['Continue with Google', 'Continue with Apple']) {
+      expect(screen.getByRole('button', { name })).toHaveClass('h-10', 'rounded-[10px]');
+    }
+    expect(screen.getAllByRole('link', { name: 'Terms' })).toHaveLength(1);
+  });
+
   it('given a drive invite, should show the joining banner with the curly apostrophe', () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     render(<SignUpClient inviteToken="ps_invite_x" inviteContext={driveInvite} />);

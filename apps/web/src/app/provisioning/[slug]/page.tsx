@@ -61,7 +61,7 @@ export default function ProvisioningStatusPage({
               <div className="mb-6">
                 <span
                   aria-hidden="true"
-                  className="inline-block size-9 animate-spin rounded-full border-[3px] border-[oklch(0.50_0.16_235/0.25)] border-t-[oklch(0.50_0.16_235)]"
+                  className="inline-block size-9 animate-spin rounded-full border-[3px] border-primary/25 border-t-primary"
                 />
               </div>
               <h1 className={V3_HEADING}>Setting up your environment</h1>
