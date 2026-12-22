@@ -5,7 +5,7 @@
  * nothing (globals.css), and motion-reduce drops it here as well.
  */
 export const switchNoticeClass =
-  'fixed right-4 bottom-4 z-popover flex w-full max-w-notice flex-col gap-3 rounded-xl border border-hairline p-4 shadow-3 surface-glass-raised transition-[opacity,translate] duration-320 ease-pane starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none phone:top-4 phone:right-4 phone:bottom-auto phone:left-4 phone:w-auto';
+  'fixed right-4 bottom-4 z-popover flex w-full max-w-notice flex-col gap-3 rounded-xl border border-hairline p-4 shadow-3 surface-glass-raised transition duration-320 ease-pane starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none phone:top-4 phone:right-4 phone:bottom-auto phone:left-4 phone:w-auto';
 
 export const switchNoticeHeadClass = 'flex items-start gap-2';
 

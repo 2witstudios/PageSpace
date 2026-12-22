@@ -233,7 +233,7 @@ export function AgentAccountPermissionsDialog({
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Permissions{settings ? ` — ${settings.account.name}` : ''}</DialogTitle>
           <DialogDescription>Decide what this account can be used for. Restricting applies at once; allowing more asks you to confirm it is you. The agent never sees the key or password.</DialogDescription>
