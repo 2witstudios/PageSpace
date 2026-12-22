@@ -134,6 +134,10 @@ describe('Tenant docker-compose configuration', () => {
       expect(deps?.['postgres-admin']?.condition).toBe('service_healthy');
     });
 
+    it('given a backfill run on the migrate service, should have the key that decrypts who it acts for', () => {
+      expect(compose.services.migrate.environment).toMatchObject({ ENCRYPTION_KEY: '${ENCRYPTION_KEY}' });
+    });
+
     it('given the migrate service, should run db:migrate:admin after db:migrate', () => {
       const command = String(compose.services.migrate.command);
       expect(command).toContain('db:migrate:admin');

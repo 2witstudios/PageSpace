@@ -91,7 +91,9 @@ Shipped invariants (source: `packages/db/src/schema/agent-workspaces.ts`,
 
   *Before releasing 0411*, this must return no rows. Provision any owner it names with
   `bun scripts/backfill-imago-agents.ts` (or their next sign-in does it), or the migration
-  stops the deploy:
+  stops the deploy. Run the script with production's `ENCRYPTION_KEY` as well as its
+  `DATABASE_URL`: without the key it exits 0 but writes `unknown@system` into the activity
+  log for good (`infrastructure/UPGRADE.md`, IMG-4.3):
 
   ```sql
   SELECT w."ownerId", count(*) AS null_drive_rows

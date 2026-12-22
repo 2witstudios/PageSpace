@@ -20,11 +20,28 @@ their owner's Home drive. The migration stops, changing nothing, if such a
 session's owner has no Home drive. The error starts with
 `agent_workspaces drive backfill (0411)` and names the sessions. This applies to
 self-host and tenant stacks. If it happens, provision the missing Home drives
-and migrate again:
+and migrate again.
+
+**`ENCRYPTION_KEY` must reach the script.** Without it, activity-log entries are
+written as `unknown@system` and cannot be corrected, and the script still exits
+0; see [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
+Check that `.env` sets it. On a tenant stack, also update
+`docker-compose.tenant.yml` first: its `migrate` service passes the key only
+from this release.
+
+Self-host:
 
 ```bash
 docker compose run --rm migrate bun scripts/backfill-imago-agents.ts
 docker compose run --rm migrate
+```
+
+Tenant stack:
+
+```bash
+TENANT="docker compose -p ps-<slug> -f docker-compose.tenant.yml --env-file /data/tenants/<slug>/.env"
+$TENANT run --rm migrate bun scripts/backfill-imago-agents.ts
+$TENANT run --rm migrate
 ```
 
 The migrations before `0411` are already applied at that point, so the script

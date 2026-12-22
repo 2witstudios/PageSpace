@@ -78,8 +78,7 @@ export interface NewAgentSessionInput {
   /**
    * Never null: a global-assistant session is created in its owner's Home
    * drive (`spawnAgentSession` resolves it), so no write path can mint a
-   * null-drive row. Existing null rows are still READ as global sessions until
-   * the backfill lands.
+   * null-drive row, and `agent_workspaces_drive_id_not_null_check` refuses one.
    */
   driveId: string;
   name: string | null;

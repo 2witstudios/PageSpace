@@ -56,7 +56,7 @@ function errorChain(error: unknown): string {
   return parts.join('\n');
 }
 
-async function withScenario(name: string, run: (pool: Pool) => Promise<void>): Promise<void> {
+async function withScenario(name: string, run: (pool: Pool, database: string) => Promise<void>): Promise<void> {
   const database = `psx_wsdrive_${name}_${suffix}`;
   await adminPool.query(`CREATE DATABASE "${database}" TEMPLATE "${TEMPLATE_DB}"`);
   createdDatabases.push(database);
@@ -72,7 +72,7 @@ async function withScenario(name: string, run: (pool: Pool) => Promise<void>): P
         ('d_bo_home', 'Home', 'home', 'u_bo', 'HOME', now()),
         ('d_cy_team', 'Team', 'team', 'u_cy', 'STANDARD', now());
     `);
-    await run(pool);
+    await run(pool, database);
   } finally {
     await pool.end();
   }
@@ -206,6 +206,33 @@ describe.skipIf(dbSkipExplicitlyAllowed() && !DATABASE_URL)('0411 — agent_work
       expect(await checkState(pool)).toEqual([{ convalidated: false }]);
       await expect(seedWorkspace(pool, 'w_null', 'u_ada', null)).rejects.toThrow(CHECK);
       await expect(pool.query(`UPDATE agent_workspaces SET "driveId" = NULL WHERE id = 'w_ada'`)).rejects.toThrow(CHECK);
+    });
+  }, 120_000);
+
+  it('given the app is mid-write when it runs, should wait, then move the row that write committed', async () => {
+    // Without the lock up front the backfill cannot see the uncommitted row,
+    // counts zero nulls, and only then waits, at ADD CONSTRAINT. The null row
+    // commits and NOT VALID never looks at it.
+    await withScenario('concurrent', async (pool, database) => {
+      const app = openPool(database);
+      try {
+        await app.query('BEGIN');
+        await seedWorkspace(app, 'w_inflight', 'u_ada', null);
+
+        const migrating = migrate(pool);
+        const waiting = async () =>
+          (await adminPool.query(
+            `SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'`,
+            [database],
+          )).rows.length;
+        await expect.poll(waiting, { timeout: 30_000 }).toBe(1);
+        await app.query('COMMIT');
+        await migrating;
+
+        expect(await driveByWorkspace(pool)).toEqual({ w_inflight: 'd_ada_home' });
+      } finally {
+        await app.end();
+      }
     });
   }, 120_000);
 });

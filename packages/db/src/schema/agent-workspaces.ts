@@ -45,9 +45,8 @@ import { driveEnvs } from './drive-envs';
  * ambiguous. (Shell names do carry a uniqueness constraint, for unambiguous
  * tab titles only — see `agent_workspace_shells`.)
  *
- * `driveId` is NULLABLE: null means a global-assistant session, which lives
- * outside any drive — access and billing fall back to `ownerId` (the user is
- * their own isolation boundary, same rule as `resolveSandboxActorContext`).
+ * Every session has a drive. A global-assistant session lives in its owner's
+ * Home drive, which cannot be shared, so access and billing stay with the owner.
  * There is deliberately NO `agentPageId` here: a session hosts conversations
  * with MANY agents, so the agent association lives on each conversation
  * (`conversations.contextId`), never on the session.
@@ -259,10 +258,11 @@ export const agentWorkspaces = pgTable('agent_workspaces', {
    * local env is one person's own computer: [D-6] made binding structurally
    * owner-only (`decideBind`'s `bind_policy`, `drive_env_local.ownerId`, no
    * actor role anywhere in the input), so the ownership check already exists,
-   * is load-bearing, and is proven by the M1 exit gate. A driveless session
-   * bound to a local env is exactly right: `decideAgentSessionAccess` keeps it
-   * private to its owner (`global_assistant_not_owner`), which is the SAME
-   * person the bind gate already restricted it to. Relaxing this removed a
+   * is load-bearing, and is proven by the M1 exit gate. A global-assistant
+   * session bound to a local env is private to its owner, which is the SAME
+   * person the bind gate already restricted it to. (Such a session had no drive
+   * when this was dropped; it lives in Home now, and `driveIdNotNullCheck` below
+   * refuses a null for every session, env-bound or not.) Relaxing this removed a
    * redundant scoping check rather than introducing a new ownership one
    * ([D-4]).
    *

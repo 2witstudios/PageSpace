@@ -235,6 +235,12 @@ function manifestKey(table: ExportTableName): string {
 export interface ExportResult {
   manifest: ExportManifest;
   sqlStatements: string;
+  /**
+   * Workspaces holding an exported thread whose drive is not in the bundle, so
+   * neither is their pane layout or terminal scrollback. Mostly
+   * global-assistant sessions, which live in a Home drive.
+   */
+  workspacesLeftBehind: number;
 }
 
 /**
@@ -430,8 +436,8 @@ export async function exportData(
    * Carried because a session owns a thread's filesystem, which is otherwise
    * unrecoverable. Which sessions travel is `workspaceSelectionWhere`'s rule,
    * shared with the validator: in an exported drive, owned by an exported user,
-   * holding an exported conversation. The Sprite-identity columns do NOT travel; see the exclusion
-   * allowlist in ./lib/tenant-export-columns.ts.
+   * holding an exported conversation. The Sprite-identity columns do NOT
+   * travel; see the exclusion allowlist in ./lib/tenant-export-columns.ts.
    *
    * The nodes THEMSELVES are carried too, below — membership travels rather
    * than being rebuilt by the tenant. See ./lib/tenant-export-columns.ts for
@@ -440,6 +446,13 @@ export async function exportData(
    */
   const agentSessionsData = await queryRows(db, sql.raw(
     `SELECT * FROM agent_workspaces WHERE ${workspaceSelectionWhere(allUserIn, driveIn, toSqlInList(conversationIds))}`,
+  ));
+
+  const [leftBehind] = await queryRows(db, sql.raw(
+    `SELECT count(*)::int AS count FROM agent_workspaces`
+    + ` WHERE "ownerId" IN (${allUserIn}) AND "driveId" NOT IN (${driveIn})`
+    + ` AND id IN (SELECT "rootId" FROM agent_workspace_nodes`
+    + ` WHERE "targetKind" = 'chat' AND "targetId" IN (${toSqlInList(conversationIds)}))`,
   ));
 
   // Threads whose session did not make the cut travel as plain history. There
@@ -784,7 +797,7 @@ export async function exportData(
     await writeManifest(outputDir, manifest);
   }
 
-  return { manifest, sqlStatements: sqlContent };
+  return { manifest, sqlStatements: sqlContent, workspacesLeftBehind: leftBehind.count as number };
 }
 
 // ─── CLI entry point ──────────────────────────────
@@ -831,6 +844,13 @@ async function main(): Promise<void> {
     if (count > 0) console.log(`  ${table}: ${count} rows`);
   }
   console.log(`  Files: ${result.manifest.fileChecksums.length} (${result.manifest.totalFileBytes} bytes)`);
+
+  if (result.workspacesLeftBehind > 0) {
+    console.warn(
+      `\nWARNING: ${result.workspacesLeftBehind} agent workspace(s) are not in this bundle because their drive is not`
+      + ' (assistant sessions live in a Home drive). Their chats are included; their pane layout and saved terminal output are not.',
+    );
+  }
 
   if (!dryRun) {
     console.log(`\nBundle written to: ${outputDir}`);

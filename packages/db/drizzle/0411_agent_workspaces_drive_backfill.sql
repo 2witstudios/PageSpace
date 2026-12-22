@@ -6,6 +6,10 @@
 -- since IMG-5.1. This moves the rows from before that, whose "driveId" is
 -- null, to the same place, then stops a null being written again.
 --
+--   0. LOCK     — taken up front, because step 3 needs it anyway. Without it a
+--      null row that another session has inserted but not yet committed is
+--      invisible to steps 1 and 2 and survives (NOT VALID never looks at it),
+--      and a write to a backfilled row can deadlock with step 3.
 --   1. BACKFILL — each null row to its owner's Home drive. Only null rows are
 --      written, and nothing but "driveId" changes on them.
 --   2. REFUSE   — any row still null belongs to an owner with no Home drive.
@@ -24,6 +28,7 @@
 -- deploy. The queries to run before and after this ships are in
 -- docs/2.0-architecture/agent-sessions.md, "Every session has a drive".
 -- ══════════════════════════════════════════════════════════════════════════
+LOCK TABLE "agent_workspaces" IN ACCESS EXCLUSIVE MODE;--> statement-breakpoint
 DO $$
 DECLARE
   moved bigint;

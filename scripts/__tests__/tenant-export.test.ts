@@ -651,6 +651,8 @@ describe('exportData', () => {
 
       expect(result.sqlStatements).toContain('test_convo_home_001');
       expect(result.sqlStatements).not.toContain('test_ws_home_001');
+      // Whoever runs the export is told, since the validator will not say so.
+      expect(result.workspacesLeftBehind).toBe(1);
       // The workspace whose drive DOES travel is still carried.
       expect(result.sqlStatements).toContain(WORKSPACE);
     });
