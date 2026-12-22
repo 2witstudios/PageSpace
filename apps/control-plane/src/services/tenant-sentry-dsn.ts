@@ -2,8 +2,12 @@ type Env = Readonly<Record<string, string | undefined>>
 
 const NAME = 'TENANT_SENTRY_DSN'
 
+/** Reaches API callers as written, so it must hold nothing secret. */
+export class TenantConfigError extends Error {}
+
+// The last line wins, as in docker compose: the generator writes a blank one and an operator may append.
 function fromEnvFile(content: string): string | undefined {
-  const value = content.match(new RegExp(`^${NAME}=(.*)$`, 'm'))?.[1]
+  const value = [...content.matchAll(new RegExp(`^${NAME}=(.*)$`, 'gm'))].pop()?.[1]
   return value?.trim().replace(/^(["'])(.*)\1$/, '$2')
 }
 
@@ -15,6 +19,6 @@ function fromEnvFile(content: string): string | undefined {
  */
 export function requireTenantSentryDsn(env: Env, envFile = ''): void {
   if ((env[NAME] ?? fromEnvFile(envFile) ?? '').trim() === '') {
-    throw new Error(`${NAME} is not set: a tenant's web, realtime and processor do not start without it. See infrastructure/UPGRADE.md`)
+    throw new TenantConfigError(`${NAME} is not set: a tenant's web, realtime and processor do not start without it. See infrastructure/UPGRADE.md`)
   }
 }

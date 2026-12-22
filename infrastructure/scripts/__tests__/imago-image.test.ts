@@ -110,7 +110,7 @@ describe('tenants (IMX-3.10)', () => {
 
   it('given TENANT_SENTRY_DSN where the env file is generated, should copy it in, and say in UPGRADE.md that it is needed', () => {
     expect(read('infrastructure/scripts/generate-tenant-env.sh')).toContain('TENANT_SENTRY_DSN=${TENANT_SENTRY_DSN:-}');
-    expect(read('infrastructure/UPGRADE.md')).toContain('Append `TENANT_SENTRY_DSN=');
+    expect(read('infrastructure/UPGRADE.md')).toContain('Set `TENANT_SENTRY_DSN=');
   });
 
   it('given UPGRADE.md, should have tenants run the agent backfill before Imago goes live', () => {

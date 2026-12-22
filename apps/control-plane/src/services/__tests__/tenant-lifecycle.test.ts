@@ -36,6 +36,8 @@ function makeDeps(overrides: Partial<LifecycleDeps> = {}): LifecycleDeps {
   return {
     repo: makeMockRepo(),
     executor: makeMockExecutor(),
+    fs: { readFile: vi.fn().mockResolvedValue('TENANT_SENTRY_DSN=https://tenant.test/1\n') },
+    env: {},
     pollHealth: makeMockHealthPoller(),
     composePath: '/opt/infrastructure/docker-compose.tenant.yml',
     basePath: '/data/tenants',
@@ -221,6 +223,19 @@ describe('TenantLifecycle', () => {
   })
 
   describe('upgrade', () => {
+    test("given a tenant with no TENANT_SENTRY_DSN, should refuse by name before it pulls or recreates anything", async () => {
+      const deps = makeDeps({
+        fs: { readFile: vi.fn().mockResolvedValue('TENANT_SENTRY_DSN=\n') },
+        env: { SENTRY_DSN: 'https://control-plane.test/1' },
+      })
+
+      await expect(createTenantLifecycle(deps).upgrade('acme', 'v1.2.3')).rejects.toThrow('TENANT_SENTRY_DSN')
+
+      expect(deps.fs.readFile).toHaveBeenCalledWith('/data/tenants/acme/.env')
+      expect(deps.executor.exec).not.toHaveBeenCalled()
+      expect(deps.repo.recordEvent).not.toHaveBeenCalled()
+    })
+
     test('given an active tenant and image tag, should pull new images including cron', async () => {
       const deps = makeDeps()
       const lifecycle = createTenantLifecycle(deps)

@@ -56,7 +56,12 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
     basePath, scriptsPath, composePath,
   } = deps
 
+  // generate-tenant-env.sh copies the DSN from this environment, so it is known before anything is created
+  const requireReady = (): void => requireTenantSentryDsn(env)
+
   return {
+    requireReady,
+
     async provision(request: ProvisionRequest) {
       // Step 1: Validate slug (defense-in-depth)
       const slugResult = validateSlug(request.slug)
@@ -64,8 +69,7 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
         throw new Error(`Invalid slug: ${slugResult.error}`)
       }
 
-      // The env script copies this from the environment, so it is known before anything is created
-      requireTenantSentryDsn(env)
+      requireReady()
 
       // Step 2: Check for duplicate slug
       const existing = await repo.getTenantBySlug(request.slug)

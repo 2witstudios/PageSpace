@@ -1,11 +1,14 @@
 import type { ShellExecutor, ExecOptions, ExecResult } from './shell-executor'
 import type { Tenant, TenantRepo } from './types'
 import { canTransition, type TenantStatus } from '../validation/status-transitions'
+import { requireTenantSentryDsn } from './tenant-sentry-dsn'
 import { validateSlug } from '../validation/tenant-validation'
 
 export type LifecycleDeps = {
   repo: TenantRepo
   executor: ShellExecutor
+  fs: { readFile(path: string): Promise<string> }
+  env?: Readonly<Record<string, string | undefined>>
   pollHealth: (slug: string) => Promise<{ healthy: boolean }>
   composePath: string
   basePath: string
@@ -14,7 +17,7 @@ export type LifecycleDeps = {
 const APP_SERVICES = ['web', 'realtime', 'processor', 'cron']
 
 export function createTenantLifecycle(deps: LifecycleDeps) {
-  const { repo, executor, pollHealth, composePath, basePath } = deps
+  const { repo, executor, fs, env = process.env, pollHealth, composePath, basePath } = deps
 
   async function requireTenant(slug: string): Promise<Tenant> {
     const slugResult = validateSlug(slug)
@@ -81,6 +84,7 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
 
     async upgrade(slug: string, imageTag: string) {
       const tenant = await requireTenant(slug)
+      requireTenantSentryDsn(env, await fs.readFile(`${basePath}/${slug}/.env`))
 
       await execOrFail(
         composeCmd(slug, 'pull web realtime processor cron'),
