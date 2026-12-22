@@ -3,7 +3,7 @@
  * classic card renders exactly as before when Imago is off.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const { mockInAppSpy, mockIsCapacitorApp, mockOnPrem, mockToastError, mockToastInfo, mockParams } =
   vi.hoisted(() => ({
@@ -87,9 +87,9 @@ describe('sign-in page — v3 frame (Imago enabled)', () => {
     render(<SignInPage />);
 
     const heading = await screen.findByRole('heading', { name: 'Welcome back' });
-    expect(heading).toHaveClass('text-[28px]');
+    expect(heading).toHaveClass('text-2xl');
     expect(heading.parentElement).toHaveClass('text-left');
-    expect(screen.getByText('Sign in to your workspace')).toBeInTheDocument();
+    expect(screen.getByText('Sign in to your workspace.')).toBeInTheDocument();
 
     const passkey = screen.getByRole('button', { name: 'Sign in with Passkey' });
     const separator = screen.getByRole('separator');
@@ -99,8 +99,8 @@ describe('sign-in page — v3 frame (Imago enabled)', () => {
     expect(separator.compareDocumentPosition(google) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(google.compareDocumentPosition(apple) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    expect(google).toHaveClass('h-10', 'rounded-[10px]');
-    expect(screen.getByRole('button', { name: 'Or use a magic link' })).toHaveClass('h-9');
+    expect(google).toHaveClass('h-[42px]', 'rounded-[10px]');
+    expect(screen.getByRole('button', { name: 'Email me a sign-in link' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cookie preferences' })).toBeInTheDocument();
     expect(screen.queryByTestId('magic-link-form')).not.toBeInTheDocument();
   });
@@ -109,9 +109,20 @@ describe('sign-in page — v3 frame (Imago enabled)', () => {
     render(<SignInPage />);
 
     await screen.findByRole('heading', { name: 'Welcome back' });
-    expect(screen.getAllByRole('link', { name: 'Terms' })).toHaveLength(1);
-    expect(screen.getAllByRole('link', { name: 'Privacy Policy' })).toHaveLength(1);
-    expect(screen.getByText(/By continuing with Google or Apple/)).toBeInTheDocument();
+    const card = within(screen.getByTestId('auth-frame-card'));
+    expect(card.getAllByRole('link', { name: 'Terms' })).toHaveLength(1);
+    expect(card.getAllByRole('link', { name: 'Privacy Policy' })).toHaveLength(1);
+    expect(card.getByText(/By continuing you confirm you're 16 or older/)).toBeInTheDocument();
+  });
+
+  it('given the cloud default, should end the card with the legal line and then the signup switch', async () => {
+    setParams('next=/dashboard/drive-1');
+    render(<SignInPage />);
+
+    const signup = await screen.findByRole('link', { name: 'Create a workspace' });
+    expect(signup).toHaveAttribute('href', '/auth/signup?next=%2Fdashboard%2Fdrive-1');
+    const legal = screen.getByText(/By continuing you confirm/);
+    expect(legal.compareDocumentPosition(signup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('given magic_link_expired, shows the status pill with the board copy and no sonner toast', async () => {
@@ -155,13 +166,13 @@ describe('sign-in page — v3 frame (Imago enabled)', () => {
 
   it('given a magic link was sent, gives the check-your-email confirmation the whole card', async () => {
     render(<SignInPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Or use a magic link' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Email me a sign-in link' }));
     fireEvent.click(screen.getByRole('button', { name: 'simulate sent' }));
 
     expect(screen.getByTestId('magic-link-form')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Welcome back' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Continue with Google' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Sign up' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Create a workspace' })).not.toBeInTheDocument();
   });
 });
 

@@ -8,7 +8,7 @@ import {
   V3_FINE_PRINT_BASE,
   V3_HEADING,
   V3_BODY,
-  V3_LINK,
+  V3_LEGAL_LINK,
   V3_STRONG,
   V3_ICON_BOX,
   V3_ICON_BOX_NEUTRAL,
@@ -23,9 +23,9 @@ interface InviteCardV3Props {
 const TERMS_LINE = (
   <p className={V3_FINE_PRINT_BASE}>
     By continuing, you agree to PageSpace’s{' '}
-    <MarketingLink href="/terms" className={V3_LINK}>Terms</MarketingLink>
+    <MarketingLink href="/terms" className={V3_LEGAL_LINK}>Terms</MarketingLink>
     {' '}and{' '}
-    <MarketingLink href="/privacy" className={V3_LINK}>Privacy Policy</MarketingLink>.
+    <MarketingLink href="/privacy" className={V3_LEGAL_LINK}>Privacy Policy</MarketingLink>.
   </p>
 );
 

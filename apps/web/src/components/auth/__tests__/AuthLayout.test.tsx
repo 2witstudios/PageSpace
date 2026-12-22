@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 
 vi.mock('../AuthShell', () => ({
   AuthShell: ({ children }: { children: React.ReactNode }) => (
@@ -7,10 +7,22 @@ vi.mock('../AuthShell', () => ({
   ),
 }));
 
+const { mockOnPrem, mockIsNative } = vi.hoisted(() => ({
+  mockOnPrem: vi.fn(() => false),
+  mockIsNative: vi.fn(() => false),
+}));
+vi.mock('@/lib/deployment-mode', () => ({ isOnPrem: mockOnPrem }));
+vi.mock('@/hooks/useCapacitor', () => ({ useCapacitor: () => ({ isNative: mockIsNative() }) }));
+
+import { useConsentStore } from '@/stores/useConsentStore';
 import { AuthLayout } from '../AuthLayout';
 
 describe('AuthLayout', () => {
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    mockOnPrem.mockReturnValue(false);
+    mockIsNative.mockReturnValue(false);
+  });
 
   it('given Imago is off, renders the classic AuthShell unchanged', () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', undefined);
@@ -27,17 +39,53 @@ describe('AuthLayout', () => {
     expect(screen.queryByTestId('auth-frame-brand')).not.toBeInTheDocument();
   });
 
-  it('given Imago is on, renders the v3 frame with the PageSpace logo on the brand panel', () => {
+  it('given Imago is on, renders one card headed by the PageSpace logo', () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     render(<AuthLayout><p>card</p></AuthLayout>);
     expect(screen.queryByTestId('classic-shell')).not.toBeInTheDocument();
-    const brand = screen.getByTestId('auth-frame-brand');
+    const card = screen.getByTestId('auth-frame-card');
+    const brand = within(card).getByTestId('auth-frame-brand');
     const logo = within(brand).getByRole('img', { name: 'PageSpace' });
     // The real app icon, the file the marketing header uses, not a drawn glyph.
     expect(logo).toHaveAttribute('src', expect.stringContaining('android-chrome-192x192'));
     expect(screen.getAllByRole('img')).toHaveLength(1);
-    expect(screen.getByTestId('auth-frame-card')).toHaveClass('max-w-[400px]');
-    expect(screen.getByText('card')).toBeInTheDocument();
+    expect(card).toHaveClass('w-full', 'max-w-[420px]', 'bg-auth-card', 'rounded-2xl');
+    expect(within(card).getByText('card')).toBeInTheDocument();
+  });
+
+  it('given the v3 frame, shows the site links under the card, with working cookie preferences', () => {
+    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+    render(<AuthLayout>x</AuthLayout>);
+    const footer = within(screen.getByRole('contentinfo'));
+    expect(footer.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
+    expect(footer.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
+    expect(footer.getByText(/^Download for/)).toHaveTextContent('Download for iPhone and desktop');
+    expect(footer.getByRole('link', { name: 'Download for iPhone' })).toHaveAttribute(
+      'href',
+      'https://apps.apple.com/app/pagespace/id6758412300',
+    );
+    expect(footer.getByRole('link', { name: 'Download for desktop' })).toHaveAttribute(
+      'href',
+      'https://pagespace.ai/downloads',
+    );
+    fireEvent.click(footer.getByRole('button', { name: 'Cookie preferences' }));
+    expect(useConsentStore.getState().reopenRequested).toBe(true);
+  });
+
+  it('given a native app, keeps only Terms and Privacy: it has no cookie banner and is already the download', () => {
+    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+    mockIsNative.mockReturnValue(true);
+    render(<AuthLayout>x</AuthLayout>);
+    const footer = within(screen.getByRole('contentinfo'));
+    expect(footer.getAllByRole('link').map((link) => link.textContent)).toEqual(['Terms', 'Privacy']);
+    expect(footer.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('given on-prem, which has no marketing site, shows no site links', () => {
+    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+    mockOnPrem.mockReturnValue(true);
+    render(<AuthLayout>x</AuthLayout>);
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
   });
 
   it('given a signed-in viewer, shows the Signed in as avatar only in the v3 frame', () => {

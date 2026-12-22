@@ -54,36 +54,40 @@ function parse(value: string): Color {
   return { rgb: linear.map((x) => toSrgb(Math.min(1, Math.max(0, x)))) as Rgb, alpha };
 }
 
-/** `name` or `name/NN`, painted over the page background. */
-function paint(theme: keyof typeof THEMES, token: string): Rgb {
+/** `name` or `name/NN`; a translucent colour is painted over `surface`, the card by default. */
+function paint(theme: keyof typeof THEMES, token: string, surface = 'auth-card'): Rgb {
   const [name, percent] = token.split('/');
   const value = THEMES[theme].get(name);
   if (!value) throw new Error(`--${name} is not defined in globals.css`);
   const { rgb, alpha } = parse(value);
   const opacity = percent ? Number(percent) / 100 : alpha;
   if (opacity === 1) return rgb;
-  const under = paint(theme, 'background');
+  const under = paint(theme, surface);
   return rgb.map((x, i) => x * opacity + under[i] * (1 - opacity)) as Rgb;
 }
 
-function contrast(theme: keyof typeof THEMES, fg: string, bg: string): number {
+function contrast(theme: keyof typeof THEMES, fg: string, bg: string, surface?: string): number {
   const luminance = (token: string) => {
-    const [r, g, b] = paint(theme, token).map(toLinear);
+    const [r, g, b] = paint(theme, token, surface).map(toLinear);
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
   const [low, high] = [luminance(fg), luminance(bg)].sort((x, y) => x - y);
   return (high + 0.05) / (low + 0.05);
 }
 
-const PAIRS: [label: string, fg: string, bg: string, minimum: number][] = [
+const PAIRS: [label: string, fg: string, bg: string, minimum: number, surface?: string][] = [
   ['primary button', 'auth-action-foreground', 'auth-action', 4.5],
   ['primary button, hover', 'auth-action-foreground', 'auth-action-hover', 4.5],
-  ['Google and Apple buttons', 'foreground', 'background', 4.5],
+  ['headings, Google and Apple buttons', 'foreground', 'auth-card', 4.5],
   ['Google and Apple buttons, hover', 'accent-foreground', 'accent', 4.5],
-  ['body and fine print', 'muted-foreground', 'background', 4.5],
-  ['links', 'primary', 'background', 4.5],
-  ['badge and invite banner accent', 'primary', 'primary-soft', 4.5],
-  ['error text', 'auth-danger', 'background', 4.5],
+  ['Google and Apple buttons, dark shared-Button hover', 'accent-foreground', 'input/50', 4.5],
+  ['body, fine print and "AI agent?"', 'muted-foreground', 'auth-card', 4.5],
+  ['footer links', 'muted-foreground', 'background', 4.5],
+  ['footer links over the glow', 'muted-foreground', 'auth-glow', 4.5, 'background'],
+  ['links and the email-link button', 'auth-link', 'auth-card', 4.5],
+  ['badge and invite banner accent', 'auth-link', 'primary-soft', 4.5],
+  ['error text', 'auth-danger', 'auth-card', 4.5],
+  ['status pill and inset lists', 'foreground', 'background', 4.5],
   ['danger icon', 'auth-danger', 'auth-danger/10', 3],
   ['success icon', 'auth-success', 'auth-success/15', 3],
   ['disabled button', 'muted-foreground', 'muted', 4.5],
@@ -91,8 +95,31 @@ const PAIRS: [label: string, fg: string, bg: string, minimum: number][] = [
 ];
 
 describe.each(['light', 'dark'] as const)('signed-out page contrast, %s theme', (theme) => {
-  it.each(PAIRS)('given the %s, should meet WCAG AA (%s on %s, at least %s:1)', (_label, fg, bg, minimum) => {
-    expect(contrast(theme, fg, bg)).toBeGreaterThanOrEqual(minimum);
+  it.each(PAIRS)('given the %s, should meet WCAG AA (%s on %s, at least %s:1)', (_label, fg, bg, minimum, surface) => {
+    expect(contrast(theme, fg, bg, surface)).toBeGreaterThanOrEqual(minimum);
+  });
+});
+
+describe('the Quiet card tokens', () => {
+  it('given either theme, should keep the approved primary button: white on oklch(0.5 0.16 235)', () => {
+    for (const theme of ['light', 'dark'] as const) {
+      expect(parse(THEMES[theme].get('auth-action') ?? '')).toEqual(parse('oklch(0.5 0.16 235)'));
+      expect(parse(THEMES[theme].get('auth-action-foreground') ?? '')).toEqual(parse('oklch(1 0 0)'));
+    }
+  });
+
+  it('given either theme, should raise the card above the page surface', () => {
+    const lightness = (theme: 'light' | 'dark', token: string) => Number(THEMES[theme].get(token)?.match(/[\d.]+/)?.[0]);
+    for (const theme of ['light', 'dark'] as const) {
+      expect(lightness(theme, 'auth-card')).toBeGreaterThan(lightness(theme, 'background'));
+    }
+  });
+
+  it('given the new tokens, should define a dark value for each', () => {
+    const dark = tokensOf('.dark');
+    for (const token of ['auth-card', 'auth-border-strong', 'auth-glow', 'auth-link']) {
+      expect(light.has(token) && dark.has(token), token).toBe(true);
+    }
   });
 });
 
@@ -116,8 +143,11 @@ describe('signed-out controls use the measured tokens', () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     const shared = cn(buttonVariants({ variant: 'outline' }), authControlClass());
     for (const button of [V3_SECONDARY_BUTTON, shared]) {
-      expect(classes(button)).toEqual(expect.arrayContaining(['bg-background', 'text-foreground']));
+      expect(classes(button)).toEqual(expect.arrayContaining(['bg-auth-card', 'text-foreground']));
     }
+    // The shared outline Button sets its own dark surface; the measured one has to win there too.
+    expect(classes(shared)).toContain('dark:bg-auth-card');
+    expect(classes(shared)).not.toContain('dark:bg-input/30');
   });
 
   it('given a disabled button, should turn grey at full opacity instead of fading its label', () => {
@@ -133,7 +163,7 @@ describe('signed-out controls use the measured tokens', () => {
   });
 
   it('given links, errors and status icons, should use the measured tokens', () => {
-    expect(classes(V3_LINK)).toEqual(expect.arrayContaining(['text-primary', 'hover:text-foreground']));
+    expect(classes(V3_LINK)).toEqual(expect.arrayContaining(['text-auth-link']));
     expect(classes(V3_ERROR_TEXT)).toContain('text-auth-danger');
     expect(classes(V3_ICON_BOX_DANGER)).toContain('text-auth-danger');
     expect(classes(V3_ICON_BOX_SUCCESS)).toContain('text-auth-success');
