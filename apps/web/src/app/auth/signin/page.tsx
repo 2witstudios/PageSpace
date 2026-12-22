@@ -25,24 +25,21 @@ import { getPreferredBrowserName } from "@/lib/auth/browser-detection";
 import { useConsentStore } from "@/stores/useConsentStore";
 import { useInAppBrowserNotice } from "@/hooks/useInAppBrowserNotice";
 import { isV3AuthEnabled } from "@/lib/imago/v3-auth-enabled";
+import { InAppBrowserNotice } from "@/components/auth/InAppBrowserNotice";
 import { AuthStatusPill } from "@/components/auth/AuthStatusPill";
+import { V3_BODY, V3_FINE_PRINT_BASE, V3_HEADING, V3_LINK, V3_QUIET_BUTTON } from "@/components/auth/auth-v3-styles";
 import { AgentAuthLink } from "@/components/agent-auth/AgentAuthLink";
 import { useSigninRecovery } from "./useSigninRecovery";
 import { signinErrorNotice, signinPillNotice } from "./signin-errors";
 
-// v3 (Imago-enabled) look. Only read when isV3AuthEnabled(); the classic markup keeps its own classes.
-const V3_PRIMARY_BUTTON =
-  "h-10 rounded-[10px] bg-[oklch(0.50_0.16_235)] text-[oklch(0.98_0.005_235)] shadow-none hover:bg-[oklch(0.46_0.16_235)]";
-const V3_LINK = "font-medium text-[oklch(0.50_0.16_235)] hover:text-[oklch(0.42_0.16_235)]";
-
 function headingClass(imago: boolean): string {
   return imago
-    ? "text-[28px] font-bold leading-[1.15] tracking-[-0.02em] text-left text-[oklch(0.15_0.01_220)]"
+    ? V3_HEADING
     : "text-3xl font-bold tracking-tight text-gray-900 dark:text-white";
 }
 
 function subtitleClass(imago: boolean): string {
-  return imago ? "mt-2 text-sm text-[oklch(0.48_0.015_220)]" : "mt-2 text-sm text-muted-foreground";
+  return imago ? V3_BODY : "mt-2 text-sm text-muted-foreground";
 }
 
 // Shared loading shell: the Suspense fallback (searchParams boundary) and the in-flight
@@ -63,6 +60,7 @@ function AuthLoading() {
 
 function SignInForm() {
   const [showMagicLink, setShowMagicLink] = useState(false);
+  const [linkSent, setLinkSent] = useState(false);
   const inAppInfo = useInAppBrowserNotice();
   const reopenBanner = useConsentStore((s) => s.reopenBanner);
   const searchParams = useSearchParams();
@@ -171,7 +169,6 @@ function SignInForm() {
               refreshToken={refreshToken}
               {...(nextPath && { nextPath })}
               {...(inviteToken && { inviteToken })}
-              {...(imago && { className: V3_PRIMARY_BUTTON })}
             />
           </motion.div>
         )}
@@ -180,7 +177,7 @@ function SignInForm() {
             sign-in can't be delivered. Passkeys are the only credential; a new
             user's first passkey is enrolled from a one-time admin-issued setup
             link (see the admin user-creation flow). */}
-        <p className="mt-6 text-center text-sm text-muted-foreground">
+        <p className={imago ? V3_BODY : "mt-6 text-center text-sm text-muted-foreground"}>
           No passkey yet? Ask your administrator for a one-time setup link.
         </p>
         <AgentAuthLink mode="signin" imago={imago} {...(nextPath && { nextPath })} />
@@ -194,13 +191,7 @@ function SignInForm() {
   // Classic: the warning sits above the heading. v3 (board): it sits under the heading.
   const inAppAlert = inAppInfo.isInApp ? (
     imago ? (
-      <div
-        role="alert"
-        className="mt-5 rounded-[10px] border border-[oklch(0.70_0.17_50/0.30)] bg-[oklch(0.70_0.17_50/0.10)] px-3.5 py-3 text-[13px] leading-normal text-[oklch(0.40_0.10_50)]"
-      >
-        <div className="font-semibold">Google sign-in is blocked in {appLabel}</div>
-        <div>Use a magic link below, or open this page in {browserName} to sign in with Google.</div>
-      </div>
+      <InAppBrowserNotice appLabel={appLabel} browserName={browserName} />
     ) : (
       <motion.div
         initial={{ opacity: 0, y: -8 }}
@@ -218,72 +209,82 @@ function SignInForm() {
     )
   ) : null;
 
+  // v3: once a link is sent, "Check your email" takes the whole card (board C-Auth-CheckEmail).
+  const checkEmailOnly = imago && linkSent;
+
+  // Classic shows the Google One Tap opt-in first; v3 puts it last, so the heading leads.
+  const oneTap = (
+    <GoogleOneTap
+      autoSelect={false}
+      cancelOnTapOutside={true}
+      context="signin"
+      {...(inviteToken && { inviteToken })}
+    />
+  );
+
   return (
     <AuthLayout>
-      <GoogleOneTap
-        autoSelect={false}
-        cancelOnTapOutside={true}
-        context="signin"
-        {...(inviteToken && { inviteToken })}
-      />
+      {!imago && oneTap}
 
-      {pill && <AuthStatusPill tone={pill.tone}>{pill.text}</AuthStatusPill>}
+      {!checkEmailOnly && (
+        <>
+          {pill && <AuthStatusPill tone={pill.tone}>{pill.text}</AuthStatusPill>}
 
-      {!imago && inAppAlert}
+          {!imago && inAppAlert}
 
-      {/* Heading */}
-      <motion.div
-        className={imago ? "mb-7 text-left" : "mb-8 text-center"}
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4 }}
-      >
-        <h1 className={headingClass(imago)}>
-          Welcome back
-        </h1>
-        <p className={subtitleClass(imago)}>
-          Sign in to your workspace
-        </p>
-        {imago && inAppAlert}
-      </motion.div>
+          {/* Heading */}
+          <motion.div
+            className={imago ? "mb-7 text-left" : "mb-8 text-center"}
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4 }}
+          >
+            <h1 className={headingClass(imago)}>
+              Welcome back
+            </h1>
+            <p className={subtitleClass(imago)}>
+              Sign in to your workspace
+            </p>
+            {imago && inAppAlert}
+          </motion.div>
 
-      {/* Passkey login */}
-      {csrfToken && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2, duration: 0.3 }}
-        >
-          <PasskeyLoginButton
-            csrfToken={csrfToken}
-            refreshToken={refreshToken}
-            {...(nextPath && { nextPath })}
-            {...(inviteToken && { inviteToken })}
-            {...(imago && { className: V3_PRIMARY_BUTTON })}
-          />
-        </motion.div>
-      )}
+          {/* Passkey login */}
+          {csrfToken && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.2, duration: 0.3 }}
+            >
+              <PasskeyLoginButton
+                csrfToken={csrfToken}
+                refreshToken={refreshToken}
+                {...(nextPath && { nextPath })}
+                {...(inviteToken && { inviteToken })}
+              />
+            </motion.div>
+          )}
 
-      <AuthDivider delay={0.3} />
+          <AuthDivider delay={0.3} />
 
-      {/* OAuth buttons */}
-      {isWaitingForExternalAuth ? (
-        <ExternalAuthWaiting provider={waitingProvider} onCancel={cancelExternalAuth} />
-      ) : (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.35, duration: 0.3 }}
-        >
-          <OAuthButtons
-            onGoogleClick={handleGoogleSignIn}
-            onAppleClick={handleAppleSignIn}
-            disabled={isGoogleLoading || isAppleLoading}
-            isGoogleLoading={isGoogleLoading}
-            isAppleLoading={isAppleLoading}
-            variant={imago ? "v3" : "default"}
-          />
-        </motion.div>
+          {/* OAuth buttons */}
+          {isWaitingForExternalAuth ? (
+            <ExternalAuthWaiting provider={waitingProvider} onCancel={cancelExternalAuth} />
+          ) : (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.35, duration: 0.3 }}
+            >
+              <OAuthButtons
+                onGoogleClick={handleGoogleSignIn}
+                onAppleClick={handleAppleSignIn}
+                disabled={isGoogleLoading || isAppleLoading}
+                isGoogleLoading={isGoogleLoading}
+                isAppleLoading={isAppleLoading}
+              />
+            </motion.div>
+          )}
+        </>
       )}
 
       {/* Magic link toggle */}
@@ -296,6 +297,7 @@ function SignInForm() {
         {showMagicLink ? (
           <div className="mt-2">
             <MagicLinkForm
+              onSentChange={setLinkSent}
               {...(nextPath && { nextPath })}
               {...(inviteToken && { inviteToken })}
             />
@@ -305,7 +307,7 @@ function SignInForm() {
             type="button"
             className={
               imago
-                ? "flex h-9 w-full items-center justify-center gap-2 rounded-[10px] text-[13px] text-[oklch(0.48_0.015_220)] transition-colors hover:text-[oklch(0.15_0.01_220)]"
+                ? V3_QUIET_BUTTON
                 : "flex w-full items-center justify-center gap-2 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
             }
             onClick={() => setShowMagicLink(true)}
@@ -316,49 +318,62 @@ function SignInForm() {
         )}
       </motion.div>
 
-      <AgentAuthLink mode="signin" imago={imago} {...(nextPath && { nextPath })} />
+      {!checkEmailOnly && (
+        <>
+          {!imago && <AgentAuthLink mode="signin" {...(nextPath && { nextPath })} />}
 
-      {/* Footer */}
-      <motion.div
-        className={imago ? "mt-7 text-left" : "mt-8 text-center"}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.55, duration: 0.3 }}
-      >
-        <p className={imago ? "text-[13.5px] text-[oklch(0.48_0.015_220)]" : "text-sm text-muted-foreground"}>
-          Don&apos;t have an account?{" "}
-          <Link
-            href={nextPath ? `/auth/signup?next=${encodeURIComponent(nextPath)}` : '/auth/signup'}
-            className={imago ? V3_LINK : "font-medium text-blue-600 hover:text-blue-500 dark:text-blue-400 dark:hover:text-blue-300"}
+          {/* Footer */}
+          <motion.div
+            className={imago ? "mt-6 text-left" : "mt-8 text-center"}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.55, duration: 0.3 }}
           >
-            Sign up
-          </Link>
-        </p>
-      </motion.div>
+            <p className="text-sm text-muted-foreground">
+              Don&apos;t have an account?{" "}
+              <Link
+                href={nextPath ? `/auth/signup?next=${encodeURIComponent(nextPath)}` : '/auth/signup'}
+                className={imago ? V3_LINK : "font-medium text-blue-600 hover:text-blue-500 dark:text-blue-400 dark:hover:text-blue-300"}
+              >
+                Sign up
+              </Link>
+            </p>
+          </motion.div>
 
-      <motion.p
-        className={imago ? "mt-[18px] text-left text-[12px] leading-[1.55] text-[oklch(0.60_0.012_220)]" : "mt-4 text-center text-xs text-muted-foreground/70"}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.6, duration: 0.3 }}
-      >
-        By signing in, you agree to our{" "}
-        <MarketingLink href="/terms" className="underline hover:text-muted-foreground">
-          Terms
-        </MarketingLink>{" "}
-        and{" "}
-        <MarketingLink href="/privacy" className="underline hover:text-muted-foreground">
-          Privacy Policy
-        </MarketingLink>
-        {" · "}
-        <button
-          type="button"
-          className={imago ? "underline hover:text-[oklch(0.15_0.01_220)]" : "underline hover:text-muted-foreground"}
-          onClick={reopenBanner}
-        >
-          Cookie preferences
-        </button>
-      </motion.p>
+          {imago && <AgentAuthLink mode="signin" imago {...(nextPath && { nextPath })} />}
+
+          <motion.p
+            className={imago ? `mt-3 ${V3_FINE_PRINT_BASE}` : "mt-4 text-center text-xs text-muted-foreground/70"}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.6, duration: 0.3 }}
+          >
+            {/* v3 states the terms once, under the Google and Apple buttons they apply to. */}
+            {!imago && (
+              <>
+                By signing in, you agree to our{" "}
+                <MarketingLink href="/terms" className="underline hover:text-muted-foreground">
+                  Terms
+                </MarketingLink>{" "}
+                and{" "}
+                <MarketingLink href="/privacy" className="underline hover:text-muted-foreground">
+                  Privacy Policy
+                </MarketingLink>
+                {" · "}
+              </>
+            )}
+            <button
+              type="button"
+              className={imago ? "hover:text-foreground" : "underline hover:text-muted-foreground"}
+              onClick={reopenBanner}
+            >
+              Cookie preferences
+            </button>
+          </motion.p>
+        </>
+      )}
+
+      {imago && !checkEmailOnly && <div className="mt-5 empty:hidden">{oneTap}</div>}
     </AuthLayout>
   );
 }

@@ -130,6 +130,17 @@ export function ActivateFlow({ initialUserCode }: ActivateFlowProps) {
 
   const v3 = isV3AuthEnabled();
 
+  if (stepUpStatus === 'awaiting_email' && v3) {
+    return (
+      <div>
+        <h1 className={V3_HEADING}>Check your email</h1>
+        <p className={V3_BODY} role="status">
+          Check your email for a confirmation link to finish approving this request.
+        </p>
+      </div>
+    );
+  }
+
   if (stepUpStatus === 'awaiting_email') {
     return (
       <div className="mt-8">
@@ -219,7 +230,7 @@ export function ActivateFlow({ initialUserCode }: ActivateFlowProps) {
       <div className="flex flex-col">
         <h1 className={V3_HEADING}>Activate a device</h1>
         <p className={V3_BODY}>Enter the code shown on your device to connect it to your PageSpace account.</p>
-        <label htmlFor="user-code" className="mt-6 block text-sm font-medium text-[oklch(0.15_0.01_220)]">
+        <label htmlFor="user-code" className="mt-6 block text-sm font-medium text-foreground">
           Device code
         </label>
         <input
@@ -230,7 +241,7 @@ export function ActivateFlow({ initialUserCode }: ActivateFlowProps) {
           value={userCode}
           onChange={(e) => setUserCode(e.target.value)}
           placeholder="XXXX-XXXX"
-          className="mt-2 h-10 w-full rounded-[10px] border border-[oklch(0.90_0.005_230)] bg-[oklch(0.995_0.002_240)] px-3 font-['Geist_Mono',monospace] text-sm uppercase tracking-[0.08em] text-[oklch(0.15_0.01_220)]"
+          className="mt-2 h-10 w-full rounded-[10px] border border-border bg-background px-3 font-mono text-sm uppercase tracking-[0.08em] text-foreground"
         />
         {error && (
           <p role="alert" className={V3_ERROR_TEXT}>

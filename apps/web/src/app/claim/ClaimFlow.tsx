@@ -99,22 +99,22 @@ export function ClaimFlow({ initialUserCode }: ClaimFlowProps) {
   if (step.name === 'consent') {
     const { data } = step;
     const rowClass = v3
-      ? 'flex justify-between gap-4 px-3.5 py-3 text-[13.5px] text-[oklch(0.15_0.01_220)]'
+      ? 'flex justify-between gap-4 px-3.5 py-3 text-[13.5px] text-foreground'
       : 'flex justify-between gap-4 px-3 py-2 text-sm';
     return (
       <div className={v3 ? undefined : 'mt-8'}>
         <Heading className={v3 ? V3_HEADING : 'text-lg font-semibold'}>Claim this agent</Heading>
-        <dl className={v3 ? 'mt-6 overflow-hidden rounded-xl border border-[oklch(0.90_0.005_230)] bg-[oklch(0.995_0.002_240)] divide-y' : 'mt-4 rounded border divide-y'}>
+        <dl className={v3 ? 'mt-6 overflow-hidden rounded-xl border border-border bg-background divide-y' : 'mt-4 rounded border divide-y'}>
           <div className={rowClass}>
-            <dt className="text-muted-foreground">Name</dt>
+            <dt className="shrink-0 text-muted-foreground">Name</dt>
             <dd className="font-medium">{data.agent.name}</dd>
           </div>
           <div className={rowClass}>
-            <dt className="text-muted-foreground">Created</dt>
+            <dt className="shrink-0 text-muted-foreground">Created</dt>
             <dd>{formatCreated(data.agent.createdAt)}</dd>
           </div>
           <div className={rowClass}>
-            <dt className="text-muted-foreground">Source</dt>
+            <dt className="shrink-0 text-muted-foreground">Source</dt>
             <dd>{data.agent.source ?? 'Not stated'}</dd>
           </div>
         </dl>
@@ -166,7 +166,7 @@ export function ClaimFlow({ initialUserCode }: ClaimFlowProps) {
         onChange={(e) => setUserCode(e.target.value)}
         placeholder="XXXX-XXXX"
         className={v3
-          ? "mt-2 h-10 w-full rounded-[10px] border border-[oklch(0.90_0.005_230)] bg-[oklch(0.995_0.002_240)] px-3 font-['Geist_Mono',monospace] text-sm uppercase tracking-[0.08em]"
+          ? "mt-2 h-10 w-full rounded-[10px] border border-border bg-background px-3 font-mono text-sm uppercase tracking-[0.08em]"
           : 'mt-2 w-full rounded border px-3 py-2 text-sm'}
       />
       {error && <p role="alert" className={v3 ? V3_ERROR_TEXT : 'mt-3 text-sm text-destructive'}>{error}</p>}

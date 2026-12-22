@@ -108,6 +108,23 @@ function copyStaticAssets(outputPath: string): void {
   }
 }
 
+// Where apps/imago runs when nothing in front of this server routes /imago to it
+// (Docker Compose): web then serves /imago on its own origin by proxying it, so
+// sessions, links and the /dashboard redirect stay on one origin (IMX-2.4). Read at
+// `next build`, which bakes rewrites into the routes manifest. Unset in the published
+// image: cloud's edge routes /imago, and tenants serve no Imago (DEC-X3).
+const imagoProxyOrigin = ((): string | undefined => {
+  const value = process.env.IMAGO_PROXY_ORIGIN;
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.protocol === "http:" || url.protocol === "https:") return url.origin;
+  } catch {
+    // reported below
+  }
+  throw new Error(`IMAGO_PROXY_ORIGIN is not an http(s) URL: "${value}"`);
+})();
+
 // Set by `next dev --turbopack` before this file is evaluated.
 if (process.env.TURBOPACK) {
   copyStaticAssets(path.join(__dirname, ".next"));
@@ -117,6 +134,8 @@ if (process.env.TURBOPACK) {
 // through withSentryConfig's wrapping.
 export const nextConfig: NextConfig = {
   output: "standalone",
+  // Inlined, so the middleware steps aside for /imago in exactly the builds that proxy it.
+  ...(imagoProxyOrigin && { env: { IMAGO_PROXY_ORIGIN: imagoProxyOrigin } }),
   outputFileTracingRoot: path.join(__dirname, "../.."),
   outputFileTracingIncludes: {
     "/api/canvas/*/preview": ["./src/styles/scrollbars.css"],
@@ -238,6 +257,12 @@ export const nextConfig: NextConfig = {
       // its `/api/:path*` matcher covers both spellings identically, so auth is
       // unchanged. The contract PR deletes this block.
       afterFiles: [
+        ...(imagoProxyOrigin
+          ? [
+              { source: "/imago", destination: `${imagoProxyOrigin}/imago` },
+              { source: "/imago/:path*", destination: `${imagoProxyOrigin}/imago/:path*` },
+            ]
+          : []),
         // The BARE old path. It read `/api/agent-workspaces` →
         // `/api/agent-workspaces`, a rewrite to itself and a no-op — a sed
         // casualty from the rename, since the source is the one spelling here

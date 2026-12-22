@@ -73,7 +73,7 @@ describe('.env.example documentation for the imago dev topology', () => {
     assert({
       given: 'the imago service in docker-compose.yml',
       should: 'pass WEB_APP_URL, without which a signed-out redirect cannot be built',
-      actual: /- WEB_APP_URL=\$\{WEB_APP_URL:-http:\/\/localhost:3000\}/.test(imago),
+      actual: /- WEB_APP_URL=\$\{WEB_APP_URL:-\$\{NEXT_PUBLIC_APP_URL:-http:\/\/localhost:3000\}\}/.test(imago),
       expected: true,
     });
   });

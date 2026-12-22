@@ -31,7 +31,7 @@ function UnsubscribeContent({ preferencesHref }: { readonly preferencesHref: str
         <p className={V3_BODY}>
           You&apos;ve been unsubscribed from <strong>{label}</strong> email notifications.
         </p>
-        <p className="mt-4 rounded-[10px] border border-[oklch(0.85_0.04_235)] bg-[oklch(0.97_0.02_235)] p-3.5 text-sm leading-[1.55] text-[oklch(0.35_0.03_220)]">
+        <p className="mt-4 rounded-[10px] border border-primary/20 bg-primary-soft p-3.5 text-sm leading-[1.55] text-foreground">
           You&apos;ll still receive these notifications within PageSpace, but we won&apos;t send them to your email.
         </p>
         <div className="mt-6 flex flex-col gap-3">
@@ -92,7 +92,7 @@ export function UnsubscribeSuccessView({ preferencesHref }: { readonly preferenc
       <Suspense
         fallback={
           <div className="flex items-center justify-center py-8">
-            <Loader2 className="h-8 w-8 animate-spin text-purple-600" />
+            <Loader2 className={`h-8 w-8 animate-spin ${isV3AuthEnabled() ? 'text-primary' : 'text-purple-600'}`} />
           </div>
         }
       >

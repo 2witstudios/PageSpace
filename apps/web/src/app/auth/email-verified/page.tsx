@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/card";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { AuthStatusCard } from "@/components/auth/AuthStatusCard";
+import { authPrimaryClass } from "@/components/auth/auth-v3-styles";
+import { cn } from "@/lib/utils";
 import { authHomePath } from "@/lib/imago/auth-home";
 import { isV3AuthEnabled } from "@/lib/imago/v3-auth-enabled";
 
@@ -21,9 +23,10 @@ export default function EmailVerified() {
       <AuthLayout>
         <AuthStatusCard
           icon={<CheckCircle2 className="h-5 w-5" />}
+          tone="success"
           title="Email Verified!"
           action={
-            <Button asChild className="w-full">
+            <Button asChild className={cn("w-full", authPrimaryClass())}>
               <FullPageLink href={authHomePath()}>Go to Dashboard</FullPageLink>
             </Button>
           }

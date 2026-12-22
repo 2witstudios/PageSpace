@@ -24,6 +24,8 @@ export interface BuildSessionChatRequestBodyParams {
   systemPrompt?: string;
   enabledTools?: string[];
   contextRef: ContextRef;
+  /** The desktop app's local MCP tools; omitted when there are none. */
+  mcpTools?: readonly unknown[];
 }
 
 export function buildSessionChatRequestBody(
@@ -41,5 +43,6 @@ export function buildSessionChatRequestBody(
     ...(params.systemPrompt !== undefined ? { systemPrompt: params.systemPrompt } : {}),
     ...(params.enabledTools !== undefined ? { enabledTools: params.enabledTools } : {}),
     contextRef: params.contextRef,
+    ...(params.mcpTools?.length ? { mcpTools: params.mcpTools } : {}),
   };
 }

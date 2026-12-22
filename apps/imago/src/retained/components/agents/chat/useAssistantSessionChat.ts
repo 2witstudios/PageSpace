@@ -57,6 +57,7 @@ import {
 import { useActiveStream, useConversationActiveStream } from '@/retained/hooks/useActiveStream';
 import { useStopStream } from '@/retained/hooks/useStopStream';
 import { useAuth } from '@/retained/hooks/useAuth';
+import { useDesktopMcp } from '@/lib/native/desktop/desktop-mcp';
 import { useRouteAddress } from '@/ui/frame/drives/use-section-scope';
 
 import { useConversationSubscription } from '@/retained/hooks/useConversationSubscription';
@@ -191,6 +192,8 @@ export function useAssistantSessionChat({
   const currentProvider = useAssistantSettingsStore((state) => state.currentProvider);
   const currentModel = useAssistantSettingsStore((state) => state.currentModel);
 
+  const { tools: mcpTools, composer: mcpComposer } = useDesktopMcp(conversationId, true);
+
   // Shared by handleSend and the ask_user answer path (submitting an answer
   // re-invokes the chat with the same per-request body a fresh send would use).
   const buildBody = useCallback(() => {
@@ -203,6 +206,7 @@ export function useAssistantSessionChat({
       contextRef,
       selectedProvider: currentProvider,
       selectedModel: currentModel,
+      mcpTools: [...mcpTools],
     });
   }, [
     conversationId,
@@ -213,6 +217,7 @@ export function useAssistantSessionChat({
     showPageTree,
     currentProvider,
     currentModel,
+    mcpTools,
   ]);
 
   // renderedMessages (selector output), not useChat's raw `messages`: "answerable" is
@@ -369,5 +374,6 @@ export function useAssistantSessionChat({
     errorCause,
     dismissError,
     askUserAnswering,
+    mcpComposer,
   };
 }

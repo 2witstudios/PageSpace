@@ -4,6 +4,9 @@ import { motion } from 'motion/react';
 import { Loader2 } from 'lucide-react';
 import { MarketingLink } from '@/components/ui/MarketingLink';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
+import { authControlClass } from './auth-v3-styles';
 
 interface OAuthButtonsProps {
   onGoogleClick: () => void;
@@ -11,12 +14,7 @@ interface OAuthButtonsProps {
   disabled?: boolean;
   isGoogleLoading?: boolean;
   isAppleLoading?: boolean;
-  /** 'v3' restyles the two buttons to the Imago sign-in board; the default is unchanged. */
-  variant?: 'default' | 'v3';
 }
-
-const V3_BUTTON =
-  'h-10 w-full gap-2 rounded-[10px] border-[oklch(0.90_0.005_230)] bg-[oklch(0.995_0.002_240)] text-sm font-medium text-[oklch(0.15_0.01_220)] shadow-none hover:bg-[oklch(0.97_0.004_235)]';
 
 export function OAuthButtons({
   onGoogleClick,
@@ -24,10 +22,10 @@ export function OAuthButtons({
   disabled = false,
   isGoogleLoading = false,
   isAppleLoading = false,
-  variant = 'default',
 }: OAuthButtonsProps) {
   const isAnyLoading = isGoogleLoading || isAppleLoading;
-  const buttonClass = variant === 'v3' ? V3_BUTTON : 'w-full gap-3';
+  const v3 = isV3AuthEnabled();
+  const buttonClass = cn('w-full', v3 ? 'gap-2' : 'gap-3', authControlClass());
 
   return (
     <div className="flex flex-col gap-3">
@@ -90,7 +88,7 @@ export function OAuthButtons({
 
       {/* ToS + age attestation for OAuth: continuing past this disclosure is the
           affirmative confirmation (OAuth has no form to collect a checkbox). */}
-      <p className="text-center text-xs text-muted-foreground">
+      <p className={cn('text-xs text-muted-foreground', v3 ? 'leading-[1.55]' : 'text-center')}>
         By continuing with Google or Apple, you confirm you are at least 16 and agree to our{' '}
         <MarketingLink href="/terms" className="underline hover:text-foreground">
           Terms
