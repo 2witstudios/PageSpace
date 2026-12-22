@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -57,16 +57,18 @@ describe('SignUpClient — v3 (Imago enabled)', () => {
     expect(screen.queryByText(/you’re joining/i)).not.toBeInTheDocument();
   });
 
-  it('given a direct visit, should match sign-in: left-aligned heading and 40px provider buttons', () => {
+  it('given a direct visit, should match sign-in: left-aligned heading, 42px provider buttons and one legal line', () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     render(<SignUpClient />);
 
     const heading = screen.getByRole('heading', { level: 1 });
     expect(heading.parentElement).toHaveClass('text-left');
     for (const name of ['Continue with Google', 'Continue with Apple']) {
-      expect(screen.getByRole('button', { name })).toHaveClass('h-10', 'rounded-[10px]');
+      expect(screen.getByRole('button', { name })).toHaveClass('h-[42px]', 'rounded-[10px]');
     }
-    expect(screen.getAllByRole('link', { name: 'Terms' })).toHaveLength(1);
+    expect(within(screen.getByTestId('auth-frame-card')).getAllByRole('link', { name: 'Terms' })).toHaveLength(1);
+    expect(screen.getByText('Create your free workspace in seconds.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/auth/signin');
   });
 
   it('given a drive invite, should show the joining banner with the curly apostrophe', () => {
