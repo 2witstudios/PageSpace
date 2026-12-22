@@ -1,4 +1,5 @@
 import type { HomeContext, Signal } from '@pagespace/lib/home-signals/types';
+import type { OrgContentSignInRequired } from '@/imago/retained/lib/auth/org-sign-in-denial';
 
 /** Mirrors apps/web's GET /api/pulse response (app/api/pulse/route.ts); keep in sync. */
 export type PulseResponse = {
@@ -11,6 +12,9 @@ export type PulseResponse = {
     expiresAt: Date;
     isStale: boolean; // True if older than 6 hours
   } | null;
+
+  // Set when an org's sign-in policy withheld the summary (D-OW-62): what unlocks it.
+  signInRequired: OrgContentSignInRequired | null;
 
   // Real-time stats (always fresh)
   stats: {

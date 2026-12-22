@@ -79,12 +79,12 @@ describe('PushTapHandler', () => {
   });
 
   test('a destination outside Imago', async () => {
-    await tap({ type: 'AGENT_MESSAGE', conversationId: 'c9' });
+    await tap({ type: 'TOS_PRIVACY_UPDATED', documentUrl: '/terms' });
     assert({
-      given: 'a tap on a Global Assistant message, which lives in classic',
+      given: 'a tap on a terms update, whose document is outside Imago',
       should: 'leave Imago with a full navigation instead of pushing a route Imago does not have',
       actual: [spies.assign.mock.calls, spies.push.mock.calls.length],
-      expected: [[['/dashboard?c=c9']], 0],
+      expected: [[['/terms']], 0],
     });
   });
 

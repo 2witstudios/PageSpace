@@ -2,7 +2,6 @@
 
 import { useRouter } from '@/imago/routing/navigation';
 import { useSWRConfig } from 'swr';
-import { isClassicPath } from '@pagespace/lib/notifications/agent-message-path';
 import { useSocketEvent } from '@/imago/realtime/realtime-provider';
 import { useToastPreferences } from '@/imago/retained/hooks/useToastPreferences';
 import { isDesktopPlatform } from '@/imago/retained/lib/desktop-auth';
@@ -16,7 +15,7 @@ import { resolvePushDestination, type PushDestination } from '../push/push-desti
 const destinationOf = (notification: StoredNotification): PushDestination | null => {
   const href = notificationHref(notification);
   if (href === null) return resolvePushDestination({ ...notification.metadata, type: notification.type });
-  return { kind: isClassicPath(href) ? 'page' : 'route', href };
+  return { kind: 'route', href };
 };
 
 function DesktopNotificationListener() {

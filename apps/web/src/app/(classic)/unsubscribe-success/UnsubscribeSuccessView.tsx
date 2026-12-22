@@ -92,7 +92,7 @@ export function UnsubscribeSuccessView({ preferencesHref }: { readonly preferenc
       <Suspense
         fallback={
           <div className="flex items-center justify-center py-8">
-            <Loader2 className={`h-8 w-8 animate-spin ${isV3AuthEnabled() ? 'text-primary' : 'text-purple-600'}`} />
+            <Loader2 className={`h-8 w-8 animate-spin ${isV3AuthEnabled() ? 'text-auth-link' : 'text-purple-600'}`} />
           </div>
         }
       >

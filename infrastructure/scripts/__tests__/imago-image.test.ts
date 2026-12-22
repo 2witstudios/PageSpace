@@ -48,12 +48,10 @@ describe('apps/web/Dockerfile', () => {
   const web = read('apps/web/Dockerfile');
   const builder = web.slice(web.indexOf(' AS builder'), web.indexOf(' AS runner'));
 
-  it('given NEXT_PUBLIC_IMAGO_ENABLED, should be a build ARG (default false) baked in before next build (IMG-10.7)', () => {
-    const arg = builder.indexOf('ARG NEXT_PUBLIC_IMAGO_ENABLED="false"\n');
-    const env = builder.indexOf('ENV NEXT_PUBLIC_IMAGO_ENABLED=$NEXT_PUBLIC_IMAGO_ENABLED\n');
-    expect(arg).toBeGreaterThan(-1);
-    expect(env).toBeGreaterThan(arg);
-    expect(builder.search(/^RUN .*bun run build$/m)).toBeGreaterThan(env);
+  it('given IMX-4.5 removed "Try Imago", should pass its build-time switch nowhere', () => {
+    for (const file of ['apps/web/Dockerfile', 'docker-compose.yml', '.github/workflows/docker-images.yml', '.env.example', '.env.onprem.example']) {
+      expect(read(file), file).not.toContain('NEXT_PUBLIC_IMAGO_ENABLED');
+    }
   });
 
   it('given no NEXT_PUBLIC_DEPLOYMENT_MODE, should build with it unset: inlining an empty value would hide the runtime mode tenants set (IMX-3.10)', () => {
@@ -69,7 +67,6 @@ describe('self-host (docker-compose.yml web)', () => {
 
   it('should serve Imago by default, switched by IMAGO_ENABLED in .env (IMX-2.4)', () => {
     expect(web.environment).toContain('IMAGO_ENABLED=${IMAGO_ENABLED:-true}');
-    expect(web.build?.args).toContain('NEXT_PUBLIC_IMAGO_ENABLED=${NEXT_PUBLIC_IMAGO_ENABLED:-${IMAGO_ENABLED:-true}}');
     expect(web.build?.args).toContain('NEXT_PUBLIC_IMAGO_V3_AUTH=${NEXT_PUBLIC_IMAGO_V3_AUTH:-true}');
   });
 
@@ -110,7 +107,7 @@ describe('tenants (IMX-3.10)', () => {
 });
 
 describe('on-prem env template and upgrade note (IMX-2.4)', () => {
-  it.each(['IMAGO_ENABLED=true', '# NEXT_PUBLIC_IMAGO_ENABLED=true', 'NEXT_PUBLIC_IMAGO_V3_AUTH=true'])(
+  it.each(['IMAGO_ENABLED=true', 'NEXT_PUBLIC_IMAGO_V3_AUTH=true'])(
     'given .env.onprem.example, should have the line %s',
     (line) => {
       expect(read('.env.onprem.example').split('\n')).toContain(line);
@@ -120,7 +117,7 @@ describe('on-prem env template and upgrade note (IMX-2.4)', () => {
   it('given UPGRADE.md, should say how to upgrade and how to stay on classic', () => {
     const doc = read('infrastructure/UPGRADE.md');
     const section = doc.slice(doc.indexOf('Imago is the default'), doc.indexOf('## Personal billing final cutover'));
-    expect(section).toContain('docker compose up -d --build');
+    expect(section).toContain('docker compose up -d');
     expect(section).toContain('IMAGO_ENABLED=false');
     expect(section).toContain('WEB_APP_URL');
     expect(section).toContain('run --rm migrate bun scripts/backfill-imago-agents.ts');

@@ -79,6 +79,13 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
   'apps/web/src/components/layout/left-sidebar/AgentsSidebar.tsx': {
     DriveEnvRow: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('client display: shows the owner-only machine controls; routes re-check') },
   },
+  'apps/web/src/imago/retained/components/settings/EnvironmentEditor.tsx': {
+    EnvironmentEditor: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('client display: shows the owner-only machine settings; routes re-check') },
+    ownerDisplayName: { ownerCompares: 2, reason: LOCAL_MACHINE_OWNER('display: names the machine owner from the member list') },
+  },
+  'apps/web/src/imago/retained/components/settings/EnvironmentsManager.tsx': {
+    EnvironmentsManager: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('client display: marks the viewer\u2019s own machines') },
+  },
   'apps/web/src/components/settings/EnvironmentEditor.tsx': {
     EnvironmentEditor: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('client display: shows the owner-only machine settings; routes re-check') },
     ownerDisplayName: { ownerCompares: 2, reason: LOCAL_MACHINE_OWNER('display: names the machine owner from the member list') },

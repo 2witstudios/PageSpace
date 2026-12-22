@@ -30,7 +30,7 @@ export function ConsentScopeCard({
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const badge = firstParty ? (
     v3 ? (
-      <span className="ml-2 inline-block whitespace-nowrap align-middle rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary">
+      <span className="ml-2 inline-block whitespace-nowrap align-middle rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-auth-link">
         Built by PageSpace
       </span>
     ) : (

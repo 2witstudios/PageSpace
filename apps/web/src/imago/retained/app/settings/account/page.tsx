@@ -24,6 +24,8 @@ import { RevokeAllDevicesDialog } from "@/imago/retained/components/devices/Revo
 import { ConnectedAppsList } from "@/imago/retained/components/oauth-grants/ConnectedAppsList";
 import { useDevices } from "@/imago/retained/hooks/useDevices";
 import { PasskeyManager } from "@/imago/retained/components/settings/PasskeyManager";
+import { AgentIdentityCard } from "@/imago/retained/components/agent-auth/AgentIdentityCard";
+import { AppStoreSubscriptionDeletionNotice } from "@/imago/retained/components/account/AppStoreSubscriptionDeletionNotice";
 import { SettingsScreen, SettingsSection } from "@/imago/ui/settings/settings-screen/settings-screen";
 
 
@@ -398,6 +400,9 @@ export default function AccountPage() {
 
   return (
     <SettingsScreen title="Profile" lede="Your name, sign-in methods and devices.">
+      {/* AI agent sessions only (ADR 0008): identity, owner, rotate secret, claim link. */}
+      <AgentIdentityCard />
+
       {/* Identity: picture, name and email. */}
       <form onSubmit={handleProfileUpdate} className="flex flex-col gap-6" aria-label="Identity">
         <div className="flex items-center gap-6">
@@ -616,6 +621,7 @@ export default function AccountPage() {
 
       {/* Delete account: opens the ownership check, then the confirmation. */}
       <SettingsSection title="Delete account" description="Permanent. Drives you share with others must be transferred first.">
+        <AppStoreSubscriptionDeletionNotice />
         <div>
           <Button
             variant="link"

@@ -45,6 +45,44 @@ longer exist, and tenants get Imago from the web image they already run.
   - A reverse proxy that sent `/imago` to port 3006 must send it to web (port 3000).
   - `/imago/api/health` is gone; monitor web's `/api/health`.
 
+## 2026-12 — Every agent session has a drive (IMX-5.0, migration `0411`)
+
+Assistant sessions from before they were kept in the Home drive are moved into
+their owner's Home drive. The migration stops, changing nothing, if such a
+session's owner has no Home drive. The error starts with
+`agent_workspaces drive backfill (0411)` and names the sessions. This applies to
+self-host and tenant stacks. If it happens, provision the missing Home drives
+and migrate again.
+
+**`ENCRYPTION_KEY` must reach the script.** Without it, activity-log entries are
+written as `unknown@system` and cannot be corrected, and the script still exits
+0; see [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
+Check that `.env` sets it. On a tenant stack, also update
+`docker-compose.tenant.yml` first: its `migrate` service passes the key only
+from this release.
+
+Self-host:
+
+```bash
+docker compose run --rm migrate bun scripts/backfill-imago-agents.ts
+docker compose run --rm migrate
+```
+
+Tenant stack:
+
+```bash
+TENANT="docker compose -p ps-<slug> -f docker-compose.tenant.yml --env-file /data/tenants/<slug>/.env"
+$TENANT run --rm migrate bun scripts/backfill-imago-agents.ts
+$TENANT run --rm migrate
+```
+
+The migrations before `0411` are already applied at that point, so the script
+runs against the schema it expects. If you are also upgrading past IMX-2.4
+below, run its step 3 at this point, then migrate again. The query that finds affected
+accounts beforehand is in
+[agent-sessions.md](../docs/2.0-architecture/agent-sessions.md) ("Every session
+has a drive").
+
 ## 2026-12 — Imago is the default UI on self-host (IMX-2.4)
 
 The root `docker-compose.yml` now opens PageSpace in Imago. Web serves it at
@@ -70,14 +108,12 @@ agents shipped need the agent backfill in step 3.
      [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
   4. Start: `docker compose up -d --remove-orphans`
   5. Check it, signed out: `curl -sI http://localhost:3000/imago` redirects to sign-in
-  - If your `.env` sets `IMAGO_ENABLED`, `NEXT_PUBLIC_IMAGO_ENABLED` or
-    `NEXT_PUBLIC_IMAGO_V3_AUTH`, your value still wins; remove it to get the
-    default. `WEB_IMAGO_ENABLED` is no longer read: delete it.
+  - If your `.env` sets `IMAGO_ENABLED` or `NEXT_PUBLIC_IMAGO_V3_AUTH`, your
+    value still wins; remove it to get the default. `WEB_IMAGO_ENABLED` and
+    `NEXT_PUBLIC_IMAGO_ENABLED` no longer do anything: delete them.
 - **To stay on classic:** set `IMAGO_ENABLED=false` in `.env` and run
-  `docker compose up -d --build`. Rebuilding also hides classic's "Try Imago"
-  link, unless `.env` sets `NEXT_PUBLIC_IMAGO_ENABLED=true` (delete that line);
-  without a rebuild the link stays and does nothing. One person can switch their
-  own browser with **Classic PageSpace** in Imago's avatar menu.
+  `docker compose up -d`. That is for the whole server, and only for now: a later
+  release removes classic. Nobody can choose classic for themselves.
 - **Your own reverse proxy:** nothing to add; a catch-all to web covers `/imago`.
 - **Desktop app:** it follows the server it is connected to, with no update.
 

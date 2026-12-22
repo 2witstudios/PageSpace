@@ -37,7 +37,7 @@ PageSpace has a new interface. Your drives, pages, messages and settings are all
 | Open a **drive's settings** | Click **Drive settings** at the foot of the rail |
 | Open **Settings** | Click your **avatar**, then **Settings** |
 | Change your **profile**, **display**, **notifications** or **hotkeys** | Avatar → **Settings** → **You** |
-| Manage **agent accounts** or **commands** | Avatar → **Settings** → **AI** |
+| Manage **agent accounts**, **claimed agents** or **commands** | Avatar → **Settings** → **AI** |
 | See your **plan**, **billing**, **usage**, **wallets**, **storage** or **backups** | Avatar → **Settings** → **Plan & data** |
 | Connect **integrations**, **Google Calendar** or **MCP** | Avatar → **Settings** → **Connections** |
 | **Search** | Press **⌘K** (Ctrl-K on Windows and Linux) |
@@ -46,9 +46,9 @@ PageSpace has a new interface. Your drives, pages, messages and settings are all
 
 Links to the old interface, in emails, bookmarks and other people's pages, open the same place in the new one.
 
-## Need the old interface?
+## Can't find something?
 
-For a while, the old interface stays one click away: click your **avatar**, then **Classic PageSpace**. It will go away once the new one covers everything people still use it for, so if you reach for it, [tell us why](/contact).
+The old interface is gone. If you used to do something there and can't find it here, [tell us what](/contact).
 `;
 
 export default function WhereDidItGoPage() {

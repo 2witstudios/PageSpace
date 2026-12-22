@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { KeyRound, Loader2, Lock } from 'lucide-react';
 import { toast } from 'sonner';
@@ -12,7 +12,7 @@ import {
   strongestRequirement,
   type OrgSignInDenialCode,
 } from '@/imago/retained/lib/auth/org-sign-in-denial';
-import { completeEmailedReauthentication, reauthenticateCurrentSession } from '@/imago/retained/lib/auth/session-reauthentication';
+import { reauthenticateCurrentSession } from '@/imago/retained/lib/auth/session-reauthentication';
 import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 
@@ -44,8 +44,8 @@ export function orgRequirements(
 /**
  * D-OW-45: the one re-authentication prompt. It opens when the shared fetch layer reports that an org's sign-in policy
  * refused this session, says which org requires what, and re-runs the ceremony for THIS session: a passkey for strong
- * sign-in; the person's passkey or an emailed link for a sign-in that is too old. Nothing signs them out. It also
- * finishes an emailed confirmation link that landed back in the app.
+ * sign-in; the person's passkey or an emailed link for a sign-in that is too old. Nothing signs them out. An
+ * emailed confirmation link finishes on /auth/reauthenticate.
  */
 export function OrgReauthenticationPrompt() {
   const denials = useOrgReauthStore((s) => s.denials);
@@ -66,14 +66,6 @@ export function OrgReauthenticationPrompt() {
     setAwaitingEmail(false);
     await Promise.all([mutate(() => true), fetchDrives(false, true), refreshLocked()]);
   };
-
-  useEffect(() => {
-    completeEmailedReauthentication(window.location)
-      .then((done) => (done ? unlocked() : undefined))
-      .catch(() => toast.error('That confirmation link could not be used here. Try again from this browser.'));
-    // Runs once, on landing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const confirm = async () => {
     setBusy(true);

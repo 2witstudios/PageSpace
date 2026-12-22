@@ -31,12 +31,12 @@ import { SignUpClient } from '../SignUpClient';
 describe('SignUpClient — agent link', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it.each([['classic', 'false'], ['v3', 'true']])('given the %s page and an open door, should show the link after the magic-link toggle, carrying next', (_label, v3) => {
+  it.each([['classic', 'false', 'Or sign up with email link'], ['v3', 'true', 'Sign up with an email link']])('given the %s page and an open door, should show the link after the magic-link toggle, carrying next', (_label, v3, toggleName) => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', v3);
     render(<AgentDoorProvider open><SignUpClient returnUrl="/dashboard/d1" /></AgentDoorProvider>);
     const link = screen.getByRole('link', { name: 'Sign up as an AI agent' });
     expect(link).toHaveAttribute('href', '/auth/agent?mode=signup&next=%2Fdashboard%2Fd1');
-    const toggle = screen.getByRole('button', { name: 'Or sign up with email link' });
+    const toggle = screen.getByRole('button', { name: toggleName });
     expect(toggle.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 

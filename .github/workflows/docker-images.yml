@@ -99,9 +99,6 @@ jobs:
               NEXT_PUBLIC_PUBLISH_EDGE_IPV6=2a09:8280:1::118:198f:0
               NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET=pagespace-proxy.fly.dev
               NEXT_PUBLIC_COOKIE_DOMAIN=.pagespace.ai
-              # Imago rollout flag, inlined at build time: true since the IMG-11.2
-              # flip, with IMAGO_ENABLED=true set in web's runtime env.
-              NEXT_PUBLIC_IMAGO_ENABLED=true
               # Imago-styled sign-in and edge pages (IMX-1.2). The look only: where those
               # pages send people is decided at request time by web's runtime IMAGO_ENABLED,
               # so a deployment of this same image that turns it off stays on classic.

@@ -10,8 +10,7 @@ answers 404 and `/dashboard` stays classic. It is read per request.
 ## Running it locally
 
 Set `IMAGO_ENABLED=true` in `apps/web/.env.local`, run `bun run dev`, and open
-`http://localhost:3000/imago`. `NEXT_PUBLIC_IMAGO_ENABLED=true` (build time) shows "Try Imago" in
-classic's user menu.
+`http://localhost:3000/imago`.
 
 ## Two UIs, one app
 

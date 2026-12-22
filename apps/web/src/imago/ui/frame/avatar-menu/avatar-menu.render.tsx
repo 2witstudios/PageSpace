@@ -20,13 +20,6 @@ import {
 } from './avatar-menu-class';
 import { countOf, type CreditsCard } from './avatar-menu-model';
 
-/**
- * Classic's landing page, outside imago's basePath: a plain anchor, not Next's Link.
- * `ui=classic` tells web's middleware the person chose Classic, so it stops sending
- * /dashboard back to Imago for this browser (IMX-1.3).
- */
-export const CLASSIC_HOME = '/dashboard?ui=classic';
-
 export const ACCOUNT_PROFILE_PATH = '/account/profile';
 export const PERSONALIZATION_PATH = '/account/personalization';
 export const USAGE_PATH = '/account/usage';
@@ -190,12 +183,6 @@ export function renderAvatarMenu(props: AvatarMenuRenderProps): ReactNode {
         </li>
         <li>{theme}</li>
         <li>{textSize}</li>
-        <li>
-          {/* Not on the board: kept during the rollout so classic PageSpace stays one click away (D5). */}
-          <a href={CLASSIC_HOME} className={accountItemClass}>
-            Classic PageSpace
-          </a>
-        </li>
         <li>
           <button type="button" className={accountItemClass} onClick={onSignOut} disabled={signingOut}>
             Log out

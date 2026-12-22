@@ -35,11 +35,11 @@ import { cn } from '@/imago/retained/lib/utils';
 
 /** Classic's Home line and suggestions for a new, empty conversation; picking one fills the composer. */
 function HomeWelcome({ imago, onSelect }: { imago: boolean; onSelect: (text: string) => void }) {
-  const { line } = useHomeSignals();
+  const { line, signInRequired } = useHomeSignals();
   const column = useChatColumnClass();
   const welcome = <>
     {imago && <ImagoOrb size="hero" live label="Imago" />}
-    <HomeLine line={line} />
+    <HomeLine line={line} signInRequired={signInRequired} />
     <HomeSuggestions suggestions={line.suggestions} onSelect={onSelect} />
   </>;
   return <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto px-4">

@@ -654,7 +654,7 @@ function launchWorker(envId: string, pairing: SavedPairing) {
  * says when the computer has confirmed it.
  *
  * Web sends this URL on to Imago's local environments, `?env=` kept, and opens
- * Classic's page only where Imago is not served or the person chose Classic.
+ * Classic's page only where Imago is not served.
  */
 async function editBridgePermissions(envId: string) {
   if (isQuitting || suspensions > 0 || starting.has(envId) || stopping.has(envId) || removing.has(envId)) return;

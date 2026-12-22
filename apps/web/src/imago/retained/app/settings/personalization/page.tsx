@@ -9,6 +9,8 @@ import { Button } from '@/imago/retained/components/ui/button';
 import { toast } from 'sonner';
 import { User, Pencil, BookOpen, Loader2 } from 'lucide-react';
 import { patch, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import type { OrgContentSignInRequired } from '@/imago/retained/lib/auth/org-sign-in-denial';
+import { OrgContentWithheldNotice } from '@/imago/retained/components/auth/OrgContentWithheldNotice';
 import {
   SettingsGroup,
   SettingsRow,
@@ -60,7 +62,11 @@ export default function PersonalizationSettingsPage() {
   const { user, isLoading: authLoading } = useAuth();
   const router = useRouter();
 
-  const { data, mutate, isLoading } = useSWR<{ personalization: PersonalizationData }>(
+  const { data, mutate, isLoading } = useSWR<{
+    personalization: PersonalizationData;
+    /** Set when an org's sign-in policy withholds the memory from this sign-in (D-OW-62). */
+    signInRequired?: OrgContentSignInRequired | null;
+  }>(
     user ? '/api/settings/personalization' : null,
     fetcher
   );
@@ -119,6 +125,7 @@ export default function PersonalizationSettingsPage() {
   const personalization = data?.personalization;
   const pages = personalization?.pages ?? [];
   const memoryFolderHref = personalization?.memoryFolderHref ?? null;
+  const signInRequired = data?.signInRequired ?? null;
 
   return (
     <SettingsScreen
@@ -146,6 +153,7 @@ export default function PersonalizationSettingsPage() {
       </SettingsSection>
 
       <SettingsSection title="Memory pages">
+        {signInRequired && <OrgContentWithheldNotice subject="Your AI memory" signInRequired={signInRequired} />}
         <div className={enabled ? 'flex flex-col gap-3' : 'flex flex-col gap-3 opacity-60'}>
           <SettingsGroup>
             {pages.map((page) => {
@@ -169,7 +177,9 @@ export default function PersonalizationSettingsPage() {
                     <span className="flex flex-col gap-1">
                       <span>{FIELD_META[page.field].description}</span>
                       <span className="whitespace-pre-wrap line-clamp-2 italic">
-                        {page.isEmpty
+                        {signInRequired
+                          ? 'Hidden until you sign in as your organization asks.'
+                          : page.isEmpty
                           ? page.href
                             ? 'Nothing here yet. Open the page to write something, or let the AI fill it in as it learns.'
                             : 'This page has not been created yet.'

@@ -19,6 +19,8 @@ export type NavContext = {
   readonly onPrem: boolean;
   /** Organizations are shown only for a viewer with memberships. */
   readonly hasOrganizations: boolean;
+  /** The viewer is a person and this deployment lets AI agents hold accounts (useCanClaimAgents). */
+  readonly canClaimAgents: boolean;
 };
 
 type Gated = NavItem & { readonly when?: (ctx: NavContext) => boolean };
@@ -37,8 +39,8 @@ export type DriveAccess = { readonly role: 'OWNER' | 'ADMIN' | 'MEMBER'; readonl
 const ADMIN_ONLY = new Set(['General', 'Members & roles', 'Integrations', 'Context', 'Backups', 'Domains']);
 
 /**
- * Drive settings: Overview, General, Members & roles, Wallet, Integrations, Commands, Context, Backups, Domains, Danger zone.
- * Classic's gating: a plain member sees Overview, Wallet and Commands; Danger zone is the owner's, and a Home drive has none.
+ * Drive settings: Overview, General, Members & roles, Wallet, Integrations, Environments, Commands, Context, Backups, Domains, Danger zone.
+ * Classic's gating: a plain member sees Overview, Wallet, Environments (their own computer's row) and Commands; Danger zone is the owner's, and a Home drive has none.
  * With the access unknown (drives still loading), every row the build allows is shown and each route still refuses.
  */
 export const driveSettingsNav = (driveId: string, ctx: NavContext, access?: DriveAccess): readonly NavItem[] => {
@@ -52,6 +54,7 @@ export const driveSettingsNav = (driveId: string, ctx: NavContext, access?: Driv
       { label: 'Members & roles', href: `${base}/roles` },
       { label: 'Wallet', href: `${base}/wallet` },
       { label: 'Integrations', href: `${base}/integrations`, when: integrations },
+      { label: 'Environments', href: `${base}/environments` },
       { label: 'Commands', href: `${base}/commands` },
       { label: 'Context', href: `${base}/context` },
       { label: 'Backups', href: `${base}/backups` },
@@ -85,6 +88,7 @@ export const accountNav = (ctx: NavContext): readonly NavGroup[] =>
       items: keep(
         [
           { label: 'Agent accounts', href: '/account/agent-accounts' },
+          { label: 'Claimed agents', href: '/account/claimed-agents', when: (c: NavContext) => c.canClaimAgents },
           { label: 'Commands', href: '/account/commands' },
         ],
         ctx,

@@ -38,31 +38,39 @@ const ACCOUNT_SECTIONS: ReadonlyMap<string, string> = new Map([
 /** A drive's single-screen tools: Imago opens their screen at /<drive>/<tool>/view. */
 const SCREEN_TOOLS: ReadonlySet<string> = new Set(['calendar', 'workflows', 'activity', 'trash']);
 
-/**
- * Drive settings pages Imago has. Classic's list of all a drive's environments
- * (settings/environments) has none yet; a link to one computer in it does
- * ({@link COMPUTER_PARAM}).
- */
+/** Drive settings pages, at the same name in Imago (`overview` is Imago's own; its copied code can name it). */
 const DRIVE_SETTINGS_PAGES: ReadonlySet<string> = new Set([
-  'backups', 'commands', 'context', 'danger', 'domains', 'general', 'integrations', 'roles', 'wallet',
+  'backups', 'commands', 'context', 'danger', 'domains', 'environments', 'general', 'integrations', 'overview', 'roles', 'wallet',
 ]);
 
-/**
- * Query parameters only classic can act on, so a URL carrying one stays on classic:
- *  - `desktopExchange`: a desktop magic-link sign-in finishing in the system browser.
- *    Classic's dashboard layout hands the code to the desktop app (useDesktopExchangeHandler);
- *    nothing in Imago reads it, so forwarding it would leave the desktop app signed out.
- *  - `reauthenticate`: the emailed step-up link (REAUTH_RETURN_PATH). Imago's index drops
- *    the query on its way to Home, so the grant would never be posted.
- */
-const CLASSIC_ONLY_PARAMS: readonly string[] = ['desktopExchange', 'reauthenticate'];
+/** Account settings pages (/settings/<path>) at the same path under Imago's /account. */
+const ACCOUNT_SETTINGS_PAGES: ReadonlySet<string> = new Set([
+  'agent-accounts', 'ai', 'backups', 'billing', 'commands', 'display', 'hotkeys', 'integrations',
+  'integrations/google-calendar', 'legal', 'legal/oss-licenses', 'local-envs', 'local-envs/connect', 'local-mcp',
+  'mcp', 'notifications', 'personalization', 'plan', 'privacy', 'usage',
+]);
+
+/** Account settings pages Imago names differently. */
+const RENAMED_ACCOUNT_SETTINGS: ReadonlyMap<string, string> = new Map([
+  ['account', 'profile'],
+  // /account/agents is Imago's Agents console; these are the AI agents a person claimed and pays for.
+  ['agents', 'claimed-agents'],
+  ['usage/wallets', 'wallets'],
+]);
+
+/** Organization settings pages (/orgs/<org>/settings/<page>), at the same path in Imago. */
+const ORG_SETTINGS_PAGES: ReadonlySet<string> = new Set([
+  'attention', 'audit', 'billing', 'danger', 'drives', 'general', 'members', 'policies', 'security',
+]);
 
 /**
  * `c` names a conversation. On the Agents console (/dashboard/agents and
  * /dashboard/<drive>/agents) Imago opens it too; anywhere else it is a Global
- * Assistant conversation, which has no home in Imago (agentMessagePath).
+ * Assistant conversation. Imago opens those only inside a Console session, which a link cannot
+ * name, so the link drops it and the message it points at. IMX-5.3 moves them to Imago's own chat.
  */
 const CONVERSATION_PARAM = 'c';
+const GLOBAL_CONVERSATION_PARAMS: readonly string[] = [CONVERSATION_PARAM, 'messageId'];
 const isAgentsConsole = (segments: readonly string[]): boolean =>
   (segments.length === 1 && segments[0] === 'agents') || (segments.length === 2 && segments[1] === 'agents');
 
@@ -81,8 +89,8 @@ const isComputerLink = (segments: readonly string[], params: URLSearchParams): b
 const isPlainSegment = (segment: string): boolean =>
   segment.length > 0 && segment !== '.' && segment !== '..';
 
-/** The Imago path, basePath-relative, for classic /dashboard segments; null when Imago has no such screen. */
-function imagoRouteFor(segments: readonly string[]): string | null {
+/** The Imago path, basePath-relative, for classic /dashboard segments; null when there is no such page. */
+function dashboardRoute(segments: readonly string[]): string | null {
   if (!segments.every(isPlainSegment)) return null;
   const [first, second, third, ...rest] = segments;
   if (first === undefined) return '';
@@ -104,8 +112,14 @@ function imagoRouteFor(segments: readonly string[]): string | null {
   if (second === undefined) return drive;
   switch (second) {
     case 'channels':
-      return third === undefined ? `${drive}/messages` : null;
-    case 'tasks':
+      if (third === undefined) return `${drive}/messages`;
+      return rest.length === 0 ? `${drive}/messages/${third}` : null;
+    case 'tasks': {
+      // A task's page, or a smart view (/tasks/view/<view>): links inside Imago name both.
+      const depth = third === 'view' ? 2 : 1;
+      const tail = segments.slice(2);
+      return tail.length <= depth ? [`${drive}/tasks`, ...tail].join('/') : null;
+    }
     case 'agents':
     case 'workflows':
       if (third !== undefined) return null;
@@ -117,6 +131,8 @@ function imagoRouteFor(segments: readonly string[]): string | null {
       if (third === undefined) return `${drive}/settings`;
       return rest.length === 0 && DRIVE_SETTINGS_PAGES.has(third) ? `${drive}/settings/${third}` : null;
     case 'files':
+      // Imago's folder browser; its path is the folders' ids.
+      if (third === 'browse') return [`${drive}/files/browse`, ...rest].join('/');
       // Classic's finder reads only the first segment: the page it is focused on.
       return third === undefined ? `${drive}/files` : `${drive}/files/${third}`;
     case 'pages':
@@ -129,25 +145,84 @@ function imagoRouteFor(segments: readonly string[]): string | null {
   }
 }
 
+/** The Imago path for classic /settings segments; null when there is no such page. */
+function settingsRoute(segments: readonly string[]): string | null {
+  if (!segments.every(isPlainSegment)) return null;
+  if (segments.length === 0) return '/account';
+  const page = segments.join('/');
+  if (ACCOUNT_SETTINGS_PAGES.has(page)) return `/account/${page}`;
+  const renamed = RENAMED_ACCOUNT_SETTINGS.get(page);
+  if (renamed !== undefined) return `/account/${renamed}`;
+  const isSnapshot = segments.length === 3 && segments[0] === 'backups' && segments[2] === 'snapshot';
+  const isPairing = segments.length === 3 && segments[0] === 'local-envs' && segments[1] === 'connect';
+  return isSnapshot || isPairing ? `/account/${page}` : null;
+}
+
+/** The Imago path for classic /orgs segments; null when there is no such page. */
+function orgsRoute(segments: readonly string[]): string | null {
+  if (!segments.every(isPlainSegment)) return null;
+  const [org, section, page, ...rest] = segments;
+  if (org === undefined) return '/account/organizations';
+  if (section === undefined) return `/orgs/${org}/settings`;
+  if (section === 'drives') return page === undefined ? `/orgs/${org}/drives` : null;
+  if (section !== 'settings') return null;
+  if (page === undefined) return `/orgs/${org}/settings`;
+  return rest.length === 0 && ORG_SETTINGS_PAGES.has(page) ? `/orgs/${org}/settings/${page}` : null;
+}
+
+type ClassicArea = { readonly root: string; readonly route: (segments: readonly string[]) => string | null };
+
+const CLASSIC_AREAS: readonly ClassicArea[] = [
+  { root: CLASSIC_HOME_PATH, route: dashboardRoute },
+  { root: '/settings', route: settingsRoute },
+  { root: '/orgs', route: orgsRoute },
+];
+
+/** Classic pages that stand alone: nothing lives under them. */
+const CLASSIC_PAGES: ReadonlyMap<string, string> = new Map([
+  ['/account', '/account/profile'],
+  ['/notifications', '/notifications'],
+]);
+
+/** /dashboard/<drive>/<file>/view is a route handler that serves a file's bytes, never a page. `tasks` is a tool, not a file. */
+const FILE_VIEW_PATH = /^\/dashboard\/[^/]+\/(?!tasks\/)[^/]+\/view\/?$/;
+
+/** The route of the segments, or of their nearest parent that has one. Each area maps its own root. */
+function nearestRoute(area: ClassicArea, segments: readonly string[]): string {
+  const route = area.route(segments);
+  if (route !== null) return route;
+  return segments.length === 0 ? '' : nearestRoute(area, segments.slice(0, -1));
+}
+
 /**
- * The Imago URL for a classic /dashboard URL, with its query string kept, or
- * null when the path is not under /dashboard or Imago has no equivalent screen
- * (then the classic URL is the right one to open). The inverse of Imago's
- * `classicPathname` (apps/web/src/imago/retained-adapters/navigation.ts).
+ * The Imago URL for any page of the classic UI, with its query string kept: its own
+ * screen, or the nearest one when the path has none. Null only when the path is not a
+ * classic page, so a caller never has a reason to stay on classic (IMX-4.5). The inverse
+ * of Imago's `classicPathname` (apps/web/src/imago/retained-adapters/navigation.ts).
  *
  * Pure. `search` is the raw query string, with or without its leading `?`.
  * The result always starts with `/imago`, so it can never leave the origin.
  */
 export function imagoPathForClassic(pathname: string, search = ''): string | null {
-  if (pathname !== CLASSIC_HOME_PATH && !pathname.startsWith(`${CLASSIC_HOME_PATH}/`)) return null;
   const query = search.startsWith('?') ? search.slice(1) : search;
-  const params = new URLSearchParams(query);
-  if (CLASSIC_ONLY_PARAMS.some((param) => params.has(param))) return null;
+  const withQuery = (route: string, kept = query): string => `${IMAGO_BASE_PATH}${route}${kept ? `?${kept}` : ''}`;
 
-  const rest = pathname.slice(CLASSIC_HOME_PATH.length).replace(/\/$/, '');
-  const segments = rest === '' ? [] : rest.slice(1).split('/');
-  if (params.has(CONVERSATION_PARAM) && !isAgentsConsole(segments)) return null;
-  const route = isComputerLink(segments, params) ? COMPUTER_ROUTE : imagoRouteFor(segments);
-  if (route === null) return null;
-  return `${IMAGO_BASE_PATH}${route}${query ? `?${query}` : ''}`;
+  const path = pathname.length > 1 ? pathname.replace(/\/$/, '') : pathname;
+  const page = CLASSIC_PAGES.get(path);
+  if (page !== undefined) return withQuery(page);
+  if (FILE_VIEW_PATH.test(pathname)) return null;
+  const area = CLASSIC_AREAS.find(({ root }) => path === root || path.startsWith(`${root}/`));
+  if (area === undefined) return null;
+
+  const segments = path === area.root ? [] : path.slice(area.root.length + 1).split('/');
+  const params = new URLSearchParams(query);
+  if (area.root === '/settings' && segments.length === 0 && params.get('createOrg') === '1') {
+    return withQuery('/account/organizations');
+  }
+  if (area.root !== CLASSIC_HOME_PATH) return withQuery(nearestRoute(area, segments));
+  if (isComputerLink(segments, params)) return withQuery(COMPUTER_ROUTE);
+  const route = nearestRoute(area, segments);
+  if (!params.has(CONVERSATION_PARAM) || isAgentsConsole(segments)) return withQuery(route);
+  for (const param of GLOBAL_CONVERSATION_PARAMS) params.delete(param);
+  return withQuery(route, params.toString());
 }
