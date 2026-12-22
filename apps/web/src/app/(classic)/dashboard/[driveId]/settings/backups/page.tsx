@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -423,12 +424,12 @@ export default function DriveBackupsPage() {
                       <p className="text-xs text-destructive">{backup.failureReason}</p>
                     )}
                     {backup.status === 'ready' && (
-                      <a
+                      <Link
                         href="/settings/backups"
                         className="text-xs text-primary hover:underline"
                       >
                         Restore from Settings
-                      </a>
+                      </Link>
                     )}
                   </div>
                   <div

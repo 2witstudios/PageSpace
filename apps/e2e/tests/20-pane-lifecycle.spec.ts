@@ -12,7 +12,6 @@ import {
   rejectNonEssential,
   serializeConsentState,
 } from '@pagespace/lib/consent';
-import { classicChoiceCookie } from '../fixtures/chat.fixture';
 import { removeSessionShell, seedSessionShell, seedUser, type SeededUser } from '../support/db';
 import { sessionDelete, sessionGet, sessionPost } from '../support/http';
 
@@ -89,7 +88,6 @@ async function gridContext(browser: Browser, sessionToken: string, baseURL: stri
       secure: url.protocol === 'https:',
       sameSite: 'Lax',
     },
-    classicChoiceCookie(url),
   ]);
   return context;
 }

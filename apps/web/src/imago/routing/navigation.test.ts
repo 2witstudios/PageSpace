@@ -49,14 +49,14 @@ describe('useRouter()', () => {
 
 describe('usePathname()', () => {
   test('reads', () => {
-    const read = (pathname: string | null) => {
+    const useRead = (pathname: string | null) => {
       next.pathname = pathname;
       return usePathname();
     };
     assert({
       given: 'the index, a screen, a path outside /imago and no router',
       should: 'read relative to /imago, and as it is otherwise',
-      actual: ['/imago', '/imago/d1/files', '/dashboard', null].map(read),
+      actual: ['/imago', '/imago/d1/files', '/dashboard', null].map(useRead),
       expected: ['/', '/d1/files', '/dashboard', null],
     });
   });

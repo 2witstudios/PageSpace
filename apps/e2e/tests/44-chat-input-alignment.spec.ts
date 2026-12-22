@@ -2,6 +2,7 @@ import { expect, test, type Locator, type TestInfo } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { authedContext } from '../fixtures/chat.fixture';
+import { CLASSIC_ORIGIN } from '../support/origins';
 import { deleteUsers, freshBrowser, hydrated, imagoPath, imagoUser, signIn } from '../fixtures/imago.fixture';
 import { seedUser } from '../support/db';
 
@@ -133,7 +134,7 @@ for (const surface of surfaces) {
       const userId = 'homeDriveId' in user ? user.id : user.userId;
       const context = 'homeDriveId' in user
         ? (await freshBrowser(browser, baseURL!)).context
-        : await authedContext(browser, user.sessionToken, baseURL!, { hasTouch: width === 390 });
+        : await authedContext(browser, user.sessionToken, CLASSIC_ORIGIN, { hasTouch: width === 390 });
 
       try {
         // The Classic fixture shortcuts sign-in, where Home provisions the personal /plan command.

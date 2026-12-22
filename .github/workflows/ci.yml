@@ -614,6 +614,9 @@ jobs:
       WEB_APP_URL: http://127.0.0.1:3000
       NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
       E2E_BASE_URL: http://127.0.0.1:3000
+      # The same build without IMAGO_ENABLED, on which classic's specs run until classic is
+      # deleted (apps/e2e/support/origins.ts).
+      E2E_CLASSIC_BASE_URL: http://127.0.0.1:3010
       # Server-to-server broadcast hop. Not the browser's path — this one may be cross-origin.
       INTERNAL_REALTIME_URL: http://127.0.0.1:3001
       # NEXT_PUBLIC_REALTIME_URL is deliberately UNSET. See the proxy step.
@@ -684,6 +687,8 @@ jobs:
         env:
           PORT: '3001'
           LOG_LEVEL: debug
+          # The classic origin's sockets; WEB_APP_URL is the Imago one.
+          ADDITIONAL_ALLOWED_ORIGINS: http://127.0.0.1:3010
 
       # Web listens on 3100, NOT the origin the browser uses. The browser only ever talks to
       # the proxy on 3000.
@@ -691,10 +696,14 @@ jobs:
         run: nohup bun run start --port 3100 > /tmp/web.log 2>&1 &
         working-directory: apps/web
         env:
-          # Serves /imago, as production's web does. It also redirects signed-in /dashboard page
-          # loads there, so the classic specs' browsers carry the "Classic PageSpace" choice
-          # (classicChoiceCookie in apps/e2e/fixtures/chat.fixture.ts).
+          # Serves /imago and redirects classic's /dashboard there, as production's web does.
           IMAGO_ENABLED: 'true'
+
+      - name: Start web without Imago (production server, for classic's specs)
+        run: nohup bun run start --port 3110 > /tmp/web-classic.log 2>&1 &
+        working-directory: apps/web
+        env:
+          WEB_APP_URL: http://127.0.0.1:3010
 
       # Spec 26 opens /imago on this server to prove Imago hydrates under `next dev`, whose CSP
       # differs from production's. NEXT_DIST_DIR keeps it out of the production build's .next,
@@ -724,6 +733,13 @@ jobs:
         env:
           E2E_PROXY_PORT: '3000'
 
+      - name: Start the classic origin's proxy
+        run: nohup bun run support/e2e-proxy.ts > /tmp/proxy-classic.log 2>&1 &
+        working-directory: apps/e2e
+        env:
+          E2E_PROXY_PORT: '3010'
+          E2E_WEB_TARGET: http://127.0.0.1:3110
+
       # Both probes go through the PROXY on purpose. The socket.io one is the important half:
       # a 200 with a session id on the polling handshake proves web, proxy and realtime are all
       # up AND that the /socket.io route really reaches realtime. Probing realtime directly on
@@ -734,12 +750,14 @@ jobs:
           for i in $(seq 1 60); do
             if curl -sf http://127.0.0.1:3000/api/health > /dev/null \
                && curl -sf "http://127.0.0.1:3000/socket.io/?EIO=4&transport=polling" | grep -q '"sid"' \
+               && curl -sf http://127.0.0.1:3010/api/health > /dev/null \
+               && curl -sf "http://127.0.0.1:3010/socket.io/?EIO=4&transport=polling" | grep -q '"sid"' \
                && curl -sf http://127.0.0.1:3101/api/health > /dev/null; then
-              echo "stack up: web + same-origin socket.io handshake + web dev server"; exit 0
+              echo "stack up: web + same-origin socket.io handshake, on both origins, + web dev server"; exit 0
             fi
             sleep 2
           done
-          echo "stack did not come up"; tail -n 50 /tmp/web.log /tmp/realtime.log /tmp/proxy.log /tmp/web-dev.log; exit 1
+          echo "stack did not come up"; tail -n 50 /tmp/web.log /tmp/realtime.log /tmp/proxy.log /tmp/web-classic.log /tmp/proxy-classic.log /tmp/web-dev.log; exit 1
 
       # Playwright starts the OpenRouter mock itself on :4998 via its `webServer` config.
       - name: Run browser e2e specs
@@ -775,7 +793,7 @@ jobs:
       # the CSP path broke rather than the feature.
       - name: Server logs (on failure)
         if: failure()
-        run: tail -n 200 /tmp/web.log /tmp/realtime.log /tmp/proxy.log /tmp/web-dev.log
+        run: tail -n 200 /tmp/web.log /tmp/realtime.log /tmp/proxy.log /tmp/web-classic.log /tmp/proxy-classic.log /tmp/web-dev.log
 
   lint:
     name: Lint & TypeScript Check

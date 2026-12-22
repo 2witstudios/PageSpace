@@ -5,7 +5,6 @@ import {
   rejectNonEssential,
   serializeConsentState,
 } from '@pagespace/lib/consent';
-import { classicChoiceCookie } from '../fixtures/chat.fixture';
 import { seedUser, type SeededUser } from '../support/db';
 import { sessionGet, sessionPost } from '../support/http';
 
@@ -96,7 +95,6 @@ async function previewContext(browser: Browser, sessionToken: string, baseURL: s
       secure: url.protocol === 'https:',
       sameSite: 'Lax',
     },
-    classicChoiceCookie(url),
   ]);
   return context;
 }
