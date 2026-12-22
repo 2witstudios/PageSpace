@@ -3,7 +3,7 @@
  */
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 // Radix dropdown content is portalled; `forceMount` on the content keeps it in
 // the tree, but the trigger still needs a pointer-capable environment. Mock the
