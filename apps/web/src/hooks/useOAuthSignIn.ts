@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { isDesktopPlatform } from '@/lib/desktop-auth';
+import { landSignedIn } from '@/lib/imago/land-signed-in';
 import { currentDesktopShell, type DesktopShell } from '@/lib/auth/desktop-shell';
 
 const EXTERNAL_AUTH_TIMEOUT_MS = 5 * 60 * 1000;
@@ -114,11 +115,11 @@ export function useOAuthSignIn({ onStart, onError, inviteToken, returnUrl }: Use
     if (result.user) {
       useAuthStore.getState().setUser(result.user);
     }
-    router.replace(buildPostNativeAuthRedirect({
+    landSignedIn(buildPostNativeAuthRedirect({
       isNewUser: result.isNewUser,
       invitedDriveId: result.invitedDriveId,
       returnUrl: result.returnUrl,
-    }));
+    }), { router });
   };
 
   const getDeviceInfo = async () => {

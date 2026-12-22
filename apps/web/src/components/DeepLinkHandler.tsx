@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { deepLinkKey, deepLinkStorage, markDeepLinkHandled, wasDeepLinkHandled } from '@pagespace/lib/imago/handled-deep-links';
 import { isCapacitorApp } from '@/lib/capacitor-bridge';
 import { resolveDeepLink } from '@/lib/navigation/deep-links';
 import { openExternalUrl } from '@/lib/navigation/app-navigation';
@@ -11,22 +12,29 @@ import { openExternalUrl } from '@/lib/navigation/app-navigation';
  *
  * Both halves are required and they are not interchangeable:
  *
- * - **Cold start** — the shell launches, loads `server.url` (`/dashboard`), and
- *   the link is only recoverable from `App.getLaunchUrl()`.
+ * - **Cold start** — the shell launches, loads its start page (`/imago`, which sends a
+ *   signed-out person here to sign in), and the link is only recoverable from
+ *   `App.getLaunchUrl()`. Imago's own DeepLinkHandler does the same when signed in.
  * - **Warm start** — the app is already running. `Bridge.onNewIntent` (Android)
  *   and the iOS equivalent only *notify plugins*; neither calls `loadUrl`. So
  *   without a listener the WebView simply stays where it was and nothing at all
  *   happens.
  *
- * Navigation goes through the router, never `window.location`: in the iOS shell
- * a top-level location change is handed to Capacitor's `WKNavigationDelegate`,
- * which cancels anything outside `server.url`'s `/dashboard` prefix and opens
- * system Safari, blanking the WebView. `/invite/*` is outside that prefix, so
- * `window.location` would be exactly the wrong tool. A router transition is
- * pushState and never reaches the delegate.
+ * Navigation goes through the router: both targets are pages of this app, so it
+ * is a soft transition with no page load.
  */
 export function DeepLinkHandler() {
   const router = useRouter();
+  const pathname = usePathname();
+
+  // A link counts as opened once its page is reached, not when the navigation starts:
+  // sign-in recovery or a lost connection can cut that short, and the next document must
+  // then try again. Declared first, so it runs before the launch link is read below.
+  useEffect(() => {
+    if (!pathname || !isCapacitorApp()) return;
+    const target = resolveDeepLink(`https://pagespace.ai${pathname}`);
+    if (target?.kind === 'route') markDeepLinkHandled(deepLinkStorage(), deepLinkKey(target));
+  }, [pathname]);
 
   useEffect(() => {
     if (!isCapacitorApp()) return;
@@ -34,6 +42,12 @@ export function DeepLinkHandler() {
     let mounted = true;
     let cleanup: (() => void) | undefined;
     let lastHandled: string | undefined;
+
+    const openInBrowser = async (url: string) => {
+      await openExternalUrl(url);
+      // Only now: a page that goes away before the browser opens leaves the link to the next.
+      markDeepLinkHandled(deepLinkStorage(), url);
+    };
 
     const handle = (url: string | undefined | null) => {
       if (!mounted || !url) return;
@@ -50,7 +64,7 @@ export function DeepLinkHandler() {
       // Claimed by the app but not routable here. Handing it to the browser
       // keeps a half-configured AASA from turning a working link into a dead
       // one.
-      void openExternalUrl(target.url);
+      void openInBrowser(target.url);
     };
 
     const setup = async () => {
@@ -70,6 +84,9 @@ export function DeepLinkHandler() {
         // Cold start: the launch URL is already spent by the time we mount, so
         // it is only recoverable here — the listener never sees it.
         const launch = await App.getLaunchUrl();
+        // It keeps answering with the same link in every later document.
+        const target = launch?.url ? resolveDeepLink(launch.url) : null;
+        if (target && wasDeepLinkHandled(deepLinkStorage(), deepLinkKey(target))) return;
         handle(launch?.url);
       } catch {
         // Plugin unavailable — expected on web, and never fatal.

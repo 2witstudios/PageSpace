@@ -11,7 +11,7 @@ const config: CapacitorConfig = {
     // verbatim into the set MessageHandler hands to addWebMessageListener, and
     // that API documents its rule grammar as SCHEME "://" [ HOSTNAME_PATTERN
     // [ ":" PORT ] ] — no path production — and throws IllegalArgumentException
-    // for an invalid rule. A `url` carrying `/dashboard` is not expressible as a
+    // for an invalid rule. A `url` carrying `/imago` is not expressible as a
     // rule, and MessageHandler's catch for a rejected rule is
     // `webView.addJavascriptInterface(this, "androidBridge")`, which enforces no
     // origin restriction at all — so a path here risks trading the allowlist
@@ -19,9 +19,10 @@ const config: CapacitorConfig = {
     //
     // Keeping `url` an origin is right either way, and Bridge appends
     // appStartPath after the server.url branch, so appUrl is still
-    // https://pagespace.ai/dashboard and the app still bypasses the landing page.
+    // https://pagespace.ai/imago and the app still bypasses the landing page. Signed
+    // out, Imago redirects to /auth/signin on this same host.
     url: 'https://pagespace.ai',
-    appStartPath: '/dashboard',
+    appStartPath: '/imago',
     cleartext: false,
     // Every host listed here is handed the NATIVE PLUGIN BRIDGE, not merely
     // permission to navigate. Bridge.setAllowedOriginRules() folds each entry

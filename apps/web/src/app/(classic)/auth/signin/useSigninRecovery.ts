@@ -11,7 +11,7 @@ import { landSignedIn } from '@/lib/imago/land-signed-in';
 
 const DEFAULT_NEXT = '/dashboard';
 const DESKTOP_NAVIGATION_ATTEMPT_KEY = 'pagespace:desktop-signin-navigation';
-const IOS_NAVIGATION_ATTEMPT_KEY = 'pagespace:ios-signin-navigation';
+const SHELL_NAVIGATION_ATTEMPT_KEY = 'pagespace:shell-signin-navigation';
 
 // Matches AuthFetch's TOKEN_RETRIEVAL_TIMEOUT_MS (auth-fetch.ts) — same underlying Keychain
 // round-trip, same "can hang during app launch on iOS" hazard. Exported so the regression test
@@ -69,7 +69,7 @@ async function readStoredSession(storage: PlatformStorage) {
 /**
  * Observe the current session via GET /api/auth/me through `fetchWithAuth` (D1): it attaches the
  * Bearer token on native shells. Desktop handles refresh explicitly so this probe cannot
- * initiate sign-out. Track the successful credential so iOS can distinguish a navigation
+ * initiate sign-out. Track the successful credential so the mobile shells can distinguish a navigation
  * cookie from a bearer found after the initial storage check.
  */
 async function checkMeAuthenticated(isDesktop: boolean): Promise<'cookie' | 'bearer' | null> {
@@ -158,12 +158,16 @@ export function useSigninRecovery(
         }
       }
       let navigationAttempt: string | null = null;
-      if (storage.platform === 'ios') {
+      // The attempt as stored: no fragment, which can hold a step-up grant (`#step_up_token=…`).
+      let attemptKey = '';
+      // Both mobile shells hold a bearer, but a page load carries only the cookie.
+      if (storage.platform === 'ios' || storage.platform === 'android') {
         const [attemptTime, attemptedUrl] =
-          (sessionStorage.getItem(IOS_NAVIGATION_ATTEMPT_KEY) ?? '').split(' ', 2);
+          (sessionStorage.getItem(SHELL_NAVIGATION_ATTEMPT_KEY) ?? '').split(' ', 2);
         navigationAttempt = new URL(destination, window.location.origin).href;
+        attemptKey = navigationAttempt.split('#')[0];
         if (
-          attemptedUrl === navigationAttempt
+          attemptedUrl === attemptKey
           && Date.now() - Number(attemptTime) < RECOVERY_FAILSAFE_TIMEOUT_MS
         ) {
           showForm();
@@ -206,7 +210,7 @@ export function useSigninRecovery(
 
           case 'redirect':
             if (navigationAttempt && (meUsedBearer || observed.refreshSucceeded)) {
-              // An explicit iOS device refresh already writes the cookie. A 200 from
+              // An explicit device refresh already writes the cookie. A 200 from
               // check-me using a bearer does not prove the navigation cookie exists.
               if (!observed.refreshSucceeded) {
                 const response = await fetchWithAuth('/api/auth/mobile/navigation-session', {
@@ -224,7 +228,7 @@ export function useSigninRecovery(
 
               // A fresh document bypasses Next's cached rewrite. If the WebView
               // discarded the cookie and shows sign-in again, stop after this attempt.
-              sessionStorage.setItem(IOS_NAVIGATION_ATTEMPT_KEY, `${Date.now()} ${navigationAttempt}`);
+              sessionStorage.setItem(SHELL_NAVIGATION_ATTEMPT_KEY, `${Date.now()} ${attemptKey}`);
               if (navigationAttempt === window.location.href) {
                 location.reload();
               } else {
