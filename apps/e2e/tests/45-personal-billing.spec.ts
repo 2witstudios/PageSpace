@@ -11,6 +11,7 @@ import { encryptUserPii, getPiiIndexKey } from '@pagespace/lib/encryption/user-c
 import { deleteUsers, imagoUser, signIn, type ImagoUser } from '../fixtures/imago.fixture';
 import { getBalance } from '../support/db';
 import { browserGet } from '../fixtures/browser-api.fixture';
+import { CLASSIC_ORIGIN, IMAGO_ORIGIN } from '../support/origins';
 import { stripeSignature } from '../support/sign';
 import { stripeBrowserScript } from '../support/mock-stripe-browser';
 
@@ -64,8 +65,8 @@ const fakeStripe = (request: APIRequestContext, port: string | undefined, path: 
 
 async function signInForBilling(page: Page, buyer: ImagoUser, path: string) {
   if (path.startsWith('/settings/')) {
-    // Classic's magic-link allowlist accepts the Imago path on the shared origin.
-    await signIn(page, buyer, '/imago/account');
+    // The magic-link allowlist has no /settings; classic's own server has no /imago.
+    await signIn(page, buyer, `/dashboard/${buyer.homeDriveId}`);
     await page.goto(path);
   } else {
     await signIn(page, buyer, path);
@@ -96,10 +97,12 @@ async function saveBillingAddress(page: Page, city: string) {
   expect(status, 'Billing address saved').toBe(200);
 }
 
-for (const { surface, accountPath } of [
-  { surface: 'Classic', accountPath: '/settings' },
-  { surface: 'Imago', accountPath: '/imago/account' },
-]) {
+for (const { surface, accountPath, origin } of [
+  { surface: 'Classic', accountPath: '/settings', origin: CLASSIC_ORIGIN },
+  { surface: 'Imago', accountPath: '/imago/account', origin: IMAGO_ORIGIN },
+]) test.describe(surface, () => {
+  // Where Imago is served, classic's /settings redirects to it (IMX-4.5).
+  test.use({ baseURL: origin });
   const planPath = `${accountPath}/plan`;
   const usagePath = `${accountPath}/usage`;
 
@@ -370,4 +373,4 @@ for (const { surface, accountPath } of [
     const balance = JSON.parse((await browserGet(page, '/api/credits')).body);
     expect(balance.topup.remaining).toBe(topupBefore);
   });
-}
+});
