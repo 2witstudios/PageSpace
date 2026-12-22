@@ -257,8 +257,7 @@ jobs:
         # this step builds those packages itself instead of relying on the coverage run's.
         run: |
           bunx turbo run build --filter='@pagespace/db' --filter='@pagespace/lib' --filter='@pagespace/editor'
-          cd scripts
-          bunx vitest run --reporter=default --reporter=json --outputFile.json=test-results/vitest-results.json
+          cd scripts && bunx vitest run --reporter=default --reporter=json --outputFile.json=test-results/vitest-results.json
 
       # packages/db's integration suites are EXCLUDED from its default vitest
       # config (they need a live Postgres), and until now nothing invoked the
