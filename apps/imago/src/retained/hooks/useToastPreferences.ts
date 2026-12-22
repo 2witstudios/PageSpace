@@ -47,6 +47,8 @@ export function useToastPreferences() {
   return {
     level: (data ?? defaultPreference).level,
     isLoading,
+    /** The level is the saved one, not the default given before the user loads or after a failed read. */
+    isSaved: data !== undefined,
     updateLevel,
   };
 }

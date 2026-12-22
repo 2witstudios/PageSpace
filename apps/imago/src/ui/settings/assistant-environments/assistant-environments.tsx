@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import useSWR from 'swr';
 import { toast } from 'sonner';
 import type {
@@ -96,7 +96,7 @@ function EnvironmentNameForm({ label, initialName = '', busy, save }: {
   );
 }
 
-function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm, showActivity, refresh }: {
+function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm, showActivity, refresh, focused }: {
   row: AssistantEnvironmentSettingsRow;
   isDefault: boolean;
   busy: boolean;
@@ -106,7 +106,15 @@ function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm, showAc
   showActivity: boolean;
   /** Re-read the list after the shared controls saved something. */
   refresh: () => void;
+  /** The link that opened the page named this environment. */
+  focused: boolean;
 }) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focused) return;
+    rowRef.current?.scrollIntoView({ block: 'center' });
+    rowRef.current?.focus({ preventScroll: true });
+  }, [focused]);
   const { env, revoked, canManageDrive, selectable } = row;
   const path = `/api/drives/${encodeURIComponent(env.driveId)}/envs/${encodeURIComponent(env.id)}`;
   const isLocal = env.substrate === 'local';
@@ -117,7 +125,7 @@ function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm, showAc
   const canManageMachine = isLocal && !revoked;
 
   return (
-    <div className="space-y-3 px-4 py-3">
+    <div ref={rowRef} role="group" aria-label={title} tabIndex={focused ? -1 : undefined} className="space-y-3 px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 break-words">
           <div className="text-sm font-medium text-ink">{title}</div>
@@ -244,7 +252,11 @@ function MachineApprovals({ busy, confirm }: { busy: boolean; confirm: (confirma
   );
 }
 
-export function AssistantEnvironments({ localOnly = false }: { localOnly?: boolean } = {}) {
+export function AssistantEnvironments({ localOnly = false, focusEnvId }: {
+  localOnly?: boolean;
+  /** The environment to bring into view once the list loads. */
+  focusEnvId?: string;
+} = {}) {
   const { data, error, isLoading, mutate } = useSWR(SETTINGS_URL, (url) => fetchJSON<AssistantEnvironmentSettings>(url), {
     refreshInterval: 15_000,
   });
@@ -300,9 +312,12 @@ export function AssistantEnvironments({ localOnly = false }: { localOnly?: boole
                 {missingDefault && <p role="status" className="px-4 py-3 text-sm text-ink-muted">Your saved default is missing or you no longer have access. Choose an available environment to change the default.</p>}
                 {otherEnvironments.map((row) => (
                   <EnvironmentRow key={row.env.id} row={row} busy={busy} showActivity={localOnly} isDefault={data.defaultEnvironmentId === row.env.id}
-                    run={run} setDefault={setDefault} confirm={setConfirmation} refresh={() => void mutate()} />
+                    run={run} setDefault={setDefault} confirm={setConfirmation} refresh={() => void mutate()} focused={row.env.id === focusEnvId} />
                 ))}
               </SettingsGroup>
+              {focusEnvId && !otherEnvironments.some(({ env }) => env.id === focusEnvId) && (
+                <p role="status" className="text-sm text-ink-muted">The computer in that link isn’t one of yours, or it was removed.</p>
+              )}
               {otherEnvironments.length === 0 && <p className="text-sm text-ink-muted">
                 {localOnly ? 'No machines are enrolled.' : 'No other environments are available.'}
               </p>}

@@ -16,6 +16,7 @@ import SessionChat from '@/retained/components/agents/chat/SessionChat';
 import type { AgentInfo } from '@/retained/types/agent';
 import { RetainedSurface } from './retained-provider';
 import { useImagoPageId } from '@/ui/chat/use-chat-data/use-chat-data';
+import { carryDraftMcpChoice, useDesktopMcp } from '@/lib/native/desktop/desktop-mcp';
 import { ImagoOrb } from '@/ui/metal/imago-orb/imago-orb';
 import { ImagoThread } from '@/ui/metal/imago-thread';
 import { useImagoPhase } from './imago-phase';
@@ -95,6 +96,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
   const client = useApiClient();
   const { data: page, error, mutate } = useSWR<AgentInfo>(selectedAgentId ? `/api/pages/${encodeURIComponent(selectedAgentId)}` : null);
   const visionModel = useEffectiveAgentChatModel(selectedAgentId, page?.aiModel);
+  const { composer: mcpComposer } = useDesktopMcp(null, imago);
   const creating = useRef(false);
   const [creationError, setCreationError] = useState(false);
   const [preparing, setPreparing] = useState(false);
@@ -129,6 +131,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     try {
       // The server validates the selected source before writing it on the new row. No message is sent here.
       const id = await createConversation(client, agentId, walletId);
+      if (imago) carryDraftMcpChoice(id);
       if (selectionChanged()) throw new Error('The selected chat changed. Choose the source again.');
       adoptConversation(id);
     } catch (error) {
@@ -153,6 +156,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     setInput('');
     try {
       const id = await createConversation(client, agentId);
+      if (imago) carryDraftMcpChoice(id);
       if (selectionChanged()) {
         restoreDraft(text);
         return;
@@ -183,7 +187,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
       disabled={preparing || permissions?.canEdit !== true}
       sendDisabled={firstSendPreviewResolved === false} isStreaming={false} onStop={() => undefined} hideModelSelector variant="sidebar" showMention
       placeholder={placeholder ?? `Message ${name}...`} inputLabel={`Message ${name}`} hasVision={hasVisionCapability(visionModel)}
-      attachments={attachments} onAddFiles={addFiles} onRemoveFile={removeFile} driveId={page.driveId} crossDrive commandDriveId={page.driveId} /></div>
+      attachments={attachments} onAddFiles={addFiles} onRemoveFile={removeFile} driveId={page.driveId} crossDrive commandDriveId={page.driveId} {...mcpComposer} /></div>
   </div></RetainedSurface>;
   return <RetainedSurface><SessionChat agent={{ ...page, id: selectedAgentId ?? page.id, title: selection ? page.title : name, driveName: '' }} conversationId={shownId}
     initialSend={!selection && firstSend?.conversationId === shownId ? firstSend : undefined}
