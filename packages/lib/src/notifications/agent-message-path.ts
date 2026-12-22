@@ -25,14 +25,13 @@ export function agentMessagePath(metadata: Record<string, unknown>): string {
 
 /**
  * The same place from the Imago app: `/p/<agent>` (basePath-relative) with the conversation and
- * message. A Global Assistant conversation has no Imago home (Imago replaced the Global Assistant,
- * whose conversations live in classic), so it hands off to classic's path — the caller sees it
- * with {@link isClassicPath} and navigates there outside the /imago basePath.
+ * message. A Global Assistant conversation has no Imago screen, so it opens Imago's home, the
+ * same answer imagoPathForClassic gives its web link.
  */
 export function agentMessageImagoPath(metadata: Record<string, unknown>): string {
   const str = (value: unknown): string | null => (typeof value === 'string' && value.length > 0 ? value : null);
   const agentPageId = str(metadata.agentPageId);
-  if (!agentPageId) return agentMessagePath(metadata);
+  if (!agentPageId) return '/';
   const query = new URLSearchParams();
   const conversationId = str(metadata.conversationId);
   const messageId = str(metadata.messageId);
@@ -40,9 +39,4 @@ export function agentMessageImagoPath(metadata: Record<string, unknown>): string
   if (messageId) query.set('messageId', messageId);
   const search = query.toString();
   return `/p/${encodeURIComponent(agentPageId)}${search ? `?${search}` : ''}`;
-}
-
-/** True for a classic route (outside Imago's basePath), which needs a full navigation from Imago. */
-export function isClassicPath(href: string): boolean {
-  return href === '/dashboard' || href.startsWith('/dashboard/') || href.startsWith('/dashboard?');
 }

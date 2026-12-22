@@ -86,6 +86,8 @@ export const SIGNIN_NEXT_ALLOWED_PREFIXES = [
   // agent's verification_uri_complete must land back on it after signing in.
   '/claim',
   '/imago',
+  // Where the emailed step-up link lands to confirm the current session (D-OW-45).
+  '/auth/reauthenticate',
 ] as const;
 
 /**

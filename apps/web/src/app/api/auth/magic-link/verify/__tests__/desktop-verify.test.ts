@@ -140,6 +140,12 @@ const createVerifyRequest = (token = 'ps_magic_validtoken') =>
     method: 'GET',
   });
 
+/** The edge page the browser is sent to, and the page it would continue to. */
+const handoffOf = (response: Response) => {
+  const url = new URL(response.headers.get('Location') ?? '');
+  return { url, next: new URL(url.searchParams.get('next') ?? '', url) };
+};
+
 describe('GET /api/auth/magic-link/verify - desktop platform', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -149,14 +155,15 @@ describe('GET /api/auth/magic-link/verify - desktop platform', () => {
     });
   });
 
-  it('redirects to dashboard (not deep link) with desktopExchange param', async () => {
+  it('redirects to the desktop-exchange edge page (not a deep link) with the code', async () => {
     const response = await GET(createVerifyRequest());
 
     expect(response.status).toBe(302);
-    const location = response.headers.get('Location') || '';
-    expect(location).toContain('/dashboard');
-    expect(location).toContain('desktopExchange=exchange-code-abc');
-    expect(location).not.toContain('pagespace://');
+    const { url, next } = handoffOf(response);
+    expect(url.pathname).toBe('/auth/desktop-exchange');
+    expect(url.searchParams.get('code')).toBe('exchange-code-abc');
+    expect(next.searchParams.get('auth')).toBe('success');
+    expect(url.href).not.toContain('pagespace://');
   });
 
   it('sets session cookies for browser fallback', async () => {
@@ -209,7 +216,7 @@ describe('GET /api/auth/magic-link/verify - desktop platform', () => {
     const response = await GET(createVerifyRequest());
 
     const location = response.headers.get('Location') || '';
-    expect(location).not.toContain('desktopExchange');
+    expect(location).not.toContain('desktop-exchange');
     expect(createExchangeCode).not.toHaveBeenCalled();
   });
 
@@ -221,27 +228,26 @@ describe('GET /api/auth/magic-link/verify - desktop platform', () => {
 
     const response = await GET(createVerifyRequest());
 
-    const location = response.headers.get('Location') || '';
-    expect(location).toContain('welcome=true');
+    expect(handoffOf(response).next.searchParams.get('welcome')).toBe('true');
   });
 
   it('honors a safe next= on the desktop redirect URL', async () => {
     const url = `http://localhost/api/auth/magic-link/verify?token=ps_magic_validtoken&next=${encodeURIComponent('/dashboard/drive_abc')}`;
     const response = await GET(new Request(url, { method: 'GET' }));
 
-    const location = response.headers.get('Location') || '';
-    expect(location).toContain('/dashboard/drive_abc');
-    expect(location).toContain('desktopExchange=exchange-code-abc');
-    expect(location).toContain('auth=success');
+    const { url: page, next } = handoffOf(response);
+    expect(next.pathname).toBe('/dashboard/drive_abc');
+    expect(next.searchParams.get('auth')).toBe('success');
+    expect(page.searchParams.get('code')).toBe('exchange-code-abc');
   });
 
   it('falls back to /dashboard when desktop next= is unsafe', async () => {
     const url = `http://localhost/api/auth/magic-link/verify?token=ps_magic_validtoken&next=${encodeURIComponent('//evil.com/phish')}`;
     const response = await GET(new Request(url, { method: 'GET' }));
 
-    const location = response.headers.get('Location') || '';
-    expect(location).toContain('/dashboard');
-    expect(location).not.toContain('evil.com');
-    expect(location).toContain('desktopExchange=exchange-code-abc');
+    const { url: page, next } = handoffOf(response);
+    expect(page.href).not.toContain('evil.com');
+    expect(next.origin).toBe(page.origin);
+    expect(page.searchParams.get('code')).toBe('exchange-code-abc');
   });
 });

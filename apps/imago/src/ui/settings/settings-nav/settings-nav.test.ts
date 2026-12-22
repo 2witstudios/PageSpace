@@ -10,14 +10,14 @@ describe('driveSettingsNav() (IMC-1.11)', () => {
     const labels = (access: Parameters<typeof driveSettingsNav>[2]) => driveSettingsNav('d1', cloud, access).map((item) => item.label);
     assert({
       given: 'a plain member, an admin, the owner of a Home drive and the owner of a shared drive',
-      should: 'show a member Overview, Wallet and Commands; hide Danger zone from admins and on a Home drive',
+      should: 'show a member Overview, Wallet, Environments and Commands; hide Danger zone from admins and on a Home drive',
       actual: [
         labels({ role: 'MEMBER', home: false }),
         labels({ role: 'ADMIN', home: false }).includes('Danger zone'),
         labels({ role: 'OWNER', home: true }).includes('Danger zone'),
         labels({ role: 'OWNER', home: false }).includes('Danger zone'),
       ],
-      expected: [['Overview', 'Wallet', 'Commands'], false, false, true],
+      expected: [['Overview', 'Wallet', 'Environments', 'Commands'], false, false, true],
     });
   });
 
@@ -32,6 +32,7 @@ describe('driveSettingsNav() (IMC-1.11)', () => {
         ['Members & roles', '/d1/settings/roles'],
         ['Wallet', '/d1/settings/wallet'],
         ['Integrations', '/d1/settings/integrations'],
+        ['Environments', '/d1/settings/environments'],
         ['Commands', '/d1/settings/commands'],
         ['Context', '/d1/settings/context'],
         ['Backups', '/d1/settings/backups'],
@@ -46,7 +47,7 @@ describe('driveSettingsNav() (IMC-1.11)', () => {
       given: 'an on-prem build',
       should: 'omit integrations and retain its wallet',
       actual: driveSettingsNav('d1', { ...cloud, onPrem: true }).map((item) => item.label),
-      expected: ['Overview', 'General', 'Members & roles', 'Wallet', 'Commands', 'Context', 'Backups', 'Domains', 'Danger zone'],
+      expected: ['Overview', 'General', 'Members & roles', 'Wallet', 'Environments', 'Commands', 'Context', 'Backups', 'Domains', 'Danger zone'],
     });
   });
 });
@@ -68,7 +69,7 @@ describe('accountNav()', () => {
       actual: labels(accountNav({ ...cloud, isDesktop: true, hasOrganizations: true })),
       expected: [
         ['You', ['Overview', 'Profile', 'Display', 'Personalization', 'Notifications', 'Hotkeys', 'Privacy']],
-        ['AI', ['Agent accounts', 'Commands']],
+        ['AI', ['Agent accounts', 'Claimed agents', 'Commands']],
         ['Plan & data', ['Plan', 'Billing', 'Usage', 'Wallets', 'Storage', 'Drives', 'Organizations', 'Backups', 'Trash']],
         ['Connections', ['Connections', 'Integrations', 'Google Calendar', 'MCP', 'Local MCP', 'Local environments']],
         ['Other', ['Legal']],

@@ -41,9 +41,8 @@ export type AppIdentity = Readonly<{
    * Path the shell loads on the app origin at cold launch. It opens Imago
    * (IMX-2.1) through web's /dashboard redirect: /dashboard → /imago,
    * /dashboard/agents → Imago's Agents console. Not /imago itself, because only
-   * the server knows whether it serves Imago (tenants do not) and whether this
-   * person chose Classic; a hard-coded /imago would 404 for the first and undo
-   * the second at every launch.
+   * the server knows whether it serves Imago (tenants do not); a hard-coded
+   * /imago would 404 there.
    */
   startPath: string;
   /** Directory under `apps/desktop/` holding this app's icons. */

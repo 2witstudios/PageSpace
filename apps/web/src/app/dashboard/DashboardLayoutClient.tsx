@@ -9,7 +9,6 @@ import { MessageDeepLinkScroller } from "@/components/notifications/MessageDeepL
 import QuickCreatePalette from "@/components/create/QuickCreatePalette";
 import { OnboardingGate } from "@/components/onboarding/OnboardingGate";
 import { useHotkeyPreferences } from "@/hooks/useHotkeyPreferences";
-import { useDesktopExchangeHandler } from "@/hooks/useDesktopExchangeHandler";
 
 // Routes that render full-page content instead of CenterPanel
 const FULL_PAGE_ROUTES = [
@@ -29,7 +28,6 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
   const pathname = usePathname();
 
   useHotkeyPreferences();
-  useDesktopExchangeHandler();
 
   // Check if current route should render its children directly
   // Also match /dashboard/[driveId]/activity pattern

@@ -696,25 +696,23 @@ describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () 
     expect(mockCreateSecureResponse).toHaveBeenCalled();
   });
 
-  it('given the classic choice cookie, should serve classic', async () => {
+  it('given a leftover classic choice cookie, should redirect all the same (IMX-4.5)', async () => {
     const res = await middleware(buildRequest('/dashboard', { ...BROWSER, cookie: 'ps_ui=classic' }));
-    expect(res.headers.get('location')).toBeNull();
-  });
-
-  it('given the Classic link (?ui=classic), should set the choice cookie and load the clean classic URL', async () => {
-    const res = await middleware(buildRequest('/dashboard?ui=classic', BROWSER));
-    expect(res.status).toBe(307);
-    expect(res.headers.get('location')).toBe('http://localhost/dashboard');
-    const cookie = res.headers.get('set-cookie') ?? '';
-    expect(cookie).toContain('ps_ui=classic');
-    expect(cookie).toContain('HttpOnly');
-    expect(cookie.toLowerCase()).toContain('samesite=lax');
-  });
-
-  it('given the Try Imago link (?ui=imago), should clear the choice cookie and go to Imago', async () => {
-    const res = await middleware(buildRequest('/dashboard?ui=imago', { ...BROWSER, cookie: 'ps_ui=classic' }));
     expect(res.headers.get('location')).toBe('http://localhost/imago');
-    expect(res.headers.get('set-cookie') ?? '').toMatch(/ps_ui=;.*(Max-Age=0|Expires=Thu, 01 Jan 1970)/);
+  });
+
+  it.each([
+    ['/settings/billing?success=1', 'http://localhost/imago/account/billing?success=1'],
+    ['/orgs/org1/settings', 'http://localhost/imago/orgs/org1/settings'],
+    ['/notifications', 'http://localhost/imago/notifications'],
+  ])('given classic\'s %s, should redirect to %s', async (path, location) => {
+    const res = await middleware(buildRequest(path, BROWSER));
+    expect(res.headers.get('location')).toBe(location);
+  });
+
+  it('given a file\'s bytes (/dashboard/<drive>/<file>/view), should serve them', async () => {
+    const res = await middleware(buildRequest('/dashboard/drive1/file1/view', BROWSER));
+    expect(res.headers.get('location')).toBeNull();
   });
 
   const DESKTOP = {
@@ -734,20 +732,9 @@ describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () 
     expect(res.headers.get('location')).toBeNull();
   });
 
-  it('given a desktop magic-link sign-in finishing in the browser (?desktopExchange=), should serve classic, which hands the code to the app', async () => {
-    const res = await middleware(buildRequest('/dashboard/drive1?desktopExchange=code1', BROWSER));
-    expect(res.headers.get('location')).toBeNull();
-    expect(mockCreateSecureResponse).toHaveBeenCalled();
-  });
-
-  it('given an App Router soft navigation (Next strips RSC, Sec-Fetch-Dest is empty), should serve classic', async () => {
-    const res = await middleware(buildRequest('/dashboard', { ...BROWSER, 'sec-fetch-dest': 'empty', rsc: '1' }));
-    expect(res.headers.get('location')).toBeNull();
-  });
-
-  it('given a fetch rather than a navigation, should serve classic', async () => {
-    const res = await middleware(buildRequest('/dashboard', { ...BROWSER, 'sec-fetch-dest': 'empty' }));
-    expect(res.headers.get('location')).toBeNull();
+  it('given an App Router soft navigation (Next strips RSC, Sec-Fetch-Dest is empty), should redirect too (IMX-4.5)', async () => {
+    const res = await middleware(buildRequest('/dashboard/drive1/tasks', { ...BROWSER, 'sec-fetch-dest': 'empty', rsc: '1' }));
+    expect(res.headers.get('location')).toBe('http://localhost/imago/drive1/tasks');
   });
 });
 

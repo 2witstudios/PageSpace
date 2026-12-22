@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ClassicGate } from "@/components/imago/ClassicGate";
 import OrgsLayoutClient from "./OrgsLayoutClient";
 
 export const metadata: Metadata = {
@@ -6,5 +7,9 @@ export const metadata: Metadata = {
 };
 
 export default function OrgsLayout({ children }: { children: React.ReactNode }) {
-  return <OrgsLayoutClient>{children}</OrgsLayoutClient>;
+  return (
+    <ClassicGate>
+      <OrgsLayoutClient>{children}</OrgsLayoutClient>
+    </ClassicGate>
+  );
 }

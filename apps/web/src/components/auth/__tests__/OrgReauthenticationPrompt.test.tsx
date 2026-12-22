@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   locked: [] as unknown[],
   reauth: vi.fn(),
-  complete: vi.fn(),
   mutate: vi.fn(),
   fetchDrives: vi.fn(),
   toastSuccess: vi.fn(),
@@ -20,7 +19,6 @@ vi.mock('swr', async (importOriginal) => ({
 vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
 vi.mock('@/lib/auth/session-reauthentication', () => ({
   reauthenticateCurrentSession: mocks.reauth,
-  completeEmailedReauthentication: mocks.complete,
 }));
 vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: (select: (s: { fetchDrives: typeof mocks.fetchDrives }) => unknown) => select({ fetchDrives: mocks.fetchDrives }),
@@ -32,7 +30,6 @@ import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.locked = [];
-  mocks.complete.mockResolvedValue(false);
   mocks.reauth.mockResolvedValue({ status: 'done' });
   act(() => useOrgReauthStore.getState().dismiss());
 });
@@ -78,12 +75,6 @@ describe('org re-authentication prompt (D-OW-45)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Use your passkey' }));
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('Strong sign-in needs a passkey. Add one in Settings → Account, then try again.'));
     expect(useOrgReauthStore.getState().denials).toHaveLength(1);
-  });
-
-  it('finishes an emailed confirmation link that landed back in the app', async () => {
-    mocks.complete.mockResolvedValue(true);
-    render(<OrgReauthenticationPrompt />);
-    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalled());
   });
 });
 

@@ -1,8 +1,8 @@
-import { agentMessageImagoPath, isClassicPath } from '@pagespace/lib/notifications/agent-message-path';
+import { agentMessageImagoPath } from '@pagespace/lib/notifications/agent-message-path';
 
 /**
  * Where a push tap opens: an Imago route (basePath-relative, for Imago's router), or a page
- * outside Imago (classic's, root-relative) that needs a full navigation.
+ * outside Imago (a legal document, root-relative) that needs a full navigation.
  */
 export type PushDestination =
   | { readonly kind: 'route'; readonly href: string }
@@ -56,11 +56,8 @@ export function resolvePushDestination(data: Record<string, unknown>): PushDesti
     if (driveId) return route(`/${enc(driveId)}`);
   }
 
-  // An agent's message opens its page at the message; a Global Assistant one has no Imago home.
-  if (type === 'AGENT_MESSAGE') {
-    const href = agentMessageImagoPath(data);
-    return isClassicPath(href) ? { kind: 'page', href } : route(href);
-  }
+  // An agent's message opens its page at the message; a Global Assistant one opens Imago's home.
+  if (type === 'AGENT_MESSAGE') return route(agentMessageImagoPath(data));
 
   if (type === 'CONNECTION_REQUEST' || type === 'CONNECTION_ACCEPTED' || type === 'CONNECTION_REJECTED') {
     return route('/account/connections');

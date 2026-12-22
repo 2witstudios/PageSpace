@@ -76,6 +76,13 @@ Owner: the Imago epic (IMG). End condition: delete the copy and its guard when I
 classic's chat, or when the card moves to a shared, injected-I/O component like
 `@pagespace/lib/env-bridge/access-level-row`.
 
+Drive **Environments** and account **Claimed agents** (IMX-4.5) add retained copies, an exception to
+ADR 0013 §8: they were the only two classic pages with no Imago screen, and classic is no longer
+reachable. The copies are `components/settings/{EnvironmentsManager,EnvironmentEditor}`,
+`components/settings/access-level-controls`, `components/settings/agents/OwnedAgentsPanel`,
+`components/agent-auth/*` and `components/account/AppStoreSubscriptionDeletionNotice`. End condition:
+they fold back into their originals with the rest (IMX-3.4 to 3.9).
+
 ## Static inventory checks
 
 Knip continues to check copied modules and dependencies for reachability. It

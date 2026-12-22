@@ -32,16 +32,16 @@ describe('resolvePushDestination() in Imago', () => {
     });
   });
 
-  test('destinations outside Imago', () => {
+  test('a Global Assistant message and a legal document', () => {
     assert({
       given: 'a Global Assistant agent message (no agent page) and a terms update naming /terms',
-      should: 'leave Imago for classic’s page with a full navigation, since neither lives under /imago',
+      should: 'open Imago’s home for the first, and leave Imago only for the document',
       actual: [
         resolvePushDestination({ type: 'AGENT_MESSAGE', conversationId: 'c1' }),
         resolvePushDestination({ type: 'TOS_PRIVACY_UPDATED', documentUrl: '/terms' }),
         resolvePushDestination({ type: 'TOS_PRIVACY_UPDATED' }),
       ],
-      expected: [page('/dashboard?c=c1'), page('/terms'), route('/')],
+      expected: [route('/'), page('/terms'), route('/')],
     });
   });
 

@@ -28,8 +28,6 @@ Imago needs the rest of the stack, because it uses classic's database, sessions 
 2. **Env.** Copy `apps/imago/.env.example` to `apps/imago/.env.local` and set:
    - `IMAGO_ENABLED=true`. Only the exact value `true` turns Imago on, in every deployment mode.
      Imago's middleware and layout read it on each request.
-     `apps/web` reads `NEXT_PUBLIC_IMAGO_ENABLED=true` at build time to show "Try Imago" in its
-     user menu; set both together.
    - `WEB_APP_INTERNAL_URL`: where this server reaches `apps/web` (default
      `http://localhost:3000`). `next dev` has no edge in front of it, so it rewrites `/api/*`
      (outside the `/imago` basePath) to this origin itself. The browser then sees one origin and the
@@ -75,8 +73,7 @@ it, and a second `/api` route there would double-route. The service also gets `a
 `DATABASE_URL`, and the `DATABASE_SSL`, `DEPLOYMENT_MODE`, `SESSION_IDLE_TIMEOUT_MS` and `LOG_LEVEL`
 values `apps/web` reads from `.env`, but not `.env` itself: imago reads no secrets.
 
-In the repo-root `.env`, set `IMAGO_ENABLED=true` (and `NEXT_PUBLIC_IMAGO_ENABLED=true` for the
-"Try Imago" link), and add imago's origin to `ADDITIONAL_ALLOWED_ORIGINS=http://localhost:3006` so
+In the repo-root `.env`, set `IMAGO_ENABLED=true`, and add imago's origin to `ADDITIONAL_ALLOWED_ORIGINS=http://localhost:3006` so
 `apps/web` accepts its proxied mutating requests and `apps/realtime` its socket. Realtime stays on
 its own origin (`NEXT_PUBLIC_REALTIME_URL`, `:3001`); imago's CSP allows that origin in
 `connect-src`, because socket.io opens with HTTP polling, which `ws:`/`wss:` do not cover.

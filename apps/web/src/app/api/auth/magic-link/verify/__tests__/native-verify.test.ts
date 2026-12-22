@@ -466,7 +466,7 @@ describe('GET /api/auth/magic-link/verify — native-bound link opened in a brow
     const location = response.headers.get('Location') || '';
     expect(location).toContain('/dashboard');
     expect(location).toContain('auth=success');
-    expect(location).not.toContain('desktopExchange');
+    expect(location).not.toContain('desktop-exchange');
     expect(location).not.toContain('ps_dev_native');
     expect(location).not.toContain('ps_sess_mock');
     expect(createExchangeCode).not.toHaveBeenCalled();

@@ -38,7 +38,7 @@ describe('renderAvatarMenu()', () => {
   test('the account rows, in the board order', () => {
     assert({
       given: 'the menu open for Ada Lovelace with billing on',
-      should: 'offer Account, Personalization, Usage, Billing (Pro), Settings, Feedback, the theme, the text size, Classic PageSpace and Log out, in that order',
+      should: 'offer Account, Personalization, Usage, Billing (Pro), Settings, Feedback, the theme, the text size and Log out, in that order',
       actual: rows(markup()),
       expected: [
         'Buy credits → /account/usage',
@@ -50,7 +50,6 @@ describe('renderAvatarMenu()', () => {
         'Feedback',
         'Theme',
         'Text size',
-        'Classic PageSpace → /dashboard?ui=classic',
         'Log out',
       ],
     });
@@ -151,14 +150,14 @@ describe('renderAvatarMenu()', () => {
     });
   });
 
-  test('no organizations group yet, and the way back to classic PageSpace', () => {
+  test('no organizations group yet, and no way back to classic (IMX-4.5)', () => {
     const html = markup();
 
     assert({
-      given: 'the menu for an account with no organization rows yet, during the rollout',
-      should: 'leave out the Organizations group and keep the Classic PageSpace link',
-      actual: [html.includes('Organizations'), html.includes('Classic PageSpace')],
-      expected: [false, true],
+      given: 'the menu for an account with no organization rows yet',
+      should: 'leave out the Organizations group and any link to classic',
+      actual: [html.includes('Organizations'), html.includes('Classic')],
+      expected: [false, false],
     });
   });
 
@@ -169,7 +168,7 @@ describe('renderAvatarMenu()', () => {
       given: 'no name yet',
       should: 'keep the menu and its rows, with no name line',
       actual: [html.includes('data-account-name'), rows(html).length],
-      expected: [false, 11],
+      expected: [false, 10],
     });
   });
 

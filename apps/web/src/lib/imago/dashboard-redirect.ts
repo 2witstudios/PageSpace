@@ -1,20 +1,5 @@
 // Edge-safe leaf: consumed by middleware.ts. Imports only other edge-safe leaves.
-import { imagoPathForClassic, IMAGO_BASE_PATH } from '@pagespace/lib/imago/imago-routes';
-
-/**
- * The cookie that keeps a browser on classic after its person chose Classic
- * from Imago's avatar menu. Per browser, not per user (DEC-X7: no per-user
- * preference); it lives until phase 4 deletes classic.
- */
-export const UI_CHOICE_COOKIE = 'ps_ui';
-export const UI_CHOICE_CLASSIC = 'classic';
-export const UI_CHOICE_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 180;
-
-/**
- * The query parameter the two switch links carry: Imago's Classic link opens
- * `/dashboard?ui=classic`, classic's Try Imago link opens `/dashboard?ui=imago`.
- */
-export const UI_CHOICE_PARAM = 'ui';
+import { imagoPathForClassic } from '@pagespace/lib/imago/imago-routes';
 
 /**
  * True for the Capacitor iOS and Android shells, which must stay on classic
@@ -35,16 +20,15 @@ export function isEmbeddedMobileWebView(userAgent: string | null | undefined): b
   return appleWebKit && /(iPhone|iPad|iPod|Macintosh)/.test(userAgent);
 }
 
+/** Where the emailed step-up link lands: an edge page, so it never passes through a UI. */
+export const REAUTHENTICATE_PATH = '/auth/reauthenticate';
+
 export type DashboardRequest = {
   readonly pathname: string;
   /** The raw query string, with its leading `?` (or empty). */
   readonly search: string;
   readonly method: string;
-  /** `Sec-Fetch-Dest`: `document` for a top-level page load. */
-  readonly fetchDest: string | null;
   readonly userAgent: string | null;
-  /** The value of the {@link UI_CHOICE_COOKIE} cookie, if any. */
-  readonly uiChoice: string | null;
   /** Runtime IMAGO_ENABLED: this deployment serves Imago. */
   readonly imagoServed: boolean;
 };
@@ -52,64 +36,34 @@ export type DashboardRequest = {
 export type DashboardRoute =
   /** Leave the request alone. */
   | { readonly kind: 'pass' }
-  /** Send the browser to Imago. */
-  | { readonly kind: 'imago'; readonly location: string }
-  /** Classic link from Imago: remember the choice and load the clean classic URL. */
-  | { readonly kind: 'choose-classic'; readonly location: string }
-  /** Try Imago link from classic: forget the classic choice and go to Imago. */
-  | { readonly kind: 'choose-imago'; readonly location: string };
+  /** Answer with a redirect to this same-origin path. */
+  | { readonly kind: 'redirect'; readonly location: string };
 
 const PASS: DashboardRoute = { kind: 'pass' };
 
-const isDashboardPath = (pathname: string): boolean =>
-  pathname === '/dashboard' || pathname.startsWith('/dashboard/');
-
 /**
- * A top-level page load (`Sec-Fetch-Dest: document`), never a fetch, an asset or a
- * prefetch. App Router soft navigations cannot be told apart here: Next strips the `RSC`
- * header (every FLIGHT_HEADERS entry) from the request before middleware sees it. So the
- * signed-in landings that should reach Imago are full page loads in browsers
- * (landSignedIn), and a soft navigation inside classic simply stays on classic.
- */
-const isNavigation = (req: DashboardRequest): boolean =>
-  (req.method === 'GET' || req.method === 'HEAD') && req.fetchDest === 'document';
-
-/**
- * What a signed-in request for a classic /dashboard URL should do (IMX-1.3).
+ * What a signed-in request for a page of the classic UI should do (IMX-1.3, IMX-4.5).
  * Pure: the middleware gathers the inputs and applies the answer.
  *
- * It sends the browser to Imago only when every one of these holds: this
- * deployment serves Imago (runtime IMAGO_ENABLED, so tenants stay on classic),
- * the request is a navigation, it is not a mobile shell (IMX-2.2), the person
- * has not chosen Classic, and Imago has an equivalent screen. The query string
- * is kept. The desktop app is treated as a browser (IMX-2.1): it starts on
- * /dashboard, so this one decision moves every installed version, and a Classic
- * choice or a server without Imago holds there too. A desktop page load with no
- * session cookie never gets here (middleware lets it into classic, which signs
- * in with its Bearer): Imago reads only the cookie.
+ * Where this deployment serves Imago, every such page goes to its Imago screen, or the
+ * nearest one: there is no opt-out and no route that stays. Only the mobile shells pass,
+ * until IMX-2.2. Any GET counts, not just a page load, because a soft navigation inside
+ * classic arrives as a plain fetch (Next strips the RSC header before middleware sees it);
+ * the router follows the redirect and loads Imago as a new document. Prefetches skip
+ * middleware (its matcher), so ClassicGate holds the same line in the layouts.
  *
- * Where Imago is served, the two switch links are answered first: `?ui=imago` (classic's Try Imago) forgets a
- * Classic choice and goes to Imago; `?ui=classic` (Imago's Classic link) remembers it.
+ * A desktop page load with no session cookie never gets here (middleware lets it load);
+ * ClassicGate restores the cookie and moves it on.
  */
 export function decideDashboardRoute(req: DashboardRequest): DashboardRoute {
-  if (!isDashboardPath(req.pathname) || !isNavigation(req)) return PASS;
+  if (req.method !== 'GET' && req.method !== 'HEAD') return PASS;
 
-  const params = new URLSearchParams(req.search);
-  const choice = params.get(UI_CHOICE_PARAM);
-  params.delete(UI_CHOICE_PARAM);
-  const rest = params.toString();
-  const search = rest ? `?${rest}` : '';
-
-  // First, for the switch links too: classic's Try Imago link is baked in at build time, so it
-  // outlives an operator turning IMAGO_ENABLED off, and /imago is then an empty 404.
-  if (!req.imagoServed) return PASS;
-  // Try Imago is an explicit choice, so it is honoured on every client.
-  if (choice === 'imago') {
-    return { kind: 'choose-imago', location: imagoPathForClassic(req.pathname, search) ?? IMAGO_BASE_PATH };
+  // Links built by a tab opened before REAUTHENTICATE_PATH existed. The browser carries the
+  // #step_up_token fragment across the redirect. Asked first: it holds on every deployment.
+  if (req.pathname === '/dashboard' && new URLSearchParams(req.search).get('reauthenticate') === '1') {
+    return { kind: 'redirect', location: REAUTHENTICATE_PATH };
   }
-  if (isEmbeddedMobileWebView(req.userAgent)) return PASS;
-  if (choice === 'classic') return { kind: 'choose-classic', location: `${req.pathname}${search}` };
-  if (req.uiChoice === UI_CHOICE_CLASSIC) return PASS;
+  if (!req.imagoServed || isEmbeddedMobileWebView(req.userAgent)) return PASS;
   const location = imagoPathForClassic(req.pathname, req.search);
-  return location === null ? PASS : { kind: 'imago', location };
+  return location === null ? PASS : { kind: 'redirect', location };
 }
