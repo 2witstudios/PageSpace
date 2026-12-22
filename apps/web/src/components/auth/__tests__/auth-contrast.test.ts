@@ -7,7 +7,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cn } from '@/lib/utils';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { buttonVariants } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   V3_ERROR_TEXT,
   V3_ICON_BOX_DANGER,
@@ -150,6 +153,14 @@ describe('signed-out controls use the measured tokens', () => {
     expect(classes(shared)).not.toContain('dark:bg-input/30');
   });
 
+  it('given a text input in dark mode, should keep the focus and invalid borders over the resting one', () => {
+    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+    const html = renderToStaticMarkup(createElement(Input, { className: authControlClass() }));
+    expect(classes(html.match(/class="([^"]*)"/)?.[1] ?? '')).toEqual(
+      expect.arrayContaining(['dark:border-auth-border-strong', 'dark:focus-visible:border-ring', 'dark:aria-invalid:border-destructive']),
+    );
+  });
+
   it('given a disabled button, should turn grey at full opacity instead of fading its label', () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     const primary = cn(buttonVariants({ variant: 'default' }), authPrimaryClass());
@@ -163,7 +174,7 @@ describe('signed-out controls use the measured tokens', () => {
   });
 
   it('given links, errors and status icons, should use the measured tokens', () => {
-    expect(classes(V3_LINK)).toEqual(expect.arrayContaining(['text-auth-link']));
+    expect(classes(V3_LINK)).toEqual(expect.arrayContaining(['text-auth-link', 'underline']));
     expect(classes(V3_ERROR_TEXT)).toContain('text-auth-danger');
     expect(classes(V3_ICON_BOX_DANGER)).toContain('text-auth-danger');
     expect(classes(V3_ICON_BOX_SUCCESS)).toContain('text-auth-success');

@@ -25,7 +25,8 @@ export const V3_STRONG = 'font-semibold text-foreground';
 
 export const V3_ACCENT = 'text-auth-link';
 
-export const V3_LINK = 'rounded-sm font-medium text-auth-link underline-offset-2 hover:underline';
+/** Links inside a sentence. Underlined: the blue is too close to the text around it to be the only cue. */
+export const V3_LINK = 'rounded-sm font-medium text-auth-link underline underline-offset-2 hover:text-foreground';
 
 /** Links inside small print: told apart by the underline, not by colour. */
 export const V3_LEGAL_LINK = 'underline underline-offset-2 hover:text-foreground';
@@ -61,8 +62,9 @@ export const V3_SECONDARY_BUTTON = `${BUTTON} border border-auth-border-strong b
 export const V3_QUIET_BUTTON =
   'flex h-9 w-full items-center justify-center gap-2 rounded-[10px] text-[13px] text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none';
 
-/** The email-link action beside "AI agent?", which reveals the email form. */
-export const V3_TEXT_BUTTON = `inline-flex min-h-7 items-center text-[13px] ${V3_LINK}`;
+/** The email-link action beside "AI agent?", which reveals the email form. It stands alone, so it needs no underline. */
+export const V3_TEXT_BUTTON =
+  'inline-flex min-h-7 items-center rounded-sm text-[13px] font-medium text-auth-link underline-offset-2 hover:underline';
 
 export const V3_SPINNER =
   'size-5 animate-spin rounded-full border-2 border-primary border-t-transparent';
@@ -72,12 +74,13 @@ const CONTROL = `h-[42px] rounded-[10px] shadow-none [&_svg]:mr-0 ${DISABLED}`;
 /**
  * Size, surface and text colour for the shared shadcn Input and outline Button on these pages, so
  * they match V3_SECONDARY_BUTTON. The colour is stated because an outline Button otherwise inherits
- * it, and the dark: pair because both controls set their own dark surface.
+ * it, and the dark: pair because both controls set their own dark surface. A dark: border beats the
+ * controls' own focus and invalid borders, so those are restated for dark.
  * Empty in classic, whose controls are unchanged.
  */
 export function authControlClass(): string {
   return isV3AuthEnabled()
-    ? `${CONTROL} border-auth-border-strong bg-auth-card text-foreground dark:border-auth-border-strong dark:bg-auth-card`
+    ? `${CONTROL} border-auth-border-strong bg-auth-card text-foreground dark:border-auth-border-strong dark:bg-auth-card dark:focus-visible:border-ring dark:aria-invalid:border-destructive`
     : '';
 }
 

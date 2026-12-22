@@ -7,13 +7,17 @@ vi.mock('../AuthShell', () => ({
   ),
 }));
 
-const { mockOnPrem, mockIsNative } = vi.hoisted(() => ({
+const { mockOnPrem, mockIsNative, mockIsDesktop } = vi.hoisted(() => ({
+  mockIsDesktop: vi.fn(() => false),
   mockOnPrem: vi.fn(() => false),
   mockIsNative: vi.fn(() => false),
 }));
 vi.mock('@/lib/deployment-mode', () => ({ isOnPrem: mockOnPrem }));
+vi.mock('@/lib/desktop-auth', () => ({ isDesktopPlatform: mockIsDesktop }));
 vi.mock('@/hooks/useCapacitor', () => ({ useCapacitor: () => ({ isNative: mockIsNative() }) }));
 
+import { useContext } from 'react';
+import { MotionConfigContext } from 'motion/react';
 import { useConsentStore } from '@/stores/useConsentStore';
 import { AuthLayout } from '../AuthLayout';
 
@@ -22,6 +26,7 @@ describe('AuthLayout', () => {
     vi.unstubAllEnvs();
     mockOnPrem.mockReturnValue(false);
     mockIsNative.mockReturnValue(false);
+    mockIsDesktop.mockReturnValue(false);
   });
 
   it('given Imago is off, renders the classic AuthShell unchanged', () => {
@@ -79,6 +84,25 @@ describe('AuthLayout', () => {
     const footer = within(screen.getByRole('contentinfo'));
     expect(footer.getAllByRole('link').map((link) => link.textContent)).toEqual(['Terms', 'Privacy']);
     expect(footer.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('given the desktop app, offers only the iPhone app and keeps the cookie preferences', () => {
+    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+    mockIsDesktop.mockReturnValue(true);
+    render(<AuthLayout>x</AuthLayout>);
+    const footer = within(screen.getByRole('contentinfo'));
+    expect(footer.getByText(/^Download for/)).toHaveTextContent(/^Download for iPhone$/);
+    expect(footer.queryByRole('link', { name: 'Download for desktop' })).not.toBeInTheDocument();
+    expect(footer.getByRole('button', { name: 'Cookie preferences' })).toBeInTheDocument();
+  });
+
+  it('given the v3 frame, tells the animations inside it to follow the reduced-motion setting', () => {
+    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+    function Probe() {
+      return <p>{`motion: ${useContext(MotionConfigContext).reducedMotion}`}</p>;
+    }
+    render(<AuthLayout><Probe /></AuthLayout>);
+    expect(screen.getByText('motion: user')).toBeInTheDocument();
   });
 
   it('given on-prem, which has no marketing site, shows no site links', () => {
