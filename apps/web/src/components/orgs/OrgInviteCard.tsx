@@ -133,7 +133,7 @@ export function OrgInviteCard({ token, model }: OrgInviteCardProps) {
     return (
       <div className={cn('space-y-6', alignment())} data-testid="org-invite-wrong_account">
         <Heading>This invitation is for another account</Heading>
-        <p className="text-sm text-muted-foreground">
+        <p className={isV3AuthEnabled() ? V3_BODY : 'text-sm text-muted-foreground'}>
           It was sent to <Strong>{screen.invitedEmail}</Strong>
           {screen.viewerEmail ? <>, but you&apos;re signed in as <Strong>{screen.viewerEmail}</Strong></> : null}. Sign out, then open
           the link again and sign in or create an account with {screen.invitedEmail}.
@@ -195,7 +195,11 @@ export function OrgInviteCard({ token, model }: OrgInviteCardProps) {
               <MarketingLink href="/privacy" className={isV3AuthEnabled() ? V3_LEGAL_LINK : 'underline hover:text-foreground'}>Privacy Policy</MarketingLink>.
             </p>
           </div>
-          <Link href={screen.view === 'sign_in' ? `/auth/signin?invite=${encodedToken}` : `/auth/signup?invite=${encodedToken}`}>
+          <Link
+            href={screen.view === 'sign_in' ? `/auth/signin?invite=${encodedToken}` : `/auth/signup?invite=${encodedToken}`}
+            // An inline link takes no block margin, so the line below would touch the button.
+            className={isV3AuthEnabled() ? 'block' : undefined}
+          >
             <Button className={cn('w-full', authPrimaryClass())}>{screen.view === 'sign_in' ? 'Sign in to join' : 'Create account & join'}</Button>
           </Link>
           <p className={isV3AuthEnabled() ? V3_FINE_PRINT_BASE : 'text-center text-xs text-muted-foreground/70'}>

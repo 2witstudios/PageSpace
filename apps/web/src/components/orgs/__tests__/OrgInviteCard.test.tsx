@@ -113,6 +113,7 @@ describe('the org invitation in the v3 card (IMX-1.13)', () => {
     expect(screen.getByText('Northwind Labs')).toHaveClass('text-auth-link');
     expect(screen.getAllByRole('link', { name: 'Terms' })).toHaveLength(1);
     expect(screen.getByRole('link', { name: 'Create account & join' })).toHaveAttribute('href', `/auth/signup?invite=${TOKEN}`);
+    expect(screen.getByRole('link', { name: 'Create account & join' })).toHaveClass('block');
     expect(screen.getByRole('button', { name: 'Create account & join' })).toHaveClass('bg-auth-action', 'h-[42px]');
   });
 
@@ -129,6 +130,7 @@ describe('the org invitation in the v3 card (IMX-1.13)', () => {
     render(<OrgInviteCard {...props('wrong_account', { viewerEmail: 'marcus@northwind.test' })} />);
     expect(screen.getByTestId('org-invite-wrong_account')).not.toHaveClass('text-center');
     expect(screen.getByText('marcus@northwind.test')).toHaveClass('text-foreground');
+    expect(heading().nextElementSibling).toHaveClass('mt-1.5');
     expect(screen.getByRole('button', { name: 'Sign out and use another account' })).toHaveClass('bg-auth-action');
   });
 
