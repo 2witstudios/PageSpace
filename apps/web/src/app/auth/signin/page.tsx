@@ -25,6 +25,7 @@ import { getPreferredBrowserName } from "@/lib/auth/browser-detection";
 import { useConsentStore } from "@/stores/useConsentStore";
 import { useInAppBrowserNotice } from "@/hooks/useInAppBrowserNotice";
 import { isV3AuthEnabled } from "@/lib/imago/v3-auth-enabled";
+import { InAppBrowserNotice } from "@/components/auth/InAppBrowserNotice";
 import { AuthStatusPill } from "@/components/auth/AuthStatusPill";
 import { V3_BODY, V3_FINE_PRINT_BASE, V3_HEADING, V3_LINK, V3_QUIET_BUTTON } from "@/components/auth/auth-v3-styles";
 import { AgentAuthLink } from "@/components/agent-auth/AgentAuthLink";
@@ -190,13 +191,7 @@ function SignInForm() {
   // Classic: the warning sits above the heading. v3 (board): it sits under the heading.
   const inAppAlert = inAppInfo.isInApp ? (
     imago ? (
-      <div
-        role="alert"
-        className="mt-5 rounded-[10px] border border-warning/40 bg-warning/10 px-3.5 py-3 text-[13px] leading-normal text-foreground"
-      >
-        <div className="font-semibold">Google sign-in is blocked in {appLabel}</div>
-        <div>Use a magic link below, or open this page in {browserName} to sign in with Google.</div>
-      </div>
+      <InAppBrowserNotice appLabel={appLabel} browserName={browserName} />
     ) : (
       <motion.div
         initial={{ opacity: 0, y: -8 }}

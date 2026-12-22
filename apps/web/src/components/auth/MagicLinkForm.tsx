@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { MarketingLink } from '@/components/ui/MarketingLink';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -36,10 +36,10 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
   const { isIOS } = useCapacitor();
   // The v3 look is only applied when Imago is enabled; classic markup is unchanged.
   const v3 = isV3AuthEnabled();
-  const formRef = useRef<HTMLFormElement>(null);
   const [email, setEmail] = useState('');
   const [acceptedTos, setAcceptedTos] = useState(false);
   const [formState, setFormState] = useState<FormState>('input');
+  const [isResending, setIsResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [retryAfterSeconds, setRetryAfterSeconds] = useState(0);
@@ -85,10 +85,8 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
     return () => clearInterval(timer);
   }, [retryAfterSeconds]);
 
-  const handleSubmit = useCallback(async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (formState === 'sending') return;
+  const sendLink = useCallback(async (resend: boolean) => {
+    if (formState === 'sending' || isResending) return;
     if (cooldownSeconds > 0) return;
     // Submit-time guard: the button is disabled until acceptedTos, but a
     // programmatic / Enter-key submit could still fire. Refuse to send a
@@ -99,7 +97,9 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
       return;
     }
 
-    setFormState('sending');
+    // A resend keeps the confirmation on screen; only a failure goes back to the form.
+    if (resend) setIsResending(true);
+    else setFormState('sending');
     setError(null);
 
     try {
@@ -191,19 +191,17 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
       console.error('Magic link error:', err);
       setFormState('error');
       setError('Network error. Please check your connection and try again.');
+    } finally {
+      setIsResending(false);
     }
-  }, [email, formState, cooldownSeconds, nextPath, inviteToken, acceptedTos]);
+  }, [email, formState, isResending, cooldownSeconds, nextPath, inviteToken, acceptedTos]);
 
-  const handleResend = useCallback(async () => {
-    if (cooldownSeconds > 0) return;
-    // Reset to input state and re-trigger form submission
-    setFormState('input');
-    setError(null);
-    // Use setTimeout to ensure state updates before submit
-    setTimeout(() => {
-      formRef.current?.requestSubmit();
-    }, 0);
-  }, [cooldownSeconds]);
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void sendLink(false);
+  };
+
+  const handleResend = () => void sendLink(true);
 
   const handleReset = useCallback(() => {
     setFormState('input');
@@ -226,7 +224,7 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
               type="button"
               variant="outline"
               className={cn('w-full', authControlClass())}
-              disabled={cooldownSeconds > 0}
+              disabled={cooldownSeconds > 0 || isResending}
               onClick={handleResend}
             >
               {cooldownSeconds > 0 ? `Resend in ${cooldownSeconds}s` : 'Resend link'}
@@ -282,7 +280,7 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
             type="button"
             variant="outline"
             className="w-full"
-            disabled={cooldownSeconds > 0}
+            disabled={cooldownSeconds > 0 || isResending}
             onClick={handleResend}
           >
             {cooldownSeconds > 0 ? (
@@ -307,7 +305,7 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
 
   // Input state - show form
   return (
-    <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} className="space-y-4">
       <div className="grid gap-2">
         <Label htmlFor="magic-link-email">Email</Label>
         <div className="relative">

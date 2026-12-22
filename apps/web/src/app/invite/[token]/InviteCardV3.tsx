@@ -11,6 +11,7 @@ import {
   V3_LINK,
   V3_STRONG,
   V3_ICON_BOX,
+  V3_ICON_BOX_NEUTRAL,
 } from '@/components/auth/auth-v3-styles';
 import type { InviteResolution } from '@/lib/auth/invite-resolver';
 
@@ -65,7 +66,7 @@ export function InviteCardV3({ resolution, token }: InviteCardV3Props) {
   if (!resolution.ok) {
     return (
       <div>
-        <span className="mb-5 grid size-11 place-items-center rounded-xl bg-muted text-muted-foreground">{ICON_INVALID}</span>
+        <span className={V3_ICON_BOX_NEUTRAL}>{ICON_INVALID}</span>
         <h1 className={V3_HEADING}>This invite is no longer valid</h1>
         <p className={V3_BODY}>
           The invitation link has expired or already been used. Ask the person who invited you to send a new one.

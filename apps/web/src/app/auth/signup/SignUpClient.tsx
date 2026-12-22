@@ -22,6 +22,7 @@ import { AgentBadge } from '@/components/shared/AgentBadge';
 import { getPreferredBrowserName } from '@/lib/auth/browser-detection';
 import { useInAppBrowserNotice } from '@/hooks/useInAppBrowserNotice';
 import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
+import { InAppBrowserNotice } from '@/components/auth/InAppBrowserNotice';
 import { V3_BODY, V3_HEADING, V3_LINK, V3_QUIET_BUTTON } from '@/components/auth/auth-v3-styles';
 import { AgentAuthLink } from '@/components/agent-auth/AgentAuthLink';
 
@@ -87,7 +88,7 @@ export function SignUpClient({ inviteToken, inviteContext, returnUrl }: SignUpCl
 
       {!checkEmailOnly && (
         <>
-          {inAppInfo.isInApp && (
+          {!v3 && inAppInfo.isInApp && (
             <motion.div
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
@@ -154,6 +155,7 @@ export function SignUpClient({ inviteToken, inviteContext, returnUrl }: SignUpCl
             <p className={v3 ? V3_BODY : 'mt-2 text-sm text-muted-foreground'}>
               Create your free workspace in seconds
             </p>
+            {v3 && inAppInfo.isInApp && <InAppBrowserNotice appLabel={appLabel} browserName={browserName} />}
           </motion.div>
 
           {error && (

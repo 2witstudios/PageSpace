@@ -33,12 +33,14 @@ function sources(dir: string): string[] {
   });
 }
 
+const ARBITRARY_COLOR = /-\[(?:oklch|oklab|rgba?|hsla?)\(|-\[#/;
+
 describe('signed-out surfaces follow the theme', () => {
-  it('given any signed-out page source, should not hardcode a colour without a dark: twin', () => {
+  it('given any signed-out page source, should not use an arbitrary colour value without a dark: twin', () => {
     const offenders = SURFACES.flatMap((dir) => sources(join(SRC, dir))).flatMap((path) =>
       readFileSync(path, 'utf8')
         .split('\n')
-        .filter((line) => line.includes('-[oklch(') && !line.includes('dark:'))
+        .filter((line) => ARBITRARY_COLOR.test(line) && !line.includes('dark:'))
         .map((line) => `${relative(SRC, path)}: ${line.trim()}`),
     );
     expect(offenders).toEqual([]);

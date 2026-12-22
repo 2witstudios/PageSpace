@@ -50,7 +50,7 @@ export function AuthFrame({ children, signedInAs }: AuthFrameProps) {
         data-testid="auth-frame-sheet"
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto rounded-t-[22px] bg-background px-6 pb-[calc(2.5rem+var(--safe-area-bottom))] pt-10 lg:my-2 lg:rounded-tr-none lg:rounded-l-[22px]"
       >
-        <div data-testid="auth-frame-card" className="m-auto w-full max-w-[400px]">
+        <div data-testid="auth-frame-card" className="m-auto w-full max-w-[400px] wrap-anywhere">
           {children}
         </div>
       </div>

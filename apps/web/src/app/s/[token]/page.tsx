@@ -3,7 +3,7 @@ import { AuthLayout } from '@/components/auth/AuthLayout';
 import { Button } from '@/components/ui/button';
 import { resolveShareToken } from '@pagespace/lib/permissions/share-link-service';
 import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
-import { V3_SECONDARY_BUTTON, V3_HEADING, V3_BODY } from '@/components/auth/auth-v3-styles';
+import { V3_SECONDARY_BUTTON, V3_HEADING, V3_BODY, V3_ICON_BOX_NEUTRAL } from '@/components/auth/auth-v3-styles';
 import { DriveShareAccept } from './DriveShareAccept';
 import { PageShareAccept } from './PageShareAccept';
 
@@ -19,7 +19,7 @@ export default async function ShareLinkPage({ params }: ShareLinkPageProps) {
     return (
       <AuthLayout>
         <div>
-          <span className="mb-5 grid size-11 place-items-center rounded-xl bg-muted text-muted-foreground">
+          <span className={V3_ICON_BOX_NEUTRAL}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
               <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
