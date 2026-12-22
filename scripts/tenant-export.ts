@@ -37,6 +37,7 @@ import {
   validateIds,
   conversationSelectionWhere,
   contentTagSelectionWhere,
+  workspaceSelectionWhere,
 } from './lib/migration-utils';
 import {
   exportColumns as cols,
@@ -427,9 +428,9 @@ export async function exportData(
    * only real difference — the set it produces is the same one.
    *
    * Carried because a session owns a thread's filesystem, which is otherwise
-   * unrecoverable. Only the sessions an exported conversation is actually in
-   * are pulled, and only those whose `ownerId` (NOT NULL, FK'd) is already in
-   * the export. The Sprite-identity columns do NOT travel; see the exclusion
+   * unrecoverable. Which sessions travel is `workspaceSelectionWhere`'s rule,
+   * shared with the validator: in an exported drive, owned by an exported user,
+   * holding an exported conversation. The Sprite-identity columns do NOT travel; see the exclusion
    * allowlist in ./lib/tenant-export-columns.ts.
    *
    * The nodes THEMSELVES are carried too, below — membership travels rather
@@ -437,25 +438,9 @@ export async function exportData(
    * why, and `unbindOutOfBundleTargets` above for the one thing that makes
    * carrying them more than a query.
    */
-  const referencedSessionIds = new Set(
-    conversationIds.length > 0
-      ? (await queryRows(db, sql.raw(
-          `SELECT DISTINCT "rootId" FROM agent_workspace_nodes`
-          + ` WHERE "targetKind" = 'chat' AND "targetId" IN (${toSqlInList(conversationIds)})`,
-        ))).map((r) => r.rootId as string)
-      : [],
-  );
-  const agentSessionsDataRaw = referencedSessionIds.size > 0
-    ? await queryRows(db, sql.raw(
-        `SELECT * FROM agent_workspaces WHERE id IN (${toSqlInList(referencedSessionIds)})`,
-      ))
-    : [];
-  const agentSessionsData = agentSessionsDataRaw.filter(
-    (s) => allExportedUserIdSet.has(s.ownerId as string),
-  );
-  // A global-assistant session has no drive; a drive-scoped one whose drive is
-  // outside this migration degrades to the same shape rather than dangling.
-  nullifyOrphanedRefs(agentSessionsData, new Set(driveIds), 'driveId');
+  const agentSessionsData = await queryRows(db, sql.raw(
+    `SELECT * FROM agent_workspaces WHERE ${workspaceSelectionWhere(allUserIn, driveIn, toSqlInList(conversationIds))}`,
+  ));
 
   // Threads whose session did not make the cut travel as plain history. There
   // is nothing to null on them any more: membership was a node, the nodes are

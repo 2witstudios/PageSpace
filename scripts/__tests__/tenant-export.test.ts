@@ -622,6 +622,39 @@ describe('exportData', () => {
       }
     });
 
+    it('leaves behind a workspace whose drive the bundle does not carry, and keeps its thread as plain history', async () => {
+      // A global-assistant session: it lives in the owner's Home drive, which
+      // has no `drive_members` row and so is never in a bundle. `driveId` may
+      // not be null, so there is no drive to give the row in the tenant.
+      await db.execute(sql`
+        INSERT INTO drives (id, name, slug, "ownerId", kind, "createdAt", "updatedAt")
+        VALUES ('test_drive_home_001', 'Home', 'home', ${FIXTURES.users.owner.id}, 'HOME', ${new Date()}, ${new Date()})
+      `);
+      await db.execute(sql`
+        INSERT INTO agent_workspaces (id, "driveId", "ownerId", name, "createdAt", "updatedAt")
+        VALUES ('test_ws_home_001', 'test_drive_home_001', ${FIXTURES.users.owner.id}, 'Global Assistant', ${new Date()}, ${new Date()})
+      `);
+      await db.execute(sql`
+        INSERT INTO conversations (id, "userId", title, type, "contextId", "createdAt", "updatedAt")
+        VALUES ('test_convo_home_001', ${FIXTURES.users.owner.id}, 'Home thread', 'global', NULL, ${new Date()}, ${new Date()})
+      `);
+      await db.execute(sql`
+        INSERT INTO agent_workspace_nodes (id, "rootId", "parentId", position, "nodeType", axis, "createdAt", "updatedAt")
+        VALUES ('test_node_home_root', 'test_ws_home_001', NULL, 0, 'root', 'row', ${new Date()}, ${new Date()})
+      `);
+      await db.execute(sql`
+        INSERT INTO agent_workspace_nodes (id, "rootId", "parentId", position, "nodeType", "targetKind", "targetId", "createdAt", "updatedAt")
+        VALUES ('test_node_home_pane', 'test_ws_home_001', 'test_node_home_root', 0, 'pane', 'chat', 'test_convo_home_001', ${new Date()}, ${new Date()})
+      `);
+
+      const result = await exportBundle('ws-out-of-bundle-drive');
+
+      expect(result.sqlStatements).toContain('test_convo_home_001');
+      expect(result.sqlStatements).not.toContain('test_ws_home_001');
+      // The workspace whose drive DOES travel is still carried.
+      expect(result.sqlStatements).toContain(WORKSPACE);
+    });
+
     /**
      * UNBOUND, NOT PRUNED, for all three kinds. Dropping the row would leave the
      * parent split with one child — `validateTree`'s `degenerate_split` — and

@@ -195,9 +195,13 @@ describe('drizzle/0254 agent_workspaces rename — live schema', () => {
         [userId, `${suffix}@example.test`],
       );
       await client.query(
-        `INSERT INTO agent_workspaces (id, "ownerId", "sandboxId", "spriteInstanceId", "updatedAt")
-         VALUES ($1, $2, $3, $4, now())`,
-        [workspaceId, userId, sandboxId, 'inst-1'],
+        `INSERT INTO drives (id, name, slug, "ownerId", "updatedAt") VALUES ($1, 'rename trigger probe', $1, $2, now())`,
+        [`d-${suffix}`, userId],
+      );
+      await client.query(
+        `INSERT INTO agent_workspaces (id, "driveId", "ownerId", "sandboxId", "spriteInstanceId", "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, now())`,
+        [workspaceId, `d-${suffix}`, userId, sandboxId, 'inst-1'],
       );
 
       // Deleting the OWNER is the GDPR path: the FK cascade reaches the
@@ -226,9 +230,13 @@ describe('drizzle/0254 agent_workspaces rename — live schema', () => {
         [userId, `${suffix}@example.test`],
       );
       await client.query(
-        `INSERT INTO agent_workspaces (id, "ownerId", "sandboxId", "spriteTornDownAt", "updatedAt")
-         VALUES ($1, $2, $3, now(), now())`,
-        [`ws-${suffix}`, userId, sandboxId],
+        `INSERT INTO drives (id, name, slug, "ownerId", "updatedAt") VALUES ($1, 'rename trigger probe', $1, $2, now())`,
+        [`d-${suffix}`, userId],
+      );
+      await client.query(
+        `INSERT INTO agent_workspaces (id, "driveId", "ownerId", "sandboxId", "spriteTornDownAt", "updatedAt")
+         VALUES ($1, $2, $3, $4, now(), now())`,
+        [`ws-${suffix}`, `d-${suffix}`, userId, sandboxId],
       );
       await client.query(`DELETE FROM users WHERE id = $1`, [userId]);
       const { rows } = await client.query(

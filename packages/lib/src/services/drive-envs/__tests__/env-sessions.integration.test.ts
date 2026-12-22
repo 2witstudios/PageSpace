@@ -608,13 +608,9 @@ describe('the database\'s own guard', () => {
     expect(violated).toBe('agent_workspaces_env_no_sprite_check');
   });
 
-  it('should ACCEPT an env-bound session with no drive — the CHECK is gone, and the guarantee moved to spawnAgentSession (leaf D)', async () => {
-    // `agent_workspaces_env_needs_drive_check` was dropped in 0393 so a
-    // driveless global-assistant session can bind the user's OWN machine,
-    // where [D-6]'s owner-only bind gate is the real ownership check. The
-    // database no longer forbids the shape; `spawnAgentSession` is what
-    // refuses a SPRITE env to a driveless session, and its own suite pins
-    // that negative directly.
+  it('should REFUSE an env-bound session with no drive', async () => {
+    // Every session has a drive since 0411 (IMX-5.0). Which env a driveless
+    // SPAWN may bind is `spawnAgentSession`'s decision, pinned by its own suite.
     const envId = await seedEnv();
     const violated = await constraintViolatedBy(
       db.insert(agentWorkspaces).values({
@@ -625,7 +621,7 @@ describe('the database\'s own guard', () => {
         updatedAt: new Date(),
       }),
     );
-    expect(violated).toBeUndefined();
+    expect(violated).toBe('agent_workspaces_drive_id_not_null_check');
   });
 });
 

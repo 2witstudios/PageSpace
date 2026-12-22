@@ -11,7 +11,7 @@ it derives at read time or it doesn't ship.
 ## 1. The model
 
 ```
-Drive (or null = global assistant)
+Drive (a global-assistant session's is its owner's Home drive)
  └─ Session / Workspace          agent_workspaces row — owns ONE Sprite sandbox
      ├─ conversation w/ Agent A  conversations row, sessionId FK
      ├─ conversation w/ Agent B  (many agents, one filesystem)
@@ -76,11 +76,43 @@ Shipped invariants (source: `packages/db/src/schema/agent-workspaces.ts`,
   session withdraws the end-intent (`planSessionReopen()` clears `endedAt` only; the
   confirmed-kill stamp `spriteTornDownAt` survives, so provisioning fresh-creates).
   There is no `session_ended` refusal anywhere. A reopened row is re-endable.
-- **Global assistant = null `driveId`.** A global-assistant session lives outside any
-  drive; access and billing fall back to `ownerId` — owner-only **by construction**
-  (`packages/lib/src/agent-workspaces/decide-workspace-access.ts`: a null-drive session has
-  no drive to share through). Drive sessions authorize by drive access
-  (owner/accepted member); unknown denies.
+- **Every session has a drive.** A global-assistant session lives in its owner's Home
+  drive, which cannot be shared, invited to, published or transferred
+  (`packages/lib/src/services/drive-guards.ts`), so drive access *is* owner-only and the
+  payer is the owner. All sessions authorize by drive access (owner/accepted member);
+  unknown denies. It gets there in two releases (ADR 0007 §6, ADR 0013 §5):
+  1. **IMX-5.0 — migration 0411** moves rows with a null `driveId` into their owner's Home
+     drive and adds `agent_workspaces_drive_id_not_null_check` `NOT VALID`, which refuses a
+     null on every insert and update. It raises, changing nothing, when an owner has no Home
+     drive.
+  2. **IMX-5.1 — a later release** validates the check, makes the column `NOT NULL` and
+     deletes the null-drive branches that remain in code. It must not ship until the
+     production check below passes.
+
+  *Before releasing 0411*, this must return no rows. Provision any owner it names with
+  `bun scripts/backfill-imago-agents.ts` (or their next sign-in does it), or the migration
+  stops the deploy:
+
+  ```sql
+  SELECT w."ownerId", count(*) AS null_drive_rows
+  FROM agent_workspaces w
+  WHERE w."driveId" IS NULL
+    AND NOT EXISTS (SELECT 1 FROM drives d WHERE d."ownerId" = w."ownerId" AND d.kind = 'HOME')
+  GROUP BY w."ownerId";
+  ```
+
+  *Before IMX-5.1*, run this in production, after the release carrying 0411 is live. It must
+  return `null_drive_rows = 0` and `check_present = true`; record the result on IMX-5.1:
+
+  ```sql
+  SELECT
+    (SELECT count(*) FROM agent_workspaces WHERE "driveId" IS NULL) AS null_drive_rows,
+    EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conname = 'agent_workspaces_drive_id_not_null_check'
+        AND conrelid = 'public.agent_workspaces'::regclass
+    ) AS check_present;
+  ```
 - **No `agentPageId` on the session.** A session hosts conversations with many agents,
   so the agent association lives on each conversation (`conversations.contextId`),
   never on the session.

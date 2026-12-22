@@ -719,7 +719,7 @@ describe('renameSession — the ONE wrapper both rename surfaces call', () => {
     const owner = await factories.createUser();
     const [seeded] = await db
       .insert(agentWorkspaces)
-      .values({ id: createId(), driveId: null, ownerId: owner.id, name: 'before' })
+      .values({ id: createId(), driveId: (await factories.createDrive(owner.id)).id, ownerId: owner.id, name: 'before' })
       .returning();
 
     const dto = await renameSession({ workspaceId: seeded.id, name: 'after' });
@@ -749,7 +749,7 @@ describe('renameSession — the ONE wrapper both rename surfaces call', () => {
     const owner = await factories.createUser();
     const [legacy] = await db
       .insert(agentWorkspaces)
-      .values({ id: createId(), driveId: null, ownerId: owner.id })
+      .values({ id: createId(), driveId: (await factories.createDrive(owner.id)).id, ownerId: owner.id })
       .returning();
     expect(legacy.name).toBeNull();
 
@@ -1002,7 +1002,7 @@ describe('ensureGlobalSandboxSession — auto-provisioning the default Global As
     const owner = await factories.createUser();
     await db
       .insert(agentWorkspaces)
-      .values({ id: createId(), driveId: null, ownerId: owner.id, name: 'Global Assistant' });
+      .values({ id: createId(), driveId: (await factories.createDrive(owner.id)).id, ownerId: owner.id, name: 'Global Assistant' });
 
     const conversationId = createId();
     await db.insert(conversations).values({
@@ -1028,7 +1028,7 @@ describe('ensureGlobalSandboxSession — auto-provisioning the default Global As
     const owner = await factories.createUser();
     const [existing] = await db
       .insert(agentWorkspaces)
-      .values({ id: createId(), driveId: null, ownerId: owner.id })
+      .values({ id: createId(), driveId: (await factories.createDrive(owner.id)).id, ownerId: owner.id })
       .returning();
 
     const conversationId = createId();
@@ -1097,10 +1097,11 @@ describe('ensureGlobalSandboxSession — auto-provisioning the default Global As
     if (!dbAvailable) return;
 
     const owner = await factories.createUser();
+    const drive = await factories.createDrive(owner.id);
     await db.insert(agentWorkspaces).values(
       Array.from({ length: MAX_ACTIVE_SESSIONS_PER_OWNER }, () => ({
         id: createId(),
-        driveId: null,
+        driveId: drive.id,
         ownerId: owner.id,
       })),
     );
