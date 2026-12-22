@@ -213,7 +213,7 @@ export function PasskeySignupButton({
               className={cn('w-full', authPrimaryClass())}
             >
               <Fingerprint className="mr-2 h-4 w-4" />
-              Create with Passkey
+              {isV3AuthEnabled() ? 'Create with passkey' : 'Create with Passkey'}
             </Button>
           </motion.div>
         ) : (

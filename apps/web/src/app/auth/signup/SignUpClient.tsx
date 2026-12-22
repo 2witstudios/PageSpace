@@ -22,8 +22,10 @@ import { AgentBadge } from '@/components/shared/AgentBadge';
 import { getPreferredBrowserName } from '@/lib/auth/browser-detection';
 import { useInAppBrowserNotice } from '@/hooks/useInAppBrowserNotice';
 import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
+import { AuthLegalNotice } from '@/components/auth/AuthLegalNotice';
 import { InAppBrowserNotice } from '@/components/auth/InAppBrowserNotice';
-import { V3_BODY, V3_HEADING, V3_LINK, V3_QUIET_BUTTON } from '@/components/auth/auth-v3-styles';
+import { cn } from '@/lib/utils';
+import { V3_BODY, V3_HEADING, V3_LINK, V3_TEXT_BUTTON } from '@/components/auth/auth-v3-styles';
 import { AgentAuthLink } from '@/components/agent-auth/AgentAuthLink';
 
 interface SignUpClientProps {
@@ -82,6 +84,8 @@ export function SignUpClient({ inviteToken, inviteContext, returnUrl }: SignUpCl
     />
   );
 
+  const agentLink = <AgentAuthLink mode="signup" imago={v3} {...(returnUrl && { nextPath: returnUrl })} />;
+
   return (
     <AuthLayout>
       {!v3 && oneTap}
@@ -125,7 +129,7 @@ export function SignUpClient({ inviteToken, inviteContext, returnUrl }: SignUpCl
                 ) : (
                   <>
                     {v3 ? 'You’re joining' : "You're joining"}{' '}
-                    <span className={v3 ? 'font-semibold text-primary' : 'font-semibold text-blue-700 dark:text-blue-300'}>
+                    <span className={v3 ? 'font-semibold text-auth-link' : 'font-semibold text-blue-700 dark:text-blue-300'}>
                       {inviteContext.driveName}
                     </span>
                     , invited by{' '}
@@ -138,7 +142,7 @@ export function SignUpClient({ inviteToken, inviteContext, returnUrl }: SignUpCl
           )}
 
           <motion.div
-            className={v3 ? 'mb-7 text-left' : 'mb-8 text-center'}
+            className={v3 ? 'mb-[22px] text-left' : 'mb-8 text-center'}
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4 }}
@@ -153,7 +157,7 @@ export function SignUpClient({ inviteToken, inviteContext, returnUrl }: SignUpCl
               Get on the same page.
             </h1>
             <p className={v3 ? V3_BODY : 'mt-2 text-sm text-muted-foreground'}>
-              Create your free workspace in seconds
+              {v3 ? 'Create your free workspace in seconds.' : 'Create your free workspace in seconds'}
             </p>
             {v3 && inAppInfo.isInApp && <InAppBrowserNotice appLabel={appLabel} browserName={browserName} />}
           </motion.div>
@@ -213,54 +217,60 @@ export function SignUpClient({ inviteToken, inviteContext, returnUrl }: SignUpCl
       )}
 
       <motion.div
-        className="mt-4"
+        className={v3 ? undefined : 'mt-4'}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 0.45, duration: 0.3 }}
       >
         {showMagicLink ? (
-          <div id="magic-link-form" className="mt-2">
+          <div id="magic-link-form" className={v3 ? cn(!checkEmailOnly && 'mt-5') : 'mt-2'}>
             <MagicLinkForm onSentChange={setLinkSent} {...(inviteToken && { inviteToken })} {...(returnUrl && { nextPath: returnUrl })} />
           </div>
-        ) : (
+        ) : v3 ? null : (
           <button
             type="button"
             aria-expanded={showMagicLink}
             aria-controls="magic-link-form"
-            className={
-              v3
-                ? V3_QUIET_BUTTON
-                : 'flex w-full items-center justify-center gap-2 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground'
-            }
+            className="flex w-full items-center justify-center gap-2 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
             onClick={() => setShowMagicLink(true)}
           >
             <Mail className="h-4 w-4" />
             Or sign up with email link
           </button>
         )}
+        {v3 && !checkEmailOnly && (
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 empty:hidden">
+            {!showMagicLink && (
+              <button type="button" className={V3_TEXT_BUTTON} onClick={() => setShowMagicLink(true)}>
+                Sign up with an email link
+              </button>
+            )}
+            {agentLink}
+          </div>
+        )}
       </motion.div>
 
       {!checkEmailOnly && (
         <>
-          {!v3 && <AgentAuthLink mode="signup" {...(returnUrl && { nextPath: returnUrl })} />}
+          {!v3 && agentLink}
+          {v3 && <AuthLegalNotice />}
 
           <motion.div
-            className={v3 ? 'mt-6 text-left' : 'mt-8 text-center'}
+            className={v3 ? 'mt-[22px] text-left' : 'mt-8 text-center'}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.55, duration: 0.3 }}
           >
-            <p className="text-sm text-muted-foreground">
+            <p className={v3 ? 'text-[13px] text-muted-foreground' : 'text-sm text-muted-foreground'}>
               Already have an account?{' '}
               <Link
                 href={returnUrl ? `/auth/signin?next=${encodeURIComponent(returnUrl)}` : '/auth/signin'}
                 className={v3 ? V3_LINK : 'font-medium text-blue-600 hover:text-blue-500 dark:text-blue-400 dark:hover:text-blue-300'}
               >
-                Log in
+                {v3 ? 'Sign in' : 'Log in'}
               </Link>
             </p>
           </motion.div>
-          {v3 && <AgentAuthLink mode="signup" imago {...(returnUrl && { nextPath: returnUrl })} />}
         </>
       )}
 

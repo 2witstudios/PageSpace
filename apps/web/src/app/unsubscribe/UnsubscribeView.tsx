@@ -154,7 +154,7 @@ export function UnsubscribeView({ preferencesHref }: { readonly preferencesHref:
       <Suspense
         fallback={
           <div className="flex justify-center">
-            <Loader2 className={`w-8 h-8 animate-spin ${isV3AuthEnabled() ? 'text-primary' : 'text-purple-600'}`} />
+            <Loader2 className={`w-8 h-8 animate-spin ${isV3AuthEnabled() ? 'text-auth-link' : 'text-purple-600'}`} />
           </div>
         }
       >

@@ -55,13 +55,19 @@ describe('sign-in page — agent link', () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it.each([['classic', 'false'], ['v3', 'true']])('given the %s cloud page and an open door, should show the link after the magic-link toggle', async (_label, v3) => {
+  it.each([['classic', 'false', 'Or use a magic link'], ['v3', 'true', 'Email me a sign-in link']])('given the %s cloud page and an open door, should show the link after the magic-link toggle', async (_label, v3, toggleName) => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', v3);
     render(withDoor(true, <SignInPage />));
     const link = await screen.findByRole('link', { name: AGENT_LINK });
     expect(link).toHaveAttribute('href', '/auth/agent?mode=signin');
-    const toggle = screen.getByRole('button', { name: 'Or use a magic link' });
+    const toggle = screen.getByRole('button', { name: toggleName });
     expect(toggle.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('given v3, should show it as a short "AI agent?" that keeps its full name', async () => {
+    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+    render(withDoor(true, <SignInPage />));
+    expect(await screen.findByRole('link', { name: AGENT_LINK })).toHaveTextContent(/^AI agent\?$/);
   });
 
   it('given a safe next, should carry it on the agent link', async () => {
