@@ -19,6 +19,29 @@ vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams()
   useRouter: () => ({ push: (href: string) => router.pushed.push(href) }),
 }));
 
+// The row menu, the retained dialogs and the upload are seams: their own tests cover them.
+vi.mock('../page-object-menu/page-object-menu', async () => {
+  const { createElement } = await import('react');
+  return {
+    PageObjectMenu: (props: { readonly title: string }) =>
+      createElement('button', { type: 'button', 'aria-label': `Actions for ${props.title}`, 'data-page-menu': '' }, '…'),
+  };
+});
+vi.mock('@/retained-adapters/retained-provider', async () => {
+  const { createElement } = await import('react');
+  return { RetainedSurface: ({ children }: { readonly children: unknown }) => createElement('div', null, children as never) };
+});
+vi.mock('@/retained/components/dialogs/RenameDialog', () => ({ RenameDialog: () => null }));
+vi.mock('@/retained/components/dialogs/DeletePageDialog', () => ({ DeletePageDialog: () => null }));
+vi.mock('@/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: () => null }));
+vi.mock('@/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: () => null }));
+const uploads = vi.hoisted(() => ({ sent: [] as string[] }));
+vi.mock('@/retained/lib/upload/orchestrator', () => ({
+  uploadFileToS3: async (file: File) => {
+    uploads.sent.push(file.name);
+  },
+}));
+
 const { FolderView } = await import('./folder-view');
 
 beforeEach(() => {
@@ -215,6 +238,33 @@ describe('FolderView browsing', () => {
       should: 'link the child folder to its own address, where it opens in the browser',
       actual: container.querySelector('tbody tr a')?.getAttribute('href'),
       expected: '/d1/files/launch',
+    });
+  });
+});
+
+describe('FolderView rows and drops (IMX-6.3, 6.9)', () => {
+  test('each row carries the page menu; files dropped on the folder upload into it', async () => {
+    uploads.sent = [];
+    const { web, container } = show(
+      { [TREE]: () => Response.json(driveTree()), 'POST /api/storage/check': () => Response.json({}) },
+      'work',
+    );
+    await listed(container);
+    const menus = [...container.querySelectorAll('tbody [data-page-menu]')].map((button) => button.getAttribute('aria-label'));
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    const file = new File(['x'], 'notes.txt');
+    Object.defineProperty(drop, 'dataTransfer', { value: { types: ['Files'], items: [{ kind: 'file' }], files: [file] } });
+    act(() => {
+      container.querySelector('section')?.dispatchEvent(drop);
+    });
+    await settle(() => {
+      if (uploads.sent.length === 0) throw new Error('not uploaded');
+    });
+    assert({
+      given: 'a folder of one page, and a file dropped on it',
+      should: 'give the row its ⋯, check storage for the drop, then upload the file',
+      actual: [menus, web.writes().map((request) => [request.url, request.body]), uploads.sent],
+      expected: [['Actions for Launch'], [['/api/storage/check', { fileSize: 1 }]], ['notes.txt']],
     });
   });
 });

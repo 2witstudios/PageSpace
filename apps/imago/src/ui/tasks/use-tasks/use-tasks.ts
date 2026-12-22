@@ -11,12 +11,14 @@
 // revalidated from the server either way.
 
 import { useCallback, useMemo, useRef } from 'react';
-import useSWR, { type KeyedMutator } from 'swr';
+import useSWR, { useSWRConfig, type KeyedMutator } from 'swr';
 import { useApiClient } from '@/api/swr-provider';
 import { ApiError } from '@/api/errors';
 import type { ApiClient } from '@/api/client';
-import type { Assignee, DriveTasksResponse, DueDateFilter, StatusGroupFilter, TaskList } from '../task-model/task';
-import { statusesFrom } from '../task-model/from-api';
+import type { Assignee, DriveTaskResponse, DriveTasksResponse, DueDateFilter, StatusGroupFilter, TaskList } from '../task-model/task';
+import { assigneesOf, statusesFrom } from '../task-model/from-api';
+import { editedTasks, type DriveTaskEdit } from './drive-task-edit';
+import { dueNotBeforeStart } from '../task-detail/due-date';
 import { taskViews, type TaskViewId } from '../task-views/task-views';
 import { doneStatus, locate, openStatus, type TaskLocation } from '../task-tree/task-tree';
 import {
@@ -371,6 +373,9 @@ export const useTaskViewCounts = (driveId: string | null, allDrives = false) => 
   return { counts: data, error: error as unknown };
 };
 
+/** The SWR reads an edit to a drive's task can change, this ground's own among them. */
+const TASK_READS: ReadonlySet<unknown> = new Set(['imago:drive-tasks', 'imago:task-view-counts', 'imago:task-tree']);
+
 /** The most rows the ground asks for in one request (the route's limit ceiling). */
 const GROUND_PAGE_SIZE = 100;
 
@@ -397,8 +402,34 @@ export const useDriveTasks = (
   );
   /** Void action: asks the server again after a failure. */
   const retry = useCallback(() => void mutate(), [mutate]);
+  const { mutate: mutateAny } = useSWRConfig();
   const latest = useRef(data);
   latest.current = data;
+  /**
+   * Shows the edited rows at once, sends the request, rolls back if refused,
+   * then asks again either way: this read, and every other task read on
+   * screen (other grounds and glances, the view counts, open lists), since
+   * an edit can move a task between them.
+   */
+  const save = useCallback(
+    async (optimistic: DriveTasksResponse, request: () => Promise<unknown>): Promise<ActionResult> => {
+      let result: ActionResult = { ok: true };
+      try {
+        await mutate(
+          async () => {
+            await request();
+            return undefined;
+          },
+          { optimisticData: optimistic, rollbackOnError: true, populateCache: false, revalidate: false },
+        );
+      } catch (caught) {
+        result = { ok: false, refusal: caught instanceof ApiError ? caught.message : OFFLINE };
+      }
+      await mutateAny((key) => Array.isArray(key) && TASK_READS.has(key[0]));
+      return result;
+    },
+    [mutate, mutateAny],
+  );
   /**
    * Ticks a row (or unticks it) in the list that holds it, by that list's
    * own statuses. The row shows its new state at once and the drive's rows
@@ -429,22 +460,41 @@ export const useDriveTasks = (
             : entry,
         ),
       };
-      let result: ActionResult = { ok: true };
-      try {
-        await mutate(
-          async () => {
-            await setTaskStatus(client, { listPageId: row.taskListPageId, taskId }, slug);
-            return undefined;
-          },
-          { optimisticData: optimistic, rollbackOnError: true, populateCache: false, revalidate: false },
-        );
-      } catch (caught) {
-        result = { ok: false, refusal: caught instanceof ApiError ? caught.message : OFFLINE };
-      }
-      await mutate();
-      return result;
+      return save(optimistic, () => setTaskStatus(client, { listPageId: row.taskListPageId, taskId }, slug));
     },
-    [client, mutate],
+    [client, save],
   );
-  return { response: data, error: error as unknown, isLoading, retry, toggleComplete };
+  /**
+   * An edit to one row from the ground or Needs attention (IMX-6.13): it shows at once, is
+   * saved on the list that holds the task, and the rows are asked again either way.
+   */
+  const edit = useCallback(
+    (taskId: string, change: (row: DriveTaskResponse) => DriveTaskEdit): Promise<ActionResult> => {
+      const response = latest.current;
+      const row = response?.tasks.find((entry) => entry.id === taskId);
+      if (response === undefined || row === undefined) return Promise.resolve({ ok: false, refusal: NOT_FOUND });
+      const at = { listPageId: row.taskListPageId, taskId };
+      const next = change(row);
+      return save(editedTasks(response, taskId, next), () =>
+        next.kind === 'patch' ? patchTask(client, at, next.patch) : setTaskAssignees(client, at, next.assignees),
+      );
+    },
+    [client, save],
+  );
+  /** Sets a row's priority or due date; a due on its start's own day takes the start's instant, as the tree's edits do. */
+  const update = useCallback(
+    (taskId: string, patch: TaskPatch) =>
+      edit(taskId, (row) => ({
+        kind: 'patch',
+        patch: patch.dueDate === undefined || patch.dueDate === null ? patch : { ...patch, dueDate: dueNotBeforeStart(patch.dueDate, row.startDate ?? null) },
+      })),
+    [edit],
+  );
+  /** Puts a person or agent on a row's task, or takes them off. */
+  const toggleAssignee = useCallback(
+    (taskId: string, assignee: Assignee) =>
+      edit(taskId, (row) => ({ kind: 'assignees', assignees: toggledAssignees(assigneesOf(row), assignee) })),
+    [edit],
+  );
+  return { response: data, error: error as unknown, isLoading, retry, toggleComplete, update, toggleAssignee };
 };

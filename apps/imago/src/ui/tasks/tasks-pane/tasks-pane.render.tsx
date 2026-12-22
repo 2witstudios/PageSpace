@@ -4,16 +4,22 @@ import type { ReactNode } from 'react';
 import { Icon } from '../../components/icon/icon';
 import { renderIconButton } from '../../components/icon-button/icon-button.render';
 import { ListGroup } from '../../components/list-group/list-group';
+import { ObjectMenuRow } from '../../components/object-menu/object-menu-row';
+import { PageObjectMenu } from '../../files/page-object-menu/page-object-menu';
 import { renderEmptyState, renderErrorState } from '../../frame/edge-state/edge-state.render';
 import type { Progress } from '../task-tree/task-tree';
 import type { TaskViewId } from '../task-views/task-views';
 import type { GroundRow } from '../tasks-ground/ground-rows';
-import { dueClass } from '../tasks-ground/tasks-ground-class';
+import { dueClass, rowNoticeClass } from '../tasks-ground/tasks-ground-class';
+import { GroundRowFields, type GroundRowEdits } from '../tasks-ground/ground-row-fields';
 import {
+  taskGlanceItemClass,
+  taskGlanceLinkClass,
   taskListBarClass,
   taskListCountClass,
   taskListEmptyClass,
   taskListHeadClass,
+  taskListLinkClass,
   taskListMetaClass,
   taskListRowClass,
   taskListRowTitleClass,
@@ -22,6 +28,7 @@ import {
   taskViewDotClass,
   taskGlanceMoreClass,
   taskGlanceRowClass,
+  taskRowLinkClass,
   tasksPaneLabelClass,
   tasksPaneMessageClass,
 } from './tasks-pane-class';
@@ -95,31 +102,51 @@ export type TaskGlanceRenderProps = {
   /** Where See all goes: the view that holds every one of them. */
   readonly moreHref: string;
   readonly taskLink?: (row: GroundRow) => string;
+  /** Sets a row's priority, people and due date in place (IMX-6.13); without it the row only links. */
+  readonly edits?: GroundRowEdits;
+  /** Why the last edit was refused, under the row it was made on. */
+  readonly notice?: { readonly at: string; readonly message: string } | null;
 };
 
 /**
  * Needs attention: the viewer's overdue and due-this-week tasks at a glance, so the pane is
- * useful beside the chat before anything opens. Each row opens its task; nothing shows when
- * nothing is due.
+ * useful beside the chat before anything opens. Each row opens its task, and its ⋯ (or a
+ * right-click, long-press, Shift+F10) the task page's menu; nothing shows when nothing is due.
  */
-export function renderTaskGlance({ rows, more, moreHref, taskLink }: TaskGlanceRenderProps): ReactNode {
+export function renderTaskGlance({ rows, more, moreHref, taskLink, edits, notice = null }: TaskGlanceRenderProps): ReactNode {
   if (rows === undefined || rows.length === 0) return null;
   return (
     <section aria-label="Needs attention" className="flex flex-col gap-px pt-3">
       <p className={tasksPaneLabelClass}>Needs attention</p>
       <ul className="flex flex-col gap-px">
-        {rows.map((row) => (
-          <li key={row.id}>
-            <Link
-              href={taskLink?.(row) ?? taskHref(row.driveId, row.pageId)}
-              prefetch
-              className={taskGlanceRowClass}
-            >
-              <span className="min-w-0 flex-1 truncate">{row.title}</span>
-              <span className={dueClass(row.dueTone)}>{row.due}</span>
-            </Link>
-          </li>
-        ))}
+        {rows.map((row) => {
+          const href = taskLink?.(row) ?? taskHref(row.driveId, row.pageId);
+          const menu = <PageObjectMenu driveId={row.driveId} pageId={row.pageId} title={row.title} />;
+          return edits === undefined ? (
+            <ObjectMenuRow as="li" key={row.id} className={taskGlanceRowClass}>
+              <Link href={href} prefetch className={taskRowLinkClass}>
+                <span className="min-w-0 flex-1 truncate">{row.title}</span>
+                <span className={dueClass(row.dueTone)}>{row.due}</span>
+              </Link>
+              {menu}
+            </ObjectMenuRow>
+          ) : (
+            <ObjectMenuRow as="li" key={row.id}>
+              <div className={taskGlanceItemClass}>
+                <Link href={href} prefetch className={taskGlanceLinkClass}>
+                  <span className="min-w-0 flex-1 truncate">{row.title}</span>
+                </Link>
+                <GroundRowFields row={row} edits={edits} compact />
+                {menu}
+              </div>
+              {notice?.at === row.id ? (
+                <p role="status" className={rowNoticeClass}>
+                  {notice.message}
+                </p>
+              ) : null}
+            </ObjectMenuRow>
+          );
+        })}
       </ul>
       {more > 0 ? (
         <Link href={moreHref} prefetch className={taskGlanceMoreClass}>
@@ -131,6 +158,9 @@ export function renderTaskGlance({ rows, more, moreHref, taskLink }: TaskGlanceR
 }
 
 export type TaskListRowRenderProps = {
+  /** The list's page and its drive: its ⋯ opens the page menu. */
+  readonly driveId: string;
+  readonly pageId: string;
   readonly href: string;
   readonly title: string;
   readonly selected: boolean;
@@ -140,11 +170,14 @@ export type TaskListRowRenderProps = {
   readonly meta: string;
 };
 
-/** One list: a link to open it, with how much of it is done and what needs attention. */
-export function renderTaskListRow({ href, title, selected, progress, meta }: TaskListRowRenderProps): ReactNode {
+/**
+ * One list: a link to open it, with how much of it is done and what needs attention, and its ⋯
+ * (or a right-click, long-press, Shift+F10) for the list page's menu.
+ */
+export function renderTaskListRow({ driveId, pageId, href, title, selected, progress, meta }: TaskListRowRenderProps): ReactNode {
   return (
-    <li>
-      <Link href={href} prefetch className={taskListRowClass(selected)} aria-current={selected ? 'page' : undefined}>
+    <ObjectMenuRow as="li" className={taskListRowClass(selected)}>
+      <Link href={href} prefetch className={taskListLinkClass} aria-current={selected ? 'page' : undefined}>
         <span className={taskListHeadClass}>
           <Icon name="tasks" />
           <span className={taskListRowTitleClass}>{title}</span>
@@ -165,6 +198,7 @@ export function renderTaskListRow({ href, title, selected, progress, meta }: Tas
         )}
         {meta === '' ? null : <span className={taskListMetaClass}>{meta}</span>}
       </Link>
-    </li>
+      <PageObjectMenu driveId={driveId} pageId={pageId} title={title} />
+    </ObjectMenuRow>
   );
 }

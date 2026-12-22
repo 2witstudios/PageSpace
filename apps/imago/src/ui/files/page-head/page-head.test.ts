@@ -1,6 +1,7 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { crumbsOf, driveIdOf, isCollaborative } from './page-head-model';
+import { crumbClass, crumbLinkClass } from './page-head-class';
 
 describe('crumbsOf() (IMC-1.9)', () => {
   test('the path from the breadcrumbs route', () => {
@@ -9,9 +10,23 @@ describe('crumbsOf() (IMC-1.9)', () => {
       should: 'name each step, the last one the page',
       actual: crumbsOf([{ id: 'launch', title: 'Launch' }, { id: 'plan', title: 'Q4 Launch Plan' }], 'plan', 'DOCUMENT'),
       expected: [
-        { id: 'launch', label: 'Launch', current: false },
-        { id: 'plan', label: 'Q4 Launch Plan', current: true },
+        { id: 'launch', label: 'Launch', current: false, href: null },
+        { id: 'plan', label: 'Q4 Launch Plan', current: true, href: null },
       ],
+    });
+  });
+
+  test('each parent links to its page (IMX-6.11)', () => {
+    assert({
+      given: 'a page two folders deep in a known drive',
+      should: 'link each parent to its page under Files, and leave the page itself unlinked',
+      actual: crumbsOf(
+        [{ id: 'launch', title: 'Launch' }, { id: 'q4', title: 'Q4' }, { id: 'plan', title: 'Plan' }],
+        'plan',
+        'DOCUMENT',
+        'drive 1',
+      ).map((crumb) => crumb.href),
+      expected: ['/drive%201/files/launch', '/drive%201/files/q4', null],
     });
   });
 
@@ -52,6 +67,21 @@ describe('driveIdOf() (IMC-9.3)', () => {
       should: 'return the drive id, or null without one',
       actual: [driveIdOf({ driveId: 'd1' }), driveIdOf(undefined), driveIdOf({ title: 'x' })],
       expected: ['d1', null, null],
+    });
+  });
+});
+
+describe('crumb classes', () => {
+  test('exact strings', () => {
+    assert({
+      given: 'a parent crumb, its link and the page’s own crumb',
+      should: 'keep parents muted, underline a parent link on hover and focus, and set the page in ink',
+      actual: [crumbClass(false), crumbLinkClass, crumbClass(true)],
+      expected: [
+        'flex-none text-ink-muted',
+        'flex-none rounded-sm text-ink-muted no-underline hover:text-ink hover:underline focus-visible:text-ink',
+        'min-w-0 truncate font-semibold text-ink',
+      ],
     });
   });
 });

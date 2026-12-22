@@ -1,6 +1,11 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { isNativeApp } from '@/retained/lib/capacitor-bridge';
+import { ObjectMenu } from '../../components/object-menu/object-menu';
+import { objectMenuLabel } from '../../components/object-menu/object-menu-model';
+import { useObjectMenuGestures } from '../../components/object-menu/use-object-menu';
+import { MenuAnchor } from '../../components/object-menu/menu-anchor';
 import { dispatch, transactions } from '../../store/transactions';
 import { isHideableSection, type PaneLayout, type Stage } from '../stage/stage';
 import { useUnreadBadges } from '../../messages/use-messages/use-messages';
@@ -19,6 +24,8 @@ import {
 } from './rail-items';
 import { renderRail } from './rail.render';
 import { attachRailTooltips } from './rail-tooltip';
+import { useDisclosure } from '../disclosure/use-disclosure';
+import { focusFirstMenuItem } from '../disclosure/menu-keys';
 
 export type RailProps = {
   readonly stage: Stage;
@@ -30,6 +37,33 @@ export type RailProps = {
   /** The avatar menu, at the foot. */
   readonly footer: ReactNode;
 };
+
+/**
+ * A spine tile's menu (IMX-6.8): Open in new tab, from right-click, long-press and the menu key,
+ * anchored at the tile. A tile with nowhere to go has none, and neither does the native app,
+ * where a new tab is Safari without the session.
+ */
+export function RailTileMenu({ label, href, children }: { readonly label: string; readonly href: string | null; readonly children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const gestures = useObjectMenuGestures(() => {
+    if (!isNativeApp()) setOpen(true);
+  });
+  if (href === null) return children;
+  const name = objectMenuLabel(label);
+  return (
+    <div className="relative" {...gestures}>
+      {children}
+      <ObjectMenu
+        label={name}
+        groups={[[{ kind: 'link', key: 'open-new-tab', label: 'Open in new tab', icon: 'arrowUpRight', href, newTab: true }]]}
+        open={open}
+        onOpenChange={setOpen}
+        align="start"
+        trigger={<MenuAnchor />}
+      />
+    </div>
+  );
+}
 
 /**
  * Binds the spine to the URL's stage, the store and apps/web's counts (unread messages and
@@ -44,10 +78,17 @@ export function Rail({ stage, layout, homeDriveId, brand, footer }: RailProps) {
 
   useEffect(() => attachRailTooltips(), []);
 
+  // More closes on Escape, a press outside it and a choice; opened, focus enters its first item.
+  const more = useDisclosure();
+  useEffect(() => {
+    if (more.open) focusFirstMenuItem(more.ref.current?.querySelector<HTMLElement>('[role="menu"]') ?? null);
+  }, [more.open, more.ref]);
+
   return renderRail({
     items: railItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),
     tools: secondaryItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),
     more: moreItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),
+    moreMenu: { open: more.open, onToggle: more.setOpen, onPick: () => more.setOpen(false), ref: more.ref },
     settings: settingsItem(driveId),
     activeId: activeRailItem(stage),
     activeAt: activeRailPlace(stage),
@@ -60,5 +101,10 @@ export function Rail({ stage, layout, homeDriveId, brand, footer }: RailProps) {
         : undefined,
     brand,
     footer,
+    withTileMenu: (entry, tile) => (
+      <RailTileMenu label={entry.label} href={entry.href}>
+        {tile}
+      </RailTileMenu>
+    ),
   });
 }

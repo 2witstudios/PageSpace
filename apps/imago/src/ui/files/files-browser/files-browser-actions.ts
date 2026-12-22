@@ -42,3 +42,14 @@ export const uploadFiles = async (
   }
   return { uploaded, failed };
 };
+
+/** Moves pages into a folder (null: the top of the drive), through the route Move to… calls. */
+export const movePages = (
+  client: ApiClient,
+  pageIds: readonly string[],
+  target: { readonly driveId: string; readonly parentId: string | null },
+): Promise<unknown> =>
+  client.apiFetch('/api/pages/bulk-move', {
+    method: 'POST',
+    json: { pageIds, targetDriveId: target.driveId, targetParentId: target.parentId },
+  });

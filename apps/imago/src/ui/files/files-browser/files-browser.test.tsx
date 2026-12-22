@@ -5,7 +5,8 @@ import { assert } from 'riteway/vitest';
 import { ImagoSWRProvider } from '@/api/swr-provider';
 import { RealtimeProvider } from '@/realtime/realtime-provider';
 import type { RealtimeClient, RealtimeSocket } from '@/realtime/realtime-client';
-import { click, mount, unmountAll } from '../../test-support/dom';
+import { click, mount, press, unmountAll } from '../../test-support/dom';
+import { useMultiSelectStore } from '@/retained/stores/useMultiSelectStore';
 import { fakeWeb, type FakeRoute } from '../../test-support/fake-web';
 import { createInitialState } from '../../store/state';
 import { setUiState } from '../../store/store';
@@ -14,7 +15,6 @@ import type { PageTreeResponse } from '../file-model/file-node';
 import { VIEW_STORAGE_KEY } from './files-browser-model';
 
 const router = vi.hoisted(() => ({ pushed: [] as string[] }));
-const favorites = vi.hoisted(() => ({ add: vi.fn(async () => {}), remove: vi.fn(async () => {}) }));
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
@@ -27,9 +27,14 @@ vi.mock('@/retained-adapters/retained-provider', async () => {
     RetainedSurface: ({ children }: { readonly children: ReactNode }) => createElement('div', null, children),
   };
 });
-vi.mock('@/retained/hooks/useFavorites', () => ({
-  useFavorites: { getState: () => ({ addFavorite: favorites.add, removeFavorite: favorites.remove }) },
-}));
+// The page's one object menu is tested on its own (page-object-menu); here it stands in as its ⋯.
+vi.mock('../page-object-menu/page-object-menu', async () => {
+  const { createElement } = await import('react');
+  return {
+    PageObjectMenu: (props: { readonly title: string }) =>
+      createElement('button', { type: 'button', 'aria-label': `Actions for ${props.title}`, 'data-page-menu': '' }, '…'),
+  };
+});
 // Each dialog stands in as a button that confirms with a fixed answer, shown only while open.
 vi.mock('@/retained/components/dialogs/RenameDialog', async () => {
   const { createElement } = await import('react');
@@ -63,8 +68,7 @@ const { FilesBrowser } = await import('./files-browser');
 beforeEach(() => {
   setUiState(createInitialState());
   router.pushed = [];
-  favorites.add.mockClear();
-  favorites.remove.mockClear();
+  useMultiSelectStore.getState().exitMultiSelectMode();
   window.localStorage.clear();
 });
 
@@ -152,16 +156,36 @@ const header = (container: HTMLElement, label: string): HTMLButtonElement => {
   return button;
 };
 
-const actionsFor = (container: HTMLElement, title: string): HTMLButtonElement => {
-  const button = container.querySelector<HTMLButtonElement>(`button[aria-label="Actions for ${title}"]`);
-  if (button === null) throw new Error(`no actions for ${title}`);
-  return button;
+const rowOf = (container: HTMLElement, id: string): HTMLElement => {
+  const row = container.querySelector<HTMLElement>(`[data-page-row="${id}"]`);
+  if (row === null) throw new Error(`no row ${id}`);
+  return row;
 };
 
-const menuItem = (container: HTMLElement, label: string): HTMLElement => {
-  const item = [...container.querySelectorAll('[role="menuitem"]')].find((candidate) => candidate.textContent === label);
-  if (!(item instanceof HTMLElement)) throw new Error(`no ${label} menu item`);
-  return item;
+/** A drag event carrying the given types, with a dataTransfer that records what is set on it. */
+const dragEvent = (type: string, types: readonly string[], data: Record<string, string> = {}): Event => {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'dataTransfer', {
+    value: {
+      types,
+      items: [],
+      files: [],
+      effectAllowed: 'all',
+      dropEffect: 'none',
+      setData: (format: string, value: string) => {
+        data[format] = value;
+      },
+      getData: (format: string) => data[format] ?? '',
+    },
+  });
+  return event;
+};
+
+const fire = (target: Element, event: Event): boolean => {
+  act(() => {
+    target.dispatchEvent(event);
+  });
+  return event.defaultPrevented;
 };
 
 /** The browser has drawn: a list, tiles, the empty state or not-found. */
@@ -205,70 +229,90 @@ describe('the folder browser', () => {
     });
   });
 
-  test('Rename from a row’s actions renames the page through the pages API', async () => {
-    const { web, container } = show(['work', 'launch'], defaultRoutes({ 'PATCH /api/pages/brief': () => Response.json({}) }));
-    await drawn(container);
-    click(actionsFor(container, 'Brief'));
-    await settle(() => {
-      if (container.querySelector('[role="menu"]') === null) throw new Error('no menu');
-    });
-    click(menuItem(container, 'Rename'));
-    click(container.querySelector('[data-dialog="rename"]') as HTMLElement);
-    await settle(() => {
-      if (!web.writes().some((request) => request.method === 'PATCH')) throw new Error('not renamed');
-    });
-    assert({
-      given: 'Rename chosen on Brief and confirmed',
-      should: 'send PATCH /api/pages/brief with the new title, and close the menu',
-      actual: [web.writes().map((request) => [request.method, request.url, request.body]), container.querySelector('[role="menu"]')],
-      expected: [[['PATCH', '/api/pages/brief', { title: 'Renamed' }]], null],
-    });
-  });
-
-  test('Favorite from a row’s actions adds the page to favorites', async () => {
+  test('every row carries the page’s one object menu (IMX-6.3)', async () => {
     const { container } = show(['work', 'launch']);
     await drawn(container);
-    click(actionsFor(container, 'Brief'));
-    await settle(() => {
-      if (container.querySelector('[role="menu"]') === null) throw new Error('no menu');
-    });
-    click(menuItem(container, 'Favorite'));
-    await settle(() => {
-      if (favorites.add.mock.calls.length === 0) throw new Error('not added');
-    });
     assert({
-      given: 'Favorite chosen on an unfavorited page',
-      should: 'add the page through the favorites store',
-      actual: favorites.add.mock.calls,
-      expected: [['brief']],
+      given: 'a folder of two pages',
+      should: 'give each row the page menu’s ⋯, named for the page',
+      actual: [...container.querySelectorAll('tbody tr [data-page-menu]')].map((button) => button.getAttribute('aria-label')),
+      expected: ['Actions for Brief', 'Actions for Budget'],
     });
   });
 
-  test('Open in new tab is a browser action only', async () => {
-    const labels = async () => {
-      const { container } = show(['work', 'launch']);
-      await drawn(container);
-      click(actionsFor(container, 'Brief'));
-      await settle(() => {
-        if (container.querySelector('[role="menu"]') === null) throw new Error('no menu');
-      });
-      const items = [...container.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent);
-      unmountAll();
-      return items.slice(0, 2);
-    };
-    const browser = await labels();
-    (window as Window & { Capacitor?: unknown }).Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios' };
-    try {
-      const native = await labels();
-      assert({
-        given: 'the row menu in a browser and in the iOS app',
-        should: 'offer Open in new tab only in the browser (in the app a new tab is Safari, signed out)',
-        actual: { browser, native },
-        expected: { browser: ['Open', 'Open in new tab'], native: ['Open', 'Rename'] },
-      });
-    } finally {
-      delete (window as Window & { Capacitor?: unknown }).Capacitor;
-    }
+  test('the arrow keys move between rows; F2 renames and Delete trashes the focused page (IMX-6.9)', async () => {
+    const { web, container } = show(
+      ['work', 'launch'],
+      defaultRoutes({ 'PATCH /api/pages/brief': () => Response.json({}), 'DELETE /api/pages/budget': () => Response.json({}) }),
+    );
+    await drawn(container);
+    const brief = rowOf(container, 'brief').querySelector('a') as HTMLElement;
+    act(() => brief.focus());
+    press(brief, 'ArrowDown');
+    const focused = document.activeElement?.textContent;
+    press(brief, 'F2');
+    click(container.querySelector('[data-dialog="rename"]') as HTMLElement);
+    const budget = rowOf(container, 'budget').querySelector('a') as HTMLElement;
+    press(budget, 'Delete');
+    click(container.querySelector('[data-dialog="trash"]') as HTMLElement);
+    await settle(() => {
+      if (web.writes().length < 2) throw new Error('not written');
+    });
+    assert({
+      given: 'ArrowDown from Brief, F2 on Brief, then Delete on Budget',
+      should: 'focus Budget, rename Brief and trash Budget through the pages API',
+      actual: [focused, web.writes().map((request) => [request.method, request.url, request.body])],
+      expected: [
+        'Budget',
+        [
+          ['PATCH', '/api/pages/brief', { title: 'Renamed' }],
+          ['DELETE', '/api/pages/budget', { trash_children: false }],
+        ],
+      ],
+    });
+  });
+
+  test('a page dragged onto a folder moves into it (IMX-6.9)', async () => {
+    const { web, container } = show([], defaultRoutes({ 'POST /api/pages/bulk-move': () => Response.json({}) }));
+    await drawn(container);
+    const data: Record<string, string> = {};
+    fire(rowOf(container, 'archive'), dragEvent('dragstart', [], data));
+    fire(rowOf(container, 'work'), dragEvent('dragstart', [], data));
+    const types = Object.keys(data);
+    const ontoItself = fire(rowOf(container, 'work'), dragEvent('dragover', types, data));
+    const ontoArchive = fire(rowOf(container, 'archive'), dragEvent('dragover', types, data));
+    const lit = rowOf(container, 'archive').hasAttribute('data-drop-target');
+    fire(rowOf(container, 'archive'), dragEvent('drop', types, data));
+    await settle(() => {
+      if (web.writes().length === 0) throw new Error('not moved');
+    });
+    assert({
+      given: 'Work dragged over itself, then onto Archive and dropped',
+      should: 'refuse itself, light Archive, and move Work into Archive through bulk-move',
+      actual: [ontoItself, ontoArchive, lit, web.writes().map((request) => [request.url, request.body])],
+      expected: [
+        false,
+        true,
+        true,
+        [['/api/pages/bulk-move', { pageIds: ['work'], targetDriveId: 'd1', targetParentId: 'archive' }]],
+      ],
+    });
+  });
+
+  test('Select turns on checkboxes and the multi-select toolbar (IMX-6.9, 6.14)', async () => {
+    const { container } = show(['work', 'launch']);
+    await drawn(container);
+    click([...container.querySelectorAll('button')].find((button) => button.textContent === 'Select') as HTMLButtonElement);
+    await settle(() => {
+      if (container.querySelector('input[aria-label="Select Brief"]') === null) throw new Error('no checkboxes');
+    });
+    click(container.querySelector('input[aria-label="Select Brief"]') as HTMLElement);
+    assert({
+      given: 'Select pressed and Brief checked',
+      should: 'show the multi-select toolbar counting one page',
+      actual: container.querySelector('[aria-label="Multi-select"]')?.textContent?.includes('1 selected'),
+      expected: true,
+    });
   });
 
   test('an empty folder creates a page in it and opens it', async () => {
@@ -325,4 +369,81 @@ describe('the folder browser', () => {
       expected: ['/d1/files/browse', null],
     });
   });
+
+  test('a failed rename, trash or move leaves the page where it was and closes its dialog (IMX-6.9)', async () => {
+    const fail = () => Response.json({ error: 'nope' }, { status: 500 });
+    const { web, container } = show(
+      [],
+      defaultRoutes({ 'PATCH /api/pages/work': fail, 'DELETE /api/pages/archive': fail, 'POST /api/pages/bulk-move': fail }),
+    );
+    await drawn(container);
+    const work = rowOf(container, 'work').querySelector('a') as HTMLElement;
+    press(work, 'F2');
+    click(container.querySelector('[data-dialog="rename"]') as HTMLElement);
+    const archive = rowOf(container, 'archive').querySelector('a') as HTMLElement;
+    press(archive, 'Delete');
+    click(container.querySelector('[data-dialog="trash"]') as HTMLElement);
+    const data: Record<string, string> = {};
+    fire(rowOf(container, 'work'), dragEvent('dragstart', [], data));
+    fire(rowOf(container, 'archive'), dragEvent('drop', Object.keys(data), data));
+    await settle(() => {
+      if (web.writes().length < 3) throw new Error('not tried');
+    });
+    await settle(() => {
+      if (container.querySelector('[data-dialog]') !== null) throw new Error('dialog still open');
+    });
+    assert({
+      given: 'a rename, a trash and a move that the server refuses',
+      should: 'try each once, close the dialogs, and keep both pages listed under their names',
+      actual: [web.writes().map((request) => request.method), [...rowNames(container)].sort()],
+      expected: [['PATCH', 'DELETE', 'POST'], ['Archive', 'Work']],
+    });
+  });
+
+  test('a drag that carries neither pages nor files is not taken by a folder or the browser', async () => {
+    const { container } = show([]);
+    await drawn(container);
+    const section = container.querySelector('section[aria-label="Pages browser"]') as HTMLElement;
+    const text = ['text/plain'];
+    assert({
+      given: 'text dragged over a folder row, dropped on it, and dragged into and out of the browser',
+      should: 'refuse every step and light nothing',
+      actual: [
+        fire(rowOf(container, 'archive'), dragEvent('dragover', text)),
+        fire(rowOf(container, 'archive'), dragEvent('drop', text)),
+        fire(section, dragEvent('dragenter', text)),
+        fire(section, dragEvent('dragover', text)),
+        fire(section, dragEvent('dragleave', text)),
+        fire(section, dragEvent('drop', text)),
+        rowOf(container, 'archive').hasAttribute('data-drop-target'),
+      ],
+      expected: [false, false, false, false, false, false, false],
+    });
+  });
+
+  test('files the server will not take say so instead of uploading', async () => {
+    const { web, container } = show(
+      ['archive'],
+      defaultRoutes({ 'POST /api/storage/check': () => Response.json({ error: 'Storage limit reached' }, { status: 413 }) }),
+    );
+    await drawn(container);
+    const section = container.querySelector('section[aria-label="Pages browser"]') as HTMLElement;
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', {
+      value: { types: ['Files'], items: [{ kind: 'file' }], files: [new File(['x'], 'notes.txt')] },
+    });
+    fire(section, drop);
+    await settle(() => {
+      if (web.writes().length === 0) throw new Error('not checked');
+    });
+    // The refusal lands after the request; a separate act lets its notice render.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    assert({
+      given: 'a file dropped while the storage check refuses',
+      should: 'ask the storage check once and show a notice rather than upload',
+      actual: [web.writes().map((request) => request.url), container.querySelector('[role="alert"]')?.textContent],
+      expected: [['/api/storage/check'], 'Storage limit reached'],
+    });
+  });
 });
+

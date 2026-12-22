@@ -1,0 +1,1 @@
+- **Decided: Imago will become PageSpace's only interface.** ADR 0013 records the plan. Nothing changes in this release. Later releases will make Imago the default, move it into the main web app and retire the classic interface. Each deployment switches once it serves Imago, and tenant deployments switch last.

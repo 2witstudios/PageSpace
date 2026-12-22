@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useApiClient } from '@/api/swr-provider';
 import { createTaskList } from '@/ui/files/create-file/create-file';
@@ -13,6 +14,7 @@ import { ListGroup } from '../../components/list-group/list-group';
 import { taskViews, taskViewHref } from '../task-views/task-views';
 import { useDriveNames } from '../../frame/drives/use-drive-names';
 import { groundSections } from '../tasks-ground/ground-rows';
+import { groundEdits } from '../tasks-ground/ground-edits';
 import { renderNewListButton, renderTaskGlance, renderTaskListRow, renderTaskViews, renderTasksPane } from './tasks-pane.render';
 import { listMeta } from './list-meta';
 import { TaskSiblings, useTaskHolder } from './task-siblings';
@@ -32,11 +34,13 @@ const GLANCE_ROWS = 6;
 /** Needs attention: the viewer's open tasks that are overdue or due this week, read from the same answer the Assigned view does. */
 function TaskGlance({ driveId, sidebarDriveId }: Pick<TasksPaneProps, 'driveId' | 'sidebarDriveId'>) {
   const allDrives = sidebarDriveId === null;
-  const { response } = useDriveTasks(sidebarDriveId, 'active', undefined);
+  const { response, update, toggleAssignee } = useDriveTasks(sidebarDriveId, 'active', undefined);
+  const [notice, setNotice] = useState<{ readonly at: string; readonly message: string } | null>(null);
   const driveNames = useDriveNames(allDrives);
+  const today = localToday(new Date());
   const due = response === undefined
     ? undefined
-    : groundSections(response.tasks, localToday(new Date()), driveNames)
+    : groundSections(response.tasks, today, driveNames)
         .filter((section) => section.name !== 'Later')
         .flatMap((section) => section.rows);
   return renderTaskGlance({
@@ -45,6 +49,9 @@ function TaskGlance({ driveId, sidebarDriveId }: Pick<TasksPaneProps, 'driveId' 
     // This week and Overdue are separate windows; Assigned to me holds both.
     moreHref: withAllDrives(taskViewHref(driveId, 'assigned'), allDrives),
     taskLink: (row) => withAllDrives(taskHref(row.driveId, row.pageId), allDrives),
+    // Each row's priority, people and due date are set in place (IMX-6.13).
+    edits: groundEdits(today, { update, toggleAssignee }, setNotice),
+    notice,
   });
 }
 
@@ -78,6 +85,8 @@ type TaskListRowProps = {
 function TaskListRow({ driveId, pageId, title, selected }: TaskListRowProps) {
   const { list } = useTaskList(pageId, title);
   return renderTaskListRow({
+    driveId,
+    pageId,
     href: taskHref(driveId, pageId),
     title,
     selected,

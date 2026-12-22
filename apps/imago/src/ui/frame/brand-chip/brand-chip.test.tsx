@@ -180,3 +180,55 @@ describe('BrandChip', () => {
     });
   });
 });
+
+describe('BrandChip drive menu (IMX-6.2)', () => {
+  const menuItems = () => [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((item) => item.textContent);
+
+  test('a right-click on the tile opens the open drive’s menu, not the switcher', async () => {
+    await setup();
+    act(() => {
+      tile()?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    });
+    await settle();
+    assert({
+      given: 'a right-click on the Alpha tile, a drive the viewer only belongs to',
+      should: 'open Alpha’s menu with the member’s items, opening into the drive, and no switcher',
+      actual: [
+        document.querySelector('[role="menu"]')?.getAttribute('aria-label'),
+        menuItems(),
+        document.querySelector('[role="menu"] a')?.getAttribute('href'),
+        dialog(),
+      ],
+      expected: ['Actions for Alpha', ['Open', 'Open in new tab', 'Favorite', 'Members'], '/d-alpha', null],
+    });
+  });
+
+  test('the menu key on the focused tile opens the same menu', async () => {
+    await setup();
+    act(() => {
+      tile()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    assert({
+      given: 'the ContextMenu key on the tile',
+      should: 'open the drive’s menu',
+      actual: menuItems().includes('Open'),
+      expected: true,
+    });
+  });
+
+  test('with no drive open there is no drive menu', async () => {
+    mount(<BrandChip currentId={null} drives={drives} />);
+    await settle();
+    act(() => {
+      tile()?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    });
+    await settle();
+    assert({
+      given: 'no current drive',
+      should: 'open no menu',
+      actual: document.querySelector('[role="menu"]'),
+      expected: null,
+    });
+  });
+});

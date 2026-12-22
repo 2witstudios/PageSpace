@@ -242,6 +242,18 @@ describe('DriveSwitcherDialog', () => {
       expect(onOpenChange).not.toHaveBeenCalledWith(false);
     });
 
+    it('given a row highlighted from the keyboard, should show its star, not keep it hover-only', () => {
+      renderPicker();
+
+      const row = group('Recent').getByText('Engineering').closest('[cmdk-item]') as HTMLElement;
+      const star = within(row).getByTestId('favorite-toggle');
+
+      // cmdk marks the highlighted row data-selected="true"; the star follows it, as it follows hover.
+      expect(star.className.split(' ')).toEqual(
+        expect.arrayContaining(['opacity-0', 'group-hover/row:opacity-100', 'group-data-[selected=true]/row:opacity-100']),
+      );
+    });
+
     it('given Shift+Enter on the highlighted row, should toggle its favorite from the keyboard and NOT switch drive', async () => {
       // The star is pointer-only; this is the path a keyboard or screen-reader
       // user has, and the one the hint footer names.

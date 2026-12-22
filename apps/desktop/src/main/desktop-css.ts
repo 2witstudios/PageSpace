@@ -58,7 +58,9 @@ function imagoFrameCss(isMacOS: boolean): string {
     }
 
     ${FRAME} [role="tab"],
-    ${FRAME} [role="tab"] * {
+    ${FRAME} [role="tab"] *,
+    ${FRAME} [data-tab-path],
+    ${FRAME} [data-tab-path] * {
       -webkit-app-region: no-drag;
     }
   `;

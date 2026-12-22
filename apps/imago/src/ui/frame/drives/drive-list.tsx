@@ -7,30 +7,35 @@ import { renderDriveMark } from '../../components/drive-mark/drive-mark.render';
 import { DRIVES, drivesFrom, type DriveSummary } from './drives';
 import { useHomeDriveId } from './home-drive-context';
 import type { ScopedSection } from './section-scope';
-
-const rowClass = 'flex h-pane-row items-center gap-2 rounded-md px-2 text-sm text-ink no-underline hover:bg-fill hover:no-underline';
-
-const markShapeClass = 'flex size-5 flex-none items-center justify-center rounded-md text-2xs font-bold';
-const markFillClass = 'bg-fill text-ink-muted';
+import { ObjectMenuRow } from '../../components/object-menu/object-menu-row';
+import { DriveObjectMenu } from './drive-menu';
+import { driveLinkClass, driveMarkFillClass, driveMarkShapeClass, driveRowClass } from './drive-list-class';
 
 export type DriveListRenderProps = {
   readonly drives: readonly DriveSummary[];
   readonly section: ScopedSection;
 };
 
-/** The drives as rows, each opening the section in that drive. */
+/** Where a drive's row goes: the section in that drive. */
+export const driveSectionHref = (driveId: string, section: ScopedSection): string => `/${encodeURIComponent(driveId)}/${section}`;
+
+/**
+ * The drives as rows, each opening the section in that drive, with its ⋯ (IMX-6.2) that also
+ * opens on right-click, long-press, Shift+F10 and the menu key.
+ */
 export function renderDriveList({ drives, section }: DriveListRenderProps): ReactNode {
-  return drives.map((drive) => (
-    <Link
-      key={drive.id}
-      href={`/${encodeURIComponent(drive.id)}/${section}`}
-      prefetch={true}
-      className={rowClass}
-    >
-      {renderDriveMark({ drive, shape: markShapeClass, fill: markFillClass })}
-      <span className="min-w-0 flex-1 truncate">{drive.name}</span>
-    </Link>
-  ));
+  return drives.map((drive) => {
+    const href = driveSectionHref(drive.id, section);
+    return (
+      <ObjectMenuRow key={drive.id} className={driveRowClass}>
+        <Link href={href} prefetch={true} className={driveLinkClass}>
+          {renderDriveMark({ drive, shape: driveMarkShapeClass, fill: driveMarkFillClass })}
+          <span className="min-w-0 flex-1 truncate">{drive.name}</span>
+        </Link>
+        <DriveObjectMenu drive={drive} openHref={href} />
+      </ObjectMenuRow>
+    );
+  });
 }
 
 /**

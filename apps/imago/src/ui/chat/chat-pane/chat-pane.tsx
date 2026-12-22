@@ -39,6 +39,11 @@ import { shownConversationId } from '../chat-plugin';
 import { useAgentConversations, useDriveAgents } from '../use-chat-data/use-chat-data';
 import { useChatAgent } from '../use-chat-agent/use-chat-agent';
 import { renderChatPane } from './chat-pane.render';
+import { ObjectMenu } from '../../components/object-menu/object-menu';
+import { renderIcon } from '../../components/icon/icon.render';
+import { headControlClass } from '../../frame/controls/controls-class';
+import { useConversationMenu } from '../conversation-menu/conversation-menu';
+import { conversationMenuLabel } from '../conversation-menu/conversation-menu-model';
 import { chatColumnClass, chatHostClass } from './chat-pane-class';
 
 export type ChatPaneProps = {
@@ -127,6 +132,27 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
   const consoleDriveId = railDrive(stage, homeDriveId);
   // A side chat with an agent beside a page, before its first message: the invitation and chips (IMC-3.11).
   const sideChatEmpty = chosenAgent !== null && stage.object?.kind === 'page' && conversationId === null && !resolving;
+  // The open chat's ⋯ (IMX-6.5): Rename and Delete, once there is a chat to act on.
+  const openChat = conversations?.find((conversation) => conversation.id === conversationId);
+  const chatActions = useConversationMenu({ agentId, activeId: conversationId });
+  const chatGroups = openChat === undefined || retainedSelection ? [] : chatActions.menuFor(openChat);
+  // The dialogs stay mounted while the chat they act on leaves the head (a deleted chat).
+  const chatMenu = (
+    <>
+      {chatGroups.length === 0 ? null : (
+        <ObjectMenu
+          label={conversationMenuLabel}
+          groups={chatGroups}
+          trigger={
+            <button type="button" className={headControlClass} aria-label={conversationMenuLabel} title={conversationMenuLabel}>
+              {renderIcon({ name: 'more', size: 15 })}
+            </button>
+          }
+        />
+      )}
+      {chatActions.dialogs}
+    </>
+  );
   const thread = <div ref={chatHost} hidden={view === 'history'} className={chatHostClass}><RetainedChat home={stage.section === 'chat'} column={chatColumnClass(context.density)} agentId={agentId} name={agentName} conversationId={conversationId} resolving={resolving} placeholder={context.placeholder} ownsCreditsAlert aboveComposer={<>{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} agentName={headerAgent?.title ?? agentName} /></>} /></div>;
   return renderChatPane({
     density: context.density,
@@ -156,11 +182,9 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
       useRetainedChatSelection.getState().select(null);
       dispatch(transactions.startNewChat, undefined);
     },
+    chatMenu,
     contextLabel: context.contextLabel,
-    messages: [],
-    streamingMessageId: null,
     notice: agentsError !== undefined || conversationsError !== undefined ? NOTICES.load : lost ? NOTICES.lost(lost) : null,
-    citationDriveId: stage.driveId ?? homeDriveId,
     content: (
       <div className="flex min-h-0 flex-1 flex-col">
         {ground === 'dm' ? <DmGround /> : null}
@@ -168,6 +192,5 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
         {thread}
       </div>
     ),
-    composer: null,
   });
 }

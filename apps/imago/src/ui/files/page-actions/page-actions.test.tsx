@@ -69,7 +69,7 @@ describe('PageActionsMenu (IMC-9.3)', () => {
       openMenu();
       const menu = screen.getByRole('menu', { name: 'Page actions for Q4 Launch Plan' });
       const items = within(menu).getAllByRole('menuitem').map((item) => item.textContent);
-      expect(items.slice(0, 2)).toEqual(['Add child page', 'Rename']);
+      expect(items.slice(0, 2)).toEqual(['Copy page link', 'Add child page']);
     } finally {
       delete (window as Window & { Capacitor?: unknown }).Capacitor;
     }
@@ -80,14 +80,16 @@ describe('PageActionsMenu (IMC-9.3)', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('opens a menu named for the page with the tree actions and Export, and no page tools on a row', () => {
+  it('opens a menu named for the page with the row actions and Export, and no page tools without them', () => {
     openMenu();
     const menu = screen.getByRole('menu', { name: 'Page actions for Q4 Launch Plan' });
     const items = within(menu).getAllByRole('menuitem').map((item) => item.textContent);
     expect(items).toEqual([
       'Open in new tab',
+      'Copy page link',
       'Add child page',
       'Rename',
+      'Share',
       'Favorite',
       'Protect page',
       'Permissions',
@@ -214,6 +216,7 @@ describe('PageActionsMenu on the page head: one menu with the page tools', () =>
     openMenu(vi.fn(), toolsOf({ publish: { kind: 'unpublished' } }));
     expect(labelsIn('Page actions for Q4 Launch Plan')).toEqual([
       'Open in new tab',
+      'Copy page link',
       'Add child page',
       'Rename',
       'Favorite',
@@ -332,5 +335,42 @@ describe('PageActionsMenu on the page head: one menu with the page tools', () =>
     openMenu(vi.fn(), toolsOf({ converting: true }));
     fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Format' }), { key: 'Enter' });
     expect(screen.getByRole('menuitemradio', { name: 'Markdown' }).getAttribute('aria-disabled')).toBe('true');
+  });
+});
+
+describe('PageActionsMenu on a row (IMX-6.3)', () => {
+  it('gives a row with tools Version history and Publish, but not Format or Print', () => {
+    render(
+      <PageActionsMenu
+        driveId="d1"
+        pageId="plan"
+        onDialog={vi.fn()}
+        surface="row"
+        tools={toolsOf({ publish: { kind: 'unpublished' } })}
+        trigger={<button type="button" aria-label="Page actions">…</button>}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Page actions' }), { key: 'Enter' });
+    const labels = labelsIn('Page actions for Q4 Launch Plan');
+    expect(labels).toContain('Version history');
+    expect(labels).toContain('Publish to web');
+    expect(labels).toContain('Share');
+    expect(labels).not.toContain('Format');
+    expect(labels).not.toContain('Print');
+  });
+
+  it('copies the page\'s own address', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy page link' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/imago/d1/files/plan`));
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith('Link copied.'));
+  });
+
+  it('draws its own ⋯ when given no trigger', () => {
+    render(<PageActionsMenu driveId="d1" pageId="plan" triggerLabel="Actions for Plan" onDialog={vi.fn()} />);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for Plan' }), { key: 'Enter' });
+    expect(screen.getByRole('menu', { name: 'Page actions for Q4 Launch Plan' })).toBeTruthy();
   });
 });

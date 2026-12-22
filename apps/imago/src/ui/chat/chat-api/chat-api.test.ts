@@ -6,11 +6,13 @@ import {
   chatPaths,
   CONVERSATIONS_PAGE_SIZE,
   createConversation,
+  deleteConversation,
   fetchBuiltinAgents,
   fetchDriveAgents,
   fetchConversationMessages,
   fetchConversationsPage,
   MESSAGES_PAGE_SIZE,
+  renameConversation,
 } from './chat-api';
 import {
   agentConversation,
@@ -345,6 +347,34 @@ describe('createConversation()', () => {
       should: 'reject with an invalid-response error',
       actual: failure(await caught(createConversation(web.client, 'p1'))),
       expected: [200, INVALID_RESPONSE, 'Conversation response carried no id'],
+    });
+  });
+});
+
+describe('renameConversation() and deleteConversation() (IMX-6.5)', () => {
+  test('rename', async () => {
+    const web = fakeWeb({
+      [`PATCH ${chatPaths.conversation('p1', 'c 1')}`]: () => Response.json({ id: 'c 1', title: 'Launch notes' }),
+    });
+    await renameConversation(web.client, 'p1', 'c 1', 'Launch notes');
+    assert({
+      given: 'a conversation and a new title',
+      should: "PATCH the title through apps/web's page-agent conversation route, with CSRF",
+      actual: web.writes().map((request) => [request.method, request.url, request.csrf, request.body]),
+      expected: [['PATCH', '/api/ai/page-agents/p1/conversations/c%201', 'tok-1', { title: 'Launch notes' }]],
+    });
+  });
+
+  test('delete', async () => {
+    const web = fakeWeb({
+      [`DELETE ${chatPaths.conversation('p1', 'c1')}`]: () => Response.json({ success: true }),
+    });
+    await deleteConversation(web.client, 'p1', 'c1');
+    assert({
+      given: 'a conversation',
+      should: 'DELETE it through the same route',
+      actual: web.writes().map((request) => [request.method, request.url]),
+      expected: [['DELETE', '/api/ai/page-agents/p1/conversations/c1']],
     });
   });
 });

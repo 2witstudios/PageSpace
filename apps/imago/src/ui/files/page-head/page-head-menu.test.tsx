@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   toast: Object.assign(vi.fn(), { loading: vi.fn(() => 'id'), success: vi.fn(), error: vi.fn(), warning: vi.fn() }),
   mutate: vi.fn(async () => undefined),
   headRenders: 0,
+  trail: undefined as { id: string; title: string }[] | undefined,
 }));
 
 vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
@@ -21,7 +22,7 @@ vi.mock('sonner', () => ({ toast: state.toast }));
 vi.mock('swr', () => ({ default: () => ({ data: undefined }), useSWRConfig: () => ({ mutate: state.mutate }) }));
 vi.mock('@/api/swr-provider', () => ({ useApiClient: () => ({ apiFetch: vi.fn(), apiStream: vi.fn() }) }));
 vi.mock('../page-object/page-object', () => ({ usePage: () => ({ data: state.page }), pageKey: (id: string) => `/api/pages/${id}` }));
-vi.mock('../../tasks/use-tasks/use-tasks', () => ({ usePageTrail: () => ({ trail: undefined }) }));
+vi.mock('../../tasks/use-tasks/use-tasks', () => ({ usePageTrail: () => ({ trail: state.trail }) }));
 vi.mock('@/retained/hooks/usePagePresence', () => ({ usePagePresence: () => {} }));
 vi.mock('@/retained/hooks/useSocket', () => ({ useSocket: () => ({ id: 'socket-1' }) }));
 // PageViewers renders on every PageHead render (it is not memoized): it counts the head's renders.
@@ -75,8 +76,20 @@ afterEach(() => {
   state.publish = { published: false, available: true, canEdit: true };
   state.calls = [];
   state.headRenders = 0;
+  state.trail = undefined;
   vi.clearAllMocks();
   vi.restoreAllMocks();
+});
+
+describe('PageHead path (IMX-6.11)', () => {
+  it('links each parent to its page and leaves the page itself as text', () => {
+    state.trail = [{ id: 'launch', title: 'Launch' }, { id: 'plan', title: 'Q4 Launch Plan' }];
+    head();
+    const path = screen.getByRole('list', { name: 'Path' });
+    expect(within(path).getByRole('link', { name: 'Launch' }).getAttribute('href')).toBe('/d1/files/launch');
+    expect(within(path).queryByRole('link', { name: 'Q4 Launch Plan' })).toBeNull();
+    expect(within(path).getByText('Q4 Launch Plan').getAttribute('aria-current')).toBe('page');
+  });
 });
 
 describe('PageHead: one "…" for every page type', () => {

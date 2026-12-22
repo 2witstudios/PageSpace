@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import type { TreePage } from '@/retained/hooks/usePageTree';
@@ -16,6 +16,12 @@ vi.mock('@/retained/components/common/PageViewers', () => ({ PageViewersInline: 
 vi.mock('@/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({ ShareDialog: () => null }));
 vi.mock('@/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: () => null }));
 vi.mock('@/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: () => null }));
+vi.mock('@/retained/components/dialogs/RenameDialog', () => ({
+  RenameDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Rename dialog</p> : null),
+}));
+vi.mock('@/retained/components/dialogs/DeletePageDialog', () => ({
+  DeletePageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Trash dialog</p> : null),
+}));
 
 afterEach(cleanup);
 
@@ -125,5 +131,99 @@ describe('PageTreeItem row actions without a right-click', () => {
       actual: ['h-11', 'w-6'].every((token) => chevron.classList.contains(token)) && !chevron.classList.contains('h-4'),
       expected: true,
     });
+  });
+
+  test('the hover controls show while one holds focus (IMX-6.12)', () => {
+    show();
+    const controls = screen.getByRole('button', { name: 'Add child page' }).parentElement;
+    assert({
+      given: 'a row not hovered, its Add child and actions buttons reached by Tab',
+      should: 'stay hidden only until focus is inside them, rather than take focus invisibly',
+      actual: [controls?.classList.contains('opacity-0'), controls?.classList.contains('focus-within:opacity-100')],
+      expected: [true, true],
+    });
+  });
+});
+
+const pageOf = (id: string, title: string, children: TreePage[] = []) =>
+  ({ id, title, type: 'DOCUMENT', position: 1, children, parentId: null }) as unknown as TreePage;
+
+const rowProps = (overrides: Partial<PageTreeItemProps>): PageTreeItemProps => ({
+  item,
+  depth: 0,
+  isActive: false,
+  isOver: false,
+  dropPosition: null,
+  projected: null,
+  handleProps: { ref: () => undefined, listeners: undefined, attributes: {} as PageTreeItemProps['handleProps']['attributes'] },
+  wrapperProps: { ref: () => undefined, style: {} },
+  isExpanded: false,
+  onToggleExpand: () => undefined,
+  onOpenCreateDialog: () => undefined,
+  mutate: () => undefined,
+  ...overrides,
+});
+
+const title = (name: string) => screen.getByRole('link', { name });
+
+describe('PageTreeItem keyboard and ⋯ (IMX-6.7)', () => {
+  test('the ⋯ shows on hover and keyboard focus, and always on a touch screen', () => {
+    show();
+    const classes = (screen.getByRole('button', { name: 'Actions for Roadmap' }).parentElement?.className ?? '').split(' ');
+    assert({
+      given: 'a row’s ⋯ on a fine pointer, not hovered',
+      should: 'be hidden until the row is hovered or holds focus, and shown on a coarse pointer',
+      actual: ['opacity-0', 'group-hover:opacity-100', 'group-focus-within:opacity-100', '[@media(pointer:coarse)]:opacity-100'].every((token) => classes.includes(token)),
+      expected: true,
+    });
+  });
+
+  test('F2 renames, Delete trashes, Shift+F10 opens the row menu', () => {
+    show();
+    fireEvent.keyDown(title('Roadmap'), { key: 'F2' });
+    fireEvent.keyDown(title('Roadmap'), { key: 'Delete' });
+    fireEvent.keyDown(title('Roadmap'), { key: 'F10', shiftKey: true });
+    assert({
+      given: 'F2, Delete and Shift+F10 on a focused row',
+      should: 'open Rename, the Trash confirmation and the row’s actions',
+      actual: [screen.queryByText('Rename dialog') !== null, screen.queryByText('Trash dialog') !== null, screen.queryByRole('menuitem', { name: 'Move to...' }) !== null],
+      expected: [true, true, true],
+    });
+  });
+
+  test('arrows move focus between rows, into a child and back to its parent', async () => {
+    const parent = pageOf('page-1', 'Roadmap', [pageOf('child', 'Q1')]);
+    render(
+      <nav>
+        <PageTreeItem {...rowProps({ item: parent, isExpanded: true })} />
+        <PageTreeItem {...rowProps({ item: pageOf('child', 'Q1'), depth: 1 })} />
+        <PageTreeItem {...rowProps({ item: pageOf('page-2', 'Hiring') })} />
+      </nav>,
+    );
+    title('Roadmap').focus();
+    fireEvent.keyDown(title('Roadmap'), { key: 'ArrowDown' });
+    await waitFor(() => document.activeElement === title('Q1'));
+    const path: (string | null)[] = [document.activeElement?.textContent ?? null];
+    for (const key of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight']) {
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key });
+      path.push(document.activeElement?.textContent ?? null);
+    }
+    assert({
+      given: 'Down, Down, Up, Left, Right from the open parent',
+      should: 'walk Q1, Hiring, Q1, Roadmap, Q1',
+      actual: path,
+      expected: ['Q1', 'Hiring', 'Q1', 'Roadmap', 'Q1'],
+    });
+  });
+
+  test('Right opens a closed row and Left closes an open one', () => {
+    const toggled: string[] = [];
+    const parent = pageOf('page-1', 'Roadmap', [pageOf('child', 'Q1')]);
+    render(<PageTreeItem {...rowProps({ item: parent, onToggleExpand: (id) => toggled.push(id) })} />);
+    fireEvent.keyDown(title('Roadmap'), { key: 'ArrowRight' });
+    cleanup();
+    render(<PageTreeItem {...rowProps({ item: parent, isExpanded: true, onToggleExpand: (id) => toggled.push(id) })} />);
+    fireEvent.keyDown(title('Roadmap'), { key: 'ArrowLeft' });
+    assert({ given: 'Right on a closed parent, then Left on an open one', should: 'toggle it each time', actual: toggled, expected: ['page-1', 'page-1'] });
   });
 });

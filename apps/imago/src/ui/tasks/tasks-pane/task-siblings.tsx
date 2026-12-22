@@ -43,6 +43,7 @@ export function TaskSiblings({ driveId, holder, pageId }: TaskSiblingsProps): Re
   const groups = siblingGroups(list, pageId, (target) => taskHref(driveId, target), localToday(new Date()));
   if (groups === undefined) return null;
   return renderTaskSiblings({
+    driveId,
     listHref: taskHref(driveId, holder.pageId),
     listTitle: holder.title,
     progress: listProgress(list),

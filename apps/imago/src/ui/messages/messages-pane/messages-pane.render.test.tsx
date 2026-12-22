@@ -235,3 +235,26 @@ describe('renderMessagesPane() agent marker (Agent Signup Phase 2c)', () => {
     });
   });
 });
+
+describe('renderMessagesPane() with row menus (IMX-6.4)', () => {
+  test('each row carries its ⋯ beside its link', () => {
+    const markup = renderToString(
+      renderMessagesPane({
+        groups: [
+          { key: 'direct', label: 'Direct messages', open: true, toggle: () => {}, notes: directNotes, section: { status: 'ready', rows: [grace] } },
+        ],
+        menuFor: () => [[{ kind: 'action', key: 'mark-read', label: 'Mark as read', onSelect: () => {} }]],
+      }),
+    );
+    assert({
+      given: 'a DM row and a menu for it',
+      should: 'draw the row as a group list item holding the link and an "Actions for <name>" ⋯',
+      actual: [
+        /<li class="group touch-callout-none flex items-center gap-1">/.test(markup),
+        linkTo(markup, '/dm/m1') !== '',
+        /aria-label="Actions for Grace Hopper"/.test(markup),
+      ],
+      expected: [true, true, true],
+    });
+  });
+});
