@@ -27,10 +27,11 @@ longer exist, and tenants get Imago from the web image they already run.
   project. Run each command with the tenant's usual `docker compose -f … -p …` options:
   1. Append `IMAGO_ENABLED=true` to the tenant's `.env`, or `IMAGO_ENABLED=false` to keep that
      tenant on classic. `/imago` then answers 404 and steps 3 and 5 do not apply.
-     Append `TENANT_SENTRY_DSN=<the tenants' Sentry DSN>` too, **before** updating the compose
-     file: without it every `docker compose` command for the tenant stops, backups included. For
-     tenants run by the control plane, also set it in the control plane's environment, so new
-     tenants get it. The control plane's own `SENTRY_DSN` is never used for tenants.
+     Append `TENANT_SENTRY_DSN=<the tenants' Sentry DSN>` too. Without it web, realtime and the
+     processor do not start, so `tenant-stack.sh up` and `upgrade` and the control plane's
+     provisioning and upgrades refuse to begin. Backups, `ps`, `logs` and `down` still work. The
+     control plane needs it in its own environment to create new tenants; its own `SENTRY_DSN` is
+     never used for them.
   2. Update `docker-compose.tenant.yml` to this release, then pull and migrate:
      `docker compose pull && docker compose run --rm migrate`. If the migration stops with
      `agent_workspaces drive backfill (0411)`, run step 3 (also on a tenant staying on classic),

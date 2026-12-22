@@ -102,9 +102,9 @@ describe('tenants (IMX-3.10)', () => {
     expect(tenant.web.environment).toMatchObject({ INTERNAL_REALTIME_URL: 'http://realtime:3001' });
   });
 
-  it.each(['web', 'realtime', 'processor'])("given %s, should take its Sentry DSN from TENANT_SENTRY_DSN and refuse to start without one, never the control plane's own SENTRY_DSN", (service) => {
-    // The control plane runs docker compose with its own environment, which beats --env-file.
-    expect(tenant[service].environment).toMatchObject({ SENTRY_DSN: expect.stringMatching(/^\$\{TENANT_SENTRY_DSN:\?.*UPGRADE\.md.*\}$/) });
+  it.each(['web', 'realtime', 'processor'])("given %s, should pass TENANT_SENTRY_DSN through as its SENTRY_DSN, with no required-variable check that would stop every compose command", (service) => {
+    // The control plane runs docker compose with its own environment, so plain SENTRY_DSN is its own.
+    expect(tenant[service].environment).toMatchObject({ SENTRY_DSN: '${TENANT_SENTRY_DSN:-}' });
     expect(read('infrastructure/docker-compose.tenant.yml')).not.toMatch(/\$\{SENTRY_DSN/);
   });
 

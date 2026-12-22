@@ -1,5 +1,6 @@
 import type { ShellExecutor } from './shell-executor'
 import type { TenantRepo } from './types'
+import { requireTenantSentryDsn } from './tenant-sentry-dsn'
 import { validateSlug } from '../validation/tenant-validation'
 
 type FsLike = {
@@ -28,6 +29,7 @@ export type ProvisioningDeps = {
   pollHealth: (slug: string) => Promise<{ healthy: boolean }>
   sendProvisioningEmail?: (data: ProvisioningEmailData) => Promise<void>
   tenantBaseDomain?: string
+  env?: Readonly<Record<string, string | undefined>>
   basePath: string
   scriptsPath: string
   composePath: string
@@ -50,6 +52,7 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
     repo, executor, fs, seeder, pollHealth,
     sendProvisioningEmail = async () => { console.warn('sendProvisioningEmail not configured — skipping provisioning email') },
     tenantBaseDomain = 'pagespace.ai',
+    env = process.env,
     basePath, scriptsPath, composePath,
   } = deps
 
@@ -60,6 +63,9 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
       if (!slugResult.valid) {
         throw new Error(`Invalid slug: ${slugResult.error}`)
       }
+
+      // The env script copies this from the environment, so it is known before anything is created
+      requireTenantSentryDsn(env)
 
       // Step 2: Check for duplicate slug
       const existing = await repo.getTenantBySlug(request.slug)

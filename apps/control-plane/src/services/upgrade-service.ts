@@ -1,4 +1,5 @@
 import type { ShellExecutor } from './shell-executor'
+import { requireTenantSentryDsn } from './tenant-sentry-dsn'
 import { validateSlug } from '../validation/tenant-validation'
 
 type UpgradeRepo = {
@@ -9,6 +10,8 @@ type UpgradeRepo = {
 export type UpgradeDeps = {
   repo: UpgradeRepo
   executor: ShellExecutor
+  fs: { readFile(path: string): Promise<string> }
+  env?: Readonly<Record<string, string | undefined>>
   pollHealth: (slug: string) => Promise<{ healthy: boolean }>
   composePath: string
   basePath: string
@@ -31,7 +34,7 @@ type UpgradeResult = {
 const UPGRADE_ORDER = ['processor', 'web', 'realtime', 'cron'] as const
 
 export function createUpgradeService(deps: UpgradeDeps) {
-  const { repo, executor, pollHealth, composePath, basePath } = deps
+  const { repo, executor, fs, env = process.env, pollHealth, composePath, basePath } = deps
 
   function composeCmd(slug: string, action: string): string {
     return `docker compose -p ps-${slug} -f ${composePath} --env-file ${basePath}/${slug}/.env ${action}`
@@ -42,6 +45,8 @@ export function createUpgradeService(deps: UpgradeDeps) {
     if (!slugResult.valid) {
       throw new Error(`Invalid slug: ${slugResult.error}`)
     }
+
+    requireTenantSentryDsn(env, await fs.readFile(`${basePath}/${tenant.slug}/.env`))
 
     const envOpts = { cwd: basePath, env: { IMAGE_TAG: imageTag } }
 

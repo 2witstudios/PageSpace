@@ -65,6 +65,7 @@ function makeDeps(overrides: Partial<ProvisioningDeps> = {}): ProvisioningDeps {
     seeder: makeMockSeeder(),
     pollHealth: makeMockHealthPoller(),
     sendProvisioningEmail: makeMockEmailSender(),
+    env: { TENANT_SENTRY_DSN: 'https://tenant.test/1' },
     basePath: '/data/tenants',
     scriptsPath: '/opt/infrastructure/scripts',
     composePath: '/opt/infrastructure/docker-compose.tenant.yml',
@@ -74,6 +75,17 @@ function makeDeps(overrides: Partial<ProvisioningDeps> = {}): ProvisioningDeps {
 
 describe('ProvisioningEngine', () => {
   describe('provision', () => {
+    test("given no TENANT_SENTRY_DSN, should fail by name before it creates or runs anything, whatever the control plane's SENTRY_DSN is", async () => {
+      const deps = makeDeps({ env: { SENTRY_DSN: 'https://control-plane.test/1' } })
+      const engine = createProvisioningEngine(deps)
+
+      await expect(engine.provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })).rejects.toThrow('TENANT_SENTRY_DSN')
+
+      expect(deps.repo.createTenant).not.toHaveBeenCalled()
+      expect(deps.executor.exec).not.toHaveBeenCalled()
+      expect(deps.fs.writeFile).not.toHaveBeenCalled()
+    })
+
     test('given a valid request, should create tenant with provisioning status', async () => {
       const deps = makeDeps()
       const engine = createProvisioningEngine(deps)

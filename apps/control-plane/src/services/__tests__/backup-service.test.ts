@@ -43,6 +43,17 @@ function makeDeps(overrides: Partial<BackupDeps> = {}): BackupDeps {
 
 describe('BackupService', () => {
   describe('backupTenant', () => {
+    test('given no TENANT_SENTRY_DSN, should still back up: only provisioning and upgrades need it', async () => {
+      vi.stubEnv('TENANT_SENTRY_DSN', '')
+      try {
+        const deps = makeDeps()
+        await createBackupService(deps).backupTenant('tenant-1', 'acme')
+        expect(deps.repo.updateBackupRecord).toHaveBeenCalledWith('backup-1', expect.objectContaining({ status: 'completed' }))
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+
     test('given a tenant slug, should create backup directory at backups/{slug}/', async () => {
       const deps = makeDeps()
       const service = createBackupService(deps)

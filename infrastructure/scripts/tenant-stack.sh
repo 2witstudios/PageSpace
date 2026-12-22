@@ -87,6 +87,18 @@ compose() {
   docker compose -p "$PROJECT" -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"
 }
 
+# web, realtime and the processor do not start for a tenant without a Sentry DSN. Checked here and
+# not in the compose file, so down and status still work. Same order as Compose: environment, then file.
+require_sentry_dsn() {
+  local dsn
+  dsn="${TENANT_SENTRY_DSN-$(sed -n 's/^TENANT_SENTRY_DSN=//p' "$ENV_FILE" | tail -n 1)}"
+  dsn="$(printf '%s' "$dsn" | tr -d "\"' \r")"
+  if [[ -z "$dsn" ]]; then
+    echo "Error: TENANT_SENTRY_DSN is not set in ${ENV_FILE}. The tenant's services do not start without it. See infrastructure/UPGRADE.md" >&2
+    exit 1
+  fi
+}
+
 # Support DRY_RUN for testing
 if [[ "${DRY_RUN:-}" == "1" ]]; then
   echo "DRY_RUN: command=$COMMAND slug=$SLUG project=$PROJECT env_file=$ENV_FILE"
@@ -95,6 +107,7 @@ fi
 
 case "$COMMAND" in
   up)
+    require_sentry_dsn
     echo "Starting tenant stack: ${PROJECT}"
     compose up -d
     echo "Tenant stack ${PROJECT} started"
@@ -118,6 +131,7 @@ case "$COMMAND" in
     fi
     ;;
   upgrade)
+    require_sentry_dsn
     echo "Upgrading tenant stack: ${PROJECT}"
     if [[ -n "$IMAGE_TAG" ]]; then
       export IMAGE_TAG
