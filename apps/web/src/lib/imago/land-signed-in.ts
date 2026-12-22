@@ -99,7 +99,9 @@ export function landSignedIn(destination: string, options: LandSignedInOptions):
   }
   const location = options.location ?? window.location;
   if (isSameDocument(destination, location.href)) {
-    const href = new URL(destination, location.href).href;
+    // Fragment-free: a loop always returns to the same document, and the fragment can hold
+    // a step-up grant (`#step_up_token=…`) that must not linger in storage.
+    const href = withoutFragment(new URL(destination, location.href));
     const storage = options.storage === undefined ? sessionStorageOrNull() : options.storage;
     const now = (options.now ?? Date.now)();
     if (!claimForcedLoad(storage, href, now)) {
