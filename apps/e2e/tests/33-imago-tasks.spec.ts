@@ -319,7 +319,8 @@ test('a card dragged to another column on the Board stays there across a reload'
   // after it picks the card up, so a key that lands before then changes nothing: a step
   // presses again only while the announcement has not moved at all.
   const handle = card(column(page, 'To Do'), 'Order banners').getByRole('button', { name: 'Drag Order banners', exact: true });
-  const live = page.locator('[id^="DndLiveRegion"]');
+  // The board's own live region: the tab bar keeps its reorder announcements in its trough.
+  const live = page.locator('[id^="DndLiveRegion"]:not([data-desktop-drag] *)');
   const announced = (text: string) => expect(live).toHaveText(text);
   const step = async (key: string, from: string, to: string) => {
     for (let tries = 0; tries < 5; tries += 1) {

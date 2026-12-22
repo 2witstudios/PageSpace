@@ -25,7 +25,8 @@ vi.mock('../page-object/page-object', () => ({
 vi.mock('@/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Move dialog</p> : null) }));
 vi.mock('@/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Copy dialog</p> : null) }));
 vi.mock('@/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({
-  ShareDialog: ({ open }: { open?: boolean }) => (open ? <p>Permissions dialog</p> : null),
+  ShareDialog: ({ open, defaultTab }: { open?: boolean; defaultTab?: string }) =>
+    open ? <p>{defaultTab === 'share' ? 'Share dialog' : 'Permissions dialog'}</p> : null,
 }));
 
 import { PageHeadDialogs, openAddChild } from './page-head-dialogs';
@@ -54,6 +55,14 @@ describe('PageHeadDialogs (IMC-9.4, 9.5)', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('refreshes the Files tree the folder page and browser read, not only the page tree (IMX-6.3)', async () => {
+    show('rename');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Q1 Plan' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    await waitFor(() => expect(state.mutate).toHaveBeenCalledWith(['imago:file-tree', 'd1']));
+    expect(state.mutate).toHaveBeenCalledWith('/api/drives/d1/pages');
+  });
+
   it('Trash with pages inside offers both variants; "page only" keeps the contents', async () => {
     show('trash');
     fireEvent.click(screen.getByRole('button', { name: 'Move Page Only' }));
@@ -71,7 +80,7 @@ describe('PageHeadDialogs (IMC-9.4, 9.5)', () => {
   });
 
   it('opens Move to…, Copy to… and Permissions for the page', () => {
-    for (const [dialog, text] of [['move', 'Move dialog'], ['copy', 'Copy dialog'], ['permissions', 'Permissions dialog']] as const) {
+    for (const [dialog, text] of [['move', 'Move dialog'], ['copy', 'Copy dialog'], ['permissions', 'Permissions dialog'], ['share', 'Share dialog']] as const) {
       show(dialog);
       expect(screen.queryByText(text)).not.toBeNull();
       cleanup();

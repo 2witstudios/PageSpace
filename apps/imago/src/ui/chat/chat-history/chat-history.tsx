@@ -16,6 +16,7 @@ import { useAgentConversations } from '../use-chat-data/use-chat-data';
 import { useChatAgent } from '../use-chat-agent/use-chat-agent';
 import { historyDays, historyRowTime, untilNextDay } from './history-days';
 import { renderChatHistory, type ChatHistoryList } from './chat-history.render';
+import { useConversationMenu } from '../conversation-menu/conversation-menu';
 
 const selectConversation = (state: UiState) => state.resources.chatConversationId;
 const selectNew = (state: UiState) => state.resources.chatNew;
@@ -78,7 +79,11 @@ export function ChatHistory({ drawer = false, onPick, scope }: ChatHistoryProps 
     return { status: 'ready', days: historyDays(shown ?? [], new Date()), hasMore, loadingMore: isLoadingMore };
   })();
 
-  return renderChatHistory({
+  const menu = useConversationMenu({ agentId, activeId });
+
+  return (
+    <>
+      {renderChatHistory({
     list,
     scope,
     activeId,
@@ -91,5 +96,9 @@ export function ChatHistory({ drawer = false, onPick, scope }: ChatHistoryProps 
     onFilter: setFilter,
     timeOf: (iso) => historyRowTime(iso, new Date()),
     drawer,
-  });
+    menuFor: menu.menuFor,
+  })}
+      {menu.dialogs}
+    </>
+  );
 }

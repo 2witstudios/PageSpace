@@ -7,6 +7,7 @@ import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import {
   messageGlyphClass,
+  messageItemClass,
   messageNameClass,
   messageRowClass,
   messagesNoteClass,
@@ -62,8 +63,8 @@ describe('message row parts', () => {
     assert({
       given: 'the name, the channel glyph and a section note',
       should: 'truncate the name, keep the glyph faint and the note muted',
-      actual: [messageNameClass, messageGlyphClass, messagesNoteClass],
-      expected: ['min-w-0 flex-1 truncate', 'flex-none text-ink-faint', 'px-2 text-sm text-ink-muted'],
+      actual: [messageNameClass, messageGlyphClass, messagesNoteClass, messageItemClass],
+      expected: ['min-w-0 flex-1 truncate', 'flex-none text-ink-faint', 'px-2 text-sm text-ink-muted', 'flex items-center gap-1'],
     });
   });
 
@@ -75,6 +76,7 @@ describe('message row parts', () => {
       messageNameClass,
       messageGlyphClass,
       messagesNoteClass,
+      messageItemClass,
     ]
       .flatMap((list) => list.split(' '))
       .filter((cls, index, all) => all.indexOf(cls) === index);

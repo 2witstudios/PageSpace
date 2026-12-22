@@ -8,10 +8,17 @@ export const tabBarClass =
 export const tabControlClass =
   'flex size-head-control flex-none cursor-pointer items-center justify-center self-center rounded-md border-0 bg-transparent text-ink-muted hover:bg-fill disabled:cursor-default disabled:text-ink-faint disabled:hover:bg-transparent';
 
-/** Open pages sit as pills in the trough, with the active one raised. */
-export const tabClass = (selected: boolean): string =>
+/** The open pages themselves: the tablist, which shrinks so the tabs do. */
+export const tabListClass = 'flex min-w-0 items-center gap-1';
+
+/**
+ * Open pages sit as pills in the trough, with the active one raised. A pinned tab (IMX-6.6) is
+ * its icon alone, so it keeps its own small width.
+ */
+export const tabClass = (selected: boolean, pinned = false): string =>
   cn(
-    'group relative flex h-head-control min-w-tab-min shrink basis-tab-max items-center gap-1 rounded-lg pr-1 pl-3 text-sm',
+    'group relative flex h-head-control items-center gap-1 rounded-lg text-sm touch-callout-none',
+    pinned ? 'flex-none px-2' : 'min-w-tab-min shrink basis-tab-max pr-1 pl-3',
     selected ? 'bg-center-sheet font-semibold text-ink shadow-1' : 'text-ink-muted hover:bg-fill',
   );
 

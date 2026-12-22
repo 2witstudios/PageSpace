@@ -85,6 +85,8 @@ type TaskListRowProps = {
 function TaskListRow({ driveId, pageId, title, selected }: TaskListRowProps) {
   const { list } = useTaskList(pageId, title);
   return renderTaskListRow({
+    driveId,
+    pageId,
     href: taskHref(driveId, pageId),
     title,
     selected,

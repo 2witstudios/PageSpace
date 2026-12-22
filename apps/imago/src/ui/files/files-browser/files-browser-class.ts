@@ -39,11 +39,14 @@ export const headCellClass = 'border-b border-hairline px-2 pb-2 text-left';
 
 export const tableClass = 'w-full border-collapse text-sm';
 
-/** A row: ruled by a hairline and tinted on hover; a row still being created is faded. */
-export const rowClass = (pending: boolean, menuOpen: boolean): string =>
+/**
+ * A row (an ObjectMenuRow, so a `group` for its ⋯): ruled by a hairline and tinted on hover; a
+ * folder that dragged pages would drop into takes the soft accent; a row being created is faded.
+ */
+export const rowClass = (pending: boolean, dropTarget: boolean): string =>
   cn(
-    'group border-b border-hairline transition-colors duration-120 hover:bg-tint',
-    menuOpen && 'bg-tint',
+    'border-b border-hairline outline-none transition-colors duration-120 hover:bg-tint focus-within:bg-tint',
+    dropTarget && 'bg-accent-soft',
     pending && 'opacity-60',
   );
 
@@ -56,26 +59,26 @@ export const metaCellClass = 'h-10 whitespace-nowrap px-2 text-ink-muted';
 
 export const dateCellClass = 'h-10 whitespace-nowrap px-2 text-right tabular-nums text-ink-muted';
 
-/** The hover "…" button at the row's end; it shows on hover, focus or while its menu is open. */
-export const moreButtonClass = (open: boolean): string =>
-  cn(
-    'grid size-8 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-ink-muted transition-opacity hover:bg-fill hover:text-ink',
-    open ? 'opacity-100' : 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100',
-  );
+/** A row's or a tile's checkbox while Select multiple is on: a 16px target. */
+export const rowCheckboxClass = 'size-4 flex-none cursor-pointer accent-accent-deep';
 
 export const hintClass = 'mt-4 pl-2 text-xs text-ink-faint';
 
 export const tilesClass = 'grid grid-cols-6 gap-1';
 
-/** A tile and its "…", which sits in the tile's top-right corner. */
-export const tileShellClass = 'group relative';
+/** A tile (an ObjectMenuRow) and its ⋯, which sits in the tile's top-right corner. */
+export const tileShellClass = 'relative outline-none';
 
-export const tileMoreClass = (open: boolean): string => cn('absolute top-1 right-1', moreButtonClass(open));
+export const tileMoreClass = 'absolute top-1 right-1';
 
-export const tileClass = (selected: boolean): string =>
+/** The tile's checkbox, in its top-left corner while Select multiple is on. */
+export const tileCheckClass = 'absolute top-2 left-2';
+
+/** A tile; a folder that dragged pages would drop into takes the soft accent. */
+export const tileClass = (dropTarget: boolean): string =>
   cn(
     'flex flex-col items-center gap-2 rounded-lg px-1 pb-2 pt-2 text-ink no-underline hover:bg-tint',
-    selected && 'bg-accent-soft',
+    dropTarget && 'bg-accent-soft',
   );
 
 export const tileTitleClass =
@@ -102,14 +105,9 @@ export const dropZoneClass = (dropping: boolean): string =>
 
 export const alertClass = 'mb-3 px-2 text-sm text-status-danger';
 
-/** The row's context menu: a floating card at the pointer. */
-export const menuClass =
-  'fixed z-popover flex w-menu flex-col gap-1 rounded-lg border border-hairline bg-tint p-1 shadow-sheet';
-
-export const menuItemClass = (danger: boolean): string =>
+/** The strip's Select toggle: Select multiple on or off. */
+export const selectToggleClass = (pressed: boolean): string =>
   cn(
-    'flex h-8 w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left text-sm text-ink no-underline hover:bg-fill',
-    danger && 'text-status-danger',
+    'h-8 cursor-pointer rounded-md border-0 px-2 text-sm transition-colors',
+    pressed ? 'bg-fill text-ink' : 'bg-transparent text-ink-muted hover:text-ink',
   );
-
-export const menuSeparatorClass = 'my-1 h-px bg-hairline';

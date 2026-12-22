@@ -8,10 +8,14 @@ import { renderIcon } from '../../components/icon/icon.render';
 import { listGroupRowsClass } from '../../components/list-group/list-group-class';
 import { renderUnreadCount } from '../../components/unread-count/unread-count.render';
 import { cn } from '../../cn';
+import { ObjectMenu } from '../../components/object-menu/object-menu';
+import { ObjectMenuRow } from '../../components/object-menu/object-menu-row';
+import { objectMenuLabel, type ObjectMenuGroups } from '../../components/object-menu/object-menu-model';
 import {
   messageGlyphClass,
   messageGroupChevronClass,
   messageGroupToggleClass,
+  messageItemClass,
   messageNameClass,
   messageRowClass,
   messagesNoteClass,
@@ -27,6 +31,8 @@ export type MessageRowView = {
   readonly avatarUrl: string | null;
   /** A DM partner's `users.accountType`: `agent` draws the agent marker (Agent Signup Phase 2c). */
   readonly accountType?: string;
+  /** A DM partner's user id, for Report and Block; null when they are gone. */
+  readonly otherUserId?: string | null;
   readonly unreadCount: number;
   /** The thread open as the object. */
   readonly selected: boolean;
@@ -53,9 +59,14 @@ export type MessagesGroupView = {
   readonly notes: MessagesGroupNotes;
 };
 
+/** A row's menu entries (Open, Mark as read, Favorite, Report, Block). */
+export type MessageMenuFor = (row: MessageRowView) => ObjectMenuGroups;
+
 export type MessagesPaneRenderProps = {
   /** The channels groups first, then Direct messages. */
   readonly groups: readonly MessagesGroupView[];
+  /** Each row's object menu (IMX-6.4); without it rows are plain links. */
+  readonly menuFor?: MessageMenuFor;
 };
 
 export const channelNotes: MessagesGroupNotes = {
@@ -73,27 +84,36 @@ export const directNotes: MessagesGroupNotes = {
 /* The list stays calm, as the canvases draw it: a glyph, the name and an
    unread count, with no previews or times. The open thread is being read,
    so it draws no count; its name still carries it. */
-const renderRow = ({ id, kind, name, href, avatarUrl, accountType, unreadCount, selected }: MessageRowView): ReactNode => {
+const renderLink = ({ kind, name, href, avatarUrl, accountType, unreadCount, selected }: MessageRowView): ReactNode => {
   const unread = unreadCount > 0;
   return (
-    <li key={`${kind}:${id}`}>
-      <Link
-        href={href}
-        prefetch
-        className={messageRowClass({ selected, unread })}
-        aria-current={selected ? 'page' : undefined}
-        aria-label={unread ? `${name}, ${unreadCount} unread` : name}
-      >
-        {kind === 'channel'
-          ? renderIcon({ name: 'hash', className: messageGlyphClass })
-          : renderAvatar({ name, size: 'xs', src: avatarUrl ?? undefined })}
-        <span className={messageNameClass}>{name}</span>
-        {renderAgentMark({ accountType })}
-        {selected ? null : renderUnreadCount({ count: unreadCount })}
-      </Link>
-    </li>
+    <Link
+      href={href}
+      prefetch
+      className={messageRowClass({ selected, unread })}
+      aria-current={selected ? 'page' : undefined}
+      aria-label={unread ? `${name}, ${unreadCount} unread` : name}
+    >
+      {kind === 'channel'
+        ? renderIcon({ name: 'hash', className: messageGlyphClass })
+        : renderAvatar({ name, size: 'xs', src: avatarUrl ?? undefined })}
+      <span className={messageNameClass}>{name}</span>
+      {renderAgentMark({ accountType })}
+      {selected ? null : renderUnreadCount({ count: unreadCount })}
+    </Link>
   );
 };
+
+/** A row with a menu opens it from its ⋯, right-click, long-press, Shift+F10 and the menu key. */
+const renderRow = (row: MessageRowView, menuFor: MessageMenuFor | undefined): ReactNode =>
+  menuFor === undefined ? (
+    <li key={`${row.kind}:${row.id}`}>{renderLink(row)}</li>
+  ) : (
+    <ObjectMenuRow key={`${row.kind}:${row.id}`} as="li" className={messageItemClass}>
+      {renderLink(row)}
+      <ObjectMenu label={objectMenuLabel(row.name)} groups={menuFor(row)} />
+    </ObjectMenuRow>
+  );
 
 /** The Messages head's + : a new conversation, which the /dm/new page starts. */
 export function renderNewMessageLink(href = '/dm/new'): ReactNode {
@@ -110,7 +130,7 @@ const hiddenUnread = (section: MessagesSectionView): number =>
     ? section.rows.reduce((total, row) => total + (row.selected ? 0 : row.unreadCount), 0)
     : 0;
 
-const renderBody = (section: MessagesSectionView, notes: MessagesGroupNotes): ReactNode => {
+const renderBody = (section: MessagesSectionView, notes: MessagesGroupNotes, menuFor: MessageMenuFor | undefined): ReactNode => {
   if (section.status === 'loading') return <p role="status" className={messagesNoteClass}>{notes.loading}</p>;
   if (section.status === 'error')
     return (
@@ -120,11 +140,11 @@ const renderBody = (section: MessagesSectionView, notes: MessagesGroupNotes): Re
       </>
     );
   if (section.rows.length === 0) return <p className={messagesNoteClass}>{notes.empty}</p>;
-  return <ul className={listGroupRowsClass}>{section.rows.map(renderRow)}</ul>;
+  return <ul className={listGroupRowsClass}>{section.rows.map((row) => renderRow(row, menuFor))}</ul>;
 };
 
 /** A group's label is its fold control; folded, it carries what unread the group hides. */
-const renderGroup = ({ key, label, open, toggle, section, notes }: MessagesGroupView): ReactNode => {
+const renderGroup = ({ key, label, open, toggle, section, notes }: MessagesGroupView, menuFor: MessageMenuFor | undefined): ReactNode => {
   const hidden = open ? 0 : hiddenUnread(section);
   return (
     <section key={key} aria-label={label}>
@@ -141,7 +161,7 @@ const renderGroup = ({ key, label, open, toggle, section, notes }: MessagesGroup
           {renderUnreadCount({ count: hidden })}
         </button>
       </h2>
-      {open ? renderBody(section, notes) : null}
+      {open ? renderBody(section, notes, menuFor) : null}
     </section>
   );
 };
@@ -153,6 +173,6 @@ const renderGroup = ({ key, label, open, toggle, section, notes }: MessagesGroup
  * folds from its sentence-case label (myimago ADR 0029 decision 11), with a
  * note when it has no rows.
  */
-export function renderMessagesPane({ groups }: MessagesPaneRenderProps): ReactNode {
-  return <div className="flex flex-col gap-2">{groups.map(renderGroup)}</div>;
+export function renderMessagesPane({ groups, menuFor }: MessagesPaneRenderProps): ReactNode {
+  return <div className="flex flex-col gap-2">{groups.map((group) => renderGroup(group, menuFor))}</div>;
 }

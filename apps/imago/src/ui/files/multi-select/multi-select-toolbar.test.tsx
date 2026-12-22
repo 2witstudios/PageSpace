@@ -19,6 +19,7 @@ const selection = (overrides: Partial<MultiSelection> = {}): MultiSelection => (
   selectedIds: new Set(['a', 'b', 'c']),
   pageIds: ['a', 'b', 'c'],
   rowSelection: undefined,
+  enter: vi.fn(),
   exit: vi.fn(),
   clear: vi.fn(),
   ...overrides,

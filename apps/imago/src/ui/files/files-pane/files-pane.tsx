@@ -79,7 +79,7 @@ export function FilesPane({ driveId, createDriveId, scope, selectedPageId, varia
       {favorites.length === 0 ? null : (
         <PaneGroup label="Favorites" stateKey={`${controlsKey}:Favorites`}>
           {favorites.map((page) => (
-            <PaneRow key={page.id} href={withAllDrives(drivePageHref(page.driveId, page.id), allDrives)} title={page.title} type={page.type} current={page.id === selectedPageId} imago={page.id === imagoPageId} meta={driveName(page.driveId)} roomy={roomy} />
+            <PaneRow key={page.id} driveId={page.driveId} pageId={page.id} href={withAllDrives(drivePageHref(page.driveId, page.id), allDrives)} title={page.title} type={page.type} current={page.id === selectedPageId} imago={page.id === imagoPageId} meta={driveName(page.driveId)} roomy={roomy} />
           ))}
         </PaneGroup>
       )}
@@ -88,6 +88,8 @@ export function FilesPane({ driveId, createDriveId, scope, selectedPageId, varia
           {recents.map((page) => (
             <PaneRow
               key={page.id}
+              driveId={page.driveId}
+              pageId={page.id}
               href={withAllDrives(drivePageHref(page.driveId, page.id), allDrives)}
               title={page.title}
               type={page.type}

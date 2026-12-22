@@ -15,6 +15,7 @@ import {
   type MessagesSectionView,
 } from './messages-pane.render';
 import { useCollapsedGroups } from './useCollapsedGroups';
+import { useMessageMenu } from '../message-menu/message-menu';
 
 export type MessagesPaneProps = {
   /** The current drive; null on the user-level /dm routes. */
@@ -45,6 +46,7 @@ const directRow = (thread: DirectThread, selectedConversationId: string | null, 
   href: withDmScope(`/dm/${segment(thread.id)}`, driveId),
   avatarUrl: thread.avatarUrl,
   ...withAccountType('accountType', thread.accountType),
+  otherUserId: thread.otherUserId,
   unreadCount: thread.unreadCount,
   selected: thread.id === selectedConversationId,
 });
@@ -126,7 +128,13 @@ function DrivePane({ driveId, selectedPageId, selectedConversationId }: Selectio
   const fold = { collapsed, toggle };
   const channels = useDriveGroups(driveId, selectedPageId, fold);
   const direct = useDirectGroup(selectedConversationId, fold, driveId);
-  return renderMessagesPane({ groups: [...channels, direct] });
+  const menu = useMessageMenu({ driveId, selectedConversationId });
+  return (
+    <>
+      {renderMessagesPane({ groups: [...channels, direct], menuFor: menu.menuFor })}
+      {menu.dialogs}
+    </>
+  );
 }
 
 function AllDrivesPane({ selectedPageId, selectedConversationId }: SelectionProps) {
@@ -134,5 +142,11 @@ function AllDrivesPane({ selectedPageId, selectedConversationId }: SelectionProp
   const fold = { collapsed, toggle };
   const channels = useAllDriveGroups(selectedPageId, fold);
   const direct = useDirectGroup(selectedConversationId, fold, null);
-  return renderMessagesPane({ groups: [...channels, direct] });
+  const menu = useMessageMenu({ driveId: null, selectedConversationId });
+  return (
+    <>
+      {renderMessagesPane({ groups: [...channels, direct], menuFor: menu.menuFor })}
+      {menu.dialogs}
+    </>
+  );
 }
