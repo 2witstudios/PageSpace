@@ -1,11 +1,13 @@
 /*
- * The one-time card after the switch (IMX-1.8): a raised glass card in the
- * bottom corner, out of the way of the work. It rises in once through
+ * The one-time card after the switch (IMX-1.8): a raised glass card at the
+ * bottom left, just beside the rail, so it never covers the docked Imago
+ * pane's composer at the bottom right. On a phone it sits at the top, below
+ * the notch and status bar (phone-safe-float-top). It rises in once through
  * @starting-style on the pane ease; reduced motion cuts the transition to
  * nothing (globals.css), and motion-reduce drops it here as well.
  */
 export const switchNoticeClass =
-  'fixed right-4 bottom-4 z-popover flex w-full max-w-notice flex-col gap-3 rounded-xl border border-hairline p-4 shadow-3 surface-glass-raised transition duration-320 ease-pane starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none phone:top-4 phone:right-4 phone:bottom-auto phone:left-4 phone:w-auto';
+  'fixed bottom-4 left-rail-width ml-4 z-popover flex w-full max-w-notice flex-col gap-3 rounded-xl border border-hairline p-4 shadow-3 surface-glass-raised transition duration-320 ease-pane starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none phone:right-4 phone:bottom-auto phone:left-4 phone:ml-0 phone:w-auto phone:phone-safe-float-top';
 
 export const switchNoticeHeadClass = 'flex items-start gap-2';
 

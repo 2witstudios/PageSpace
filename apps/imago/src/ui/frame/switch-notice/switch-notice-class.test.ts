@@ -35,6 +35,21 @@ describe('switch notice classes', () => {
     });
   });
 
+  test('the placement', () => {
+    const list = classes.switchNoticeClass.split(' ');
+    assert({
+      given: 'the card on a desktop and on a phone',
+      should: "sit bottom left beside the rail, clear of the docked Imago pane's composer, and below a phone's notch",
+      actual: [
+        ['bottom-4', 'left-rail-width', 'ml-4'].every((cls) => list.includes(cls)),
+        list.some((cls) => cls === 'right-4'),
+        list.includes('phone:phone-safe-float-top'),
+        list.includes('phone:top-4'),
+      ],
+      expected: [true, false, true, false],
+    });
+  });
+
   test('the entrance', () => {
     assert({
       given: 'the card',
