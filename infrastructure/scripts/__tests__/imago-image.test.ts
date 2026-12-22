@@ -193,8 +193,8 @@ describe('docker-compose.yml imago service', () => {
     expect(imago.environment).toContain('IMAGO_ENABLED=${IMAGO_ENABLED:-true}');
   });
 
-  it('given NEXT_PUBLIC_IMAGO_ENABLED in .env, should bake it into the web build, on by default (IMX-2.4)', () => {
-    expect(compose.services.web.build?.args).toContain('NEXT_PUBLIC_IMAGO_ENABLED=${NEXT_PUBLIC_IMAGO_ENABLED:-true}');
+  it('given NEXT_PUBLIC_IMAGO_ENABLED in .env, should bake it into the web build, following IMAGO_ENABLED by default (IMX-2.4)', () => {
+    expect(compose.services.web.build?.args).toContain('NEXT_PUBLIC_IMAGO_ENABLED=${NEXT_PUBLIC_IMAGO_ENABLED:-${IMAGO_ENABLED:-true}}');
   });
 
   it("given one IMAGO_ENABLED, should switch web's redirect with the imago service, and ship the Imago sign-in look (IMX-2.4)", () => {
@@ -220,8 +220,8 @@ describe('docker-compose.yml imago service', () => {
 });
 
 describe('on-prem env template and upgrade note (IMX-2.4)', () => {
-  it.each(['IMAGO_ENABLED=true', 'NEXT_PUBLIC_IMAGO_ENABLED=true', 'NEXT_PUBLIC_IMAGO_V3_AUTH=true'])(
-    'given .env.onprem.example, should set %s',
+  it.each(['IMAGO_ENABLED=true', '# NEXT_PUBLIC_IMAGO_ENABLED=true', 'NEXT_PUBLIC_IMAGO_V3_AUTH=true'])(
+    'given .env.onprem.example, should have the line %s',
     (line) => {
       expect(read('.env.onprem.example').split('\n')).toContain(line);
     },
@@ -233,6 +233,7 @@ describe('on-prem env template and upgrade note (IMX-2.4)', () => {
     expect(section).toContain('docker compose up -d --build');
     expect(section).toContain('IMAGO_ENABLED=false');
     expect(section).toContain('WEB_APP_URL');
+    expect(section).toContain('run --rm migrate bun scripts/backfill-imago-agents.ts');
   });
 });
 

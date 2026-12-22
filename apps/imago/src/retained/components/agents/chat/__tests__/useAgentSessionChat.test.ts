@@ -101,6 +101,10 @@ vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn() },
 }));
 
+const imago = vi.hoisted(() => ({ pageId: null as string | null }));
+vi.mock('@/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoPageId: () => imago.pageId }));
+
+import { useDesktopMcpStore } from '@/lib/native/desktop/desktop-mcp';
 import { useConversationMessagesStore } from '@/retained/stores/useConversationMessagesStore';
 import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
 import { usePendingStreamsStore } from '@/retained/stores/usePendingStreamsStore';
@@ -131,6 +135,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   chat.capturedConfigs.length = 0;
   chat.state.status = 'ready';
+  imago.pageId = null;
+  useDesktopMcpStore.setState({ isDesktop: false, servers: [], tools: [] });
   multiplayer.calls.length = 0;
   activeStream.remoteStreams = [];
   useConversationMessagesStore.setState({ byConversationId: {} });
@@ -207,6 +213,26 @@ describe('useAgentSessionChat', () => {
     );
     expect(options.body).not.toHaveProperty('sessionId');
     expect(options.body).not.toHaveProperty('machineId');
+  });
+
+  it.each([
+    ['Imago itself', true],
+    ['any other agent, whose page may be someone else’s', false],
+  ])('IMX-2.1: sends this computer’s MCP tools to %s: %s', async (_who, isImago) => {
+    const { agent, conversationId } = ids(`mcp-${isImago}`);
+    const tool = { name: 'read', description: '', serverName: 'files', inputSchema: { type: 'object' as const, properties: {} } };
+    useDesktopMcpStore.setState({ isDesktop: true, servers: ['files'], tools: [tool] });
+    imago.pageId = isImago ? agent.id : 'another-page';
+    conversationMessagesActions.seedConversation(conversationId);
+
+    const { result } = renderHook(() => useAgentSessionChat({ agent, conversationId }));
+    await act(async () => {
+      await result.current.handleSend('list my files');
+    });
+
+    const [, , options] = chat.instance.sendMessage.mock.calls[0] as unknown as [UIMessage, string, { body: Record<string, unknown> }];
+    expect(options.body.mcpTools).toEqual(isImago ? [tool] : undefined);
+    expect(result.current.mcpComposer?.showMcp).toBe(isImago);
   });
 
   it('does not send on empty/whitespace-only text', async () => {

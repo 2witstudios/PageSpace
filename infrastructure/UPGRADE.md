@@ -18,7 +18,8 @@ emits everything below.
 The root `docker-compose.yml` now opens PageSpace in Imago. Web serves it at
 `/imago` on its own address (it proxies to the `imago` service), and signed-in
 `/dashboard` page loads, bookmarks included, open the matching Imago screen.
-There is no data change.
+There are no new migrations, but accounts that last signed in before the Imago
+agents shipped need the agent backfill in step 3.
 
 - **Self-host (root `docker-compose.yml`):**
   1. Check that `WEB_APP_URL` in `.env` is the address people open, for example
@@ -26,14 +27,25 @@ There is no data change.
      Unset, it uses `NEXT_PUBLIC_APP_URL`, then `http://localhost:3000`.
   2. Rebuild, because the proxy and the sign-in look are baked into the images:
      `docker compose up -d --build`
-  3. Check it: `curl -fsS http://localhost:3000/imago/api/health`
+  3. Give every existing account its Imago agent. Sign-in does this too, but people
+     who are still signed in would otherwise find no chat behind some Imago links:
+
+     ```bash
+     docker compose run --rm migrate bun scripts/backfill-imago-agents.ts --dry-run
+     docker compose run --rm migrate bun scripts/backfill-imago-agents.ts
+     ```
+
+     It is safe to repeat. `ENCRYPTION_KEY` must be set in `.env`; see
+     [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
+  4. Check it: `curl -fsS http://localhost:3000/imago/api/health`
   - If your `.env` sets `IMAGO_ENABLED`, `NEXT_PUBLIC_IMAGO_ENABLED` or
     `NEXT_PUBLIC_IMAGO_V3_AUTH`, your value still wins; remove it to get the
     default. `WEB_IMAGO_ENABLED` is no longer read: delete it.
   - The `imago` service must be running. If you start services by name, add it.
 - **To stay on classic:** set `IMAGO_ENABLED=false` in `.env` and run
-  `docker compose up -d`. Classic's "Try Imago" link then does nothing; to hide
-  it, set `NEXT_PUBLIC_IMAGO_ENABLED=false` and rebuild web. One person can switch their
+  `docker compose up -d --build`. Rebuilding also hides classic's "Try Imago"
+  link, unless `.env` sets `NEXT_PUBLIC_IMAGO_ENABLED=true` (delete that line);
+  without a rebuild the link stays and does nothing. One person can switch their
   own browser with **Classic PageSpace** in Imago's avatar menu.
 - **Your own reverse proxy:** nothing to add; a catch-all to web covers `/imago`.
   Port 3006 no longer needs to be reachable, and

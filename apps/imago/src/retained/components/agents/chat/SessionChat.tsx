@@ -289,6 +289,7 @@ export function SessionChatView({
         onClearQueued={chat.clearQueuedSends}
         onCancelQueue={chat.cancelQueuedDrain}
         isQueueFull={chat.isQueueFull}
+        {...chat.mcpComposer}
       />
     </>
   );

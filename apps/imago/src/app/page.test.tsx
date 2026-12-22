@@ -8,10 +8,14 @@ import { getURLFromRedirectError } from 'next/dist/client/components/redirect';
 const getViewer = vi.hoisted(() => vi.fn());
 const getHomeDrive = vi.hoisted(() => vi.fn());
 const provisionHomeDriveIfNeeded = vi.hoisted(() => vi.fn());
+const hasLiveImagoAgent = vi.hoisted(() => vi.fn());
+const provisionImagoAgents = vi.hoisted(() => vi.fn());
 const request = vi.hoisted(() => ({ headers: new Headers() }));
 vi.mock('@/lib/auth/get-viewer', () => ({ getViewer }));
 vi.mock('@pagespace/lib/services/drive-service', () => ({ getHomeDrive }));
 vi.mock('@pagespace/lib/onboarding/home-drive', () => ({ provisionHomeDriveIfNeeded }));
+vi.mock('@pagespace/lib/agents/provision-imago-agents', () => ({ hasLiveImagoAgent, provisionImagoAgents }));
+vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { ai: { error: vi.fn() } } }));
 vi.mock('next/headers', () => ({ headers: async () => request.headers }));
 
 const { default: ImagoIndex } = await import('./page');
@@ -30,6 +34,8 @@ describe('imago index page', () => {
     getViewer.mockReset();
     getHomeDrive.mockReset();
     provisionHomeDriveIfNeeded.mockReset();
+    hasLiveImagoAgent.mockReset().mockResolvedValue(true);
+    provisionImagoAgents.mockReset();
     request.headers = new Headers({ host: 'pagespace.ai', 'x-forwarded-proto': 'https' });
     getViewer.mockResolvedValue({ userId: 'user-1', role: 'user', sessionId: 'session-1' });
     vi.stubEnv('WEB_APP_URL', 'https://pagespace.ai');
@@ -58,8 +64,33 @@ describe('imago index page', () => {
     assert({
       given: 'a signed-in viewer who owns a Home drive',
       should: 'send them to that drive’s chat (Next adds the /imago basePath), provisioning nothing',
-      actual: [await destination(), getHomeDrive.mock.calls, provisionHomeDriveIfNeeded.mock.calls.length],
-      expected: ['/home-1?scope=all', [['user-1']], 0],
+      actual: [await destination(), getHomeDrive.mock.calls, provisionHomeDriveIfNeeded.mock.calls.length, provisionImagoAgents.mock.calls.length],
+      expected: ['/home-1?scope=all', [['user-1']], 0, 0],
+    });
+  });
+
+  test('a Home drive with no Imago in it', async () => {
+    getHomeDrive.mockResolvedValue({ id: 'home-1', kind: 'HOME', ownerId: 'user-1' });
+    hasLiveImagoAgent.mockResolvedValue(false);
+
+    assert({
+      given: 'a session older than the Imago agents, kept alive by a refresh that provisions nothing',
+      should: 'give them Imago before opening the chat, which has no agent to open otherwise',
+      actual: [await destination(), provisionImagoAgents.mock.calls],
+      expected: ['/home-1?scope=all', [['user-1']]],
+    });
+  });
+
+  test('an Imago that cannot be provisioned', async () => {
+    getHomeDrive.mockResolvedValue({ id: 'home-1', kind: 'HOME', ownerId: 'user-1' });
+    hasLiveImagoAgent.mockResolvedValue(false);
+    provisionImagoAgents.mockRejectedValue(new Error('database down'));
+
+    assert({
+      given: 'a failure to add Imago to an existing Home',
+      should: 'still open their Home, as sign-in does',
+      actual: await destination(),
+      expected: '/home-1?scope=all',
     });
   });
 

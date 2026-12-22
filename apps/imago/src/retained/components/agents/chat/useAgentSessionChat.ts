@@ -57,6 +57,8 @@ import { useAgentChannelMultiplayer } from '@/retained/hooks/useAgentChannelMult
 import { useActiveStream, useConversationActiveStream } from '@/retained/hooks/useActiveStream';
 import { useStopStream } from '@/retained/hooks/useStopStream';
 import { useAuth } from '@/retained/hooks/useAuth';
+import { useDesktopMcp, type McpComposerProps } from '@/lib/native/desktop/desktop-mcp';
+import { useImagoPageId } from '@/ui/chat/use-chat-data/use-chat-data';
 import { useRouteAddress } from '@/ui/frame/drives/use-section-scope';
 import { useAssistantSettingsStore } from '@/retained/stores/useAssistantSettingsStore';
 import type { PendingStream } from '@/retained/stores/usePendingStreamsStore';
@@ -108,6 +110,8 @@ export interface UseAgentSessionChatReturn {
   errorCause: AIErrorCause | null;
   dismissError: () => void;
   askUserAnswering: UseAnswerAskUserResult;
+  /** The composer's local MCP servers section (the desktop app). */
+  mcpComposer?: McpComposerProps;
 }
 
 export function useAgentSessionChat({
@@ -187,6 +191,10 @@ export function useAgentSessionChat({
   const showPageTree = useAssistantSettingsStore((state) => state.showPageTree);
   const writeMode = useAssistantSettingsStore((state) => state.writeMode);
 
+  // Only Imago itself gets this computer's tools; see useDesktopMcp.
+  const imagoPageId = useImagoPageId();
+  const { tools: mcpTools, composer: mcpComposer } = useDesktopMcp(conversationId, agent.id === imagoPageId);
+
   // Shared by handleSend and the ask_user answer path (submitting an answer
   // re-invokes the chat with the same per-request body a fresh send would use).
   const buildBody = useCallback(
@@ -203,6 +211,7 @@ export function useAgentSessionChat({
         systemPrompt: agent.systemPrompt,
         enabledTools: agent.enabledTools,
         contextRef: buildContextRef(stageHref),
+        mcpTools,
       }),
     [
       agent.id,
@@ -216,6 +225,7 @@ export function useAgentSessionChat({
       imageGenEnabled,
       showPageTree,
       stageHref,
+      mcpTools,
     ],
   );
 
@@ -374,5 +384,6 @@ export function useAgentSessionChat({
     errorCause,
     dismissError,
     askUserAnswering,
+    mcpComposer,
   };
 }

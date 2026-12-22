@@ -15,6 +15,8 @@ import { ChatAttachmentsProvider } from './chat-attachments';
 import { useDriveStore } from '@/retained/hooks/useDrive';
 import { useParams } from 'next/navigation';
 import { useAuth } from '@/retained/hooks/useAuth';
+import { DesktopMcpSync } from '@/lib/native/desktop/desktop-mcp';
+import { DesktopNotifications } from '@/lib/native/desktop/desktop-notifications';
 import { useAppleTransactionObserver } from '@/retained/hooks/useAppleTransactionObserver';
 
 /** Retained feature providers only: never the classic Layout or global chat. */
@@ -52,6 +54,8 @@ export function RetainedProvider({ children, homeDriveId }: { children: ReactNod
       <WorkspaceNodesListener />
       <DerivedStreamingRegistrations />
       <StreamingBridge />
+      <DesktopMcpSync />
+      <DesktopNotifications />
       <div id="retained-portals" className={`retained-ui${dark ? ' dark' : ''}`}>
         <QuickCreatePalette homeDriveId={homeDriveId} />
         <Toaster />

@@ -9,6 +9,7 @@ vi.mock('electron', () => ({
   session: {
     defaultSession: {
       cookies: {
+        get: vi.fn(async () => []),
         set: vi.fn(),
       },
       clearStorageData: vi.fn(),
