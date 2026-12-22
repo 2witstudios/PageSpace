@@ -18,6 +18,7 @@ import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
+import { encryptField } from '@pagespace/lib/encryption/field-crypto';
 import { BUILTIN_AGENTS } from '@pagespace/lib/agents/builtin-agents';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
@@ -91,6 +92,10 @@ describe('GET /api/user/builtin-agents (integration)', () => {
 
   it('given a Home drive with no agent, should provision it once, recorded as created by the viewer (IMX-2.4)', async () => {
     const user = await bareUser();
+    // Stored encrypted, as in production: naming its owner takes ENCRYPTION_KEY.
+    const encrypted = await encryptField(user.email);
+    expect(encrypted).not.toBe(user.email);
+    await db.update(users).set({ email: encrypted }).where(eq(users.id, user.id));
     await factories.createDrive(user.id, { kind: 'HOME', name: 'Home', slug: 'home' });
     const token = await sessionFor(user.id);
 
@@ -101,8 +106,7 @@ describe('GET /api/user/builtin-agents (integration)', () => {
     expect(second.pageId).toBe(first.pageId);
     const created = await db.select({ actorEmail: activityLogs.actorEmail }).from(activityLogs)
       .where(and(eq(activityLogs.pageId, first.pageId as string), eq(activityLogs.operation, 'create')));
-    expect(created).toHaveLength(1);
-    expect(created[0].actorEmail).not.toBe('unknown@system');
+    expect(created).toEqual([{ actorEmail: user.email }]);
   });
 
   it('given a viewer with no Home drive, should return nulls and write nothing', async () => {
