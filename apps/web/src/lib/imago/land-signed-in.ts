@@ -2,7 +2,24 @@ import { isCapacitorApp } from '@/lib/capacitor-bridge';
 import { isElectron } from '@/lib/utils/utils';
 
 type LandingRouter = { readonly push: (href: string) => void; readonly replace: (href: string) => void };
-type LandingLocation = { readonly assign: (url: string) => void; readonly replace: (url: string) => void };
+type LandingLocation = {
+  readonly href: string;
+  readonly assign: (url: string) => void;
+  readonly replace: (url: string) => void;
+  readonly reload: () => void;
+};
+
+const withoutFragment = (url: URL): string => url.href.slice(0, url.href.length - url.hash.length);
+
+/**
+ * A destination with a #fragment on the current document is a same-document navigation:
+ * assign/replace only scroll, so no request reaches the server (sign-in recovery on a deep
+ * link, or the emailed step-up link `/dashboard?reauthenticate=1#step_up_token=…`).
+ */
+const isSameDocument = (destination: string, current: string): boolean => {
+  const target = new URL(destination, current);
+  return target.hash !== '' && withoutFragment(target) === withoutFragment(new URL(current));
+};
 
 export type LandSignedInOptions = {
   readonly router: LandingRouter;
@@ -31,6 +48,13 @@ export function landSignedIn(destination: string, options: LandSignedInOptions):
     return;
   }
   const location = options.location ?? window.location;
+  const sameDocument = isSameDocument(destination, location.href);
+  if (sameDocument && new URL(destination, location.href).href === location.href) {
+    location.reload();
+    return;
+  }
   if (history === 'push') location.assign(destination);
   else location.replace(destination);
+  // The fragment navigation above updates the URL synchronously; reload loads it for real.
+  if (sameDocument) location.reload();
 }
