@@ -11,7 +11,7 @@ const spies = vi.hoisted(() => ({
   push: vi.fn(),
   read: vi.fn(async (_id: string) => undefined),
   assign: vi.fn(),
-  preference: { level: 'all', isLoading: false },
+  preference: { level: 'all', isSaved: true },
   stored: [] as { id: string; isRead: boolean }[],
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: spies.push }) }));
@@ -45,7 +45,7 @@ const arrive = async (notification: object, wrap: (children: ReactNode) => React
 beforeEach(() => {
   FakeNotification.shown = [];
   FakeNotification.permission = 'granted';
-  spies.preference = { level: 'all', isLoading: false };
+  spies.preference = { level: 'all', isSaved: true };
   spies.stored = [];
   vi.stubGlobal('Notification', FakeNotification);
   Object.defineProperty(window, 'electron', { configurable: true, value: { isDesktop: true } });
@@ -106,8 +106,8 @@ describe('DesktopNotifications (IMX-2.1)', () => {
 
   test.each([
     ['the window has focus', () => void vi.spyOn(document, 'hasFocus').mockReturnValue(true)],
-    ['notifications are off', () => { spies.preference = { level: 'off', isLoading: false }; }],
-    ['the saved level is still loading', () => { spies.preference = { level: 'all', isLoading: true }; }],
+    ['notifications are off', () => { spies.preference = { level: 'off', isSaved: true }; }],
+    ['the saved level is not known (loading, or its read failed)', () => { spies.preference = { level: 'all', isSaved: false }; }],
     ['permission is not granted', () => { FakeNotification.permission = 'denied'; }],
     ['it is a browser', () => void Reflect.deleteProperty(window, 'electron')],
   ])('silent when %s', async (given, arrange) => {

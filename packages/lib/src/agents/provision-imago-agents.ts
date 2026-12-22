@@ -101,17 +101,6 @@ export interface ProvisionImagoAgentsInTransactionResult extends ProvisionImagoA
   pendingActivity: ActivityLogInput[];
 }
 
-/** Whether the user's Imago page exists and is not in the trash: one indexed read, no lock. */
-export async function hasLiveImagoAgent(userId: string): Promise<boolean> {
-  const [live] = await db
-    .select({ id: pages.id })
-    .from(userBuiltinAgents)
-    .innerJoin(pages, eq(pages.id, userBuiltinAgents.pageId))
-    .where(and(eq(userBuiltinAgents.userId, userId), eq(userBuiltinAgents.key, 'imago'), eq(pages.isTrashed, false)))
-    .limit(1);
-  return live !== undefined;
-}
-
 /**
  * Provision the Imago agents in the user's existing Home drive, in its own
  * transaction. Throws when the user has no Home drive: provisioning the drive

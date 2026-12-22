@@ -22,13 +22,13 @@ const destinationOf = (notification: StoredNotification): PushDestination | null
 function DesktopNotificationListener() {
   const router = useRouter();
   const { mutate } = useSWRConfig();
-  const { level, isLoading } = useToastPreferences();
+  const { level, isSaved } = useToastPreferences();
   const markRead = useNotificationStore((state) => state.handleNotificationRead);
 
   // The socket, not the store: Imago fills the store only while the bell or its page is open.
   useSocketEvent('notification:new', (notification: StoredNotification) => {
     // Silent until the saved level is known, so someone who chose "off" never sees one.
-    if (isLoading || !isToastEligible(notification.type, level) || !isShownNotification(notification)) return;
+    if (!isSaved || !isToastEligible(notification.type, level) || !isShownNotification(notification)) return;
     if (document.hasFocus()) return;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
 

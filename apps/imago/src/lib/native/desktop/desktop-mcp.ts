@@ -27,11 +27,11 @@ const NO_TOOLS: readonly MCPToolSchema[] = [];
 export const useDesktopMcpStore = create<DesktopMcpState>(() => OFF);
 
 /** A server counts once its tools are ready too, as in classic: "running" comes slightly earlier. */
-const readyServers = (statuses: Record<string, MCPServerStatusInfo>): string[] =>
+const readyServers = (statuses: Record<string, MCPServerStatusInfo>) =>
   Object.entries(statuses)
     .filter(([, status]) => status.status === 'running' && status.toolsReady === true)
-    .map(([name]) => name)
-    .sort();
+    .map(([name, { startedAt }]) => ({ name, startedAt }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 
 /** Keeps the store in step with the desktop app. Mounted once, in the shell; inert in a browser. */
 export function DesktopMcpSync() {
@@ -41,10 +41,14 @@ export function DesktopMcpSync() {
     useDesktopMcpStore.setState({ isDesktop: true });
     let latest = 0;
     let known: string | null = null;
+    let failed = false;
 
     const apply = async (statuses: Record<string, MCPServerStatusInfo>) => {
-      const servers = readyServers(statuses);
-      const key = JSON.stringify(servers);
+      // The start times too: a restart, which may bring different tools, can fit between two
+      // of the app's status broadcasts (every 3 s) and leave the names unchanged.
+      const ready = readyServers(statuses);
+      const servers = ready.map(({ name }) => name);
+      const key = JSON.stringify(ready);
       if (key === known) return;
       known = key;
       const load = ++latest;
@@ -54,12 +58,17 @@ export function DesktopMcpSync() {
       }
       try {
         const tools = await mcp.getAvailableTools();
-        if (load === latest) useDesktopMcpStore.setState({ servers, tools });
+        if (load !== latest) return;
+        failed = false;
+        useDesktopMcpStore.setState({ servers, tools });
       } catch (error) {
         if (load !== latest) return;
         console.error('Failed to fetch MCP tools:', error);
         useDesktopMcpStore.setState({ servers, tools: [] });
-        toast.error('Failed to load MCP tools');
+        // The next broadcast tries again; say so once, not every 3 s.
+        known = null;
+        if (!failed) toast.error('Failed to load MCP tools');
+        failed = true;
       }
     };
 
@@ -110,8 +119,9 @@ export type McpComposerProps = {
 
 /**
  * What one conversation sends and shows of the local MCP servers. `allowed` is for the viewer's
- * own assistant (Imago, the Global Assistant), as in classic: any other agent page may be
- * someone else's, and must not be handed tools that run on this computer.
+ * own assistant only (Imago, the Global Assistant). Classic's dashboard sent the tools to any
+ * agent selected there; here they are withheld, because an agent page can be written or edited
+ * by someone else, and these tools run on this computer.
  */
 export function useDesktopMcp(
   conversationId: string | null,

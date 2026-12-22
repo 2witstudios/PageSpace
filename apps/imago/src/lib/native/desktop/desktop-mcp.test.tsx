@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
+import { toast } from 'sonner';
 import { useMCPStore } from '@/retained/stores/useMCPStore';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
@@ -101,6 +102,31 @@ describe('local MCP servers in Imago (IMX-2.1)', () => {
       should: 'offer tools only while ready, and fetch them once per change',
       actual: [before, during, fetches, names('c1')],
       expected: [[], ['read', 'log'], 1, []],
+    });
+  });
+
+  test('a restart between two broadcasts', async () => {
+    const app = desktop({ files: { ...up, startedAt: new Date(1) } });
+    await sync();
+    app.getAvailableTools.mockResolvedValue([tool('files', 'write')]);
+    await app.change({ files: { ...up, startedAt: new Date(2) } });
+    assert({ given: 'the same server, started again', should: 'read its tools again', actual: names('c1'), expected: ['write'] });
+  });
+
+  test('a failed read', async () => {
+    const app = desktop({});
+    await sync();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    app.getAvailableTools.mockRejectedValueOnce(new Error('ipc')).mockRejectedValueOnce(new Error('ipc'));
+    await app.change({ files: up });
+    await app.change({ files: up });
+    const failed = names('c1');
+    await app.change({ files: up });
+    assert({
+      given: 'two failed reads, then a broadcast with nothing changed',
+      should: 'recover on that broadcast, having said so once',
+      actual: [failed, names('c1'), vi.mocked(toast.error).mock.calls.length],
+      expected: [[], ['read'], 1],
     });
   });
 

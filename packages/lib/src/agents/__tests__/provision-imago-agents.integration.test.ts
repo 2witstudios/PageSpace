@@ -29,7 +29,6 @@ import { BUILTIN_AGENTS, BUILTIN_AGENT_KEYS, RETIRED_BUILTIN_AGENT_KEYS } from '
 import { ACTIVITY_CHAIN_LOCK_KEY, logActivityWithTx } from '../../monitoring/activity-logger';
 import {
   IMAGO_FOLDER_TITLE,
-  hasLiveImagoAgent,
   provisionImagoAgents,
   provisionImagoAgentsInTransaction,
 } from '../provision-imago-agents';
@@ -122,16 +121,6 @@ afterAll(async () => {
 });
 
 describe('provisionImagoAgents (real Postgres)', () => {
-  it('hasLiveImagoAgent: false before provisioning and once the page is trashed, true while it is live', async () => {
-    if (!dbAvailable) return;
-    const { user } = await userWithHome();
-    const before = await hasLiveImagoAgent(user.id);
-    const { agents } = await provisionImagoAgents(user.id);
-    const live = await hasLiveImagoAgent(user.id);
-    await db.update(pages).set({ isTrashed: true }).where(eq(pages.id, agents.imago));
-    expect([before, live, await hasLiveImagoAgent(user.id)]).toEqual([false, true, false]);
-  });
-
   it('given a Home drive, should create the registry agents directly under Home and record their pointers', async () => {
     if (!dbAvailable) return;
     const { user, home } = await userWithHome();

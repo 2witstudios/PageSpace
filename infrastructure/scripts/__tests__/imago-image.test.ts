@@ -234,6 +234,8 @@ describe('on-prem env template and upgrade note (IMX-2.4)', () => {
     expect(section).toContain('IMAGO_ENABLED=false');
     expect(section).toContain('WEB_APP_URL');
     expect(section).toContain('run --rm migrate bun scripts/backfill-imago-agents.ts');
+    // Imago must not be live before accounts have their agent.
+    expect(section.indexOf('backfill-imago-agents.ts')).toBeLessThan(section.indexOf('4. Start:'));
   });
 });
 

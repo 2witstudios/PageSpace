@@ -25,10 +25,9 @@ agents shipped need the agent backfill in step 3.
   1. Check that `WEB_APP_URL` in `.env` is the address people open, for example
      `https://pagespace.example.com`. Imago builds its sign-in redirects on it.
      Unset, it uses `NEXT_PUBLIC_APP_URL`, then `http://localhost:3000`.
-  2. Rebuild, because the proxy and the sign-in look are baked into the images:
-     `docker compose up -d --build`
-  3. Give every existing account its Imago agent. Sign-in does this too, but people
-     who are still signed in would otherwise find no chat behind some Imago links:
+  2. Build the new images (the proxy and the sign-in look are baked in) and
+     migrate: `docker compose build && docker compose run --rm migrate`
+  3. Before starting them, give every existing account its Imago agent:
 
      ```bash
      docker compose run --rm migrate bun scripts/backfill-imago-agents.ts --dry-run
@@ -37,7 +36,8 @@ agents shipped need the agent backfill in step 3.
 
      It is safe to repeat. `ENCRYPTION_KEY` must be set in `.env`; see
      [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
-  4. Check it: `curl -fsS http://localhost:3000/imago/api/health`
+  4. Start: `docker compose up -d`
+  5. Check it: `curl -fsS http://localhost:3000/imago/api/health`
   - If your `.env` sets `IMAGO_ENABLED`, `NEXT_PUBLIC_IMAGO_ENABLED` or
     `NEXT_PUBLIC_IMAGO_V3_AUTH`, your value still wins; remove it to get the
     default. `WEB_IMAGO_ENABLED` is no longer read: delete it.
