@@ -24,15 +24,19 @@ longer exist, and tenants get Imago from the web image they already run.
   the tenant's usual `docker compose -f … -p …` options:
   1. Append `IMAGO_ENABLED=true` to the tenant's `.env`, or `IMAGO_ENABLED=false` to keep that
      tenant on classic. `/imago` then answers 404 and steps 3 and 5 do not apply.
-  2. Pull and migrate: `docker compose pull && docker compose run --rm migrate`
+  2. Update `docker-compose.tenant.yml` to this release, then pull and migrate:
+     `docker compose pull && docker compose run --rm migrate`. If the migration stops with
+     `agent_workspaces drive backfill (0411)`, run step 3 (also on a tenant staying on classic),
+     then migrate again; see
+     [Every agent session has a drive](#2026-12--every-agent-session-has-a-drive-imx-50-migration-0411).
   3. Before starting web, give every existing account its Imago agent. It is safe to repeat; see
      [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
-     The migrate service has no `ENCRYPTION_KEY`, so pass it in from the tenant's `.env`:
+     It needs `ENCRYPTION_KEY`, which this release's `migrate` service passes from the tenant's
+     `.env`:
 
      ```bash
-     export ENCRYPTION_KEY="$(grep '^ENCRYPTION_KEY=' .env | cut -d= -f2-)"
-     docker compose run --rm -e ENCRYPTION_KEY migrate bun scripts/backfill-imago-agents.ts --dry-run
-     docker compose run --rm -e ENCRYPTION_KEY migrate bun scripts/backfill-imago-agents.ts
+     docker compose run --rm migrate bun scripts/backfill-imago-agents.ts --dry-run
+     docker compose run --rm migrate bun scripts/backfill-imago-agents.ts
      ```
   4. Start: `docker compose up -d --remove-orphans web`, then `docker compose up -d`
   5. Check it, signed out: `curl -sI https://<slug>.pagespace.ai/imago` redirects to sign-in. A

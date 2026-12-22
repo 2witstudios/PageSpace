@@ -195,3 +195,26 @@ describe('Imago ESLint: paths relative to /imago', () => {
     });
   });
 });
+
+// Middleware runs on the Edge runtime and imports two of Imago's files. The Imago blocks set
+// `no-restricted-imports` too, and in flat config the last matching block wins.
+describe('Imago ESLint: files middleware imports', () => {
+  test('server-only imports', async () => {
+    const reported = async (filePath: string) => {
+      const [result] = await eslint.lintText(
+        "import '@pagespace/db/db';\nimport '@/lib/auth';\n",
+        { filePath },
+      );
+      return result.messages.filter(({ ruleId }) => ruleId === 'no-restricted-imports').length;
+    };
+
+    assert({
+      given: 'the database and the auth barrel imported by each of them',
+      should: 'report both imports in both files',
+      actual: await Promise.all(
+        ['src/imago/routing/base-path.ts', 'src/imago/lib/auth/sign-in-url.ts'].map(reported),
+      ),
+      expected: [2, 2],
+    });
+  });
+});

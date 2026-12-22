@@ -165,76 +165,6 @@ const eslintConfig = [
     },
   },
   {
-    // Edge-runtime import graph: middleware.ts and every module it
-    // (transitively) imports compiles for the Edge runtime, where db access
-    // and @pagespace/lib's Node-only logger crash at request time — the
-    // 2026-07-07 prod outage. The next.config.ts edge build guard is the
-    // backstop; this rule surfaces the mistake in the editor/lint instead of
-    // at build. Keep this file list in sync with middleware.ts's imports.
-    files: [
-      "src/middleware.ts",
-      "src/middleware/monitoring.ts",
-      "src/middleware/security-headers.ts",
-      "src/lib/auth/origin-validation.ts",
-      "src/lib/auth/cookie-config.ts",
-      "src/lib/auth/token-prefixes.ts",
-      "src/lib/logging/edge-logger.ts",
-      "src/lib/request-id/request-id.ts",
-      "src/lib/monitoring/ingest-sanitizer.ts",
-      "src/lib/well-known/rewrites.ts",
-      "src/lib/security/edge-client-ip.ts",
-      "src/lib/auth/native-shell.ts",
-      "src/lib/imago/dashboard-redirect.ts",
-      "src/imago/routing/base-path.ts",
-      "src/imago/lib/auth/sign-in-url.ts",
-    ],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          // `paths` entries match the exact specifier only — required for the
-          // @/lib/auth barrel ban, since a gitignore-style `group` pattern
-          // would also match the allowed leaf modules under @/lib/auth/*.
-          paths: [
-            {
-              name: "@/lib/auth",
-              message:
-                "Edge-runtime middleware graph: the @/lib/auth barrel drags in db + sessions + permissions. Import the specific leaf (e.g. @/lib/auth/token-prefixes, @/lib/auth/origin-validation).",
-            },
-            {
-              name: "@/lib/auth/index",
-              message:
-                "Edge-runtime middleware graph: the @/lib/auth barrel drags in db + sessions + permissions. Import the specific leaf (e.g. @/lib/auth/token-prefixes, @/lib/auth/origin-validation).",
-            },
-          ],
-          patterns: [
-            {
-              group: ["@pagespace/db", "@pagespace/db/*"],
-              message:
-                "Edge-runtime middleware graph: no database access. Persist via the /api/internal/monitoring/ingest route (Node runtime) instead.",
-            },
-            {
-              // Everything under @pagespace/lib except the pure leaves the
-              // edge build legitimately bundles: api-contract-version (a
-              // constant, security-headers.ts) and the two dev-preview leaves
-              // middleware.ts / security-headers.ts read to recognise a
-              // preview host — preview-host (string functions only) and
-              // dev-preview-env (process.env reads only; no logger, no db) —
-              // and imago/imago-routes (the classic→Imago route map and the
-              // runtime IMAGO_ENABLED read; no imports at all),
-              // and security/storage-csp-sources (string functions only).
-              // Anything new added here must stay import-free of Node APIs;
-              // next.config.ts's edgeNodeOnlyGuard is the build-time backstop.
-              regex: "^@pagespace/lib(?!/api-contract-version$)(?!/services/sandbox/preview/preview-host$)(?!/services/sandbox/preview/dev-preview-env$)(?!/imago/imago-routes$)(?!/security/storage-csp-sources$)(/.*)?$",
-              message:
-                "Edge-runtime middleware graph: @pagespace/lib is Node-only (logger uses os/process.on; many leaves import the db). Use edge-safe leaf modules under apps/web/src, e.g. @/lib/logging/edge-logger.",
-            },
-          ],
-        },
-      ],
-    },
-  },
-  {
     // AI stream surfaces: a stale closure here is not a re-render bug, it is a RUNAWAY AGENT.
     //
     // Streams are server-owned and deliberately survive a client disconnect, so the only thing
@@ -480,6 +410,78 @@ const eslintConfig = [
           },
         ],
       },
+    },
+  },
+  {
+    // Edge-runtime import graph: middleware.ts and every module it
+    // (transitively) imports compiles for the Edge runtime, where db access
+    // and @pagespace/lib's Node-only logger crash at request time — the
+    // 2026-07-07 prod outage. The next.config.ts edge build guard is the
+    // backstop; this rule surfaces the mistake in the editor/lint instead of
+    // at build. Keep this file list in sync with middleware.ts's imports.
+    // Must stay after the Imago blocks: they set the same rule for src/imago,
+    // and in flat config the last match replaces the earlier one.
+    files: [
+      "src/middleware.ts",
+      "src/middleware/monitoring.ts",
+      "src/middleware/security-headers.ts",
+      "src/lib/auth/origin-validation.ts",
+      "src/lib/auth/cookie-config.ts",
+      "src/lib/auth/token-prefixes.ts",
+      "src/lib/logging/edge-logger.ts",
+      "src/lib/request-id/request-id.ts",
+      "src/lib/monitoring/ingest-sanitizer.ts",
+      "src/lib/well-known/rewrites.ts",
+      "src/lib/security/edge-client-ip.ts",
+      "src/lib/auth/native-shell.ts",
+      "src/lib/imago/dashboard-redirect.ts",
+      "src/imago/routing/base-path.ts",
+      "src/imago/lib/auth/sign-in-url.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          // `paths` entries match the exact specifier only — required for the
+          // @/lib/auth barrel ban, since a gitignore-style `group` pattern
+          // would also match the allowed leaf modules under @/lib/auth/*.
+          paths: [
+            {
+              name: "@/lib/auth",
+              message:
+                "Edge-runtime middleware graph: the @/lib/auth barrel drags in db + sessions + permissions. Import the specific leaf (e.g. @/lib/auth/token-prefixes, @/lib/auth/origin-validation).",
+            },
+            {
+              name: "@/lib/auth/index",
+              message:
+                "Edge-runtime middleware graph: the @/lib/auth barrel drags in db + sessions + permissions. Import the specific leaf (e.g. @/lib/auth/token-prefixes, @/lib/auth/origin-validation).",
+            },
+          ],
+          patterns: [
+            {
+              group: ["@pagespace/db", "@pagespace/db/*"],
+              message:
+                "Edge-runtime middleware graph: no database access. Persist via the /api/internal/monitoring/ingest route (Node runtime) instead.",
+            },
+            {
+              // Everything under @pagespace/lib except the pure leaves the
+              // edge build legitimately bundles: api-contract-version (a
+              // constant, security-headers.ts) and the two dev-preview leaves
+              // middleware.ts / security-headers.ts read to recognise a
+              // preview host — preview-host (string functions only) and
+              // dev-preview-env (process.env reads only; no logger, no db) —
+              // and imago/imago-routes (the classic→Imago route map and the
+              // runtime IMAGO_ENABLED read; no imports at all),
+              // and security/storage-csp-sources (string functions only).
+              // Anything new added here must stay import-free of Node APIs;
+              // next.config.ts's edgeNodeOnlyGuard is the build-time backstop.
+              regex: "^@pagespace/lib(?!/api-contract-version$)(?!/services/sandbox/preview/preview-host$)(?!/services/sandbox/preview/dev-preview-env$)(?!/imago/imago-routes$)(?!/security/storage-csp-sources$)(/.*)?$",
+              message:
+                "Edge-runtime middleware graph: @pagespace/lib is Node-only (logger uses os/process.on; many leaves import the db). Use edge-safe leaf modules under apps/web/src, e.g. @/lib/logging/edge-logger.",
+            },
+          ],
+        },
+      ],
     },
   },
 ];

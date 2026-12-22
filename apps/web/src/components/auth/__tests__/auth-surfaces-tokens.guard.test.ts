@@ -25,6 +25,7 @@ const SURFACES = [
   'app/(classic)/unsubscribe-success',
   // Imago's copies of the above. It has no signed-out page of its own.
   'imago/retained/components/auth',
+  'imago/retained/components/agent-auth',
   'imago/retained/components/account',
 ];
 

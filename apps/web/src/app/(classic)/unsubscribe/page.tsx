@@ -5,7 +5,7 @@ import { UnsubscribeView } from './UnsubscribeView';
 
 /**
  * Rendered per request, because where "manage preferences" leads depends on the runtime
- * IMAGO_ENABLED: tenants run the same image as cloud but serve no Imago.
+ * IMAGO_ENABLED: every deployment runs the same image, and some keep Imago off.
  */
 export default async function UnsubscribePage() {
   await connection();

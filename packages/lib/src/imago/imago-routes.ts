@@ -13,8 +13,8 @@ export type ImagoEnv = { readonly IMAGO_ENABLED?: string | undefined };
 /**
  * Whether this deployment serves Imago, read from the runtime `IMAGO_ENABLED`
  * (only the exact value "true"). It is a runtime flag, never a build-time one:
- * tenants run the same web image as cloud but serve no Imago (DEC-X3), so only
- * the process environment can say whether /imago exists here. The default
+ * every deployment runs the same web image and any of them can turn Imago off,
+ * so only the process environment can say whether /imago exists here. The default
  * reads `process.env.IMAGO_ENABLED` by its literal name, which is what lets
  * Next expose it to the edge middleware at runtime.
  */

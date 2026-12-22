@@ -91,11 +91,10 @@ describe('queued dispatch never while live', () => {
       'stores/conversationMessages/__tests__/queuedSends.test.ts',
       'lib/ai/shared/hooks/__tests__/useQueuedSends.test.tsx',
       'lib/ai/shared/hooks/__tests__/queued-dispatch-never-while-live.test.ts',
-      // Imago's store, facade and drain, and the drain's test.
+      // Imago's store, facade and drain.
       'imago/retained/stores/useConversationMessagesStore.ts',
       'imago/retained/hooks/conversationMessagesActions.ts',
       'imago/retained/lib/ai/shared/hooks/useQueuedSends.ts',
-      'imago/retained/lib/ai/shared/hooks/__tests__/useQueuedSends.test.tsx',
     ]);
 
     const offenders: string[] = [];
