@@ -38,9 +38,9 @@ const ACCOUNT_SECTIONS: ReadonlyMap<string, string> = new Map([
 /** A drive's single-screen tools: Imago opens their screen at /<drive>/<tool>/view. */
 const SCREEN_TOOLS: ReadonlySet<string> = new Set(['calendar', 'workflows', 'activity', 'trash']);
 
-/** Drive settings pages, at the same name in Imago. */
+/** Drive settings pages, at the same name in Imago (`overview` is Imago's own; its copied code can name it). */
 const DRIVE_SETTINGS_PAGES: ReadonlySet<string> = new Set([
-  'backups', 'commands', 'context', 'danger', 'domains', 'environments', 'general', 'integrations', 'roles', 'wallet',
+  'backups', 'commands', 'context', 'danger', 'domains', 'environments', 'general', 'integrations', 'overview', 'roles', 'wallet',
 ]);
 
 /** Account settings pages (/settings/<path>) at the same path under Imago's /account. */
@@ -114,7 +114,12 @@ function dashboardRoute(segments: readonly string[]): string | null {
     case 'channels':
       if (third === undefined) return `${drive}/messages`;
       return rest.length === 0 ? `${drive}/messages/${third}` : null;
-    case 'tasks':
+    case 'tasks': {
+      // A task's page, or a smart view (/tasks/view/<view>): links inside Imago name both.
+      const depth = third === 'view' ? 2 : 1;
+      const tail = segments.slice(2);
+      return tail.length <= depth ? [`${drive}/tasks`, ...tail].join('/') : null;
+    }
     case 'agents':
     case 'workflows':
       if (third !== undefined) return null;
@@ -126,6 +131,8 @@ function dashboardRoute(segments: readonly string[]): string | null {
       if (third === undefined) return `${drive}/settings`;
       return rest.length === 0 && DRIVE_SETTINGS_PAGES.has(third) ? `${drive}/settings/${third}` : null;
     case 'files':
+      // Imago's folder browser; its path is the folders' ids.
+      if (third === 'browse') return [`${drive}/files/browse`, ...rest].join('/');
       // Classic's finder reads only the first segment: the page it is focused on.
       return third === undefined ? `${drive}/files` : `${drive}/files/${third}`;
     case 'pages':
@@ -177,8 +184,8 @@ const CLASSIC_PAGES: ReadonlyMap<string, string> = new Map([
   ['/notifications', '/notifications'],
 ]);
 
-/** /dashboard/<drive>/<file>/view is a route handler that serves a file's bytes, never a page. */
-const FILE_VIEW_PATH = /^\/dashboard\/[^/]+\/[^/]+\/view\/?$/;
+/** /dashboard/<drive>/<file>/view is a route handler that serves a file's bytes, never a page. `tasks` is a tool, not a file. */
+const FILE_VIEW_PATH = /^\/dashboard\/[^/]+\/(?!tasks\/)[^/]+\/view\/?$/;
 
 /** The route of the segments, or of their nearest parent that has one. Each area maps its own root. */
 function nearestRoute(area: ClassicArea, segments: readonly string[]): string {

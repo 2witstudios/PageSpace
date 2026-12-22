@@ -82,7 +82,8 @@ export function classicPathname(pathname: string | null): string {
   if (pathname.startsWith('/p/')) return pathname;
   const [drive, section, ...rest] = pathname.split('/').filter(Boolean);
   if (!drive) return '/dashboard';
-  if (section === 'files' && rest.length) return `/dashboard/${drive}/${rest.join('/')}`;
+  // A page drops `files`, as classic wrote it; the folder browser keeps it, or `browse` would read as a page.
+  if (section === 'files' && rest.length && rest[0] !== 'browse') return `/dashboard/${drive}/${rest.join('/')}`;
   // A tool's screen reads as classic's tool route.
   if (section !== undefined && screenTools.includes(section) && rest.length === 1 && rest[0] === 'view') return `/dashboard/${drive}/${section}`;
   if (section === 'members' && rest.length === 1 && rest[0] === 'all') return `/dashboard/${drive}/members`;
