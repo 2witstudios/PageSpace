@@ -844,7 +844,8 @@ describe('sharing an UNLISTED port is a decision, not a default', () => {
   it('describeServiceState says needs-approval, and says STARTING once approved but not yet relayed', () => {
     const waiting = describeServiceState({ liveInstanceId: INSTANCE, row: relayRow(9000, { relayServiceName: null }), relay: null, listeners: null });
     assert({ given: 'a recorded but unapproved 9000', should: 'be needs-approval naming the port', actual: [waiting.status, waiting.status === 'needs-approval' && waiting.targetPort], expected: ['needs-approval', 9000] });
-    expect(waiting.message).toContain('9000');
+    expect(waiting.message).toContain('Port 9000 was detected');
+    expect(waiting.message).not.toMatch(/running|a dev server/i);
 
     // DOWN, not "starting…": the relay is created in the same call that
     // records the consent, so a row in this shape means that create did not

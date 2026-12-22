@@ -49,6 +49,11 @@ function harness(overrides: {
     findStoppedWithRelay: async () => [],
     markSwept: async () => {},
     markRelayStopped: async () => {},
+    forgetDetection: async ({ port }) => {
+      calls.push(`forget:${port}`);
+      row = null;
+      return true;
+    },
     // `readsAheadOfWrites` models the real race: the planner reads the row as
     // it was, and by the time the write lands the STORED row has moved on
     // (a user's stop). The write then meets the same compare-and-set the real
@@ -213,7 +218,7 @@ describe('createDevPreviewDetector — port_list snapshot', () => {
     h.calls.length = 0;
     await h.detector.onFrame({ type: 'port_list', ports: [{ port: 9229 }, { port: 5432 }, { port: 5173, pid: 3 }] });
     assert({ given: 'a snapshot with inspector, db and vite', should: 'replace listeners', actual: h.detector.listeners(), expected: [{ port: 9229 }, { port: 5432 }, { port: 5173, pid: 3 }] });
-    assert({ given: 'the snapshot', should: 'take vite as the target and relay it (the inspector is never a candidate over a known port)', actual: h.calls, expected: [`upsert:5173:${PREVIEW_RELAY_SERVICE_NAME}`, 'create:5173'] });
+    assert({ given: 'the snapshot', should: 'drop the vanished 1111, then take vite as the target and relay it (the inspector is never a candidate over a known port)', actual: h.calls, expected: ['forget:1111', `upsert:5173:${PREVIEW_RELAY_SERVICE_NAME}`, 'create:5173'] });
   });
 
   it('plans ONE candidate per snapshot: two known dev ports do not replace each other, and a still-listening row target wins', async () => {
@@ -486,5 +491,66 @@ describe('createDevPreviewDetector — a deferred reconcile is retried', () => {
       actual: dropped.timers.filter((t) => !t.cancelled).length,
       expected: 0,
     });
+  });
+});
+
+describe('createDevPreviewDetector — a detection does not outlive its port', () => {
+  const opened = (port: number) => ({ type: 'port_opened', port, address: '10.0.0.1', pid: 383 }) as const;
+  const record = (over: Partial<DevPreviewRecord> = {}): DevPreviewRecord => ({
+    id: 'r', spriteInstanceId: INSTANCE, sandboxId: 'sbx', targetPort: 9000, relayServiceName: null, detectedAt: NOW,
+    stoppedByUserAt: null, approvedPort: null, approvedAt: null, selectedByUserAt: null, ...over,
+  });
+
+  it('drops an unshared detection when its port closes, and detects the server again when it returns', async () => {
+    const h = harness();
+    await h.detector.onFrame({ type: 'port_list', ports: [] });
+    await h.detector.onFrame(opened(9000));
+    expect(h.row()?.targetPort).toBe(9000);
+
+    await h.detector.onFrame({ type: 'port_closed', port: 4321 });
+    expect(h.row()?.targetPort, 'another port closing changes nothing').toBe(9000);
+
+    await h.detector.onFrame({ type: 'port_closed', port: 9000 });
+    expect(h.row()).toBeNull();
+
+    await h.detector.onFrame(opened(9000));
+    expect(h.row()?.targetPort).toBe(9000);
+  });
+
+  it('drops an unshared detection missing from a fresh port list, without re-recording it', async () => {
+    const h = harness({ row: record() });
+    await h.detector.onFrame({ type: 'port_list', ports: [] });
+    expect(h.calls).toEqual(['forget:9000']);
+    expect(h.row()).toBeNull();
+  });
+
+  it('keeps a detection the fresh port list still contains', async () => {
+    const h = harness({ row: record() });
+    await h.detector.onFrame({ type: 'port_list', ports: [{ port: 9000 }] });
+    expect(h.row()?.targetPort).toBe(9000);
+    expect(h.calls).not.toContain('forget:9000');
+  });
+
+  it('a list from a connection that has since dropped is not fresh, so it drops nothing', async () => {
+    const h = harness({ row: record() });
+    const applied = h.detector.onFrame({ type: 'port_list', ports: [] });
+    h.detector.invalidateSnapshot();
+    await applied;
+    expect(h.calls).not.toContain('forget:9000');
+  });
+
+  it.each([
+    ['approved', record({ approvedPort: 9000, approvedAt: NOW })],
+    ['picked', record({ approvedPort: 9000, approvedAt: NOW, selectedByUserAt: NOW })],
+    ['switched off', record({ stoppedByUserAt: NOW })],
+    ['relayed on a usual dev port', record({ targetPort: 5173, relayServiceName: PREVIEW_RELAY_SERVICE_NAME })],
+    ['serving 8080 directly', record({ targetPort: 8080 })],
+    ['for another sprite instance', record({ spriteInstanceId: 'inst-dead' })],
+  ])('never drops a row that is %s', async (_name, row) => {
+    const h = harness({ row });
+    await h.detector.onFrame({ type: 'port_closed', port: row.targetPort });
+    await h.detector.onFrame({ type: 'port_list', ports: [] });
+    expect(h.calls.filter((c) => c.startsWith('forget:'))).toEqual([]);
+    expect(h.row()).not.toBeNull();
   });
 });

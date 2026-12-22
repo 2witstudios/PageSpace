@@ -2,7 +2,7 @@
  * Dev-preview STATUS — what the UI renders, and the two things a user may do
  * to it (switch the preview off, switch it back on).
  *
- * The preview pane and the "Dev server detected on :5173 — Preview"
+ * The preview pane and the "Dev server was detected on :5173 — Preview"
  * affordance are drawn from ONE read model, {@link DevPreviewStatus}, built
  * here by folding the core's answers — `describeServiceState` for the
  * preview, `describeHttpPortSlot` for the one 8080 slot — over the same
@@ -34,6 +34,7 @@
 import type { CanRunCodeResult } from '../can-run-code';
 import type { SandboxHandle, SandboxServiceInfo } from '../sandbox-host';
 import {
+  serverNoun,
   DETECTION_UNAVAILABLE_MESSAGE,
   HTTP_PORT_BUSY_MESSAGE,
   describeHttpPortSlot,
@@ -180,7 +181,7 @@ export function describeSlotMessage({ holder, pid, targetPort }: { holder: HttpP
       return `Port ${SPRITE_HTTP_PORT} is free.`;
     case 'relay':
       return targetPort !== null && targetPort !== SPRITE_HTTP_PORT
-        ? `Port ${SPRITE_HTTP_PORT} is held by the preview relay, forwarding to your dev server on port ${targetPort}.`
+        ? `Port ${SPRITE_HTTP_PORT} is held by the preview relay, forwarding to your ${serverNoun(targetPort)} on port ${targetPort}.`
         : `Port ${SPRITE_HTTP_PORT} is held by the preview relay.`;
     case 'user-process':
       return targetPort === SPRITE_HTTP_PORT

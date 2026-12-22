@@ -6,7 +6,7 @@
  * There is exactly one of these. A pane is bound to it by picking a port in
  * the pane picker (the select already happened there), so the body is the
  * FRAME, first and by default; until the relay is up it shows the server's
- * status sentence. Detection's affordance ("Dev server detected on :3000 —
+ * status sentence. Detection's affordance ("Dev server was detected on :3000 —
  * Preview") opens THIS pane rather than a second surface of its own: one
  * sandbox has one preview, and a persisted grid pane is the thing that
  * survives a reload, is shared with everyone who can open the session, and

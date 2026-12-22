@@ -8,6 +8,7 @@
 
 import type { VariantProps } from 'class-variance-authority';
 import type { badgeVariants } from '@/retained/components/ui/badge';
+import { requiresPreviewApproval, serverNoun } from '@pagespace/lib/services/sandbox/preview/dev-preview-core';
 import type { DevPreviewStateDTO, DevPreviewStatusDTO } from '@/retained/hooks/dev-preview/useDevPreviewStatus';
 
 /** The Badge's own variant union — never a hand copy that stops typechecking against it. */
@@ -41,8 +42,13 @@ export function devPreviewBadge(state: DevPreviewStateDTO): { label: string; ton
   }
 }
 
+/** Past tense on purpose: detection saw the port open, and cannot promise the server is still up. */
+function detectedText(port: number): string {
+  return requiresPreviewApproval(port) ? `Port ${port} was detected` : `Dev server was detected on :${port}`;
+}
+
 /**
- * The affordance line. Only states that describe a KNOWN dev server earn a
+ * The affordance line. Only states that describe a DETECTED port earn a
  * line at all — `none` renders nothing (the whole point of "unobtrusive":
  * a session with no dev server shows no preview chrome), and so does an
  * unreachable/absent sandbox with nothing recorded.
@@ -52,7 +58,7 @@ export function devPreviewAffordanceText(preview: DevPreviewStatusDTO): string |
   switch (state.status) {
     case 'live':
     case 'starting':
-      return `Dev server detected on :${state.targetPort}`;
+      return detectedText(state.targetPort);
     case 'down':
       // "not running", not "not responding": a `down` preview is as often a
       // relay that was never created — the dev server itself may be perfectly
@@ -60,13 +66,13 @@ export function devPreviewAffordanceText(preview: DevPreviewStatusDTO): string |
       // in the wrong place. The pane's status line carries the precise reason.
       return `Preview of :${state.targetPort} is not running`;
     case 'blocked':
-      return `Dev server on :${state.targetPort} — port 8080 is in use`;
+      return `${detectedText(state.targetPort)} — port 8080 is in use`;
     case 'stopped':
       return `Preview of :${state.targetPort} is switched off`;
     case 'needs-approval':
-      return `Dev server detected on :${state.targetPort} — not shared yet`;
+      return `${detectedText(state.targetPort)} — not shared yet`;
     case 'stale':
-      return `Preview of :${state.targetPort} needs the dev server started again`;
+      return `Preview of :${state.targetPort} needs the ${serverNoun(state.targetPort)} started again`;
     case 'instance-unknown':
       return 'Preview state unavailable';
     case 'none':

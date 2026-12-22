@@ -35,6 +35,7 @@
 import type { SandboxHandle } from '../sandbox-host';
 import {
   classifyDetectedDevServer,
+  isUnclaimedDetection,
   planDevServerService,
   KNOWN_DEV_SERVER_PORTS,
   type DevPreviewHolderRef,
@@ -43,7 +44,7 @@ import {
 } from './dev-preview-core';
 import { applyDevServerServicePlan, probeRelayRuntime, type AppliedDevServerServicePlan } from './dev-preview-effects';
 import { unlocked, type DevPreviewLock } from './dev-preview-lock';
-import type { DevPreviewStore } from './dev-preview-store';
+import type { DevPreviewRecord, DevPreviewStore } from './dev-preview-store';
 import { PREVIEW_RELAY_SERVICE_NAME, type PreviewRelayRuntime } from './preview-relay';
 import type { PortsWatchFrame } from './ports-watch';
 
@@ -271,6 +272,23 @@ export function createDevPreviewDetector(deps: DevPreviewDetectorDeps): DevPrevi
     return applyDevServerServicePlan({ plan, services: handle.services, store });
   }
 
+  /**
+   * The row's port is gone. If nobody shared or picked it, drop the row, so
+   * the UI stops naming a server that has exited. A later `port_opened`
+   * records it afresh.
+   *
+   * Not under the holder's lock: `forgetDetection` is one conditional DELETE,
+   * so a user action that lands first wins without it, and a contended lock
+   * would have left the stale row behind.
+   */
+  async function forgetIfUnclaimed(row: DevPreviewRecord | null): Promise<void> {
+    const spriteInstanceId = handle.spriteInstanceId;
+    if (row === null || spriteInstanceId === null || row.spriteInstanceId !== spriteInstanceId) return;
+    if (!isUnclaimedDetection(row)) return;
+    const forgotten = await store.forgetDetection({ holder, port: row.targetPort, spriteInstanceId });
+    if (forgotten) log.info('dev-preview: port gone, detection dropped', { ...context(), port: row.targetPort });
+  }
+
   async function handle_(frame: PortsWatchFrame, frameEpoch: number): Promise<void> {
     if (frame.type === 'port_list') {
       listeners.clear();
@@ -286,6 +304,10 @@ export function createDevPreviewDetector(deps: DevPreviewDetectorDeps): DevPrevi
       // a known target from UNLISTED newcomers. With no candidate, the core
       // converges the relay on the row's target (or does nothing).
       const [relay, row] = await Promise.all([handle.services.get(PREVIEW_RELAY_SERVICE_NAME), store.findByHolder(holder)]);
+      // Before planning: with no candidate, the reconcile below would only
+      // re-record the vanished port. A list from a connection that has since
+      // dropped is not fresh, so it proves nothing is gone.
+      if (frameEpoch === epoch && row !== null && !listeners.has(row.targetPort)) await forgetIfUnclaimed(row);
       const candidates = frame.ports
         .map((port) => classifyDetectedDevServer({ event: { type: 'port_opened', ...port }, relay }))
         .filter((c): c is Detected => c.kind === 'dev-server')
@@ -298,7 +320,8 @@ export function createDevPreviewDetector(deps: DevPreviewDetectorDeps): DevPrevi
     }
 
     if (frame.type === 'port_closed') {
-      // Best-effort on the wire (spike §5, §9): bookkeeping only, never a teardown.
+      // Best-effort on the wire (spike §5, §9): never a relay
+      // teardown. It clears bookkeeping, and an unclaimed detection (below).
       listeners.delete(frame.port);
       // ...except for a pending retry FOR THIS PORT, which is now known to be
       // for a server that has gone. The planner takes `detected.port` without
@@ -310,6 +333,8 @@ export function createDevPreviewDetector(deps: DevPreviewDetectorDeps): DevPrevi
         log.info('dev-preview: deferred retry cancelled, its port closed', { ...context(), port: frame.port });
         cancelDeferredRetry();
       }
+      const row = await store.findByHolder(holder);
+      if (row?.targetPort === frame.port) await forgetIfUnclaimed(row);
       return;
     }
 

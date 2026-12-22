@@ -96,7 +96,7 @@ function fakeStore(initial: DevPreviewRecord | null, calls: string[] = []): DevP
     },
     findStoppedWithRelay: async () => [],
     markSwept: async () => {},
-    markRelayStopped: async () => {},
+    markRelayStopped: async () => {}, forgetDetection: async () => false,
     approvePort: async (_holder, { port, spriteInstanceId, at }) => {
       calls.push(`approvePort:${port}`);
       // The real store filters the UPDATE on the row's current target AND its

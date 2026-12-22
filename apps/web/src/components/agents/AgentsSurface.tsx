@@ -201,7 +201,7 @@ export default function AgentsSurface({ driveId }: { driveId?: string }) {
                 </span>
               ) : null}
               {/*
-                "Dev server detected on :5173 — Preview": the detection
+                "Dev server was detected on :5173 — Preview": the detection
                 pipeline's one affordance for THIS session (an env-bound
                 session reads its environment's preview — the holder rule —
                 through its own route). Renders nothing unless the deployment
