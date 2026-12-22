@@ -5,7 +5,7 @@ import { assert } from 'riteway/vitest';
 import { renderSwitchNotice } from './switch-notice.render';
 import { WHATS_NEW_URL, WHERE_DID_IT_GO_URL } from './switch-notice-model';
 
-const html = renderToStaticMarkup(renderSwitchNotice({ onDismiss: () => {} }));
+const html = renderToStaticMarkup(renderSwitchNotice({ onDismiss: () => {}, links: true }));
 const doc = new DOMParser().parseFromString(html, 'text/html');
 
 describe('renderSwitchNotice', () => {
@@ -39,6 +39,16 @@ describe('renderSwitchNotice', () => {
       should: 'offer Got it and a close button, both dismissing',
       actual: buttons,
       expected: ['Got it', 'Dismiss'],
+    });
+  });
+
+  test('without links', () => {
+    const bare = new DOMParser().parseFromString(renderToStaticMarkup(renderSwitchNotice({ onDismiss: () => {}, links: false })), 'text/html');
+    assert({
+      given: 'links: false (the native app)',
+      should: 'drop the list of website links and keep the title and both dismiss buttons',
+      actual: [bare.querySelectorAll('a, ul').length, bare.querySelector('h2')?.textContent, bare.querySelectorAll('button').length],
+      expected: [0, 'Welcome to the new PageSpace', 2],
     });
   });
 });

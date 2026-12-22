@@ -39,7 +39,7 @@ Down the left edge runs one rail: your drive at the top, then **Chat**, **Pages*
 
 **Imago**, your assistant, sits beside every page. It already knows what you have open, so "summarize this" or "turn these notes into tasks" needs no copying and pasting. Imago itself is a page in your Home drive, so its conversations sit with the rest of your work.
 
-Settings moved behind your avatar. **⌘K** (Ctrl-K on Windows and Linux) searches every drive from anywhere.
+Settings moved behind your avatar. **⌘K** (Ctrl-K on Windows and Linux) opens search from anywhere. It starts in the drive you are in; pick **All workspaces** to search every drive.
 
 ## Nothing you made moved
 

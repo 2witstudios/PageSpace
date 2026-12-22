@@ -17,6 +17,11 @@ const TITLE_ID = 'switch-notice-title';
 export type SwitchNoticeRenderProps = {
   /** Void action: the person is done with the card; it never shows again. */
   readonly onDismiss: () => void;
+  /**
+   * Whether to link the website. False in the iOS and Android apps: those pages
+   * carry the marketing nav, and Pricing must not be reachable from the app.
+   */
+  readonly links: boolean;
 };
 
 /** The marketing pages open beside the app, so the person keeps their place. */
@@ -29,7 +34,7 @@ const outLink = (href: string, label: string): ReactNode => (
 );
 
 /** "Welcome to the new PageSpace": what changed, where things went, and a way to close it. */
-export function renderSwitchNotice({ onDismiss }: SwitchNoticeRenderProps): ReactNode {
+export function renderSwitchNotice({ onDismiss, links }: SwitchNoticeRenderProps): ReactNode {
   return (
     <section aria-labelledby={TITLE_ID} data-switch-notice="" className={switchNoticeClass}>
       <div className={switchNoticeTextClass}>
@@ -38,10 +43,12 @@ export function renderSwitchNotice({ onDismiss }: SwitchNoticeRenderProps): Reac
           Chat, pages, messages and tasks now sit side by side, with Imago, your assistant, beside everything you open.
           Your drives, pages and conversations are all where you left them.
         </p>
-        <ul className={switchNoticeLinksClass}>
-          {outLink(WHATS_NEW_URL, 'What changed')}
-          {outLink(WHERE_DID_IT_GO_URL, 'Where did X go?')}
-        </ul>
+        {links ? (
+          <ul className={switchNoticeLinksClass}>
+            {outLink(WHATS_NEW_URL, 'What changed')}
+            {outLink(WHERE_DID_IT_GO_URL, 'Where did X go?')}
+          </ul>
+        ) : null}
       </div>
       <div className={switchNoticeActionsClass}>
         <button type="button" className={buttonClass('secondary')} onClick={onDismiss}>
