@@ -57,8 +57,10 @@ const SIGNIN_PATH = '/auth/signin';
 // *redirect* fails that test, gets opened in system Safari, and is cancelled in the
 // WebView, which is then left holding no document at all: the black screen. A *rewrite*
 // is not a navigation, so the policy delegate is never consulted and the signin page just
-// renders in place. Only /dashboard needs this — it is the shell's sole entry point — and
-// scoping it there keeps the honest redirect (and its correct URL bar) everywhere else.
+// renders in place. Only /dashboard needs this — it is the sole entry point of iOS builds
+// before IMX-2.2; later ones start at /imago, whose signed-out redirect to signin stays in
+// the WebView because `allowNavigation` lists pagespace.ai — and scoping it there keeps
+// the honest redirect (and its correct URL bar) everywhere else.
 const REWRITE_SIGNIN_ROOT = '/dashboard';
 
 const isShellEntryPath = (pathname: string): boolean =>
@@ -520,7 +522,6 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       pathname,
       search: req.nextUrl.search,
       method: req.method,
-      userAgent: req.headers.get('user-agent'),
       // Literal property access: Next exposes only env vars named literally to the edge.
       imagoServed: isImagoServed({ IMAGO_ENABLED: process.env.IMAGO_ENABLED }),
     });

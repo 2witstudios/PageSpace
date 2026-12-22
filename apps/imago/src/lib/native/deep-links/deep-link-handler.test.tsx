@@ -32,6 +32,7 @@ vi.mock('@capacitor/app', () => ({
   App: { getLaunchUrl: mockGetLaunchUrl, addListener: mockAddListener },
 }));
 
+import { markDeepLinkHandled } from '@pagespace/lib/imago/handled-deep-links';
 import { DeepLinkHandler } from './deep-link-handler';
 
 /** Hand back the `appUrlOpen` handler the component registered. */
@@ -44,6 +45,7 @@ function warmStartHandler(): (event: { url: string }) => void {
 describe('DeepLinkHandler', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    sessionStorage.clear();
     mockIsCapacitorApp.mockReturnValue(true);
     mockGetLaunchUrl.mockResolvedValue(null);
     mockAddListener.mockResolvedValue({ remove: mockRemove });
@@ -131,6 +133,64 @@ describe('DeepLinkHandler', () => {
     await waitFor(() => expect(mockAssign).toHaveBeenCalledTimes(1));
     warmStartHandler()({ url: 'https://pagespace.ai/invite/dup' });
     expect(mockAssign).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a link whose page was reached, should not open it again', async () => {
+    // getLaunchUrl() answers with the same URL for the life of the app process, and
+    // web's handler records the invite page on arrival: without that, landing back on
+    // Imago after an invite would reopen the invite.
+    markDeepLinkHandled(sessionStorage, '/invite/once');
+    mockGetLaunchUrl.mockResolvedValue({ url: 'https://pagespace.ai/invite/once' });
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockGetLaunchUrl).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(mockAssign).not.toHaveBeenCalled();
+  });
+
+  it('given the page load never arrived (offline, then Retry), should open the link again', async () => {
+    mockGetLaunchUrl.mockResolvedValue({ url: 'https://pagespace.ai/invite/interrupted' });
+    const first = render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockAssign).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockAssign).toHaveBeenCalledTimes(2));
+  });
+
+  it('given a link handed to the browser, should not reopen the browser in a later document', async () => {
+    mockGetLaunchUrl.mockResolvedValue({ url: 'https://pagespace.ai/pricing' });
+    const first = render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockOpenExternalUrl).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockGetLaunchUrl).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(mockOpenExternalUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('given the page went away before the browser opened, should hand the link over again', async () => {
+    mockGetLaunchUrl.mockResolvedValue({ url: 'https://pagespace.ai/pricing' });
+    mockOpenExternalUrl.mockReturnValueOnce(new Promise(() => {}));
+    const first = render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockOpenExternalUrl).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockOpenExternalUrl).toHaveBeenCalledTimes(2));
+  });
+
+  it('given the person taps the same link again in a later document, should open it', async () => {
+    const first = render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockAddListener).toHaveBeenCalled());
+    warmStartHandler()({ url: 'https://pagespace.ai/invite/again' });
+    first.unmount();
+    mockAddListener.mockClear();
+
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockAddListener).toHaveBeenCalled());
+    warmStartHandler()({ url: 'https://pagespace.ai/invite/again' });
+    expect(mockAssign).toHaveBeenCalledTimes(2);
   });
 
   it('removes the listener on unmount', async () => {

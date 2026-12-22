@@ -16,7 +16,7 @@
  * `server.url` is guarded for a related reason: `Bridge.setAllowedOriginRules()`
  * also puts `getServerUrl()` VERBATIM into the same rule set, and the rule
  * grammar (`SCHEME "://" [ HOSTNAME_PATTERN [ ":" PORT ] ]`) has no path
- * production. A `url` carrying `/dashboard` is not a rule; `MessageHandler`'s
+ * production. A `url` carrying a path is not a rule; `MessageHandler`'s
  * catch for a rejected rule is `webView.addJavascriptInterface(this,
  * "androidBridge")`, which enforces no origin at all. So a path in `server.url`
  * may silently disable the allowlist this test protects. The landing path
@@ -38,6 +38,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { IMAGO_BASE_PATH } from '@pagespace/lib/imago/imago-routes';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APPS = resolve(HERE, '../../../..');
@@ -46,6 +47,14 @@ const CONFIGS = {
   android: readFileSync(resolve(APPS, 'android/capacitor.config.ts'), 'utf-8'),
   ios: readFileSync(resolve(APPS, 'ios/capacitor.config.ts'), 'utf-8'),
 } as const;
+
+/** The bundled offline screen's Retry button must reopen the page the shell starts on. */
+describe.each(['ios', 'android'] as const)('%s bundled retry screen', (platform) => {
+  it('reopens Imago', () => {
+    const html = readFileSync(resolve(APPS, platform, 'public/index.html'), 'utf-8');
+    expect(html).toContain(`window.location.href = 'https://${OWN_APEX}${IMAGO_BASE_PATH}'`);
+  });
+});
 
 /** The app's own apex — the one host that must always be listed on both platforms. */
 const OWN_APEX = 'pagespace.ai';
@@ -143,8 +152,8 @@ describe('Android capacitor.config.ts — allowNavigation grants the native brid
   it('contains no wildcard', () => {
     // '*.pagespace.ai' is a bridge grant to every subdomain that exists or
     // ever will, tenant hosts included, and top-level navigation to a
-    // subdomain is not something the shell does (it loads /dashboard and
-    // stays). If one is ever genuinely needed, the apex must stay beside it —
+    // subdomain is not something the shell does (it loads /imago and stays
+    // on that host). If one is ever genuinely needed, the apex must stay beside it —
     // HostMask.Simple.matches() never matches a 2-component host against a
     // 3-component mask — and this assertion must be replaced by one naming
     // the specific subdomain.
@@ -196,9 +205,13 @@ describe('Android capacitor.config.ts — server.url is an origin, the path is a
 
   it('the landing path is appStartPath, and it is absolute', () => {
     // Bridge appends appStartPath after the server.url branch, so the app
-    // still lands on /dashboard without a path ever entering the rule set.
+    // still lands on /imago without a path ever entering the rule set.
     expect(appStartPath).not.toBeNull();
     expect(appStartPath!.startsWith('/')).toBe(true);
+  });
+
+  it('starts at Imago (IMX-2.2)', () => {
+    expect(appStartPath).toBe(IMAGO_BASE_PATH);
   });
 
   it('errorPath names the bundled retry shell', () => {
@@ -210,6 +223,10 @@ describe('Android capacitor.config.ts — server.url is an origin, the path is a
 
 describe('iOS capacitor.config.ts — allowNavigation is ratcheted, not endorsed', () => {
   const entries = allowNavigationEntries(CONFIGS.ios);
+
+  it('starts at Imago (IMX-2.2)', () => {
+    expect(serverString(CONFIGS.ios, 'url')).toBe(`https://${OWN_APEX}${IMAGO_BASE_PATH}`);
+  });
 
   it('found the allowNavigation list (guard is actually scanning something)', () => {
     expect(entries).not.toBeNull();
@@ -228,7 +245,7 @@ describe('iOS capacitor.config.ts — allowNavigation is ratcheted, not endorsed
   it('the apex is always listed', () => {
     // Unconditional. With the apex absent, shouldAllowNavigation() is false
     // for pagespace.ai itself and WebViewDelegationHandler falls back to a
-    // string-prefix test against server.url — which carries `/dashboard` — so
+    // string-prefix test against server.url — which carries `/imago` — so
     // the signin redirect leaves for Safari and the WebView is left with no
     // document (PR #2010). The wildcard does not cover it: doesHost() compares
     // dot-component counts, and '*.pagespace.ai' (3) never matches

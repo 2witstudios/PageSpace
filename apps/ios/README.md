@@ -12,7 +12,7 @@ Capacitor 7 wrapper around the PageSpace web app, distributed via TestFlight and
 
 This is a **remote-loading** app. The WebView loads the live site directly:
 
-- `server.url = https://pagespace.ai/dashboard` (see `capacitor.config.ts`)
+- `server.url = https://pagespace.ai/imago` (see `capacitor.config.ts`)
 - `webDir: ./public` is only an offline fallback shell (`errorPath: index.html`)
 - Because behavior comes from the live site, most product changes ship without an app update.
   You only need a new build when native config changes: version bump, entitlements, plugins,
@@ -76,7 +76,7 @@ Three pieces have to agree, and they broke independently before:
    `application/json` — the file is deliberately extensionless, so `apps/marketing/next.config.ts`
    sets the header.
 3. **Routing** — `apps/web/src/components/DeepLinkHandler.tsx`, mounted in the **root**
-   `apps/web/src/app/layout.tsx`, not the dashboard layout: a signed-out `/dashboard` is rewritten
+   `apps/web/src/app/layout.tsx`, not the dashboard layout: a signed-out `/imago` is redirected
    to `/auth/signin`, and both an invite tap and a magic-link tap are very often signed out, so
    mounted any lower the launch URL is never read. Both halves are required: `App.getLaunchUrl()` for a cold start (the
    URL is spent before any listener exists) and the `appUrlOpen` listener for a warm one (the
@@ -89,10 +89,17 @@ the link working in Safari and does nothing in the app — strictly worse than n
 resolver hands any unrecognised URL on the claimed host to the browser rather than swallowing it,
 which limits the blast radius but is not a licence to claim loosely.
 
-Navigation goes through the router, never `window.location`: in the iOS shell a top-level location
-change reaches Capacitor's `WKNavigationDelegate`, which cancels anything outside `server.url`'s
-`/dashboard` prefix and opens system Safari, blanking the WebView. `/invite/*` and
-`/auth/magic-link/*` are both outside that prefix.
+Imago mounts its own `DeepLinkHandler` (`apps/imago/src/lib/native/deep-links/`), which is the one
+that runs when the app opens signed in. The invite and magic-link pages belong to `apps/web`, so it
+gets there with a page load. That load stays in the WebView only because `allowNavigation` lists
+`pagespace.ai`: without it, Capacitor's `WKNavigationDelegate` cancels anything outside
+`server.url`'s `/imago` prefix and opens system Safari, blanking the WebView.
+
+`App.getLaunchUrl()` keeps returning the same link for the life of the process, and every page load
+between the two apps asks it again. Both handlers therefore record what they opened in
+`sessionStorage` (`packages/lib/src/imago/handled-deep-links.ts`); without that, landing on Imago
+after an invite would reopen the invite. A link is recorded when its page is reached, so an
+interrupted load is retried.
 
 ### Magic links, and why they are a universal link
 
@@ -231,6 +238,9 @@ bundle exec fastlane release   # deliver: push metadata + submit the App Store v
 ## Submitting to the App Store — checklist
 
 - [ ] Version + build number bumped and committed
+- [ ] `IMAGO_ENABLED` is on in production and staying on: builds start at `/imago`, which
+      answers 404 when `IMAGO_ENABLED` is off. Once a build with this start page ships,
+      turning that flag off strands it on every launch; it can no longer be used to roll back
 - [ ] `cap sync` run immediately before archiving; `capacitor.config.json` matches `capacitor.config.ts`
 - [ ] Archive signed with an **Apple Distribution** identity (check Xcode Organizer before uploading)
 - [ ] AASA verified live: `curl https://pagespace.ai/.well-known/apple-app-site-association`

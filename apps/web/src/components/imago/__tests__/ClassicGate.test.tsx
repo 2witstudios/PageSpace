@@ -17,14 +17,11 @@ vi.mock('../LeaveClassic', () => ({
 
 import { ClassicGate } from '../ClassicGate';
 
-const CHROME = 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
-const IOS_SHELL = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
-
 const show = async () => render(<>{await ClassicGate({ children: <p>classic</p> })}</>);
 
 beforeEach(() => {
   mocks.served = true;
-  mocks.headers = new Headers({ 'user-agent': CHROME, cookie: 'session=x' });
+  mocks.headers = new Headers({ cookie: 'session=x' });
 });
 
 describe('ClassicGate', () => {
@@ -35,19 +32,13 @@ describe('ClassicGate', () => {
   });
 
   it('says when the request has no session cookie', async () => {
-    mocks.headers = new Headers({ 'user-agent': CHROME });
+    mocks.headers = new Headers();
     await show();
     expect(screen.getByText('leaving, cookie false')).toBeTruthy();
   });
 
   it('renders classic where Imago is not served (tenants, until IMX-3.10)', async () => {
     mocks.served = false;
-    await show();
-    expect(screen.getByText('classic')).toBeTruthy();
-  });
-
-  it('renders classic in the mobile shells (until IMX-2.2)', async () => {
-    mocks.headers = new Headers({ 'user-agent': IOS_SHELL, cookie: 'session=x' });
     await show();
     expect(screen.getByText('classic')).toBeTruthy();
   });

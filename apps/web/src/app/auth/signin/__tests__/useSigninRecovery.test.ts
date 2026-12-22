@@ -260,7 +260,42 @@ describe('useSigninRecovery', () => {
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps cookie recovery and client navigation on Android', async () => {
+  it('repairs the Android navigation cookie before loading Imago, which reads only the cookie', async () => {
+    storagePlatform = 'android';
+    getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid', deviceToken: 'dt_valid' });
+    mockBearerMe();
+    fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const first = renderHook(() => useSigninRecovery('/imago', true));
+    await waitFor(() => expect(replaceDocument).toHaveBeenCalledWith('/imago'));
+    expect(fetchWithAuth).toHaveBeenCalledWith(
+      '/api/auth/mobile/navigation-session',
+      expect.objectContaining({ method: 'POST', maxRetries: 0 }),
+    );
+    expect(replace).not.toHaveBeenCalled();
+    first.unmount();
+
+    // Sent back to sign-in all the same: stop on the form instead of looping.
+    const second = renderHook(() => useSigninRecovery('/imago', true));
+    await waitFor(() => expect(second.result.current.recovering).toBe(false));
+    expect(replaceDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['ios', 'android'] as const)('keeps an emailed step-up grant out of storage on %s', async (platform) => {
+    storagePlatform = platform;
+    getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid' });
+    mockBearerMe();
+    fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const destination = '/dashboard?reauthenticate=1#step_up_token=secret-grant';
+
+    renderHook(() => useSigninRecovery(destination, true));
+
+    await waitFor(() => expect(replaceDocument).toHaveBeenCalledWith(destination));
+    expect(sessionStorage.length).toBe(1);
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain('secret-grant');
+  });
+
+  it('keeps cookie recovery on Android', async () => {
     storagePlatform = 'android';
     getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid', deviceToken: 'dt_valid' });
     mockMe(true);

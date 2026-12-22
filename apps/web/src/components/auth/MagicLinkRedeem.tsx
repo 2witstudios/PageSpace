@@ -59,9 +59,8 @@ const NETWORK_MESSAGE =
  * own jar (the whole reason the link comes here instead of Safari), and when
  * the server recognises this device it also returns bearer tokens, stored
  * through the platform's secure store exactly as native Google / Apple
- * sign-in store theirs. Navigation is `router.replace`, never
- * `window.location`: a top-level load outside `/dashboard` reaches
- * Capacitor's navigation delegate and blanks the WebView.
+ * sign-in store theirs. Success leaves with a page load (`landSignedIn`),
+ * because the destination is usually Imago, which is a separate app.
  */
 export function MagicLinkRedeem({ token, next }: { token: string; next?: string }) {
   const router = useRouter();
@@ -177,8 +176,7 @@ export function MagicLinkRedeem({ token, next }: { token: string; next?: string 
     setStatus({ kind: 'redirecting' });
     // Without a readable body we cannot know where they were headed, but they
     // are signed in, so the dashboard is the right place to land.
-    // A full page load in a browser, so the middleware can forward /dashboard to Imago;
-    // the router in the native shells (see landSignedIn).
+    // A full page load, so the middleware can forward /dashboard to Imago (see landSignedIn).
     landSignedIn(data?.redirectTo ?? '/dashboard', { router });
   }, [router, token, next]);
 

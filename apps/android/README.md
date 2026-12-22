@@ -19,7 +19,7 @@ verification" below before trusting any behavioural claim in this file.
 
 This is a **remote-loading** app, like iOS. The WebView loads the live site directly:
 
-- `server.url = https://pagespace.ai` with `appStartPath = /dashboard` — the split is deliberate
+- `server.url = https://pagespace.ai` with `appStartPath = /imago` — the split is deliberate
   and Android-specific; see "`server.url` must stay an origin" below. iOS carries the path in
   `server.url` and must not be copied here.
 - `webDir: ./public` is only the offline fallback shell (`errorPath: index.html`, the Retry
@@ -132,24 +132,24 @@ splits `server.url` in a way iOS does not need to, and keeps a deliberately much
 
 ```ts
 url: 'https://pagespace.ai',
-appStartPath: '/dashboard',
+appStartPath: '/imago',
 ```
 
 Not cosmetic. `Bridge.setAllowedOriginRules()` puts `getServerUrl()` **verbatim** into the set
 `MessageHandler` hands to `WebViewCompat.addWebMessageListener`, and that API takes origin rules —
-`scheme://host[:port]`. A `url` carrying `/dashboard` is not one, and the catch for a rejected rule
+`scheme://host[:port]`. A `url` carrying `/imago` is not one, and the catch for a rejected rule
 is `webView.addJavascriptInterface(this, "androidBridge")`, which enforces no origin restriction at
 all. Put the path back into `url` and the `allowNavigation` allowlist below may stop meaning
 anything.
 
 `Bridge` appends `appStartPath` *after* the `server.url` branch, so `appUrl` is still
-`https://pagespace.ai/dashboard` and the app still bypasses the landing page. The other
+`https://pagespace.ai/imago` and the app still bypasses the landing page. The other
 `getServerUrl()` consumers are fine with an origin: `WebViewLocalServer.isMainUrl`/`isAllowedUrl`
 only null-check it, and `CapacitorCookieManager.getSanitizedDomain` wants a cookie domain.
 
 The rejection is documented, not inferred. `WebViewCompat.addWebMessageListener`'s javadoc gives
 the rule grammar as `SCHEME "://" [ HOSTNAME_PATTERN [ ":" PORT ] ]` — which has no path
-production, so `https://pagespace.ai/dashboard` is not expressible as a rule — and declares
+production, so `https://pagespace.ai/imago` is not expressible as a rule — and declares
 `@throws IllegalArgumentException If one of the allowedOriginRules is invalid`.
 
 What is still unobserved is the runtime consequence: that Capacitor's catch is therefore taken and
@@ -160,7 +160,7 @@ app with a path in `server.url` inherits it silently.
 ### The iOS brick does not reproduce on Android
 
 iOS failed because `WebViewDelegationHandler.swift` falls back to a raw string-prefix test of the
-target URL against `server.url` — which carries the `/dashboard` path — so a top-level navigation
+target URL against `server.url` — which carries a path (`/dashboard` then, `/imago` now) — so a top-level navigation
 to any other path failed it and was handed to Safari, leaving no document. Android's equivalent,
 `Bridge.launchIntent()`, compares host and scheme only:
 
@@ -243,7 +243,7 @@ So Android lists `pagespace.ai` and nothing else:
   a Custom Tab with a bound callback.
 - **`*.pagespace.ai`** is not listed either. `allowNavigation` governs top-level navigations only
   (subresources from `assets.pagespace.ai` and friends never consult it), and the shell loads
-  `/dashboard` and stays there, so the wildcard enabled no navigation anyone could name while
+  `/imago` and stays there, so the wildcard enabled no navigation anyone could name while
   granting the bridge to every subdomain that exists or ever will, tenant hosts included.
 
 **iOS has the same exposure and worse scoping**, and it is shipped: `JSExport.swift:20-21`
@@ -320,7 +320,7 @@ routing, and is kept because it is what makes an unverified filter harmful on th
 
 | Start | With no listener (pre-#2569) |
 |---|---|
-| **Cold** | The app launches and loads its start URL (`server.url` + `appStartPath`, so `/dashboard`). The linked path is dropped. |
+| **Cold** | The app launches and loads its start URL (`server.url` + `appStartPath`, so `/imago`). The linked path is dropped. |
 | **Warm** (`singleTask`, app already running) | The intent arrives via `onNewIntent`; `Bridge.onNewIntent` only notifies plugins — it never calls `loadUrl` — so `AppPlugin` fires `appUrlOpen` into a void and **the WebView stays exactly where it was.** |
 
 ### Why `autoVerify` alone is not enough here
@@ -364,7 +364,7 @@ https intent-filter is registered.
 When it does, mirror `apps/marketing/public/.well-known/apple-app-site-association` (the copy
 Caddy actually serves), currently `/invite/*` and `/auth/magic-link/*`, so both platforms capture
 the same links. Widening beyond those two paths is a separate decision from prerequisite 1:
-whole-host capture would strand users on `/dashboard` from every marketing, blog, or docs link,
+whole-host capture would strand users on `/imago` from every marketing, blog, or docs link,
 whatever the certificate situation.
 
 **Magic links reach the same wall.** The shared web layer already treats Android as a
@@ -540,7 +540,7 @@ is done; mark each line with the device, API level and build you used.
 
 - [ ] `bun install`, then `bun run --cwd apps/android build:full`, then `./gradlew assembleDebug`
       from `android/`. Confirm `android/app/src/main/assets/capacitor.config.json` contains
-      `"url": "https://pagespace.ai"`, `"appStartPath": "/dashboard"`, `"allowNavigation": ["pagespace.ai"]`,
+      `"url": "https://pagespace.ai"`, `"appStartPath": "/imago"`, `"allowNavigation": ["pagespace.ai"]`,
       `"errorPath": "index.html"` — that is what the shell actually reads.
 - [ ] Confirm `capacitor.settings.gradle` and `app/capacitor.build.gradle` now list
       `capawesome-capacitor-badge` after the sync (they are stale in git).
@@ -550,7 +550,7 @@ is done; mark each line with the device, API level and build you used.
 
 **Shell (Phase C, #2552)**
 
-- [ ] Cold launch lands on `https://pagespace.ai/dashboard` (or the signin redirect), inside the
+- [ ] Cold launch lands on `https://pagespace.ai/imago` (or the signin redirect), inside the
       WebView, not the browser. This is the `appStartPath` split working.
 - [ ] **The bridge origin allowlist is live, not the fallback.** Two checks, from `chrome://inspect`
       on the connected device: (1) on the app's own page, `window.androidBridge` exists and
@@ -561,12 +561,12 @@ is done; mark each line with the device, API level and build you used.
       `addJavascriptInterface` catch — that is the finding-3 fallback, and it means the
       allowlist protects nothing. Report upstream to Capacitor if so.
 - [ ] Airplane mode, cold launch: the bundled Retry screen renders (not Chrome's error page).
-      Restore connectivity, tap Retry: the app loads `/dashboard`.
+      Restore connectivity, tap Retry: the app loads `/imago`.
 - [ ] Tap a `https://pagespace.ai/...` link from another app: it opens in the **browser**, with no
       disambiguation chooser, on both API rows. (No https filter is registered; this confirms it.)
 - [ ] `adb shell am start -a android.intent.action.VIEW -d "pagespace://anything"` with the app
       **running**: the app comes to the foreground, stays on its current route, and nothing else
-      happens (the resolver ignores the scheme). Cold: the app launches to `/dashboard`.
+      happens (the resolver ignores the scheme). Cold: the app launches to `/imago`.
 
 **Secure storage (Phase A, #2557) and auth (Phase B, #2559)**
 
@@ -608,6 +608,9 @@ Links verification against a real `assetlinks.json`, Play internal testing) — 
 
 All deliberately outside the Android Parity Epic's scope, all still outstanding:
 
+- **`IMAGO_ENABLED` stays on.** Not a blocker but a commitment: builds start at `/imago`, which
+  answers 404 when `IMAGO_ENABLED` is off. Once a build with this start page ships,
+  turning that flag off strands it on every launch; it can no longer be used to roll back.
 - **Release keystore.** `build.gradle` has no `signingConfigs.release` and nothing in the repo
   references an upload key. Until it exists every build is debug-signed, `assetlinks.json`
   cannot name a shipped certificate, and Play will not accept an upload.
