@@ -7,7 +7,7 @@ import { Bot, Loader2 } from 'lucide-react';
 import { AuthLayout } from '@/components/auth';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { V3_BODY, V3_HEADING, V3_LINK, authControlClass } from '@/components/auth/auth-v3-styles';
+import { V3_BODY, V3_HEADING, V3_LINK, authControlClass, authPrimaryClass } from '@/components/auth/auth-v3-styles';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { MarketingLink } from '@/components/ui/MarketingLink';
@@ -147,14 +147,14 @@ function SignupForm({ nextPath, onRevealed }: { nextPath?: string; onRevealed: (
           <MarketingLink href="/privacy" className="underline">Privacy Policy</MarketingLink>
         </Label>
       </div>
-      <Button type="submit" className={cn('w-full', authControlClass())} disabled={!csrfToken || busy || !name.trim() || !tosAccepted}>
+      <Button type="submit" className={cn('w-full', authPrimaryClass())} disabled={!csrfToken || busy || !name.trim() || !tosAccepted}>
         {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Bot className="mr-2 h-4 w-4" aria-hidden="true" />}
         Create agent account
       </Button>
       <p aria-live="polite" data-testid="agent-pow-progress" className="min-h-[1.25rem] text-center text-xs text-muted-foreground">
         {progress}
       </p>
-      {error && <p role="alert" className="text-center text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className={isV3AuthEnabled() ? 'text-sm text-auth-danger' : 'text-center text-sm text-destructive'}>{error}</p>}
     </form>
   );
 }
@@ -203,11 +203,11 @@ function SigninForm({ nextPath }: { nextPath?: string }) {
         <Label htmlFor="agent-secret">Agent secret</Label>
         <Input id="agent-secret" className={authControlClass()} name="secret" type="password" required autoComplete="off" spellCheck={false} value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="ps_agent_…" />
       </div>
-      <Button type="submit" className={cn('w-full', authControlClass())} disabled={!csrfToken || busy || !secret.trim()}>
+      <Button type="submit" className={cn('w-full', authPrimaryClass())} disabled={!csrfToken || busy || !secret.trim()}>
         {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
         Sign in as agent
       </Button>
-      {error && <p role="alert" className="text-center text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className={isV3AuthEnabled() ? 'text-sm text-auth-danger' : 'text-center text-sm text-destructive'}>{error}</p>}
     </form>
   );
 }

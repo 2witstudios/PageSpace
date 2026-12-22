@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/card";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { AuthStatusCard } from "@/components/auth/AuthStatusCard";
-import { authControlClass } from "@/components/auth/auth-v3-styles";
+import { authPrimaryClass } from "@/components/auth/auth-v3-styles";
 import { cn } from "@/lib/utils";
 import { authHomePath } from "@/lib/imago/auth-home";
 import { isV3AuthEnabled } from "@/lib/imago/v3-auth-enabled";
@@ -26,7 +26,7 @@ export default function EmailVerified() {
           tone="success"
           title="Email Verified!"
           action={
-            <Button asChild className={cn("w-full", authControlClass())}>
+            <Button asChild className={cn("w-full", authPrimaryClass())}>
               <FullPageLink href={authHomePath()}>Go to Dashboard</FullPageLink>
             </Button>
           }

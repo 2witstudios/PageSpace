@@ -18,7 +18,7 @@ import {
   V3_HEADING,
   V3_ICON_BOX,
   V3_QUIET_BUTTON,
-  authControlClass,
+  authPrimaryClass,
 } from "@/components/auth/auth-v3-styles";
 import { cn } from "@/lib/utils";
 import { isV3AuthEnabled } from "@/lib/imago/v3-auth-enabled";
@@ -138,7 +138,7 @@ function PasskeySetupForm() {
             This browser doesn&apos;t support passkeys. Continue for now and add a
             passkey later from Settings → Account on a supported device.
           </p>
-          <Button onClick={goNext} className={cn("w-full", authControlClass())}>
+          <Button onClick={goNext} className={cn("w-full", authPrimaryClass())}>
             Continue
           </Button>
         </div>
@@ -147,7 +147,7 @@ function PasskeySetupForm() {
           <Button
             onClick={handleRegister}
             disabled={isRegistering || isSupported === null}
-            className={cn("w-full", authControlClass())}
+            className={cn("w-full", authPrimaryClass())}
           >
             {isRegistering ? (
               <>

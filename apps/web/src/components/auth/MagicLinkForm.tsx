@@ -13,7 +13,7 @@ import { useCapacitor } from '@/hooks/useCapacitor';
 import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import { cn } from '@/lib/utils';
 import { AuthStatusCard } from './AuthStatusCard';
-import { V3_QUIET_BUTTON, authControlClass } from './auth-v3-styles';
+import { V3_QUIET_BUTTON, authControlClass, authPrimaryClass } from './auth-v3-styles';
 
 type FormState = 'input' | 'sending' | 'sent' | 'error';
 
@@ -353,7 +353,7 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
       </div>
 
       {error && (
-        <div role="alert" className="text-sm text-red-500 dark:text-red-400">
+        <div role="alert" className={v3 ? 'text-sm text-auth-danger' : 'text-sm text-red-500 dark:text-red-400'}>
           {error}
           {retryAfterSeconds > 0 && (
             <span className="font-medium ml-1">
@@ -365,7 +365,7 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
 
       <Button
         type="submit"
-        className={cn('w-full', authControlClass())}
+        className={cn('w-full', authPrimaryClass())}
         disabled={formState === 'sending' || retryAfterSeconds > 0 || !acceptedTos}
       >
         {formState === 'sending' ? (

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useConsentStore } from '@/stores/useConsentStore';
+import { V3_ACTION_COLORS } from '@/components/auth/auth-v3-styles';
 import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 
 // v3 (Imago-enabled) look, per the Cookie consent board. Classic markup keeps its own classes.
@@ -17,7 +18,7 @@ const V3 = {
   row: 'flex items-center gap-2.5',
   label: 'text-[13px] font-normal leading-[1.45]',
   button: 'h-8 rounded-lg px-3.5 text-[13px] font-medium shadow-none',
-  primary: 'bg-primary text-primary-foreground hover:bg-primary/90',
+  primary: V3_ACTION_COLORS,
   outline: 'border-border bg-transparent text-foreground hover:bg-accent',
   ghost: 'text-foreground hover:bg-muted',
 } as const;

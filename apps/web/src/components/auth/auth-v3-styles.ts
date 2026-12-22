@@ -1,4 +1,5 @@
 import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
+import { cn } from '@/lib/utils';
 
 /**
  * v3 utility strings for the signed-out and edge pages. Only applied inside the
@@ -25,7 +26,7 @@ export const V3_STRONG = 'font-semibold text-foreground';
 
 export const V3_ACCENT = 'text-primary';
 
-export const V3_LINK = 'font-medium text-primary underline underline-offset-2 hover:text-primary/80';
+export const V3_LINK = 'font-medium text-primary underline underline-offset-2 hover:text-foreground';
 
 const ICON_BOX = 'mb-5 grid size-11 shrink-0 place-items-center rounded-xl';
 
@@ -33,16 +34,20 @@ export const V3_ICON_BOX = `${ICON_BOX} bg-primary-soft text-primary`;
 
 export const V3_ICON_BOX_NEUTRAL = `${ICON_BOX} bg-muted text-muted-foreground`;
 
-export const V3_ICON_BOX_DANGER = `${ICON_BOX} bg-destructive/10 text-destructive`;
+export const V3_ICON_BOX_DANGER = `${ICON_BOX} bg-auth-danger/10 text-auth-danger`;
 
-export const V3_ICON_BOX_SUCCESS = `${ICON_BOX} bg-success/15 text-success`;
+export const V3_ICON_BOX_SUCCESS = `${ICON_BOX} bg-auth-success/15 text-auth-success`;
 
-export const V3_ERROR_TEXT = 'mt-3 text-sm text-destructive';
+export const V3_ERROR_TEXT = 'mt-3 text-sm text-auth-danger';
 
 const BUTTON =
   'flex h-10 w-full items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-medium no-underline outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50';
 
-export const V3_PRIMARY_BUTTON = `${BUTTON} bg-primary text-primary-foreground hover:bg-primary/90`;
+/** The primary action's colours: the same readable pair in light and dark. */
+export const V3_ACTION_COLORS =
+  'bg-auth-action text-auth-action-foreground hover:bg-auth-action-hover';
+
+export const V3_PRIMARY_BUTTON = `${BUTTON} ${V3_ACTION_COLORS}`;
 
 export const V3_SECONDARY_BUTTON = `${BUTTON} border border-border bg-background text-foreground hover:bg-accent`;
 
@@ -54,10 +59,14 @@ export const V3_SPINNER =
   'size-5 animate-spin rounded-full border-2 border-primary border-t-transparent';
 
 /**
- * Sizing for the shared shadcn Button and Input on these pages, so every control matches
- * V3_PRIMARY_BUTTON and V3_SECONDARY_BUTTON; colour comes from the component's own variant.
- * Empty in classic, whose controls are unchanged.
+ * Sizing and text colour for the shared shadcn Input and outline Button on these pages, so they
+ * match V3_SECONDARY_BUTTON. The colour is stated because an outline Button otherwise inherits it. Empty in classic, whose controls are unchanged.
  */
 export function authControlClass(): string {
-  return isV3AuthEnabled() ? 'h-10 rounded-[10px] shadow-none [&_svg]:mr-0' : '';
+  return isV3AuthEnabled() ? 'h-10 rounded-[10px] text-foreground shadow-none [&_svg]:mr-0' : '';
+}
+
+/** authControlClass plus the primary action colours, for the shared Button's default variant. */
+export function authPrimaryClass(): string {
+  return isV3AuthEnabled() ? cn(authControlClass(), V3_ACTION_COLORS) : '';
 }

@@ -98,6 +98,6 @@ describe('UnsubscribePage', () => {
       'href',
       '/imago/account/notifications',
     );
-    expect(screen.getByRole('button', { name: 'Yes, unsubscribe me' })).toHaveClass('bg-primary');
+    expect(screen.getByRole('button', { name: 'Yes, unsubscribe me' })).toHaveClass('bg-auth-action');
   });
 });

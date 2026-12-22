@@ -16,7 +16,7 @@ import { useWebAuthnSupport } from '@/hooks/useWebAuthnSupport';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { getDevicePlatformFields, handleDesktopAuthResponse } from '@/lib/desktop-auth';
 import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
-import { authControlClass } from './auth-v3-styles';
+import { authControlClass, authPrimaryClass } from './auth-v3-styles';
 
 interface PasskeySignupButtonProps {
   csrfToken: string;
@@ -210,7 +210,7 @@ export function PasskeySignupButton({
             <Button
               onClick={() => setIsExpanded(true)}
               disabled={isExpandTriggerDisabled}
-              className={cn('w-full', authControlClass())}
+              className={cn('w-full', authPrimaryClass())}
             >
               <Fingerprint className="mr-2 h-4 w-4" />
               Create with Passkey
@@ -293,7 +293,7 @@ export function PasskeySignupButton({
               <Button
                 onClick={handleSignup}
                 disabled={isSubmitDisabled || !name.trim() || !email.trim()}
-                className={cn('flex-1', authControlClass())}
+                className={cn('flex-1', authPrimaryClass())}
               >
                 {isRegistering ? (
                   <>

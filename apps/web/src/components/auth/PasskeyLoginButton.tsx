@@ -14,7 +14,7 @@ import {
   handleDesktopAuthResponse,
   isDesktopPlatform,
 } from '@/lib/desktop-auth';
-import { authControlClass } from './auth-v3-styles';
+import { authControlClass, authPrimaryClass } from './auth-v3-styles';
 import { buildPasskeyExternalUrl } from './passkeyExternal';
 
 interface PasskeyLoginButtonProps {
@@ -235,7 +235,7 @@ export function PasskeyLoginButton({
       variant={variant}
       onClick={handleLogin}
       disabled={isAuthenticating || isSupported === null}
-      className={cn('w-full', authControlClass(), className)}
+      className={cn('w-full', variant === 'default' ? authPrimaryClass() : authControlClass(), className)}
     >
       {isAuthenticating ? (
         <>

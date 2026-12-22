@@ -159,7 +159,7 @@ export function SignUpClient({ inviteToken, inviteContext, returnUrl }: SignUpCl
           {error && (
             <motion.p
               role="alert"
-              className={v3 ? 'mb-4 text-sm text-destructive' : 'mb-4 text-center text-sm text-red-500'}
+              className={v3 ? 'mb-4 text-sm text-auth-danger' : 'mb-4 text-center text-sm text-red-500'}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
             >
