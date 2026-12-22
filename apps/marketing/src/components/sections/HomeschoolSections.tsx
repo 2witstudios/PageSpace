@@ -111,13 +111,13 @@ function HomeschoolAppPreview() {
         <div className="imw-doc-heading">Five-day plan</div>
         <ul>
           <li><strong>Monday:</strong> Read aloud <em>Johnny Tremain</em>, ch. 4, then narration.</li>
-          <li><strong>Tuesday:</strong> Boston Tea Party deep dive. Liam draws the harbor scene.</li>
+          <li><strong>Tuesday:</strong> Boston Tea Party deep dive, with copywork from &ldquo;Paul Revere&rsquo;s Ride&rdquo;.</li>
           <li><strong>Wednesday:</strong> Paul Revere&rsquo;s ride, with map work.</li>
           <li><strong>Thursday:</strong> Declaration of Independence. Read key passages together.</li>
           <li><strong>Friday:</strong> Nature walk and week review.</li>
         </ul>
         <div className="imw-doc-heading">Books</div>
-        <p>Spine this month: <em>Johnny Tremain</em> by Esther Forbes.</p>
+        <p><em>Johnny Tremain</em>, <em>The Witch of Blackbird Pond</em>, and <em>Ben and Me</em>.</p>
       </ImagoWindow>
     </div>
   );

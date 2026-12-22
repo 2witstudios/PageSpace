@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -39,7 +39,26 @@ describe('product pictures show Imago', () => {
   });
 });
 
+it('homeschool: the document shows what Imago says it added', () => {
+  const doc = renderToStaticMarkup(<HomeschoolHeroSection />).split('class="imw-doc"')[1].split('class="imw-chat"')[0];
+  for (const added of ['The Witch of Blackbird Pond', 'Ben and Me', 'copywork']) expect(doc).toContain(added);
+});
+
+it('the Imago drawing does not need light-dark(), which older Safari lacks', () => {
+  const css = readFileSync(path.resolve(__dirname, '../imago/imago-window.css'), 'utf8');
+  expect(css).not.toMatch(/: [^;]*light-dark\(/);
+});
+
 describe('the iPhone app', () => {
+  it('serves its badge from the one marketing prefix the proxy routes', () => {
+    const sources = [...renderToStaticMarkup(<SiteFooter />).matchAll(/src="([^"]*app-store[^"]*)"/g)].map((m) => m[1]);
+    expect(sources).toHaveLength(2);
+    for (const src of sources) {
+      expect(src).toMatch(/^\/_marketing\//);
+      expect(existsSync(path.resolve(__dirname, '../../../public', `.${src}`))).toBe(true);
+    }
+  });
+
   it('is linked to the App Store from the hero, the footer and downloads', () => {
     for (const el of [<HeroSection key="h" />, <SiteFooter key="f" />, <DownloadsPage key="d" />]) {
       expect(renderToStaticMarkup(el)).toContain(`href="${APP_STORE_URL}"`);

@@ -6,12 +6,14 @@ import { Popover } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { openSearch } from "@/components/SearchDialog";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { useLoggedIn } from "@/hooks/use-logged-in";
 import { APP_URL } from "@/lib/metadata";
 
 const ROW = "flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-base text-foreground hover:bg-accent outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** The site's links where the bar has no room for them, plus whatever else the bar drops on a phone. */
 export function NavbarMenu({ links }: { links: { href: string; label: string }[] }) {
+  const loggedIn = useLoggedIn();
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
@@ -41,7 +43,7 @@ export function NavbarMenu({ links }: { links: { href: string; label: string }[]
                 Search
               </button>
             </Popover.Close>
-            <a href={`${APP_URL}/auth/signin`} className={ROW}>Log in</a>
+            {loggedIn ? null : <a href={`${APP_URL}/auth/signin`} className={ROW}>Log in</a>}
             <div className="flex items-center justify-between px-3 py-1 text-base">
               Theme
               <ThemeToggle />

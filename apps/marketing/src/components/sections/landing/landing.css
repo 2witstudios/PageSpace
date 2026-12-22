@@ -22,7 +22,6 @@
   --slate-fg: #334155;
   --red-bg: #fee2e2;
   --red-fg: #b91c1c;
-  --tree-active: #e5e7eb;
   --separator: oklch(0.55 0.02 230 / 0.13);
   --shadow-lg: 0 10px 15px -3px rgb(0 0 0/.08), 0 4px 6px -4px rgb(0 0 0/.08);
   --hero-glow: radial-gradient(ellipse 62% 50% at 50% -6%, rgba(59, 130, 246, 0.08), rgba(255, 255, 255, 0));
@@ -58,7 +57,6 @@
   --slate-fg: #cbd5e1;
   --red-bg: rgba(239, 68, 68, 0.18);
   --red-fg: #fca5a5;
-  --tree-active: #374151;
   --separator: oklch(0.94 0 0 / 0.10);
   --shadow-lg: 0 10px 15px -3px rgb(0 0 0/.4), 0 4px 6px -4px rgb(0 0 0/.4);
   --hero-glow: radial-gradient(ellipse 62% 50% at 50% -6%, rgba(59, 130, 246, 0.12), rgba(0, 0, 0, 0));
@@ -309,14 +307,7 @@
   & .av { border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 500; flex: 0 0 auto; }
   & .agent-badge { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 999px; background: var(--muted); color: var(--muted-foreground); }
   & .tb { width: 30px; height: 30px; border-radius: 6px; display: grid; place-items: center; color: var(--muted-foreground); }
-  & .tb.on { background: var(--primary); color: var(--primary-foreground); }
   & .tsep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
-  & .doc { max-width: 540px; margin: 16px auto 0; padding: 0 20px; }
-  & .doc .h3 { font-size: 22px; font-weight: 700; margin: 0 0 10px; letter-spacing: -0.01em; }
-  & .doc p { font-size: 14px; line-height: 1.65; color: var(--muted-foreground); margin: 0 0 10px; }
-  & .doc p .fg { color: var(--foreground); }
-  & .doc ul { margin: 0; padding: 0; list-style: disc; }
-  & .doc li { font-size: 14px; color: var(--muted-foreground); margin-left: 20px; line-height: 1.6; }
   & .stream { display: flex; flex-direction: column; gap: 14px; height: 100%; padding: 18px 20px; }
   & .msg { display: flex; gap: 11px; align-items: flex-start; }
   & .who { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }

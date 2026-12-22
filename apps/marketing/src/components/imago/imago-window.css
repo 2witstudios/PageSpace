@@ -5,6 +5,9 @@
  * src/app/globals.css and src/app/theme/{v3,frame,phone}.css; the layout follows
  * ui/frame (rail, tab bar, stage) and ui/chat. When Imago changes, change this.
  *
+ * Imago writes its tokens with light-dark(); here each theme is spelled out, so
+ * older browsers keep the colours.
+ *
  * Everything lives under `.imw` and only restyles itself, so the window can sit
  * on any page. Its breakpoints are container queries: the hero lays the window
  * out at 960px and scales it, so the viewport says nothing about its own width.
@@ -13,49 +16,50 @@
 .imw {
   color-scheme: light;
 
-  --imw-spine: light-dark(oklch(0.35 0.08 235), oklch(0.26 0.05 235));
-  --imw-spine-quiet: light-dark(oklch(0.92 0.02 235 / 0.78), oklch(0.88 0.02 235 / 0.78));
-  --imw-spine-dim: light-dark(oklch(0.92 0.02 235 / 0.62), oklch(0.88 0.02 235 / 0.62));
-  --imw-spine-active: light-dark(oklch(1 0 0 / 0.15), oklch(1 0 0 / 0.12));
+  --imw-spine: oklch(0.35 0.08 235);
+  --imw-spine-quiet: oklch(0.92 0.02 235 / 0.78);
+  --imw-spine-dim: oklch(0.92 0.02 235 / 0.62);
+  --imw-spine-active: oklch(1 0 0 / 0.15);
   --imw-spine-marker: oklch(0.8 0.12 235);
-  --imw-spine-tile: light-dark(oklch(0.98 0.005 235), oklch(0.92 0.01 235));
-  --imw-notice: light-dark(oklch(0.7 0.17 50), oklch(0.75 0.15 50));
+  --imw-spine-tile: oklch(0.98 0.005 235);
+  --imw-notice: oklch(0.7 0.17 50);
   --imw-notice-ink: oklch(0.2 0.04 50);
-  --imw-well: light-dark(oklch(0.942 0.007 235), oklch(0.132 0.006 235));
-  --imw-sheet: light-dark(oklch(0.982 0.003 235), oklch(0.19 0.004 235));
-  --imw-lip-far: light-dark(rgba(10, 22, 40, 0.15), rgba(0, 0, 0, 0.44));
-  --imw-lip-near: light-dark(rgba(10, 22, 40, 0.11), rgba(0, 0, 0, 0.36));
-  --imw-sheet-edge: light-dark(rgba(15, 28, 46, 0.08), rgba(0, 0, 0, 0.48));
-  --imw-sheet-rim: light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.085));
-  --imw-sheet-near: light-dark(rgba(12, 24, 42, 0.09), rgba(0, 0, 0, 0.44));
-  --imw-sheet-mid: light-dark(rgba(12, 24, 42, 0.075), rgba(0, 0, 0, 0.34));
-  --imw-fill: light-dark(oklch(0.15 0.01 220 / 0.04), oklch(0.97 0 0 / 0.06));
-  --imw-background: light-dark(oklch(0.995 0.002 240), oklch(0.17 0 0));
-  --imw-raised: light-dark(oklch(1 0 0), oklch(0.23 0 0));
-  --imw-hairline: light-dark(oklch(0.9 0.005 230 / 0.8), oklch(0.94 0 0 / 0.12));
-  --imw-border: light-dark(oklch(0.9 0.005 230), oklch(0.32 0 0));
-  --imw-ink: light-dark(oklch(0.15 0.01 220), oklch(0.97 0 0));
-  --imw-ink-muted: light-dark(oklch(0.48 0.015 220), oklch(0.7 0 0));
-  --imw-accent: light-dark(oklch(0.5 0.16 235), oklch(0.62 0.16 235));
-  --imw-accent-soft: light-dark(oklch(0.5 0.16 235 / 0.1), oklch(0.62 0.16 235 / 0.18));
-  --imw-accent-ink: light-dark(oklch(0.98 0.005 235), oklch(0.17 0 0));
-  --imw-accent-deep: light-dark(oklch(0.38 0.16 235), oklch(0.78 0.12 235));
-  --imw-send: light-dark(oklch(0.5 0.16 235), oklch(0.28 0 0));
-  --imw-send-ink: light-dark(oklch(0.98 0.005 235), oklch(0.7 0 0));
-  --imw-success: light-dark(oklch(0.55 0.15 145), oklch(0.68 0.15 145));
-  --imw-type-doc: light-dark(oklch(0.5 0.16 235), oklch(0.66 0.14 235));
-  --imw-type-tasks: light-dark(oklch(0.55 0.15 145), oklch(0.68 0.15 145));
-  --imw-type-sheet: light-dark(oklch(0.52 0.13 160), oklch(0.66 0.12 160));
-  --imw-type-channel: light-dark(oklch(0.55 0.14 300), oklch(0.7 0.12 300));
-  --imw-type-folder: light-dark(oklch(0.62 0.12 75), oklch(0.74 0.12 75));
-  --imw-type-agent: light-dark(oklch(0.55 0.15 25), oklch(0.7 0.14 25));
-  --imw-type-canvas: light-dark(oklch(0.58 0.16 350), oklch(0.7 0.14 350));
-  --imw-type-code: light-dark(oklch(0.45 0.03 250), oklch(0.72 0.03 250));
-  --imw-type-file: light-dark(oklch(0.5 0.01 220), oklch(0.7 0.01 220));
-  --imw-metal-sky: light-dark(oklch(1 0.004 240), oklch(0.74 0.012 240));
-  --imw-metal-room: light-dark(oklch(0.3 0.008 250), oklch(0.38 0.006 250));
-  --imw-metal-flag: light-dark(oklch(0.14 0.005 240), oklch(0.07 0 0));
-  --imw-metal-key: light-dark(oklch(1 0 0), oklch(0.98 0.003 230));
+  --imw-well: oklch(0.942 0.007 235);
+  --imw-sheet: oklch(0.982 0.003 235);
+  --imw-lip-far: rgba(10, 22, 40, 0.15);
+  --imw-lip-near: rgba(10, 22, 40, 0.11);
+  --imw-sheet-edge: rgba(15, 28, 46, 0.08);
+  --imw-sheet-rim: rgba(255, 255, 255, 0.85);
+  --imw-sheet-near: rgba(12, 24, 42, 0.09);
+  --imw-sheet-mid: rgba(12, 24, 42, 0.075);
+  --imw-fill: oklch(0.15 0.01 220 / 0.04);
+  --imw-background: oklch(0.995 0.002 240);
+  --imw-raised: oklch(1 0 0);
+  --imw-hairline: oklch(0.9 0.005 230 / 0.8);
+  --imw-border: oklch(0.9 0.005 230);
+  --imw-ink: oklch(0.15 0.01 220);
+  --imw-ink-muted: oklch(0.48 0.015 220);
+  --imw-accent: oklch(0.5 0.16 235);
+  --imw-accent-soft: oklch(0.5 0.16 235 / 0.1);
+  --imw-accent-ink: oklch(0.98 0.005 235);
+  --imw-accent-deep: oklch(0.38 0.16 235);
+  --imw-send: oklch(0.5 0.16 235);
+  --imw-send-ink: oklch(0.98 0.005 235);
+  --imw-success: oklch(0.55 0.15 145);
+  --imw-type-doc: oklch(0.5 0.16 235);
+  --imw-type-tasks: oklch(0.55 0.15 145);
+  --imw-type-sheet: oklch(0.52 0.13 160);
+  --imw-type-channel: oklch(0.55 0.14 300);
+  --imw-type-folder: oklch(0.62 0.12 75);
+  --imw-type-agent: oklch(0.55 0.15 25);
+  --imw-type-canvas: oklch(0.58 0.16 350);
+  --imw-type-code: oklch(0.45 0.03 250);
+  --imw-type-file: oklch(0.5 0.01 220);
+  --imw-metal-sky: oklch(1 0.004 240);
+  --imw-metal-room: oklch(0.3 0.008 250);
+  --imw-metal-flag: oklch(0.14 0.005 240);
+  --imw-metal-key: oklch(1 0 0);
+  --imw-tab-shade: rgba(20, 32, 26, 0.08);
 
   container-type: inline-size;
   position: relative;
@@ -72,7 +76,52 @@
   -webkit-user-select: none;
   user-select: none;
 }
-.dark .imw { color-scheme: dark; }
+.dark .imw {
+  color-scheme: dark;
+
+  --imw-spine: oklch(0.26 0.05 235);
+  --imw-spine-quiet: oklch(0.88 0.02 235 / 0.78);
+  --imw-spine-dim: oklch(0.88 0.02 235 / 0.62);
+  --imw-spine-active: oklch(1 0 0 / 0.12);
+  --imw-spine-tile: oklch(0.92 0.01 235);
+  --imw-notice: oklch(0.75 0.15 50);
+  --imw-well: oklch(0.132 0.006 235);
+  --imw-sheet: oklch(0.19 0.004 235);
+  --imw-lip-far: rgba(0, 0, 0, 0.44);
+  --imw-lip-near: rgba(0, 0, 0, 0.36);
+  --imw-sheet-edge: rgba(0, 0, 0, 0.48);
+  --imw-sheet-rim: rgba(255, 255, 255, 0.085);
+  --imw-sheet-near: rgba(0, 0, 0, 0.44);
+  --imw-sheet-mid: rgba(0, 0, 0, 0.34);
+  --imw-fill: oklch(0.97 0 0 / 0.06);
+  --imw-background: oklch(0.17 0 0);
+  --imw-raised: oklch(0.23 0 0);
+  --imw-hairline: oklch(0.94 0 0 / 0.12);
+  --imw-border: oklch(0.32 0 0);
+  --imw-ink: oklch(0.97 0 0);
+  --imw-ink-muted: oklch(0.7 0 0);
+  --imw-accent: oklch(0.62 0.16 235);
+  --imw-accent-soft: oklch(0.62 0.16 235 / 0.18);
+  --imw-accent-ink: oklch(0.17 0 0);
+  --imw-accent-deep: oklch(0.78 0.12 235);
+  --imw-send: oklch(0.28 0 0);
+  --imw-send-ink: oklch(0.7 0 0);
+  --imw-success: oklch(0.68 0.15 145);
+  --imw-type-doc: oklch(0.66 0.14 235);
+  --imw-type-tasks: oklch(0.68 0.15 145);
+  --imw-type-sheet: oklch(0.66 0.12 160);
+  --imw-type-channel: oklch(0.7 0.12 300);
+  --imw-type-folder: oklch(0.74 0.12 75);
+  --imw-type-agent: oklch(0.7 0.14 25);
+  --imw-type-canvas: oklch(0.7 0.14 350);
+  --imw-type-code: oklch(0.72 0.03 250);
+  --imw-type-file: oklch(0.7 0.01 220);
+  --imw-metal-sky: oklch(0.74 0.012 240);
+  --imw-metal-room: oklch(0.38 0.006 250);
+  --imw-metal-flag: oklch(0.07 0 0);
+  --imw-metal-key: oklch(0.98 0.003 230);
+  --imw-tab-shade: rgba(0, 0, 0, 0.35);
+}
 
 .imw svg { flex: none; stroke-width: 1.5; }
 .imw .imw-frame { display: flex; height: 100%; }
@@ -100,7 +149,7 @@
 .imw .imw-control { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 8px; color: var(--imw-ink-muted); }
 .imw .imw-control[data-off] { opacity: 0.5; }
 .imw .imw-tab { display: flex; flex: 0 1 auto; align-items: center; gap: 7px; min-width: 0; height: 28px; padding: 0 10px; border-radius: 10px; color: var(--imw-ink-muted); white-space: nowrap; }
-.imw .imw-tab[data-active] { flex: none; background: var(--imw-sheet); color: var(--imw-ink); font-weight: 600; box-shadow: 0 1px 2px light-dark(rgba(20, 32, 26, 0.08), rgba(0, 0, 0, 0.35)); }
+.imw .imw-tab[data-active] { flex: none; background: var(--imw-sheet); color: var(--imw-ink); font-weight: 600; box-shadow: 0 1px 2px var(--imw-tab-shade); }
 .imw .imw-tab > svg:last-child:not(:first-child) { margin: 0 -3px 0 2px; color: var(--imw-ink-muted); }
 .imw .imw-truncate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .imw .imw-columns { display: flex; flex: 1; min-height: 0; }
@@ -171,16 +220,23 @@
 
 /* On a phone Imago shows one screen at a time; this is its chat, on the phone's
    own ground (theme/phone.css). */
-@container (max-width: 600px) {
+@container (max-width: 680px) {
   .imw .imw-frame {
-    --imw-well: light-dark(oklch(0.98 0.003 230), oklch(0.185 0.004 75));
-    --imw-ink: light-dark(oklch(0.15 0.01 220), oklch(0.96 0.004 85));
-    --imw-ink-muted: light-dark(oklch(0.48 0.015 220), oklch(0.74 0.008 80));
-    --imw-phone-raised: light-dark(oklch(1 0 0), oklch(0.235 0.005 75));
-    --imw-phone-shade: light-dark(oklch(0.25 0.02 240 / 0.07), oklch(0 0 0 / 0.35));
+    --imw-well: oklch(0.98 0.003 230);
+    --imw-ink: oklch(0.15 0.01 220);
+    --imw-ink-muted: oklch(0.48 0.015 220);
+    --imw-phone-raised: oklch(1 0 0);
+    --imw-phone-shade: oklch(0.25 0.02 240 / 0.07);
     --imw-phone-lift: 0 1px 2px var(--imw-phone-shade), 0 4px 14px var(--imw-phone-shade);
     color: var(--imw-ink);
     background: var(--imw-well);
+  }
+  .dark .imw .imw-frame {
+    --imw-well: oklch(0.185 0.004 75);
+    --imw-ink: oklch(0.96 0.004 85);
+    --imw-ink-muted: oklch(0.74 0.008 80);
+    --imw-phone-raised: oklch(0.235 0.005 75);
+    --imw-phone-shade: oklch(0 0 0 / 0.35);
   }
   .imw .imw-rail, .imw .imw-tabs, .imw .imw-pane, .imw .imw-page, .imw .imw-collapse { display: none; }
   .imw .imw-stage { margin: 0; border-radius: 0; }
