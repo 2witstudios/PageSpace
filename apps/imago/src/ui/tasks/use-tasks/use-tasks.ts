@@ -17,7 +17,7 @@ import { ApiError } from '@/api/errors';
 import type { ApiClient } from '@/api/client';
 import type { Assignee, DriveTaskResponse, DriveTasksResponse, DueDateFilter, StatusGroupFilter, TaskList } from '../task-model/task';
 import { assigneesOf, statusesFrom } from '../task-model/from-api';
-import { editedTasks, type GroundEdit } from '../tasks-ground/ground-edit';
+import { editedTasks, type DriveTaskEdit } from './drive-task-edit';
 import { dueNotBeforeStart } from '../task-detail/due-date';
 import { taskViews, type TaskViewId } from '../task-views/task-views';
 import { doneStatus, locate, openStatus, type TaskLocation } from '../task-tree/task-tree';
@@ -460,7 +460,7 @@ export const useDriveTasks = (
    * saved on the list that holds the task, and the rows are asked again either way.
    */
   const edit = useCallback(
-    (taskId: string, change: (row: DriveTaskResponse) => GroundEdit): Promise<ActionResult> => {
+    (taskId: string, change: (row: DriveTaskResponse) => DriveTaskEdit): Promise<ActionResult> => {
       const response = latest.current;
       const row = response?.tasks.find((entry) => entry.id === taskId);
       if (response === undefined || row === undefined) return Promise.resolve({ ok: false, refusal: NOT_FOUND });

@@ -3,7 +3,7 @@ import { assert } from 'riteway/vitest';
 import { taskItem } from '../task-model/fixtures';
 import { assigneesOf } from '../task-model/from-api';
 import type { Assignee, DriveTaskResponse, DriveTasksResponse } from '../task-model/task';
-import { editedTasks } from './ground-edit';
+import { editedTasks } from './drive-task-edit';
 
 const row = (id: string, extra: Partial<DriveTaskResponse> = {}): DriveTaskResponse => ({
   ...taskItem(id),

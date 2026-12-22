@@ -88,10 +88,6 @@ export const groundNoticeClass = 'py-6 text-sm text-ink-muted';
 export const fieldButtonClass =
   'flex flex-none cursor-pointer items-center justify-end gap-1 rounded-md border-0 bg-transparent p-1 hover:bg-surface-sunken aria-expanded:bg-surface-sunken';
 
-/** An unset field's control: hidden until its row is hovered or holds focus, and always on touch. */
-export const quietFieldClass =
-  'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 aria-expanded:opacity-100 touch:opacity-100';
-
 /** An unset field's icon, in faint ink. */
 export const fieldIconClass = 'text-ink-faint';
 

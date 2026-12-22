@@ -56,6 +56,7 @@ import {
 } from './board-view-class';
 import { assigneeFace } from '../task-model/assignee-label';
 import type { TaskField } from '../task-detail/task-row-fields';
+import { moveMenuFocus } from '../../frame/disclosure/menu-keys';
 
 export type BoardRenderProps = {
   /** The board's accessible name. */
@@ -128,18 +129,8 @@ const menuKeys = (triggerId: string, close: () => void) => (event: KeyboardEvent
   }
   // A field in the menu keeps its own arrows.
   if (event.target instanceof HTMLInputElement) return;
-  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-  const at = items.findIndex((item) => item === document.activeElement);
-  const next: Readonly<Record<string, number>> = {
-    ArrowDown: (at + 1) % items.length,
-    ArrowUp: (at - 1 + items.length) % items.length,
-    Home: 0,
-    End: items.length - 1,
-  };
-  const to = next[event.key];
-  if (to === undefined) return;
-  event.preventDefault();
-  items[to]?.focus();
+  // The walk itself is every hand-rolled menu's (menu-keys.ts): it passes over disabled items.
+  if (moveMenuFocus(event.currentTarget, event.key)) event.preventDefault();
 };
 
 type MenuShell = {

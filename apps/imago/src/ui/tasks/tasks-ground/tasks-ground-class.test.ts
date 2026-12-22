@@ -1,6 +1,7 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { dueClass, fieldButtonClass, fieldIconClass, glanceDueClass, quietFieldClass, rowClass } from './tasks-ground-class';
+import { dueClass, fieldButtonClass, fieldIconClass, glanceDueClass, rowClass } from './tasks-ground-class';
+import { quietFieldClass } from '../task-row/task-row-class';
 
 describe('ground row field classes (IMX-6.13)', () => {
   test('exact strings', () => {

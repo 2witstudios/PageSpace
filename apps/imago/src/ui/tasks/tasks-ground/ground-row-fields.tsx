@@ -27,8 +27,8 @@ import {
   peopleClass,
   priorityBarClass,
   priorityClass,
-  quietFieldClass,
 } from './tasks-ground-class';
+import { quietFieldClass } from '../task-row/task-row-class';
 
 export type GroundRowEdits = {
   /** The viewer's own day, YYYY-MM-DD: what the date picker opens on. */
