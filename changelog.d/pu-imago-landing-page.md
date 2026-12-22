@@ -1,0 +1,1 @@
+- **The website now shows the new PageSpace.** The home page demo, the page-type cards and the homeschool page picture Imago: one rail, your page, and one chat that stays beside it. The iPhone and iPad app is linked on the App Store, the header fits at every width, and buttons are easier to read in dark mode.

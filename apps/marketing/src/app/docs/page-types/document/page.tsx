@@ -15,7 +15,7 @@ A Document is the page type you reach for when you want to write — notes, spec
 
 ## What you can do
 
-- Start a Document from the **+** button in the sidebar or the slash menu inside another page — give it a title and begin typing.
+- Start a Document from the **+** button in the **Pages** list or the slash menu inside another page — give it a title and begin typing.
 - Format text from three places: the **sticky toolbar** at the top of the page, the **bubble toolbar** that appears when you select text, and the **slash menu** that opens on an empty line when you type \`/\`.
 - Use headings 1–3, bullet and numbered lists, blockquotes, inline code, bold, italic, strikethrough, and tables.
 - Drop a fenced code block and get real syntax highlighting for the language you set.

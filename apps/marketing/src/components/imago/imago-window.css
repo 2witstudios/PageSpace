@@ -1,0 +1,210 @@
+/*
+ * A drawing of Imago, PageSpace's interface, for the marketing site.
+ *
+ * Source of truth: apps/imago. The colour tokens are copied from its
+ * src/app/globals.css and src/app/theme/{v3,frame,phone}.css; the layout follows
+ * ui/frame (rail, tab bar, stage) and ui/chat. When Imago changes, change this.
+ *
+ * Everything lives under `.imw` and only restyles itself, so the window can sit
+ * on any page. Its breakpoints are container queries: the hero lays the window
+ * out at 960px and scales it, so the viewport says nothing about its own width.
+ */
+
+.imw {
+  color-scheme: light;
+
+  --imw-spine: light-dark(oklch(0.35 0.08 235), oklch(0.26 0.05 235));
+  --imw-spine-quiet: light-dark(oklch(0.92 0.02 235 / 0.78), oklch(0.88 0.02 235 / 0.78));
+  --imw-spine-dim: light-dark(oklch(0.92 0.02 235 / 0.62), oklch(0.88 0.02 235 / 0.62));
+  --imw-spine-active: light-dark(oklch(1 0 0 / 0.15), oklch(1 0 0 / 0.12));
+  --imw-spine-marker: oklch(0.8 0.12 235);
+  --imw-spine-tile: light-dark(oklch(0.98 0.005 235), oklch(0.92 0.01 235));
+  --imw-notice: light-dark(oklch(0.7 0.17 50), oklch(0.75 0.15 50));
+  --imw-notice-ink: oklch(0.2 0.04 50);
+  --imw-well: light-dark(oklch(0.942 0.007 235), oklch(0.132 0.006 235));
+  --imw-sheet: light-dark(oklch(0.982 0.003 235), oklch(0.19 0.004 235));
+  --imw-lip-far: light-dark(rgba(10, 22, 40, 0.15), rgba(0, 0, 0, 0.44));
+  --imw-lip-near: light-dark(rgba(10, 22, 40, 0.11), rgba(0, 0, 0, 0.36));
+  --imw-sheet-edge: light-dark(rgba(15, 28, 46, 0.08), rgba(0, 0, 0, 0.48));
+  --imw-sheet-rim: light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.085));
+  --imw-sheet-near: light-dark(rgba(12, 24, 42, 0.09), rgba(0, 0, 0, 0.44));
+  --imw-sheet-mid: light-dark(rgba(12, 24, 42, 0.075), rgba(0, 0, 0, 0.34));
+  --imw-fill: light-dark(oklch(0.15 0.01 220 / 0.04), oklch(0.97 0 0 / 0.06));
+  --imw-background: light-dark(oklch(0.995 0.002 240), oklch(0.17 0 0));
+  --imw-raised: light-dark(oklch(1 0 0), oklch(0.23 0 0));
+  --imw-hairline: light-dark(oklch(0.9 0.005 230 / 0.8), oklch(0.94 0 0 / 0.12));
+  --imw-border: light-dark(oklch(0.9 0.005 230), oklch(0.32 0 0));
+  --imw-ink: light-dark(oklch(0.15 0.01 220), oklch(0.97 0 0));
+  --imw-ink-muted: light-dark(oklch(0.48 0.015 220), oklch(0.7 0 0));
+  --imw-accent: light-dark(oklch(0.5 0.16 235), oklch(0.62 0.16 235));
+  --imw-accent-soft: light-dark(oklch(0.5 0.16 235 / 0.1), oklch(0.62 0.16 235 / 0.18));
+  --imw-accent-ink: light-dark(oklch(0.98 0.005 235), oklch(0.17 0 0));
+  --imw-accent-deep: light-dark(oklch(0.38 0.16 235), oklch(0.78 0.12 235));
+  --imw-send: light-dark(oklch(0.5 0.16 235), oklch(0.28 0 0));
+  --imw-send-ink: light-dark(oklch(0.98 0.005 235), oklch(0.7 0 0));
+  --imw-success: light-dark(oklch(0.55 0.15 145), oklch(0.68 0.15 145));
+  --imw-type-doc: light-dark(oklch(0.5 0.16 235), oklch(0.66 0.14 235));
+  --imw-type-tasks: light-dark(oklch(0.55 0.15 145), oklch(0.68 0.15 145));
+  --imw-type-sheet: light-dark(oklch(0.52 0.13 160), oklch(0.66 0.12 160));
+  --imw-type-channel: light-dark(oklch(0.55 0.14 300), oklch(0.7 0.12 300));
+  --imw-type-folder: light-dark(oklch(0.62 0.12 75), oklch(0.74 0.12 75));
+  --imw-type-agent: light-dark(oklch(0.55 0.15 25), oklch(0.7 0.14 25));
+  --imw-type-canvas: light-dark(oklch(0.58 0.16 350), oklch(0.7 0.14 350));
+  --imw-type-code: light-dark(oklch(0.45 0.03 250), oklch(0.72 0.03 250));
+  --imw-type-file: light-dark(oklch(0.5 0.01 220), oklch(0.7 0.01 220));
+  --imw-metal-sky: light-dark(oklch(1 0.004 240), oklch(0.74 0.012 240));
+  --imw-metal-room: light-dark(oklch(0.3 0.008 250), oklch(0.38 0.006 250));
+  --imw-metal-flag: light-dark(oklch(0.14 0.005 240), oklch(0.07 0 0));
+  --imw-metal-key: light-dark(oklch(1 0 0), oklch(0.98 0.003 230));
+
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  height: 595px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--imw-spine);
+  color: var(--imw-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.dark .imw { color-scheme: dark; }
+
+.imw svg { flex: none; stroke-width: 1.5; }
+.imw .imw-frame { display: flex; height: 100%; }
+
+/* The rail */
+.imw .imw-rail { display: flex; flex: none; flex-direction: column; align-items: center; gap: 4px; width: 64px; padding: 12px 0; background: var(--imw-spine); }
+.imw .imw-drive { display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 4px; border-radius: 10px; background: var(--imw-spine-tile); color: oklch(0.35 0.08 235); font-size: 15px; font-weight: 700; }
+.imw .imw-tile { position: relative; display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; color: var(--imw-spine-dim); }
+.imw .imw-tile-lg { width: 42px; height: 42px; border-radius: 11px; color: var(--imw-spine-quiet); }
+.imw .imw-tile[data-active] { background: var(--imw-spine-active); color: #fff; }
+.imw .imw-tile[data-active]::before { content: ""; position: absolute; top: 50%; left: -11px; width: 4px; height: 22px; border-radius: 0 6px 6px 0; background: var(--imw-spine-marker); transform: translateY(-50%); }
+.imw .imw-count { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--imw-notice); color: var(--imw-notice-ink); font-size: 9.5px; font-weight: 700; line-height: 1; }
+.imw .imw-rule { width: 26px; height: 1px; margin: 6px 0; background: var(--imw-spine-active); }
+.imw .imw-grow { flex: 1; min-width: 0; min-height: 0; }
+.imw .imw-avatar { display: grid; place-items: center; flex: none; border-radius: 50%; font-weight: 600; }
+.imw .imw-rail .imw-avatar { width: 30px; height: 30px; margin-top: 4px; background: oklch(0.89 0.045 235); color: oklch(0.35 0.08 235); font-size: 11px; }
+
+/* Imago's orb, still: apps/imago's orb-chrome */
+.imw .imw-orb { display: block; flex: none; border-radius: 50%; background: radial-gradient(circle at 36% 30%, var(--imw-metal-key) 0 7%, var(--imw-metal-sky) 16%, color-mix(in oklch, var(--imw-metal-sky) 55%, var(--imw-metal-room)) 34%, var(--imw-metal-room) 52%, var(--imw-metal-flag) 70%, var(--imw-metal-sky) 92%, var(--imw-metal-room) 100%); }
+
+/* The stage: tab bar over the columns */
+.imw .imw-stage { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; margin-top: 8px; overflow: hidden; border-top-left-radius: 20px; background: var(--imw-well); }
+.imw .imw-stage::after { content: ""; position: absolute; inset: 0; z-index: 3; border-top-left-radius: inherit; pointer-events: none; box-shadow: inset 7px 6px 14px -7px var(--imw-lip-far), inset 2px 2px 5px -2px var(--imw-lip-near); }
+.imw .imw-tabs { display: flex; flex: none; align-items: center; gap: 4px; height: 40px; padding: 0 8px; }
+.imw .imw-control { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 8px; color: var(--imw-ink-muted); }
+.imw .imw-control[data-off] { opacity: 0.5; }
+.imw .imw-tab { display: flex; flex: 0 1 auto; align-items: center; gap: 7px; min-width: 0; height: 28px; padding: 0 10px; border-radius: 10px; color: var(--imw-ink-muted); white-space: nowrap; }
+.imw .imw-tab[data-active] { flex: none; background: var(--imw-sheet); color: var(--imw-ink); font-weight: 600; box-shadow: 0 1px 2px light-dark(rgba(20, 32, 26, 0.08), rgba(0, 0, 0, 0.35)); }
+.imw .imw-tab > svg:last-child:not(:first-child) { margin: 0 -3px 0 2px; color: var(--imw-ink-muted); }
+.imw .imw-truncate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imw .imw-columns { display: flex; flex: 1; min-height: 0; }
+
+/* Every column starts with the same head, so the hairlines make one line */
+.imw .imw-head { display: flex; flex: none; align-items: center; gap: 4px; height: 46px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--imw-hairline); }
+.imw .imw-crumb { flex: none; color: var(--imw-ink-muted); }
+.imw .imw-crumb-here { font-weight: 600; }
+.imw .imw-faces { display: flex; margin-right: 6px; }
+.imw .imw-faces .imw-avatar { width: 24px; height: 24px; margin-left: -6px; border: 2px solid var(--imw-sheet); font-size: 10px; color: oklch(0.25 0.03 240); }
+.imw .imw-share { display: flex; flex: none; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 1px solid var(--imw-border); border-radius: 8px; font-size: 12.5px; font-weight: 500; }
+.imw .imw-head-rule { width: 1px; height: 16px; margin: 0 2px; background: var(--imw-border); }
+
+/* The Pages list */
+.imw .imw-pane { display: none; flex: none; flex-direction: column; width: 232px; }
+.imw .imw-pane .imw-head { font-weight: 600; }
+.imw .imw-pane-body { display: flex; flex: 1; flex-direction: column; gap: 1px; min-height: 0; padding: 8px; overflow: hidden; }
+.imw .imw-filter { display: flex; flex: none; align-items: center; gap: 8px; height: 30px; padding: 0 9px; border-radius: 8px; background: var(--imw-fill); color: var(--imw-ink-muted); }
+.imw .imw-group { padding: 12px 8px 4px; color: var(--imw-ink-muted); font-size: 11px; font-weight: 500; letter-spacing: 0.02em; text-transform: uppercase; }
+.imw .imw-row { display: flex; flex: none; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 8px; }
+.imw .imw-row[data-active] { background: var(--imw-accent-soft); color: var(--imw-accent-deep); font-weight: 500; }
+.imw .imw-row > .imw-chevron { margin: 0 -4px 0 -6px; color: var(--imw-ink-muted); }
+
+/* The open page: the sheet that floats above the well */
+.imw .imw-page { position: relative; z-index: 2; display: flex; flex: 1; flex-direction: column; min-width: 0; margin: 10px 10px 0 0; overflow: hidden; border-top-right-radius: 12px; background: var(--imw-sheet); box-shadow: 0 0 0 1px var(--imw-sheet-edge), inset 0 1px 0 var(--imw-sheet-rim), 0 2px 6px -1px var(--imw-sheet-near), 0 10px 26px -6px var(--imw-sheet-mid); }
+.imw .imw-tools { display: flex; flex: none; align-items: center; gap: 2px; height: 42px; padding: 0 12px; overflow: hidden; border-bottom: 1px solid var(--imw-hairline); color: var(--imw-ink-muted); }
+.imw .imw-tools > span { flex: none; }
+.imw .imw-tool-select { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 104px; height: 28px; padding: 0 9px; border: 1px solid var(--imw-border); border-radius: 8px; color: var(--imw-ink); font-size: 12px; }
+.imw .imw-tool { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; }
+.imw .imw-tool-rule { width: 1px; height: 20px; margin: 0 5px; background: var(--imw-border); }
+.imw .imw-doc { flex: 1; min-height: 0; padding: 26px 34px; overflow: hidden; line-height: 1.6; }
+.imw .imw-doc > * { margin: 0 auto; max-width: 600px; }
+.imw .imw-doc p { margin-bottom: 10px; font-size: 14px; }
+.imw .imw-doc-title { padding-bottom: 10px; font-size: 26px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.2; }
+.imw .imw-doc-heading { padding: 10px 0 6px; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.imw .imw-doc ul { margin-bottom: 10px; padding-left: 20px; list-style: disc; }
+.imw .imw-doc li { padding: 2px 0; font-size: 14px; }
+.imw .imw-doc li::marker { color: var(--imw-ink-muted); }
+
+/* Imago, docked beside whatever is open */
+.imw .imw-chat { display: flex; flex: none; flex-direction: column; width: 304px; min-width: 0; background: var(--imw-well); }
+.imw .imw-chat .imw-head { padding-left: 10px; }
+.imw .imw-picker { display: flex; align-items: center; gap: 8px; height: 32px; font-weight: 600; }
+.imw .imw-back { display: none; }
+/* A chat rests at its newest message, so what does not fit runs off the top. */
+.imw .imw-thread { display: flex; flex: 1; flex-direction: column; justify-content: flex-end; gap: 10px; min-height: 0; padding: 12px 12px 14px; overflow: hidden; }
+.imw .imw-thread > * { flex: none; }
+.imw .imw-said { align-self: flex-end; max-width: 85%; padding: 7px 12px; border-radius: 16px; background: var(--imw-accent-soft); }
+.imw .imw-run { display: flex; flex-direction: column; gap: 3px; }
+.imw .imw-call { display: flex; align-items: center; gap: 6px; height: 22px; font-size: 12px; font-weight: 500; }
+.imw .imw-call > svg { color: var(--imw-ink-muted); }
+.imw .imw-call > .imw-check { color: var(--imw-success); }
+.imw .imw-composer { display: flex; flex: none; flex-direction: column; gap: 8px; margin: 0 10px 10px; padding: 11px 8px 7px 13px; border: 1px solid var(--imw-border); border-radius: 16px; background: var(--imw-background); color: var(--imw-ink-muted); }
+.imw .imw-composer-row { display: flex; align-items: center; margin-left: -6px; }
+.imw .imw-send { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--imw-send); color: var(--imw-send-ink); }
+
+/* Roomy enough for the Pages list beside the page, as on a wide desktop. */
+@container (min-width: 1000px) {
+  .imw .imw-pane { display: flex; }
+  .imw .imw-pane + .imw-page { margin-left: 10px; border-top-left-radius: 12px; }
+}
+
+@container (max-width: 800px) {
+  .imw .imw-chat { width: 292px; }
+  .imw .imw-doc { padding: 22px 24px; }
+  .imw .imw-tab-extra, .imw .imw-faces { display: none; }
+}
+
+/* On a phone Imago shows one screen at a time; this is its chat, on the phone's
+   own ground (theme/phone.css). */
+@container (max-width: 600px) {
+  .imw .imw-frame {
+    --imw-well: light-dark(oklch(0.98 0.003 230), oklch(0.185 0.004 75));
+    --imw-ink: light-dark(oklch(0.15 0.01 220), oklch(0.96 0.004 85));
+    --imw-ink-muted: light-dark(oklch(0.48 0.015 220), oklch(0.74 0.008 80));
+    --imw-phone-raised: light-dark(oklch(1 0 0), oklch(0.235 0.005 75));
+    --imw-phone-shade: light-dark(oklch(0.25 0.02 240 / 0.07), oklch(0 0 0 / 0.35));
+    --imw-phone-lift: 0 1px 2px var(--imw-phone-shade), 0 4px 14px var(--imw-phone-shade);
+    color: var(--imw-ink);
+    background: var(--imw-well);
+  }
+  .imw .imw-rail, .imw .imw-tabs, .imw .imw-pane, .imw .imw-page, .imw .imw-collapse { display: none; }
+  .imw .imw-stage { margin: 0; border-radius: 0; }
+  .imw .imw-stage::after { content: none; }
+  .imw .imw-chat { flex: 1; width: auto; font-size: 14px; }
+  .imw .imw-chat .imw-head { height: 52px; padding: 0 8px 0 4px; border-bottom: 0; }
+  .imw .imw-chat .imw-control { width: 36px; height: 36px; color: var(--imw-ink); }
+  .imw .imw-chat .imw-back { display: grid; }
+  .imw .imw-picker { height: 36px; padding: 0 12px 0 8px; border-radius: 999px; background: var(--imw-phone-raised); box-shadow: var(--imw-phone-lift); }
+  .imw .imw-said { padding: 9px 14px; border-radius: 20px 20px 8px; background: var(--imw-phone-raised); box-shadow: var(--imw-phone-lift); }
+  .imw .imw-call { height: 24px; font-size: 13px; }
+  .imw .imw-composer { border-color: transparent; border-radius: 26px; background: var(--imw-phone-raised); box-shadow: var(--imw-phone-lift); }
+}
+
+/* A chat on its own, outside the window */
+.imw.imw-chat-only { background: var(--imw-well); box-shadow: 0 0 0 1px var(--imw-border); }
+.imw.imw-chat-only .imw-chat { flex: 1; width: auto; }
+
+/* A phone's whole screen; its own width puts it in the phone layout above. */
+.imw.imw-phone { width: 272px; height: 591px; border-radius: 0; }
+.imw.imw-phone .imw-frame { flex-direction: column; }
+.imw .imw-status { display: flex; flex: none; align-items: center; gap: 4px; height: 44px; padding: 8px 22px 0 28px; font-size: 13px; font-weight: 600; }
+.imw.imw-phone .imw-composer { margin-bottom: 18px; }
+
+@media (max-width: 640px) {
+  .imw { height: 520px; }
+}

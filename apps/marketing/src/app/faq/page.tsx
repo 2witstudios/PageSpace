@@ -134,7 +134,7 @@ const faqs: FAQItem[] = [
     answer: (
       <>
         Yes — macOS (Apple Silicon and Intel), Windows, and Linux. There&#39;s
-        also an iOS app via TestFlight, and PageSpace works in any web browser.
+        also an app for iPhone and iPad on the App Store, and PageSpace works in any web browser.
         Android is in progress. See the{" "}
         {docsLink("/downloads", "Downloads page")}.
       </>

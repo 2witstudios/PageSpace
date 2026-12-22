@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { APP_STORE_ID } from "./app-store";
 import { FREE_STARTER_CREDITS_DISPLAY } from "./credits";
 
 const SITE_NAME = "PageSpace";
@@ -25,6 +26,8 @@ export interface PageMetadata {
   image?: string;
   noIndex?: boolean;
   keywords?: string[];
+  /** Offer the iPhone app in Safari's smart banner. Never on pages the app itself opens. */
+  appBanner?: boolean;
 }
 
 /**
@@ -38,6 +41,7 @@ export function createMetadata({
   image = DEFAULT_OG_IMAGE,
   noIndex = false,
   keywords = [],
+  appBanner = false,
 }: PageMetadata): Metadata {
   const url = `${SITE_URL}${path}`;
   const ogTitle = path === "" ? title : `${title} | ${SITE_NAME}`;
@@ -60,6 +64,7 @@ export function createMetadata({
     robots: noIndex
       ? { index: false, follow: false }
       : { index: true, follow: true },
+    ...(appBanner ? { itunes: { appId: APP_STORE_ID } } : {}),
     alternates: {
       canonical: url,
     },
@@ -184,6 +189,7 @@ export const pageMetadata = {
       "PageSpace is the AI workspace where docs, tasks, channels, sheets, and code live as pages in one tree — and an AI coworker does the real work across them.",
     ogDescription: ENTITY_DESCRIPTION,
     path: "",
+    appBanner: true,
     keywords: ["AI workspace", "AI-powered workspace platform", "AI coworker", "AI agent", "AI that does the work"],
   }),
 
@@ -200,6 +206,7 @@ export const pageMetadata = {
     description:
       "Download PageSpace for your desktop or mobile device. Available for macOS, Windows, Linux, iOS, and Android.",
     path: "/downloads",
+    appBanner: true,
     keywords: ["download", "desktop app", "mobile app", "macOS", "Windows", "Linux", "iOS", "Android"],
   }),
 

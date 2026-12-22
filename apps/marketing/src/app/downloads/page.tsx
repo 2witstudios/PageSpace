@@ -1,4 +1,5 @@
-import { Download, Apple, Monitor, Smartphone, ExternalLink, CheckCircle2, Info } from "lucide-react";
+import { Download, Apple, Monitor, Smartphone, CheckCircle2 } from "lucide-react";
+import { AppStoreBadge } from "@/components/AppStoreBadge";
 import { Button } from "@/components/ui/button";
 import { SiteNavbar } from "@/components/SiteNavbar";
 import { SiteFooter } from "@/components/SiteFooter";
@@ -12,8 +13,6 @@ const RELEASE_TAG = "desktop-v1.0.27";
 const VERSION = "1.0.27";
 const RELEASE_DATE = "November 29, 2026";
 const DOWNLOAD_BASE = `https://github.com/2witstudios/PageSpace/releases/download/${RELEASE_TAG}`;
-
-const TESTFLIGHT_URL = "https://testflight.apple.com/join/HdNDfpCC";
 
 interface DownloadOption {
   platform: string;
@@ -119,10 +118,10 @@ export default function DownloadsPage() {
               Get PageSpace for your platform
             </h1>
             <p className="text-lg text-muted-foreground mb-4">
-              Available for Mac, Windows, and Linux. Native performance with automatic updates.
+              On the App Store for iPhone and iPad, and as a desktop app for Mac, Windows, and Linux.
             </p>
             <p className="text-sm text-muted-foreground">
-              Current version: <span className="font-medium text-foreground">{VERSION}</span>
+              Desktop version: <span className="font-medium text-foreground">{VERSION}</span>
               <span className="mx-2">•</span>
               Released {RELEASE_DATE}
             </p>
@@ -209,7 +208,6 @@ export default function DownloadsPage() {
             <h2 className="text-2xl font-bold mb-8 flex items-center gap-3">
               <Smartphone className="h-6 w-6 text-primary" />
               Mobile Apps
-              <span className="text-sm font-normal bg-primary/10 text-primary px-2 py-0.5 rounded">Beta</span>
             </h2>
 
             <div className="grid md:grid-cols-2 gap-4 mb-8">
@@ -225,14 +223,8 @@ export default function DownloadsPage() {
                       <p className="text-sm text-muted-foreground">iPhone & iPad</p>
                     </div>
                   </div>
-                  <span className="text-xs bg-amber-500/10 text-amber-600 px-2 py-1 rounded">TestFlight</span>
                 </div>
-                <Button variant="outline" className="w-full" asChild>
-                  <a href={TESTFLIGHT_URL} target="_blank" rel="noopener noreferrer">
-                    Join TestFlight
-                    <ExternalLink className="ml-2 h-4 w-4" />
-                  </a>
-                </Button>
+                <AppStoreBadge />
               </div>
 
               {/* Android */}
@@ -252,22 +244,6 @@ export default function DownloadsPage() {
                 <Button variant="outline" className="w-full" disabled>
                   Coming Soon
                 </Button>
-              </div>
-            </div>
-
-            {/* Beta Notice */}
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-6">
-              <div className="flex items-start gap-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-500/10 flex-shrink-0">
-                  <Info className="h-5 w-5 text-amber-600" />
-                </div>
-                <div>
-                  <h3 className="font-semibold mb-1">Mobile Apps in Beta</h3>
-                  <p className="text-sm text-muted-foreground">
-                    Our mobile apps are currently in beta testing. While core features work well, you may encounter
-                    occasional bugs. We&#39;d love your feedback to help us improve!
-                  </p>
-                </div>
               </div>
             </div>
           </div>

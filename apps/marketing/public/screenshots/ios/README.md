@@ -11,7 +11,7 @@ iphone/   1320x2868   iPhone 6.9"   portrait
 ipad/     2752x2064   iPad 13"      landscape
 ```
 
-**iPad is landscape on purpose.** PageSpace is a three-pane product and portrait
+**iPad is landscape on purpose.** PageSpace shows a rail, a page and a chat side by side, and portrait
 squeezes it into something closer to a large phone. App Store Connect accepts
 either orientation for 13" iPad provided the dimensions match the one you pick.
 
