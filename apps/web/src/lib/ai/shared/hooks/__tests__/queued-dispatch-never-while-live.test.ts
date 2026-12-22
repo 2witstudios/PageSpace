@@ -25,7 +25,9 @@ import { join, relative } from 'node:path';
 
 const WEB_SRC = join(import.meta.dirname, '../../../../..');
 
-const DRAIN_HOOK = 'lib/ai/shared/hooks/useQueuedSends.ts';
+// Imago's retained copy has its own store, facade and drain, so the same rules hold for each.
+const TREES = ['', 'imago/retained/'];
+const DRAIN_HOOKS = TREES.map((tree) => `${tree}lib/ai/shared/hooks/useQueuedSends.ts`);
 
 const isComment = (line: string): boolean =>
   line.startsWith('//') || line.startsWith('*') || line.startsWith('/*');
@@ -38,8 +40,8 @@ const executableSource = (relPath: string): string =>
     .join('\n');
 
 describe('queued dispatch never while live', () => {
-  it('the drain has no timer — it fires only on the observed end of a stream', () => {
-    const source = executableSource(DRAIN_HOOK);
+  it.each(DRAIN_HOOKS)('the drain has no timer — it fires only on the observed end of a stream (%s)', (drainHook) => {
+    const source = executableSource(drainHook);
 
     expect(
       /setTimeout|setInterval|setImmediate/.test(source),
@@ -56,8 +58,8 @@ describe('queued dispatch never while live', () => {
     ).toBe(true);
   });
 
-  it('the drain keeps all four guards, in order, before it dispatches', () => {
-    const source = executableSource(DRAIN_HOOK);
+  it.each(DRAIN_HOOKS)('the drain keeps all four guards, in order, before it dispatches (%s)', (drainHook) => {
+    const source = executableSource(drainHook);
 
     const order = (marker: RegExp): number => {
       const match = source.match(marker);
@@ -79,7 +81,7 @@ describe('queued dispatch never while live', () => {
   });
 
   it('shiftQueuedSend has no callers outside the store, the facade, and the end-event drain', () => {
-    const ALLOWED = new Set([
+    const ALLOWED = new Set(TREES.flatMap((tree) => [
       'stores/conversationMessages/applyQueuedSends.ts',
       'stores/useConversationMessagesStore.ts',
       'hooks/conversationMessagesActions.ts',
@@ -87,7 +89,7 @@ describe('queued dispatch never while live', () => {
       'stores/conversationMessages/__tests__/queuedSends.test.ts',
       'lib/ai/shared/hooks/__tests__/useQueuedSends.test.tsx',
       'lib/ai/shared/hooks/__tests__/queued-dispatch-never-while-live.test.ts',
-    ]);
+    ].map((file) => `${tree}${file}`)));
 
     const offenders: string[] = [];
     const walk = (dir: string): void => {
