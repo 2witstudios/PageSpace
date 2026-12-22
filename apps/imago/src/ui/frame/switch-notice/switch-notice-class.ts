@@ -1,23 +1,24 @@
 /*
- * The one-time card after the switch (IMX-1.8): a raised glass card at the
- * bottom left, just beside the rail, so it never covers the docked Imago
- * pane's composer at the bottom right. On a phone it sits at the top, below
- * the notch and status bar (phone-safe-float-top). It rises in once through
- * @starting-style on the pane ease; reduced motion cuts the transition to
- * nothing (globals.css), and motion-reduce drops it here as well.
+ * The one-time card after the switch (IMX-1.8). It sits in the shell's banner
+ * slot, at the top of the stage above the tab bar, in the flow: it covers
+ * nothing (the rail's menus open over it, the composer stays clear) and on a
+ * phone it starts below the notch with the rest of the frame. Text on the
+ * left, Got it and × on the right; stacked on a phone. It rises in once
+ * through @starting-style on the pane ease; reduced motion cuts the
+ * transition to nothing (globals.css), and motion-reduce drops it here too.
  */
 export const switchNoticeClass =
-  'fixed bottom-4 left-rail-width ml-4 z-popover flex w-full max-w-notice flex-col gap-3 rounded-xl border border-hairline p-4 shadow-3 surface-glass-raised transition duration-320 ease-pane starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none phone:right-4 phone:bottom-auto phone:left-4 phone:ml-0 phone:w-auto phone:phone-safe-float-top';
+  'mx-2 mt-2 flex flex-none items-start gap-4 rounded-xl border border-hairline p-4 shadow-1 surface-glass-raised transition duration-320 ease-pane starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-none phone:flex-col phone:gap-3';
 
-export const switchNoticeHeadClass = 'flex items-start gap-2';
+export const switchNoticeTextClass = 'flex min-w-0 flex-1 flex-col gap-2';
 
-export const switchNoticeTitleClass = 'm-0 min-w-0 flex-1 pt-1 text-md leading-tight font-semibold text-ink';
+export const switchNoticeTitleClass = 'm-0 text-md leading-tight font-semibold text-ink';
 
-export const switchNoticeBodyClass = 'm-0 text-sm text-ink-muted';
+export const switchNoticeBodyClass = 'm-0 max-w-doc text-sm text-ink-muted';
 
 export const switchNoticeLinksClass = 'm-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0';
 
 export const switchNoticeLinkClass =
   'rounded-sm text-sm font-medium text-accent underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2';
 
-export const switchNoticeFootClass = 'flex justify-end';
+export const switchNoticeActionsClass = 'flex flex-none items-center gap-1 phone:self-end';

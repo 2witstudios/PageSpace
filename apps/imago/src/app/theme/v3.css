@@ -247,11 +247,6 @@
 @utility phone-safe-top {
   padding-top: env(safe-area-inset-top, 0px);
 }
-/* A card floating at the top of a phone screen (the switch notice) starts 16px below the notch and
-   status bar. */
-@utility phone-safe-float-top {
-  top: calc(16px + env(safe-area-inset-top, 0px));
-}
 /* A bottom sheet's last row clears the home indicator; past 80% of the screen its rows scroll. */
 @utility phone-safe-sheet {
   max-block-size: 80dvh;

@@ -416,9 +416,12 @@ describe('Shell', () => {
       navigate(pathname);
       assert({
         given: `the shell at ${pathname}`,
-        should: 'mount the switch notice once',
-        actual: container.querySelectorAll('[data-switch-notice-slot]').length,
-        expected: 1,
+        should: "mount the switch notice once, in the stage's banner slot rather than floating over the frame",
+        actual: [
+          container.querySelectorAll('[data-switch-notice-slot]').length,
+          container.querySelector('[data-slot="stage"] > [data-switch-notice-slot]') !== null,
+        ],
+        expected: [1, true],
       });
     }
   });

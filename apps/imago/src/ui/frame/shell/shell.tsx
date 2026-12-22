@@ -402,7 +402,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
         footer={<AvatarMenu active={stage.section === 'account'} />}
       />
     ),
-    banner: <>{phone ? null : <AppBanner />}<RetainedSurface fill={false}><OrgSurfaceBanner /></RetainedSurface></>,
+    banner: <>{phone ? null : <AppBanner />}<SwitchNotice /><RetainedSurface fill={false}><OrgSurfaceBanner /></RetainedSurface></>,
     tabBar: <TabBar stage={stage} driveKey={tabDriveKey(stage)} homeHref={phoneChatHref} />,
     list: missing || stage.list === 'closed' ? null : (
       <Fragment key={`${scopeDriveOf(stage) ?? 'all'}:${stage.section}`}>
@@ -412,7 +412,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     object: objectColumn,
     chat: chatColumn,
     empty: <EmptyMiddle driveId={scopeDriveOf(stage)} leading={opener(stage, columns, 'empty')} />,
-    palette: <><CommandPalette stage={routeStage} homeDriveId={homeDriveId} drives={drives} /><SwitchNotice /><RetainedSurface fill={false}><OrgReauthenticationPrompt /></RetainedSurface></>,
+    palette: <><CommandPalette stage={routeStage} homeDriveId={homeDriveId} drives={drives} /><RetainedSurface fill={false}><OrgReauthenticationPrompt /></RetainedSurface></>,
   });
   return <>
     <SidebarControlsProvider><PhoneCountsProvider>{frame}</PhoneCountsProvider></SidebarControlsProvider>

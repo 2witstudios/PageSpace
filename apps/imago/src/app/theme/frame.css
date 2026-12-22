@@ -150,9 +150,6 @@
   --spacing-palette-scope: 160px;
   /* Small capitals open up a little to read as a label. */
   --tracking-caps: 0.06em;
-
-  /* The one-time card after the switch to the new PageSpace (IMX-1.8). */
-  --container-notice: 360px;
 }
 
 /* Transparency is decoration: when the viewer asks for less of it, the glass

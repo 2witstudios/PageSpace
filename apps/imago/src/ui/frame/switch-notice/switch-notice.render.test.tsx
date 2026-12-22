@@ -38,7 +38,7 @@ describe('renderSwitchNotice', () => {
       given: 'the card',
       should: 'offer Got it and a close button, both dismissing',
       actual: buttons,
-      expected: ['Dismiss', 'Got it'],
+      expected: ['Got it', 'Dismiss'],
     });
   });
 });

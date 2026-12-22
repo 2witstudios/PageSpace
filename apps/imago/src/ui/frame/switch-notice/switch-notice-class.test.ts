@@ -38,15 +38,10 @@ describe('switch notice classes', () => {
   test('the placement', () => {
     const list = classes.switchNoticeClass.split(' ');
     assert({
-      given: 'the card on a desktop and on a phone',
-      should: "sit bottom left beside the rail, clear of the docked Imago pane's composer, and below a phone's notch",
-      actual: [
-        ['bottom-4', 'left-rail-width', 'ml-4'].every((cls) => list.includes(cls)),
-        list.some((cls) => cls === 'right-4'),
-        list.includes('phone:phone-safe-float-top'),
-        list.includes('phone:top-4'),
-      ],
-      expected: [true, false, true, false],
+      given: "the card in the shell's banner slot, above the tab bar",
+      should: 'sit in the flow, covering nothing (no rail menu, no composer), never floating over the frame',
+      actual: [list.some((cls) => ['fixed', 'absolute'].includes(cls) || cls.startsWith('z-')), list.includes('flex-none')],
+      expected: [false, true],
     });
   });
 
@@ -54,7 +49,7 @@ describe('switch notice classes', () => {
     assert({
       given: 'the card',
       should: 'rise in once on the pane ease, and not at all under reduced motion',
-      actual: ['starting:translate-y-2', 'starting:opacity-0', 'ease-pane', 'motion-reduce:transition-none'].every((cls) =>
+      actual: ['starting:-translate-y-1', 'starting:opacity-0', 'ease-pane', 'motion-reduce:transition-none'].every((cls) =>
         classes.switchNoticeClass.split(' ').includes(cls),
       ),
       expected: true,
