@@ -315,6 +315,9 @@ export function AssistantEnvironments({ localOnly = false, focusEnvId }: {
                     run={run} setDefault={setDefault} confirm={setConfirmation} refresh={() => void mutate()} focused={row.env.id === focusEnvId} />
                 ))}
               </SettingsGroup>
+              {focusEnvId && !otherEnvironments.some(({ env }) => env.id === focusEnvId) && (
+                <p role="status" className="text-sm text-ink-muted">The computer in that link isn’t one of yours, or it was removed.</p>
+              )}
               {otherEnvironments.length === 0 && <p className="text-sm text-ink-muted">
                 {localOnly ? 'No machines are enrolled.' : 'No other environments are available.'}
               </p>}

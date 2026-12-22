@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { landSignedIn, LANDING_ATTEMPT_KEY, LANDING_ATTEMPT_TTL_MS } from '../land-signed-in';
 
 const memoryStorage = () => {
@@ -19,6 +19,8 @@ const setup = (href = 'https://pagespace.test/auth/signin') => ({
 });
 
 describe('landSignedIn', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it('given a browser, should replace with a full page load so the middleware can forward it', () => {
     const { router, location } = setup();
     landSignedIn('/dashboard', { router, location, nativeShell: false });
@@ -40,7 +42,6 @@ describe('landSignedIn', () => {
     landSignedIn('/dashboard', { router, location });
     expect(location.replace).toHaveBeenCalledWith('/dashboard');
     expect(router.replace).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
   });
 
   it('given a mobile shell, should keep the router', () => {

@@ -152,10 +152,14 @@ describe('decideDashboardRoute', () => {
       ).toEqual({ kind: 'choose-imago', location: '/imago/drive1/tasks?x=1' });
     });
 
+    it('given Imago is not served here, should stay on classic, never open its 404 (IMX-2.4)', () => {
+      expect(decideDashboardRoute(request({ search: '?ui=imago', imagoServed: false }))).toEqual({ kind: 'pass' });
+    });
+
     it.each([
-      ['Imago is not yet flagged on for web', { imagoServed: false }],
-      ['it is the desktop app', { userAgent: DESKTOP_SHELL }],
-    ])('given %s, should still honour the explicit choice', (_name, overrides: Partial<DashboardRequest>) => {
+      ['the desktop app', { userAgent: DESKTOP_SHELL }],
+      ['a mobile shell', { userAgent: IOS_SHELL }],
+    ])('given %s, should honour the explicit choice', (_name, overrides: Partial<DashboardRequest>) => {
       expect(decideDashboardRoute(request({ search: '?ui=imago', ...overrides }))).toEqual({
         kind: 'choose-imago',
         location: '/imago',

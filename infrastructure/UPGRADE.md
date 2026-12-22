@@ -32,8 +32,8 @@ There is no data change.
     default. `WEB_IMAGO_ENABLED` is no longer read: delete it.
   - The `imago` service must be running. If you start services by name, add it.
 - **To stay on classic:** set `IMAGO_ENABLED=false` in `.env` and run
-  `docker compose up -d`. To also hide "Try Imago", set
-  `NEXT_PUBLIC_IMAGO_ENABLED=false` and rebuild web. One person can switch their
+  `docker compose up -d`. Classic's "Try Imago" link then does nothing; to hide
+  it, set `NEXT_PUBLIC_IMAGO_ENABLED=false` and rebuild web. One person can switch their
   own browser with **Classic PageSpace** in Imago's avatar menu.
 - **Your own reverse proxy:** nothing to add; a catch-all to web covers `/imago`.
   Port 3006 no longer needs to be reachable, and

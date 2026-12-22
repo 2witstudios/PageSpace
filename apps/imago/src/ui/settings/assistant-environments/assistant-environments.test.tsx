@@ -42,6 +42,7 @@ function renderSettings() {
 beforeEach(() => vi.resetAllMocks());
 afterEach(() => {
   cleanup();
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   vi.unstubAllGlobals();
 });
 
@@ -253,10 +254,16 @@ describe('Imago assistant environments', () => {
 
   it('brings the computer a link named into view and focuses it (IMX-2.1)', async () => {
     const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
     api.fetchJSON.mockImplementation(async (url: string) => url === '/api/user/assistant-environments' ? settings(null) : { approvals: [] });
     render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><AssistantEnvironments localOnly focusEnvId="local" /></SWRConfig>);
     expect(await screen.findByRole('group', { name: 'Laptop' })).toHaveFocus();
     expect(scrollIntoView).toHaveBeenCalledOnce();
+  });
+
+  it('says so when the computer a link named is not in the list', async () => {
+    api.fetchJSON.mockImplementation(async (url: string) => url === '/api/user/assistant-environments' ? settings(null) : { approvals: [] });
+    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><AssistantEnvironments localOnly focusEnvId="gone" /></SWRConfig>);
+    expect(await screen.findByText(/isn’t one of yours/)).toBeVisible();
   });
 });

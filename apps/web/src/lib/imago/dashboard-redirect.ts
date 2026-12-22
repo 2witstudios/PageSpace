@@ -88,7 +88,7 @@ const isNavigation = (req: DashboardRequest): boolean =>
  * session cookie never gets here (middleware lets it into classic, which signs
  * in with its Bearer): Imago reads only the cookie.
  *
- * The two switch links are answered first: `?ui=imago` (classic's Try Imago) forgets a
+ * Where Imago is served, the two switch links are answered first: `?ui=imago` (classic's Try Imago) forgets a
  * Classic choice and goes to Imago; `?ui=classic` (Imago's Classic link) remembers it.
  */
 export function decideDashboardRoute(req: DashboardRequest): DashboardRoute {
@@ -100,14 +100,13 @@ export function decideDashboardRoute(req: DashboardRequest): DashboardRoute {
   const rest = params.toString();
   const search = rest ? `?${rest}` : '';
 
-  // Try Imago is an explicit choice from a link classic shows only where Imago is
-  // advertised (NEXT_PUBLIC_IMAGO_ENABLED), so it is honoured on every client and before
-  // web's own IMAGO_ENABLED is set, as the plain /imago link it replaces was.
+  // First, for the switch links too: classic's Try Imago link is baked in at build time, so it
+  // outlives an operator turning IMAGO_ENABLED off, and /imago is then an empty 404.
+  if (!req.imagoServed) return PASS;
+  // Try Imago is an explicit choice, so it is honoured on every client.
   if (choice === 'imago') {
     return { kind: 'choose-imago', location: imagoPathForClassic(req.pathname, search) ?? IMAGO_BASE_PATH };
   }
-
-  if (!req.imagoServed) return PASS;
   if (isEmbeddedMobileWebView(req.userAgent)) return PASS;
   if (choice === 'classic') return { kind: 'choose-classic', location: `${req.pathname}${search}` };
   if (req.uiChoice === UI_CHOICE_CLASSIC) return PASS;
