@@ -1,0 +1,6 @@
+- **The classic interface is gone where PageSpace serves Imago.** Every classic page, link and bookmark now opens its Imago screen, or the nearest one. **Classic PageSpace** and **Try Imago** are removed, and a browser that had chosen classic opens Imago. Tenant deployments stay on classic for now.
+  - **Drive environments in Imago.** A drive's settings have an **Environments** page to see its environments, connect this computer, and change or remove one.
+  - **Claimed agents in Imago.** Your account has a **Claimed agents** page to claim an AI agent, rotate its secret, revoke it or unlink it.
+  - Links to an old Global Assistant conversation open Imago's home. To read one, open the Console, start a Global Assistant session and pick it from **History**.
+  - When your organization's sign-in rules hide your AI memory or Pulse summary, Imago says so and offers the sign-in that shows them.
+  - Emailed desktop sign-in and "confirm it's you" links finish on their own pages.

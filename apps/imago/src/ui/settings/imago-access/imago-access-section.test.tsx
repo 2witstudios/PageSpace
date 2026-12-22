@@ -58,9 +58,9 @@ describe('ImagoAccessSection', () => {
       actual: {
         heading: root.querySelector('h2')?.textContent,
         checked: switchOf(root)?.getAttribute('aria-checked'),
-        describesBothAssistants: root.textContent?.includes('Imago and the Classic Global Assistant'),
+        mentionsClassic: root.textContent?.includes('Classic'),
       },
-      expected: { heading: 'Assistant access', checked: 'true', describesBothAssistants: true },
+      expected: { heading: 'Assistant access', checked: 'true', mentionsClassic: false },
     });
     click(switchOf(root) as HTMLButtonElement);
     await settle(() => {

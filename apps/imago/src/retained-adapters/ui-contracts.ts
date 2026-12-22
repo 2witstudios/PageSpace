@@ -585,13 +585,14 @@ export const ruleSchema = z
 // lib/ai/tools/sheet-format-tools.ts#RuleInput
 export type RuleInput = z.infer<typeof ruleSchema>;
 // lib/ai/core/command-processor.ts#CommandSkipReason
-export type CommandSkipReason = 'page_trashed' | 'no_access' | 'not_found' | 'disabled';
+export type CommandSkipReason = 'page_trashed' | 'no_access' | 'not_found' | 'disabled' | 'not_allowed';
 // lib/ai/core/command-processor.ts#COMMAND_SKIP_REASON_TEXT
 export const COMMAND_SKIP_REASON_TEXT: Record<CommandSkipReason, string> = {
   page_trashed: 'its page is in the trash',
   no_access: 'you no longer have access to its page',
   not_found: 'the command no longer exists',
   disabled: 'the command is disabled',
+  not_allowed: "this agent's skill settings don't allow it",
 };
 // lib/ai/core/command-processor.ts#CommandExecutionData
 export interface CommandExecutionData {

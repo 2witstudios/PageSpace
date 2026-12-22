@@ -230,7 +230,7 @@ describe('on-prem env template and upgrade note (IMX-2.4)', () => {
   it('given UPGRADE.md, should say how to upgrade and how to stay on classic', () => {
     const doc = read('infrastructure/UPGRADE.md');
     const section = doc.slice(doc.indexOf('Imago is the default'), doc.indexOf('## Personal billing final cutover'));
-    expect(section).toContain('docker compose up -d --build');
+    expect(section).toContain('docker compose up -d');
     expect(section).toContain('IMAGO_ENABLED=false');
     expect(section).toContain('WEB_APP_URL');
     expect(section).toContain('run --rm migrate bun scripts/backfill-imago-agents.ts');

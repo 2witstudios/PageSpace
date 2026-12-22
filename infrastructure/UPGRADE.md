@@ -76,15 +76,13 @@ agents shipped need the agent backfill in step 3.
      [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
   4. Start: `docker compose up -d`
   5. Check it: `curl -fsS http://localhost:3000/imago/api/health`
-  - If your `.env` sets `IMAGO_ENABLED`, `NEXT_PUBLIC_IMAGO_ENABLED` or
-    `NEXT_PUBLIC_IMAGO_V3_AUTH`, your value still wins; remove it to get the
-    default. `WEB_IMAGO_ENABLED` is no longer read: delete it.
+  - If your `.env` sets `IMAGO_ENABLED` or `NEXT_PUBLIC_IMAGO_V3_AUTH`, your
+    value still wins; remove it to get the default. `WEB_IMAGO_ENABLED` and
+    `NEXT_PUBLIC_IMAGO_ENABLED` no longer do anything: delete them.
   - The `imago` service must be running. If you start services by name, add it.
 - **To stay on classic:** set `IMAGO_ENABLED=false` in `.env` and run
-  `docker compose up -d --build`. Rebuilding also hides classic's "Try Imago"
-  link, unless `.env` sets `NEXT_PUBLIC_IMAGO_ENABLED=true` (delete that line);
-  without a rebuild the link stays and does nothing. One person can switch their
-  own browser with **Classic PageSpace** in Imago's avatar menu.
+  `docker compose up -d`. That is for the whole server, and only for now: a later
+  release removes classic. Nobody can choose classic for themselves.
 - **Your own reverse proxy:** nothing to add; a catch-all to web covers `/imago`.
   Port 3006 no longer needs to be reachable, and
   `ADDITIONAL_ALLOWED_ORIGINS` needs the `:3006` origin only if people open that

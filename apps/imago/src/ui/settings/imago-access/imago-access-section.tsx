@@ -56,7 +56,7 @@ export function ImagoAccessSection({ driveId }: { readonly driveId: string }): R
   return (
     <SettingsSection
       title="Assistant access"
-      description="Allow Imago and the Classic Global Assistant to use this drive’s pages, search results, integrations, and environments with your access."
+      description="Allow Imago to use this drive’s pages, search results, integrations, and environments with your access."
     >
       {body()}
       {refusal === null ? null : (

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ClassicGate } from "@/components/imago/ClassicGate";
 import SettingsLayoutClient from "./SettingsLayoutClient";
 
 export const metadata: Metadata = {
@@ -6,5 +7,9 @@ export const metadata: Metadata = {
 };
 
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
-  return <SettingsLayoutClient>{children}</SettingsLayoutClient>;
+  return (
+    <ClassicGate>
+      <SettingsLayoutClient>{children}</SettingsLayoutClient>
+    </ClassicGate>
+  );
 }

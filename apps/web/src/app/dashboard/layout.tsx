@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ClassicGate } from "@/components/imago/ClassicGate";
 import DashboardLayoutClient from "./DashboardLayoutClient";
 
 export const metadata: Metadata = {
@@ -6,5 +7,9 @@ export const metadata: Metadata = {
 };
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  return <DashboardLayoutClient>{children}</DashboardLayoutClient>;
+  return (
+    <ClassicGate>
+      <DashboardLayoutClient>{children}</DashboardLayoutClient>
+    </ClassicGate>
+  );
 }

@@ -49,6 +49,13 @@ describe('retained destinations stay inside the persistent shell', () => {
     ['/dashboard/drive123/page456?tab=code#selection', '/drive123/files/page456?tab=code#selection'],
     ['/dashboard/drive123/channels/page456', '/drive123/messages/page456'],
     ['/dashboard/channels/page456', '/p/page456'],
+    ['/settings/agents', '/account/claimed-agents'],
+    ['/settings/usage/wallets#top', '/account/wallets#top'],
+    ['/dashboard/drive123/settings/environments?env=e1', '/account/local-envs?env=e1'],
+    ['/dashboard/drive123/file1/view', '/dashboard/drive123/file1/view'],
+    ['/account/agents', '/account/agents'],
+    ['/orgs/org-1/drives', '/orgs/org-1/drives'],
+    ['/dashboardx', '/dashboardx'],
     ['/dashboard/dms/new', '/dm/new'],
     ['/dashboard/drive123/agents?workspace=w&c=c', '/drive123/agents?workspace=w&c=c'],
     ['/dashboard/drive123/calendar?date=2026-10-20', '/drive123/calendar/view?date=2026-10-20'],
@@ -84,6 +91,7 @@ describe('retained destinations stay inside the persistent shell', () => {
     expect(classicPathname('/drive123/files/page456')).toBe('/dashboard/drive123/page456');
     expect(classicPathname('/drive123/messages/page456')).toBe('/dashboard/drive123/channels/page456');
     expect(classicPathname('/account/ai')).toBe('/settings/ai');
+    expect(classicPathname('/account/claimed-agents')).toBe('/settings/agents');
   });
   it('renders cross-drive resolution before a drive has been resolved', () => {
     const stage = stageFor('/p/page456');

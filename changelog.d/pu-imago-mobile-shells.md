@@ -1,3 +1,3 @@
-- **The iPhone, iPad and Android apps open in Imago.** They start in the new design, and links to classic pages open the matching Imago screen, as in a browser. Choose **Classic PageSpace** from Imago's avatar menu to go back to classic; the app opens in Imago again the next time it starts.
+- **The iPhone, iPad and Android apps open in Imago.** They start in the new design, and links to classic pages open the matching Imago screen, as in a browser.
   - **Signing in lands in Imago.** Google, Apple and email-link sign-in load Imago directly, and the Android app restores a saved sign-in without stopping at the sign-in page.
   - **An invite or sign-in link opens once.** The link that opened the app no longer reopens after you land in Imago.

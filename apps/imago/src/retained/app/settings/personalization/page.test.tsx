@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { SWRConfig } from 'swr';
 import PersonalizationSettingsPage from './page';
 import { fetchWithAuth, patch } from '@/retained/lib/auth/auth-fetch';
+import { useOrgReauthStore } from '@/retained/stores/useOrgReauthStore';
 
 const pushMock = vi.fn();
 
@@ -69,10 +70,10 @@ const populated: Personalization = {
   ],
 };
 
-const respondWith = (personalization: Personalization) => {
+const respondWith = (personalization: Personalization, signInRequired: { code: string; orgIds: string[] } | null = null) => {
   fetchMock.mockResolvedValue({
     ok: true,
-    json: async () => ({ personalization }),
+    json: async () => ({ personalization, signInRequired }),
   } as unknown as Response);
 };
 
@@ -112,6 +113,25 @@ describe('PersonalizationSettingsPage (/account/personalization)', () => {
     expect(screen.getByText('Founder at a small studio.')).toBeTruthy();
     const buttons = screen.getAllByRole('button', { name: /^(Edit|Write)$/ });
     expect(buttons.map((b) => b.textContent)).toEqual(['Edit', 'Edit', 'Write']);
+  });
+
+  test('says memory an organization withholds is hidden, not empty, and offers the prompt that unlocks it', async () => {
+    useOrgReauthStore.getState().dismiss();
+    respondWith(
+      { ...populated, pages: populated.pages.map((page) => ({ ...page, preview: '', isEmpty: false })) },
+      { code: 'org_strong_sign_in_required', orgIds: ['org_a'] },
+    );
+    await renderPage();
+    expect(screen.getByText(/Your AI memory is hidden because an organization it draws from requires strong sign-in/)).toBeTruthy();
+    expect(screen.getAllByText('Hidden until you sign in as your organization asks.')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Use your passkey' }));
+    expect(useOrgReauthStore.getState().denials).toEqual([{ code: 'org_strong_sign_in_required', orgId: 'org_a' }]);
+  });
+
+  test('shows no withheld notice when the memory is served', async () => {
+    respondWith(populated);
+    await renderPage();
+    expect(screen.queryByText(/is hidden because/)).toBeNull();
   });
 
   test('marks only the empty memory page with an Empty badge', async () => {
