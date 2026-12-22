@@ -8,7 +8,7 @@ import { RealtimeProvider } from '@/realtime/realtime-provider';
 import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
 import { dispatch, transactions } from '../../store/transactions';
-import { mount, unmountAll } from '../../test-support/dom';
+import { click, mount, press, unmountAll } from '../../test-support/dom';
 import { fakeRealtime } from '../../test-support/fake-realtime';
 import { paneLayout, stageFor } from '../stage/stage';
 import { Rail } from './rail';
@@ -301,4 +301,87 @@ describe('Rail', () => {
       expected: [['BUTTON', '3'], 2],
     });
   });
+
+  describe('the More menu', () => {
+    const openMore = async (container: HTMLElement) => {
+      const details = control(container, 'More').closest('details');
+      if (details === null) throw new Error('More is not a disclosure');
+      // Focus starts outside, so only the opened menu can put it on an item.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      click(control(container, 'More'));
+      await settle(() => {
+        if (!details.open) throw new Error('More did not open');
+        if (document.activeElement?.getAttribute('role') !== 'menuitem') throw new Error('focus did not enter the menu');
+      });
+      return details;
+    };
+
+    test('a menu of the housekeeping tools', async () => {
+      const { container } = railAt('/drive-1');
+      await openMore(container);
+      const menu = container.querySelector('[role="menu"]');
+      assert({
+        given: 'More opened',
+        should: 'announce a menu button, list its tools as menu items, and put focus on the first',
+        actual: [
+          control(container, 'More').getAttribute('aria-haspopup'),
+          menu?.getAttribute('aria-label'),
+          [...(menu?.children ?? [])].every((item) => item.getAttribute('role') === 'none'),
+          [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].map((item) => item.textContent),
+          document.activeElement?.textContent,
+        ],
+        expected: ['menu', 'More tools', true, ['Workflows', 'Activity', 'Members', 'Trash'], 'Workflows'],
+      });
+    });
+
+    test('arrows walk it, Escape closes it', async () => {
+      const { container } = railAt('/drive-1');
+      const details = await openMore(container);
+      const menu = container.querySelector<HTMLElement>('[role="menu"]');
+      if (menu === null) throw new Error('no menu');
+      const walked: (string | null | undefined)[] = [];
+      press(menu, 'ArrowDown');
+      walked.push(document.activeElement?.textContent);
+      press(menu, 'End');
+      walked.push(document.activeElement?.textContent);
+      press(menu, 'ArrowDown');
+      walked.push(document.activeElement?.textContent);
+      press(document.activeElement ?? menu, 'Escape');
+      await settle(() => {
+        if (details.open) throw new Error('still open');
+      });
+      assert({
+        given: 'Down, End, Down (wrapping), then Escape',
+        should: 'walk Activity, Trash, Workflows, close, and hand focus back to More',
+        actual: [walked, details.open, document.activeElement?.getAttribute('aria-label')],
+        expected: [['Activity', 'Trash', 'Workflows'], false, 'More'],
+      });
+    });
+
+    test('a choice or a press outside closes it', async () => {
+      const { container } = railAt('/drive-1');
+      const details = await openMore(container);
+      const members = container.querySelector<HTMLElement>('a[href="/drive-1/members"]');
+      members?.addEventListener('click', (event) => event.preventDefault());
+      if (members) click(members);
+      await settle(() => {
+        if (details.open) throw new Error('still open after a choice');
+      });
+      const afterChoice = details.open;
+      await openMore(container);
+      act(() => {
+        document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      });
+      await settle(() => {
+        if (details.open) throw new Error('still open after an outside press');
+      });
+      assert({
+        given: 'Members chosen, then More reopened and a press outside it',
+        should: 'close the menu each time',
+        actual: [afterChoice, details.open],
+        expected: [false, false],
+      });
+    });
+  });
 });
+

@@ -2,7 +2,8 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import type { Drive } from '@pagespace/lib/types';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
+import { act } from 'react';
+import { click, mount, press, unmountAll } from '@/ui/test-support/dom';
 import { AccountDrivesView, type AccountDrivesViewProps } from './account-drives';
 import { DEFAULT_SORT, groupDrives } from './account-drives-model';
 
@@ -171,4 +172,55 @@ describe('AccountDrivesView', () => {
       expected: { table: null, text: true },
     });
   });
+
+  describe('the row menu by keyboard and pointer (IMX-6.13)', () => {
+    test('opening focuses the first action, and the arrows walk them', () => {
+      const { container } = view({ openMenuId: 'a' });
+      const menu = container.querySelector<HTMLElement>('[role="menu"]');
+      if (menu === null) throw new Error('no menu');
+      const walked = [document.activeElement?.textContent];
+      press(menu, 'ArrowDown');
+      walked.push(document.activeElement?.textContent);
+      press(menu, 'End');
+      walked.push(document.activeElement?.textContent);
+      press(menu, 'ArrowDown');
+      walked.push(document.activeElement?.textContent);
+      assert({
+        given: 'the owned drive’s menu opened, then Down, End and Down',
+        should: 'start on Open and walk Rename, Move to trash, then wrap to Open',
+        actual: walked,
+        expected: ['Open', 'Rename', 'Move to trash', 'Open'],
+      });
+    });
+
+    test('Escape closes it back to its button', () => {
+      const { container, props } = view({ openMenuId: 'a' });
+      press(document.activeElement ?? container, 'Escape');
+      assert({
+        given: 'Escape inside the open menu',
+        should: 'ask to close that drive’s menu and put focus back on its Drive actions button',
+        actual: [props.onToggleMenu.mock.calls, document.activeElement?.getAttribute('aria-label'), document.activeElement?.getAttribute('aria-expanded')],
+        expected: [[['a']], 'Drive actions', 'true'],
+      });
+    });
+
+    test('a press outside closes it; a press inside does not', () => {
+      const { container, props } = view({ openMenuId: 'a' });
+      const menu = container.querySelector('[role="menu"]');
+      act(() => {
+        menu?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      });
+      const inside = props.onToggleMenu.mock.calls.length;
+      act(() => {
+        document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      });
+      assert({
+        given: 'a press on the open menu, then one outside it',
+        should: 'keep it open, then ask to close it',
+        actual: [inside, props.onToggleMenu.mock.calls],
+        expected: [0, [['a']]],
+      });
+    });
+  });
 });
+

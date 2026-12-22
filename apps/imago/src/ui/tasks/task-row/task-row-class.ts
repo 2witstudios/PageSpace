@@ -30,4 +30,11 @@ export const taskLevelClass = 'flex flex-col gap-1';
 export const taskChildrenClass = 'flex flex-col gap-1 pl-tree-step';
 
 /** Why an edit was refused, under the row it was for. */
+/**
+ * A row field that is unset: hidden until its row (group/row) is hovered or holds focus, kept
+ * while its control is open, and always shown on touch. Task list rows and ground rows share it.
+ */
+export const quietFieldClass =
+  'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 aria-expanded:opacity-100 touch:opacity-100';
+
 export const taskNoticeClass = 'px-2 pt-1 text-2xs font-medium text-live';

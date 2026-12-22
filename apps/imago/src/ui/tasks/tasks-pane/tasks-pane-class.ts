@@ -57,5 +57,15 @@ export const tasksPaneMessageClass = 'px-2 text-sm text-ink-muted';
 /** A task in the pane's Needs attention glance: its title, then its due label. */
 export const taskGlanceRowClass = cn(rowBase, 'h-8 items-center gap-2 rounded-lg px-2 phone:h-phone-row', rowTone(false));
 
+/**
+ * A glance row whose fields can be set in place (IMX-6.13): the row tints as one on hover, its
+ * title a link that fills it, then its priority, people and due date as controls.
+ */
+export const taskGlanceItemClass =
+  'group/row flex min-w-0 items-center gap-1 rounded-lg pr-1 text-ink-muted transition-colors duration-120 ease-standard hover:bg-surface-overlay hover:text-ink phone:text-ink';
+
+/** The title link inside an editable glance row. */
+export const taskGlanceLinkClass = cn(rowBase, 'h-8 min-w-0 flex-1 items-center px-2 text-inherit phone:h-phone-row');
+
 /** The glance's "See all" link, under its rows. */
 export const taskGlanceMoreClass = 'px-2 pt-1 text-2xs text-ink-faint no-underline hover:text-ink hover:no-underline';

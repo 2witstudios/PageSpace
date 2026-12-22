@@ -779,3 +779,109 @@ describe('useDriveTasks().toggleComplete', () => {
     });
   });
 });
+
+describe('useDriveTasks() inline edits (IMX-6.13)', () => {
+  test('priority, due date and people, saved on the holding list', async () => {
+    const ROWS = 'GET /api/tasks?context=drive&driveId=d1&limit=100&statusGroup=active';
+    const web = fakeWeb({
+      [ROWS]: () =>
+        Response.json({
+          tasks: [
+            {
+              ...taskItem('z', { assigneeId: 'u1', assignees: [{ id: 'r1', taskId: 'z', userId: 'u1', agentPageId: null, user: { id: 'u1', name: 'Ada', image: null } }] }),
+              driveId: 'd1',
+              taskListPageId: 'l1',
+              taskListPageTitle: 'Launch',
+              statusGroup: 'todo',
+              statusLabel: 'To Do',
+              statusColor: '',
+            },
+          ],
+          pagination: { total: 1, limit: 100, offset: 0, hasMore: false },
+        }),
+      'PATCH /api/pages/l1/tasks/z': () => Response.json(taskItem('z')),
+    });
+    const seen: { edits: ReturnType<typeof useDriveTasks> | null } = { edits: null };
+    function Probe() {
+      seen.edits = useDriveTasks('d1', 'active', undefined);
+      return null;
+    }
+    render(
+      <ImagoSWRProvider client={web.client}>
+        <Probe />
+      </ImagoSWRProvider>,
+    );
+    await settle(() => {
+      if (seen.edits?.response === undefined) throw new Error('not loaded');
+    });
+    const results: unknown[] = [];
+    await act(async () => {
+      results.push(await seen.edits?.update('z', { priority: 'high' }));
+      results.push(await seen.edits?.update('z', { dueDate: '2026-12-24T00:00:00.000Z' }));
+      results.push(await seen.edits?.toggleAssignee('z', { type: 'agent', id: 'agent-1', name: 'Scout' }));
+      results.push(await seen.edits?.update('missing', { priority: 'low' }));
+    });
+    assert({
+      given: 'a ground row given a priority, a due date and an agent beside its person, then a row that is not there',
+      should: 'PATCH each to the row’s own list, keep the person already on it, and refuse the missing row without a request',
+      actual: { results, writes: web.writes().map(({ method, url, body }) => [method, url, body]) },
+      expected: {
+        results: [{ ok: true }, { ok: true }, { ok: true }, { ok: false, refusal: 'Task not found' }],
+        writes: [
+          ['PATCH', '/api/pages/l1/tasks/z', { priority: 'high' }],
+          ['PATCH', '/api/pages/l1/tasks/z', { dueDate: '2026-12-24T00:00:00.000Z' }],
+          ['PATCH', '/api/pages/l1/tasks/z', { assigneeIds: [{ type: 'user', id: 'u1' }, { type: 'agent', id: 'agent-1' }] }],
+        ],
+      },
+    });
+  });
+
+  test('an edit asks every other task read again', async () => {
+    const ROWS = 'GET /api/tasks?context=drive&driveId=d1&limit=100&statusGroup=active';
+    const OVERDUE = 'GET /api/tasks?context=drive&driveId=d1&limit=100&statusGroup=active&dueDateFilter=overdue';
+    const row = {
+      ...taskItem('z'),
+      driveId: 'd1',
+      taskListPageId: 'l1',
+      taskListPageTitle: 'Launch',
+      statusGroup: 'todo',
+      statusLabel: 'To Do',
+      statusColor: '',
+    };
+    const page = () => Response.json({ tasks: [row], pagination: { total: 1, limit: 100, offset: 0, hasMore: false } });
+    const web = fakeWeb({
+      [ROWS]: page,
+      [OVERDUE]: page,
+      [L1]: () => Response.json(taskListResponse([taskItem('z')])),
+      'PATCH /api/pages/l1/tasks/z': () => Response.json(taskItem('z')),
+    });
+    const seen: { edits: ReturnType<typeof useDriveTasks> | null; glance: unknown; list: unknown } = { edits: null, glance: undefined, list: undefined };
+    function Probe() {
+      seen.edits = useDriveTasks('d1', 'active', undefined);
+      seen.glance = useDriveTasks('d1', 'active', 'overdue').response;
+      seen.list = useTaskList('l1', 'Launch').list;
+      return null;
+    }
+    render(
+      <ImagoSWRProvider client={web.client}>
+        <Probe />
+      </ImagoSWRProvider>,
+    );
+    await settle(() => {
+      if (seen.edits?.response === undefined || seen.glance === undefined || seen.list === undefined) throw new Error('not loaded');
+    });
+    const before = [web.count(OVERDUE), web.count(L1)];
+    await act(async () => {
+      await seen.edits?.update('z', { priority: 'high' });
+    });
+    await settle(() => {
+      if (web.count(OVERDUE) === before[0] || web.count(L1) === before[1]) throw new Error('not asked again');
+    });
+    assert({
+      given: 'a ground row edited while the glance and the task’s list are also on screen',
+      should: 'ask the glance’s rows and the list again, so neither keeps the old state',
+      actual: [web.count(OVERDUE) > before[0], web.count(L1) > before[1]],
+      expected: [true, true],
+    });
+  });
+});

@@ -11,6 +11,7 @@ import { taskHref } from '../task-object/task-route';
 import { useDriveNames } from '../../frame/drives/use-drive-names';
 import { groundSections, listCount } from './ground-rows';
 import { renderTasksGround } from './tasks-ground.render';
+import { groundEdits } from './ground-edits';
 
 /** Where the viewer's chosen status group is kept, per browser. */
 export const STATUS_KEY = 'imago:tasks-ground-status';
@@ -41,7 +42,7 @@ const keepStatus = (status: StatusGroupFilter): void => {
  * the pane and the status group picked here (Active until the viewer picks
  * another, which is then remembered). With Tasks switched to All drives, it is the
  * viewer's tasks across every drive, each row naming its drive. Each row
- * ticks done in place.
+ * ticks done in place, and sets its priority, people and due date there.
  */
 export function TasksGround({ driveId, view }: { readonly driveId: string; readonly view: TaskViewId }) {
   const allDrives = useAllDrives(driveId);
@@ -49,7 +50,7 @@ export function TasksGround({ driveId, view }: { readonly driveId: string; reado
   const [notice, setNotice] = useState<{ readonly at: string; readonly message: string } | null>(null);
   // Read after mount, so the server's render and the first client render agree.
   useEffect(() => setStatus(storedStatus()), []);
-  const { response, error, retry, toggleComplete } = useDriveTasks(allDrives ? null : driveId, status, viewFor(view).dueDateFilter);
+  const { response, error, retry, toggleComplete, update, toggleAssignee } = useDriveTasks(allDrives ? null : driveId, status, viewFor(view).dueDateFilter);
   const driveNames = useDriveNames(allDrives);
   const today = localToday(new Date());
   const tasks = response?.tasks;
@@ -75,6 +76,7 @@ export function TasksGround({ driveId, view }: { readonly driveId: string; reado
       void toggleComplete(taskId).then((result) => setNotice(result.ok ? null : { at: taskId, message: result.refusal }));
     },
     notice,
+    edits: groundEdits(today, { update, toggleAssignee }, setNotice),
     state:
       tasks !== undefined
         ? { kind: 'ready', sections: groundSections(tasks, today, driveNames) }

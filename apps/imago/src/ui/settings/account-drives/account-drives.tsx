@@ -5,7 +5,7 @@
 // apps/web (GET /api/drives and GET /api/user/favorites) through the drive and favorites stores. The
 // organization grouping and drive visibility are not on this branch and are left out.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from '@/retained-adapters/navigation';
 import { toast } from 'sonner';
 import { useDriveStore, type Drive } from '@/retained/hooks/useDrive';
@@ -16,6 +16,7 @@ import CreateDriveDialog from '@/retained/components/layout/left-sidebar/CreateD
 import { RenameDialog } from '@/retained/components/dialogs/RenameDialog';
 import { DeleteDriveDialog } from '@/retained/components/dialogs/DeleteDriveDialog';
 import { Icon } from '../../components/icon/icon';
+import { focusFirstMenuItem, moveMenuFocus } from '../../frame/disclosure/menu-keys';
 import { SettingsScreen, SettingsSection } from '../settings-screen/settings-screen';
 import {
   DEFAULT_SORT,
@@ -55,6 +56,11 @@ const SORTABLE: readonly { readonly key: DriveSortKey; readonly label: string }[
 const segmentClass = (active: boolean): string =>
   `inline-flex h-8 items-center rounded-lg px-3 text-sm ${active ? 'bg-accent-soft text-accent-deep' : 'text-ink hover:bg-tint'}`;
 
+/**
+ * A drive's actions menu: a menu button whose menu opens under it with focus on its first action.
+ * The arrows, Home and End walk the actions; Escape closes it back to its button, and a press
+ * outside it closes it (IMX-6.13).
+ */
 function DriveMenu({ drive, isFavorite, open, onToggle, onAction }: {
   readonly drive: Drive;
   readonly isFavorite: boolean;
@@ -62,27 +68,65 @@ function DriveMenu({ drive, isFavorite, open, onToggle, onAction }: {
   readonly onToggle: () => void;
   readonly onAction: (action: DriveAction) => void;
 }) {
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  // The latest toggle, so the listeners below need not re-attach on each render.
+  const toggle = useRef(onToggle);
+  toggle.current = onToggle;
+
+  useEffect(() => {
+    if (!open) return;
+    focusFirstMenuItem(menu.current);
+    const onPointerDown = (event: Event) => {
+      if (!(event.target instanceof Node) || !root.current?.contains(event.target)) toggle.current();
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [open]);
+
   return (
-    <div className="relative inline-flex">
+    <div ref={root} className="relative inline-flex">
       <button
+        ref={trigger}
         type="button"
         aria-label="Drive actions"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={onToggle}
+        onKeyDown={(event) => {
+          // Down opens a menu button, as a native one does.
+          if (event.key !== 'ArrowDown' || open) return;
+          event.preventDefault();
+          onToggle();
+        }}
         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-tint"
       >
         <Icon name="more" />
       </button>
       {open ? (
-        <div role="menu" aria-label={`${drive.name} actions`} className="absolute right-0 top-8 z-10 flex flex-col whitespace-nowrap rounded-xl border border-hairline bg-fill p-1 shadow-1">
+        <div
+          ref={menu}
+          role="menu"
+          aria-label={`${drive.name} actions`}
+          className="absolute right-0 top-8 z-10 flex flex-col whitespace-nowrap rounded-xl border border-hairline bg-fill p-1 shadow-1"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              onToggle();
+              trigger.current?.focus();
+              return;
+            }
+            if (moveMenuFocus(event.currentTarget, event.key)) event.preventDefault();
+          }}
+        >
           {driveActionsOf(drive, isFavorite).map((item) => (
             <button
               key={item.action}
               type="button"
               role="menuitem"
               onClick={() => onAction(item.action)}
-              className={`flex h-8 items-center rounded-lg px-2 text-left text-sm hover:bg-tint ${item.action === 'trash' ? 'text-status-danger' : 'text-ink'}`}
+              className={`flex h-8 items-center rounded-lg px-2 text-left text-sm hover:bg-tint focus-visible:bg-tint ${item.action === 'trash' ? 'text-status-danger' : 'text-ink'}`}
             >
               {item.label}
             </button>

@@ -1,8 +1,6 @@
 // Route answers for the messages tests, shaped like apps/web's handlers.
 
 import type { ConversationResponse, InboxItem, SidebarBadges } from './message';
-import type { DmMessageResponse } from './dm-message';
-import type { ChannelMessageResponse, ChannelReactionResponse } from './post';
 
 export const inboxChannel = (id: string, overrides: Partial<InboxItem> = {}): InboxItem => ({
   id,
@@ -50,46 +48,5 @@ export const badges = (overrides: Partial<SidebarBadges> = {}): SidebarBadges =>
   files: 0,
   tasks: 0,
   calendar: 0,
-  ...overrides,
-});
-
-/** A top-level channel post as GET /api/channels/[pageId]/messages returns it. */
-export const channelMessage = (
-  id: string,
-  overrides: Partial<ChannelMessageResponse> = {},
-): ChannelMessageResponse => ({
-  id,
-  content: `post ${id}`,
-  createdAt: '2026-10-05T09:00:00.000Z',
-  pageId: 'c1',
-  userId: 'u2',
-  editedAt: null,
-  aiMeta: null,
-  parentId: null,
-  replyCount: 0,
-  user: { id: 'u2', name: 'Grace Hopper', image: null },
-  reactions: [],
-  ...overrides,
-});
-
-export const channelReaction = (
-  id: string,
-  emoji: string,
-  user: ChannelReactionResponse['user'],
-  createdAt = '2026-10-05T09:01:00.000Z',
-): ChannelReactionResponse => ({ id, messageId: 'm', userId: user.id, emoji, createdAt, user });
-
-/** A top-level DM message as GET /api/messages/[conversationId] returns it, sender joined. */
-export const dmMessage = (id: string, overrides: Partial<DmMessageResponse> = {}): DmMessageResponse => ({
-  id,
-  conversationId: 'dm1',
-  senderId: 'u2',
-  content: `message ${id}`,
-  createdAt: '2026-10-05T09:00:00.000Z',
-  isEdited: false,
-  editedAt: null,
-  parentId: null,
-  sender: { id: 'u2', name: 'Grace Hopper', image: null },
-  reactions: [],
   ...overrides,
 });

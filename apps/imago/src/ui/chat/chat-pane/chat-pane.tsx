@@ -184,10 +184,7 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
     },
     chatMenu,
     contextLabel: context.contextLabel,
-    messages: [],
-    streamingMessageId: null,
     notice: agentsError !== undefined || conversationsError !== undefined ? NOTICES.load : lost ? NOTICES.lost(lost) : null,
-    citationDriveId: stage.driveId ?? homeDriveId,
     content: (
       <div className="flex min-h-0 flex-1 flex-col">
         {ground === 'dm' ? <DmGround /> : null}
@@ -195,6 +192,5 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
         {thread}
       </div>
     ),
-    composer: null,
   });
 }

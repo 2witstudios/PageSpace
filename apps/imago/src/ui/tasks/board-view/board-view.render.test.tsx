@@ -553,6 +553,7 @@ describe('renderCardMenu()', () => {
     confirming: false,
     setConfirming: () => undefined,
     addSubtask: () => undefined,
+    editField: null,
     remove: () => undefined,
     ...overrides,
   });
@@ -580,6 +581,24 @@ describe('renderCardMenu()', () => {
         ],
         question: 'Delete Book venue?',
         calls: ['add', 'confirm true', 'confirm false', 'remove'],
+      },
+    });
+  });
+
+  test('the card’s fields (IMX-6.13)', () => {
+    const asked: string[] = [];
+    const withFields = mount(renderCardMenu(cardMenu({ href: undefined, editField: (field) => asked.push(field) })));
+    const offered = items(withFields).map((item) => item.textContent);
+    const first = document.activeElement?.textContent;
+    items(withFields).slice(0, 3).forEach((item) => click(item));
+    assert({
+      given: 'an editable card with no page to open, its menu opened and each field item chosen',
+      should: 'offer priority, people and due date first, focused on priority, and ask for each field in turn',
+      actual: { offered, first, asked },
+      expected: {
+        offered: ['Set priority…', 'Assign…', 'Set due date…', 'Add subtask', 'Delete…'],
+        first: 'Set priority…',
+        asked: ['priority', 'assignees', 'due'],
       },
     });
   });

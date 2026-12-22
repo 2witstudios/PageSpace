@@ -11,8 +11,7 @@ import { isNativeApp } from '@/retained/lib/capacitor-bridge';
 import { FAVORITES, favoritesOf } from '../../files/favorites/favorites';
 import { addFavorite, removeFavorite } from '../../files/page-actions/page-actions-api';
 import { withDmScope } from '../../frame/drives/section-scope';
-import { markChannelRead } from '../channel-thread/channel-api';
-import { markDmRead } from '../dm-thread/dm-api';
+import { markChannelRead, markDmRead } from './message-menu-api';
 import type { MessageMenuFor, MessageRowView } from '../messages-pane/messages-pane.render';
 import { messageMenuGroups } from './message-menu-model';
 

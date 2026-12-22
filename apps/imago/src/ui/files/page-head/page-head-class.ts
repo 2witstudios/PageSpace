@@ -7,4 +7,8 @@ export const crumbsClass = 'm-0 flex min-w-0 flex-1 list-none items-center gap-1
 export const crumbClass = (current: boolean): string =>
   current ? 'min-w-0 truncate font-semibold text-ink' : 'flex-none text-ink-muted';
 
+/** A parent crumb is a link to its page: muted like the text it was, underlined when reached for. */
+export const crumbLinkClass =
+  'flex-none rounded-sm text-ink-muted no-underline hover:text-ink hover:underline focus-visible:text-ink';
+
 export const crumbSeparatorClass = 'flex-none text-ink-faint';
