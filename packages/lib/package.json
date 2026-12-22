@@ -96,6 +96,11 @@
       "import": "./dist/db/like-pattern.js",
       "require": "./dist/db/like-pattern.js"
     },
+    "./ai/model-context-windows": {
+      "types": "./dist/ai/model-context-windows.d.ts",
+      "import": "./dist/ai/model-context-windows.js",
+      "require": "./dist/ai/model-context-windows.js"
+    },
     "./ai/normalize-parts": {
       "types": "./dist/ai/normalize-parts.d.ts",
       "import": "./dist/ai/normalize-parts.js",
@@ -2665,6 +2670,11 @@
       "types": "./dist/security/auth-handoff-sweep.d.ts",
       "import": "./dist/security/auth-handoff-sweep.js",
       "require": "./dist/security/auth-handoff-sweep.js"
+    },
+    "./security/storage-csp-sources": {
+      "types": "./dist/security/storage-csp-sources.d.ts",
+      "import": "./dist/security/storage-csp-sources.js",
+      "require": "./dist/security/storage-csp-sources.js"
     },
     "./security/web-fetch-ssrf": {
       "types": "./dist/security/web-fetch-ssrf.d.ts",
