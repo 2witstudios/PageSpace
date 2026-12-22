@@ -734,13 +734,6 @@ describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () 
     expect(res.headers.get('location')).toBeNull();
   });
 
-  it('given a page load with no Sec-Fetch-Dest (plain http), should redirect on its Accept header (IMX-2.4)', async () => {
-    const res = await middleware(
-      buildRequest('/dashboard', { 'user-agent': BROWSER['user-agent'], accept: 'text/html,*/*;q=0.8' }),
-    );
-    expect(res.headers.get('location')).toBe('http://localhost/imago');
-  });
-
   it('given a desktop magic-link sign-in finishing in the browser (?desktopExchange=), should serve classic, which hands the code to the app', async () => {
     const res = await middleware(buildRequest('/dashboard/drive1?desktopExchange=code1', BROWSER));
     expect(res.headers.get('location')).toBeNull();

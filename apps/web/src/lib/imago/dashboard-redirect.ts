@@ -19,8 +19,8 @@ export const UI_CHOICE_PARAM = 'ui';
 /**
  * True for the Capacitor iOS and Android shells, which must stay on classic
  * until a device check of Imago's phone tier (IMX-2.2, DEC-X9). Neither shell
- * adds its own user-agent token (apps/ios and apps/android capacitor.config.ts set no appendUserAgent), so
- * this relies on what their WebViews send:
+ * adds its own user-agent token (apps/ios and apps/android capacitor.config.ts
+ * set no appendUserAgent), so this relies on what their WebViews send:
  *  - Android WebView marks itself with `; wv)` (Android's documented WebView token).
  *  - iOS WKWebView sends Safari's UA without the `Safari/` product token, which
  *    Safari and every iOS browser built on it (CriOS, FxiOS, EdgiOS) include. An
@@ -42,8 +42,6 @@ export type DashboardRequest = {
   readonly method: string;
   /** `Sec-Fetch-Dest`: `document` for a top-level page load. */
   readonly fetchDest: string | null;
-  /** `Accept`: tells a page load from a fetch where the browser sends no `Sec-Fetch-Dest`. */
-  readonly accept: string | null;
   readonly userAgent: string | null;
   /** The value of the {@link UI_CHOICE_COOKIE} cookie, if any. */
   readonly uiChoice: string | null;
@@ -72,14 +70,9 @@ const isDashboardPath = (pathname: string): boolean =>
  * header (every FLIGHT_HEADERS entry) from the request before middleware sees it. So the
  * signed-in landings that should reach Imago are full page loads in browsers
  * (landSignedIn), and a soft navigation inside classic simply stays on classic.
- *
- * Browsers send Sec-Fetch-* only to trustworthy origins, so an on-prem install on plain
- * http (http://pagespace.lan) never gets it. There a page load is recognised by asking for
- * HTML, which App Router fetches and API calls do not.
  */
 const isNavigation = (req: DashboardRequest): boolean =>
-  (req.method === 'GET' || req.method === 'HEAD') &&
-  (req.fetchDest === null ? (req.accept ?? '').includes('text/html') : req.fetchDest === 'document');
+  (req.method === 'GET' || req.method === 'HEAD') && req.fetchDest === 'document';
 
 /**
  * What a signed-in request for a classic /dashboard URL should do (IMX-1.3).

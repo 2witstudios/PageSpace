@@ -31,7 +31,6 @@ const request = (overrides: Partial<DashboardRequest> = {}): DashboardRequest =>
   method: 'GET',
   fetchDest: 'document',
   userAgent: CHROME_MAC,
-  accept: null,
   uiChoice: null,
   imagoServed: true,
   ...overrides,
@@ -77,8 +76,7 @@ describe('decideDashboardRoute', () => {
     ['Imago is not served here', { imagoServed: false }],
     ['the path is not under /dashboard', { pathname: '/settings' }],
     ['it is a fetch, not a navigation', { fetchDest: 'empty' }],
-    ['it has neither Sec-Fetch-Dest nor an HTML Accept', { fetchDest: null, accept: '*/*' }],
-    ['it is a fetch that accepts HTML', { fetchDest: 'empty', accept: 'text/html' }],
+    ['it has no Sec-Fetch-Dest', { fetchDest: null }],
     ['it is a POST', { method: 'POST' }],
     ['it is an iframe load', { fetchDest: 'iframe' }],
     ['it is the iOS shell', { userAgent: IOS_SHELL }],
@@ -102,12 +100,6 @@ describe('decideDashboardRoute', () => {
 
   it('given the desktop app whose person chose Classic, should keep it on classic at every launch', () => {
     expect(decideDashboardRoute(request({ userAgent: DESKTOP_SHELL, uiChoice: 'classic' }))).toEqual({ kind: 'pass' });
-  });
-
-  it('given a plain-http origin, where browsers send no Sec-Fetch-Dest, should recognise a page load by its Accept header (IMX-2.4)', () => {
-    expect(
-      decideDashboardRoute(request({ fetchDest: null, accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' })),
-    ).toEqual({ kind: 'imago', location: '/imago' });
   });
 
   it('given the desktop menu\'s "Edit permissions" page, should open the computer in Imago', () => {

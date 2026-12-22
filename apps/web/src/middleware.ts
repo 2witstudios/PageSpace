@@ -527,7 +527,6 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       search: req.nextUrl.search,
       method: req.method,
       fetchDest: req.headers.get('sec-fetch-dest'),
-      accept: req.headers.get('accept'),
       userAgent: req.headers.get('user-agent'),
       uiChoice: cookieHeader ? parseCookie(cookieHeader)[UI_CHOICE_COOKIE] ?? null : null,
       // Literal property access: Next exposes only env vars named literally to the edge.
