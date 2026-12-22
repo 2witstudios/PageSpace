@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { renderToString } from 'react-dom/server';
 import { Children, isValidElement, type ReactNode } from 'react';
 import { describe, test } from 'vitest';
@@ -13,12 +14,14 @@ const buttonsOf = (node: ReactNode): readonly ButtonProps[] => {
   return Children.toArray(node.props.children).flatMap(buttonsOf);
 };
 
+const parse = (html: string): HTMLElement => new DOMParser().parseFromString(html, 'text/html').body;
+
 /** Each rendered button's accessible name, pressed state and visible text. */
 const buttonsIn = (html: string) =>
-  [...html.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].map(([, attributes = '', inner = '']) => ({
-    label: /aria-label="([^"]*)"/.exec(attributes)?.[1],
-    pressed: /aria-pressed="([^"]*)"/.exec(attributes)?.[1],
-    text: inner.replace(/<[^>]*>/g, ''),
+  [...parse(html).querySelectorAll('button')].map((button) => ({
+    label: button.getAttribute('aria-label'),
+    pressed: button.getAttribute('aria-pressed'),
+    text: button.textContent,
   }));
 
 const render = (size: TextSize) => renderToString(renderTextSizeSwitcher({ size, selectSize: () => {} }));
@@ -60,7 +63,7 @@ describe('renderTextSizeSwitcher', () => {
     assert({
       given: 'the rendered control',
       should: 'show nothing but the four glyphs',
-      actual: render('default').replace(/<[^>]*>/g, ''),
+      actual: parse(render('default')).textContent,
       expected: 'AAAA',
     });
   });
