@@ -30,6 +30,7 @@ import { EmptyMiddle } from '../empty-middle/empty-middle';
 import { PageHead } from '../../files/page-head/page-head';
 import { ConversationHead } from '../../messages/dm-head/conversation-head';
 import { AppBanner } from '../banners/app-banner';
+import { SwitchNotice } from '../switch-notice/switch-notice';
 import { useNativeLinks } from '../native-links/use-native-links';
 import { TabBar } from '../tabs/tab-bar';
 import { useSidebarHotkey } from '../hotkeys/use-sidebar-hotkey';
@@ -411,7 +412,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     object: objectColumn,
     chat: chatColumn,
     empty: <EmptyMiddle driveId={scopeDriveOf(stage)} leading={opener(stage, columns, 'empty')} />,
-    palette: <><CommandPalette stage={routeStage} homeDriveId={homeDriveId} drives={drives} /><RetainedSurface fill={false}><OrgReauthenticationPrompt /></RetainedSurface></>,
+    palette: <><CommandPalette stage={routeStage} homeDriveId={homeDriveId} drives={drives} /><SwitchNotice /><RetainedSurface fill={false}><OrgReauthenticationPrompt /></RetainedSurface></>,
   });
   return <>
     <SidebarControlsProvider><PhoneCountsProvider>{frame}</PhoneCountsProvider></SidebarControlsProvider>

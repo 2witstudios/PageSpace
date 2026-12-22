@@ -81,6 +81,11 @@
       "import": "./dist/onboarding/onboarding-state.js",
       "require": "./dist/onboarding/onboarding-state.js"
     },
+    "./onboarding/switch-notice": {
+      "types": "./dist/onboarding/switch-notice.d.ts",
+      "import": "./dist/onboarding/switch-notice.js",
+      "require": "./dist/onboarding/switch-notice.js"
+    },
     "./db/bounded-query": {
       "types": "./dist/db/bounded-query.d.ts",
       "import": "./dist/db/bounded-query.js",

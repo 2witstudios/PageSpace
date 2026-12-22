@@ -51,7 +51,13 @@ describe('hasCompletedOnboarding', () => {
 describe('markOnboardingComplete', () => {
   test('writes a timestamp', async () => {
     await markOnboardingComplete('u1');
-    expect(setSpy).toHaveBeenCalledWith({ onboardingCompletedAt: expect.any(Date) });
+    expect(setSpy).toHaveBeenCalledWith(expect.objectContaining({ onboardingCompletedAt: expect.any(Date) }));
+  });
+
+  test('given a new person finishing onboarding, should also settle the switch notice: they never knew classic', async () => {
+    await markOnboardingComplete('u1');
+    const [values] = setSpy.mock.calls[0] as [{ onboardingCompletedAt: Date; switchNoticeDismissedAt: Date }];
+    expect(values.switchNoticeDismissedAt).toBe(values.onboardingCompletedAt);
   });
 
   test('guards the write with IS NULL so a second call never moves the first completion', async () => {
