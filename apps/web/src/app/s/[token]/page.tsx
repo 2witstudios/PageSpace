@@ -29,7 +29,7 @@ export default async function ShareLinkPage({ params }: ShareLinkPageProps) {
           <p className={V3_LEAD}>
             The link may have expired or been revoked. Ask the person who shared it to send a new one.
           </p>
-          <Link href="/imago" className={`${V3_BUTTON_SECONDARY} mt-6`}>
+          <Link href="/dashboard" className={`${V3_BUTTON_SECONDARY} mt-6`}>
             Go to dashboard
           </Link>
         </div>

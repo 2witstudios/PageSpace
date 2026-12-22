@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
 
 const mockValidateOriginForMiddleware = vi.hoisted(() => vi.fn());
@@ -660,5 +660,76 @@ describe('middleware — agent API door exact-match carve-out', () => {
     const response = await middleware(buildRequest(pathname, {}, 'POST'));
     expect(mockGetSessionFromCookies).toHaveBeenCalled();
     expect(response.status).toBe(401);
+  });
+});
+
+// IMX-1.3: a signed-in classic /dashboard navigation goes to Imago where this deployment
+// serves it. The decision itself is unit-tested in lib/imago/__tests__/dashboard-redirect;
+// these prove the middleware gathers its inputs and applies the answer.
+describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () => {
+  const BROWSER = {
+    'user-agent':
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'sec-fetch-dest': 'document',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetSessionFromCookies.mockReturnValue('ps_sess_valid');
+    vi.stubEnv('IMAGO_ENABLED', 'true');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('given a page load of a deep link, should redirect to its Imago equivalent with the query kept', async () => {
+    const res = await middleware(buildRequest('/dashboard/drive1/page1?conversationId=c1', BROWSER));
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('http://localhost/imago/drive1/files/page1?conversationId=c1');
+  });
+
+  it('given IMAGO_ENABLED is off, should serve classic', async () => {
+    vi.stubEnv('IMAGO_ENABLED', 'false');
+    const res = await middleware(buildRequest('/dashboard', BROWSER));
+    expect(res.headers.get('location')).toBeNull();
+    expect(mockCreateSecureResponse).toHaveBeenCalled();
+  });
+
+  it('given the classic choice cookie, should serve classic', async () => {
+    const res = await middleware(buildRequest('/dashboard', { ...BROWSER, cookie: 'ps_ui=classic' }));
+    expect(res.headers.get('location')).toBeNull();
+  });
+
+  it('given the Classic link (?ui=classic), should set the choice cookie and load the clean classic URL', async () => {
+    const res = await middleware(buildRequest('/dashboard?ui=classic', BROWSER));
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('http://localhost/dashboard');
+    const cookie = res.headers.get('set-cookie') ?? '';
+    expect(cookie).toContain('ps_ui=classic');
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie.toLowerCase()).toContain('samesite=lax');
+  });
+
+  it('given the Try Imago link (?ui=imago), should clear the choice cookie and go to Imago', async () => {
+    const res = await middleware(buildRequest('/dashboard?ui=imago', { ...BROWSER, cookie: 'ps_ui=classic' }));
+    expect(res.headers.get('location')).toBe('http://localhost/imago');
+    expect(res.headers.get('set-cookie') ?? '').toMatch(/ps_ui=;.*(Max-Age=0|Expires=Thu, 01 Jan 1970)/);
+  });
+
+  it('given the desktop app, should serve classic', async () => {
+    const res = await middleware(
+      buildRequest('/dashboard', {
+        ...BROWSER,
+        'user-agent':
+          'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) PageSpace/1.0.23 Chrome/130.0.0.0 Electron/33.3.1 Safari/537.36',
+      }),
+    );
+    expect(res.headers.get('location')).toBeNull();
+  });
+
+  it('given a fetch rather than a navigation, should serve classic', async () => {
+    const res = await middleware(buildRequest('/dashboard', { ...BROWSER, 'sec-fetch-dest': 'empty' }));
+    expect(res.headers.get('location')).toBeNull();
   });
 });

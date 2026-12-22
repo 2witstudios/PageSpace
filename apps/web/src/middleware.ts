@@ -32,6 +32,14 @@ import { getSessionFromCookies } from '@/lib/auth/cookie-config';
 import { isElectronShell } from '@/lib/auth/native-shell';
 import { WELL_KNOWN_REWRITES } from '@/lib/well-known/rewrites';
 import { getClientIP } from '@/lib/security/edge-client-ip';
+import { parse as parseCookie, serialize as serializeCookie } from 'cookie';
+import { isImagoServed } from '@pagespace/lib/imago/imago-routes';
+import {
+  decideDashboardRoute,
+  UI_CHOICE_CLASSIC,
+  UI_CHOICE_COOKIE,
+  UI_CHOICE_COOKIE_MAX_AGE_SECONDS,
+} from '@/lib/imago/dashboard-redirect';
 
 // Edge-safe middleware: only checks presence of auth tokens, not validity.
 // Full validation happens in route handlers via verifyAuth()/validateMCPToken().
@@ -500,6 +508,43 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       }
 
       return NextResponse.redirect(buildSigninUrl(req));
+    }
+
+    // Signed in: a classic /dashboard navigation goes to its Imago equivalent where this
+    // deployment serves Imago (IMX-1.3). See decideDashboardRoute for who stays on classic.
+    const dashboardRoute = decideDashboardRoute({
+      pathname,
+      search: req.nextUrl.search,
+      method: req.method,
+      fetchDest: req.headers.get('sec-fetch-dest'),
+      rsc: req.headers.get('rsc'),
+      userAgent: req.headers.get('user-agent'),
+      uiChoice: cookieHeader ? parseCookie(cookieHeader)[UI_CHOICE_COOKIE] ?? null : null,
+      // Literal property access: Next exposes only env vars named literally to the edge.
+      imagoServed: isImagoServed({ IMAGO_ENABLED: process.env.IMAGO_ENABLED }),
+    });
+    if (dashboardRoute.kind !== 'pass') {
+      const redirect = NextResponse.redirect(new URL(dashboardRoute.location, req.url));
+      // Set-Cookie written as a header (not response.cookies) so it is the same bytes in
+      // every runtime: the cookie only has to survive this one redirect.
+      if (dashboardRoute.kind === 'choose-classic') {
+        redirect.headers.append('Set-Cookie', serializeCookie(UI_CHOICE_COOKIE, UI_CHOICE_CLASSIC, {
+          path: '/',
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: isSecureRequest(req),
+          maxAge: UI_CHOICE_COOKIE_MAX_AGE_SECONDS,
+        }));
+      } else if (dashboardRoute.kind === 'choose-imago') {
+        redirect.headers.append('Set-Cookie', serializeCookie(UI_CHOICE_COOKIE, '', {
+          path: '/',
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: isSecureRequest(req),
+          maxAge: 0,
+        }));
+      }
+      return redirect;
     }
 
     // Session cookie exists - let request through

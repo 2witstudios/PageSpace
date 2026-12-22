@@ -53,11 +53,8 @@ export function PageShareAccept({ token, info }: PageShareAcceptProps) {
           setError(data.message ?? 'Your request is waiting for approval.');
           return;
         }
-        router.push(
-          isV3AuthEnabled()
-            ? `/imago/${data.driveId}/files/${data.pageId}`
-            : `/dashboard/${data.driveId}/${data.pageId}`,
-        );
+        // Classic's path: middleware forwards it to Imago where this deployment serves Imago.
+        router.push(`/dashboard/${data.driveId}/${data.pageId}`);
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
         setError('Something went wrong. Please try again.');

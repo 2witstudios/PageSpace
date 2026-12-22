@@ -31,7 +31,7 @@ describe('PasskeySetupPage — skip destination', () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it('given Imago is enabled, should show the v3 copy and send "Skip for now" to /imago', async () => {
+  it('given Imago is enabled, should show the v3 copy and send "Skip for now" to /dashboard for the middleware to forward', async () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     render(<PasskeySetupPage />);
 
@@ -39,7 +39,7 @@ describe('PasskeySetupPage — skip destination', () => {
     expect(screen.getByRole('button', { name: /register a passkey/i })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
 
-    expect(mockReplace).toHaveBeenCalledWith('/imago');
+    expect(mockReplace).toHaveBeenCalledWith('/dashboard');
   });
 
   it('given Imago is off, should send "Skip for now" to /dashboard', async () => {
@@ -51,7 +51,7 @@ describe('PasskeySetupPage — skip destination', () => {
     expect(mockReplace).toHaveBeenCalledWith('/dashboard');
   });
 
-  it('given WebAuthn is unsupported, should show the notice and a "Continue" to /imago when Imago is enabled', async () => {
+  it('given WebAuthn is unsupported, should show the notice and a "Continue" to /dashboard (forwarded to Imago) with the v3 look', async () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     mockSupported.mockReturnValue(false);
     render(<PasskeySetupPage />);
@@ -59,6 +59,6 @@ describe('PasskeySetupPage — skip destination', () => {
     expect(screen.getByText(/this browser doesn.t support passkeys/i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
-    expect(mockReplace).toHaveBeenCalledWith('/imago');
+    expect(mockReplace).toHaveBeenCalledWith('/dashboard');
   });
 });

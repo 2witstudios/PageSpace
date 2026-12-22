@@ -2391,6 +2391,11 @@
       "import": "./dist/notifications/derive-badge-count.js",
       "require": "./dist/notifications/derive-badge-count.js"
     },
+    "./imago/imago-routes": {
+      "types": "./dist/imago/imago-routes.d.ts",
+      "import": "./dist/imago/imago-routes.js",
+      "require": "./dist/imago/imago-routes.js"
+    },
     "./notifications/agent-message-path": {
       "types": "./dist/notifications/agent-message-path.d.ts",
       "import": "./dist/notifications/agent-message-path.js",
@@ -4383,6 +4388,9 @@
       ],
       "notifications/guards": [
         "./dist/notifications/guards.d.ts"
+      ],
+      "imago/imago-routes": [
+        "./dist/imago/imago-routes.d.ts"
       ],
       "notifications/agent-message-path": [
         "./dist/notifications/agent-message-path.d.ts"

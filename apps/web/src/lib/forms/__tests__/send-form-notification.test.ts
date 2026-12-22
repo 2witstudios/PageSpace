@@ -88,6 +88,21 @@ describe('sendFormSubmissionNotification', () => {
     expect(react.props.sheetUrl).toBe('https://app.example.com/dashboard/drive-1/sheet-1');
   });
 
+  it('given this deployment serves Imago, should link the sheet in Imago (IMX-1.7)', async () => {
+    vi.stubEnv('IMAGO_ENABLED', 'true');
+    try {
+      await sendFormSubmissionNotification({
+        formTarget,
+        values: { name: 'Ada', subscribe: true },
+        submittedAt: new Date('2026-05-04T12:00:00Z'),
+      });
+      const { react } = mockSendEmail.mock.calls[0][0];
+      expect(react.props.sheetUrl).toBe('https://app.example.com/imago/drive-1/files/sheet-1');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('resolves (does not throw or reject) when sendEmail rejects, and logs with the form target id', async () => {
     mockSendEmail.mockRejectedValue(new Error('Resend timeout'));
 

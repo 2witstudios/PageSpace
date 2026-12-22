@@ -20,6 +20,7 @@ import { DriveJoinedEmail } from '../email-templates/DriveJoinedEmail';
 import { DriveRoleChangedEmail } from '../email-templates/DriveRoleChangedEmail';
 import { AgentMessageEmail } from '../email-templates/AgentMessageEmail';
 import { agentMessagePath } from '../notifications/agent-message-path';
+import { signedInLinkPath } from '../imago/imago-routes';
 import { hashToken, getTokenPrefix } from '../auth/token-utils';
 import { decryptUserRow } from '../auth/user-repository';
 import { decryptField } from '../encryption/field-crypto';
@@ -131,6 +132,8 @@ interface TemplateData {
 
 function getEmailTemplate(data: NotificationEmailData, user: { name: string; email: string }, unsubscribeUrl: string): TemplateData | null {
   const appUrl = resolveAppUrl();
+  // Imago's screen where this deployment serves Imago, classic's otherwise (IMX-1.7).
+  const appLink = (classicPath: string): string => `${appUrl}${signedInLinkPath(classicPath)}`;
 
   switch (data.type) {
     case 'DRIVE_INVITED':
@@ -140,7 +143,7 @@ function getEmailTemplate(data: NotificationEmailData, user: { name: string; ema
           userName: user.name,
           inviterName: (data.metadata.inviterName as string) || 'Someone',
           driveName: (data.metadata.driveName as string) || 'a workspace',
-          acceptUrl: `${appUrl}/dashboard/${data.metadata.driveId}`,
+          acceptUrl: appLink(`/dashboard/${data.metadata.driveId}`),
           unsubscribeUrl,
         }),
       };
@@ -152,7 +155,7 @@ function getEmailTemplate(data: NotificationEmailData, user: { name: string; ema
           userName: user.name,
           senderName: (data.metadata.senderName as string) || 'Someone',
           messagePreview: (data.metadata.messagePreview as string) || 'New message received',
-          viewUrl: `${appUrl}/dashboard/dms/${data.metadata.conversationId}`,
+          viewUrl: appLink(`/dashboard/dms/${data.metadata.conversationId}`),
           unsubscribeUrl,
         }),
       };
@@ -164,7 +167,7 @@ function getEmailTemplate(data: NotificationEmailData, user: { name: string; ema
           userName: user.name,
           requesterName: (data.metadata.requesterName as string) || 'Someone',
           requestMessage: data.metadata.requestMessage as string | undefined,
-          viewUrl: `${appUrl}/dashboard/connections?tab=pending`,
+          viewUrl: appLink(`/dashboard/connections?tab=pending`),
           unsubscribeUrl,
         }),
       };
@@ -177,7 +180,7 @@ function getEmailTemplate(data: NotificationEmailData, user: { name: string; ema
           sharerName: (data.metadata.sharerName as string) || 'Someone',
           pageTitle: (data.metadata.pageTitle as string) || 'a page',
           permissions: (data.metadata.permissionList as string[]) || ['view'],
-          viewUrl: `${appUrl}/dashboard/${data.metadata.driveId}/${data.metadata.pageId}`,
+          viewUrl: appLink(`/dashboard/${data.metadata.driveId}/${data.metadata.pageId}`),
           unsubscribeUrl,
         }),
       };
@@ -192,7 +195,7 @@ function getEmailTemplate(data: NotificationEmailData, user: { name: string; ema
             userName: user.name,
             adderName: (data.metadata.adderName as string) || 'Someone',
             pageTitle: (data.metadata.pageTitle as string) || 'a page',
-            viewUrl: `${appUrl}/dashboard/${data.metadata.driveId}/${data.metadata.pageId}`,
+            viewUrl: appLink(`/dashboard/${data.metadata.driveId}/${data.metadata.pageId}`),
             unsubscribeUrl,
           }),
         };
@@ -205,7 +208,7 @@ function getEmailTemplate(data: NotificationEmailData, user: { name: string; ema
           sharerName: (data.metadata.sharerName as string) || 'Someone',
           pageTitle: (data.metadata.pageTitle as string) || 'a page',
           permissions: ['view'],
-          viewUrl: `${appUrl}/dashboard/${data.metadata.driveId}/${data.metadata.pageId}`,
+          viewUrl: appLink(`/dashboard/${data.metadata.driveId}/${data.metadata.pageId}`),
           unsubscribeUrl,
         }),
       };
@@ -216,7 +219,7 @@ function getEmailTemplate(data: NotificationEmailData, user: { name: string; ema
         component: ConnectionAcceptedEmail({
           userName: user.name,
           accepterName: (data.metadata.accepterName as string) || 'Someone',
-          viewUrl: `${appUrl}/dashboard/connections`,
+          viewUrl: appLink(`/dashboard/connections`),
           unsubscribeUrl,
         }),
       };
@@ -250,7 +253,7 @@ function getEmailTemplate(data: NotificationEmailData, user: { name: string; ema
           pageTitle: (data.metadata.pageTitle as string) || 'a page',
           permissions: (data.metadata.permissionList as string[]) || ['view'],
           driveName: data.metadata.driveName as string | undefined,
-          viewUrl: `${appUrl}/dashboard/${data.metadata.driveId}/${data.metadata.pageId}`,
+          viewUrl: appLink(`/dashboard/${data.metadata.driveId}/${data.metadata.pageId}`),
           unsubscribeUrl,
         }),
       };
@@ -262,7 +265,7 @@ function getEmailTemplate(data: NotificationEmailData, user: { name: string; ema
           userName: user.name,
           driveName: (data.metadata.driveName as string) || 'a workspace',
           role: data.metadata.role as string | undefined,
-          viewUrl: `${appUrl}/dashboard/${data.metadata.driveId}`,
+          viewUrl: appLink(`/dashboard/${data.metadata.driveId}`),
           unsubscribeUrl,
         }),
       };
@@ -274,7 +277,7 @@ function getEmailTemplate(data: NotificationEmailData, user: { name: string; ema
           userName: user.name,
           driveName: (data.metadata.driveName as string) || 'a workspace',
           newRole: (data.metadata.role as string) || 'member',
-          viewUrl: `${appUrl}/dashboard/${data.metadata.driveId}`,
+          viewUrl: appLink(`/dashboard/${data.metadata.driveId}`),
           unsubscribeUrl,
         }),
       };
@@ -289,7 +292,7 @@ function getEmailTemplate(data: NotificationEmailData, user: { name: string; ema
           agentName,
           messageTitle,
           messagePreview: (data.metadata.messagePreview as string) || '',
-          viewUrl: `${appUrl}${agentMessagePath(data.metadata)}`,
+          viewUrl: appLink(agentMessagePath(data.metadata)),
           unsubscribeUrl,
         }),
       };

@@ -2,7 +2,7 @@
  * @scaffold - ORM query mocks present (db.query.users.findFirst, db.insert).
  * Pending notification-repository seam extraction for full rubric compliance.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('@pagespace/db/db', () => ({
   db: {
@@ -229,6 +229,44 @@ describe('notification-email-service', () => {
       viewUrl: 'https://pagespace.ai/dashboard/drive-1/agent-1?conversationId=conv-1&messageId=msg-1',
       unsubscribeUrl: expect.stringMatching(/\/api\/notifications\/unsubscribe\/ps_unsub_/),
     }));
+  });
+
+  describe('IMX-1.7 given this deployment serves Imago (IMAGO_ENABLED=true)', () => {
+    beforeEach(() => vi.stubEnv('IMAGO_ENABLED', 'true'));
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('should link a direct message email to the Imago DM', async () => {
+      await sendNotificationEmail({
+        userId: 'user-1',
+        type: 'NEW_DIRECT_MESSAGE',
+        metadata: { senderName: 'Bob', messagePreview: 'Hello', conversationId: 'c1' },
+      });
+      expect(DirectMessageEmail).toHaveBeenCalledWith(expect.objectContaining({
+        viewUrl: expect.stringMatching(/\/imago\/dm\/c1$/),
+      }));
+    });
+
+    it('should link an agent message email to the agent page in Imago, query kept', async () => {
+      await sendNotificationEmail({
+        userId: 'user-1',
+        type: 'AGENT_MESSAGE',
+        metadata: { agentPageId: 'agent-1', driveId: 'drive-1', conversationId: 'conv-1', messageId: 'msg-1', agentName: 'Imago', messageTitle: 'Draft ready', messagePreview: 'Your brief is done.' },
+      });
+      expect(AgentMessageEmail).toHaveBeenCalledWith(expect.objectContaining({
+        viewUrl: 'https://pagespace.ai/imago/drive-1/files/agent-1?conversationId=conv-1&messageId=msg-1',
+      }));
+    });
+
+    it('should keep a Global Assistant conversation on classic, which Imago has no home for', async () => {
+      await sendNotificationEmail({
+        userId: 'user-1',
+        type: 'AGENT_MESSAGE',
+        metadata: { conversationId: 'conv-1', messageId: 'msg-1', agentName: 'Assistant', messageTitle: 't', messagePreview: 'p' },
+      });
+      expect(AgentMessageEmail).toHaveBeenCalledWith(expect.objectContaining({
+        viewUrl: 'https://pagespace.ai/dashboard?c=conv-1&messageId=msg-1',
+      }));
+    });
   });
 
   it('SLP-2.1 given the person turned off AGENT_MESSAGE emails, should send nothing', async () => {

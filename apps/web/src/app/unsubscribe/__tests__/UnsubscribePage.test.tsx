@@ -24,7 +24,11 @@ vi.mock('next/link', () => ({
   ),
 }));
 
-import UnsubscribePage from '../page';
+import { UnsubscribeView } from '../UnsubscribeView';
+
+const UnsubscribePage = ({ preferencesHref = '/settings/notifications' }: { preferencesHref?: string }) => (
+  <UnsubscribeView preferencesHref={preferencesHref} />
+);
 
 const fetchMock = vi.fn();
 
@@ -87,9 +91,9 @@ describe('UnsubscribePage', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/notifications/unsubscribe/tok-1', { method: 'POST' });
   });
 
-  it('given Imago is on, should render the v3 copy and point preferences at /imago/account/notifications', () => {
+  it('given the v3 look and Imago served, should render the v3 copy and point preferences at /imago/account/notifications', () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
-    render(<UnsubscribePage />);
+    render(<UnsubscribePage preferencesHref="/imago/account/notifications" />);
     expect(screen.getByRole('link', { name: 'Keep them, manage preferences' })).toHaveAttribute(
       'href',
       '/imago/account/notifications',

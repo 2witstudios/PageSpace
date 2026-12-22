@@ -61,7 +61,8 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
           if (!controller.signal.aborted) setError(data.message ?? 'Your request is waiting for approval.');
           return;
         }
-        router.push(isV3AuthEnabled() ? `/imago/${data.driveId}` : `/dashboard/${data.driveId}`);
+        // Classic's path: middleware forwards it to Imago where this deployment serves Imago.
+        router.push(`/dashboard/${data.driveId}`);
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
         if (!controller.signal.aborted) {
@@ -116,7 +117,7 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
           </Link>
         </p>
         <div className="mt-4 text-center">
-          <Link href="/imago" className={V3_FINE}>
+          <Link href="/dashboard" className={V3_FINE}>
             Not now
           </Link>
         </div>

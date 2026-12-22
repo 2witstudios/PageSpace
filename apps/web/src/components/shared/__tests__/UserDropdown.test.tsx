@@ -130,7 +130,7 @@ describe('UserDropdown Try Imago item', () => {
     render(<UserDropdown />);
     const item = tryImago();
     expect(item?.tagName).toBe('A');
-    expect(item?.getAttribute('href')).toBe('/imago');
+    expect(item?.getAttribute('href')).toBe('/dashboard?ui=imago');
     expect(item?.textContent).toBe('Try Imago');
   });
 
@@ -154,7 +154,7 @@ describe('UserDropdown Try Imago item', () => {
     mockIsOnPrem.mockReturnValue(onPrem);
     vi.stubEnv('NEXT_PUBLIC_IMAGO_ENABLED', 'true');
     const { unmount } = render(<UserDropdown />);
-    expect(tryImago()?.getAttribute('href')).toBe('/imago');
+    expect(tryImago()?.getAttribute('href')).toBe('/dashboard?ui=imago');
     unmount();
 
     vi.stubEnv('NEXT_PUBLIC_IMAGO_ENABLED', 'false');
