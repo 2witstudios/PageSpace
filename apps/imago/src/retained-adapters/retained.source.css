@@ -137,6 +137,9 @@ svg.lucide {
   --color-auth-action: var(--auth-action);
   --color-auth-action-hover: var(--auth-action-hover);
   --color-auth-action-foreground: var(--auth-action-foreground);
+  --color-auth-card: var(--auth-card);
+  --color-auth-border-strong: var(--auth-border-strong);
+  --color-auth-link: var(--auth-link);
   --color-auth-danger: var(--auth-danger);
   --color-auth-success: var(--auth-success);
   --color-popover-foreground: var(--popover-foreground);
@@ -179,11 +182,15 @@ svg.lucide {
   --primary: oklch(0.50 0.16 235);
   --primary-foreground: oklch(0.98 0.005 235);
   --primary-soft: oklch(0.50 0.16 235 / 0.10);
-  /* Signed-out pages (IMX-1.11). WCAG AA in both themes, pinned by auth-contrast.test.ts.
-     The action pair has no .dark override: near-white on deep blue in every theme. */
+  /* Signed-out pages (IMX-1.11, IMX-1.13). WCAG AA in both themes, pinned by auth-contrast.test.ts.
+     The action pair has no .dark override: white on deep blue in every theme. */
+  --auth-card: oklch(1 0 0);
+  --auth-border-strong: oklch(0.82 0.006 230);
+  --auth-glow: oklch(0.50 0.16 235 / 0.10);
+  --auth-link: oklch(0.50 0.16 235);
   --auth-action: oklch(0.50 0.16 235);
   --auth-action-hover: oklch(0.45 0.15 235);
-  --auth-action-foreground: oklch(0.98 0.005 235);
+  --auth-action-foreground: oklch(1 0 0);
   --auth-danger: oklch(0.50 0.20 27);
   --auth-success: oklch(0.42 0.13 145);
   --secondary: oklch(0.90 0.025 35);
@@ -243,6 +250,10 @@ svg.lucide {
   --popover-foreground: oklch(0.97 0 0);
   --primary: oklch(0.62 0.16 235);
   --primary-soft: oklch(0.62 0.16 235 / 0.18);
+  --auth-card: oklch(0.23 0 0);
+  --auth-border-strong: oklch(0.42 0 0);
+  --auth-glow: oklch(0.62 0.16 235 / 0.16);
+  --auth-link: oklch(0.70 0.15 235);
   --auth-danger: oklch(0.72 0.17 20);
   --auth-success: oklch(0.78 0.15 145);
   --primary-foreground: oklch(0.17 0 0);
