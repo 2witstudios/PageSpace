@@ -52,7 +52,7 @@ function openPool(database: string): Pool {
 /** Every message on an error's cause chain — drizzle wraps driver errors. */
 function errorChain(error: unknown): string {
   const parts: string[] = [];
-  for (let current = error; current instanceof Error; current = current.cause) parts.push(current.message);
+  for (let current = error; current instanceof Error; current = (current as { cause?: unknown }).cause) parts.push(current.message);
   return parts.join('\n');
 }
 

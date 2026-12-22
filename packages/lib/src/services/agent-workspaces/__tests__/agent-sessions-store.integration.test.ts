@@ -688,9 +688,7 @@ describe('reclaim trigger — every cascade path that can strand a live Sprite',
     await db.insert(agentWorkspaces).values({
       id: probeSessionId,
       ownerId: probeUserId,
-      // A drive-scoped session unless the probe wants a user-scoped one (the
-      // global-assistant shape) — withPage doubles as "drive-scoped" here.
-      driveId: over.withPage ? probeDriveId : null,
+      driveId: probeDriveId,
       sandboxId: over.sandboxId,
       spriteInstanceId: 'i',
       spriteTornDownAt: over.spriteTornDownAt ?? null,

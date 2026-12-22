@@ -13,6 +13,27 @@ emits everything below.
 > It is a provisioning tool for new tenants only. Upgrades are always
 > append-only edits to the existing `.env`.
 
+## 2026-12 — Every agent session has a drive (IMX-5.0, migration `0411`)
+
+Assistant sessions from before they were kept in the Home drive are moved into
+their owner's Home drive. The migration stops, changing nothing, if such a
+session's owner has no Home drive. The error starts with
+`agent_workspaces drive backfill (0411)` and names the sessions. This applies to
+self-host and tenant stacks. If it happens, provision the missing Home drives
+and migrate again:
+
+```bash
+docker compose run --rm migrate bun scripts/backfill-imago-agents.ts
+docker compose run --rm migrate
+```
+
+The migrations before `0411` are already applied at that point, so the script
+runs against the schema it expects. If you are also upgrading past IMX-2.4
+below, run its step 3 at this point, then migrate again. The query that finds affected
+accounts beforehand is in
+[agent-sessions.md](../docs/2.0-architecture/agent-sessions.md) ("Every session
+has a drive").
+
 ## 2026-12 — Imago is the default UI on self-host (IMX-2.4)
 
 The root `docker-compose.yml` now opens PageSpace in Imago. Web serves it at

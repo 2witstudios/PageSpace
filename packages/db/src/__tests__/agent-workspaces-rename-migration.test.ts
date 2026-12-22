@@ -260,10 +260,14 @@ describe('drizzle/0254 agent_workspaces rename — live schema', () => {
         `INSERT INTO users (id, name, email) VALUES ($1, 'rename view probe', $2)`,
         [userId, `${suffix}@example.test`],
       );
+      await client.query(
+        `INSERT INTO drives (id, name, slug, "ownerId", "updatedAt") VALUES ($1, 'rename view probe', $1, $2, now())`,
+        [`d-${suffix}`, userId],
+      );
       // A PRE-RENAME instance writing through the old name.
       await client.query(
-        `INSERT INTO agent_sessions (id, "ownerId", "sessionKey", "updatedAt") VALUES ($1, $2, $3, now())`,
-        [workspaceId, userId, 'pgs-ses-legacy'],
+        `INSERT INTO agent_sessions (id, "driveId", "ownerId", "sessionKey", "updatedAt") VALUES ($1, $2, $3, $4, now())`,
+        [workspaceId, `d-${suffix}`, userId, 'pgs-ses-legacy'],
       );
       const base = await client.query<{ spriteKey: string | null }>(
         `SELECT "spriteKey" FROM agent_workspaces WHERE id = $1`,
