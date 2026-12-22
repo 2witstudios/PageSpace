@@ -99,6 +99,38 @@ describe('drive rows (IMX-6.2)', () => {
     expect(state.drives.removeDrive).toHaveBeenCalledWith('d1');
   });
 
+  it('Unfavorite removes a favorited drive', async () => {
+    state.favorites = { favorites: [{ id: 'f', itemType: 'drive', drive: { id: 'd2' } }] };
+    show();
+    fireEvent.contextMenu(screen.getByRole('link', { name: /Shared/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Unfavorite' }));
+    await waitFor(() => expect(state.store.removeFavorite).toHaveBeenCalledWith('d2', 'drive'));
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith('Drive removed from favorites.', { id: 'id' }));
+  });
+
+  it('a failed favorite, rename or trash says so and still closes its dialog', async () => {
+    state.store.addFavorite.mockRejectedValueOnce(new Error('nope'));
+    state.client.apiFetch.mockRejectedValueOnce(new Error('nope')).mockRejectedValueOnce(new Error('nope'));
+    show();
+    fireEvent.contextMenu(screen.getByRole('link', { name: /Launch/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Favorite' }));
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith('Error updating favorites.', { id: 'id' }));
+
+    fireEvent.contextMenu(screen.getByRole('link', { name: /Launch/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save name' }));
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith('Error renaming drive.', { id: 'id' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save name' })).toBeNull());
+    expect(state.drives.updateDrive).not.toHaveBeenCalled();
+
+    fireEvent.contextMenu(screen.getByRole('link', { name: /Launch/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to Trash' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm trash' }));
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith('Error moving drive to trash.', { id: 'id' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Confirm trash' })).toBeNull());
+    expect(state.drives.removeDrive).not.toHaveBeenCalled();
+  });
+
   it('Settings and Members are links into the drive', () => {
     show();
     fireEvent.contextMenu(screen.getByRole('link', { name: /Launch/ }));

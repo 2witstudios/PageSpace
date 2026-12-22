@@ -369,4 +369,81 @@ describe('the folder browser', () => {
       expected: ['/d1/files/browse', null],
     });
   });
+
+  test('a failed rename, trash or move leaves the page where it was and closes its dialog (IMX-6.9)', async () => {
+    const fail = () => Response.json({ error: 'nope' }, { status: 500 });
+    const { web, container } = show(
+      [],
+      defaultRoutes({ 'PATCH /api/pages/work': fail, 'DELETE /api/pages/archive': fail, 'POST /api/pages/bulk-move': fail }),
+    );
+    await drawn(container);
+    const work = rowOf(container, 'work').querySelector('a') as HTMLElement;
+    press(work, 'F2');
+    click(container.querySelector('[data-dialog="rename"]') as HTMLElement);
+    const archive = rowOf(container, 'archive').querySelector('a') as HTMLElement;
+    press(archive, 'Delete');
+    click(container.querySelector('[data-dialog="trash"]') as HTMLElement);
+    const data: Record<string, string> = {};
+    fire(rowOf(container, 'work'), dragEvent('dragstart', [], data));
+    fire(rowOf(container, 'archive'), dragEvent('drop', Object.keys(data), data));
+    await settle(() => {
+      if (web.writes().length < 3) throw new Error('not tried');
+    });
+    await settle(() => {
+      if (container.querySelector('[data-dialog]') !== null) throw new Error('dialog still open');
+    });
+    assert({
+      given: 'a rename, a trash and a move that the server refuses',
+      should: 'try each once, close the dialogs, and keep both pages listed under their names',
+      actual: [web.writes().map((request) => request.method), [...rowNames(container)].sort()],
+      expected: [['PATCH', 'DELETE', 'POST'], ['Archive', 'Work']],
+    });
+  });
+
+  test('a drag that carries neither pages nor files is not taken by a folder or the browser', async () => {
+    const { container } = show([]);
+    await drawn(container);
+    const section = container.querySelector('section[aria-label="Pages browser"]') as HTMLElement;
+    const text = ['text/plain'];
+    assert({
+      given: 'text dragged over a folder row, dropped on it, and dragged into and out of the browser',
+      should: 'refuse every step and light nothing',
+      actual: [
+        fire(rowOf(container, 'archive'), dragEvent('dragover', text)),
+        fire(rowOf(container, 'archive'), dragEvent('drop', text)),
+        fire(section, dragEvent('dragenter', text)),
+        fire(section, dragEvent('dragover', text)),
+        fire(section, dragEvent('dragleave', text)),
+        fire(section, dragEvent('drop', text)),
+        rowOf(container, 'archive').hasAttribute('data-drop-target'),
+      ],
+      expected: [false, false, false, false, false, false, false],
+    });
+  });
+
+  test('files the server will not take say so instead of uploading', async () => {
+    const { web, container } = show(
+      ['archive'],
+      defaultRoutes({ 'POST /api/storage/check': () => Response.json({ error: 'Storage limit reached' }, { status: 413 }) }),
+    );
+    await drawn(container);
+    const section = container.querySelector('section[aria-label="Pages browser"]') as HTMLElement;
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', {
+      value: { types: ['Files'], items: [{ kind: 'file' }], files: [new File(['x'], 'notes.txt')] },
+    });
+    fire(section, drop);
+    await settle(() => {
+      if (web.writes().length === 0) throw new Error('not checked');
+    });
+    // The refusal lands after the request; a separate act lets its notice render.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    assert({
+      given: 'a file dropped while the storage check refuses',
+      should: 'ask the storage check once and show a notice rather than upload',
+      actual: [web.writes().map((request) => request.url), container.querySelector('[role="alert"]')?.textContent],
+      expected: [['/api/storage/check'], 'Storage limit reached'],
+    });
+  });
 });
+

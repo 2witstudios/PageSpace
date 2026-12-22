@@ -85,6 +85,33 @@ describe('useMessageMenu() (IMX-6.4)', () => {
     expect(screen.getByRole('menuitem', { name: 'Unfavorite' })).toBeTruthy();
   });
 
+  it('says so when marking read fails', async () => {
+    state.client.apiFetch.mockRejectedValueOnce(new Error('nope'));
+    choose(channel, 'Mark as read');
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith('Could not mark it as read.'));
+    expect(state.mutate).not.toHaveBeenCalled();
+  });
+
+  it('unfavorites a favorited channel', async () => {
+    state.favorites = { favorites: [{ id: 'f1', itemType: 'page', page: { id: 'c1', title: 'launch', type: 'CHANNEL', driveId: 'd1' } }] };
+    choose(channel, 'Unfavorite');
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith('Removed from favorites.'));
+    expect(state.client.apiFetch).toHaveBeenCalled();
+  });
+
+  it('says so when favoriting fails', async () => {
+    state.client.apiFetch.mockRejectedValueOnce(new Error('nope'));
+    choose(channel, 'Favorite');
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith('Error updating favorites.'));
+  });
+
+  it('stays on the page when a DM that is not open is blocked', async () => {
+    choose({ ...dm, id: 'm2', selected: false }, 'Block Dana');
+    const dialog = await screen.findByRole('dialog', { name: 'block Dana' });
+    fireEvent.click(dialog.querySelector('button') as HTMLButtonElement);
+    expect(state.push).not.toHaveBeenCalled();
+  });
+
   it('opens the retained Block dialog for a DM, and leaves the open DM once blocked', async () => {
     choose(dm, 'Block Dana');
     const dialog = await screen.findByRole('dialog', { name: 'block Dana' });
