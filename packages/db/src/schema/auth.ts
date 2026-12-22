@@ -112,6 +112,15 @@ export const users = pgTable('users', {
    * Read it through `hasCompletedOnboarding`, never as a bare null check.
    */
   onboardingCompletedAt: timestamp('onboardingCompletedAt', { mode: 'date' }),
+  /**
+   * When the person dismissed the one-time "PageSpace has a new look" card shown
+   * after the switch to Imago (IMX-1.8). NULL = not dismissed. People who finish
+   * first-run onboarding after the switch get it stamped with their completion,
+   * since they never knew the old interface.
+   *
+   * Read it through `shouldShowSwitchNotice` (packages/lib/src/onboarding/switch-notice.ts).
+   */
+  switchNoticeDismissedAt: timestamp('switchNoticeDismissedAt', { mode: 'date' }),
   createdAt: timestamp('createdAt', { mode: 'date' }).defaultNow().notNull(),
   updatedAt: timestamp('updatedAt', { mode: 'date' }).defaultNow().notNull().$onUpdate(() => new Date()),
 }, (table) => ({

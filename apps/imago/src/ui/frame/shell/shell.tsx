@@ -30,6 +30,7 @@ import { EmptyMiddle } from '../empty-middle/empty-middle';
 import { PageHead } from '../../files/page-head/page-head';
 import { ConversationHead } from '../../messages/dm-head/conversation-head';
 import { AppBanner } from '../banners/app-banner';
+import { SwitchNotice } from '../switch-notice/switch-notice';
 import { useNativeLinks } from '../native-links/use-native-links';
 import { TabBar } from '../tabs/tab-bar';
 import { useSidebarHotkey } from '../hotkeys/use-sidebar-hotkey';
@@ -401,7 +402,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
         footer={<AvatarMenu active={stage.section === 'account'} />}
       />
     ),
-    banner: <>{phone ? null : <AppBanner />}<RetainedSurface fill={false}><OrgSurfaceBanner /></RetainedSurface></>,
+    banner: <>{phone ? null : <AppBanner />}<SwitchNotice /><RetainedSurface fill={false}><OrgSurfaceBanner /></RetainedSurface></>,
     tabBar: <TabBar stage={stage} driveKey={tabDriveKey(stage)} homeHref={phoneChatHref} />,
     list: missing || stage.list === 'closed' ? null : (
       <Fragment key={`${scopeDriveOf(stage) ?? 'all'}:${stage.section}`}>

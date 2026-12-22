@@ -1,8 +1,8 @@
 'use client';
 
+import Link from 'next/link';
 import useSWR from 'swr';
 import type { SafeAccount } from '@pagespace/lib/agent-accounts/to-safe-account';
-import { signInOrigin } from '@/lib/auth/sign-in-url';
 import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
 
@@ -28,13 +28,12 @@ export function ImagoAccounts({ pageId }: { readonly pageId: string }) {
         title="Credentials"
         description="Imago automatically uses eligible credentials from your account, subject to their approval settings."
       >
-        {/* Classic serves this route outside Imago's Next.js base path. */}
-        <a
+        <Link
           className="self-start rounded-sm text-sm font-medium text-ink underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4"
-          href={`${signInOrigin('')}/settings/agent-accounts`}
+          href="/account/agent-accounts"
         >
           Manage credentials
-        </a>
+        </Link>
         {error ? (
           <p role="alert" className="text-sm text-status-danger">{error.message}</p>
         ) : isLoading ? (

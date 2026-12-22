@@ -50,13 +50,6 @@ export const settingsItem = (driveId: string | null): RailItem => ({
 });
 
 /**
- * A classic drive route. The id is escaped into one segment under
- * /dashboard/, so the result is always a same-origin path, whatever the id.
- */
-export const classicHref = (driveId: string, path: string): string =>
-  `/dashboard/${encodeURIComponent(driveId)}/${path}`;
-
-/**
  * Under the divider: Calendar and Console (the drive's agents and their sessions), the tools that carry their own notifications or are
  * used as destinations in their own right, each a route of the current drive.
  * Calendar opens its screen beside the sidebar by default; its bare route still closes the screen.

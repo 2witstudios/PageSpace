@@ -41,8 +41,11 @@ export async function hasCompletedOnboarding(userId: string): Promise<boolean> {
  * re-showing the flow would override that decision.
  */
 export async function markOnboardingComplete(userId: string): Promise<void> {
+  // Someone onboarding now never knew the old interface, so the one-time switch
+  // notice (switch-notice.ts) is settled in the same write.
+  const now = new Date();
   await db
     .update(users)
-    .set({ onboardingCompletedAt: new Date() })
+    .set({ onboardingCompletedAt: now, switchNoticeDismissedAt: now })
     .where(and(eq(users.id, userId), isNull(users.onboardingCompletedAt)));
 }
