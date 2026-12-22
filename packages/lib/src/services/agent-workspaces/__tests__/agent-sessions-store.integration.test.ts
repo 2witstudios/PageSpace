@@ -688,9 +688,7 @@ describe('reclaim trigger — every cascade path that can strand a live Sprite',
     await db.insert(agentWorkspaces).values({
       id: probeSessionId,
       ownerId: probeUserId,
-      // A drive-scoped session unless the probe wants a user-scoped one (the
-      // global-assistant shape) — withPage doubles as "drive-scoped" here.
-      driveId: over.withPage ? probeDriveId : null,
+      driveId: probeDriveId,
       sandboxId: over.sandboxId,
       spriteInstanceId: 'i',
       spriteTornDownAt: over.spriteTornDownAt ?? null,
@@ -804,107 +802,55 @@ describe('list bounds and ordering (review M3/M4)', () => {
   });
 });
 
-describe('list — driveId filter also includes the caller\'s own global sessions', () => {
-  it('includes a null-driveId (global-assistant) session for the same owner', async () => {
-    const globalSessionId = createId();
-    workspaceIds.push(globalSessionId);
+/**
+ * A global-assistant session lives in its owner's Home drive (IMX-5.0), so a
+ * drive listing shows it only when that drive is Home. `list` still unions
+ * `driveId IS NULL` rows for an owner; no such row can exist any more, and the
+ * branch goes with the others in IMX-5.1.
+ */
+describe('list — a drive filter lists that drive only', () => {
+  const homeOwnerId = createId();
+  const homeDriveId = createId();
+  const homeSessionId = createId();
+
+  beforeAll(async () => {
+    await db.insert(users).values({
+      id: homeOwnerId,
+      email: `agent-sessions-store-home-${homeOwnerId}@example.test`,
+      name: 'Home Owner',
+    });
+    await db.insert(drives).values({ id: homeDriveId, name: 'Home', slug: 'home', ownerId: homeOwnerId, kind: 'HOME' });
     await db.insert(agentWorkspaces).values({
-      id: globalSessionId,
-      ownerId,
-      driveId: null,
+      id: homeSessionId,
+      ownerId: homeOwnerId,
+      driveId: homeDriveId,
       updatedAt: new Date(),
     });
-
-    const listed = await store.list({ driveId, ownerId });
-    expect(listed.map((row) => row.id)).toContain(globalSessionId);
   });
 
-  it('still excludes a null-driveId session belonging to a DIFFERENT owner', async () => {
-    const otherOwnerId = createId();
-    await db.insert(users).values({
-      id: otherOwnerId,
-      email: `agent-sessions-store-other-${otherOwnerId}@example.test`,
-      name: 'Other Owner',
-    });
-    const otherGlobalSessionId = createId();
-    await db.insert(agentWorkspaces).values({
-      id: otherGlobalSessionId,
-      ownerId: otherOwnerId,
-      driveId: null,
-      updatedAt: new Date(),
-    });
-
-    try {
-      const listed = await store.list({ driveId, ownerId });
-      expect(listed.map((row) => row.id)).not.toContain(otherGlobalSessionId);
-    } finally {
-      await db.delete(agentWorkspaces).where(eq(agentWorkspaces.id, otherGlobalSessionId));
-      await db.delete(users).where(eq(users.id, otherOwnerId));
-    }
+  afterAll(async () => {
+    await db.delete(users).where(eq(users.id, homeOwnerId));
   });
 
-  it('given an OWNERLESS driveId filter, excludes every global session — no owner to scope the union to (review: Codex P1 on #2325)', async () => {
-    // `{ driveId }` alone is the admin "every session in this drive, any
-    // owner" shape (`agent-sessions.test.ts`'s `listAgentSessions` "given a
-    // drive filter" case). Without an owner in the filter, unioning in
-    // `driveId IS NULL` would return every user's global-assistant sessions
-    // across the whole deployment, not just sessions relevant to this drive.
-    const otherOwnerId = createId();
-    await db.insert(users).values({
-      id: otherOwnerId,
-      email: `agent-sessions-store-ownerless-${otherOwnerId}@example.test`,
-      name: 'Ownerless Probe Owner',
-    });
-    const otherGlobalSessionId = createId();
-    await db.insert(agentWorkspaces).values({
-      id: otherGlobalSessionId,
-      ownerId: otherOwnerId,
-      driveId: null,
-      updatedAt: new Date(),
-    });
+  const idsFor = async (filter: AgentSessionListFilter) => (await store.list(filter)).map((row) => row.id);
+
+  it("lists the owner's global-assistant session under their Home drive, and under no other drive", async () => {
+    expect(await idsFor({ driveId: homeDriveId, ownerId: homeOwnerId })).toEqual([homeSessionId]);
+    expect(await idsFor({ driveId, ownerId: homeOwnerId })).toEqual([]);
+  });
+
+  it("excludes another owner's global-assistant session, with or without an owner in the filter", async () => {
     const driveScoped = await seedSession();
-
-    try {
-      const listed = await store.list({ driveId });
-      const ids = listed.map((row) => row.id);
+    for (const filter of [
+      { driveId, ownerId },
+      { driveId },
+      // Not a shape the type allows: pins the runtime guard that a
+      // present-but-unset ownerId is ownerless (review: CodeRabbit on #2325).
+      { driveId, ownerId: undefined } as unknown as AgentSessionListFilter,
+    ]) {
+      const ids = await idsFor(filter);
       expect(ids).toContain(driveScoped);
-      expect(ids).not.toContain(otherGlobalSessionId);
-    } finally {
-      await db.delete(agentWorkspaces).where(eq(agentWorkspaces.id, otherGlobalSessionId));
-      await db.delete(users).where(eq(users.id, otherOwnerId));
-    }
-  });
-
-  it('given driveId with an explicitly-undefined ownerId, behaves as ownerless against real Postgres (review: CodeRabbit)', async () => {
-    // `AgentSessionListFilter` no longer has a variant shaped like this — the
-    // cast pins the runtime guard against a value that reaches here some
-    // other way (a bypassed cast, a loosely-typed caller upstream), proving
-    // the SQL itself (not just the type system) refuses to treat a
-    // present-but-unset ownerId as "owned".
-    const otherOwnerId = createId();
-    await db.insert(users).values({
-      id: otherOwnerId,
-      email: `agent-sessions-store-undef-owner-${otherOwnerId}@example.test`,
-      name: 'Undefined-Owner Probe Owner',
-    });
-    const otherGlobalSessionId = createId();
-    await db.insert(agentWorkspaces).values({
-      id: otherGlobalSessionId,
-      ownerId: otherOwnerId,
-      driveId: null,
-      updatedAt: new Date(),
-    });
-    const driveScoped = await seedSession();
-    const filter = { driveId, ownerId: undefined } as unknown as AgentSessionListFilter;
-
-    try {
-      const listed = await store.list(filter);
-      const ids = listed.map((row) => row.id);
-      expect(ids).toContain(driveScoped);
-      expect(ids).not.toContain(otherGlobalSessionId);
-    } finally {
-      await db.delete(agentWorkspaces).where(eq(agentWorkspaces.id, otherGlobalSessionId));
-      await db.delete(users).where(eq(users.id, otherOwnerId));
+      expect(ids).not.toContain(homeSessionId);
     }
   });
 });

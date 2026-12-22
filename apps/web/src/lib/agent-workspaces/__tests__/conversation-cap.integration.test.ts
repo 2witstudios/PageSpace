@@ -55,13 +55,14 @@ const ownerIds: string[] = [];
 /** The drive/agent-page a seeded conversation hangs off. `type='page'` rows
  *  carry a CHECK requiring a non-null `contextId`, so this is not optional. */
 let agentPageId = '';
+let driveId = '';
 
 /** A fresh session row. Every assertion in this file is scoped to one of these
  *  ids — the database is shared, so global counts are never asserted. */
 async function createWorkspace(): Promise<string> {
   const [row] = await db
     .insert(agentWorkspaces)
-    .values({ id: createId(), driveId: null, ownerId: ownerIds[0] })
+    .values({ id: createId(), driveId, ownerId: ownerIds[0] })
     .returning({ id: agentWorkspaces.id });
   return row.id;
 }
@@ -149,6 +150,7 @@ describe('countOpenConversations — the one membership count, on a real databas
     ownerIds.push(owner.id);
     const drive = await factories.createDrive(owner.id);
     const agentPage = await factories.createPage(drive.id, { type: 'AI_CHAT', title: 'Cap Agent' });
+    driveId = drive.id;
     agentPageId = agentPage.id;
   });
 
