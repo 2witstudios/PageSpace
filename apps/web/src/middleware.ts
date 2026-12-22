@@ -65,7 +65,8 @@ const SIGNIN_PATH = '/auth/signin';
 // is not a navigation, so the policy delegate is never consulted and the signin page just
 // renders in place. Only /dashboard needs this — it is the sole entry point of iOS builds
 // before IMX-2.2; later ones start at /imago, whose signed-out redirect to signin stays in
-// the WebView because `allowNavigation` lists pagespace.ai — and scoping it there keeps the honest redirect (and its correct URL bar) everywhere else.
+// the WebView because `allowNavigation` lists pagespace.ai — and scoping it there keeps
+// the honest redirect (and its correct URL bar) everywhere else.
 const REWRITE_SIGNIN_ROOT = '/dashboard';
 
 const isShellEntryPath = (pathname: string): boolean =>

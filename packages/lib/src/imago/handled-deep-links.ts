@@ -15,11 +15,21 @@ type DeepLinkStorage = {
   readonly setItem: (key: string, value: string) => void;
 };
 
+/**
+ * What identifies an opened link: the page it leads to, so arriving on that page can be
+ * recorded from its path alone, or the whole URL for one handed to the browser.
+ */
+export function deepLinkKey(
+  target: { readonly kind: 'route'; readonly path: string } | { readonly kind: 'external'; readonly url: string },
+): string {
+  return target.kind === 'route' ? target.path.split('?')[0] : target.url;
+}
+
 /** FNV-1a. A magic link's path is a credential, so its fingerprint is stored, never the link. */
-const fingerprint = (url: string): string => {
+const fingerprint = (key: string): string => {
   let hash = 0x811c9dc5;
-  for (let i = 0; i < url.length; i += 1) {
-    hash = Math.imul(hash ^ url.charCodeAt(i), 0x01000193);
+  for (let i = 0; i < key.length; i += 1) {
+    hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193);
   }
   return (hash >>> 0).toString(16);
 };
@@ -33,15 +43,15 @@ const readHandled = (storage: DeepLinkStorage | null): readonly string[] => {
   }
 };
 
-/** True when an earlier document of this app session already opened `url`. */
-export function wasDeepLinkHandled(storage: DeepLinkStorage | null, url: string): boolean {
-  return readHandled(storage).includes(fingerprint(url));
+/** True when an earlier document of this app session already opened the link with this {@link deepLinkKey}. */
+export function wasDeepLinkHandled(storage: DeepLinkStorage | null, key: string): boolean {
+  return readHandled(storage).includes(fingerprint(key));
 }
 
-/** Remember that `url` was opened. Best effort: without storage, links still open. */
-export function markDeepLinkHandled(storage: DeepLinkStorage | null, url: string): void {
+/** Remember that the link was opened. Best effort: without storage, links still open. */
+export function markDeepLinkHandled(storage: DeepLinkStorage | null, key: string): void {
   try {
-    const handled = new Set([...readHandled(storage), fingerprint(url)]);
+    const handled = new Set([...readHandled(storage), fingerprint(key)]);
     storage?.setItem(HANDLED_DEEP_LINKS_KEY, JSON.stringify([...handled]));
   } catch {
     // No storage, or it is full: the link still opens, it just can't be remembered.

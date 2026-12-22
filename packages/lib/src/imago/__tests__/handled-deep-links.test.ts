@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { markDeepLinkHandled, wasDeepLinkHandled, HANDLED_DEEP_LINKS_KEY } from '../handled-deep-links';
+import { deepLinkKey, markDeepLinkHandled, wasDeepLinkHandled, HANDLED_DEEP_LINKS_KEY } from '../handled-deep-links';
 
 const memoryStorage = () => {
   const items = new Map<string, string>();
@@ -9,10 +9,18 @@ const memoryStorage = () => {
   };
 };
 
-const INVITE = 'https://pagespace.ai/invite/tok_a';
-const MAGIC = 'https://pagespace.ai/auth/magic-link/ps_magic_secret';
+const INVITE = '/invite/tok_a';
+const MAGIC = '/auth/magic-link/ps_magic_secret';
 
 describe('handled deep links', () => {
+  it('given a routed link, should identify it by its page, without the query', () => {
+    expect(deepLinkKey({ kind: 'route', path: `${MAGIC}?next=%2Fimago` })).toBe(MAGIC);
+  });
+
+  it('given a link for the browser, should identify it by its URL', () => {
+    expect(deepLinkKey({ kind: 'external', url: 'https://pagespace.ai/a?b=1' })).toBe('https://pagespace.ai/a?b=1');
+  });
+
   it('given a link nobody handled, should say so', () => {
     expect(wasDeepLinkHandled(memoryStorage(), INVITE)).toBe(false);
   });

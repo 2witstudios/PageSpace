@@ -608,6 +608,9 @@ Links verification against a real `assetlinks.json`, Play internal testing) — 
 
 All deliberately outside the Android Parity Epic's scope, all still outstanding:
 
+- **`IMAGO_ENABLED` stays on.** Not a blocker but a commitment: builds start at `/imago`, which
+  answers 404 when `IMAGO_ENABLED` is off. Once a build with this start page ships,
+  turning that flag off strands it on every launch; it can no longer be used to roll back.
 - **Release keystore.** `build.gradle` has no `signingConfigs.release` and nothing in the repo
   references an upload key. Until it exists every build is debug-signed, `assetlinks.json`
   cannot name a shipped certificate, and Play will not accept an upload.

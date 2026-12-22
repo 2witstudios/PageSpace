@@ -98,7 +98,8 @@ gets there with a page load. That load stays in the WebView only because `allowN
 `App.getLaunchUrl()` keeps returning the same link for the life of the process, and every page load
 between the two apps asks it again. Both handlers therefore record what they opened in
 `sessionStorage` (`packages/lib/src/imago/handled-deep-links.ts`); without that, landing on Imago
-after an invite would reopen the invite.
+after an invite would reopen the invite. A link is recorded when its page is reached, so an
+interrupted load is retried.
 
 ### Magic links, and why they are a universal link
 
@@ -237,6 +238,9 @@ bundle exec fastlane release   # deliver: push metadata + submit the App Store v
 ## Submitting to the App Store — checklist
 
 - [ ] Version + build number bumped and committed
+- [ ] `IMAGO_ENABLED` is on in production and staying on: builds start at `/imago`, which
+      answers 404 when `IMAGO_ENABLED` is off. Once a build with this start page ships,
+      turning that flag off strands it on every launch; it can no longer be used to roll back
 - [ ] `cap sync` run immediately before archiving; `capacitor.config.json` matches `capacitor.config.ts`
 - [ ] Archive signed with an **Apple Distribution** identity (check Xcode Organizer before uploading)
 - [ ] AASA verified live: `curl https://pagespace.ai/.well-known/apple-app-site-association`

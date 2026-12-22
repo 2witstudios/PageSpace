@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { deepLinkStorage, markDeepLinkHandled, wasDeepLinkHandled } from '@pagespace/lib/imago/handled-deep-links';
+import { usePathname, useRouter } from 'next/navigation';
+import { deepLinkKey, deepLinkStorage, markDeepLinkHandled, wasDeepLinkHandled } from '@pagespace/lib/imago/handled-deep-links';
 import { isCapacitorApp } from '@/lib/capacitor-bridge';
 import { resolveDeepLink } from '@/lib/navigation/deep-links';
 import { openExternalUrl } from '@/lib/navigation/app-navigation';
@@ -25,6 +25,16 @@ import { openExternalUrl } from '@/lib/navigation/app-navigation';
  */
 export function DeepLinkHandler() {
   const router = useRouter();
+  const pathname = usePathname();
+
+  // A link counts as opened once its page is reached, not when the navigation starts:
+  // sign-in recovery or a lost connection can cut that short, and the next document must
+  // then try again. Declared first, so it runs before the launch link is read below.
+  useEffect(() => {
+    if (!pathname || !isCapacitorApp()) return;
+    const target = resolveDeepLink(`https://pagespace.ai${pathname}`);
+    if (target?.kind === 'route') markDeepLinkHandled(deepLinkStorage(), deepLinkKey(target));
+  }, [pathname]);
 
   useEffect(() => {
     if (!isCapacitorApp()) return;
@@ -41,7 +51,6 @@ export function DeepLinkHandler() {
       lastHandled = url;
       const target = resolveDeepLink(url);
       if (!target) return;
-      markDeepLinkHandled(deepLinkStorage(), url);
       if (target.kind === 'route') {
         router.push(target.path);
         return;
@@ -49,6 +58,7 @@ export function DeepLinkHandler() {
       // Claimed by the app but not routable here. Handing it to the browser
       // keeps a half-configured AASA from turning a working link into a dead
       // one.
+      markDeepLinkHandled(deepLinkStorage(), target.url);
       void openExternalUrl(target.url);
     };
 
@@ -69,8 +79,9 @@ export function DeepLinkHandler() {
         // Cold start: the launch URL is already spent by the time we mount, so
         // it is only recoverable here — the listener never sees it.
         const launch = await App.getLaunchUrl();
-        // It keeps answering with a link an earlier document already opened.
-        if (launch?.url && wasDeepLinkHandled(deepLinkStorage(), launch.url)) return;
+        // It keeps answering with the same link in every later document.
+        const target = launch?.url ? resolveDeepLink(launch.url) : null;
+        if (target && wasDeepLinkHandled(deepLinkStorage(), deepLinkKey(target))) return;
         handle(launch?.url);
       } catch {
         // Plugin unavailable — expected on web, and never fatal.
