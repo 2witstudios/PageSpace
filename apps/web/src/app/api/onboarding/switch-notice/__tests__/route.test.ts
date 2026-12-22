@@ -15,6 +15,7 @@ vi.mock('@/lib/auth', () => ({
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: { api: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() } },
 }));
+vi.mock('@pagespace/lib/audit/audit-log', () => ({ audit: vi.fn() }));
 vi.mock('@pagespace/lib/onboarding/switch-notice', () => ({
   shouldShowSwitchNotice: mockShould,
   dismissSwitchNotice: mockDismiss,
@@ -22,6 +23,7 @@ vi.mock('@pagespace/lib/onboarding/switch-notice', () => ({
 
 import { GET, POST } from '../route';
 import { authenticateRequestWithOptions } from '@/lib/auth';
+import { audit } from '@pagespace/lib/audit/audit-log';
 
 const signedIn = () =>
   vi.mocked(authenticateRequestWithOptions).mockResolvedValue({
@@ -88,10 +90,17 @@ describe('POST /api/onboarding/switch-notice', () => {
     expect(authenticateRequestWithOptions).toHaveBeenCalledWith(expect.any(Request), { allow: ['session'], requireCSRF: true });
   });
 
+  it('given a dismissal, should audit the write to the user record', async () => {
+    signedIn();
+    await POST(request('POST'));
+    expect(audit).toHaveBeenCalledWith({ eventType: 'admin.settings.changed', userId: 'u1', resourceType: 'switch_notice' });
+  });
+
   it('given no session, should refuse without writing', async () => {
     refused();
     expect((await POST(request('POST'))).status).toBe(401);
     expect(mockDismiss).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
   });
 
   it('given a failed write, should answer 500', async () => {

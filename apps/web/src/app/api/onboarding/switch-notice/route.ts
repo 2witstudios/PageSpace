@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { audit } from '@pagespace/lib/audit/audit-log';
 import { dismissSwitchNotice, shouldShowSwitchNotice } from '@pagespace/lib/onboarding/switch-notice';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
@@ -28,6 +29,8 @@ export async function POST(request: Request) {
     const auth = await authenticateRequestWithOptions(request, AUTH_OPTIONS_WRITE);
     if (isAuthError(auth)) return auth.error;
     await dismissSwitchNotice(auth.userId);
+    // Audited like /api/onboarding's completion: it writes to the user record.
+    audit({ eventType: 'admin.settings.changed', userId: auth.userId, resourceType: 'switch_notice' });
     return NextResponse.json({ ok: true });
   } catch (error) {
     loggers.api.error('Failed to dismiss switch notice', { error });
