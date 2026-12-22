@@ -16,25 +16,6 @@ export const UI_CHOICE_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 180;
  */
 export const UI_CHOICE_PARAM = 'ui';
 
-/**
- * True for the Capacitor iOS and Android shells, which must stay on classic
- * until a device check of Imago's phone tier (IMX-2.2, DEC-X9). Neither shell
- * adds its own user-agent token (apps/ios and apps/android capacitor.config.ts
- * set no appendUserAgent), so this relies on what their WebViews send:
- *  - Android WebView marks itself with `; wv)` (Android's documented WebView token).
- *  - iOS WKWebView sends Safari's UA without the `Safari/` product token, which
- *    Safari and every iOS browser built on it (CriOS, FxiOS, EdgiOS) include. An
- *    iPad shell in desktop mode sends a Macintosh UA, likewise without `Safari/`.
- * Other in-app WebViews (a mail app's link viewer) also match and stay on
- * classic: the conservative side, since they keep working there.
- */
-export function isEmbeddedMobileWebView(userAgent: string | null | undefined): boolean {
-  if (!userAgent) return false;
-  if (/;\s?wv\)/.test(userAgent)) return true;
-  const appleWebKit = /AppleWebKit\//.test(userAgent) && !/Safari\//.test(userAgent);
-  return appleWebKit && /(iPhone|iPad|iPod|Macintosh)/.test(userAgent);
-}
-
 export type DashboardRequest = {
   readonly pathname: string;
   /** The raw query string, with its leading `?` (or empty). */
@@ -42,6 +23,7 @@ export type DashboardRequest = {
   readonly method: string;
   /** `Sec-Fetch-Dest`: `document` for a top-level page load. */
   readonly fetchDest: string | null;
+  /** No client is treated differently: kept so the tests can say so. */
   readonly userAgent: string | null;
   /** The value of the {@link UI_CHOICE_COOKIE} cookie, if any. */
   readonly uiChoice: string | null;
@@ -68,7 +50,7 @@ const isDashboardPath = (pathname: string): boolean =>
  * A top-level page load (`Sec-Fetch-Dest: document`), never a fetch, an asset or a
  * prefetch. App Router soft navigations cannot be told apart here: Next strips the `RSC`
  * header (every FLIGHT_HEADERS entry) from the request before middleware sees it. So the
- * signed-in landings that should reach Imago are full page loads in browsers
+ * signed-in landings that should reach Imago are full page loads
  * (landSignedIn), and a soft navigation inside classic simply stays on classic.
  */
 const isNavigation = (req: DashboardRequest): boolean =>
@@ -80,12 +62,12 @@ const isNavigation = (req: DashboardRequest): boolean =>
  *
  * It sends the browser to Imago only when every one of these holds: this
  * deployment serves Imago (runtime IMAGO_ENABLED, so tenants stay on classic),
- * the request is a navigation, it is not a mobile shell (IMX-2.2), the person
- * has not chosen Classic, and Imago has an equivalent screen. The query string
- * is kept. The desktop app is treated as a browser (IMX-2.1): it starts on
- * /dashboard, so this one decision moves every installed version, and a Classic
- * choice or a server without Imago holds there too. A desktop page load with no
- * session cookie never gets here (middleware lets it into classic, which signs
+ * the request is a navigation, the person has not chosen Classic, and Imago has
+ * an equivalent screen. The query string is kept. The desktop
+ * app (IMX-2.1) and the iOS and Android apps (IMX-2.2) are treated as browsers, so
+ * installed versions that start on /dashboard move too, and a Classic choice or
+ * a server without Imago holds there as well. A desktop page load with
+ * no session cookie never gets here (middleware lets it into classic, which signs
  * in with its Bearer): Imago reads only the cookie.
  *
  * Where Imago is served, the two switch links are answered first: `?ui=imago` (classic's Try Imago) forgets a
@@ -107,7 +89,6 @@ export function decideDashboardRoute(req: DashboardRequest): DashboardRoute {
   if (choice === 'imago') {
     return { kind: 'choose-imago', location: imagoPathForClassic(req.pathname, search) ?? IMAGO_BASE_PATH };
   }
-  if (isEmbeddedMobileWebView(req.userAgent)) return PASS;
   if (choice === 'classic') return { kind: 'choose-classic', location: `${req.pathname}${search}` };
   if (req.uiChoice === UI_CHOICE_CLASSIC) return PASS;
   const location = imagoPathForClassic(req.pathname, req.search);

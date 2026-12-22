@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { deepLinkKey, deepLinkStorage, markDeepLinkHandled, wasDeepLinkHandled } from '@pagespace/lib/imago/handled-deep-links';
 import { isCapacitorApp } from '@/retained/lib/capacitor-bridge';
 import { openExternalUrl } from '@/retained/lib/navigation/app-navigation';
 import { resolveDeepLink } from './deep-links';
@@ -15,7 +16,8 @@ import { resolveDeepLink } from './deep-links';
  * Both pages are classic's, outside Imago's /imago basePath, so Imago's router cannot reach them:
  * the page navigates there instead, as the bell does for a classic destination. The app's
  * `server.allowNavigation` names pagespace.ai, so the WebView keeps the navigation rather than
- * handing it to Safari (apps/ios/capacitor.config.ts).
+ * handing it to Safari (apps/ios/capacitor.config.ts). Web's handler records the link once that
+ * page is reached, so an interrupted load is retried by the next document.
  */
 export function DeepLinkHandler() {
   useEffect(() => {
@@ -24,6 +26,12 @@ export function DeepLinkHandler() {
     let mounted = true;
     let cleanup: (() => void) | undefined;
     let lastHandled: string | undefined;
+
+    const openInBrowser = async (url: string) => {
+      await openExternalUrl(url);
+      // Only now: a page that goes away before the browser opens leaves the link to the next.
+      markDeepLinkHandled(deepLinkStorage(), url);
+    };
 
     const handle = (url: string | undefined | null) => {
       if (!mounted || !url) return;
@@ -37,7 +45,7 @@ export function DeepLinkHandler() {
         return;
       }
       // Claimed by the app but not routable here: the browser completes it.
-      void openExternalUrl(target.url);
+      void openInBrowser(target.url);
     };
 
     const setup = async () => {
@@ -52,6 +60,9 @@ export function DeepLinkHandler() {
         }
         cleanup = () => void listener.remove();
         const launch = await App.getLaunchUrl();
+        // It keeps answering with the same link in every later document.
+        const target = launch?.url ? resolveDeepLink(launch.url) : null;
+        if (target && wasDeepLinkHandled(deepLinkStorage(), deepLinkKey(target))) return;
         handle(launch?.url);
       } catch {
         // Plugin unavailable: expected on the web, and never fatal.
