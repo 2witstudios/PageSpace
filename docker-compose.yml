@@ -137,8 +137,9 @@ services:
         - NEXT_PUBLIC_COOKIE_DOMAIN=${NEXT_PUBLIC_COOKIE_DOMAIN:-localhost}
         # Imago's "Try Imago" link; only 'true' shows it. Set with IMAGO_ENABLED.
         - NEXT_PUBLIC_IMAGO_ENABLED=${NEXT_PUBLIC_IMAGO_ENABLED:-false}
-        # Imago v3 look for sign-in and other signed-out pages; independent of the above.
-        - NEXT_PUBLIC_IMAGO_V3_AUTH=${NEXT_PUBLIC_IMAGO_V3_AUTH:-false}
+        # Imago v3 look for sign-in and other signed-out pages (IMX-1.2): on by default. The
+        # look only; whether anyone is sent to /imago is the runtime IMAGO_ENABLED below.
+        - NEXT_PUBLIC_IMAGO_V3_AUTH=${NEXT_PUBLIC_IMAGO_V3_AUTH:-true}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -156,6 +157,12 @@ services:
       - ADMIN_ERASER_DATABASE_URL=postgresql://admin_gdpr_eraser_user:admin-eraser-password@postgres-admin:5432/pagespace_admin
       - NEXT_PUBLIC_REALTIME_URL=${NEXT_PUBLIC_REALTIME_URL}
       - PROCESSOR_URL=http://processor:3003
+      # Web's own Imago switch, read per request: 'true' redirects signed-in /dashboard page
+      # loads to /imago on web's origin (IMX-1.3). Compose serves imago on its own port
+      # (:3006), not under web's /imago, so this is NOT the imago service's IMAGO_ENABLED
+      # (env_file would otherwise pass that one through) and stays off until /imago is
+      # served on web's origin (IMX-2.4).
+      - IMAGO_ENABLED=${WEB_IMAGO_ENABLED:-false}
       - PORT=3000
       - HOSTNAME=0.0.0.0
       - NODE_OPTIONS=--max-old-space-size=640

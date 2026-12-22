@@ -18,7 +18,11 @@ vi.mock('next/link', () => ({
   ),
 }));
 
-import UnsubscribeSuccessPage from '../page';
+import { UnsubscribeSuccessView } from '../UnsubscribeSuccessView';
+
+const UnsubscribeSuccessPage = ({ preferencesHref = '/settings/notifications' }: { preferencesHref?: string }) => (
+  <UnsubscribeSuccessView preferencesHref={preferencesHref} />
+);
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -44,9 +48,9 @@ describe('UnsubscribeSuccessPage', () => {
     expect(screen.getByRole('link', { name: 'Return to PageSpace' })).toHaveAttribute('href', '/dashboard');
   });
 
-  it('given Imago is on, should point Manage All Preferences at /imago/account/notifications', () => {
+  it('given the v3 look and Imago served, should point Manage All Preferences at /imago/account/notifications', () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
-    render(<UnsubscribeSuccessPage />);
+    render(<UnsubscribeSuccessPage preferencesHref="/imago/account/notifications" />);
     expect(screen.getByRole('link', { name: 'Manage All Preferences' })).toHaveAttribute(
       'href',
       '/imago/account/notifications',

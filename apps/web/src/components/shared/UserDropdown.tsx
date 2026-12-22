@@ -157,9 +157,11 @@ export default function UserDropdown() {
             <span>Settings</span>
           </DropdownMenuItem>
           {showTryImago && (
-            // A plain link: /imago is a separate app, so it needs a full page load.
+            // A plain link: /imago is a separate app, so it needs a full page load. The
+            // middleware forgets a Classic choice (IMX-1.3) and sends it on to /imago.
             <DropdownMenuItem asChild>
-              <a href="/imago" data-testid="user-menu-try-imago">
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a full page load into another app, on purpose */}
+              <a href="/dashboard?ui=imago" data-testid="user-menu-try-imago">
                 <Telescope className="mr-2 h-4 w-4" />
                 <span>Try Imago</span>
               </a>

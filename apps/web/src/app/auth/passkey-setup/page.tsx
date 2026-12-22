@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { landSignedIn } from "@/lib/imago/land-signed-in";
 import { startRegistration } from "@simplewebauthn/browser";
 import { motion } from "motion/react";
 import { toast } from "sonner";
@@ -34,7 +35,7 @@ function PasskeySetupForm() {
       : authHomePath();
 
   const goNext = useCallback(() => {
-    router.replace(nextPath);
+    landSignedIn(nextPath, { router });
   }, [router, nextPath]);
 
   const handleRegister = useCallback(async () => {

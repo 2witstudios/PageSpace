@@ -20,8 +20,12 @@ import {
 } from './avatar-menu-class';
 import { countOf, type CreditsCard } from './avatar-menu-model';
 
-/** Classic's landing page, outside imago's basePath: a plain anchor, not Next's Link. */
-export const CLASSIC_HOME = '/dashboard';
+/**
+ * Classic's landing page, outside imago's basePath: a plain anchor, not Next's Link.
+ * `ui=classic` tells web's middleware the person chose Classic, so it stops sending
+ * /dashboard back to Imago for this browser (IMX-1.3).
+ */
+export const CLASSIC_HOME = '/dashboard?ui=classic';
 
 export const ACCOUNT_PROFILE_PATH = '/account/profile';
 export const PERSONALIZATION_PATH = '/account/personalization';

@@ -8,7 +8,10 @@
 @source "../../../../packages/lib/src/env-bridge/desktop-pairing-screen.tsx";
 @source "../../../../packages/lib/src/env-bridge/desktop-pairing-code-approval.tsx";
 
-@custom-variant dark (&:is(.dark *));
+/* The Imago v3 auth frame (AuthFrame, data-auth-frame) is always a light sheet, so dark:
+   utilities never apply inside it, whatever the app theme. :where keeps the exclusion at
+   zero specificity: dark: utilities keep the specificity they had. */
+@custom-variant dark (&:is(.dark *):not(:where([data-auth-frame] *)));
 
 /* Touch devices are stamped with data-pointer="coarse" on <html> pre-paint by
    the inline script in layout.tsx (see lib/pointer-capability.ts). Use `touch:`

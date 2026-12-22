@@ -1,0 +1,3 @@
+- **PageSpace opens in Imago.** Where a deployment serves Imago, signing in, classic `/dashboard` links and bookmarks, accepted share links, and the links in notification and form emails now open the matching Imago screen, with the query string kept.
+  - **Classic is one click away.** Choose **Classic PageSpace** from Imago's avatar menu and this browser stays on classic until you choose **Try Imago**. The desktop and mobile apps stay on classic for now.
+  - **Imago-styled sign-in.** Sign-in, sign-up, invites, OAuth consent, device activation, share links and unsubscribe pages use the Imago look in every build, and stay readable in dark mode. Deployments without Imago (tenants, on-prem by default) keep landing on classic.

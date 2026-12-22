@@ -7,6 +7,7 @@ import { getPlatformStorage } from '@/lib/auth/platform-storage';
 import type { PlatformStorage } from '@/lib/auth/platform-storage/types';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { decideSigninRecovery, type SigninRecoveryInput } from './signin-recovery';
+import { landSignedIn } from '@/lib/imago/land-signed-in';
 
 const DEFAULT_NEXT = '/dashboard';
 const DESKTOP_NAVIGATION_ATTEMPT_KEY = 'pagespace:desktop-signin-navigation';
@@ -234,7 +235,7 @@ export function useSigninRecovery(
             if (isDesktop) {
               sessionStorage.setItem(DESKTOP_NAVIGATION_ATTEMPT_KEY, String(Date.now()));
             }
-            router.replace(destination);
+            landSignedIn(destination, { router });
             return;
 
           case 'check-me': {

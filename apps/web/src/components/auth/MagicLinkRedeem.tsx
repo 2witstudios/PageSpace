@@ -6,6 +6,7 @@ import { Loader2, ShieldAlert } from 'lucide-react';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { Button } from '@/components/ui/button';
 import { isCapacitorApp } from '@/lib/capacitor-bridge';
+import { landSignedIn } from '@/lib/imago/land-signed-in';
 import { getPlatformStorage } from '@/lib/auth/platform-storage';
 
 type Status =
@@ -175,7 +176,9 @@ export function MagicLinkRedeem({ token, next }: { token: string; next?: string 
     setStatus({ kind: 'redirecting' });
     // Without a readable body we cannot know where they were headed, but they
     // are signed in, so the dashboard is the right place to land.
-    router.replace(data?.redirectTo ?? '/dashboard');
+    // A full page load in a browser, so the middleware can forward /dashboard to Imago;
+    // the router in the native shells (see landSignedIn).
+    landSignedIn(data?.redirectTo ?? '/dashboard', { router });
   }, [router, token, next]);
 
   const run = useCallback(() => {

@@ -10,13 +10,11 @@ describe('unsubscribe-copy', () => {
     expect(NOTIFICATION_TYPE_LABELS.PRODUCT_UPDATE).toBe('Product Updates');
   });
 
-  it('given Imago is off, should point preference links at the classic settings page', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', undefined);
-    expect(getNotificationPreferencesHref()).toBe('/settings/notifications');
+  it('given Imago is not served here, should point preference links at the classic settings page', () => {
+    expect(getNotificationPreferencesHref(false)).toBe('/settings/notifications');
   });
 
-  it('given Imago is on, should point preference links at /imago/account/notifications', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
-    expect(getNotificationPreferencesHref()).toBe('/imago/account/notifications');
+  it('given Imago is served here, should point preference links at /imago/account/notifications', () => {
+    expect(getNotificationPreferencesHref(true)).toBe('/imago/account/notifications');
   });
 });

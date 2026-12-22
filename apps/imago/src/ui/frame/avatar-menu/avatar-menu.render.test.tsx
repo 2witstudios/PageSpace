@@ -50,7 +50,7 @@ describe('renderAvatarMenu()', () => {
         'Feedback',
         'Theme',
         'Text size',
-        'Classic PageSpace → /dashboard',
+        'Classic PageSpace → /dashboard?ui=classic',
         'Log out',
       ],
     });
