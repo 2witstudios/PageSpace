@@ -4,7 +4,8 @@ Operator-facing notes for upgrading **existing** tenant/self-host deployments.
 Each section lists the manual steps a live deployment needs before pulling the
 new compose stack. Fresh deployments provisioned with
 `scripts/generate-tenant-env.sh` need none of this — the generator already
-emits everything below.
+emits everything below. The one exception is `TENANT_SENTRY_DSN`: the generator
+copies it from its own environment, so set it there or fill it in afterwards.
 
 > ⚠️ **NEVER re-run `generate-tenant-env.sh` on a live deployment.** It
 > regenerates ALL secrets — including `ENCRYPTION_KEY`, which makes every
@@ -20,12 +21,16 @@ longer exist, and tenants get Imago from the web image they already run.
 
 - **Tenant stack (`docker-compose.tenant.yml`):** Imago is now **on by default**. Signed-in
   `/dashboard` page loads, bookmarks included, open the matching Imago screen. Traefik needs no
-  change: its rule already sends every path on the tenant's host to web. Run each command with
-  the tenant's usual `docker compose -f … -p …` options:
+  change: its rule already sends every path on the tenant's host to web. **Do not upgrade a
+  tenant to a build that has this section but not `TENANT_SENTRY_DSN` in
+  `docker-compose.tenant.yml`:** it would report its errors to the control plane's Sentry
+  project. Run each command with the tenant's usual `docker compose -f … -p …` options:
   1. Append `IMAGO_ENABLED=true` to the tenant's `.env`, or `IMAGO_ENABLED=false` to keep that
      tenant on classic. `/imago` then answers 404 and steps 3 and 5 do not apply.
-     Append `SENTRY_DSN=<your Sentry DSN>` too if it is missing: web, realtime and the processor
-     do not start for a tenant without it.
+     Append `TENANT_SENTRY_DSN=<the tenants' Sentry DSN>` too, **before** updating the compose
+     file: without it every `docker compose` command for the tenant stops, backups included. For
+     tenants run by the control plane, also set it in the control plane's environment, so new
+     tenants get it. The control plane's own `SENTRY_DSN` is never used for tenants.
   2. Update `docker-compose.tenant.yml` to this release, then pull and migrate:
      `docker compose pull && docker compose run --rm migrate`. If the migration stops with
      `agent_workspaces drive backfill (0411)`, run step 3 (also on a tenant staying on classic),

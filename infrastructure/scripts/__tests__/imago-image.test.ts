@@ -102,9 +102,15 @@ describe('tenants (IMX-3.10)', () => {
     expect(tenant.web.environment).toMatchObject({ INTERNAL_REALTIME_URL: 'http://realtime:3001' });
   });
 
-  it.each(['web', 'realtime', 'processor'])('given %s, which refuses to start a tenant without SENTRY_DSN, should pass it from .env', (service) => {
-    expect(tenant[service].environment).toMatchObject({ SENTRY_DSN: '${SENTRY_DSN:-}' });
-    expect(read('infrastructure/UPGRADE.md')).toContain('Append `SENTRY_DSN=');
+  it.each(['web', 'realtime', 'processor'])("given %s, should take its Sentry DSN from TENANT_SENTRY_DSN and refuse to start without one, never the control plane's own SENTRY_DSN", (service) => {
+    // The control plane runs docker compose with its own environment, which beats --env-file.
+    expect(tenant[service].environment).toMatchObject({ SENTRY_DSN: expect.stringMatching(/^\$\{TENANT_SENTRY_DSN:\?.*UPGRADE\.md.*\}$/) });
+    expect(read('infrastructure/docker-compose.tenant.yml')).not.toMatch(/\$\{SENTRY_DSN/);
+  });
+
+  it('given TENANT_SENTRY_DSN where the env file is generated, should copy it in, and say in UPGRADE.md that it is needed', () => {
+    expect(read('infrastructure/scripts/generate-tenant-env.sh')).toContain('TENANT_SENTRY_DSN=${TENANT_SENTRY_DSN:-}');
+    expect(read('infrastructure/UPGRADE.md')).toContain('Append `TENANT_SENTRY_DSN=');
   });
 
   it('given UPGRADE.md, should have tenants run the agent backfill before Imago goes live', () => {

@@ -89,8 +89,8 @@ NEXT_PUBLIC_APP_URL=${TENANT_URL}
 
 # --- Error Reporting ---
 # Required: web, realtime and the processor do not start for a tenant without it.
-# Set it before the first start; nothing fills it in.
-SENTRY_DSN=
+# Copied from TENANT_SENTRY_DSN where this script ran. If blank, fill it in before starting.
+TENANT_SENTRY_DSN=${TENANT_SENTRY_DSN:-}
 
 # --- Storage Config ---
 STORAGE_DEFAULT_QUOTA_MB=500
