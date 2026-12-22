@@ -282,7 +282,9 @@ test('IMG-SET built-in Imago settings use the Home page, user credentials and en
   await testInfo.attach('imago-settings-narrow-dark', { body: await object.screenshot(), contentType: 'image/png' });
   await manage.focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/settings\/agent-accounts(?:$|\?)/, { timeout: 30_000 });
+  // IMX-1.4: credentials are managed inside Imago, never in classic's /settings.
+  await expect(page).toHaveURL(/\/imago\/account\/agent-accounts(?:$|\?)/, { timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Agent Accounts', exact: true })).toBeVisible();
 });
 
 test('Classic and Imago persist an agent model independently of the account default', async ({ browser, baseURL }, testInfo) => {
