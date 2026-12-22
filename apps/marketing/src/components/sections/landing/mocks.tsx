@@ -1,9 +1,17 @@
 import { Fragment, type ReactNode } from "react";
 import { Ico, Avatar } from "./icons";
+import {
+  ImagoConversation,
+  ImagoDocTools,
+  ImagoPageHead,
+  ImagoPageIcon,
+  ImagoPagesList,
+  type ImagoPageType,
+} from "../../imago/ImagoWindow";
 
 /**
  * The nine page-type mock views for the "Everything is a page" carousel.
- * Faithful, non-interactive reproductions of the real in-app views. NOTE (AEO):
+ * Imago's pages, drawn with components/imago and not interactive. NOTE (AEO):
  * every title here is intentionally NON-semantic (div, not h#) so the demo
  * chrome never enters the page heading outline.
  */
@@ -19,59 +27,34 @@ export interface PageType {
   Body: () => ReactNode;
 }
 
-const violetGrad = "linear-gradient(150deg,var(--violet-500),var(--violet-600))";
+const agentHue = "var(--imw-type-agent)";
 
 function TreeMock() {
-  const Row = ({ name, icon, indent = 0, active = false, folder = false, chev }: { name: string; icon: string; indent?: number; active?: boolean; folder?: boolean; chev?: boolean }) => (
-    <div className={`tr${active ? " on" : ""}${folder ? " folder" : ""}`} style={{ paddingLeft: 8 + indent }}>
-      {chev === undefined ? (
-        <span className="sp" />
-      ) : (
-        <svg className="i i14 chev" viewBox="0 0 24 24" aria-hidden="true" style={{ transform: `rotate(${chev ? 90 : 0}deg)` }}>
-          <path d="m9 18 6-6-6-6" />
-        </svg>
-      )}
-      <Ico name={icon} size="i14" />
-      <span>{name}</span>
-    </div>
-  );
   return (
-    <div className="tree-wrap">
-      <Row name="Product Launch" icon="folder" folder chev />
-      <Row name="Requirements" icon="fileText" indent={20} />
-      <Row name="Launch Tasks" icon="task" indent={20} />
-      <Row name="product-launch" icon="channel" indent={20} />
-      <Row name="Product AI" icon="bot" indent={20} active />
-      <Row name="Budget" icon="sheet" indent={20} />
-      <Row name="Dashboard" icon="canvas" indent={20} />
-      <Row name="config.json" icon="code" indent={20} />
-      <Row name="Assets" icon="folder" indent={20} folder chev />
-      <Row name="brief.pdf" icon="file" indent={40} />
-      <Row name="Engineering" icon="folder" folder chev={false} />
-    </div>
+    <ImagoPagesList
+      rows={[
+        { type: "folder", title: "Product Launch", open: true },
+        { type: "doc", title: "Requirements", depth: 1 },
+        { type: "tasks", title: "Launch Tasks", depth: 1 },
+        { type: "channel", title: "product-launch", depth: 1 },
+        { type: "agent", title: "Product AI", depth: 1, active: true },
+        { type: "sheet", title: "Budget", depth: 1 },
+        { type: "canvas", title: "Dashboard", depth: 1 },
+        { type: "code", title: "config.json", depth: 1 },
+        { type: "folder", title: "Engineering", open: false },
+      ]}
+    />
   );
 }
 
 function DocMock() {
   return (
     <>
-      <div className="toolbar">
-        {["bold", "italic", "strike"].map((k) => (
-          <span className="tb" key={k}><Ico name={k} size="i14" /></span>
-        ))}
-        <span className="tsep" />
-        <span className="tb"><Ico name="h1" size="i14" /></span>
-        <span className="tb on"><Ico name="pil" size="i14" /></span>
-        <span className="tb"><Ico name="list" size="i14" /></span>
-        <span className="tb"><Ico name="quote" size="i14" /></span>
-        <span className="tsep" />
-        <span className="selchip">Sans<Ico name="chevD" size="i14" /></span>
-        <span className="selchip">16px<Ico name="chevD" size="i14" /></span>
-      </div>
-      <div className="doc">
-        <div className="h3">Q1 Planning</div>
-        <p>Ship the redesigned onboarding and hit 45% week-one activation. This is the plan the team runs from. The AI drafted it from the brief.</p>
-        <p><span className="fg">Ask the AI to rewrite a section</span> and the edit lands here, inline, with every version kept.</p>
+      <ImagoDocTools />
+      <div className="imw-doc">
+        <div className="imw-doc-title">Q1 Planning</div>
+        <p>Ship the redesigned onboarding and hit 45% week-one activation. This is the plan the team runs from. Imago drafted it from the brief.</p>
+        <p>Ask Imago to rewrite a section and the edit lands here, inline, with every version kept.</p>
         <ul>
           <li>Owners, timeline, and the launch checklist below</li>
         </ul>
@@ -82,25 +65,20 @@ function DocMock() {
 
 function ChatMock() {
   return (
-    <div className="stream">
-      <div style={{ alignSelf: "flex-end", maxWidth: "80%", background: "var(--primary-soft)", borderRadius: 10, padding: "10px 12px", fontSize: 13.5 }}>
-        <div style={{ fontSize: 12, fontWeight: 600, color: "var(--primary)", marginBottom: 3 }}>You</div>
-        Draft the launch plan from the spec.
-      </div>
-      <div className="msg">
-        <Avatar size={30} bg={violetGrad}><Ico name="bot" size="i18" /></Avatar>
-        <div style={{ flex: 1 }}>
-          <div className="who"><span className="n">Product AI</span><span className="agent-badge">agent</span></div>
-          <div className="mbody2" style={{ marginBottom: 8 }}>On it — reading the spec, then I&rsquo;ll create the plan.</div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div className="toolcard"><Ico name="checkCircle" size="ok" />Read Page <span className="mono">Requirements</span></div>
-            <div className="toolcard"><Ico name="checkCircle" size="ok" />create_page <span className="mono">Launch Plan</span></div>
-          </div>
-        </div>
-      </div>
-      <div className="composer">
-        <div className="r"><span>Ask Product AI anything…</span><span className="send"><Ico name="send" size="i14" /></span></div>
-      </div>
+    <div className="chatpage">
+      <ImagoConversation
+        turns={[
+          {
+            said: "Draft the launch plan from the spec.",
+            calls: [
+              { tool: "Read Page", target: "Requirements" },
+              { tool: "Create Page", target: "Launch Plan" },
+            ],
+            reply: "The plan is in Product Launch, next to the spec. I left the launch date open because the spec gives two.",
+          },
+        ]}
+        placeholder="Ask Product AI anything…"
+      />
     </div>
   );
 }
@@ -116,7 +94,7 @@ function ChannelMock() {
         </div>
       </div>
       <div className="msg">
-        <Avatar size={32} bg={violetGrad}><Ico name="bot" size="i18" /></Avatar>
+        <Avatar size={32} bg={agentHue}><Ico name="bot" size="i18" /></Avatar>
         <div>
           <div className="who"><span className="n">Marketing AI</span><span className="agent-badge">agent</span><span className="t">10:34</span></div>
           <div className="mbody2">Draft ready: &ldquo;Meet your new AI-powered workspace.&rdquo; Want a punchier CTA?</div>
@@ -315,11 +293,11 @@ function FileMock() {
 }
 
 function FolderMock() {
-  const rows: [string, string, string, string][] = [
-    ["fileText", "Requirements", "Document", "2h"],
-    ["task", "Launch Tasks", "Task List", "1h"],
+  const rows: [ImagoPageType, string, string, string][] = [
+    ["doc", "Requirements", "Document", "2h"],
+    ["tasks", "Launch Tasks", "Task List", "1h"],
     ["channel", "product-launch", "Channel", "5m"],
-    ["bot", "Product AI", "AI Chat", "12m"],
+    ["agent", "Product AI", "AI Chat", "12m"],
     ["sheet", "Budget", "Sheet", "1d"],
     ["canvas", "Dashboard", "Canvas", "3d"],
     ["code", "config.json", "Code", "3d"],
@@ -334,7 +312,7 @@ function FolderMock() {
       <tbody>
         {rows.map((r) => (
           <tr key={r[1]}>
-            <td><span className="fname"><Ico name={r[0]} size={r[2] === "File" ? "leaf" : undefined} />{r[1]}</span></td>
+            <td><span className="fname"><ImagoPageIcon type={r[0]} size={16} />{r[1]}</span></td>
             <td className="fdate">{r[2]}</td>
             <td className="fdate">{r[3]} ago</td>
           </tr>
@@ -345,32 +323,26 @@ function FolderMock() {
 }
 
 export const PAGE_TYPES: PageType[] = [
-  { id: "tree", label: "The tree", icon: "tree", parent: "", title: "My Workspace", actions: <span className="iconbtn"><Ico name="updown" size="i14" /></span>, desc: "Where a page sits is where the agent finds it. Put the launch in one folder and every page in it is one read away.", Body: TreeMock },
-  { id: "document", label: "Document", icon: "fileText", parent: "Product Launch", title: "Q1 Planning", actions: null, desc: "The plan. Ask the AI to draft the next section and it can read the spec and the tasks beside it before it writes.", Body: DocMock },
-  { id: "ai-chat", label: "AI Chat", icon: "bot", parent: "Product Launch", title: "Product AI", actions: <><span className="pill">Anthropic<Ico name="chevD" size="i14" /></span><span className="muted">/</span><span className="pill">Opus 4.6<Ico name="chevD" size="i14" /></span></>, desc: "An agent inside the project. Ask for a launch plan and it reads the spec next door, writes the page, and files it where the team will look.", Body: ChatMock },
+  { id: "tree", label: "The tree", icon: "tree", parent: "", title: "My Workspace", actions: null, desc: "Where a page sits is where the agent finds it. Put the launch in one folder and every page in it is one read away.", Body: TreeMock },
+  { id: "document", label: "Document", icon: "fileText", parent: "Product Launch", title: "Q1 Planning", actions: null, desc: "The plan. Ask Imago to draft the next section and it can read the spec and the tasks beside it before it writes.", Body: DocMock },
+  { id: "ai-chat", label: "AI Chat", icon: "bot", parent: "Product Launch", title: "Product AI", actions: null, desc: "An agent inside the project. Ask for a launch plan and it reads the spec next door, writes the page, and files it where the team will look.", Body: ChatMock },
   { id: "channel", label: "Channel", icon: "channel", parent: "Product Launch", title: "product-launch", actions: <span className="muted" style={{ fontSize: 13 }}>12 members</span>, desc: "The team's thread, with the agent in it. @-mention it and it can pull up the positioning doc two pages away.", Body: ChannelMock },
   { id: "task-list", label: "Task List", icon: "task", parent: "Product Launch", title: "Launch Tasks", actions: <span className="seg"><span className="s"><Ico name="book" size="i14" /></span><span className="s on"><Ico name="rows" size="i14" /></span><span className="s"><Ico name="kanban" size="i14" /></span></span>, desc: "The checklist. Assign a task to a person or to an agent. Both can open the plan it came from.", Body: TaskMock },
-  { id: "sheet", label: "Sheet", icon: "sheet", parent: "Product Launch", title: "Budget", actions: <span className="iconbtn"><Ico name="download" size="i14" /></span>, desc: "The budget. Ask what is over plan and the AI reads the cells, not a screenshot.", Body: SheetMock },
+  { id: "sheet", label: "Sheet", icon: "sheet", parent: "Product Launch", title: "Budget", actions: <span className="imw-control"><Ico name="download" size="i14" /></span>, desc: "The budget. Ask what is over plan and Imago reads the cells, not a screenshot.", Body: SheetMock },
   { id: "canvas", label: "Canvas", icon: "canvas", parent: "Product Launch", title: "Launch Site", actions: <span className="pill pri">Publish</span>, desc: "The launch site, published from the same tree as the plan behind it. The agent that wrote the plan can build the page.", Body: CanvasMock },
   { id: "code", label: "Code", icon: "code", parent: "Product Launch", title: "config.json", actions: null, desc: "Config and scripts beside the docs that explain them, so an agent editing one can read the other first.", Body: CodeMock },
-  { id: "file", label: "File", icon: "file", parent: "Assets", title: "brief.pdf", actions: <span className="pill on"><Ico name="download" size="i14" />Download</span>, desc: "Drop in the brief. From then on the AI can read it and the team can search it.", Body: FileMock },
+  { id: "file", label: "File", icon: "file", parent: "Assets", title: "brief.pdf", actions: <span className="imw-control"><Ico name="download" size="i14" /></span>, desc: "Drop in the brief. From then on Imago can read it and the team can search it.", Body: FileMock },
   { id: "folder", label: "Folder", icon: "folder", parent: "", title: "Product Launch", actions: <span className="seg"><span className="s on"><Ico name="rows" size="i14" /></span><span className="s"><Ico name="lgrid" size="i14" /></span></span>, desc: "The project, whole. A person or an agent opening it sees everything in it, and only what they are allowed to see.", Body: FolderMock },
 ];
 
-/** One carousel card: real ViewHeader (crumb + non-semantic title + actions) + body. */
+/** One carousel card: Imago's page head over the page. The tree brings its own head. */
 export function MockCard({ type }: { type: PageType }) {
   const { Body } = type;
   return (
-    <div className="mock">
-      <div className="vh">
-        {type.parent ? (
-          <div className="crumb">My Workspace<Ico name="chevR" size="i14" />{type.parent}</div>
-        ) : null}
-        <div className="titlerow">
-          <div className="vtitle">{type.title}</div>
-          <div className="actions">{type.actions}</div>
-        </div>
-      </div>
+    <div className="imw mock">
+      {type.id === "tree" ? null : (
+        <ImagoPageHead path={type.parent ? [type.parent, type.title] : [type.title]} actions={type.actions} />
+      )}
       <div className="mbody"><Body /></div>
     </div>
   );

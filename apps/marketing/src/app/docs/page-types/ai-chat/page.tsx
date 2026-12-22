@@ -15,7 +15,7 @@ An AI Chat is a dedicated conversation page with an AI agent. It sits in the pag
 
 ## What you can do
 
-- Create an AI Chat page anywhere in the tree from the **+** button in the sidebar or the slash menu inside another page.
+- Create an AI Chat page anywhere in the tree from the **+** button in the **Pages** list or the slash menu inside another page.
 - Chat directly on the page; replies and tool calls stream in as they arrive.
 - Configure the agent from the page's settings panel: its **system prompt**, the **enabled tools** allow-list, the **provider** and **model**, a **read-only** toggle, and a **web search** toggle — all per page.
 - Keep your conversation private by default, or flip on multiplayer so teammates with access share one live conversation and see the same tool calls.

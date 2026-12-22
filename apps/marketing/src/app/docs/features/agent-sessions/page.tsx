@@ -15,8 +15,8 @@ An **agent session** is a real cloud machine behind an agent conversation — it
 
 ## What you can do
 
-- Start a session from the **Agents** screen — a drive-scoped session for one of that drive's agents, or a driveless session with the Global Assistant.
-- Split the Agents screen into **panes**: side-by-side columns, and rows stacked inside each one. A pane can hold an agent conversation, a terminal, or any other page (a document, a task list, a sheet).
+- Start a session from the **Console** — a drive-scoped session for one of that drive's agents, or a driveless session with the **Global Assistant**.
+- Split the Console into **panes**: side-by-side columns, and rows stacked inside each one. A pane can hold an agent conversation, a terminal, or any other page (a document, a task list, a sheet).
 - Open a **terminal** pane on a session to work in the same machine your agent is using — the same filesystem, live.
 - On Pro and above, let an agent actually run code: read and write real files, run a build, call \`git\`, all inside its own sandboxed machine.
 - Run more than one agent in the same session's panes at once — an agent next to the terminal it's driving, or next to the document or task list it's working on.

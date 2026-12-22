@@ -205,7 +205,7 @@ const faqEntries: SearchEntry[] = [
   {
     title: "Is there a desktop app?",
     description:
-      "Yes — macOS, Windows, Linux. iOS via TestFlight. Android in progress.",
+      "Yes — macOS, Windows, Linux. iPhone and iPad on the App Store. Android in progress.",
     href: "/faq#desktop-app",
     category: "FAQ",
     keywords: "download mac windows linux ios android electron desktop",
@@ -230,10 +230,10 @@ const pageEntries: SearchEntry[] = [
   },
   {
     title: "Downloads",
-    description: "Desktop apps for macOS, Windows, Linux, and iOS TestFlight.",
+    description: "Desktop apps for macOS, Windows, and Linux, and the iPhone and iPad app.",
     href: "/downloads",
     category: "Pages",
-    keywords: "install mac windows linux ios app desktop",
+    keywords: "install mac windows linux ios iphone ipad app store desktop",
   },
   {
     title: "Blog",
