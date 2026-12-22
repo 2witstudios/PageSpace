@@ -92,7 +92,7 @@ describe('landSignedIn', () => {
 
   it('given a marker older than the TTL, should allow one more forced load', () => {
     const { router, location, windowHistory, storage } = setup('https://pagespace.test/dashboard/d/p#section');
-    storage.setItem(LANDING_ATTEMPT_KEY, JSON.stringify({ href: 'https://pagespace.test/dashboard/d/p#section', at: 0 }));
+    storage.setItem(LANDING_ATTEMPT_KEY, JSON.stringify({ href: 'https://pagespace.test/dashboard/d/p', at: 0 }));
     landSignedIn('/dashboard/d/p#section', { router, location, windowHistory, storage, now: () => LANDING_ATTEMPT_TTL_MS, nativeShell: false });
     expect(location.replace).toHaveBeenCalledTimes(1);
     expect(router.replace).not.toHaveBeenCalled();
@@ -126,5 +126,13 @@ describe('landSignedIn', () => {
     landSignedIn('/dashboard', { router, location, windowHistory, storage, now, nativeShell: false });
     expect(location.replace).toHaveBeenCalledWith('/dashboard');
     expect(windowHistory.replaceState).not.toHaveBeenCalled();
+  });
+
+  it('given a step-up grant in the fragment, should store the marker without the fragment', () => {
+    const { router, location, windowHistory, storage, now } = setup('https://pagespace.test/dashboard?reauthenticate=1');
+    landSignedIn('/dashboard?reauthenticate=1#step_up_token=secret-grant', { router, location, windowHistory, storage, now, nativeShell: false });
+    const stored = storage.getItem(LANDING_ATTEMPT_KEY) ?? '';
+    expect(JSON.parse(stored)).toEqual({ href: 'https://pagespace.test/dashboard?reauthenticate=1', at: 1_000_000 });
+    expect(stored).not.toContain('step_up_token');
   });
 });
