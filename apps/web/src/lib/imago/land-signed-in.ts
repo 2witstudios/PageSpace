@@ -1,4 +1,3 @@
-
 type LandingRouter = { readonly push: (href: string) => void; readonly replace: (href: string) => void };
 type LandingLocation = {
   readonly href: string;
@@ -23,7 +22,7 @@ const withoutFragment = (url: URL): string => url.href.slice(0, url.href.length 
 /**
  * A destination with a #fragment on the current document is a same-document navigation:
  * assign/replace only scroll, so no request reaches the server (sign-in recovery on a deep
- * link, or the emailed step-up link `/dashboard?reauthenticate=1#step_up_token=…`).
+ * link whose address has a fragment).
  */
 const isSameDocument = (destination: string, current: string): boolean => {
   const target = new URL(destination, current);
@@ -79,11 +78,10 @@ const claimForcedLoad = (storage: LandingStorage | null, href: string, now: numb
 /**
  * Leave a sign-in or edge page for a signed-in destination (usually /dashboard…).
  *
- * On every client this is a full page load, so web's middleware sees a document request
- * and can forward /dashboard to Imago (IMX-1.1, IMX-1.3): it cannot see an App Router soft navigation as one, because Next strips the RSC header
- * before middleware runs. It is also the only way to reach /imago itself, which is another
- * Next app this router has no routes for. The shells keep the load in their WebView because
- * `allowNavigation` lists pagespace.ai (apps/ios and apps/android capacitor.config.ts).
+ * On every client this is a full page load, so web's middleware forwards /dashboard to Imago
+ * (IMX-1.1, IMX-1.3) as a new document. It is also the only way to reach /imago itself, which
+ * is another Next app this router has no routes for. The shells keep the load in their WebView
+ * because `allowNavigation` lists pagespace.ai (apps/ios and apps/android capacitor.config.ts).
  */
 export function landSignedIn(destination: string, options: LandSignedInOptions): void {
   const history = options.history ?? 'replace';
