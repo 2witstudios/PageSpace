@@ -38,7 +38,11 @@ const ACCOUNT_SECTIONS: ReadonlyMap<string, string> = new Map([
 /** A drive's single-screen tools: Imago opens their screen at /<drive>/<tool>/view. */
 const SCREEN_TOOLS: ReadonlySet<string> = new Set(['calendar', 'workflows', 'activity', 'trash']);
 
-/** Drive settings pages Imago has. Classic's settings/environments has no Imago page yet. */
+/**
+ * Drive settings pages Imago has. Classic's list of all a drive's environments
+ * (settings/environments) has none yet; a link to one computer in it does
+ * ({@link COMPUTER_PARAM}).
+ */
 const DRIVE_SETTINGS_PAGES: ReadonlySet<string> = new Set([
   'backups', 'commands', 'context', 'danger', 'domains', 'general', 'integrations', 'roles', 'wallet',
 ]);
@@ -61,6 +65,18 @@ const CLASSIC_ONLY_PARAMS: readonly string[] = ['desktopExchange', 'reauthentica
 const CONVERSATION_PARAM = 'c';
 const isAgentsConsole = (segments: readonly string[]): boolean =>
   (segments.length === 1 && segments[0] === 'agents') || (segments.length === 2 && segments[1] === 'agents');
+
+/**
+ * `/dashboard/<drive>/settings/environments?env=<id>` opens one computer's access level.
+ * Everything that builds this link (the desktop menu's "Edit permissions", the owner's
+ * machine and approval lists) shows its owner their own computer, which Imago manages
+ * under the account's local environments, whichever drive it is paired to.
+ */
+const COMPUTER_PARAM = 'env';
+const COMPUTER_ROUTE = '/account/local-envs';
+const isComputerLink = (segments: readonly string[], params: URLSearchParams): boolean =>
+  segments.length === 3 && segments[1] === 'settings' && segments[2] === 'environments' &&
+  isPlainSegment(segments[0]) && Boolean(params.get(COMPUTER_PARAM));
 
 const isPlainSegment = (segment: string): boolean =>
   segment.length > 0 && segment !== '.' && segment !== '..';
@@ -131,7 +147,7 @@ export function imagoPathForClassic(pathname: string, search = ''): string | nul
   const rest = pathname.slice(CLASSIC_HOME_PATH.length).replace(/\/$/, '');
   const segments = rest === '' ? [] : rest.slice(1).split('/');
   if (params.has(CONVERSATION_PARAM) && !isAgentsConsole(segments)) return null;
-  const route = imagoRouteFor(segments);
+  const route = isComputerLink(segments, params) ? COMPUTER_ROUTE : imagoRouteFor(segments);
   if (route === null) return null;
   return `${IMAGO_BASE_PATH}${route}${query ? `?${query}` : ''}`;
 }

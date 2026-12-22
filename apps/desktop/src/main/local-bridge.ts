@@ -652,6 +652,9 @@ function launchWorker(envId: string, pairing: SavedPairing) {
  * in the app window. Nothing to confirm in Desktop: a level saved there
  * reaches the connection as a signed update without a reconnect, and the page
  * says when the computer has confirmed it.
+ *
+ * Web sends this URL on to Imago's local environments, `?env=` kept, and opens
+ * Classic's page only where Imago is not served or the person chose Classic.
  */
 async function editBridgePermissions(envId: string) {
   if (isQuitting || suspensions > 0 || starting.has(envId) || stopping.has(envId) || removing.has(envId)) return;

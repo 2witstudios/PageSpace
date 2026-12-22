@@ -2,7 +2,7 @@
  * Build-time app identity.
  *
  * One desktop codebase ships two applications: "PageSpace" (the general
- * knowledge-management shell, opening on `/dashboard`) and "PageSpace Coder"
+ * knowledge-management shell, opening on Imago) and "PageSpace Coder"
  * (the same shell pointed at the Agents console). Everything that differs
  * between them lives in this registry, so the shell itself — fetch proxy,
  * navigation guard, MCP manager, auth storage — exists exactly once.
@@ -37,7 +37,14 @@ export type AppIdentity = Readonly<{
   deepLinkScheme: string;
   /** `${protocolScheme}://` — matches a raw argv deep-link argument. */
   deepLinkPrefix: string;
-  /** Path the shell loads on the app origin at cold launch. */
+  /**
+   * Path the shell loads on the app origin at cold launch. It opens Imago
+   * (IMX-2.1) through web's /dashboard redirect: /dashboard → /imago,
+   * /dashboard/agents → Imago's Agents console. Not /imago itself, because only
+   * the server knows whether it serves Imago (tenants do not) and whether this
+   * person chose Classic; a hard-coded /imago would 404 for the first and undo
+   * the second at every launch.
+   */
   startPath: string;
   /** Directory under `apps/desktop/` holding this app's icons. */
   iconDir: string;

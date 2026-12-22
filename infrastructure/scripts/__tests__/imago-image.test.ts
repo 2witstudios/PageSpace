@@ -91,6 +91,19 @@ describe('apps/imago/Dockerfile', () => {
     expect(turbo.tasks.build?.env).toContain('IMAGO_API_PROXY_ORIGIN');
   });
 
+  it('given IMAGO_PROXY_ORIGIN, should be a web build ARG (empty default) set before next build and declared to turbo (IMX-2.4)', () => {
+    const web = read('apps/web/Dockerfile');
+    const builder = web.slice(web.indexOf(' AS builder'), web.indexOf(' AS runner'));
+    const arg = builder.indexOf('ARG IMAGO_PROXY_ORIGIN=""\n');
+    const env = builder.indexOf('ENV IMAGO_PROXY_ORIGIN=$IMAGO_PROXY_ORIGIN\n');
+    expect(arg).toBeGreaterThan(-1);
+    expect(env).toBeGreaterThan(arg);
+    expect(builder.search(/^RUN .*bun run build/m)).toBeGreaterThan(env);
+    const turbo = JSON.parse(read('apps/web/turbo.json')) as { extends: string[]; tasks: { build?: { env?: string[] } } };
+    expect(turbo.extends).toEqual(['//']);
+    expect(turbo.tasks.build?.env).toContain('IMAGO_PROXY_ORIGIN');
+  });
+
   it('given the runner stage, should ship the standalone server and its static assets', () => {
     expect(dockerfile).toContain('COPY --from=builder /app/apps/imago/.next/standalone .');
     expect(dockerfile).toContain('COPY --from=builder /app/apps/imago/.next/static ./apps/imago/.next/static');
@@ -156,7 +169,7 @@ describe('docker-compose.yml imago service', () => {
       expect(entry(imago, name)).toBe(`${name}=\${${name}:-}`);
     }
     expect(entry(imago, 'BUCKET_NAME')).toBe('BUCKET_NAME=${BUCKET_NAME:-${TIGRIS_BUCKET:-${S3_BUCKET:-pagespace-files}}}');
-    expect(imago.build?.args).toContain('NEXT_PUBLIC_WEB_APP_URL=${WEB_APP_URL:-http://localhost:3000}');
+    expect(imago.build?.args).toContain('NEXT_PUBLIC_WEB_APP_URL=${WEB_APP_URL:-${NEXT_PUBLIC_APP_URL:-http://localhost:3000}}');
     expect(read('apps/imago/Dockerfile')).toContain('ENV NEXT_PUBLIC_WEB_APP_URL=$NEXT_PUBLIC_WEB_APP_URL');
   });
 
@@ -176,12 +189,25 @@ describe('docker-compose.yml imago service', () => {
     expect(imago.networks).toEqual(expect.arrayContaining(['internal', 'frontend']));
   });
 
-  it('given IMAGO_ENABLED in .env, should pass it to imago at runtime, off by default (IMG-10.7)', () => {
-    expect(imago.environment).toContain('IMAGO_ENABLED=${IMAGO_ENABLED:-false}');
+  it('given IMAGO_ENABLED in .env, should pass it to imago at runtime, on by default (IMX-2.4)', () => {
+    expect(imago.environment).toContain('IMAGO_ENABLED=${IMAGO_ENABLED:-true}');
   });
 
-  it('given NEXT_PUBLIC_IMAGO_ENABLED in .env, should bake it into the web build, off by default (IMG-10.7)', () => {
-    expect(compose.services.web.build?.args).toContain('NEXT_PUBLIC_IMAGO_ENABLED=${NEXT_PUBLIC_IMAGO_ENABLED:-false}');
+  it('given NEXT_PUBLIC_IMAGO_ENABLED in .env, should bake it into the web build, on by default (IMX-2.4)', () => {
+    expect(compose.services.web.build?.args).toContain('NEXT_PUBLIC_IMAGO_ENABLED=${NEXT_PUBLIC_IMAGO_ENABLED:-true}');
+  });
+
+  it("given one IMAGO_ENABLED, should switch web's redirect with the imago service, and ship the Imago sign-in look (IMX-2.4)", () => {
+    expect(entry(compose.services.web, 'IMAGO_ENABLED')).toBe(entry(imago, 'IMAGO_ENABLED'));
+    expect(compose.services.web.build?.args).toContain('NEXT_PUBLIC_IMAGO_V3_AUTH=${NEXT_PUBLIC_IMAGO_V3_AUTH:-true}');
+  });
+
+  it("given no edge in front of web, should build the /imago proxy into web's image, so the redirect stays on web's origin (IMX-2.4)", () => {
+    expect(compose.services.web.build?.args).toContain('IMAGO_PROXY_ORIGIN=http://imago:3006');
+  });
+
+  it('given an .env with only the required NEXT_PUBLIC_APP_URL, should send sign-in redirects there, not to localhost (IMX-2.4)', () => {
+    expect(entry(imago, 'WEB_APP_URL')).toBe('WEB_APP_URL=${WEB_APP_URL:-${NEXT_PUBLIC_APP_URL:-http://localhost:3000}}');
   });
 
   it('should bake the same cookie domain as the web service (IMG-1.7a)', () => {
@@ -190,6 +216,23 @@ describe('docker-compose.yml imago service', () => {
       args?.find((a) => a.startsWith('NEXT_PUBLIC_COOKIE_DOMAIN='));
     expect(cookieDomain(web.build?.args)).toBeDefined();
     expect(cookieDomain(imago.build?.args)).toBe(cookieDomain(web.build?.args));
+  });
+});
+
+describe('on-prem env template and upgrade note (IMX-2.4)', () => {
+  it.each(['IMAGO_ENABLED=true', 'NEXT_PUBLIC_IMAGO_ENABLED=true', 'NEXT_PUBLIC_IMAGO_V3_AUTH=true'])(
+    'given .env.onprem.example, should set %s',
+    (line) => {
+      expect(read('.env.onprem.example').split('\n')).toContain(line);
+    },
+  );
+
+  it('given UPGRADE.md, should say how to upgrade and how to stay on classic', () => {
+    const doc = read('infrastructure/UPGRADE.md');
+    const section = doc.slice(doc.indexOf('Imago is the default'), doc.indexOf('## Personal billing final cutover'));
+    expect(section).toContain('docker compose up -d --build');
+    expect(section).toContain('IMAGO_ENABLED=false');
+    expect(section).toContain('WEB_APP_URL');
   });
 });
 
@@ -217,6 +260,13 @@ describe('docker-images.yml imago', () => {
   it('given the edge routes /api to web in production, should build the published imago image without the /api proxy (IMG-10.9)', () => {
     expect(JSON.stringify(workflow)).not.toContain('IMAGO_API_PROXY_ORIGIN');
     expect(read('.github/workflows/imago-image.yml')).not.toContain('IMAGO_API_PROXY_ORIGIN');
+  });
+
+  it('given the edge routes /imago in production and tenants serve no Imago (DEC-X3), should build the published web image without the /imago proxy', () => {
+    expect(JSON.stringify(workflow)).not.toContain('IMAGO_PROXY_ORIGIN');
+    for (const file of ['infrastructure/docker-compose.tenant.yml', 'infrastructure/env.tenant.template']) {
+      expect(read(file)).not.toContain('IMAGO');
+    }
   });
 
   it('should build and deploy imago while preserving human-controlled production routing (IMG-11.1)', () => {

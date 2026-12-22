@@ -1,5 +1,4 @@
 import { isCapacitorApp } from '@/lib/capacitor-bridge';
-import { isElectron } from '@/lib/utils/utils';
 
 type LandingRouter = { readonly push: (href: string) => void; readonly replace: (href: string) => void };
 type LandingLocation = {
@@ -36,7 +35,7 @@ export type LandSignedInOptions = {
   readonly router: LandingRouter;
   /** `replace` (the default) leaves no history entry for the page being left. */
   readonly history?: 'push' | 'replace';
-  /** The Capacitor or desktop shell. Defaults to detecting it. */
+  /** The Capacitor (iOS or Android) shell. Defaults to detecting it. */
   readonly nativeShell?: boolean;
   readonly location?: LandingLocation;
   readonly windowHistory?: LandingHistory;
@@ -83,15 +82,15 @@ const claimForcedLoad = (storage: LandingStorage | null, href: string, now: numb
 /**
  * Leave a sign-in or edge page for a signed-in destination (usually /dashboard…).
  *
- * In a browser this is a full page load, so web's middleware sees a document request and
+ * In a browser or the desktop app this is a full page load, so web's middleware sees a document request and
  * can forward /dashboard to Imago (IMX-1.1, IMX-1.3): it cannot see an App Router soft
  * navigation as one, because Next strips the RSC header before middleware runs. The
- * Capacitor and desktop shells keep the router: they stay on classic in phase 1, and in the
- * Capacitor WebView a top-level load outside /dashboard blanks the screen (MagicLinkRedeem).
+ * Capacitor shells keep the router: they stay on classic until IMX-2.2, and in their WebView
+ * a top-level load outside /dashboard blanks the screen (MagicLinkRedeem).
  */
 export function landSignedIn(destination: string, options: LandSignedInOptions): void {
   const history = options.history ?? 'replace';
-  const nativeShell = options.nativeShell ?? (isCapacitorApp() || isElectron());
+  const nativeShell = options.nativeShell ?? isCapacitorApp();
   if (nativeShell) {
     if (history === 'push') options.router.push(destination);
     else options.router.replace(destination);

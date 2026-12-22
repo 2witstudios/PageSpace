@@ -33,7 +33,7 @@ import { isElectronShell } from '@/lib/auth/native-shell';
 import { WELL_KNOWN_REWRITES } from '@/lib/well-known/rewrites';
 import { getClientIP } from '@/lib/security/edge-client-ip';
 import { parse as parseCookie, serialize as serializeCookie } from 'cookie';
-import { isImagoServed } from '@pagespace/lib/imago/imago-routes';
+import { IMAGO_BASE_PATH, isImagoServed } from '@pagespace/lib/imago/imago-routes';
 import {
   decideDashboardRoute,
   UI_CHOICE_CLASSIC,
@@ -169,6 +169,16 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       const requestHeaders = new Headers(req.headers);
       requestHeaders.set(DEV_PREVIEW_PATH_HEADER, pathname);
       return NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } });
+    }
+
+    // /imago on a server with no edge in front (Docker Compose): next.config proxies it to
+    // apps/imago, whose own middleware gates the session and sets the CSP. Running ours too
+    // would intersect a second nonce CSP with imago's and break its scripts.
+    if (
+      process.env.IMAGO_PROXY_ORIGIN &&
+      (pathname === IMAGO_BASE_PATH || pathname.startsWith(`${IMAGO_BASE_PATH}/`))
+    ) {
+      return NextResponse.next();
     }
 
     // Non-cloud route blocking (defense-in-depth)
@@ -517,6 +527,7 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       search: req.nextUrl.search,
       method: req.method,
       fetchDest: req.headers.get('sec-fetch-dest'),
+      accept: req.headers.get('accept'),
       userAgent: req.headers.get('user-agent'),
       uiChoice: cookieHeader ? parseCookie(cookieHeader)[UI_CHOICE_COOKIE] ?? null : null,
       // Literal property access: Next exposes only env vars named literally to the edge.

@@ -717,15 +717,28 @@ describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () 
     expect(res.headers.get('set-cookie') ?? '').toMatch(/ps_ui=;.*(Max-Age=0|Expires=Thu, 01 Jan 1970)/);
   });
 
-  it('given the desktop app, should serve classic', async () => {
-    const res = await middleware(
-      buildRequest('/dashboard', {
-        ...BROWSER,
-        'user-agent':
-          'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) PageSpace/1.0.23 Chrome/130.0.0.0 Electron/33.3.1 Safari/537.36',
-      }),
-    );
+  const DESKTOP = {
+    ...BROWSER,
+    'user-agent':
+      'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) PageSpace/1.0.23 Chrome/130.0.0.0 Electron/33.3.1 Safari/537.36',
+  };
+
+  it('given the desktop app, should redirect to Imago (IMX-2.1)', async () => {
+    const res = await middleware(buildRequest('/dashboard', DESKTOP));
+    expect(res.headers.get('location')).toBe('http://localhost/imago');
+  });
+
+  it('given the desktop app with no session cookie, should load classic, which signs in with its Bearer (never /imago, which reads only the cookie)', async () => {
+    mockGetSessionFromCookies.mockReturnValue(null);
+    const res = await middleware(buildRequest('/dashboard', DESKTOP));
     expect(res.headers.get('location')).toBeNull();
+  });
+
+  it('given a page load with no Sec-Fetch-Dest (plain http), should redirect on its Accept header (IMX-2.4)', async () => {
+    const res = await middleware(
+      buildRequest('/dashboard', { 'user-agent': BROWSER['user-agent'], accept: 'text/html,*/*;q=0.8' }),
+    );
+    expect(res.headers.get('location')).toBe('http://localhost/imago');
   });
 
   it('given a desktop magic-link sign-in finishing in the browser (?desktopExchange=), should serve classic, which hands the code to the app', async () => {
@@ -742,5 +755,40 @@ describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () 
   it('given a fetch rather than a navigation, should serve classic', async () => {
     const res = await middleware(buildRequest('/dashboard', { ...BROWSER, 'sec-fetch-dest': 'empty' }));
     expect(res.headers.get('location')).toBeNull();
+  });
+});
+
+// IMX-2.4: Docker Compose has no edge, so web proxies /imago to the imago service (next.config
+// rewrites). Imago's own middleware sets its headers and gates its session.
+describe('middleware: /imago proxied by web (IMX-2.4)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetSessionFromCookies.mockReturnValue(null);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['/imago', '/imago/drive1/files/page1', '/imago/_next/static/chunk.js', '/imago/api/health'])(
+    'given the proxy is on, should leave %s to imago: no session gate, no second CSP',
+    async (pathname) => {
+      vi.stubEnv('IMAGO_PROXY_ORIGIN', 'http://imago:3006');
+      const res = await middleware(buildRequest(pathname));
+      expect(res.headers.get('x-middleware-next')).toBe('1');
+      expect(mockCreateSecureResponse).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['/imagoes', '/dashboard', '/api/users'])('given the proxy is on, should still gate %s', async (pathname) => {
+    vi.stubEnv('IMAGO_PROXY_ORIGIN', 'http://imago:3006');
+    await middleware(buildRequest(pathname));
+    expect(mockGetSessionFromCookies).toHaveBeenCalled();
+  });
+
+  it('given no proxy (an edge routes /imago, or a tenant), should gate /imago like any page', async () => {
+    vi.stubEnv('IMAGO_PROXY_ORIGIN', '');
+    await middleware(buildRequest('/imago'));
+    expect(mockGetSessionFromCookies).toHaveBeenCalled();
   });
 });

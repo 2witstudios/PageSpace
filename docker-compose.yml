@@ -135,11 +135,13 @@ services:
         # host-only ps_consent while marketing bakes Domain=localhost — the duplicate
         # host-only/domain-scoped cookie state that persistConsentToCookie deletes around.
         - NEXT_PUBLIC_COOKIE_DOMAIN=${NEXT_PUBLIC_COOKIE_DOMAIN:-localhost}
-        # Imago's "Try Imago" link; only 'true' shows it. Set with IMAGO_ENABLED.
-        - NEXT_PUBLIC_IMAGO_ENABLED=${NEXT_PUBLIC_IMAGO_ENABLED:-false}
+        # Imago's "Try Imago" link in classic; only 'true' shows it. Set with IMAGO_ENABLED.
+        - NEXT_PUBLIC_IMAGO_ENABLED=${NEXT_PUBLIC_IMAGO_ENABLED:-true}
         # Imago v3 look for sign-in and other signed-out pages (IMX-1.2): on by default. The
         # look only; whether anyone is sent to /imago is the runtime IMAGO_ENABLED below.
         - NEXT_PUBLIC_IMAGO_V3_AUTH=${NEXT_PUBLIC_IMAGO_V3_AUTH:-true}
+        # Nothing in front of :3000 routes /imago to the imago service, so web proxies it.
+        - IMAGO_PROXY_ORIGIN=http://imago:3006
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -157,12 +159,10 @@ services:
       - ADMIN_ERASER_DATABASE_URL=postgresql://admin_gdpr_eraser_user:admin-eraser-password@postgres-admin:5432/pagespace_admin
       - NEXT_PUBLIC_REALTIME_URL=${NEXT_PUBLIC_REALTIME_URL}
       - PROCESSOR_URL=http://processor:3003
-      # Web's own Imago switch, read per request: 'true' redirects signed-in /dashboard page
-      # loads to /imago on web's origin (IMX-1.3). Compose serves imago on its own port
-      # (:3006), not under web's /imago, so this is NOT the imago service's IMAGO_ENABLED
-      # (env_file would otherwise pass that one through) and stays off until /imago is
-      # served on web's origin (IMX-2.4).
-      - IMAGO_ENABLED=${WEB_IMAGO_ENABLED:-false}
+      # Imago is the default UI (IMX-2.4). Read per request: 'true' redirects signed-in
+      # /dashboard page loads to /imago, which web proxies to the imago service. The imago
+      # service reads the same variable; IMAGO_ENABLED=false in .env keeps classic.
+      - IMAGO_ENABLED=${IMAGO_ENABLED:-true}
       - PORT=3000
       - HOSTNAME=0.0.0.0
       - NODE_OPTIONS=--max-old-space-size=640
@@ -201,20 +201,20 @@ services:
       - frontend
 
 
-  # Imago (IMG-1.7): the new app shell, served under /imago on :3006. Browser
-  # /api/* calls are proxied to web (IMAGO_API_PROXY_ORIGIN) and sockets go to
-  # realtime. web and realtime must allow the imago origin:
-  # ADDITIONAL_ALLOWED_ORIGINS=http://localhost:3006 in .env.
+  # Imago: the default UI, opened at /imago on web's origin (:3000), which proxies
+  # here. :3006 also serves it directly: /api/* is then proxied to web
+  # (IMAGO_API_PROXY_ORIGIN), and web and realtime must allow that origin
+  # (ADDITIONAL_ALLOWED_ORIGINS=http://localhost:3006 in .env).
   imago:
     build:
       context: .
       dockerfile: apps/imago/Dockerfile
       args:
         - NEXT_PUBLIC_DEPLOYMENT_MODE=${DEPLOYMENT_MODE:-}
-        - NEXT_PUBLIC_WEB_APP_URL=${WEB_APP_URL:-http://localhost:3000}
+        - NEXT_PUBLIC_WEB_APP_URL=${WEB_APP_URL:-${NEXT_PUBLIC_APP_URL:-http://localhost:3000}}
         - NEXT_PUBLIC_REALTIME_URL=${NEXT_PUBLIC_REALTIME_URL}
         - NEXT_PUBLIC_COOKIE_DOMAIN=${NEXT_PUBLIC_COOKIE_DOMAIN:-localhost}
-        # Nothing in front of :3006 routes /api to web, so the build proxies it.
+        # Opened directly, nothing in front of :3006 routes /api to web, so the build proxies it.
         - IMAGO_API_PROXY_ORIGIN=http://web:3000
     ports:
       - "3006:3006"
@@ -239,10 +239,10 @@ services:
       - DEV_PREVIEW_APEX=${DEV_PREVIEW_APEX:-}
       - WEB_APP_INTERNAL_URL=http://web:3000
       # Server redirects (sign-in, classic) are built on this, never on Host.
-      - WEB_APP_URL=${WEB_APP_URL:-http://localhost:3000}
+      - WEB_APP_URL=${WEB_APP_URL:-${NEXT_PUBLIC_APP_URL:-http://localhost:3000}}
       - NEXT_PUBLIC_REALTIME_URL=${NEXT_PUBLIC_REALTIME_URL}
       # Read at request time; anything but 'true' answers 404 (health excepted).
-      - IMAGO_ENABLED=${IMAGO_ENABLED:-false}
+      - IMAGO_ENABLED=${IMAGO_ENABLED:-true}
       - PORT=3006
       - HOSTNAME=0.0.0.0
       - NODE_OPTIONS=--max-old-space-size=512

@@ -33,14 +33,24 @@ describe('landSignedIn', () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it('given a native shell, should keep the router', () => {
+  it('given the desktop shell, should load the page in full, so it reaches Imago too (IMX-2.1)', () => {
+    vi.stubGlobal('window', { electron: { isDesktop: true } });
+    vi.stubGlobal('navigator', { userAgent: 'PageSpace/1.0.32 Electron/33.3.1' });
+    const { router, location } = setup();
+    landSignedIn('/dashboard', { router, location });
+    expect(location.replace).toHaveBeenCalledWith('/dashboard');
+    expect(router.replace).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('given a mobile shell, should keep the router', () => {
     const { router, location } = setup();
     landSignedIn('/dashboard', { router, location, nativeShell: true });
     expect(router.replace).toHaveBeenCalledWith('/dashboard');
     expect(location.replace).not.toHaveBeenCalled();
   });
 
-  it('given a native shell and push history, should push with the router', () => {
+  it('given a mobile shell and push history, should push with the router', () => {
     const { router, location } = setup();
     landSignedIn('/dashboard/d/p', { router, location, nativeShell: true, history: 'push' });
     expect(router.push).toHaveBeenCalledWith('/dashboard/d/p');

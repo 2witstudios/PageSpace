@@ -250,4 +250,13 @@ describe('Imago assistant environments', () => {
     expect(screen.getByText('Default unavailable')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Create environment' })).toBeNull();
   });
+
+  it('brings the computer a link named into view and focuses it (IMX-2.1)', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    api.fetchJSON.mockImplementation(async (url: string) => url === '/api/user/assistant-environments' ? settings(null) : { approvals: [] });
+    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><AssistantEnvironments localOnly focusEnvId="local" /></SWRConfig>);
+    expect(await screen.findByRole('group', { name: 'Laptop' })).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledOnce();
+  });
 });

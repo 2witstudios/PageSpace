@@ -13,6 +13,36 @@ emits everything below.
 > It is a provisioning tool for new tenants only. Upgrades are always
 > append-only edits to the existing `.env`.
 
+## 2026-12 — Imago is the default UI on self-host (IMX-2.4)
+
+The root `docker-compose.yml` now opens PageSpace in Imago. Web serves it at
+`/imago` on its own address (it proxies to the `imago` service), and signed-in
+`/dashboard` page loads, bookmarks included, open the matching Imago screen.
+There is no data change.
+
+- **Self-host (root `docker-compose.yml`):**
+  1. Check that `WEB_APP_URL` in `.env` is the address people open, for example
+     `https://pagespace.example.com`. Imago builds its sign-in redirects on it.
+     Unset, it uses `NEXT_PUBLIC_APP_URL`, then `http://localhost:3000`.
+  2. Rebuild, because the proxy and the sign-in look are baked into the images:
+     `docker compose up -d --build`
+  3. Check it: `curl -fsS http://localhost:3000/imago/api/health`
+  - If your `.env` sets `IMAGO_ENABLED`, `NEXT_PUBLIC_IMAGO_ENABLED` or
+    `NEXT_PUBLIC_IMAGO_V3_AUTH`, your value still wins; remove it to get the
+    default. `WEB_IMAGO_ENABLED` is no longer read: delete it.
+  - The `imago` service must be running. If you start services by name, add it.
+- **To stay on classic:** set `IMAGO_ENABLED=false` in `.env` and run
+  `docker compose up -d`. To also hide "Try Imago", set
+  `NEXT_PUBLIC_IMAGO_ENABLED=false` and rebuild web. One person can switch their
+  own browser with **Classic PageSpace** in Imago's avatar menu.
+- **Your own reverse proxy:** nothing to add; a catch-all to web covers `/imago`.
+  Port 3006 no longer needs to be reachable, and
+  `ADDITIONAL_ALLOWED_ORIGINS` needs the `:3006` origin only if people open that
+  port directly.
+- **Desktop app:** it follows the server it is connected to, with no update.
+- **Tenant stack (`docker-compose.tenant.yml`):** nothing changes. Tenants stay
+  on classic for now.
+
 ## Personal billing final cutover (0338–0339)
 
 Existing installations with `users.subscriptionGrandfathered` require an offline

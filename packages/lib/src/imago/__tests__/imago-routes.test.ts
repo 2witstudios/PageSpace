@@ -56,7 +56,7 @@ describe('imagoPathForClassic', () => {
   });
 
   it.each([
-    ['/dashboard/drive1/settings/environments', 'no Imago environments page yet'],
+    ['/dashboard/drive1/settings/environments', 'a drive\'s whole environment list has no Imago page yet'],
     ['/dashboard/drive1/settings/general/extra', 'too deep'],
     ['/dashboard/drive1/page1/extra', 'too deep for a page'],
     ['/dashboard/drive1/pages', 'pages without a page'],
@@ -74,6 +74,14 @@ describe('imagoPathForClassic', () => {
     ['/', 'the root'],
   ])('given %s, should return null (%s)', (classic) => {
     expect(imagoPathForClassic(classic)).toBeNull();
+  });
+
+  it('given a link to one computer (settings/environments?env=), should open Imago\'s local environments (IMX-2.1)', () => {
+    expect(imagoPathForClassic('/dashboard/drive1/settings/environments', '?env=env1')).toBe('/imago/account/local-envs?env=env1');
+  });
+
+  it('given an empty env, should stay on classic\'s drive environments', () => {
+    expect(imagoPathForClassic('/dashboard/drive1/settings/environments', '?env=')).toBeNull();
   });
 
   it('given a query string, should keep it', () => {
