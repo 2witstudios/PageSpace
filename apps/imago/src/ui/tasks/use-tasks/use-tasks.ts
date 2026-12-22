@@ -11,7 +11,7 @@
 // revalidated from the server either way.
 
 import { useCallback, useMemo, useRef } from 'react';
-import useSWR, { type KeyedMutator } from 'swr';
+import useSWR, { useSWRConfig, type KeyedMutator } from 'swr';
 import { useApiClient } from '@/api/swr-provider';
 import { ApiError } from '@/api/errors';
 import type { ApiClient } from '@/api/client';
@@ -373,6 +373,9 @@ export const useTaskViewCounts = (driveId: string | null, allDrives = false) => 
   return { counts: data, error: error as unknown };
 };
 
+/** The SWR reads an edit to a drive's task can change, this ground's own among them. */
+const TASK_READS: ReadonlySet<unknown> = new Set(['imago:drive-tasks', 'imago:task-view-counts', 'imago:task-tree']);
+
 /** The most rows the ground asks for in one request (the route's limit ceiling). */
 const GROUND_PAGE_SIZE = 100;
 
@@ -399,9 +402,15 @@ export const useDriveTasks = (
   );
   /** Void action: asks the server again after a failure. */
   const retry = useCallback(() => void mutate(), [mutate]);
+  const { mutate: mutateAny } = useSWRConfig();
   const latest = useRef(data);
   latest.current = data;
-  /** Shows the edited rows at once, sends the request, rolls back if refused, then asks again either way. */
+  /**
+   * Shows the edited rows at once, sends the request, rolls back if refused,
+   * then asks again either way: this read, and every other task read on
+   * screen (other grounds and glances, the view counts, open lists), since
+   * an edit can move a task between them.
+   */
   const save = useCallback(
     async (optimistic: DriveTasksResponse, request: () => Promise<unknown>): Promise<ActionResult> => {
       let result: ActionResult = { ok: true };
@@ -416,10 +425,10 @@ export const useDriveTasks = (
       } catch (caught) {
         result = { ok: false, refusal: caught instanceof ApiError ? caught.message : OFFLINE };
       }
-      await mutate();
+      await mutateAny((key) => Array.isArray(key) && TASK_READS.has(key[0]));
       return result;
     },
-    [mutate],
+    [mutate, mutateAny],
   );
   /**
    * Ticks a row (or unticks it) in the list that holds it, by that list's
