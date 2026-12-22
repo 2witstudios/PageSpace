@@ -86,6 +86,7 @@ const PAIRS: [label: string, fg: string, bg: string, minimum: number][] = [
   ['error text', 'auth-danger', 'background', 4.5],
   ['danger icon', 'auth-danger', 'auth-danger/10', 3],
   ['success icon', 'auth-success', 'auth-success/15', 3],
+  ['disabled button', 'muted-foreground', 'muted', 4.5],
   ['neutral icon', 'muted-foreground', 'muted', 3],
 ];
 
@@ -116,6 +117,18 @@ describe('signed-out controls use the measured tokens', () => {
     const shared = cn(buttonVariants({ variant: 'outline' }), authControlClass());
     for (const button of [V3_SECONDARY_BUTTON, shared]) {
       expect(classes(button)).toEqual(expect.arrayContaining(['bg-background', 'text-foreground']));
+    }
+  });
+
+  it('given a disabled button, should turn grey at full opacity instead of fading its label', () => {
+    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+    const primary = cn(buttonVariants({ variant: 'default' }), authPrimaryClass());
+    const outline = cn(buttonVariants({ variant: 'outline' }), authControlClass());
+    for (const button of [V3_PRIMARY_BUTTON, V3_SECONDARY_BUTTON, primary, outline]) {
+      expect(classes(button)).toEqual(
+        expect.arrayContaining(['disabled:bg-muted', 'disabled:text-muted-foreground', 'disabled:opacity-100']),
+      );
+      expect(classes(button)).not.toContain('disabled:opacity-50');
     }
   });
 

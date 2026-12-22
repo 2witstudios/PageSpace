@@ -40,16 +40,20 @@ export const V3_ICON_BOX_SUCCESS = `${ICON_BOX} bg-auth-success/15 text-auth-suc
 
 export const V3_ERROR_TEXT = 'mt-3 text-sm text-auth-danger';
 
+/** Disabled controls turn grey instead of fading, so their label stays readable (AA). */
+const DISABLED =
+  'disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100';
+
 const BUTTON =
-  'flex h-10 w-full items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-medium no-underline outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50';
+  'flex h-10 w-full items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-medium no-underline outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none';
 
 /** The primary action's colours: the same readable pair in light and dark. */
 export const V3_ACTION_COLORS =
   'bg-auth-action text-auth-action-foreground hover:bg-auth-action-hover';
 
-export const V3_PRIMARY_BUTTON = `${BUTTON} ${V3_ACTION_COLORS}`;
+export const V3_PRIMARY_BUTTON = `${BUTTON} ${V3_ACTION_COLORS} ${DISABLED}`;
 
-export const V3_SECONDARY_BUTTON = `${BUTTON} border border-border bg-background text-foreground hover:bg-accent`;
+export const V3_SECONDARY_BUTTON = `${BUTTON} border border-border bg-background text-foreground hover:bg-accent ${DISABLED}`;
 
 /** The quiet text button under a page's main actions ("Or use a magic link", "Skip for now"). */
 export const V3_QUIET_BUTTON =
@@ -60,10 +64,13 @@ export const V3_SPINNER =
 
 /**
  * Sizing and text colour for the shared shadcn Input and outline Button on these pages, so they
- * match V3_SECONDARY_BUTTON. The colour is stated because an outline Button otherwise inherits it. Empty in classic, whose controls are unchanged.
+ * match V3_SECONDARY_BUTTON. The colour is stated because an outline Button otherwise inherits it.
+ * Empty in classic, whose controls are unchanged.
  */
 export function authControlClass(): string {
-  return isV3AuthEnabled() ? 'h-10 rounded-[10px] text-foreground shadow-none [&_svg]:mr-0' : '';
+  return isV3AuthEnabled()
+    ? `h-10 rounded-[10px] text-foreground shadow-none [&_svg]:mr-0 ${DISABLED}`
+    : '';
 }
 
 /** authControlClass plus the primary action colours, for the shared Button's default variant. */
