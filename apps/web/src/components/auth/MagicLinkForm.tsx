@@ -11,6 +11,9 @@ import { Mail, ArrowLeft, Loader2, CheckCircle } from 'lucide-react';
 import { getMagicLinkPlatformFields } from '@/lib/auth/magic-link-platform-fields';
 import { useCapacitor } from '@/hooks/useCapacitor';
 import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
+import { cn } from '@/lib/utils';
+import { AuthStatusCard } from './AuthStatusCard';
+import { V3_QUIET_BUTTON, authControlClass } from './auth-v3-styles';
 
 type FormState = 'input' | 'sending' | 'sent' | 'error';
 
@@ -23,9 +26,11 @@ export interface MagicLinkFormProps {
   // consumes the invite atomically with authentication and redirects to
   // /dashboard/<driveId>?invited=1 — no `next=` needed for invite flows.
   inviteToken?: string;
+  /** Told when the "Check your email" confirmation appears or is dismissed, so the page can give it the whole card. */
+  onSentChange?: (sent: boolean) => void;
 }
 
-export function MagicLinkForm({ nextPath, inviteToken }: MagicLinkFormProps = {}) {
+export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLinkFormProps = {}) {
   // Resolved after mount, never during render — the shell is a `window` fact
   // the server does not have.
   const { isIOS } = useCapacitor();
@@ -38,6 +43,11 @@ export function MagicLinkForm({ nextPath, inviteToken }: MagicLinkFormProps = {}
   const [error, setError] = useState<string | null>(null);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [retryAfterSeconds, setRetryAfterSeconds] = useState(0);
+
+  const isSent = formState === 'sent';
+  useEffect(() => {
+    onSentChange?.(isSent);
+  }, [isSent, onSentChange]);
 
   // Cooldown timer after successful send
   useEffect(() => {
@@ -205,6 +215,39 @@ export function MagicLinkForm({ nextPath, inviteToken }: MagicLinkFormProps = {}
   }, []);
 
   // Sent state - show confirmation
+  if (formState === 'sent' && v3) {
+    return (
+      <AuthStatusCard
+        icon={<Mail className="size-[22px]" />}
+        title="Check your email"
+        action={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              className={cn('w-full', authControlClass())}
+              disabled={cooldownSeconds > 0}
+              onClick={handleResend}
+            >
+              {cooldownSeconds > 0 ? `Resend in ${cooldownSeconds}s` : 'Resend link'}
+            </Button>
+            <button type="button" className={V3_QUIET_BUTTON} onClick={handleReset}>
+              <ArrowLeft className="h-4 w-4" />
+              Try a different email
+            </button>
+          </>
+        }
+      >
+        <p>
+          We sent a sign-in link to <strong className="font-semibold text-foreground">{email}</strong>
+        </p>
+        <p>The link expires in 5 minutes. Check your spam folder if you don&apos;t see it.</p>
+        {/* iOS only, for the reason given on the classic card below. */}
+        {isIOS && <p>Open the link on this device and it will sign you in here.</p>}
+      </AuthStatusCard>
+    );
+  }
+
   if (formState === 'sent') {
     return (
       <div className="space-y-4">
@@ -213,13 +256,7 @@ export function MagicLinkForm({ nextPath, inviteToken }: MagicLinkFormProps = {}
             <CheckCircle className="h-6 w-6 text-green-600 dark:text-green-400" />
           </div>
           <div className="text-center">
-            {v3 ? (
-              <h1 className="text-[28px] font-bold leading-[1.15] tracking-[-0.02em] text-[oklch(0.15_0.01_220)]">
-                Check your email
-              </h1>
-            ) : (
-              <h3 className="font-medium text-lg">Check your email</h3>
-            )}
+            <h3 className="font-medium text-lg">Check your email</h3>
             <p className="text-muted-foreground text-sm mt-1">
               We sent a sign-in link to{' '}
               <span className="font-medium text-foreground">{email}</span>
@@ -282,7 +319,7 @@ export function MagicLinkForm({ nextPath, inviteToken }: MagicLinkFormProps = {}
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="pl-10"
+            className={cn('pl-10', authControlClass())}
             disabled={formState === 'sending'}
             autoComplete="email webauthn"
             autoFocus
@@ -300,7 +337,7 @@ export function MagicLinkForm({ nextPath, inviteToken }: MagicLinkFormProps = {}
         />
         <Label
           htmlFor="magic-link-tos"
-          className="text-xs font-normal leading-snug text-muted-foreground"
+          className="block text-xs font-normal leading-normal text-muted-foreground"
         >
           I agree to PageSpace&apos;s{' '}
           <MarketingLink href="/terms" className="underline hover:text-foreground">
@@ -328,7 +365,7 @@ export function MagicLinkForm({ nextPath, inviteToken }: MagicLinkFormProps = {}
 
       <Button
         type="submit"
-        className="w-full"
+        className={cn('w-full', authControlClass())}
         disabled={formState === 'sending' || retryAfterSeconds > 0 || !acceptedTos}
       >
         {formState === 'sending' ? (

@@ -13,6 +13,14 @@ import { fetchWithAuth } from "@/lib/auth/auth-fetch";
 import { isDesktopPlatform } from "@/lib/desktop-auth";
 import { isSafeNextPath, SIGNIN_NEXT_ALLOWED_PREFIXES } from "@/lib/auth/url-utils";
 import { authHomePath } from "@/lib/imago/auth-home";
+import {
+  V3_BODY,
+  V3_HEADING,
+  V3_ICON_BOX,
+  V3_QUIET_BUTTON,
+  authControlClass,
+} from "@/components/auth/auth-v3-styles";
+import { cn } from "@/lib/utils";
 import { isV3AuthEnabled } from "@/lib/imago/v3-auth-enabled";
 
 /**
@@ -94,39 +102,43 @@ function PasskeySetupForm() {
     }
   }, [goNext]);
 
+  const v3 = isV3AuthEnabled();
+
   return (
     <AuthLayout>
       <motion.div
-        className="mb-8 text-center"
+        className={v3 ? "mb-6" : "mb-8 text-center"}
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
       >
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-          <Fingerprint className="h-6 w-6 text-muted-foreground" />
-        </div>
+        {v3 ? (
+          <span className={V3_ICON_BOX}>
+            <Fingerprint className="size-[22px]" aria-hidden="true" />
+          </span>
+        ) : (
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+            <Fingerprint className="h-6 w-6 text-muted-foreground" />
+          </div>
+        )}
         <h1
-          className={
-            isV3AuthEnabled()
-              ? "text-[28px] font-bold leading-[1.15] tracking-[-0.02em] text-[oklch(0.15_0.01_220)]"
-              : "text-3xl font-bold tracking-tight text-gray-900 dark:text-white"
-          }
+          className={v3 ? V3_HEADING : "text-3xl font-bold tracking-tight text-gray-900 dark:text-white"}
         >
           Secure your account
         </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
+        <p className={v3 ? V3_BODY : "mt-2 text-sm text-muted-foreground"}>
           Register a passkey to sign in with your device&apos;s fingerprint, face,
           or security key. This is how you&apos;ll log in from now on.
         </p>
       </motion.div>
 
       {isSupported === false ? (
-        <div className="space-y-4 text-center">
+        <div className={v3 ? "space-y-4" : "space-y-4 text-center"}>
           <p className="text-sm text-muted-foreground">
             This browser doesn&apos;t support passkeys. Continue for now and add a
             passkey later from Settings → Account on a supported device.
           </p>
-          <Button onClick={goNext} className="w-full">
+          <Button onClick={goNext} className={cn("w-full", authControlClass())}>
             Continue
           </Button>
         </div>
@@ -135,7 +147,7 @@ function PasskeySetupForm() {
           <Button
             onClick={handleRegister}
             disabled={isRegistering || isSupported === null}
-            className="w-full"
+            className={cn("w-full", authControlClass())}
           >
             {isRegistering ? (
               <>
@@ -152,7 +164,7 @@ function PasskeySetupForm() {
           <button
             type="button"
             onClick={goNext}
-            className="w-full text-center text-sm text-muted-foreground hover:text-foreground"
+            className={v3 ? V3_QUIET_BUTTON : "w-full text-center text-sm text-muted-foreground hover:text-foreground"}
           >
             Skip for now
           </button>

@@ -26,13 +26,13 @@ export function AgentAuthLink({ mode, nextPath, imago = false }: { mode: AgentAu
   const open = useAgentDoorOpen();
   if (!open) return null;
   return (
-    <p className={imago ? 'mt-3 text-left text-[12.5px]' : 'mt-3 text-center text-xs'}>
+    <p className={imago ? 'mt-3 text-left text-xs' : 'mt-3 text-center text-xs'}>
       <Link
         href={agentAuthHref(mode, nextPath)}
         data-testid={`agent-auth-link-${mode}`}
         className={
           imago
-            ? 'inline-flex items-center gap-1.5 text-[oklch(0.55_0.012_220)] hover:text-[oklch(0.15_0.01_220)]'
+            ? 'inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground'
             : 'inline-flex items-center gap-1.5 text-muted-foreground/80 hover:text-foreground'
         }
       >

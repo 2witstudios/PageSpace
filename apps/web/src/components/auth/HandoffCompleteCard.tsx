@@ -38,6 +38,7 @@ export function HandoffCompleteCard({ variant }: HandoffCompleteCardProps) {
     return (
       <AuthStatusCard
         icon={<CheckCircle2 className="h-5 w-5" />}
+        tone="success"
         title={V3_TITLE[variant]}
       >
         <p>{body}</p>

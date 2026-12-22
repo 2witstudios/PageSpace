@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Loader2, ShieldAlert } from 'lucide-react';
 import { AuthLayout } from '@/components/auth/AuthLayout';
+import { AuthProgressStatus } from '@/components/auth/AuthProgressStatus';
+import { authControlClass } from '@/components/auth/auth-v3-styles';
 import { Button } from '@/components/ui/button';
 import { isCapacitorApp } from '@/lib/capacitor-bridge';
 import { landSignedIn } from '@/lib/imago/land-signed-in';
@@ -210,33 +211,28 @@ export function MagicLinkRedeem({ token, next }: { token: string; next?: string 
 
   return (
     <AuthLayout>
-      <div className="flex flex-col items-center gap-4 py-6 text-center">
-        {status.kind === 'error' ? (
-          <>
-            <ShieldAlert className="h-8 w-8 text-destructive" />
-            <div>
-              <p className="text-sm font-medium text-foreground">Sign-in failed</p>
-              <p className="mt-1 text-xs text-muted-foreground">{status.message}</p>
-            </div>
-            {/* The retry has to live here: `DeepLinkHandler` drops a repeat of
-                the URL it just handled, so re-tapping the same link does
-                nothing, and the user would otherwise have to restart the app
-                or ask for another link for a token that was never spent. */}
-            {status.retryable && (
-              <Button type="button" variant="outline" size="sm" onClick={run}>
+      {status.kind === 'error' ? (
+        <AuthProgressStatus
+          kind="failed"
+          title="Sign-in failed"
+          lines={[status.message]}
+          // The retry has to live here: `DeepLinkHandler` drops a repeat of the URL it just
+          // handled, so re-tapping the same link does nothing, and the user would otherwise have
+          // to restart the app or ask for another link for a token that was never spent.
+          action={
+            status.retryable && (
+              <Button type="button" variant="outline" size="sm" className={authControlClass()} onClick={run}>
                 Try again
               </Button>
-            )}
-          </>
-        ) : (
-          <>
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            <p className="text-sm font-medium text-foreground">
-              {status.kind === 'redirecting' ? 'Signed in — opening PageSpace…' : 'Signing you in…'}
-            </p>
-          </>
-        )}
-      </div>
+            )
+          }
+        />
+      ) : (
+        <AuthProgressStatus
+          kind="running"
+          title={status.kind === 'redirecting' ? 'Signed in — opening PageSpace…' : 'Signing you in…'}
+        />
+      )}
     </AuthLayout>
   );
 }

@@ -98,6 +98,6 @@ describe('UnsubscribePage', () => {
       'href',
       '/imago/account/notifications',
     );
-    expect(screen.getByRole('button', { name: 'Yes, unsubscribe me' })).toHaveClass('bg-[oklch(0.50_0.16_235)]');
+    expect(screen.getByRole('button', { name: 'Yes, unsubscribe me' })).toHaveClass('bg-primary');
   });
 });

@@ -30,7 +30,7 @@ export function ConsentScopeCard({
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const badge = firstParty ? (
     v3 ? (
-      <span className="ml-2 align-middle rounded-full bg-[oklch(0.50_0.16_235/0.10)] px-2 py-0.5 text-xs font-medium text-[oklch(0.42_0.16_235)]">
+      <span className="ml-2 inline-block whitespace-nowrap align-middle rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary">
         Built by PageSpace
       </span>
     ) : (
@@ -47,11 +47,11 @@ export function ConsentScopeCard({
           {title}
           {badge}
         </Heading>
-        <ul className="mt-6 overflow-hidden rounded-xl border border-[oklch(0.90_0.005_230)] bg-[oklch(0.995_0.002_240)]">
+        <ul className="mt-6 overflow-hidden rounded-xl border border-border bg-background">
           {scopeDescriptions.map((text, i) => (
             <li
               key={i}
-              className={`flex gap-2.5 px-3.5 py-3 text-[13.5px] leading-[1.5] text-[oklch(0.15_0.01_220)]${i > 0 ? ' border-t border-[oklch(0.90_0.005_230/0.8)]' : ''}`}
+              className={`flex gap-2.5 px-3.5 py-3 text-[13.5px] leading-[1.5] text-foreground${i > 0 ? ' border-t border-border' : ''}`}
             >
               {text}
             </li>

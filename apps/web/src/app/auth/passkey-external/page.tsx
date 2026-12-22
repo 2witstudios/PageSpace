@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useRef, useState } from 'react';
-import { Loader2, ShieldAlert } from 'lucide-react';
+import { AuthProgressStatus } from '@/components/auth/AuthProgressStatus';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { HandoffCompleteCard } from '@/components/auth/HandoffCompleteCard';
 import { runPasskeyExternalCeremony } from '@/components/auth/runPasskeyExternalCeremony';
@@ -78,34 +78,19 @@ function PasskeyExternalContent() {
 
   return (
     <AuthLayout>
-      <div className="flex flex-col items-center gap-4 py-6 text-center">
-        {status.kind === 'error' ? (
-          <>
-            <ShieldAlert className="h-8 w-8 text-destructive" />
-            <div>
-              <p className="text-sm font-medium text-foreground">Sign-in failed</p>
-              <p className="mt-1 text-xs text-muted-foreground">{status.message}</p>
-              <p className="mt-4 text-xs text-muted-foreground">
-                You can close this window and try again from the desktop app.
-              </p>
-            </div>
-          </>
-        ) : (
-          <>
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            <div>
-              <p className="text-sm font-medium text-foreground">
-                {status.kind === 'redirecting'
-                  ? 'Returning to the desktop app…'
-                  : 'Complete your passkey prompt'}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Use Touch ID, Windows Hello, or your security key when prompted.
-              </p>
-            </div>
-          </>
-        )}
-      </div>
+      {status.kind === 'error' ? (
+        <AuthProgressStatus
+          kind="failed"
+          title="Sign-in failed"
+          lines={[status.message, 'You can close this window and try again from the desktop app.']}
+        />
+      ) : (
+        <AuthProgressStatus
+          kind="running"
+          title={status.kind === 'redirecting' ? 'Returning to the desktop app…' : 'Complete your passkey prompt'}
+          lines={['Use Touch ID, Windows Hello, or your security key when prompted.']}
+        />
+      )}
     </AuthLayout>
   );
 }
@@ -115,10 +100,7 @@ export default function PasskeyExternalPage() {
     <Suspense
       fallback={
         <AuthLayout>
-          <div className="flex flex-col items-center gap-4 py-6 text-center">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">Preparing passkey prompt…</p>
-          </div>
+          <AuthProgressStatus kind="running" title="Preparing passkey prompt…" />
         </AuthLayout>
       }
     >

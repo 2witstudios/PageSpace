@@ -3,15 +3,15 @@ import { MarketingLink } from '@/components/ui/MarketingLink';
 import { AgentBadge } from '@/components/shared/AgentBadge';
 import {
   V3_ACCENT,
-  V3_BUTTON_PRIMARY,
-  V3_BUTTON_SECONDARY,
-  V3_FINE,
-  V3_H1,
-  V3_LEAD,
+  V3_PRIMARY_BUTTON,
+  V3_SECONDARY_BUTTON,
+  V3_FINE_PRINT_BASE,
+  V3_HEADING,
+  V3_BODY,
   V3_LINK,
   V3_STRONG,
-  V3_TILE,
-} from '@/components/auth/authCardV3';
+  V3_ICON_BOX,
+} from '@/components/auth/auth-v3-styles';
 import type { InviteResolution } from '@/lib/auth/invite-resolver';
 
 interface InviteCardV3Props {
@@ -20,7 +20,7 @@ interface InviteCardV3Props {
 }
 
 const TERMS_LINE = (
-  <p className={V3_FINE}>
+  <p className={V3_FINE_PRINT_BASE}>
     By continuing, you agree to PageSpace’s{' '}
     <MarketingLink href="/terms" className={V3_LINK}>Terms</MarketingLink>
     {' '}and{' '}
@@ -65,12 +65,12 @@ export function InviteCardV3({ resolution, token }: InviteCardV3Props) {
   if (!resolution.ok) {
     return (
       <div>
-        <span className="mb-5 grid size-11 place-items-center rounded-xl bg-[oklch(0.15_0.01_220/0.05)] text-[oklch(0.48_0.015_220)]">{ICON_INVALID}</span>
-        <h1 className={V3_H1}>This invite is no longer valid</h1>
-        <p className={V3_LEAD}>
+        <span className="mb-5 grid size-11 place-items-center rounded-xl bg-muted text-muted-foreground">{ICON_INVALID}</span>
+        <h1 className={V3_HEADING}>This invite is no longer valid</h1>
+        <p className={V3_BODY}>
           The invitation link has expired or already been used. Ask the person who invited you to send a new one.
         </p>
-        <Link href="/auth/signin" className={`${V3_BUTTON_SECONDARY} mt-6`}>
+        <Link href="/auth/signin" className={`${V3_SECONDARY_BUTTON} mt-6`}>
           Go to sign in
         </Link>
       </div>
@@ -87,19 +87,19 @@ export function InviteCardV3({ resolution, token }: InviteCardV3Props) {
     const ctaLabel = data.isExistingUser ? 'Sign in to access' : 'Create account & access';
     return (
       <div>
-        <span className={V3_TILE}>{ICON_PAGE}</span>
-        <h1 className={V3_H1}>
+        <span className={V3_ICON_BOX}>{ICON_PAGE}</span>
+        <h1 className={V3_HEADING}>
           <span className={V3_ACCENT}>{data.inviterName}</span>
           <AgentBadge accountType={data.inviterAccountType} className="ml-2 align-middle" /> has shared a page with you
         </h1>
-        <p className={V3_LEAD}>
+        <p className={V3_BODY}>
           <strong className={V3_STRONG}>&ldquo;{data.pageTitle}&rdquo;</strong> in{' '}
           <strong className={V3_STRONG}>{data.driveName}</strong> was shared with{' '}
           <strong className={V3_STRONG}>{data.email}</strong>.
         </p>
         <div className="mt-[22px] mb-3.5">{TERMS_LINE}</div>
-        <Link href={ctaHref} className={V3_BUTTON_PRIMARY}>{ctaLabel}</Link>
-        <p className={`${V3_FINE} mt-3.5`}>
+        <Link href={ctaHref} className={V3_PRIMARY_BUTTON}>{ctaLabel}</Link>
+        <p className={`${V3_FINE_PRINT_BASE} mt-3.5`}>
           Not {data.email}? Sign out of any other account first, then return to this link.
         </p>
       </div>
@@ -113,20 +113,20 @@ export function InviteCardV3({ resolution, token }: InviteCardV3Props) {
     const ctaLabel = data.isExistingUser ? 'Sign in to connect' : 'Create account & connect';
     return (
       <div>
-        <span className={V3_TILE}>{ICON_CONNECTION}</span>
-        <h1 className={V3_H1}>
+        <span className={V3_ICON_BOX}>{ICON_CONNECTION}</span>
+        <h1 className={V3_HEADING}>
           <span className={V3_ACCENT}>{data.inviterName}</span>
           <AgentBadge accountType={data.inviterAccountType} className="ml-2 align-middle" /> wants to connect with you
         </h1>
-        <p className={V3_LEAD}>
+        <p className={V3_BODY}>
           This invitation was sent to <strong className={V3_STRONG}>{data.email}</strong>.
         </p>
         {data.message && (
-          <p className={`${V3_LEAD} italic`}>&ldquo;{data.message}&rdquo;</p>
+          <p className={`${V3_BODY} italic`}>&ldquo;{data.message}&rdquo;</p>
         )}
         <div className="mt-[22px] mb-3.5">{TERMS_LINE}</div>
-        <Link href={ctaHref} className={V3_BUTTON_PRIMARY}>{ctaLabel}</Link>
-        <p className={`${V3_FINE} mt-3.5`}>
+        <Link href={ctaHref} className={V3_PRIMARY_BUTTON}>{ctaLabel}</Link>
+        <p className={`${V3_FINE_PRINT_BASE} mt-3.5`}>
           Not {data.email}? Sign out of any other account first, then return to this link.
         </p>
       </div>
@@ -140,19 +140,19 @@ export function InviteCardV3({ resolution, token }: InviteCardV3Props) {
   const ctaLabel = data.isExistingUser ? 'Sign in to join' : 'Create account & join';
   return (
     <div>
-      <span className={V3_TILE}>{ICON_INVITE}</span>
-      <h1 className={V3_H1}>
+      <span className={V3_ICON_BOX}>{ICON_INVITE}</span>
+      <h1 className={V3_HEADING}>
         You’re invited to <span className={V3_ACCENT}>{data.driveName}</span>
       </h1>
-      <p className={V3_LEAD}>
+      <p className={V3_BODY}>
         <strong className={V3_STRONG}>{data.inviterName}</strong>
         <AgentBadge accountType={data.inviterAccountType} className="ml-1 align-middle" /> invited{' '}
         <strong className={V3_STRONG}>{data.email}</strong> to join as a{' '}
         <strong className={V3_STRONG}>{data.role.toLowerCase()}</strong>.
       </p>
       <div className="mt-[22px] mb-3.5">{TERMS_LINE}</div>
-      <Link href={ctaHref} className={V3_BUTTON_PRIMARY}>{ctaLabel}</Link>
-      <p className={`${V3_FINE} mt-3.5`}>
+      <Link href={ctaHref} className={V3_PRIMARY_BUTTON}>{ctaLabel}</Link>
+      <p className={`${V3_FINE_PRINT_BASE} mt-3.5`}>
         Not {data.email}? Sign out of any other account first, then return to this link.
       </p>
     </div>
