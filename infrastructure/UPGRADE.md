@@ -24,14 +24,22 @@ longer exist, and tenants get Imago from the web image they already run.
   change: its rule already sends every path on the tenant's host to web. **Do not upgrade a
   tenant to a build that has this section but not `TENANT_SENTRY_DSN` in
   `docker-compose.tenant.yml`:** it would report its errors to the control plane's Sentry
-  project. Run each command with the tenant's usual `docker compose -f … -p …` options:
+  project.
+
+  **For this release, do not use the control plane's upgrade endpoint
+  (`POST /api/tenants/:slug/upgrade`) or `tenant-stack.sh upgrade`.** Neither runs the database
+  migrations, so they would start the new web, realtime and processor on the old schema. Upgrade
+  each tenant by hand with the steps below, running each command with the tenant's usual
+  `docker compose -f … -p …` options:
   1. Append `IMAGO_ENABLED=true` to the tenant's `.env`, or `IMAGO_ENABLED=false` to keep that
      tenant on classic. `/imago` then answers 404 and steps 3 and 5 do not apply.
      Set `TENANT_SENTRY_DSN=<the tenants' Sentry DSN>` there too. Without it web, realtime and the
      processor do not start, so `tenant-stack.sh up` and `upgrade` and the control plane's
      provisioning and upgrades refuse to begin. Backups, `ps`, `logs` and `down` still work. The
      control plane needs it in its own environment to create new tenants; its own `SENTRY_DSN` is
-     never used for them.
+     never used for them. It covers errors from web's server, realtime and the processor only.
+     Browser errors go to the Sentry project built into the published web image
+     (`NEXT_PUBLIC_SENTRY_DSN`), for every tenant.
   2. Update `docker-compose.tenant.yml` to this release, then pull and migrate:
      `docker compose pull && docker compose run --rm migrate`. If the migration stops with
      `agent_workspaces drive backfill (0411)`, run step 3 (also on a tenant staying on classic),

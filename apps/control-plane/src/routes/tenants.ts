@@ -46,7 +46,12 @@ function classifyError(error: Error): { status: number; error: string } {
 function handleRouteError(error: unknown, request: FastifyRequest, reply: FastifyReply) {
   const classified = classifyError(error as Error)
   if (classified.status >= 500) {
-    request.log.error({ err: error }, classified.status === 500 ? 'unhandled route error' : 'control plane not configured')
+    const slug =
+      (request.params as { slug?: string } | undefined)?.slug ?? (request.body as { slug?: string } | undefined)?.slug
+    request.log.error(
+      { err: error, slug },
+      classified.status === 500 ? 'unhandled route error' : 'tenant Sentry DSN missing'
+    )
   }
   return reply.status(classified.status).send({ error: classified.error })
 }
