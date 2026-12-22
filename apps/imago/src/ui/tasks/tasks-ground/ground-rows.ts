@@ -24,6 +24,9 @@ export type GroundRow = {
   readonly people: readonly Assignee[];
   readonly due: string;
   readonly dueTone: DueTone | null;
+  /** The stored due and start instants, for the date picker; null for none. */
+  readonly dueDate: string | null;
+  readonly startDate: string | null;
 };
 
 export type GroundSectionName = 'Overdue' | 'Due this week' | 'Later';
@@ -57,6 +60,8 @@ export const groundRow = (task: DriveTaskResponse, today: string, driveNames?: R
     people: assigneesOf(task),
     due: dueLabel(task.dueDate, today),
     dueTone: dueToneOf(task.dueDate, today, done),
+    dueDate: task.dueDate,
+    startDate: task.startDate ?? null,
   };
 };
 

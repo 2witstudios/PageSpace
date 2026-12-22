@@ -12,6 +12,7 @@ const props = (overrides: Partial<RailRenderProps> = {}): RailRenderProps => ({
   items: railItems('drive-1'),
   tools: secondaryItems('drive-1'),
   more: moreItems('drive-1'),
+  moreMenu: { open: false, onToggle: () => {}, onPick: () => {} },
   settings: settingsItem('drive-1'),
   activeId: 'files',
   activeAt: 'page',

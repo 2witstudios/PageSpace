@@ -33,7 +33,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { InlineAdd } from '../../components/inline-add/inline-add';
 import { useTaskDragSensors } from '../drag-sensors/drag-sensors';
-import type { RenderTaskFields } from '../task-detail/task-row-fields';
+import { openTaskField, type RenderTaskFields } from '../task-detail/task-row-fields';
 import type { Task, TaskList, TaskStatus } from '../task-model/task';
 import { isDone, isDoneStatus } from '../task-tree/task-tree';
 import { browserStorage } from '../task-view/task-view';
@@ -474,6 +474,14 @@ export function BoardView({
     confirming,
     setConfirming,
     addSubtask: () => addSubtask(task),
+    // The card's own controls, drawn only where it may be edited and fields were given.
+    editField:
+      renderFields === undefined || !editable || task.homeList?.canEdit === false
+        ? null
+        : (field) => {
+            openMenu(null);
+            openTaskField(byData(root.current, 'task', task.id)?.querySelector('article'), field);
+          },
     remove: () => {
       openMenu(null);
       void actions.remove(task.id).then((result) => {

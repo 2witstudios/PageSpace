@@ -16,6 +16,7 @@ import { dispatch, transactions } from '../../store/transactions';
 import { taskHref } from '../task-object/task-route';
 import { useTaskList } from '../use-tasks/use-tasks';
 import { BoardView } from './board-view';
+import type { RenderTaskFields } from '../task-detail/task-row-fields';
 
 // The Board as a viewer gets it: BoardView over the real useTaskList and the
 // imago API client, against a fake apps/web that answers the task routes,
@@ -23,9 +24,9 @@ import { BoardView } from './board-view';
 
 const selectExpanded = (state: UiState) => state.resources.expandedTasks;
 
-type BoardProps = { readonly editable?: boolean; readonly reorderable?: boolean };
+type BoardProps = { readonly editable?: boolean; readonly reorderable?: boolean; readonly renderFields?: RenderTaskFields };
 
-function Board({ editable = true, reorderable = true }: BoardProps) {
+function Board({ editable = true, reorderable = true, renderFields }: BoardProps) {
   const { list, actions } = useTaskList('l1', 'Launch');
   const expandedIds = useUiState(selectExpanded);
   if (list === undefined) return null;
@@ -40,6 +41,7 @@ function Board({ editable = true, reorderable = true }: BoardProps) {
       toggleExpanded={(taskId) => dispatch(transactions.toggleTaskExpanded, taskId)}
       expand={(taskId) => dispatch(transactions.expandTask, taskId)}
       taskHref={(task) => taskHref('d1', task.pageId)}
+      renderFields={renderFields}
     />
   );
 }
@@ -874,4 +876,46 @@ describe('Board view', () => {
       },
     });
   });
+
+  test('priority, people and due date from a card’s menu (IMX-6.13)', async () => {
+    const opened: string[] = [];
+    // The card's own field controls, as TaskRowFields draws them: the menu opens these.
+    const renderFields: RenderTaskFields = (task) => (
+      <span>
+        {(['priority', 'assignees', 'due'] as const).map((field) => (
+          <button
+            key={field}
+            type="button"
+            data-field={field}
+            onKeyDown={(event) => opened.push(`${task.id} ${field} ${event.key}`)}
+            onClick={() => opened.push(`${task.id} ${field} click`)}
+          >
+            {field}
+          </button>
+        ))}
+      </span>
+    );
+    const { container } = await open(routes(), { renderFields });
+    click(container.querySelector('button[data-card-menu="z"]') as HTMLButtonElement);
+    const items = () => [...container.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const offered = items().map((item) => item.textContent);
+    click(items().find((item) => item.textContent === 'Assign…') as HTMLElement);
+    assert({
+      given: 'Book venue’s ⋯ menu on an editable card, then Assign… chosen',
+      should: 'offer the card’s fields beside Open, Add subtask and Delete, close, and open the card’s own people control with focus on it',
+      actual: {
+        offered,
+        open: container.querySelector('[role="menu"]'),
+        opened,
+        focused: document.activeElement?.getAttribute('data-field'),
+      },
+      expected: {
+        offered: ['Open', 'Set priority…', 'Assign…', 'Set due date…', 'Add subtask', 'Delete…'],
+        open: null,
+        opened: ['z assignees ArrowDown', 'z assignees click'],
+        focused: 'assignees',
+      },
+    });
+  });
 });
+

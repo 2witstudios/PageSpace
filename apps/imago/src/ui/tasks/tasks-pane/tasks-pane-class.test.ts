@@ -7,6 +7,8 @@ import {
   taskListRowTitleClass,
   tasksPaneMessageClass,
   taskViewCountClass,
+  taskGlanceItemClass,
+  taskGlanceLinkClass,
 } from './tasks-pane-class';
 
 const row = 'flex w-full cursor-pointer text-left text-sm no-underline transition-colors duration-120 ease-standard hover:no-underline flex-col gap-1 rounded-lg px-2 py-2';
@@ -47,3 +49,18 @@ describe('tasks pane classes', () => {
     });
   });
 });
+
+describe('editable Needs attention rows (IMX-6.13)', () => {
+  test('exact strings', () => {
+    assert({
+      given: 'a glance row whose fields are set in place, and its title link',
+      should: 'tint the row as one and let the title fill it, ahead of the fields',
+      actual: [taskGlanceItemClass, taskGlanceLinkClass],
+      expected: [
+        'group/row flex min-w-0 items-center gap-1 rounded-lg pr-1 text-ink-muted transition-colors duration-120 ease-standard hover:bg-surface-overlay hover:text-ink phone:text-ink',
+        'flex w-full cursor-pointer text-left text-sm no-underline transition-colors duration-120 ease-standard hover:no-underline h-8 min-w-0 flex-1 items-center px-2 text-inherit phone:h-phone-row',
+      ],
+    });
+  });
+});
+

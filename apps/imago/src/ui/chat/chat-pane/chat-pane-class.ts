@@ -10,13 +10,6 @@ export const chatPaneClass = (density: ChatDensity, placement?: ImagoPlace): str
   return `${column} bg-background`;
 };
 
-const threads: Readonly<Record<ChatDensity, string>> = {
-  roomy: 'mx-auto flex w-full max-w-thread flex-col gap-4 px-6 py-8',
-  dense: 'flex w-full flex-col gap-3 p-4',
-};
-
-export const chatThreadClass = (density: ChatDensity): string => threads[density];
-
 /**
  * The reused chat's host fills the pane at every density. Centring the host instead made its
  * scroller the centred column: the scrollbar sat mid-screen and the gutters did not scroll.
@@ -30,11 +23,5 @@ export const chatHostClass = 'h-full min-h-0';
 export const chatColumnClass = (density: ChatDensity): string =>
   density === 'roomy' ? 'mx-auto w-full max-w-imago-ground' : '';
 
-/** The thread scrolls; the header and composer stay put. */
-export const chatScrollClass = 'min-h-0 flex-1 overflow-y-auto';
-
-/** The invitation an empty conversation shows, centred in the thread. */
-export const chatEmptyClass = 'my-auto text-center text-ink-faint';
-
-/** What went wrong, above the composer. */
+/** What went wrong, above the chat. */
 export const chatNoticeClass = 'text-sm text-warn';
