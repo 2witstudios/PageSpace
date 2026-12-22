@@ -21,6 +21,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => h('div', { 'data-retained-org-surface': '' }, children) }));
 vi.mock('@/retained/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => h('div', { 'data-org-reauth-prompt': '' }) }));
 vi.mock('@/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => h('div', { 'data-org-lapse-banner': '' }) }));
+// The card's own suite proves when it shows; here it only has to be mounted once by the shell.
+vi.mock('../switch-notice/switch-notice', () => ({ SwitchNotice: () => h('div', { 'data-switch-notice-slot': '' }) }));
 
 // The URL is the shell's only input besides the store. Next's router is the
 // seam: a navigation is a new pathname with the same layout still mounted.
@@ -404,6 +406,22 @@ describe('Shell', () => {
         should: 'mount each org security surface once without the classic layout',
         actual: [container.querySelectorAll('[data-org-reauth-prompt]').length, container.querySelectorAll('[data-org-lapse-banner]').length],
         expected: [1, 1],
+      });
+    }
+  });
+
+  test('IMX-1.8 mounts the one-time switch notice once, on every stage', () => {
+    render();
+    for (const pathname of ['/drive-1', '/account', '/dm/c1']) {
+      navigate(pathname);
+      assert({
+        given: `the shell at ${pathname}`,
+        should: "mount the switch notice once, in the stage's banner slot rather than floating over the frame",
+        actual: [
+          container.querySelectorAll('[data-switch-notice-slot]').length,
+          container.querySelector('[data-slot="stage"] > [data-switch-notice-slot]') !== null,
+        ],
+        expected: [1, true],
       });
     }
   });

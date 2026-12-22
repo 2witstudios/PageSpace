@@ -1,0 +1,2 @@
+- **The new PageSpace tells you what changed.** On your first visit after the switch, one card links a post on [what changed](https://pagespace.ai/blog/the-new-pagespace) and a [Where did X go?](https://pagespace.ai/docs/where-did-it-go) page that maps every place in the old interface to its new home. Dismiss it once and it stays gone on every device; people new to PageSpace never see it.
+- **Settings stay in the new interface.** Agent accounts, and the Imago agent's **Manage credentials** link, now open inside the new PageSpace instead of sending you to the classic one.

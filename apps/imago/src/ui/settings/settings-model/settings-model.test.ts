@@ -1,7 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import {
-  accountLinks,
   driveActions,
   driveEndpoint,
   driveOf,
@@ -165,30 +164,6 @@ describe('imagoAccessOf', () => {
         imagoAccessOf({ error: 'You can only set Imago access for a drive you can access' }),
       ],
       expected: [{ enabled: true }, { enabled: false }, null],
-    });
-  });
-});
-
-describe('accountLinks', () => {
-  test('with billing', () => {
-    assert({
-      given: 'a deployment that bills in the app',
-      should: "link account, billing and connections to classic's settings pages",
-      actual: accountLinks({ billing: true }).map(({ label, href }) => [label, href]),
-      expected: [
-        ['Account', '/settings/account'],
-        ['Billing', '/settings/billing'],
-        ['Connections', '/settings/integrations'],
-      ],
-    });
-  });
-
-  test('without billing', () => {
-    assert({
-      given: 'a tenant or on-prem deployment, where classic hides billing',
-      should: 'leave billing out',
-      actual: accountLinks({ billing: false }).map(({ label }) => label),
-      expected: ['Account', 'Connections'],
     });
   });
 });

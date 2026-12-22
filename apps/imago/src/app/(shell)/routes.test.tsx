@@ -4,7 +4,6 @@ import { beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ReactNode, ReactElement } from 'react';
-import { ClassicHandoff } from '@/ui/files/classic-handoff/classic-handoff';
 import { FileObject } from '@/ui/files/file-object/file-object';
 import { PageObject } from '@/ui/files/page-object/page-object';
 
@@ -247,7 +246,7 @@ describe('the stage routes', () => {
     });
   });
 
-  test('native object routes keep the page gate and omit classic handoffs', async () => {
+  test('native object routes keep the page gate and native dispatch', async () => {
     getViewer.mockResolvedValue(viewer);
     const { default: FilesPage } = await import('./[driveId]/files/[pageId]/page');
     const element = await FilesPage(props()) as ReactElement<{ children: ReactElement<{ children: ReactElement }> }>;
@@ -256,7 +255,7 @@ describe('the stage routes', () => {
     const channel = await ChannelPage(props());
     assert({ given: 'a channel object route', should: 'use native dispatch behind the same page gate', actual: channel.type === PageObject, expected: true });
     const fileObject = element.props.children;
-    assert({ given: 'the file content slot', should: 'keep folders and native page dispatch, without handoffs', actual: fileObject.type === FileObject && fileObject.props.children.type !== ClassicHandoff, expected: true });
+    assert({ given: 'the file content slot', should: 'keep folders and native page dispatch', actual: fileObject.type === FileObject, expected: true });
   });
 
   test('every route keeps the auth gate', async () => {

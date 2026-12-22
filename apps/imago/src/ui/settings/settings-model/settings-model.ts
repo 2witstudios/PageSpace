@@ -115,35 +115,3 @@ export const membersFrom = (body: unknown): readonly Member[] | null => {
 /** The viewer's Imago access from the imago-access route; null for an error body. */
 export const imagoAccessOf = (body: unknown): ImagoAccess | null =>
   isRecord(body) && typeof body.enabled === 'boolean' ? { enabled: body.enabled } : null;
-
-export type AccountLink = {
-  readonly id: 'account' | 'billing' | 'connections';
-  readonly label: string;
-  readonly detail: string;
-  /** Classic's settings page: root-relative, outside imago's basePath. */
-  readonly href: string;
-};
-
-/**
- * The account object's ways into classic settings. Billing shows only
- * where classic shows it (isBillingEnabled: cloud).
- */
-export const accountLinks = ({ billing }: { readonly billing: boolean }): readonly AccountLink[] => [
-  { id: 'account', label: 'Account', detail: 'Your profile, email and sign-in', href: '/settings/account' },
-  ...(billing
-    ? [
-        {
-          id: 'billing',
-          label: 'Billing',
-          detail: 'Subscription, payment methods and invoices',
-          href: '/settings/billing',
-        } as const,
-      ]
-    : []),
-  {
-    id: 'connections',
-    label: 'Connections',
-    detail: 'External services your agents can use',
-    href: '/settings/integrations',
-  },
-];

@@ -69,6 +69,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/docs",
     "/docs/getting-started",
     "/docs/core-concepts",
+    "/docs/where-did-it-go",
     // Page Types
     "/docs/page-types",
     "/docs/page-types/document",

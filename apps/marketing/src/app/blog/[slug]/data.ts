@@ -21,6 +21,41 @@ export function formatDate(dateString: string): string {
 }
 
 export const blogPosts: Record<string, BlogPost> = {
+  "the-new-pagespace": {
+    slug: "the-new-pagespace",
+    title: "One Screen for Your Pages, Messages and AI",
+    description:
+      "PageSpace has a new interface. Here is what changed, why we rebuilt it around one assistant that sits beside your work, and where to find everything you used before.",
+    content: `
+## The assistant used to live in a drawer
+
+You had a document open in the middle, the page tree on the left, and the AI in a sidebar on the right that you opened when you remembered it was there. Channels were somewhere else. Tasks had their own dashboard. Every switch between them was a trip.
+
+The next time you open PageSpace, that layout is gone.
+
+## What you see now
+
+Down the left edge runs one rail: your drive at the top, then **Chat**, **Pages**, **Messages** and **Tasks**, with **Calendar** and **Console** below a divider. Pick one and its list opens beside the rail: the page tree, your channels and DMs, your task lists. Whatever you open lands in the middle, in tabs, so a document, a sheet and a channel can sit one click apart.
+
+**Imago**, your assistant, sits beside every page. It already knows what you have open, so "summarize this" or "turn these notes into tasks" needs no copying and pasting. Imago itself is a page in your Home drive, so its conversations sit with the rest of your work.
+
+Settings moved behind your avatar. **⌘K** (Ctrl-K on Windows and Linux) opens search from anywhere. It starts in the drive you are in; pick **All workspaces** to search every drive.
+
+## Nothing you made moved
+
+Your drives, pages, permissions, channels, DMs, tasks and agents are exactly where they were. Links to the old interface, in emails, bookmarks and your own documents, open the same place in the new one.
+
+If you are looking for something specific, [Where did X go?](/docs/where-did-it-go) maps every place in the old interface to its new home: the dashboard, the sidebars, drive settings, account settings, and the rest.
+
+## If you miss the old one
+
+For a while the old interface stays one click away: click your avatar, then **Classic PageSpace**. It will go away once the new one covers everything people still reach for it to do, so if you find yourself going back, [tell us what for](/contact). That is the list we are working from.
+    `,
+    author: "Jono",
+    date: "2026-12-21",
+    readTime: "2 min read",
+    category: "Product",
+  },
   "an-account-of-their-own": {
     slug: "an-account-of-their-own",
     title: "An Account of Their Own: Identity and Memory for AI Agents",

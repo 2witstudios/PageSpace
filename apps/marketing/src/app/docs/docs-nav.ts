@@ -51,6 +51,7 @@ export const docsNav: NavSection[] = [
       { title: "Overview", href: "/docs" },
       { title: "Quick Start", href: "/docs/getting-started", icon: Book },
       { title: "Core Concepts", href: "/docs/core-concepts", icon: Blocks },
+      { title: "Where Did X Go?", href: "/docs/where-did-it-go", icon: Search },
     ],
   },
   {
