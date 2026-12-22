@@ -26,8 +26,10 @@ import { join, relative } from 'node:path';
 const WEB_SRC = join(import.meta.dirname, '../../../../..');
 
 // Imago's retained copy has its own store, facade and drain, so the same rules hold for each.
-const TREES = ['', 'imago/retained/'];
-const DRAIN_HOOKS = TREES.map((tree) => `${tree}lib/ai/shared/hooks/useQueuedSends.ts`);
+const DRAIN_HOOKS = [
+  'lib/ai/shared/hooks/useQueuedSends.ts',
+  'imago/retained/lib/ai/shared/hooks/useQueuedSends.ts',
+];
 
 const isComment = (line: string): boolean =>
   line.startsWith('//') || line.startsWith('*') || line.startsWith('/*');
@@ -81,7 +83,7 @@ describe('queued dispatch never while live', () => {
   });
 
   it('shiftQueuedSend has no callers outside the store, the facade, and the end-event drain', () => {
-    const ALLOWED = new Set(TREES.flatMap((tree) => [
+    const ALLOWED = new Set([
       'stores/conversationMessages/applyQueuedSends.ts',
       'stores/useConversationMessagesStore.ts',
       'hooks/conversationMessagesActions.ts',
@@ -89,7 +91,12 @@ describe('queued dispatch never while live', () => {
       'stores/conversationMessages/__tests__/queuedSends.test.ts',
       'lib/ai/shared/hooks/__tests__/useQueuedSends.test.tsx',
       'lib/ai/shared/hooks/__tests__/queued-dispatch-never-while-live.test.ts',
-    ].map((file) => `${tree}${file}`)));
+      // Imago's store, facade and drain, and the drain's test.
+      'imago/retained/stores/useConversationMessagesStore.ts',
+      'imago/retained/hooks/conversationMessagesActions.ts',
+      'imago/retained/lib/ai/shared/hooks/useQueuedSends.ts',
+      'imago/retained/lib/ai/shared/hooks/__tests__/useQueuedSends.test.tsx',
+    ]);
 
     const offenders: string[] = [];
     const walk = (dir: string): void => {
