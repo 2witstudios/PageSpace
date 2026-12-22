@@ -1,9 +1,9 @@
 'use client';
 
 import React, { memo } from 'react';
-import { usePageNavigation } from '@/retained/hooks/usePageNavigation';
+import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 import { Bot, ExternalLink, MessageSquare } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 
 export interface AgentInfo {
   pageId: string;

@@ -4,14 +4,14 @@ import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
 import { SearchIcon } from "lucide-react"
 
-import { cn } from "@/retained/lib/utils/index"
+import { cn } from "@/imago/retained/lib/utils/index"
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "@/retained/components/ui/dialog"
+} from "@/imago/retained/components/ui/dialog"
 
 function Command({
   className,

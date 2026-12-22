@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { renderErrorState } from '@/ui/frame/edge-state/edge-state.render';
+import { renderErrorState } from '@/imago/ui/frame/edge-state/edge-state.render';
 
 export type ShellErrorProps = {
   readonly error: Error & { readonly digest?: string };

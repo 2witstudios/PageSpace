@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { getViewer } from '@/lib/auth/get-viewer';
-import { TaskObject } from '@/ui/tasks/task-object/task-object';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
+import { TaskObject } from '@/imago/ui/tasks/task-object/task-object';
 
 type Props = { readonly params: Promise<{ driveId: string; pageId: string }> };
 

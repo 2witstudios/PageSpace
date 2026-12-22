@@ -8,10 +8,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/retained/components/ui/alert-dialog";
-import { Input } from "@/retained/components/ui/input";
-import { Label } from "@/retained/components/ui/label";
-import { Alert, AlertDescription } from "@/retained/components/ui/alert";
+} from "@/imago/retained/components/ui/alert-dialog";
+import { Input } from "@/imago/retained/components/ui/input";
+import { Label } from "@/imago/retained/components/ui/label";
+import { Alert, AlertDescription } from "@/imago/retained/components/ui/alert";
 import { AlertTriangle } from "lucide-react";
 
 interface DeleteDriveDialogProps {

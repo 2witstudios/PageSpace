@@ -11,15 +11,15 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
-import { RadioGroup, RadioGroupItem } from '@/retained/components/ui/radio-group';
-import { Label } from '@/retained/components/ui/label';
-import { Badge } from '@/retained/components/ui/badge';
-import { Switch } from '@/retained/components/ui/switch';
-import { fetchWithAuth, post } from '@/retained/lib/auth/auth-fetch';
-import type { AiUndoPreview, UndoMode } from '@/retained-adapters/ui-contracts';
-import { createClientLogger } from '@/retained/lib/logging/client-logger';
-import { getBrowserSessionId } from '@/retained/lib/ai/core/browser-session-id';
+} from '@/imago/retained/components/ui/alert-dialog';
+import { RadioGroup, RadioGroupItem } from '@/imago/retained/components/ui/radio-group';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
+import type { AiUndoPreview, UndoMode } from '@/imago/retained-adapters/ui-contracts';
+import { createClientLogger } from '@/imago/retained/lib/logging/client-logger';
+import { getBrowserSessionId } from '@/imago/retained/lib/ai/core/browser-session-id';
 
 const logger = createClientLogger({ namespace: 'rollback', component: 'UndoAiChangesDialog' });
 

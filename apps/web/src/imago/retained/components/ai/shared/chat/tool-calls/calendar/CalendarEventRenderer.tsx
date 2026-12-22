@@ -1,7 +1,7 @@
 'use client';
 
 import React, { memo } from 'react';
-import { useRouter } from '@/retained-adapters/navigation';
+import { useRouter } from '@/imago/retained-adapters/navigation';
 import {
   CalendarDays,
   Clock,
@@ -13,7 +13,7 @@ import {
   CheckCircle,
   ExternalLink,
 } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { calendarEventHref, eventColorDot, formatEventRange, rsvpColor } from './calendar-utils';
 
 export interface CalendarEventAttendee {

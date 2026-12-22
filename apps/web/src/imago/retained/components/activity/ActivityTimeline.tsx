@@ -1,12 +1,12 @@
 'use client';
 
 import { Activity, Loader2 } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 import { ActivityItem, type RollbackContext } from './ActivityItem';
 import { ActivityGroupItem } from './ActivityGroupItem';
 import { groupActivitiesByDate, groupConsecutiveActivities } from './utils';
 import type { ActivityLog, Pagination } from './types';
-import type { ActivityActionResult } from '@/retained/types/activity-actions';
+import type { ActivityActionResult } from '@/imago/retained/types/activity-actions';
 
 interface ActivityTimelineProps {
   activities: ActivityLog[];

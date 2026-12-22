@@ -2,7 +2,7 @@
 
 import { createContext, useContext } from 'react';
 import type { TaskItem, TaskStatusConfig } from './task-list-types';
-import type { TaskWriteMachinery } from '@/retained/lib/tasks/task-write-machinery';
+import type { TaskWriteMachinery } from '@/imago/retained/lib/tasks/task-write-machinery';
 import type { TaskNodePath } from './task-tree-core';
 
 /**

@@ -1,7 +1,7 @@
 // The read marks a channel or DM row's menu sets, through imago's API client, on the routes
 // apps/web already answers. Access is decided there.
 
-import type { ApiClient } from '@/api/client';
+import type { ApiClient } from '@/imago/api/client';
 
 const segment = encodeURIComponent;
 

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import { parseSheetContentSafe, sanitizeSheetData, type SheetData } from '@pagespace/lib/sheets/sheet';
-import { useDocument } from '@/retained/hooks/useDocument';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import type { PageEventPayload } from '@/retained-adapters/ui-contracts';
+import { useDocument } from '@/imago/retained/hooks/useDocument';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import type { PageEventPayload } from '@/imago/retained-adapters/ui-contracts';
 import { shouldApplyServerContent } from '../core/sync';
 
 /**

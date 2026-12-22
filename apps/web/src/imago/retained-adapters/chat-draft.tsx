@@ -1,8 +1,8 @@
 'use client';
 
 import { createContext, useCallback, useContext, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { getUiState, useUiState } from '@/ui/store/store';
-import { dispatch, transactions } from '@/ui/store/transactions';
+import { getUiState, useUiState } from '@/imago/ui/store/store';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { ChatAttachmentsProvider } from './chat-attachments';
 
 type ChatDraft = readonly [string, Dispatch<SetStateAction<string>>];

@@ -1,5 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
-const classic = new URL('../../web/src/lib/ai/tools/', import.meta.url);
+const classic = new URL('../src/lib/ai/tools/', import.meta.url);
 const coreSource = await readFile(new URL('sandbox-tools.ts', classic), 'utf8');
 const core = coreSource.match(/export const SANDBOX_CORE_TOOL_NAMES: readonly string\[\] = (\[[^;]+\]);/);
 if (!core) throw new Error('Classic tool-name declaration changed');
@@ -15,5 +15,5 @@ for (const group of groups) {
   gitNames.push(...names);
 }
 // UI filtering needs names, never executors or their server dependencies.
-await writeFile(new URL('../src/retained-adapters/tool-metadata.ts', import.meta.url),
+await writeFile(new URL('../src/imago/retained-adapters/tool-metadata.ts', import.meta.url),
   `/** Generated from classic tool registries by build-tool-metadata.ts. */\nexport const SANDBOX_CORE_TOOL_NAMES: readonly string[] = ${JSON.stringify(coreNames)};\nexport const SANDBOX_GIT_TOOL_NAMES: readonly string[] = ${JSON.stringify(gitNames)};\n`);

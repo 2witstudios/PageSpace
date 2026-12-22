@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { ReactNode } from 'react';
 import { renderErrorState } from '../../frame/edge-state/edge-state.render';
 import type { MemberGroup } from './members-roster';

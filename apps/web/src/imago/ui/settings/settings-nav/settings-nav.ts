@@ -1,4 +1,4 @@
-import type { BillingChannel } from '@/retained/lib/billing/billing-visibility';
+import type { BillingChannel } from '@/imago/retained/lib/billing/billing-visibility';
 
 /** One row of a settings nav pane (SPEC v3 "Settings navs (fixed order)"). */
 export type NavItem = { readonly label: string; readonly href: string };

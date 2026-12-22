@@ -1,6 +1,6 @@
 import { describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import type { ApiClient } from '@/api/client';
+import type { ApiClient } from '@/imago/api/client';
 import { addFavorite, bulkTrash, favoriteIdOf, pageActionPaths, removeFavorite, setHomePage, setPageProtected } from './page-actions-api';
 
 const fakeClient = (responses: Record<string, unknown> = {}) => {

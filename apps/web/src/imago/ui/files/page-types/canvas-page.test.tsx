@@ -3,19 +3,19 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { act } from 'react';
 import { click, mount, unmountAll } from '../../test-support/dom';
-import { usePublishStatusStore, EMPTY_PUBLISH_SETTINGS, type PublishStatus } from '@/retained/stores/usePublishStatusStore';
-import type { TreePage } from '@/retained/hooks/usePageTree';
+import { usePublishStatusStore, EMPTY_PUBLISH_SETTINGS, type PublishStatus } from '@/imago/retained/stores/usePublishStatusStore';
+import type { TreePage } from '@/imago/retained/hooks/usePageTree';
 
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: () => new Promise(() => undefined) }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: () => new Promise(() => undefined) }));
 const navigation = vi.hoisted(() => ({ tab: null as string | null, canEdit: true, replace: vi.fn() }));
-vi.mock('@/retained-adapters/navigation', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({
   useParams: () => ({ driveId: 'd1' }),
   usePathname: () => '/d1/files/p1',
   useRouter: () => ({ replace: navigation.replace }),
   useSearchParams: () => new URLSearchParams(navigation.tab === null ? '' : `tab=${navigation.tab}`),
 }));
-vi.mock('@/retained/hooks/usePermissions', () => ({
+vi.mock('@/imago/retained/hooks/usePermissions', () => ({
   usePermissions: () => ({ permissions: { canView: true, canEdit: navigation.canEdit, canShare: false, canDelete: false } }),
 }));
 

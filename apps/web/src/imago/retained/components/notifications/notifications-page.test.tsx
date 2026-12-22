@@ -2,9 +2,9 @@
 import { act } from 'react';
 import { afterAll, afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
-import { useNotificationStore } from '@/retained/stores/useNotificationStore';
-import type { StoredNotification } from '@/retained/lib/notifications/notification-groups';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { useNotificationStore } from '@/imago/retained/stores/useNotificationStore';
+import type { StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';
 import NotificationsPage from './notifications-page';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
@@ -12,8 +12,8 @@ const patch = vi.hoisted(() => vi.fn());
 const del = vi.hoisted(() => vi.fn());
 const push = vi.hoisted(() => vi.fn());
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth, patch, del }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth, patch, del }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push }) }));
 
 // A fixed midday clock so "22 minutes ago" and the Today/Yesterday groups do not depend on when the suite runs.
 vi.useFakeTimers({ toFake: ['Date'] });

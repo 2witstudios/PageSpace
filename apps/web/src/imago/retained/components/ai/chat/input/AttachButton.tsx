@@ -6,8 +6,8 @@ import {
   Tooltip,
   TooltipTrigger,
   TooltipContent,
-} from '@/retained/components/ui/tooltip';
-import { cn } from '@/retained/lib/utils';
+} from '@/imago/retained/components/ui/tooltip';
+import { cn } from '@/imago/retained/lib/utils';
 
 interface AttachButtonProps {
   onFiles: (files: File[]) => void;

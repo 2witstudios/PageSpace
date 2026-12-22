@@ -2,8 +2,8 @@
 
 import { useCallback } from 'react';
 import useSWR from 'swr';
-import { useApiClient } from '@/api/swr-provider';
-import type { ApiClient } from '@/api/client';
+import { useApiClient } from '@/imago/api/swr-provider';
+import type { ApiClient } from '@/imago/api/client';
 
 /**
  * Decides whether first-run onboarding should be shown (apps/web's

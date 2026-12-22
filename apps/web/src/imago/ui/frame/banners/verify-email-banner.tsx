@@ -1,10 +1,10 @@
 'use client';
 
 import { useState, useSyncExternalStore } from 'react';
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import useSWR from 'swr';
 import { toast } from 'sonner';
-import { useApiClient } from '@/api/swr-provider';
+import { useApiClient } from '@/imago/api/swr-provider';
 import { ME, profileFrom } from '../avatar-menu/avatar-menu';
 import { bannerActionClass } from './banner-slot.render';
 import { bannerPriority, type Banner } from './banner-registry';

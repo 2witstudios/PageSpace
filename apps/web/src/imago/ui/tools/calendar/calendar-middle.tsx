@@ -1,8 +1,8 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { CalendarView, type EmbeddedCalendarState } from '@/retained/components/calendar/CalendarView';
-import { useCalendarFilterStore } from '@/retained/stores/useCalendarFilterStore';
+import { CalendarView, type EmbeddedCalendarState } from '@/imago/retained/components/calendar/CalendarView';
+import { useCalendarFilterStore } from '@/imago/retained/stores/useCalendarFilterStore';
 import { CalendarToolbar } from './calendar-toolbar';
 import { formatCalendarDate, stepCalendarDate } from './calendar-state';
 import { useCalendarState } from './use-calendar-state';

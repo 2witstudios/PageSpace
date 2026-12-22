@@ -1,4 +1,4 @@
-import type { PendingStream } from '@/retained/stores/usePendingStreamsStore';
+import type { PendingStream } from '@/imago/retained/stores/usePendingStreamsStore';
 
 /**
  * Drops any pending stream whose `messageId` already appears in the local

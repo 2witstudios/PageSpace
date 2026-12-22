@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
-import type { VoiceTarget } from '@/retained/lib/ai/realtime/voice-target';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
+import type { VoiceTarget } from '@/imago/retained/lib/ai/realtime/voice-target';
 import { ImagoVoiceCallToggle } from './ImagoVoiceCallToggle';
 
 const session = vi.hoisted(() => ({
@@ -11,7 +11,7 @@ const session = vi.hoisted(() => ({
   stop: vi.fn(),
 }));
 
-vi.mock('@/retained/contexts/VoiceSessionContext', () => ({
+vi.mock('@/imago/retained/contexts/VoiceSessionContext', () => ({
   useVoiceSession: () => session.state,
   useVoiceSessionControls: () => ({ start: session.start, stop: session.stop }),
 }));

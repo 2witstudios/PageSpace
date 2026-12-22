@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import useSWR, { type SWRConfiguration } from 'swr';
-import { fetchJSON } from '@/retained/lib/auth/auth-fetch';
+import { fetchJSON } from '@/imago/retained/lib/auth/auth-fetch';
 import type { DevPreviewServiceState } from '@pagespace/lib/services/sandbox/preview/dev-preview-core';
 import type { DevPreviewStatus } from '@pagespace/lib/services/sandbox/preview/dev-preview-status';
 

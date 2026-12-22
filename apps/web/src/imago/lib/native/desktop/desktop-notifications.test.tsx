@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { cleanup, render } from '@testing-library/react';
 import { SWRConfig } from 'swr';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
-import { fakeRealtime } from '@/ui/test-support/fake-realtime';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
+import { fakeRealtime } from '@/imago/ui/test-support/fake-realtime';
 
 const spies = vi.hoisted(() => ({
   push: vi.fn(),
@@ -14,9 +14,9 @@ const spies = vi.hoisted(() => ({
   preference: { level: 'all', isSaved: true },
   stored: [] as { id: string; isRead: boolean }[],
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: spies.push }) }));
-vi.mock('@/retained/hooks/useToastPreferences', () => ({ useToastPreferences: () => spies.preference }));
-vi.mock('@/retained/stores/useNotificationStore', () => {
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: spies.push }) }));
+vi.mock('@/imago/retained/hooks/useToastPreferences', () => ({ useToastPreferences: () => spies.preference }));
+vi.mock('@/imago/retained/stores/useNotificationStore', () => {
   const state = () => ({ handleNotificationRead: spies.read, notifications: spies.stored });
   return { useNotificationStore: Object.assign((select: (value: ReturnType<typeof state>) => unknown) => select(state()), { getState: state }) };
 });

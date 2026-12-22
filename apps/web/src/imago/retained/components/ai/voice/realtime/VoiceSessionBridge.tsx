@@ -1,16 +1,16 @@
 'use client';
 
 import { useEffect } from 'react';
-import { usePathname } from '@/retained-adapters/navigation';
+import { usePathname } from '@/imago/retained-adapters/navigation';
 
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useVoiceBinding } from '@/retained/hooks/voice/useVoiceBinding';
-import { useVoiceRebindStore } from '@/retained/stores/useVoiceRebindStore';
-import { useVoiceSession, useVoiceSessionControls } from '@/retained/contexts/VoiceSessionContext';
-import { resolveLocationContext } from '@/retained/lib/ai/shared/resolveLocationContext';
-import { toVoiceLocationContext } from '@/retained/lib/ai/realtime/voice-location';
-import { rebindAction } from '@/retained/lib/ai/realtime/voice-rebind';
-import { describeCall, isCallLive } from '@/retained/lib/ai/realtime/call-chrome';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useVoiceBinding } from '@/imago/retained/hooks/voice/useVoiceBinding';
+import { useVoiceRebindStore } from '@/imago/retained/stores/useVoiceRebindStore';
+import { useVoiceSession, useVoiceSessionControls } from '@/imago/retained/contexts/VoiceSessionContext';
+import { resolveLocationContext } from '@/imago/retained/lib/ai/shared/resolveLocationContext';
+import { toVoiceLocationContext } from '@/imago/retained/lib/ai/realtime/voice-location';
+import { rebindAction } from '@/imago/retained/lib/ai/realtime/voice-rebind';
+import { describeCall, isCallLive } from '@/imago/retained/lib/ai/realtime/call-chrome';
 
 /**
  * The two things that must happen to a live call while nobody is looking at it.

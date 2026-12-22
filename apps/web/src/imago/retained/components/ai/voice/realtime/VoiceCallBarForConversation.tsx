@@ -1,7 +1,7 @@
 'use client';
 
-import { useVoiceSession } from '@/retained/contexts/VoiceSessionContext';
-import { isCallOnConversation } from '@/retained/lib/ai/realtime/voice-binding';
+import { useVoiceSession } from '@/imago/retained/contexts/VoiceSessionContext';
+import { isCallOnConversation } from '@/imago/retained/lib/ai/realtime/voice-binding';
 import { VoiceCallBar } from './VoiceCallBar';
 
 export interface VoiceCallBarForConversationProps {

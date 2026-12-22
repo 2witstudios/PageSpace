@@ -4,7 +4,7 @@ import { ESLint } from 'eslint';
 import { beforeAll, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 
-const cwd = dirname(dirname(fileURLToPath(import.meta.url)));
+const cwd = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const eslint = new ESLint({ cwd, overrideConfigFile: 'eslint.config.mjs' });
 
 const tailwindRules = async (code: string, filePath: string) => {
@@ -17,7 +17,7 @@ const tailwindRules = async (code: string, filePath: string) => {
 const lintMarkup = (classes: string) =>
   tailwindRules(
     `export const Probe = () => <div className="${classes}" />;\n`,
-    'src/ui/probe.tsx',
+    'src/imago/ui/probe.tsx',
   );
 
 // The first lintText through better-tailwindcss loads the Tailwind design
@@ -28,12 +28,12 @@ const WARM_UP_TIMEOUT_MS = 60_000;
 
 // Token-locked Tailwind lint rules (ADR 0028 in myimago, ported for IMG-2.1).
 // Every test is a negative control for one rule except the first.
-describe('apps/imago ESLint: token-locked Tailwind', () => {
+describe('Imago ESLint: token-locked Tailwind', () => {
   beforeAll(async () => {
     await lintMarkup('flex');
     await tailwindRules(
       "const base = 'flex';\n",
-      'src/ui/components/warm/warm-class.ts',
+      'src/imago/ui/components/warm/warm-class.ts',
     );
   }, WARM_UP_TIMEOUT_MS);
 
@@ -139,13 +139,59 @@ describe('apps/imago ESLint: token-locked Tailwind', () => {
           '  `${base} ${tones[tone]}`;',
           '',
         ].join('\n'),
-        'src/ui/components/probe/probe-class.ts',
+        'src/imago/ui/components/probe/probe-class.ts',
       ),
       expected: [
         'better-tailwindcss/no-restricted-classes',
         'better-tailwindcss/no-unknown-classes',
         'better-tailwindcss/no-restricted-classes',
       ],
+    });
+  });
+
+  test('scope', async () => {
+    const violations = 'export const Probe = () => <div className="w-[10px] bg-red-500 dark:p-4" />;\n';
+    assert({
+      given: "classic code using classes Imago's token lock rejects",
+      should: 'report nothing: the lock covers Imago only',
+      actual: await tailwindRules(violations, 'src/components/probe.tsx'),
+      expected: [],
+    });
+
+    assert({
+      given: "the same classes in one of Imago's route files",
+      should: 'report them',
+      actual: (await tailwindRules(violations, 'src/app/(imago)/imago/probe.tsx')).length > 0,
+      expected: true,
+    });
+  });
+});
+
+describe('Imago ESLint: paths relative to /imago', () => {
+  const restrictedImports = async (code: string, filePath: string) => {
+    const [result] = await eslint.lintText(code, { filePath });
+    return result.messages.filter(({ ruleId }) => ruleId === 'no-restricted-imports').length;
+  };
+  const code = [
+    "import Link from 'next/link';",
+    "import { notFound, usePathname } from 'next/navigation';",
+    'export const probe = [Link, notFound, usePathname];',
+    '',
+  ].join('\n');
+
+  test("Next's own link and path hooks", async () => {
+    assert({
+      given: 'an Imago module importing next/link and usePathname',
+      should: 'report both, since neither knows the mount point (notFound is fine)',
+      actual: await restrictedImports(code, 'src/imago/ui/probe.ts'),
+      expected: 2,
+    });
+
+    assert({
+      given: 'a classic module importing them',
+      should: 'report nothing',
+      actual: await restrictedImports(code, 'src/components/probe.ts'),
+      expected: 0,
     });
   });
 });

@@ -3,10 +3,10 @@ import {
   abortActiveStreamByConversation,
   abortActiveStreamByMessageId,
   reportAbortOutcome,
-} from '@/retained/lib/ai/core/client';
-import { ABORT_SETTLE_TIMEOUT_MS } from '@/retained/lib/ai/core/stream-horizons';
-import { decideStopAction } from '@/retained/lib/ai/streams/decideStopAction';
-import type { ActiveStream } from '@/retained/lib/ai/streams/selectActiveStream';
+} from '@/imago/retained/lib/ai/core/client';
+import { ABORT_SETTLE_TIMEOUT_MS } from '@/imago/retained/lib/ai/core/stream-horizons';
+import { decideStopAction } from '@/imago/retained/lib/ai/streams/decideStopAction';
+import type { ActiveStream } from '@/imago/retained/lib/ai/streams/selectActiveStream';
 
 /**
  * How long the "Stopping…" affordance may stay up with no resolution before it releases itself.

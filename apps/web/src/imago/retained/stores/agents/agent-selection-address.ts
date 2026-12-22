@@ -1,5 +1,5 @@
-import { withAllDrives } from '@/ui/frame/drives/section-scope';
-import { imagoHref } from '@/retained-adapters/navigation';
+import { withAllDrives } from '@/imago/ui/frame/drives/section-scope';
+import { imagoHref } from '@/imago/retained-adapters/navigation';
 
 /**
  * Where an agent selection is mirrored in the address bar. A drive's Console has its own route;

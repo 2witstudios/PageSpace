@@ -14,8 +14,8 @@ import {
 } from 'lucide-react';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { getPageTypeIconName } from '@pagespace/lib/content/page-types.config';
-import { useImagoPageId } from '@/ui/chat/use-chat-data/use-chat-data';
-import { ImagoOrb } from '@/ui/metal/imago-orb/imago-orb';
+import { useImagoPageId } from '@/imago/ui/chat/use-chat-data/use-chat-data';
+import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
 
 interface PageTypeIconProps {
   type: PageType;

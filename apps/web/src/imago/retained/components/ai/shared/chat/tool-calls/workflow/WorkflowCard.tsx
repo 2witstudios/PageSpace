@@ -2,8 +2,8 @@
 
 import React, { memo } from 'react';
 import { Clock, Play, Pause, Bot } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import { usePageNavigation } from '@/retained/hooks/usePageNavigation';
+import { cn } from '@/imago/retained/lib/utils';
+import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 
 export interface WorkflowData {
   workflowId?: string;

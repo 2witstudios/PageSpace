@@ -1,7 +1,7 @@
 'use client';
 
-import { withAllDrives } from '@/ui/frame/drives/section-scope';
-import { useAllDrives } from '@/ui/frame/drives/use-section-scope';
+import { withAllDrives } from '@/imago/ui/frame/drives/section-scope';
+import { useAllDrives } from '@/imago/ui/frame/drives/use-section-scope';
 
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { edgeOf, renderErrorState } from '../../frame/edge-state/edge-state.render';

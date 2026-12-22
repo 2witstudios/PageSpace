@@ -7,13 +7,13 @@
 
 import { useState, type DragEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { useApiClient } from '@/api/swr-provider';
-import { CopyPageDialog } from '@/retained/components/dialogs/CopyPageDialog';
-import { DeletePageDialog } from '@/retained/components/dialogs/DeletePageDialog';
-import { MovePageDialog } from '@/retained/components/dialogs/MovePageDialog';
-import { RenameDialog } from '@/retained/components/dialogs/RenameDialog';
-import type { SelectedPageInfo } from '@/retained/stores/useMultiSelectStore';
-import { RetainedSurface } from '@/retained-adapters/retained-provider';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { CopyPageDialog } from '@/imago/retained/components/dialogs/CopyPageDialog';
+import { DeletePageDialog } from '@/imago/retained/components/dialogs/DeletePageDialog';
+import { MovePageDialog } from '@/imago/retained/components/dialogs/MovePageDialog';
+import { RenameDialog } from '@/imago/retained/components/dialogs/RenameDialog';
+import type { SelectedPageInfo } from '@/imago/retained/stores/useMultiSelectStore';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import type { FileNode } from '../file-model/file-node';
 import { MultiSelectToolbar } from '../multi-select/multi-select-toolbar';
 import { useMultiSelection, type MultiSelection } from '../multi-select/use-multi-select';

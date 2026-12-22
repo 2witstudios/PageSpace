@@ -1,12 +1,12 @@
 'use client';
 
-import { AiUsageMonitor } from '@/retained/components/ai/shared/AiUsageMonitor';
-import { PlanChip } from '@/retained/components/ai/shared/PlanChip';
-import { TasksDropdown } from '@/retained/components/ai/shared/TasksDropdown';
-import { PendingWakeupsChip } from '@/retained/components/ai/shared/wakeups/PendingWakeupsChip';
-import { useDisplayPreferences } from '@/retained/hooks/useDisplayPreferences';
-import { useRenderedMessages } from '@/retained/hooks/useRenderedMessages';
-import { RetainedSurface } from '@/retained-adapters/retained-provider';
+import { AiUsageMonitor } from '@/imago/retained/components/ai/shared/AiUsageMonitor';
+import { PlanChip } from '@/imago/retained/components/ai/shared/PlanChip';
+import { TasksDropdown } from '@/imago/retained/components/ai/shared/TasksDropdown';
+import { PendingWakeupsChip } from '@/imago/retained/components/ai/shared/wakeups/PendingWakeupsChip';
+import { useDisplayPreferences } from '@/imago/retained/hooks/useDisplayPreferences';
+import { useRenderedMessages } from '@/imago/retained/hooks/useRenderedMessages';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 
 /**
  * The 28px row above the spend strip (IMC-2.10): the conversation's plan, its

@@ -1,6 +1,6 @@
 import React, { Component, ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { Card } from '@/retained/components/ui/card';
+import { Card } from '@/imago/retained/components/ui/card';
 
 interface ErrorBoundaryState {
   hasError: boolean;

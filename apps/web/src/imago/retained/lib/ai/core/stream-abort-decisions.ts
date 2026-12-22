@@ -29,7 +29,7 @@ import {
   isProvablyDead,
   STREAM_HEARTBEAT_STALE_MS,
   type StreamLivenessRow,
-} from '@/retained/lib/ai/core/stream-liveness';
+} from '@/imago/retained/lib/ai/core/stream-liveness';
 
 /**
  * The outcome a caller reports to the client.

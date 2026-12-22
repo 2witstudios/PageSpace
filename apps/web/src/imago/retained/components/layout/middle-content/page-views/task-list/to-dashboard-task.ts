@@ -1,7 +1,7 @@
-import type { TaskStatusGroup } from '@/retained/lib/task-status-config';
+import type { TaskStatusGroup } from '@/imago/retained/lib/task-status-config';
 import { buildStatusConfig } from './task-list-types';
 import type { TaskItem, TaskStatusConfig } from './task-list-types';
-import type { Task } from '@/retained/components/tasks/types';
+import type { Task } from '@/imago/retained/components/tasks/types';
 
 /**
  * Adapt a page-view `TaskItem` into the dashboard-shaped `Task` that

@@ -1,29 +1,29 @@
 'use client';
 
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { useRouter, useSearchParams } from '@/retained-adapters/navigation';
+import { useRouter, useSearchParams } from '@/imago/retained-adapters/navigation';
 import { useSWRConfig } from 'swr';
-import { useTheme } from '@/retained-adapters/theme';
-import { Button } from '@/retained/components/ui/button';
-import { Alert, AlertDescription } from '@/retained/components/ui/alert';
+import { useTheme } from '@/imago/retained-adapters/theme';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { XCircle, Loader2 } from 'lucide-react';
-import { fetchWithAuth, post, getCachedCSRFToken } from '@/retained/lib/auth/auth-fetch';
-import { StripeProvider } from '@/retained/components/billing/StripeProvider';
-import { EmbeddedCheckoutForm } from '@/retained/components/billing/EmbeddedCheckoutForm';
-import { PlanChangeConfirmation } from '@/retained/components/billing/PlanChangeConfirmation';
-import { BillingGuard } from '@/retained/components/billing/BillingGuard';
-import { ApplePlanPanel } from '@/retained/components/billing/ApplePlanPanel';
-import { useBillingVisibility } from '@/retained/hooks/useBillingVisibility';
-import { PromoCodeInput, type AppliedPromo } from '@/retained/components/billing/PromoCodeInput';
-import Link from '@/retained-adapters/link';
-import { useCreditBalance } from '@/retained/hooks/useCreditBalance';
-import { getPlan, getTierFromPriceId, withCreditOverrides, type SubscriptionTier, type PlanDefinition } from '@/retained/lib/subscription/plans';
+import { fetchWithAuth, post, getCachedCSRFToken } from '@/imago/retained/lib/auth/auth-fetch';
+import { StripeProvider } from '@/imago/retained/components/billing/StripeProvider';
+import { EmbeddedCheckoutForm } from '@/imago/retained/components/billing/EmbeddedCheckoutForm';
+import { PlanChangeConfirmation } from '@/imago/retained/components/billing/PlanChangeConfirmation';
+import { BillingGuard } from '@/imago/retained/components/billing/BillingGuard';
+import { ApplePlanPanel } from '@/imago/retained/components/billing/ApplePlanPanel';
+import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
+import { PromoCodeInput, type AppliedPromo } from '@/imago/retained/components/billing/PromoCodeInput';
+import Link from '@/imago/retained-adapters/link';
+import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
+import { getPlan, getTierFromPriceId, withCreditOverrides, type SubscriptionTier, type PlanDefinition } from '@/imago/retained/lib/subscription/plans';
 import {
   APPLE_BILLING_CHANGED_EVENT,
   MANAGED_IN_APP_STORE_DETAIL,
   MANAGED_IN_APP_STORE_TITLE,
   type BillingProvider,
-} from '@/retained/lib/iap/apple-store-core';
+} from '@/imago/retained/lib/iap/apple-store-core';
 import {
   CREDIT_PACK_LIST,
   centsFromCredits,
@@ -33,13 +33,13 @@ import {
   creditPackPriceCents,
   includedCreditsPhraseForCents,
   topUpRatePhrase,
-} from '@/retained/lib/subscription/credits';
+} from '@/imago/retained/lib/subscription/credits';
 import {
   SettingsGroup,
   SettingsRow,
   SettingsScreen,
   SettingsSection,
-} from '@/ui/settings/settings-screen/settings-screen';
+} from '@/imago/ui/settings/settings-screen/settings-screen';
 
 interface ApplyPromoResponse {
   success: boolean;

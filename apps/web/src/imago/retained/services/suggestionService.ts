@@ -1,5 +1,5 @@
-import { MentionSuggestion, MentionType } from '@/retained/types/mentions';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { MentionSuggestion, MentionType } from '@/imago/retained/types/mentions';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 export interface SuggestionApiError {
   message: string;

@@ -2,11 +2,11 @@
 
 import React from 'react';
 import { Columns3, Rows3 } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import { Button } from '@/retained/components/ui/button';
-import { MentionPickerPortal } from '@/retained/components/mentions/MentionPickerPortal';
-import type { Position } from '@/retained/services/positioningService';
-import type { MentionSuggestion } from '@/retained/types/mentions';
+import { cn } from '@/imago/retained/lib/utils';
+import { Button } from '@/imago/retained/components/ui/button';
+import { MentionPickerPortal } from '@/imago/retained/components/mentions/MentionPickerPortal';
+import type { Position } from '@/imago/retained/services/positioningService';
+import type { MentionSuggestion } from '@/imago/retained/types/mentions';
 
 interface SheetFormulaBarProps {
   isRange: boolean;

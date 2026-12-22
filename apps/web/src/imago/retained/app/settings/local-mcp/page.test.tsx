@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
-import type { MCPConfig } from '@/retained/types/mcp';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
+import type { MCPConfig } from '@/imago/retained/types/mcp';
 import LocalMCPSettingsPage from './page';
 
 const state = vi.hoisted(() => ({
@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   serverStatuses: {} as Record<string, Partial<{ status: string; error: string; crashCount: number; enabled: boolean; autoStart: boolean }>>,
 }));
 
-vi.mock('@/retained/hooks/useMCP', () => ({
+vi.mock('@/imago/retained/hooks/useMCP', () => ({
   useMCP: () => ({
     isDesktop: state.isDesktop,
     loading: state.loading,

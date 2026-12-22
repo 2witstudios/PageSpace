@@ -3,13 +3,13 @@
 import { useEffect } from 'react';
 import { CONVERSATION_EVENTS } from '@pagespace/lib/realtime/conversation-event-names';
 import { useSWRConfig } from 'swr';
-import { useSocket } from '@/retained/hooks/useSocket';
+import { useSocket } from '@/imago/retained/hooks/useSocket';
 import {
   forgetConversationInCache,
   revalidateWorkspaceListings,
   touchConversationInCache,
-} from '@/retained/components/agents/panes/workspace-conversations';
-import type { ConversationDirectoryPayload } from '@/retained-adapters/ui-contracts';
+} from '@/imago/retained/components/agents/panes/workspace-conversations';
+import type { ConversationDirectoryPayload } from '@/imago/retained-adapters/ui-contracts';
 
 /**
  * `useSessionDirectoryListener` — the DIRECTORY plane (Agent-Session Single

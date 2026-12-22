@@ -1,6 +1,6 @@
 "use client"
 
-import { useTheme } from "@/retained-adapters/theme"
+import { useTheme } from "@/imago/retained-adapters/theme"
 import { useEffect, useState } from "react"
 import { Toaster as Sonner, ToasterProps } from "sonner"
 

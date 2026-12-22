@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AccountOrganizationsSection } from './AccountOrganizationsSection';
 const state = vi.hoisted(() => ({ orgs: [] as { id: string; name: string; slug: string; avatarUrl: null; role: 'MEMBER' }[], showBilling: true }));
-vi.mock('@/retained/hooks/useOrgs', () => ({ useMyOrgs: () => ({ orgs: state.orgs, isLoading: false }), useOrgRealtime: () => {} }));
-vi.mock('@/retained/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({ showBilling: state.showBilling }) }));
+vi.mock('@/imago/retained/hooks/useOrgs', () => ({ useMyOrgs: () => ({ orgs: state.orgs, isLoading: false }), useOrgRealtime: () => {} }));
+vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({ showBilling: state.showBilling }) }));
 vi.mock('./CreateOrganizationDialog', () => ({ CreateOrganizationDialog: () => null }));
-vi.mock('@/retained/lib/deployment-mode', () => ({ isBillingEnabled: () => true }));
+vi.mock('@/imago/retained/lib/deployment-mode', () => ({ isBillingEnabled: () => true }));
 beforeEach(() => { state.orgs = []; state.showBilling = true; });
 
 describe('account organization surface', () => {

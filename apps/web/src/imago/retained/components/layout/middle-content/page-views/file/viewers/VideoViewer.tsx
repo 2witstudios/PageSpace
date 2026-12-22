@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { TreePage } from '@/retained/hooks/usePageTree';
+import { TreePage } from '@/imago/retained/hooks/usePageTree';
 
 export default function VideoViewer({ page }: { page: TreePage }) {
   const [isLoading, setIsLoading] = useState(true);

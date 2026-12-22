@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/routing/navigation';
 import LegacyAiSettingsPage from './page';
 
 const { replace, useImagoAgents } = vi.hoisted(() => ({
@@ -11,9 +11,9 @@ const { replace, useImagoAgents } = vi.hoisted(() => ({
 }));
 
 
-vi.mock('@/ui/frame/drives/home-drive-context', () => ({ useHomeDriveId: () => 'home-id' }));
-vi.mock('@/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoAgents }));
-vi.mock('@/ui/settings/assistant-preferences/assistant-preferences', () => ({
+vi.mock('@/imago/ui/frame/drives/home-drive-context', () => ({ useHomeDriveId: () => 'home-id' }));
+vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoAgents }));
+vi.mock('@/imago/ui/settings/assistant-preferences/assistant-preferences', () => ({
   AssistantModelDefaults: () => <button type="button">Chat model</button>,
 }));
 

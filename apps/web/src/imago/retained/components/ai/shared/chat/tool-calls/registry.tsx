@@ -1,8 +1,8 @@
 import React from 'react';
 
 import { TASK_TOOL_NAMES } from '../useAggregatedTasks';
-import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/retained/lib/ai/tools/env-approval-tools';
-import { ASK_USER_TOOL_NAME } from '@/retained/lib/ai/tools/ask-user-tools';
+import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/imago/retained/lib/ai/tools/env-approval-tools';
+import { ASK_USER_TOOL_NAME } from '@/imago/retained/lib/ai/tools/ask-user-tools';
 import { RichContentRenderer } from './RichContentRenderer';
 import { RichDiffRenderer, isCompactLineDiff } from './RichDiffRenderer';
 import { PageTreeRenderer, type TreeItem } from './PageTreeRenderer';
@@ -15,7 +15,7 @@ import { WebSearchRenderer, type WebSearchResult } from './WebSearchRenderer';
 import { MemberListRenderer, type MemberInfo } from './MemberListRenderer';
 import { SheetEditRenderer } from './SheetEditRenderer';
 import { SheetFormatRenderer } from './SheetFormatRenderer';
-import type { FormatOpInput, RegionInput, RuleInput } from '@/retained-adapters/ui-contracts';
+import type { FormatOpInput, RegionInput, RuleInput } from '@/imago/retained-adapters/ui-contracts';
 import { AgentConfigRenderer, type AgentConfigData } from './AgentConfigRenderer';
 import { ModelListRenderer, type ModelListProvider } from './ModelListRenderer';
 import { WebFetchRenderer } from './WebFetchRenderer';

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ChevronLeft, Shield, Users, Brain, Cable, HardDrive, Trash2, SlashSquare, Globe, Wallet, Laptop } from 'lucide-react';
 import { useDriveStore } from '@/hooks/useDrive';
-import { SettingsRow, type SettingsItem } from '@/app/settings/SettingsRow';
+import { SettingsRow, type SettingsItem } from '@/app/(classic)/settings/SettingsRow';
 
 interface SettingsSection {
   title: string;

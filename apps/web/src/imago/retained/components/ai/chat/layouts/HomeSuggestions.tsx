@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight } from "lucide-react";
-import { cn } from "@/retained/lib/utils";
+import { cn } from "@/imago/retained/lib/utils";
 
 export interface HomeSuggestionsProps {
   suggestions: readonly string[];

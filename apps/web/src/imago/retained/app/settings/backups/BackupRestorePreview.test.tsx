@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
-import type { RestoreDiff } from '@/retained-adapters/ui-contracts';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
+import type { RestoreDiff } from '@/imago/retained-adapters/ui-contracts';
 import { PreviewCounts } from './BackupRestorePreview';
 
 afterEach(unmountAll);

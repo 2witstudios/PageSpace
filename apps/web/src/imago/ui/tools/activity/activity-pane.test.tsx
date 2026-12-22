@@ -2,9 +2,9 @@
 import { act } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { mount, unmountAll, click } from '../../test-support/dom';
-import { fakeWeb } from '@/ui/test-support/fake-web';
+import { fakeWeb } from '@/imago/ui/test-support/fake-web';
 import { ActivityPane } from './activity-pane';
 
 const nav = vi.hoisted(() => ({
@@ -14,7 +14,7 @@ const nav = vi.hoisted(() => ({
   pathname: '/d1/activity/view',
 }));
 
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useRouter: () => ({ replace: nav.replace, push: nav.push }),
   usePathname: () => nav.pathname,
   useSearchParams: () => new URLSearchParams(nav.search),

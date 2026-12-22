@@ -1,29 +1,29 @@
 'use client';
 
-import { useDriveStore } from '@/retained/hooks/useDrive';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { useSWRConfig } from 'swr';
-import { useParams, useRouter } from '@/retained-adapters/navigation';
-import { Button } from '@/retained/components/ui/button';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
-import { Badge } from '@/retained/components/ui/badge';
-import { PermissionsGrid, PermissionsGridRef } from '@/retained/components/members/PermissionsGrid';
-import { UserSearch } from '@/retained/components/members/UserSearch';
+import { useParams, useRouter } from '@/imago/retained-adapters/navigation';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { PermissionsGrid, PermissionsGridRef } from '@/imago/retained/components/members/PermissionsGrid';
+import { UserSearch } from '@/imago/retained/components/members/UserSearch';
 import { User, Mail } from 'lucide-react';
 import { toast } from 'sonner';
-import { Label } from '@/retained/components/ui/label';
-import { RadioGroup, RadioGroupItem } from '@/retained/components/ui/radio-group';
-import { post, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { getRoleColorClasses } from '@/retained/lib/utils';
-import { VerificationRequiredAlert } from '@/retained/components/VerificationRequiredAlert';
-import { membersDirectoryKey } from '@/ui/tools/members/use-members-directory';
-import { membersRosterKey } from '@/ui/tools/members/use-members-roster';
+import { Label } from '@/imago/retained/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/imago/retained/components/ui/radio-group';
+import { post, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { getRoleColorClasses } from '@/imago/retained/lib/utils';
+import { VerificationRequiredAlert } from '@/imago/retained/components/VerificationRequiredAlert';
+import { membersDirectoryKey } from '@/imago/ui/tools/members/use-members-directory';
+import { membersRosterKey } from '@/imago/ui/tools/members/use-members-roster';
 
 import { inviteeStanding } from '@pagespace/lib/organizations/invite-choice';
-import { InviteJoinChoice, defaultJoinChoice, useInviteOrgContext, type JoinChoice } from '@/retained/components/members/InviteJoinChoice';
-import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
-import { LAPSED_LOOSEN_NOTE } from '@/retained/hooks/useOrgLapsed';
-import { orgErrorCode, orgErrorMessage, orgErrorPolicy } from '@/retained/lib/orgs/org-error-copy';
+import { InviteJoinChoice, defaultJoinChoice, useInviteOrgContext, type JoinChoice } from '@/imago/retained/components/members/InviteJoinChoice';
+import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
+import { LAPSED_LOOSEN_NOTE } from '@/imago/retained/hooks/useOrgLapsed';
+import { orgErrorCode, orgErrorMessage, orgErrorPolicy } from '@/imago/retained/lib/orgs/org-error-copy';
 
 interface SelectedUser {
   userId: string;

@@ -2,7 +2,7 @@
 
 import useSWR from 'swr';
 import { Settings2 } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,8 +11,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+} from '@/imago/retained/components/ui/dropdown-menu';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { contentModeOf, isContentMode, useContentModeConversion } from './useContentModeConversion';
 
 interface PageSetupButtonProps {

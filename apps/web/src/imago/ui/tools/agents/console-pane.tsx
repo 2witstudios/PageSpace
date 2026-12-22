@@ -2,10 +2,10 @@
 
 import { useEffect, type ReactNode } from 'react';
 import { renderToolPane, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
-import { RetainedSurface } from '@/retained-adapters/retained-provider';
-import AgentsSidebar from '@/retained/components/layout/left-sidebar/AgentsSidebar';
-import { ALL_DRIVES } from '@/retained/lib/dashboard/focus';
-import { useAgentSurfaceStore } from '@/retained/stores/agents/useAgentSurfaceStore';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
+import AgentsSidebar from '@/imago/retained/components/layout/left-sidebar/AgentsSidebar';
+import { ALL_DRIVES } from '@/imago/retained/lib/dashboard/focus';
+import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
 import { dispatch, transactions } from '../../store/transactions';
 
 /**

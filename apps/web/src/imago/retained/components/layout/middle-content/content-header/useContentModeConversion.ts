@@ -2,9 +2,9 @@
 
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useDocument } from '@/retained/hooks/useDocument';
-import { useDocumentManagerStore } from '@/retained/stores/useDocumentManagerStore';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useDocument } from '@/imago/retained/hooks/useDocument';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
 
 /** A document's storage format: Rich Text (html) or Markdown. */
 export type ContentMode = 'html' | 'markdown';

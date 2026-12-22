@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
-import RetainedPage from '@/retained/app/settings/ai/page';
-import { getViewer } from '@/lib/auth/get-viewer';
+import RetainedPage from '@/imago/retained/app/settings/ai/page';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
 import Page from './page';
 
-vi.mock('@/lib/auth/get-viewer', () => ({ getViewer: vi.fn() }));
-vi.mock('@/retained/app/settings/ai/page', () => ({ default: function LegacyModelSettings() { return null; } }));
+vi.mock('@/imago/lib/auth/get-viewer', () => ({ getViewer: vi.fn() }));
+vi.mock('@/imago/retained/app/settings/ai/page', () => ({ default: function LegacyModelSettings() { return null; } }));
 
 beforeEach(() => vi.resetAllMocks());
 

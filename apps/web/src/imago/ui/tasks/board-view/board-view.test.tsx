@@ -2,12 +2,12 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { click, mount, press, typeInto, unmountAll } from '../../test-support/dom';
 import { dueDateFor } from '../task-detail/due-date';
 import { createInitialState } from '../../store/state';
 import { setUiState } from '../../store/store';
-import { fakeWeb, type FakeRoute } from '@/ui/test-support/fake-web';
+import { fakeWeb, type FakeRoute } from '@/imago/ui/test-support/fake-web';
 import { seededConfigs, taskItem, taskListResponse } from '../task-model/fixtures';
 import type { TaskItemResponse } from '../task-model/task';
 import { useUiState } from '../../store/store';

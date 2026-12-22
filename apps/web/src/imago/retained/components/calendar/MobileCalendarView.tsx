@@ -13,27 +13,27 @@ import {
   endOfMonth,
   eachDayOfInterval,
 } from 'date-fns';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { ChevronDown, ListTodo, Plus, SlidersHorizontal } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-} from '@/retained/components/ui/sheet';
+} from '@/imago/retained/components/ui/sheet';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
+} from '@/imago/retained/components/ui/dropdown-menu';
 import { MobileWeekStrip } from './MobileWeekStrip';
 import { MobileAgenda, type MobileAgendaHandle } from './MobileAgenda';
 import { MobileMonthPicker } from './MobileMonthPicker';
 import { CalendarSidebar } from './CalendarSidebar';
-import { useCalendarFilterStore } from '@/retained/stores/useCalendarFilterStore';
+import { useCalendarFilterStore } from '@/imago/retained/stores/useCalendarFilterStore';
 import {
   CalendarEvent,
   CalendarHandlers,

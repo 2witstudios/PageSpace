@@ -3,7 +3,7 @@ import { act } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '../../test-support/dom';
-import { useCalendarFilterStore } from '@/retained/stores/useCalendarFilterStore';
+import { useCalendarFilterStore } from '@/imago/retained/stores/useCalendarFilterStore';
 import { UserCalendarMiddle } from './user-calendar-middle';
 
 const spies = vi.hoisted(() => ({
@@ -11,7 +11,7 @@ const spies = vi.hoisted(() => ({
   update: vi.fn(),
 }));
 
-vi.mock('@/retained/components/calendar/CalendarView', () => ({
+vi.mock('@/imago/retained/components/calendar/CalendarView', () => ({
   CalendarView: (props: { embedded: Record<string, unknown>; context: string }) => {
     spies.embedded.push(props.embedded);
     return null;
@@ -23,7 +23,7 @@ vi.mock('../calendar/use-calendar-state', () => ({
     update: spies.update,
   }),
 }));
-vi.mock('@/retained/hooks/useDrive', () => ({
+vi.mock('@/imago/retained/hooks/useDrive', () => ({
   useDriveStore: (selector: (store: unknown) => unknown) =>
     selector({ drives: [{ id: 'd1', name: 'Studio' }], fetchDrives: vi.fn() }),
 }));

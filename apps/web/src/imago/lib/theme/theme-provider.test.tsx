@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { ThemeProvider, useThemePreference } from './theme-provider';
-import { ThemeSwitcher } from '@/ui/components/theme-switcher/theme-switcher';
+import { ThemeSwitcher } from '@/imago/ui/components/theme-switcher/theme-switcher';
 import type { ThemePreference } from './theme-preference';
 
 declare global {

@@ -2,8 +2,8 @@
 import { act } from 'react';
 import { afterEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { click, mount, unmountAll } from '../../test-support/dom';
 import { fakeRealtime } from '../../test-support/fake-realtime';
 import { fakeWeb, type FakeRoute } from '../../test-support/fake-web';

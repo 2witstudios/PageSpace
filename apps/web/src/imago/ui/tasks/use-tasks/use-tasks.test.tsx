@@ -3,7 +3,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import {
   useAssignable,
   useDriveTasks,
@@ -16,7 +16,7 @@ import {
 } from './use-tasks';
 import type { Assignee } from '../task-model/task';
 import type { TrailEntry } from '../task-api/task-api';
-import { fakeWeb, type FakeRoute } from '@/ui/test-support/fake-web';
+import { fakeWeb, type FakeRoute } from '@/imago/ui/test-support/fake-web';
 import { seededConfigs, taskItem, taskListResponse } from '../task-model/fixtures';
 import { statusesFrom } from '../task-model/from-api';
 import { locate } from '../task-tree/task-tree';

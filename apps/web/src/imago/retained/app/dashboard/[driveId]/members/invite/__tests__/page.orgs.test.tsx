@@ -1,28 +1,28 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SWRConfig } from 'swr';
 
-vi.mock('@/retained-adapters/navigation', () => ({ imagoHref: (href: string) => href, useParams: () => ({ driveId: 'd-product' }), useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/imago/retained-adapters/navigation', () => ({ imagoHref: (href: string) => href, useParams: () => ({ driveId: 'd-product' }), useRouter: () => ({ push: vi.fn() }) }));
 const mocks = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
 const mockPost = vi.fn();
 const mockFetchWithAuth = vi.fn();
-vi.mock('@/retained/lib/auth/auth-fetch', async (importOriginal) => ({
-  ApiRequestError: (await importOriginal<typeof import('@/retained/lib/auth/auth-fetch')>()).ApiRequestError,
+vi.mock('@/imago/retained/lib/auth/auth-fetch', async (importOriginal) => ({
+  ApiRequestError: (await importOriginal<typeof import('@/imago/retained/lib/auth/auth-fetch')>()).ApiRequestError,
   post: (...a: unknown[]) => mockPost(...a),
   fetchWithAuth: (...a: unknown[]) => mockFetchWithAuth(...a),
 }));
-vi.mock('@/retained/components/members/PermissionsGrid', () => ({ PermissionsGrid: () => <div /> }));
-vi.mock('@/retained/hooks/useDebounce', () => ({ useDebounce: <T,>(v: T) => v }));
+vi.mock('@/imago/retained/components/members/PermissionsGrid', () => ({ PermissionsGrid: () => <div /> }));
+vi.mock('@/imago/retained/hooks/useDebounce', () => ({ useDebounce: <T,>(v: T) => v }));
 const orgLapsed = vi.hoisted(() => ({ current: false }));
-vi.mock('@/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: (id: string | null) => (id ? { id, name: 'Northwind Labs', lapsed: orgLapsed.current } : null) }) }));
+vi.mock('@/imago/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: (id: string | null) => (id ? { id, name: 'Northwind Labs', lapsed: orgLapsed.current } : null) }) }));
 
 import InviteMemberPage from '../page';
-import { ApiRequestError } from '@/retained/lib/auth/auth-fetch';
-import { useDriveStore } from '@/retained/hooks/useDrive';
+import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 
 const okJson = (d: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(d) });
 const serve = (guests: 'on' | 'approve' | 'off' | 'unreadable') =>

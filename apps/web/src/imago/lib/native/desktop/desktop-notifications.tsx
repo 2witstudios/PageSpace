@@ -1,15 +1,15 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/routing/navigation';
 import { useSWRConfig } from 'swr';
 import { isClassicPath } from '@pagespace/lib/notifications/agent-message-path';
-import { useSocketEvent } from '@/realtime/realtime-provider';
-import { useToastPreferences } from '@/retained/hooks/useToastPreferences';
-import { isDesktopPlatform } from '@/retained/lib/desktop-auth';
-import { isShownNotification, notificationHref, type StoredNotification } from '@/retained/lib/notifications/notification-groups';
-import { isToastEligible } from '@/retained/lib/notifications/toast-eligible-types';
-import { useNotificationStore } from '@/retained/stores/useNotificationStore';
-import { NOTIFICATION_COUNT } from '@/ui/frame/rail/notification-count';
+import { useSocketEvent } from '@/imago/realtime/realtime-provider';
+import { useToastPreferences } from '@/imago/retained/hooks/useToastPreferences';
+import { isDesktopPlatform } from '@/imago/retained/lib/desktop-auth';
+import { isShownNotification, notificationHref, type StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';
+import { isToastEligible } from '@/imago/retained/lib/notifications/toast-eligible-types';
+import { useNotificationStore } from '@/imago/retained/stores/useNotificationStore';
+import { NOTIFICATION_COUNT } from '@/imago/ui/frame/rail/notification-count';
 import { resolvePushDestination, type PushDestination } from '../push/push-destination';
 
 /** The screen the bell opens for it, else (a connection request, say) the one a push tap does. */

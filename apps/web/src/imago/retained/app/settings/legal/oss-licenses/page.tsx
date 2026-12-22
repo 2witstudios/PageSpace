@@ -6,7 +6,7 @@ import {
   SettingsRow,
   SettingsScreen,
   SettingsSection,
-} from "@/ui/settings/settings-screen/settings-screen";
+} from "@/imago/ui/settings/settings-screen/settings-screen";
 
 interface Attribution {
   name: string;

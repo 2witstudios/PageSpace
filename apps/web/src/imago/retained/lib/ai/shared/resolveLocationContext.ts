@@ -1,5 +1,5 @@
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { parseTabPath, getStaticTabMeta } from '@/retained/lib/tabs/tab-title';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { parseTabPath, getStaticTabMeta } from '@/imago/retained/lib/tabs/tab-title';
 import type { LocationContext } from './chat-types';
 
 export interface DriveEntry {

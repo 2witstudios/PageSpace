@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import useSWR from 'swr';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { ImagoAccounts } from './imago-accounts';
 
 vi.mock('swr', () => ({ default: vi.fn() }));

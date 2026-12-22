@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useSWRConfig } from 'swr';
-import { CHANNEL_ROOM, useRooms, useSocketEvent } from '@/realtime/realtime-provider';
+import { CHANNEL_ROOM, useRooms, useSocketEvent } from '@/imago/realtime/realtime-provider';
 import type { TaskList } from '../task-model/task';
 
 /** The task events apps/web's broadcastTaskEvent sends, as `task:${type}`. */

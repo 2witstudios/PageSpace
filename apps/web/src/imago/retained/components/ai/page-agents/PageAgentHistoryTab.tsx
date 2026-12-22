@@ -1,10 +1,10 @@
 import React, { useCallback, memo } from 'react';
-import { Button } from '@/retained/components/ui/button';
-import { ScrollArea } from '@/retained/components/ui/scroll-area';
+import { Button } from '@/imago/retained/components/ui/button';
+import { ScrollArea } from '@/imago/retained/components/ui/scroll-area';
 import { Plus, Trash2, MessageSquare, Clock, Hash } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { formatDistanceToNow } from 'date-fns';
-import { VirtualizedConversationList } from '@/retained/components/ai/shared/chat';
+import { VirtualizedConversationList } from '@/imago/retained/components/ai/shared/chat';
 import { ConversationShareToggle } from './ConversationShareToggle';
 
 // Threshold for enabling virtualization

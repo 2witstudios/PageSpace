@@ -6,7 +6,7 @@ import { useCalendarState } from './use-calendar-state';
 
 const nav = vi.hoisted(() => ({ pathname: '/d1/calendar', search: '', push: vi.fn(), replace: vi.fn() }));
 
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useRouter: () => ({ push: nav.push, replace: nav.replace }),
   usePathname: () => nav.pathname,
   useSearchParams: () => new URLSearchParams(nav.search),

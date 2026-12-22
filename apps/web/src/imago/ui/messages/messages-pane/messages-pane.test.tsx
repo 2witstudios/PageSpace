@@ -2,11 +2,11 @@
 import { act } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
-import { mount, unmountAll } from '@/ui/test-support/dom';
-import { fakeRealtime } from '@/ui/test-support/fake-realtime';
-import { fakeWeb, type FakeRoute } from '@/ui/test-support/fake-web';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { fakeRealtime } from '@/imago/ui/test-support/fake-realtime';
+import { fakeWeb, type FakeRoute } from '@/imago/ui/test-support/fake-web';
 import { messagePaths } from '../messages-api/messages-api';
 import { conversation, inboxChannel } from '../message-model/fixtures';
 import type { ConversationResponse, InboxItem } from '../message-model/message';

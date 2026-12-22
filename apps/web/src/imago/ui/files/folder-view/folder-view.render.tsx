@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { DragEvent, ReactNode } from 'react';
 import { ObjectMenuRow } from '../../components/object-menu/object-menu-row';
 import { selectToggleClass } from '../files-browser/files-browser-class';

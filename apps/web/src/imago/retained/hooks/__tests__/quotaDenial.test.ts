@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/retained/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({ showBilling: true }) }));
-vi.mock('@/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ organizations: [] }) }));
-vi.mock('@/retained/stores/useAuthStore', () => ({ useAuthStore: () => null }));
-vi.mock('@/retained/lib/upload/orchestrator', () => ({ uploadFileToS3: vi.fn() }));
+vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({ showBilling: true }) }));
+vi.mock('@/imago/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ organizations: [] }) }));
+vi.mock('@/imago/retained/stores/useAuthStore', () => ({ useAuthStore: () => null }));
+vi.mock('@/imago/retained/lib/upload/orchestrator', () => ({ uploadFileToS3: vi.fn() }));
 
 import { quotaDenial, type QuotaViewer } from '../useFileDrop';
 

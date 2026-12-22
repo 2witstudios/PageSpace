@@ -4,31 +4,31 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { SWRConfig } from 'swr';
 import { format } from 'date-fns';
-import { click, mount, typeInto, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
 import DriveBackupsPage, { backupMeta, runAtLabel, scheduleBody } from './page';
 
 const spies = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: spies.fetchWithAuth,
   post: spies.post,
   patch: spies.patch,
   del: vi.fn(),
 }));
-vi.mock('@/retained-adapters/navigation', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({
   useParams: () => ({ driveId: 'd1' }),
   useRouter: () => ({ push: vi.fn() }),
 }));
-vi.mock('@/retained-adapters/link', () => ({
+vi.mock('@/imago/retained-adapters/link', () => ({
   default: ({ href, children, className }: { href: string; children: React.ReactNode; className?: string }) => (
     <a href={href} className={className}>{children}</a>
   ),
 }));
-vi.mock('@/retained/hooks/useDrive', () => ({
+vi.mock('@/imago/retained/hooks/useDrive', () => ({
   useDriveStore: (selector: (state: unknown) => unknown) =>
     selector({ drives: [{ id: 'd1', name: 'Studio', isOwned: true }], isLoading: false, fetchDrives: vi.fn() }),
 }));
-vi.mock('@/retained/components/billing/UpgradeLink', () => ({
+vi.mock('@/imago/retained/components/billing/UpgradeLink', () => ({
   UpgradeLink: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

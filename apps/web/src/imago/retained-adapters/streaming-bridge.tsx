@@ -1,9 +1,9 @@
 'use client';
 import { useEffect, useRef } from 'react';
 import { useSWRConfig } from 'swr';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { usePendingStreamsStore } from '@/retained/stores/usePendingStreamsStore';
-import { dispatch, transactions } from '@/ui/store/transactions';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { usePendingStreamsStore } from '@/imago/retained/stores/usePendingStreamsStore';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
 
 /** Mirror lifecycle only; message parts and stream ownership remain in the retained store. */
 export function StreamingBridge() {

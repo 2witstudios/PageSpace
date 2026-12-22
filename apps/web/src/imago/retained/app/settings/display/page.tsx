@@ -1,20 +1,20 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { useRouter } from '@/retained-adapters/navigation';
-import { useDisplayPreferences } from '@/retained/hooks/useDisplayPreferences';
-import { Switch } from '@/retained/components/ui/switch';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useRouter } from '@/imago/retained-adapters/navigation';
+import { useDisplayPreferences } from '@/imago/retained/hooks/useDisplayPreferences';
+import { Switch } from '@/imago/retained/components/ui/switch';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
-import { useThemePreference } from '@/lib/theme/theme-provider';
-import type { ThemePreference } from '@/lib/theme/theme-preference';
+import { useThemePreference } from '@/imago/lib/theme/theme-provider';
+import type { ThemePreference } from '@/imago/lib/theme/theme-preference';
 import {
   SettingsGroup,
   SettingsRow,
   SettingsScreen,
   SettingsSection,
-} from '@/ui/settings/settings-screen/settings-screen';
+} from '@/imago/ui/settings/settings-screen/settings-screen';
 
 interface DisplaySetting {
   id: 'SHOW_TOKEN_COUNTS' | 'SHOW_CODE_TOGGLE' | 'DEFAULT_MARKDOWN_MODE';

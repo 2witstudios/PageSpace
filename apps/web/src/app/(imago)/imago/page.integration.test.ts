@@ -9,12 +9,12 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { sessions } from '@pagespace/db/schema/sessions';
 import { sessionService } from '@pagespace/lib/auth/session-service';
-import { PATHNAME_HEADER } from '@/lib/auth/sign-in-url';
+import { PATHNAME_HEADER } from '@/imago/lib/auth/sign-in-url';
 
 // The request scope is Next's to provide; everything behind it is real:
 // getViewer() and its session-service, getHomeDrive() and Postgres. The
 // redirect is Next's own redirect() error, read back the way the renderer
-// reads it (the renderer then adds the /imago basePath to a relative one).
+// reads it.
 const request = vi.hoisted(() => ({ headers: new Headers() }));
 // Provisioning seeds a whole Home (pages, agents, a publish subdomain) and is
 // proven in packages/lib's own suites; here it creates the bare Home drive it
@@ -37,7 +37,6 @@ vi.mock('@pagespace/lib/onboarding/home-drive', async () => {
 
 vi.mock('server-only', () => ({}));
 // Redirects are built on the configured web origin, never the request's Host.
-vi.stubEnv('WEB_APP_URL', 'https://pagespace.ai');
 vi.mock('next/headers', () => ({
   cookies: async () => new RequestCookies(request.headers),
   headers: async () => request.headers,
@@ -109,7 +108,7 @@ describe('/imago', () => {
       given: 'a signed-in viewer who owns a standard drive and a Home drive',
       should: 'send them to the Home drive’s chat, provisioning nothing',
       actual: [await destination(await signIn()), provisioned.calls],
-      expected: [`/${homeId}?scope=all`, []],
+      expected: [`/imago/${homeId}?scope=all`, []],
     });
   });
 
@@ -124,7 +123,7 @@ describe('/imago', () => {
       assert({
         given: 'a viewer with no Home drive while another user has one',
         should: 'provision the viewer’s own Home and open it, never the other user’s, never classic',
-        actual: [outcome === `/${own?.id}?scope=all`, outcome === `/${othersHome}?scope=all`, provisioned.calls],
+        actual: [outcome === `/imago/${own?.id}?scope=all`, outcome === `/imago/${othersHome}?scope=all`, provisioned.calls],
         expected: [true, false, [userId]],
       });
     } finally {
@@ -135,13 +134,13 @@ describe('/imago', () => {
 
   test('no session', async () => {
     const outcome = await destination();
-    const location = typeof outcome === 'string' ? new URL(outcome) : null;
+    const location = typeof outcome === 'string' ? new URL(outcome, 'https://relative.invalid') : null;
 
     assert({
       given: 'no session cookie',
       should: 'send the viewer to sign-in and back to /imago',
-      actual: location && [`${location.origin}${location.pathname}`, location.searchParams.get('next')],
-      expected: ['https://pagespace.ai/auth/signin', '/imago'],
+      actual: location && [location.origin, location.pathname, location.searchParams.get('next')],
+      expected: ['https://relative.invalid', '/auth/signin', '/imago'],
     });
   });
 });

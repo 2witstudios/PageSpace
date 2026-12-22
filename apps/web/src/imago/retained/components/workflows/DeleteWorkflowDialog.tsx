@@ -10,7 +10,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
+} from '@/imago/retained/components/ui/alert-dialog';
 
 interface DeleteWorkflowDialogProps {
   workflowName: string;

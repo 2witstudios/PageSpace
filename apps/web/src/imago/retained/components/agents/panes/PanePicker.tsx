@@ -18,17 +18,17 @@ import { Bot, Loader2, Search, TerminalSquare } from 'lucide-react';
 import useSWR from 'swr';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { isPaneablePageType } from '@pagespace/lib/content/page-types.config';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/retained/components/ui/tooltip';
-import { PageTypeIcon } from '@/retained/components/common/PageTypeIcon';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useDebounce } from '@/retained/hooks/useDebounce';
-import { post } from '@/retained/lib/auth/auth-fetch';
-import { useDevPreviewCapability } from '@/retained/hooks/dev-preview/useDevPreviewCapability';
-import { devPreviewActionsPath, devPreviewPortsPath, sessionDevPreviewPath, useDevPreviewStatus } from '@/retained/hooks/dev-preview/useDevPreviewStatus';
-import { PortsList, messageOf, type PortsListing } from '@/retained/components/dev-preview/PortsList';
-import { CANNOT_MANAGE_PORTS, devPreviewApprovalAudience } from '@/retained/components/dev-preview/dev-preview-copy';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/imago/retained/components/ui/tooltip';
+import { PageTypeIcon } from '@/imago/retained/components/common/PageTypeIcon';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useDebounce } from '@/imago/retained/hooks/useDebounce';
+import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { useDevPreviewCapability } from '@/imago/retained/hooks/dev-preview/useDevPreviewCapability';
+import { devPreviewActionsPath, devPreviewPortsPath, sessionDevPreviewPath, useDevPreviewStatus } from '@/imago/retained/hooks/dev-preview/useDevPreviewStatus';
+import { PortsList, messageOf, type PortsListing } from '@/imago/retained/components/dev-preview/PortsList';
+import { CANNOT_MANAGE_PORTS, devPreviewApprovalAudience } from '@/imago/retained/components/dev-preview/dev-preview-copy';
 
 /** The picker needs a label and an id — never the whole agent record. */
 export interface PickableAgent {

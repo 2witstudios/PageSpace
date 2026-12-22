@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect } from 'react';
-import { useParams } from '@/retained-adapters/navigation';
+import { useParams } from '@/imago/retained-adapters/navigation';
 import { toast } from 'sonner';
 import { Home, FileQuestion } from 'lucide-react';
-import { patch } from '@/retained/lib/auth/auth-fetch';
-import { Button } from '@/retained/components/ui/button';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { usePublishStatusStore } from '@/retained/stores/usePublishStatusStore';
+import { patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { Button } from '@/imago/retained/components/ui/button';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { usePublishStatusStore } from '@/imago/retained/stores/usePublishStatusStore';
 
 interface CanvasHomePageSettingsSectionProps {
   pageId: string;

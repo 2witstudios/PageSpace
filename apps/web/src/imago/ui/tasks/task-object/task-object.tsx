@@ -1,14 +1,14 @@
 'use client';
 
-import { withAllDrives } from '@/ui/frame/drives/section-scope';
-import { useAllDrives } from '@/ui/frame/drives/use-section-scope';
+import { withAllDrives } from '@/imago/ui/frame/drives/section-scope';
+import { useAllDrives } from '@/imago/ui/frame/drives/use-section-scope';
 
 import type { ReactNode } from 'react';
 import { edgeOf, renderErrorState } from '../../frame/edge-state/edge-state.render';
 import { TaskDetail, renderTaskNotFound } from '../task-detail/task-detail';
 import { renderTaskDetailMessage } from '../task-detail/task-detail.render';
-import { PageView } from '@/ui/files/page-view/page-view';
-import { PageObject } from '@/ui/files/page-object/page-object';
+import { PageView } from '@/imago/ui/files/page-view/page-view';
+import { PageObject } from '@/imago/ui/files/page-object/page-object';
 import { TaskTreeRealtime } from '../task-realtime/task-realtime';
 import type { TaskListSummary } from '../task-model/task';
 import { useDriveTaskLists, usePageTrail, useTaskList } from '../use-tasks/use-tasks';

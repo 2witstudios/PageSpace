@@ -24,8 +24,8 @@
 
 import type { ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import { Button } from '@/retained/components/ui/button';
+import { cn } from '@/imago/retained/lib/utils';
+import { Button } from '@/imago/retained/components/ui/button';
 
 /** The one spinner on these surfaces. Everything that spins, spins like this. */
 export function Spinner({ className }: { className?: string }) {

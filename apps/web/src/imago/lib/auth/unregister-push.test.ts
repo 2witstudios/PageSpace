@@ -1,7 +1,7 @@
 import { afterEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import type { ApiClient, ApiRequestInit } from '@/api/client';
-import { registeredPushToken, setRegisteredPushToken } from '@/lib/native/push-token';
+import type { ApiClient, ApiRequestInit } from '@/imago/api/client';
+import { registeredPushToken, setRegisteredPushToken } from '@/imago/lib/native/push-token';
 import { PUSH_TOKENS_ENDPOINT, unregisterPushToken } from './unregister-push';
 
 const recordingClient = (fail = false) => {

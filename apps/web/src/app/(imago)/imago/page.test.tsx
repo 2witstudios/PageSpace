@@ -9,7 +9,7 @@ const getViewer = vi.hoisted(() => vi.fn());
 const getHomeDrive = vi.hoisted(() => vi.fn());
 const provisionHomeDriveIfNeeded = vi.hoisted(() => vi.fn());
 const request = vi.hoisted(() => ({ headers: new Headers() }));
-vi.mock('@/lib/auth/get-viewer', () => ({ getViewer }));
+vi.mock('@/imago/lib/auth/get-viewer', () => ({ getViewer }));
 vi.mock('@pagespace/lib/services/drive-service', () => ({ getHomeDrive }));
 vi.mock('@pagespace/lib/onboarding/home-drive', () => ({ provisionHomeDriveIfNeeded }));
 vi.mock('next/headers', () => ({ headers: async () => request.headers }));
@@ -32,7 +32,6 @@ describe('imago index page', () => {
     provisionHomeDriveIfNeeded.mockReset();
     request.headers = new Headers({ host: 'pagespace.ai', 'x-forwarded-proto': 'https' });
     getViewer.mockResolvedValue({ userId: 'user-1', role: 'user', sessionId: 'session-1' });
-    vi.stubEnv('WEB_APP_URL', 'https://pagespace.ai');
   });
 
   afterEach(() => {
@@ -48,7 +47,7 @@ describe('imago index page', () => {
       given: 'a viewer with no Home drive on a request whose Host names another site',
       should: 'redirect relative to imago, never to the Host',
       actual: await destination(),
-      expected: '/home-new?scope=all',
+      expected: '/imago/home-new?scope=all',
     });
   });
 
@@ -57,9 +56,9 @@ describe('imago index page', () => {
 
     assert({
       given: 'a signed-in viewer who owns a Home drive',
-      should: 'send them to that drive’s chat (Next adds the /imago basePath), provisioning nothing',
+      should: 'send them to that drive’s chat provisioning nothing',
       actual: [await destination(), getHomeDrive.mock.calls, provisionHomeDriveIfNeeded.mock.calls.length],
-      expected: ['/home-1?scope=all', [['user-1']], 0],
+      expected: ['/imago/home-1?scope=all', [['user-1']], 0],
     });
   });
 
@@ -71,7 +70,7 @@ describe('imago index page', () => {
       given: 'a signed-in viewer whose session predates Home (every sign-in route provisions it, a device refresh does not)',
       should: 'provision their Home as sign-in would and open its chat, never bouncing to classic',
       actual: [await destination(), provisionHomeDriveIfNeeded.mock.calls],
-      expected: ['/home-new?scope=all', [['user-1']]],
+      expected: ['/imago/home-new?scope=all', [['user-1']]],
     });
   });
 
@@ -90,7 +89,7 @@ describe('imago index page', () => {
 
   test('no valid session', async () => {
     const redirect = Object.assign(new Error('NEXT_REDIRECT'), {
-      digest: 'NEXT_REDIRECT;replace;https://pagespace.ai/auth/signin?next=%2Fimago;307;',
+      digest: 'NEXT_REDIRECT;replace;/auth/signin?next=%2Fimago;307;',
     });
     getViewer.mockRejectedValue(redirect);
     let thrown: unknown;

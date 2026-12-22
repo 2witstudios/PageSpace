@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { TreePage } from '@/retained/hooks/usePageTree';
+import { TreePage } from '@/imago/retained/hooks/usePageTree';
 import { Loader2 } from 'lucide-react';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { PdfControls } from './PdfControls';
 
 // Dynamically import react-pdf to avoid SSR issues
@@ -20,7 +20,7 @@ if (typeof window !== 'undefined') {
   pdfjs = reactPdf.pdfjs;
 
   // Set up the worker for PDF.js (bundled locally for air-gapped deployments)
-  pdfjs.GlobalWorkerOptions.workerSrc = '/imago/pdf.worker.min.mjs';
+  pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 
   // Import styles
   // eslint-disable-next-line @typescript-eslint/no-require-imports

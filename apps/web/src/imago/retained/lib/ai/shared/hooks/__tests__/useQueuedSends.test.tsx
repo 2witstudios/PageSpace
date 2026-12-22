@@ -1,13 +1,13 @@
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import type { UIMessage } from 'ai';
 import { useQueuedSends } from '../useQueuedSends';
-import { completeStreamSession, openStreamSession, resetStreamSessionRegistry } from '@/retained/lib/ai/streams/streamSessionRegistry';
-import { usePendingStreamsStore } from '@/retained/stores/usePendingStreamsStore';
-import { useConversationMessagesStore } from '@/retained/stores/useConversationMessagesStore';
-import { persistQueuedSends } from '@/retained/stores/conversationMessages/queuedSendsPersistence';
+import { completeStreamSession, openStreamSession, resetStreamSessionRegistry } from '@/imago/retained/lib/ai/streams/streamSessionRegistry';
+import { usePendingStreamsStore } from '@/imago/retained/stores/usePendingStreamsStore';
+import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
+import { persistQueuedSends } from '@/imago/retained/stores/conversationMessages/queuedSendsPersistence';
 import type { ChatSessionStatus } from '../useChatSession';
 
 /**
@@ -22,7 +22,7 @@ import type { ChatSessionStatus } from '../useChatSession';
 const toast = vi.hoisted(() => ({ error: vi.fn(), info: vi.fn(), message: vi.fn(), warning: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
 
-vi.mock('@/retained/lib/ai/core/stream-join-client', () => ({
+vi.mock('@/imago/retained/lib/ai/core/stream-join-client', () => ({
   consumeStreamJoin: vi.fn(() => Promise.resolve({})),
   StreamJoinError: class StreamJoinError extends Error {
     status?: number;

@@ -4,10 +4,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { UIMessage } from 'ai';
 import useSWR from 'swr';
 import { ClipboardList, ExternalLink, X } from 'lucide-react';
-import Link from '@/retained-adapters/link';
-import { Button } from '@/retained/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/retained/components/ui/popover';
-import { fetchWithAuth, del } from '@/retained/lib/auth/auth-fetch';
+import Link from '@/imago/retained-adapters/link';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
+import { fetchWithAuth, del } from '@/imago/retained/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 
 /**

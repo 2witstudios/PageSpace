@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname } from '@/imago/routing/navigation';
 import { renderToolPane, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
 import { membersVariantFor } from './members-variant';
 import { renderInvitePaneBody, renderMembersPaneBody, renderProfilePaneBody } from './members-pane.render';

@@ -5,8 +5,8 @@
 
 import React from 'react';
 import { Loader2 } from 'lucide-react';
-import { ImagoOrb } from '@/ui/metal/imago-orb/imago-orb';
-import { useInImagoThread } from '@/ui/metal/imago-thread';
+import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
+import { useInImagoThread } from '@/imago/ui/metal/imago-thread';
 
 interface StreamingIndicatorProps {
   /** Custom message to show instead of "Thinking..." */

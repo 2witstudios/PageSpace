@@ -2,7 +2,9 @@ import { NextResponse } from 'next/server';
 import { isPaymentElementRoute } from '@/lib/orgs/payment-routes';
 import { API_CONTRACT_VERSION } from '@pagespace/lib/api-contract-version';
 import { isDevPreviewEnabled, resolveDevPreviewApex } from '@pagespace/lib/services/sandbox/preview/dev-preview-env';
+import { storageCspSources } from '@pagespace/lib/security/storage-csp-sources';
 import { previewFrameSrcEntry } from '@pagespace/lib/services/sandbox/preview/preview-host';
+import { withoutBasePath } from '@/imago/routing/base-path';
 import { HANDOFF_BRIDGE_ROUTE_PATHS } from '@/app/api/auth/_shared/handoffBridgeRoutes';
 
 export const NONCE_HEADER = 'x-nonce';
@@ -126,13 +128,24 @@ const getStorageBucketName = (): string =>
  * URL, and CSP fetch directives are re-evaluated against the final redirected
  * URL — so media playback needs the identical host list, not just fetch/XHR.
  */
-const buildStorageConnectSrcEntries = (): string[] => {
-  const endpoint = process.env.AWS_ENDPOINT_URL_S3;
-  if (!endpoint) return [];
+const buildStorageConnectSrcEntries = (): string[] =>
+  storageCspSources(process.env.AWS_ENDPOINT_URL_S3, getStorageBucketName());
+
+/**
+ * The realtime server's origin, for `connect-src`. socket.io opens with HTTP
+ * long-polling, which ws:/wss: do not cover, so a realtime server on another
+ * origin (Docker Compose's :3001) is unreachable without it. Only a plain
+ * http(s) origin is emitted: anything else could smuggle extra sources or
+ * directives into the policy.
+ */
+const buildRealtimeConnectSrcEntries = (): string[] => {
+  // Literal property access: Next inlines NEXT_PUBLIC_* only when named literally.
+  const realtimeUrl = process.env.NEXT_PUBLIC_REALTIME_URL;
+  if (!realtimeUrl) return [];
   try {
-    const { protocol, host } = new URL(endpoint);
-    const bucket = getStorageBucketName();
-    return [`${protocol}//${host}`, `${protocol}//${bucket}.${host}`];
+    const { protocol, origin } = new URL(realtimeUrl);
+    if (protocol !== 'http:' && protocol !== 'https:') return [];
+    return /^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?$/.test(origin) ? [origin] : [];
   } catch {
     return [];
   }
@@ -145,7 +158,7 @@ export const buildCSPPolicy = (nonce: string): string => {
     "'strict-dynamic'",
     "'unsafe-inline'", // Fallback for older browsers (ignored when strict-dynamic present)
     // React's development build rebuilds server component stacks with eval, and
-    // without it hydration fails under `next dev` (apps/imago does the same).
+    // without it hydration fails under `next dev`.
     // A production build never gets it.
     ...(process.env.NODE_ENV === 'development' ? ["'unsafe-eval'"] : []),
   ];
@@ -182,7 +195,7 @@ export const buildCSPPolicy = (nonce: string): string => {
   }
 
   const storageEntries = buildStorageConnectSrcEntries();
-  const connectSrc = ["'self'", 'ws:', 'wss:', ...storageEntries];
+  const connectSrc = ["'self'", 'ws:', 'wss:', ...buildRealtimeConnectSrcEntries(), ...storageEntries];
 
   // Cloud mode: allow Stripe client SDK and Google One Tap connections
   if (IS_CLOUD) {
@@ -194,7 +207,8 @@ export const buildCSPPolicy = (nonce: string): string => {
     'default-src': ["'self'"],
     'script-src': scriptSrc,
     'style-src': styleSrc,
-    'img-src': ["'self'", 'data:', 'blob:', 'https:'],
+    // Storage by name as well: an on-prem or Compose endpoint is often plain http.
+    'img-src': ["'self'", 'data:', 'blob:', 'https:', ...storageEntries],
     'connect-src': connectSrc,
     // <video>/<audio> loading falls back to default-src when this is absent —
     // /api/files/[id]/view redirects media requests straight to the storage
@@ -355,15 +369,27 @@ export const APP_ROUTER_ROUTE_PATH = '/api/app-hosting/router';
 export const routeOwnsItsOwnCsp = (pathname: string): boolean =>
   isHandoffBridgeRoute(pathname) || pathname === APP_ROUTER_ROUTE_PATH;
 
+/** Imago's pages that mount Stripe's frames, mount-relative and path-exact. */
+const IMAGO_STRIPE_ROUTES: readonly RegExp[] = [
+  /^\/account\/(?:billing|plan|organizations)$/,
+  /^\/orgs\/[^/]+\/settings\/billing$/,
+];
+
+const isImagoStripeRoute = (pathname: string): boolean => {
+  const imagoPathname = withoutBasePath(pathname);
+  return imagoPathname !== null && IMAGO_STRIPE_ROUTES.some((route) => route.test(imagoPathname));
+};
+
 /**
  * Routes that skip COEP: the Stripe checkout pages (plan, billing), the org Payment Element routes
  * (path-exact, isPaymentElementRoute: Settings for create-organization, an org's Plan & seats for
- * Reactivate), and auth.
+ * Reactivate), Imago's equivalents of those (only where Stripe is used), and auth.
  */
 export const shouldDisableCOEP = (pathname: string): boolean =>
   pathname.startsWith('/settings/plan') ||
   pathname.startsWith('/settings/billing') ||
   isPaymentElementRoute(pathname) ||
+  (IS_CLOUD && isImagoStripeRoute(pathname)) ||
   pathname === '/auth' ||
   pathname.startsWith('/auth/');
 
@@ -372,6 +398,8 @@ type CreateSecureResponseOptions = {
   disableCOEP?: boolean;
   skipCSP?: boolean;
   sameOriginFrameable?: boolean;
+  /** Extra request headers for the render; each overwrites any client value. */
+  forwardHeaders?: Record<string, string>;
 };
 
 const buildSecureResponse = (
@@ -380,7 +408,7 @@ const buildSecureResponse = (
   request?: Request,
   options: CreateSecureResponseOptions = {},
 ): { response: NextResponse; nonce: string } => {
-  const { isAPIRoute = false, disableCOEP = false, skipCSP = false, sameOriginFrameable = false } = options;
+  const { isAPIRoute = false, disableCOEP = false, skipCSP = false, sameOriginFrameable = false, forwardHeaders = {} } = options;
   const nonce = generateNonce();
   const isSecure = isSecureRequest(request);
   const csp = isAPIRoute ? buildAPICSPPolicy() : buildCSPPolicy(nonce);
@@ -389,6 +417,7 @@ const buildSecureResponse = (
   // CSP in request headers allows Next.js to parse nonce during SSR
   // and automatically apply it to framework scripts (via getScriptNonceFromHeader)
   const requestHeaders = new Headers(request?.headers);
+  for (const [name, value] of Object.entries(forwardHeaders)) requestHeaders.set(name, value);
   requestHeaders.set(NONCE_HEADER, nonce);
   if (!isAPIRoute && !skipCSP) {
     requestHeaders.set('Content-Security-Policy', csp);

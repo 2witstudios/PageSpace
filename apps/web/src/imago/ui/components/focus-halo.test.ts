@@ -10,7 +10,7 @@ import { checkboxClass } from './checkbox/checkbox-class';
 import { inlineAddFieldClass, inlineAddRestClass } from './inline-add/inline-add-class';
 import { searchInputClass } from './search-input/search-input-class';
 
-const appDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'app');
+const appDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'app', '(imago)');
 const stylesheet = join(appDir, 'globals.css');
 
 /**
@@ -26,7 +26,7 @@ const focusableClasses = [
   inlineAddFieldClass,
 ];
 
-// An empty base for Tailwind's automatic source scan, so the compiled CSS
+// The stylesheet's own @source lines are dropped and the base is empty, so the compiled CSS
 // holds only the candidates each test passes, not every class on disk.
 const emptyBase = mkdtempSync(join(tmpdir(), 'imago-focus-halo-'));
 
@@ -34,7 +34,7 @@ afterAll(() => rmSync(emptyBase, { recursive: true, force: true }));
 
 /** Compiles the real globals.css with exactly the given classes as candidates. */
 const compile = async (classes: readonly string[], name: string): Promise<Root> => {
-  const source = `${readFileSync(stylesheet, 'utf8')}\n@source inline("${classes.join(' ')}");`;
+  const source = `${readFileSync(stylesheet, 'utf8').replace(/^@source .*;$/gm, '')}\n@source inline("${classes.join(' ')}");`;
   const result = await postcss([tailwind({ base: emptyBase }) as postcss.AcceptedPlugin]).process(
     source,
     { from: join(appDir, `globals.focus-halo-${name}.css`) },

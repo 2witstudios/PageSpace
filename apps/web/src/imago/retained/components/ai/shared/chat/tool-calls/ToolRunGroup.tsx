@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Tool, ToolContent, ToolHeader } from '@/retained/components/ai/ui/tool';
+import { Tool, ToolContent, ToolHeader } from '@/imago/retained/components/ai/ui/tool';
 import { ToolCallRenderer, TOOL_NAME_MAP, useToolCallDisplay, renderToolFallbackContent } from './ToolCallRenderer';
 import { summarizeToolRun, type RunStatus } from './tool-significance';
 import { useToolRun } from './useToolRun';

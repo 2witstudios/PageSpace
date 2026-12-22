@@ -2,15 +2,15 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { cleanup, render } from '@testing-library/react';
-import { SuggestionProvider } from '@/retained/components/providers/SuggestionProvider';
+import { SuggestionProvider } from '@/imago/retained/components/providers/SuggestionProvider';
 import { FloatingCellEditor } from '../FloatingCellEditor';
 
 const keyboard = vi.hoisted(() => ({ isOpen: false, height: 0 }));
-vi.mock('@/retained/hooks/useMobileKeyboard', () => ({ useMobileKeyboard: () => keyboard }));
-vi.mock('@/retained/hooks/useSuggestion', () => ({
+vi.mock('@/imago/retained/hooks/useMobileKeyboard', () => ({ useMobileKeyboard: () => keyboard }));
+vi.mock('@/imago/retained/hooks/useSuggestion', () => ({
   useSuggestion: () => ({ handleKeyDown: () => undefined, items: [], selectedIndex: 0, actions: {} }),
 }));
-vi.mock('@/retained/components/mentions/MentionPickerPortal', () => ({ MentionPickerPortal: () => null }));
+vi.mock('@/imago/retained/components/mentions/MentionPickerPortal', () => ({ MentionPickerPortal: () => null }));
 
 /** iOS with the keyboard up: an 844px layout viewport, of which the visual one keeps 524px. */
 beforeEach(() => {

@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { CommandPickerPanel, type CommandPickerPanelProps } from './CommandPicker';
-import { getVisibleViewport, pickerMaxHeight, type Position } from '@/retained/services/positioningService';
+import { getVisibleViewport, pickerMaxHeight, type Position } from '@/imago/retained/services/positioningService';
 
 export interface CommandPickerPortalProps
   extends Omit<CommandPickerPanelProps, 'className'> {

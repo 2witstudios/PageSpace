@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { PausingToolName } from '@/retained/lib/ai/tools/pausing-tools';
+import type { PausingToolName } from '@/imago/retained/lib/ai/tools/pausing-tools';
 
 export interface AskUserAnswerContextValue {
   /** toolCallIds currently answerable in THIS chat instance (last message, chat idle) — ask_user AND request_env_approval parts. */

@@ -2,8 +2,8 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { createApiClient } from '@/api/client';
-import { ImagoSWRProvider } from '@/api/swr-provider';
+import { createApiClient } from '@/imago/api/client';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
 import { mount, unmountAll } from '../../test-support/dom';
@@ -12,7 +12,7 @@ import { TabBar } from './tab-bar';
 import { tabsStorageKey } from './tabs-model';
 
 const navigation = vi.hoisted(() => ({ pathname: '/d1/files/plan', pushed: [] as string[] }));
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => navigation.pathname.split('?')[0],
   useSearchParams: () => new URLSearchParams(navigation.pathname.split('?')[1]),
   useRouter: () => ({ push: (path: string) => navigation.pushed.push(path) }),
@@ -27,7 +27,7 @@ const PAGES: Readonly<Record<string, unknown>> = {
 const client = createApiClient({
   fetch: async (input) => Response.json(PAGES[new URL(input, 'http://x').pathname] ?? {}, { status: 200 }),
   navigate: () => {},
-  location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d1' }),
+  location: () => ({ pathname: '/imago/d1' }),
   refreshSession: async () => false,
 });
 

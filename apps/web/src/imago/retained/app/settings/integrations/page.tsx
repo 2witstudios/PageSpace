@@ -1,32 +1,32 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { useRouter, useSearchParams } from '@/retained-adapters/navigation';
+import { useRouter, useSearchParams } from '@/imago/retained-adapters/navigation';
 import { useSWRConfig } from 'swr';
-import { Button } from '@/retained/components/ui/button';
-import { Badge } from '@/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Badge } from '@/imago/retained/components/ui/badge';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
-import { Skeleton } from '@/retained/components/ui/skeleton';
+} from '@/imago/retained/components/ui/select';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
 import { Loader2, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { useProviders, useUserConnections, useAvailableBuiltins, useGoogleCalendarStatus } from '@/retained/hooks/useIntegrations';
-import { ConnectIntegrationDialog } from '@/retained/components/integrations/ConnectIntegrationDialog';
-import { DisconnectWithAgentCount } from '@/retained/components/integrations/DisconnectConfirmDialog';
-import { del, patch, post } from '@/retained/lib/auth/auth-fetch';
-import type { SafeProvider, SafeConnection, ConnectionStatus } from '@/retained/components/integrations/types';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useProviders, useUserConnections, useAvailableBuiltins, useGoogleCalendarStatus } from '@/imago/retained/hooks/useIntegrations';
+import { ConnectIntegrationDialog } from '@/imago/retained/components/integrations/ConnectIntegrationDialog';
+import { DisconnectWithAgentCount } from '@/imago/retained/components/integrations/DisconnectConfirmDialog';
+import { del, patch, post } from '@/imago/retained/lib/auth/auth-fetch';
+import type { SafeProvider, SafeConnection, ConnectionStatus } from '@/imago/retained/components/integrations/types';
 import {
   SettingsGroup,
   SettingsRow,
   SettingsScreen,
   SettingsSection,
-} from '@/ui/settings/settings-screen/settings-screen';
+} from '@/imago/ui/settings/settings-screen/settings-screen';
 
 const visibilityLabels: Record<string, string> = {
   private: 'Private',

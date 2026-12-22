@@ -1,9 +1,9 @@
 import { create } from 'zustand';
 
-import { buildAgentSelectionUrl, parseAgentSelection } from '@/retained/lib/agents/agent-selection';
-import { useLayoutStore } from '@/retained/stores/useLayoutStore';
-import { useTabsStore } from '@/retained/stores/useTabsStore';
-import { fromHref } from '@/retained/lib/tabs/tab-navigation';
+import { buildAgentSelectionUrl, parseAgentSelection } from '@/imago/retained/lib/agents/agent-selection';
+import { useLayoutStore } from '@/imago/retained/stores/useLayoutStore';
+import { useTabsStore } from '@/imago/retained/stores/useTabsStore';
+import { fromHref } from '@/imago/retained/lib/tabs/tab-navigation';
 import { agentSelectionAddress } from './agent-selection-address';
 
 /**

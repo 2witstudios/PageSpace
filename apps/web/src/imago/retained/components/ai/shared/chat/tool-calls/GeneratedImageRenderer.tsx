@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { ImageOff, Loader2 } from 'lucide-react';
-import { usePageNavigation } from '@/retained/hooks/usePageNavigation';
+import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 
 export interface GeneratedImageToolPart {
   state?: 'input-streaming' | 'input-available' | 'output-available' | 'output-error' | 'done' | 'streaming';

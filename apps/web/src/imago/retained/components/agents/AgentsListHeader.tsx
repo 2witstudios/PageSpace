@@ -1,23 +1,23 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from '@/retained-adapters/navigation';
+import { useRouter } from '@/imago/retained-adapters/navigation';
 import { Bot, HardDrive, Plus, SquareTerminal } from 'lucide-react';
 import { useSWRConfig } from 'swr';
 
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
-import CreateDriveDialog from '@/retained/components/layout/left-sidebar/CreateDriveDialog';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useMobile } from '@/retained/hooks/useMobile';
-import { usePageAgents } from '@/retained/hooks/page-agents/usePageAgents';
-import { useUIStore } from '@/retained/stores/useUIStore';
+} from '@/imago/retained/components/ui/dropdown-menu';
+import CreateDriveDialog from '@/imago/retained/components/layout/left-sidebar/CreateDriveDialog';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useMobile } from '@/imago/retained/hooks/useMobile';
+import { usePageAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
+import { useUIStore } from '@/imago/retained/stores/useUIStore';
 import { useSpawnSession } from './useSpawnSession';
 import DrivePickerDialog from './DrivePickerDialog';
 

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '../../test-support/dom';
-import { useCalendarFilterStore } from '@/retained/stores/useCalendarFilterStore';
+import { useCalendarFilterStore } from '@/imago/retained/stores/useCalendarFilterStore';
 import { CalendarPane, syncedLabel } from './calendar-pane';
 
 const googleStatus = {
@@ -16,7 +16,7 @@ vi.mock('swr', () => ({
 vi.mock('./use-calendar-state', () => ({
   useCalendarState: () => ({ state: { view: 'week', date: new Date(2026, 9, 12), eventId: null, compose: false }, update: vi.fn() }),
 }));
-vi.mock('@/retained/hooks/useDrive', () => ({
+vi.mock('@/imago/retained/hooks/useDrive', () => ({
   useDriveStore: (selector: (store: unknown) => unknown) =>
     selector({ drives: [{ id: 'drv_1', name: 'Studio' }, { id: 'drv_2', name: 'Ops' }], fetchDrives: () => undefined }),
 }));

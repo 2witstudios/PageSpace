@@ -4,8 +4,8 @@
 // pane and its history), so both always show the same agent's conversations:
 // the one chosen in the chat header, else Imago.
 
-import { useUiState } from '@/ui/store/store';
-import type { UiState } from '@/ui/store/state';
+import { useUiState } from '@/imago/ui/store/store';
+import type { UiState } from '@/imago/ui/store/state';
 import { useImagoAgents } from '../use-chat-data/use-chat-data';
 
 const selectAgent = (state: UiState) => state.resources.chatAgent;

@@ -1,6 +1,6 @@
 import { creditsFromCents } from '@pagespace/lib/billing/money-model';
 import { planNameOf } from '../../settings/account-overview/account-overview-model';
-import { nextGrantOf } from '@/lib/credits/next-grant';
+import { nextGrantOf } from '@/imago/lib/credits/next-grant';
 
 const record = (value: unknown): Readonly<Record<string, unknown>> | null =>
   typeof value === 'object' && value !== null ? (value as Readonly<Record<string, unknown>>) : null;

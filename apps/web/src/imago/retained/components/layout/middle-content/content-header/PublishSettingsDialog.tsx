@@ -9,10 +9,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/retained/components/ui/dialog';
-import { Button } from '@/retained/components/ui/button';
+} from '@/imago/retained/components/ui/dialog';
+import { Button } from '@/imago/retained/components/ui/button';
 import { PublishSettingsFields, type PublishSettings } from './PublishSettingsFields';
-import type { PublishStatus } from '@/retained/stores/usePublishStatusStore';
+import type { PublishStatus } from '@/imago/retained/stores/usePublishStatusStore';
 
 /** What `PublishSettingsDialog` can actually produce — the shared SEO fields
  *  it renders, plus the transient "picked an uploaded file" alternative to

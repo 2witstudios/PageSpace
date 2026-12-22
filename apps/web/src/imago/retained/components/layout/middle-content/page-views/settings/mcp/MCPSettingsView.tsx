@@ -1,10 +1,10 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
-import { Checkbox } from '@/retained/components/ui/checkbox';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Checkbox } from '@/imago/retained/components/ui/checkbox';
 import {
   Select,
   SelectContent,
@@ -12,7 +12,7 @@ import {
   SelectSeparator,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
+} from '@/imago/retained/components/ui/select';
 import {
   Dialog,
   DialogContent,
@@ -21,21 +21,21 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from '@/retained/components/ui/dialog';
+} from '@/imago/retained/components/ui/dialog';
 import {
   Alert,
   AlertDescription,
-} from '@/retained/components/ui/alert';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/retained/components/ui/tabs';
+} from '@/imago/retained/components/ui/alert';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/imago/retained/components/ui/tabs';
 import { Copy, Plus, Eye, EyeOff, Check, Download, AlertTriangle, Shield } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
-import { post, del, patch, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { post, del, patch, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import {
   SettingsGroup,
   SettingsScreen,
   SettingsSection,
-} from '@/ui/settings/settings-screen/settings-screen';
+} from '@/imago/ui/settings/settings-screen/settings-screen';
 
 interface DriveRoleSelection {
   role: 'ADMIN' | 'MEMBER' | null;

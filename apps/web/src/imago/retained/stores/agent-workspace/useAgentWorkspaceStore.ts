@@ -32,8 +32,8 @@ import type {
   WorkspaceNodeSnapshotResponse,
   WorkspaceNodeTarget,
 } from '@pagespace/lib/agent-workspaces/workspace-node-wire';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 import {
   emptyWrite,
   isAdoptableTree,

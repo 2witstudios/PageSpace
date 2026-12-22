@@ -15,7 +15,7 @@
  */
 
 import { create } from 'zustand';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 const SHOW_PAGE_TREE_KEY = 'pagespace:assistant:showPageTree';
 const WEB_SEARCH_KEY = 'pagespace:assistant:webSearchEnabled';

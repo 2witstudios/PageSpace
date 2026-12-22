@@ -2,14 +2,14 @@
 
 import dynamic from 'next/dynamic';
 import useSWR from 'swr';
-import { ToolbarStrip } from '@/ui/frame/toolbar-strip/toolbar-strip';
-import { usePageTree } from '@/retained/hooks/usePageTree';
-import { findNodeAndParent } from '@/retained/lib/tree/tree-utils';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { formatBytes } from '@/retained/lib/utils/utils';
+import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
+import { usePageTree } from '@/imago/retained/hooks/usePageTree';
+import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { formatBytes } from '@/imago/retained/lib/utils/utils';
 import { DownloadFile, type PageTypeProps } from './shared';
 
-const FileView = dynamic(() => import('@/retained-adapters/file-view'), { ssr: false });
+const FileView = dynamic(() => import('@/imago/retained-adapters/file-view'), { ssr: false });
 
 /** The subset of GET /api/pages/[pageId]/processing-status this strip reads. */
 type ProcessingStatus = { readonly status?: string | null };

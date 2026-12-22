@@ -2,7 +2,7 @@ import { beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 
 const refreshAuthSession = vi.hoisted(() => vi.fn());
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ refreshAuthSession }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ refreshAuthSession }));
 
 const { refreshBrowserSession } = await import('./refresh-session');
 

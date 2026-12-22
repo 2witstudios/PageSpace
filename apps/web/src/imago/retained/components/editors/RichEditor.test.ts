@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { createInitialState } from '@/ui/store/state';
-import { setUiState, getUiState } from '@/ui/store/store';
-import { dispatch, transactions } from '@/ui/store/transactions';
+import { createInitialState } from '@/imago/ui/store/state';
+import { setUiState, getUiState } from '@/imago/ui/store/store';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { askImagoAboutSelection, buildAskQuote } from './RichEditor';
 
 beforeEach(() => {

@@ -12,14 +12,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/retained/components/ui/dialog";
-import { Button } from "@/retained/components/ui/button";
-import { Textarea } from "@/retained/components/ui/textarea";
-import { Label } from "@/retained/components/ui/label";
-import { Alert, AlertDescription } from "@/retained/components/ui/alert";
-import { useApiClient } from "@/api/swr-provider";
+} from "@/imago/retained/components/ui/dialog";
+import { Button } from "@/imago/retained/components/ui/button";
+import { Textarea } from "@/imago/retained/components/ui/textarea";
+import { Label } from "@/imago/retained/components/ui/label";
+import { Alert, AlertDescription } from "@/imago/retained/components/ui/alert";
+import { useApiClient } from "@/imago/api/swr-provider";
 import { MessageSquare, Upload, X, Info } from "lucide-react";
-import { cn } from "@/retained/lib/utils/index";
+import { cn } from "@/imago/retained/lib/utils/index";
 
 export const FEEDBACK_ENDPOINT = "/api/feedback";
 

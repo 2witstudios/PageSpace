@@ -2,7 +2,7 @@
 
 import { useOnboardingGate } from './useOnboardingGate';
 import { OnboardingModal } from './OnboardingModal';
-import { dispatch, transactions } from '@/ui/store/transactions';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
 
 /**
  * First-run onboarding over Imago's chat home. Renders nothing until the

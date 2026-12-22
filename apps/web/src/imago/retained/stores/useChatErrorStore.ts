@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AIErrorCause } from '@/retained/lib/ai/shared/aiErrorCause';
+import type { AIErrorCause } from '@/imago/retained/lib/ai/shared/aiErrorCause';
 
 /**
  * Per-conversation typed error cause (epic leaf 6.5), replacing per-useChat-

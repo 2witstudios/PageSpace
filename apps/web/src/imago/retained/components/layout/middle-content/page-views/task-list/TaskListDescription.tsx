@@ -3,14 +3,14 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { type Editor } from '@tiptap/react';
-import { useDocument } from '@/retained/hooks/useDocument';
-import DocumentConflictGate from '@/retained/components/layout/middle-content/page-views/document/DocumentConflictGate';
-import { useDocumentManagerStore } from '@/retained/stores/useDocumentManagerStore';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { Button } from '@/retained/components/ui/button';
+import { useDocument } from '@/imago/retained/hooks/useDocument';
+import DocumentConflictGate from '@/imago/retained/components/layout/middle-content/page-views/document/DocumentConflictGate';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { Button } from '@/imago/retained/components/ui/button';
 import { resolveDescriptionSeed } from './description-seed';
 
-const RichEditor = dynamic(() => import('@/retained/components/editors/RichEditor'), { ssr: false });
+const RichEditor = dynamic(() => import('@/imago/retained/components/editors/RichEditor'), { ssr: false });
 
 interface TaskListDescriptionContentProps {
   pageId: string;

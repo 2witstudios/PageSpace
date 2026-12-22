@@ -2,11 +2,11 @@
 
 import { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { spendFallbackNoticeText } from '@/retained/lib/ai/shared/spend-fallback-notice';
-import { useConversationSpend } from '@/retained/hooks/useConversationSpend';
-import { Popover, PopoverContent, PopoverTrigger } from '@/retained/components/ui/popover';
-import { SpendSourceOptionsPanel } from '@/retained/components/wallets/SpendSourcePopover';
-import { useSpendSurface } from '@/retained/components/wallets/SpendSurface';
+import { spendFallbackNoticeText } from '@/imago/retained/lib/ai/shared/spend-fallback-notice';
+import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
+import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
+import { SpendSourceOptionsPanel } from '@/imago/retained/components/wallets/SpendSourcePopover';
+import { useSpendSurface } from '@/imago/retained/components/wallets/SpendSurface';
 
 /**
  * SPEND-4: the drive's fallback rule moved this reply to another source; say which, from

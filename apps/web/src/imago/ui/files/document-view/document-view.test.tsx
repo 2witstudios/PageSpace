@@ -2,9 +2,9 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
-import type { RealtimeClient, RealtimeSocket } from '@/realtime/realtime-client';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
+import type { RealtimeClient, RealtimeSocket } from '@/imago/realtime/realtime-client';
 import { mount, unmountAll } from '../../test-support/dom';
 import { fakeWeb, type FakeRoute } from '../../test-support/fake-web';
 import { createInitialState } from '../../store/state';
@@ -13,7 +13,7 @@ import { pageRow, treeRow } from '../file-model/fixtures';
 import { documentBodyClass, documentColumnClass } from './document-view-class';
 
 const router = vi.hoisted(() => ({ pushed: [] as string[] }));
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useRouter: () => ({ push: (href: string) => router.pushed.push(href) }),
 }));
 

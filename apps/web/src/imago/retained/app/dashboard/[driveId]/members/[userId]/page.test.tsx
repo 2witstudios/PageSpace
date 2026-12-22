@@ -2,27 +2,27 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 import MemberSettingsPage from './page';
 
 const spies = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), patch: vi.fn(), del: vi.fn(), push: vi.fn() }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: spies.fetchWithAuth,
   patch: spies.patch,
   del: spies.del,
   post: vi.fn(),
 }));
-vi.mock('@/retained-adapters/navigation', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({
   useParams: () => ({ driveId: 'd1', userId: 'u2' }),
   useRouter: () => ({ push: spies.push }),
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const orgState = vi.hoisted(() => ({ lapsed: false }));
-vi.mock('@/retained/hooks/useOrgLapsed', () => ({ useOrgLapsed: () => orgState.lapsed, LAPSED_LOOSEN_NOTE: 'Removing access still works.' }));
-vi.mock('@/retained/hooks/useDrive', () => ({ useDriveStore: (select: (state: { drives: { id: string; orgId: string }[] }) => unknown) => select({ drives: [{ id: 'd1', orgId: 'northwind' }] }) }));
+vi.mock('@/imago/retained/hooks/useOrgLapsed', () => ({ useOrgLapsed: () => orgState.lapsed, LAPSED_LOOSEN_NOTE: 'Removing access still works.' }));
+vi.mock('@/imago/retained/hooks/useDrive', () => ({ useDriveStore: (select: (state: { drives: { id: string; orgId: string }[] }) => unknown) => select({ drives: [{ id: 'd1', orgId: 'northwind' }] }) }));
 
 const SESSION = 'member-permissions:u2';
 

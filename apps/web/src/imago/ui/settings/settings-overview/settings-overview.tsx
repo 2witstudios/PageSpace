@@ -6,7 +6,7 @@
 // for when the viewer may manage the drive, so a plain member makes no request they would be
 // refused.
 
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import useSWR from 'swr';
 import type { ReactNode } from 'react';
 import { homeDriveActionError } from '@pagespace/lib/services/drive-guards';

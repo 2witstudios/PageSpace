@@ -1,6 +1,6 @@
 import * as React from "react"
 
-import { cn } from "@/retained/lib/utils/index"
+import { cn } from "@/imago/retained/lib/utils/index"
 
 function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (

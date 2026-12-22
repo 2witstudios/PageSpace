@@ -1,7 +1,7 @@
 'use client';
 
-import { withAllDrives } from '@/ui/frame/drives/section-scope';
-import { useAllDrives } from '@/ui/frame/drives/use-section-scope';
+import { withAllDrives } from '@/imago/ui/frame/drives/section-scope';
+import { useAllDrives } from '@/imago/ui/frame/drives/use-section-scope';
 
 // The folder browser (C-Files-Browser) at /[driveId]/files/browse/[[...path]]:
 // the folder the path names, listed from the drive tree the pane shows, with
@@ -9,7 +9,7 @@ import { useAllDrives } from '@/ui/frame/drives/use-section-scope';
 // keys, drag to move, multi-select, and the empty and drop states.
 
 import { useImagoPageId } from '../../chat/use-chat-data/use-chat-data';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/routing/navigation';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
 import { renderErrorState, renderLoadingState } from '../../frame/edge-state/edge-state.render';

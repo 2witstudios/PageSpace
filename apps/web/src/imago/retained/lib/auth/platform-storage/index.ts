@@ -1,10 +1,10 @@
 import type { PlatformStorage } from './types';
-import { hasNativeCapability, getPlatform, type Platform } from '@/retained/lib/capacitor-bridge';
+import { hasNativeCapability, getPlatform, type Platform } from '@/imago/retained/lib/capacitor-bridge';
 /**
  * These were `require()` calls so a platform's module only loaded on that
  * platform. They are static imports now: every one of these modules already
- * defers its platform-specific dependency (`@/retained/lib/keychain-plugin`,
- * `@/retained/lib/native-google-auth`, `@capacitor/preferences`, `window.electron`) to a
+ * defers its platform-specific dependency (`@/imago/retained/lib/keychain-plugin`,
+ * `@/imago/retained/lib/native-google-auth`, `@capacitor/preferences`, `window.electron`) to a
  * dynamic import *inside* a method, so their module bodies carry nothing but
  * `cuid2` — which `web-storage` pulls in on every platform regardless. The
  * requires bought no code splitting and cost the factory its testability:

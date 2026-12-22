@@ -31,8 +31,8 @@ import {
   classifyMicFailure,
   getMicPermissionErrorMessage,
   type MicFailure,
-} from '@/retained/lib/voice/mic-errors';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+} from '@/imago/retained/lib/voice/mic-errors';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 /** Our own route. The OpenAI endpoints are the server's business, not ours. */
 export const VOICE_CALL_ROUTE = '/api/voice/realtime/call';

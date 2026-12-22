@@ -1,8 +1,8 @@
 'use client';
 
 import useSWR from 'swr';
-import { ApiRequestError, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { attemptStepUp } from '@/retained/lib/auth/step-up-ceremony';
+import { ApiRequestError, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { attemptStepUp } from '@/imago/retained/lib/auth/step-up-ceremony';
 
 import type { SafeAccount } from '@pagespace/lib/agent-accounts/to-safe-account';
 

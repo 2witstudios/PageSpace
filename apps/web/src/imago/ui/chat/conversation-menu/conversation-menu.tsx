@@ -2,10 +2,10 @@
 
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { useApiClient } from '@/api/swr-provider';
-import { RetainedSurface } from '@/retained-adapters/retained-provider';
-import { useRetainedChatSelection } from '@/retained-adapters/session-selection';
-import { RenameDialog } from '@/retained/components/dialogs/RenameDialog';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
+import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
+import { RenameDialog } from '@/imago/retained/components/dialogs/RenameDialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,7 +15,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
+} from '@/imago/retained/components/ui/alert-dialog';
 import type { ObjectMenuGroups } from '../../components/object-menu/object-menu-model';
 import { dispatch, transactions } from '../../store/transactions';
 import { deleteConversation, renameConversation } from '../chat-api/chat-api';

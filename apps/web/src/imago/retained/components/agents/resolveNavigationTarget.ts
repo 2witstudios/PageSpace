@@ -7,7 +7,7 @@
  * branch, which is what a bare `if/else if/else` chain would do.
  */
 
-import type { PastConversationDTO } from '@/retained/lib/agent-workspaces/past-conversation-dto';
+import type { PastConversationDTO } from '@/imago/retained/lib/agent-workspaces/past-conversation-dto';
 
 /**
  * Exactly the fields of a wire row this decision reads — PICKED from the

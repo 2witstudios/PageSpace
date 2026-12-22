@@ -1,9 +1,9 @@
 'use client';
 
-import { dollarsFromCents } from '@/retained/lib/subscription/credits';
+import { dollarsFromCents } from '@/imago/retained/lib/subscription/credits';
 
-import { Button } from '@/retained/components/ui/button';
-import { Badge } from '@/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Badge } from '@/imago/retained/components/ui/badge';
 import { FileText, Loader2 } from 'lucide-react';
 
 export interface Invoice {

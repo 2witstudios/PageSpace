@@ -4,30 +4,30 @@ import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/re
 import { ShareDialog } from "./ShareDialog"
 
 const orgState = vi.hoisted(() => ({ lapsed: false }))
-vi.mock("@/retained/hooks/useOrgLapsed", () => ({
+vi.mock("@/imago/retained/hooks/useOrgLapsed", () => ({
   useOrgLapsed: () => orgState.lapsed,
   LAPSED_LOOSEN_NOTE: "Removing access and lowering roles still work.",
 }))
-vi.mock("@/retained/hooks/useDrive", () => ({
+vi.mock("@/imago/retained/hooks/useDrive", () => ({
   useDriveStore: (selector: (state: { drives: { id: string; orgId: string }[] }) => unknown) => selector({ drives: [{ id: "studio", orgId: "northwind" }] }),
 }))
 
-vi.mock("@/retained/hooks/usePage", () => ({
+vi.mock("@/imago/retained/hooks/usePage", () => ({
   usePageStore: (selector: (state: { pageId: string }) => unknown) => selector({ pageId: "plan" }),
 }))
 
-vi.mock("@/retained/hooks/usePageTree", () => ({
+vi.mock("@/imago/retained/hooks/usePageTree", () => ({
   usePageTree: () => ({
     tree: [{ id: "plan", title: "Q4 Launch Plan", type: "DOCUMENT", isPrivate: false, children: [] }],
   }),
 }))
 
-vi.mock("@/retained-adapters/navigation", () => ({
+vi.mock("@/imago/retained-adapters/navigation", () => ({
   useParams: () => ({ driveId: "studio" }),
   imagoBrowserPath: (href: string) => href,
 }))
 
-vi.mock("@/retained/hooks/usePermissions", () => ({
+vi.mock("@/imago/retained/hooks/usePermissions", () => ({
   usePermissions: () => ({
     permissions: { canView: true, canEdit: true, canShare: true, canDelete: true },
     isLoading: false,
@@ -37,9 +37,9 @@ vi.mock("@/retained/hooks/usePermissions", () => ({
   getPermissionErrorMessage: () => "You do not have permission",
 }))
 
-vi.mock("@/retained/hooks/useMobile", () => ({ useMobile: () => false }))
+vi.mock("@/imago/retained/hooks/useMobile", () => ({ useMobile: () => false }))
 
-vi.mock("@/retained/hooks/usePageShareLink", () => ({
+vi.mock("@/imago/retained/hooks/usePageShareLink", () => ({
   usePageShareLink: () => ({
     links: [],
     isLoading: false,
@@ -51,7 +51,7 @@ vi.mock("@/retained/hooks/usePageShareLink", () => ({
   }),
 }))
 
-vi.mock("@/retained/lib/auth/auth-fetch", () => ({
+vi.mock("@/imago/retained/lib/auth/auth-fetch", () => ({
   fetchWithAuth: vi.fn(async (url: string) => ({
     ok: true,
     json: async () => {

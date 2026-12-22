@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import { renderAgentMark } from '../../components/agent-mark/agent-mark.render';
 import { crumbClass, crumbSeparatorClass, crumbsClass, pageHeadClass } from '../../files/page-head/page-head-class';
 

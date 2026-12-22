@@ -2,10 +2,10 @@
 
 import { useEffect } from 'react';
 import { deriveBadgeCount } from '@pagespace/lib/notifications/derive-badge-count';
-import { useCapacitor } from '@/retained/hooks/useCapacitor';
-import { useAppStateRecovery } from '@/retained/hooks/useAppStateRecovery';
-import type { Platform } from '@/retained/lib/capacitor-bridge';
-import { useNotificationCountState } from '@/ui/frame/rail/notification-count';
+import { useCapacitor } from '@/imago/retained/hooks/useCapacitor';
+import { useAppStateRecovery } from '@/imago/retained/hooks/useAppStateRecovery';
+import type { Platform } from '@/imago/retained/lib/capacitor-bridge';
+import { useNotificationCountState } from '@/imago/ui/frame/rail/notification-count';
 
 /**
  * Write the count to the app-icon badge. Best effort: a missing or broken plugin is a console

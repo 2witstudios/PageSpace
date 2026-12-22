@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { NO_REBIND_INTENT, type RebindIntent } from '@/retained/lib/ai/realtime/voice-rebind';
+import { NO_REBIND_INTENT, type RebindIntent } from '@/imago/retained/lib/ai/realtime/voice-rebind';
 
 /**
  * The user's decision to move a live call to a different agent, in transit.

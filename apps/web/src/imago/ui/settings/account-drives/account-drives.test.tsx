@@ -3,7 +3,7 @@ import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import type { Drive } from '@pagespace/lib/types';
 import { act } from 'react';
-import { click, mount, press, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, press, unmountAll } from '@/imago/ui/test-support/dom';
 import { AccountDrivesView, type AccountDrivesViewProps } from './account-drives';
 import { DEFAULT_SORT, groupDrives } from './account-drives-model';
 

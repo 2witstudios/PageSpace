@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { ReactNode } from 'react';
 import { renderAgentMark } from '../../components/agent-mark/agent-mark.render';
 import { renderAvatar } from '../../components/avatar/avatar.render';

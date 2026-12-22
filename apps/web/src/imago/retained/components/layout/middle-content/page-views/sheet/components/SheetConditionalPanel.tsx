@@ -8,10 +8,10 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
-import { Input } from '@/retained/components/ui/input';
-import { Button } from '@/retained/components/ui/button';
-import { cn } from '@/retained/lib/utils';
+} from '@/imago/retained/components/ui/select';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Button } from '@/imago/retained/components/ui/button';
+import { cn } from '@/imago/retained/lib/utils';
 import type { ConditionalRule } from '@pagespace/lib/sheets/sheet';
 import { SheetColorPicker } from './SheetColorPicker';
 import {

@@ -1,4 +1,4 @@
-import type { PendingStream } from '@/retained/stores/usePendingStreamsStore';
+import type { PendingStream } from '@/imago/retained/stores/usePendingStreamsStore';
 
 // Returns true when a surface should reload from DB to sync after a same-session stream
 // completes. The caller (conversationCacheSocketHandlers) has already established the

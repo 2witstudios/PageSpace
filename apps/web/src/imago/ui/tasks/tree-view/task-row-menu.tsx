@@ -4,7 +4,7 @@
 // siblings (the keyboard's way to reorder), or delete it after a second,
 // deliberate choice. Built on Radix's menu for focus, typeahead and Escape.
 
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import { useState, type ReactNode } from 'react';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { Icon } from '../../components/icon/icon';

@@ -1,11 +1,11 @@
 'use client';
 
 import { useCallback } from 'react';
-import { useRouter } from 'next/navigation';
-import { useRouteAddress } from '@/ui/frame/drives/use-section-scope';
-import { scopeDriveOf, withAllDrives } from '@/ui/frame/drives/section-scope';
-import { stageFor } from '@/ui/frame/stage/stage';
-import { fileHref } from '@/ui/files/create-file/create-file';
+import { useRouter } from '@/imago/routing/navigation';
+import { useRouteAddress } from '@/imago/ui/frame/drives/use-section-scope';
+import { scopeDriveOf, withAllDrives } from '@/imago/ui/frame/drives/section-scope';
+import { stageFor } from '@/imago/ui/frame/stage/stage';
+import { fileHref } from '@/imago/ui/files/create-file/create-file';
 
 /**
  * Hook for navigating to pages that works correctly in both web and Electron.
@@ -31,7 +31,7 @@ export function usePageNavigation() {
 
     // Electron: fetch the driveId from API using fetchWithAuth (includes bearer token)
     try {
-      const { fetchWithAuth } = await import('@/retained/lib/auth/auth-fetch');
+      const { fetchWithAuth } = await import('@/imago/retained/lib/auth/auth-fetch');
       const response = await fetchWithAuth(`/api/pages/${pageId}`);
 
       if (!response.ok) {

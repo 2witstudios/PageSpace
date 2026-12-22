@@ -79,7 +79,7 @@ const isNavigation = (req: DashboardRequest): boolean =>
  * Pure: the middleware gathers the inputs and applies the answer.
  *
  * It sends the browser to Imago only when every one of these holds: this
- * deployment serves Imago (runtime IMAGO_ENABLED, so tenants stay on classic),
+ * deployment serves Imago (runtime IMAGO_ENABLED),
  * the request is a navigation, it is not a mobile shell (IMX-2.2), the person
  * has not chosen Classic, and Imago has an equivalent screen. The query string
  * is kept. The desktop app is treated as a browser (IMX-2.1): it starts on

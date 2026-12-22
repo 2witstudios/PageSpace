@@ -8,7 +8,7 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
-} from '@/retained/components/ui/dialog';
+} from '@/imago/retained/components/ui/dialog';
 import {
   Sheet,
   SheetContent,
@@ -16,7 +16,7 @@ import {
   SheetTitle,
   SheetDescription,
   SheetFooter,
-} from '@/retained/components/ui/sheet';
+} from '@/imago/retained/components/ui/sheet';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,19 +26,19 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Textarea } from '@/retained/components/ui/textarea';
-import { Switch } from '@/retained/components/ui/switch';
-import { Label } from '@/retained/components/ui/label';
+} from '@/imago/retained/components/ui/alert-dialog';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Textarea } from '@/imago/retained/components/ui/textarea';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { Label } from '@/imago/retained/components/ui/label';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useBreakpoint } from '@/retained/hooks/useBreakpoint';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useBreakpoint } from '@/imago/retained/hooks/useBreakpoint';
 import { EntryPagePicker, type EntryPageSelection } from './EntryPagePicker';
-import type { CommandItem } from '@/retained/lib/commands/command-list-core';
-import { shadowedDriveNames } from '@/retained/lib/commands/command-list-core';
+import type { CommandItem } from '@/imago/retained/lib/commands/command-list-core';
+import { shadowedDriveNames } from '@/imago/retained/lib/commands/command-list-core';
 import {
   normalizeTriggerInput,
   computeFormErrors,
@@ -52,7 +52,7 @@ import {
   type CommandFormScope,
   type CommandPayloadValues,
   type CreateCommandPayload,
-} from '@/retained/lib/commands/command-form-core';
+} from '@/imago/retained/lib/commands/command-form-core';
 import { COMMAND_DESCRIPTION_MAX_LENGTH } from '@pagespace/lib/commands/command-core';
 
 interface CommandFormDialogProps {

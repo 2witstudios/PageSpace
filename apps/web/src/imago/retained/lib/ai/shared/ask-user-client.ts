@@ -1,5 +1,5 @@
 import type { UIMessage } from 'ai';
-import { isPausingToolPartType } from '@/retained/lib/ai/tools/pausing-tools';
+import { isPausingToolPartType } from '@/imago/retained/lib/ai/tools/pausing-tools';
 
 /**
  * sendAutomaticallyWhen predicate: auto-resubmit ONLY once every ask_user

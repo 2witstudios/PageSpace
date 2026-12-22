@@ -1,10 +1,10 @@
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { createPresentationReceiver, pagePresentationPath, shouldRefreshPlacedPaneSnapshot, type PagePreview, type PresentationGrid } from '@pagespace/lib/client-safe';
-import { recoverCompletedReplyParts } from '@/retained/hooks/conversationMessagesLoaders';
-import { useAgentWorkspaceStore } from '@/retained/stores/agent-workspace/useAgentWorkspaceStore';
-import { dispatch, transactions } from '@/ui/store/transactions';
-import { createTabId, presentationTabPath } from '@/ui/frame/tabs/tabs-model';
-import { imagoHref } from '@/retained-adapters/navigation';
+import { recoverCompletedReplyParts } from '@/imago/retained/hooks/conversationMessagesLoaders';
+import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
+import { createTabId, presentationTabPath } from '@/imago/ui/frame/tabs/tabs-model';
+import { imagoHref } from '@/imago/retained-adapters/navigation';
 
 /** The POST admission owns the action delivery for its reply. Other stream observers only render it. */
 export function createPresentationDelivery(input: {

@@ -2,7 +2,7 @@ import React from 'react';
 import { StreamingMarkdown } from './StreamingMarkdown';
 import { MessageEditor } from './MessageEditor';
 import { MessageActionsMenu } from './MessageActionsMenu';
-import { AgentBadge } from '@/retained/components/shared/AgentBadge';
+import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
 import type { TextPart } from './message-types';
 import { senderNameClass, userBubbleClass, userBubbleProseClass } from './message-bubble-class';
 import styles from './CompactMessageRenderer.module.css';

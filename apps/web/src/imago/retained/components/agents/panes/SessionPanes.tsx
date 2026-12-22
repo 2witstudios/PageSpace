@@ -24,10 +24,10 @@
 
 import { Fragment, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { usePanelRef } from 'react-resizable-panels';
-import { cn } from '@/retained/lib/utils';
-import { Button } from '@/retained/components/ui/button';
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/retained/components/ui/resizable';
-import { useBreakpoint } from '@/retained/hooks/useBreakpoint';
+import { cn } from '@/imago/retained/lib/utils';
+import { Button } from '@/imago/retained/components/ui/button';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/imago/retained/components/ui/resizable';
+import { useBreakpoint } from '@/imago/retained/hooks/useBreakpoint';
 import {
   childrenOf,
   rootOf,
@@ -36,7 +36,7 @@ import {
   type SplitNode,
   type WorkspaceNode,
 } from '@pagespace/lib/agent-workspaces/workspace-node';
-import { gridPanesOf } from '@/retained/stores/agent-workspace/workspace-tree-view';
+import { gridPanesOf } from '@/imago/retained/stores/agent-workspace/workspace-tree-view';
 
 export interface SessionPanesProps {
   /** The workspace's whole flat list. Only what hangs off the root is drawn here. */

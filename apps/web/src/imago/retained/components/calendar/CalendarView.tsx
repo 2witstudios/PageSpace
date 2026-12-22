@@ -1,25 +1,25 @@
 'use client';
 
 import { useState, useCallback, useMemo, useEffect, type SetStateAction } from 'react';
-import { useRouter, useSearchParams } from '@/retained-adapters/navigation';
+import { useRouter, useSearchParams } from '@/imago/retained-adapters/navigation';
 import { format, addMonths, subMonths, addWeeks, subWeeks, addDays, subDays } from 'date-fns';
 import { Bot, ChevronLeft, ChevronRight, Plus, Calendar as CalendarIcon, List, LayoutGrid, Clock, PanelLeft, User } from 'lucide-react';
 import useSWR from 'swr';
-import { Button } from '@/retained/components/ui/button';
-import { FocusTrigger } from '@/retained/components/shared/FocusTrigger';
-import { Toggle } from '@/retained/components/ui/toggle';
+import { Button } from '@/imago/retained/components/ui/button';
+import { FocusTrigger } from '@/imago/retained/components/shared/FocusTrigger';
+import { Toggle } from '@/imago/retained/components/ui/toggle';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
-import { cn } from '@/retained/lib/utils';
-import { useDeviceTier } from '@/retained/hooks/useDeviceTier';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useCalendarFilterStore } from '@/retained/stores/useCalendarFilterStore';
+} from '@/imago/retained/components/ui/select';
+import { cn } from '@/imago/retained/lib/utils';
+import { useDeviceTier } from '@/imago/retained/hooks/useDeviceTier';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useCalendarFilterStore } from '@/imago/retained/stores/useCalendarFilterStore';
 import { useCalendarData } from './useCalendarData';
 import { MonthView } from './MonthView';
 import { WeekView } from './WeekView';
@@ -37,10 +37,10 @@ import {
   RecurrenceRule,
   getDriveCalendarColor,
 } from './calendar-types';
-import { useAuthStore } from '@/retained/stores/useAuthStore';
-import { EventPopover } from '@/ui/tools/calendar/event-popover';
-import { defaultNewEventRange } from '@/ui/tools/calendar/calendar-state';
-import { WEEK_STARTS_ON } from '@/ui/tools/calendar/calendar-state';
+import { useAuthStore } from '@/imago/retained/stores/useAuthStore';
+import { EventPopover } from '@/imago/ui/tools/calendar/event-popover';
+import { defaultNewEventRange } from '@/imago/ui/tools/calendar/calendar-state';
+import { WEEK_STARTS_ON } from '@/imago/ui/tools/calendar/calendar-state';
 
 /**
  * The Calendar tool's middle (C-Drive-Calendar). The shell's pane and toolbar own the view, the

@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '../../test-support/dom';
-import { getUiState, setUiState } from '@/ui/store/store';
+import { getUiState, setUiState } from '@/imago/ui/store/store';
 import { SIDE_CHAT_SUGGESTIONS, SideChatEmpty, sideChatLine } from './side-chat-empty';
 
 beforeEach(() => {

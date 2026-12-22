@@ -2,13 +2,13 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { Switch } from '@/retained/components/ui/switch';
-import { Skeleton } from '@/retained/components/ui/skeleton';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
 import { Lock } from 'lucide-react';
-import { fetchWithAuth, patch } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 import { UpgradeLink } from './UpgradeLink';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 interface AutomationView {
   pulse: { enabled: boolean };

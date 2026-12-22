@@ -1,16 +1,16 @@
 'use client';
 
 import { useState } from 'react';
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 import useSWR from 'swr';
 import { format, formatDistanceToNow } from 'date-fns';
 import { BookOpen, Loader2, Moon } from 'lucide-react';
 import { toast } from 'sonner';
-import { Badge } from '@/retained/components/ui/badge';
-import { Button } from '@/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/retained/components/ui/card';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { ApiRequestError, fetchWithAuth, post } from '@/retained/lib/auth/auth-fetch';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { ApiRequestError, fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
 
 type DreamStatus = 'running' | 'succeeded' | 'failed' | 'skipped';
 

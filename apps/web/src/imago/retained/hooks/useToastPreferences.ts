@@ -1,7 +1,7 @@
 import useSWR from 'swr';
-import { fetchWithAuth, patch } from '@/retained/lib/auth/auth-fetch';
-import { useAuth } from '@/retained/hooks/useAuth';
-import type { ToastNotificationLevel } from '@/retained/lib/notifications/toast-eligible-types';
+import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import type { ToastNotificationLevel } from '@/imago/retained/lib/notifications/toast-eligible-types';
 
 interface ToastPreference {
   level: ToastNotificationLevel;

@@ -1,30 +1,30 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useAuth } from "@/retained/hooks/useAuth";
-import { useRouter, retainedRouterHref } from "@/retained-adapters/navigation";
+import { useAuth } from "@/imago/retained/hooks/useAuth";
+import { useRouter, retainedRouterHref } from "@/imago/retained-adapters/navigation";
 import useSWR from "swr";
-import { Button } from "@/retained/components/ui/button";
-import { Input } from "@/retained/components/ui/input";
-import { Label } from "@/retained/components/ui/label";
-import { Avatar, AvatarFallback, AvatarImage } from "@/retained/components/ui/avatar";
-import { Alert, AlertDescription } from "@/retained/components/ui/alert";
+import { Button } from "@/imago/retained/components/ui/button";
+import { Input } from "@/imago/retained/components/ui/input";
+import { Label } from "@/imago/retained/components/ui/label";
+import { Avatar, AvatarFallback, AvatarImage } from "@/imago/retained/components/ui/avatar";
+import { Alert, AlertDescription } from "@/imago/retained/components/ui/alert";
 import { toast } from "sonner";
 import { User, Mail, Loader2, X, CheckCircle2, Download, Clock, Upload } from "lucide-react";
-import { Badge } from "@/retained/components/ui/badge";
-import { patch, post, del, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useAuthStore } from "@/retained/stores/useAuthStore";
-import { DeleteAccountDialog, ownedOrganizationsFrom } from "@/retained/components/dialogs/DeleteAccountDialog";
-import type { AppleSignInRevocation } from "@/retained/components/account/SignInWithAppleDeletionNotice";
-import { postDeletionDestination } from "@/retained/lib/account/post-deletion-destination";
-import { DriveOwnershipDialog } from "@/retained/components/dialogs/DriveOwnershipDialog";
-import { ImageCropperDialog } from "@/retained/components/dialogs/ImageCropperDialog";
-import { DeviceList } from "@/retained/components/devices/DeviceList";
-import { RevokeAllDevicesDialog } from "@/retained/components/devices/RevokeAllDevicesDialog";
-import { ConnectedAppsList } from "@/retained/components/oauth-grants/ConnectedAppsList";
-import { useDevices } from "@/retained/hooks/useDevices";
-import { PasskeyManager } from "@/retained/components/settings/PasskeyManager";
-import { SettingsScreen, SettingsSection } from "@/ui/settings/settings-screen/settings-screen";
+import { Badge } from "@/imago/retained/components/ui/badge";
+import { patch, post, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useAuthStore } from "@/imago/retained/stores/useAuthStore";
+import { DeleteAccountDialog, ownedOrganizationsFrom } from "@/imago/retained/components/dialogs/DeleteAccountDialog";
+import type { AppleSignInRevocation } from "@/imago/retained/components/account/SignInWithAppleDeletionNotice";
+import { postDeletionDestination } from "@/imago/retained/lib/account/post-deletion-destination";
+import { DriveOwnershipDialog } from "@/imago/retained/components/dialogs/DriveOwnershipDialog";
+import { ImageCropperDialog } from "@/imago/retained/components/dialogs/ImageCropperDialog";
+import { DeviceList } from "@/imago/retained/components/devices/DeviceList";
+import { RevokeAllDevicesDialog } from "@/imago/retained/components/devices/RevokeAllDevicesDialog";
+import { ConnectedAppsList } from "@/imago/retained/components/oauth-grants/ConnectedAppsList";
+import { useDevices } from "@/imago/retained/hooks/useDevices";
+import { PasskeyManager } from "@/imago/retained/components/settings/PasskeyManager";
+import { SettingsScreen, SettingsSection } from "@/imago/ui/settings/settings-screen/settings-screen";
 
 
 const fetcher = async (url: string) => {

@@ -1,13 +1,13 @@
 'use client';
 
 import useSWR from 'swr';
-import { appleCreditPacks, appleProProduct, type AppleStoreProduct } from '@/retained/lib/iap/apple-store-core';
+import { appleCreditPacks, appleProProduct, type AppleStoreProduct } from '@/imago/retained/lib/iap/apple-store-core';
 
 /** SWR key for the StoreKit product list (not a URL: the fetcher is the native plugin). */
 export const APPLE_PRODUCTS_SWR_KEY = 'iap:apple:products';
 
 async function fetchAppleProducts(): Promise<AppleStoreProduct[]> {
-  const { loadAppleProducts } = await import('@/retained/lib/iap/apple-store');
+  const { loadAppleProducts } = await import('@/imago/retained/lib/iap/apple-store');
   return loadAppleProducts();
 }
 

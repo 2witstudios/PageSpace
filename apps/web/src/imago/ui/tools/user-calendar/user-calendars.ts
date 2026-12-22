@@ -1,4 +1,4 @@
-import { getDriveCalendarColor } from '@/retained/components/calendar/calendar-types';
+import { getDriveCalendarColor } from '@/imago/retained/components/calendar/calendar-types';
 
 /** One calendar of the user calendar: Personal, or a drive. */
 export type UserCalendar = {

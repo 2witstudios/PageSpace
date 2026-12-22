@@ -28,7 +28,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
+} from '@/imago/retained/components/ui/select';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,8 +36,8 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
-import { cn } from '@/retained/lib/utils';
+} from '@/imago/retained/components/ui/dropdown-menu';
+import { cn } from '@/imago/retained/lib/utils';
 import type { CellFormat, NumberFormatKind } from '@pagespace/lib/sheets/sheet';
 import type { FormatCommand } from '../core/format-commands';
 import { SheetColorPicker } from './SheetColorPicker';

@@ -1,6 +1,6 @@
 import type { UIMessage } from 'ai';
-import { STREAM_MAX_LIFETIME_MS } from '@/retained/lib/ai/core/stream-horizons';
-import { openStreamChannel, type StreamChannel } from '@/retained/lib/ai/core/stream-channel';
+import { STREAM_MAX_LIFETIME_MS } from '@/imago/retained/lib/ai/core/stream-horizons';
+import { openStreamChannel, type StreamChannel } from '@/imago/retained/lib/ai/core/stream-channel';
 
 /**
  * Re-exported from here so consumers can stop importing it from

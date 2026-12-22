@@ -103,16 +103,16 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     setLocalEnvAgentExceptions: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('owner-only per-agent exceptions ([D-6], LEN-13)') },
   },
   // Retained Imago surfaces keep the same API authorization boundaries as their web counterparts.
-  'apps/imago/src/retained/app/dashboard/[driveId]/members/[userId]/page.tsx': {
+  'apps/web/src/imago/retained/app/dashboard/[driveId]/members/[userId]/page.tsx': {
     MemberSettingsPage: { ownerCompares: 1, reason: "client display hides role controls on the lead's own member row; member routes re-check authority" },
   },
-  'apps/imago/src/retained/components/shared/PageWebhooksDialog.tsx': {
+  'apps/web/src/imago/retained/components/shared/PageWebhooksDialog.tsx': {
     PageWebhooksDialogImpl: { ownerCompares: 2, reason: NOT_A_DRIVE('revealed.ownerId binds a revealed webhook secret to its account') },
   },
-  'apps/imago/src/retained/hooks/usePermissions.ts': {
+  'apps/web/src/imago/retained/hooks/usePermissions.ts': {
     usePermissions: { ownerCompares: 1, reason: 'client isOwner display flag; permissions and writes are independently enforced by API routes' },
   },
-  'apps/imago/src/ui/settings/account-trash/account-trash-model.ts': {
+  'apps/web/src/imago/ui/settings/account-trash/account-trash-model.ts': {
     trashedDrivesOf: { ownerCompares: 1, reason: 'client narrows already-returned drive DTOs to the viewer-owned trash; restore/delete APIs enforce access' },
   },
   'apps/web/src/lib/ai/core/integration-tool-resolver.ts': {
@@ -207,10 +207,10 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     },
   },
   // ── apps/web: client components (the API enforces) ──────────────────────
-  'apps/web/src/app/dashboard/[driveId]/members/[userId]/page.tsx': {
+  'apps/web/src/app/(classic)/dashboard/[driveId]/members/[userId]/page.tsx': {
     MemberSettingsPage: { ownerCompares: 4, reason: "client display: hides role controls on the drive lead's own member row; the member routes enforce" },
   },
-  'apps/web/src/app/dashboard/trash/page.tsx': {
+  'apps/web/src/app/(classic)/dashboard/trash/page.tsx': {
     GlobalTrashPage: { ownerCompares: 1, reason: 'client display filter over the drives the API already returned to this user' },
   },
   'apps/web/src/components/shared/PageWebhooksDialog.tsx': {

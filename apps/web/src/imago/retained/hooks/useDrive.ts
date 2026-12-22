@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { Drive } from '@pagespace/lib/types';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 export type { Drive };
 
 interface DriveState {

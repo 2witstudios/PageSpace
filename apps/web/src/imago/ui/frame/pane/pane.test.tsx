@@ -169,7 +169,7 @@ describe('Pane', () => {
     // jsdom has no transitions; what reduced motion changes is the duration,
     // so the stylesheet must keep transitionend firing (a real browser proof
     // is recorded in the handoff).
-    const css = readFileSync(join(__dirname, '../../../app/globals.css'), 'utf8');
+    const css = readFileSync(join(__dirname, '../../../../app/(imago)/globals.css'), 'utf8');
     const block = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
     const { render, pane, finish } = mount();
     render(true, '300px', h('p', null, 'tree'));

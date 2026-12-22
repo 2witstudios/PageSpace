@@ -3,8 +3,8 @@ import type { AddressInfo } from 'node:net';
 import { io, type ManagerOptions, type SocketOptions } from 'socket.io-client';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { createApiClient } from '@/api/client';
-import { ApiError } from '@/api/errors';
+import { createApiClient } from '@/imago/api/client';
+import { ApiError } from '@/imago/api/errors';
 import {
   RETRY_DELAY_MAX_MS,
   RETRY_DELAY_MS,
@@ -131,7 +131,7 @@ const tokenMintingApi = (log: string[]) => {
       return Response.json({ token: `ps_sock_${minted}`, expiresAt: '2026-10-05T00:05:00.000Z' });
     },
     navigate: () => {},
-    location: () => ({ origin: 'http://localhost:3006', pathname: '/imago' }),
+    location: () => ({ pathname: '/imago' }),
     refreshSession: async () => false,
   });
 };

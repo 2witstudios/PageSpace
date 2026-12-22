@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { formatDistanceToNow } from "date-fns";
-import Link from "@/retained-adapters/link";
-import { useRouter } from "@/retained-adapters/navigation";
+import Link from "@/imago/retained-adapters/link";
+import { useRouter } from "@/imago/retained-adapters/navigation";
 import { Check, Folder, Layers, Plus, Settings, Star } from "lucide-react";
 
 import {
@@ -13,19 +13,19 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-} from "@/retained/components/ui/command";
-import CreateDriveDialog from "@/retained/components/layout/left-sidebar/CreateDriveDialog";
-import { useTouchDevice } from "@/retained/hooks/useTouchDevice";
-import { useFavoritesSync } from "@/retained/hooks/useFavorites";
-import { scopeDriveOf } from "@/ui/frame/drives/section-scope";
-import { useRouteAddress } from "@/ui/frame/drives/use-section-scope";
-import { stageFor } from "@/ui/frame/stage/stage";
-import { useDriveStore, type Drive } from "@/retained/hooks/useDrive";
-import { cn } from "@/retained/lib/utils";
+} from "@/imago/retained/components/ui/command";
+import CreateDriveDialog from "@/imago/retained/components/layout/left-sidebar/CreateDriveDialog";
+import { useTouchDevice } from "@/imago/retained/hooks/useTouchDevice";
+import { useFavoritesSync } from "@/imago/retained/hooks/useFavorites";
+import { scopeDriveOf } from "@/imago/ui/frame/drives/section-scope";
+import { useRouteAddress } from "@/imago/ui/frame/drives/use-section-scope";
+import { stageFor } from "@/imago/ui/frame/stage/stage";
+import { useDriveStore, type Drive } from "@/imago/retained/hooks/useDrive";
+import { cn } from "@/imago/retained/lib/utils";
 
 import { useDrivePicker } from "./useDrivePicker";
-import { OrgMark } from "@/retained/components/orgs/OrgMark";
-import { DriveMark, hasOwnDriveMark } from "@/retained/components/drives/DriveMark";
+import { OrgMark } from "@/imago/retained/components/orgs/OrgMark";
+import { DriveMark, hasOwnDriveMark } from "@/imago/retained/components/drives/DriveMark";
 
 interface DriveSwitcherDialogProps {
   open: boolean;

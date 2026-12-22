@@ -1,4 +1,4 @@
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { computeContentHash } from './content-hash';
 import { uploadToTigris } from './orchestrator';
 

@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { click, mount, typeInto, unmountAll } from '@/ui/test-support/dom';
-import { createInitialState } from '@/ui/store/state';
-import { setUiState, getUiState } from '@/ui/store/store';
-import { useUIStore } from '@/retained/stores/useUIStore';
+import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
+import { createInitialState } from '@/imago/ui/store/state';
+import { setUiState, getUiState } from '@/imago/ui/store/store';
+import { useUIStore } from '@/imago/retained/stores/useUIStore';
 const drive = vi.hoisted(() => ({ permission: undefined as boolean | undefined, fetch: async () => {} }));
-vi.mock('@/retained/hooks/useDrive', () => ({ useDriveStore: <T,>(selector: (state: { drives: { id: string; canCreatePages?: boolean }[]; fetchDrives: () => Promise<void> }) => T) => selector({ drives: [{ id: 'd1', canCreatePages: drive.permission }], fetchDrives: drive.fetch }) }));
-vi.mock('@/retained/components/layout/left-sidebar/page-tree/PageTree', () => ({ default: ({ driveId, searchQuery, roomyRows }: { driveId: string; searchQuery: string; roomyRows?: boolean }) => <div data-retained-tree={driveId} data-filter={searchQuery} data-roomy={String(roomyRows)} /> }));
+vi.mock('@/imago/retained/hooks/useDrive', () => ({ useDriveStore: <T,>(selector: (state: { drives: { id: string; canCreatePages?: boolean }[]; fetchDrives: () => Promise<void> }) => T) => selector({ drives: [{ id: 'd1', canCreatePages: drive.permission }], fetchDrives: drive.fetch }) }));
+vi.mock('@/imago/retained/components/layout/left-sidebar/page-tree/PageTree', () => ({ default: ({ driveId, searchQuery, roomyRows }: { driveId: string; searchQuery: string; roomyRows?: boolean }) => <div data-retained-tree={driveId} data-filter={searchQuery} data-roomy={String(roomyRows)} /> }));
 const pointer = vi.hoisted(() => ({ touch: false }));
-vi.mock('@/retained/hooks/useTouchDevice', () => ({ useTouchDevice: () => pointer.touch }));
-vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: import('react').ReactNode }) => children }));
+vi.mock('@/imago/retained/hooks/useTouchDevice', () => ({ useTouchDevice: () => pointer.touch }));
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: import('react').ReactNode }) => children }));
 const { FilesPane } = await import('./files-pane');
 beforeEach(() => { pointer.touch = false; drive.permission = undefined; setUiState(createInitialState()); useUIStore.getState().closeQuickCreate(); });
 afterEach(unmountAll);
@@ -38,8 +38,8 @@ it('Close sidebar collapses the files section through the per-section shell stat
 });
 
 it('lists this drive’s favorites and recents above the pages (IMC-1.8)', async () => {
-  const { createApiClient } = await import('@/api/client');
-  const { ImagoSWRProvider } = await import('@/api/swr-provider');
+  const { createApiClient } = await import('@/imago/api/client');
+  const { ImagoSWRProvider } = await import('@/imago/api/swr-provider');
   const { act } = await import('react');
   // A fixed midday clock: "2 hours ago" must land on the same calendar day whenever CI runs.
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -57,7 +57,7 @@ it('lists this drive’s favorites and recents above the pages (IMC-1.8)', async
   const client = createApiClient({
     fetch: async (input) => Response.json(bodies[new URL(input, 'http://x').pathname] ?? {}),
     navigate: () => {},
-    location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d1/files' }),
+    location: () => ({ pathname: '/imago/d1/files' }),
     refreshSession: async () => false,
   });
   const container = mount(<ImagoSWRProvider client={client}><FilesPane driveId="d1" createDriveId="d1" scope={null} selectedPageId="plan" variant="tree" title="Files" /></ImagoSWRProvider>);
@@ -71,8 +71,8 @@ it('lists this drive’s favorites and recents above the pages (IMC-1.8)', async
   vi.useRealTimers();
 });
 it('switched to All drives, lists every drive’s favorites and recents, then the drives to pick from', async () => {
-  const { createApiClient } = await import('@/api/client');
-  const { ImagoSWRProvider } = await import('@/api/swr-provider');
+  const { createApiClient } = await import('@/imago/api/client');
+  const { ImagoSWRProvider } = await import('@/imago/api/swr-provider');
   const { act } = await import('react');
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-10-12T12:00:00'));
@@ -93,7 +93,7 @@ it('switched to All drives, lists every drive’s favorites and recents, then th
   const client = createApiClient({
     fetch: async (input) => Response.json(bodies[new URL(input, 'http://x').pathname] ?? {}),
     navigate: () => {},
-    location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d1/files' }),
+    location: () => ({ pathname: '/imago/d1/files' }),
     refreshSession: async () => false,
   });
   const container = mount(<ImagoSWRProvider client={client}><FilesPane driveId={null} createDriveId="d1" scope={null} selectedPageId={null} variant="tree" title="Files" /></ImagoSWRProvider>);

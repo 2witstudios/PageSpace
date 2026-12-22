@@ -3,19 +3,19 @@ import { act, createElement as h } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { fakeWeb } from '../../test-support/fake-web';
-import { ImagoSWRProvider } from '@/api/swr-provider';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { mount, unmountAll } from '../../test-support/dom';
 
 // The network path of sign-out (device token, web's logout, then sign-in) is
 // proven in lib/auth/sign-out.test.ts and browser-sign-out.test.ts; here the
 // menu has only to start it.
 const signOutOfBrowser = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('@/lib/auth/browser-sign-out', () => ({ signOutOfBrowser }));
+vi.mock('@/imago/lib/auth/browser-sign-out', () => ({ signOutOfBrowser }));
 // The switcher itself is proven in its own suites, against the theme provider.
-vi.mock('@/ui/components/theme-switcher/theme-switcher', () => ({
+vi.mock('@/imago/ui/components/theme-switcher/theme-switcher', () => ({
   ThemeSwitcher: () => h('div', { role: 'radiogroup', 'aria-label': 'Theme' }),
 }));
-vi.mock('@/ui/components/text-size-switcher/text-size-switcher', () => ({
+vi.mock('@/imago/ui/components/text-size-switcher/text-size-switcher', () => ({
   TextSizeSwitcher: () => h('div', { role: 'group', 'aria-label': 'Text size' }),
 }));
 // The live balance (retained useCreditBalance): /api/credits through the SWR provider, then the
@@ -36,7 +36,7 @@ const live = vi.hoisted(() => {
     emit: (event: string, payload: unknown) => handlers.get(event)?.forEach((handler) => handler(payload)),
   };
 });
-vi.mock('@/retained/stores/useSocketStore', () => ({
+vi.mock('@/imago/retained/stores/useSocketStore', () => ({
   useSocketStore: (select: (store: typeof live.store) => unknown) => select(live.store),
 }));
 

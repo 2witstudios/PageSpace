@@ -1,13 +1,13 @@
 'use client';
 
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
-import { useCreditBalance } from '@/retained/hooks/useCreditBalance';
-import { useBillingVisibility } from '@/retained/hooks/useBillingVisibility';
-import { BuyCreditsButton } from '@/retained/components/billing/BuyCreditsButton';
-import { UpgradeTierButton } from '@/retained/components/billing/UpgradeTierButton';
-import { creditBalanceCopy, formatWholeCredits } from '@/retained/lib/subscription/credits';
-import { nextGrantOf } from '@/lib/credits/next-grant';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
+import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
+import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
+import { BuyCreditsButton } from '@/imago/retained/components/billing/BuyCreditsButton';
+import { UpgradeTierButton } from '@/imago/retained/components/billing/UpgradeTierButton';
+import { creditBalanceCopy, formatWholeCredits } from '@/imago/retained/lib/subscription/credits';
+import { nextGrantOf } from '@/imago/lib/credits/next-grant';
 
 /**
  * Settings card showing the user's AI-credit balance: every spendable credit as

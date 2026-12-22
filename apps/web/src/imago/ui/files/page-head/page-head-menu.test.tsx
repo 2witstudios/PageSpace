@@ -2,8 +2,8 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { usePublishStatusStore } from '@/retained/stores/usePublishStatusStore';
-import { useDocumentManagerStore } from '@/retained/stores/useDocumentManagerStore';
+import { usePublishStatusStore } from '@/imago/retained/stores/usePublishStatusStore';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
 
 type PublishBody = { published: boolean; url?: string; available: boolean; canEdit: boolean; isStale?: boolean };
 
@@ -17,26 +17,26 @@ const state = vi.hoisted(() => ({
   trail: undefined as { id: string; title: string }[] | undefined,
 }));
 
-vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
 vi.mock('sonner', () => ({ toast: state.toast }));
 vi.mock('swr', () => ({ default: () => ({ data: undefined }), useSWRConfig: () => ({ mutate: state.mutate }) }));
-vi.mock('@/api/swr-provider', () => ({ useApiClient: () => ({ apiFetch: vi.fn(), apiStream: vi.fn() }) }));
+vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => ({ apiFetch: vi.fn(), apiStream: vi.fn() }) }));
 vi.mock('../page-object/page-object', () => ({ usePage: () => ({ data: state.page }), pageKey: (id: string) => `/api/pages/${id}` }));
 vi.mock('../../tasks/use-tasks/use-tasks', () => ({ usePageTrail: () => ({ trail: state.trail }) }));
-vi.mock('@/retained/hooks/usePagePresence', () => ({ usePagePresence: () => {} }));
-vi.mock('@/retained/hooks/useSocket', () => ({ useSocket: () => ({ id: 'socket-1' }) }));
+vi.mock('@/imago/retained/hooks/usePagePresence', () => ({ usePagePresence: () => {} }));
+vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => ({ id: 'socket-1' }) }));
 // PageViewers renders on every PageHead render (it is not memoized): it counts the head's renders.
-vi.mock('@/retained/components/common/PageViewers', () => ({
+vi.mock('@/imago/retained/components/common/PageViewers', () => ({
   PageViewers: () => {
     state.headRenders += 1;
     return null;
   },
 }));
-vi.mock('@/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({ ShareDialog: () => <button type="button">Share</button> }));
+vi.mock('@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({ ShareDialog: () => <button type="button">Share</button> }));
 vi.mock('./page-head-dialogs', () => ({ PageHeadDialogs: () => null, openAddChild: vi.fn() }));
-vi.mock('@/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab', () => ({ default: () => <p>Activity for the page</p> }));
-vi.mock('@/retained/components/layout/middle-content/content-header/PublishSettingsFields', () => ({ PublishSettingsFields: () => <p>Fields</p> }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab', () => ({ default: () => <p>Activity for the page</p> }));
+vi.mock('@/imago/retained/components/layout/middle-content/content-header/PublishSettingsFields', () => ({ PublishSettingsFields: () => <p>Fields</p> }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     state.calls.push({ url, method, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });

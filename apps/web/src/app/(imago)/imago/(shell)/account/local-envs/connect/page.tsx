@@ -1,6 +1,6 @@
-import { getViewer } from '@/lib/auth/get-viewer';
-import { SettingsScreen } from '@/ui/settings/settings-screen/settings-screen';
-import { ComputerPairingSettings } from '@/ui/settings/assistant-environments/computer-pairing-settings';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
+import { SettingsScreen } from '@/imago/ui/settings/settings-screen/settings-screen';
+import { ComputerPairingSettings } from '@/imago/ui/settings/assistant-environments/computer-pairing-settings';
 
 export default async function Page() {
   await getViewer();

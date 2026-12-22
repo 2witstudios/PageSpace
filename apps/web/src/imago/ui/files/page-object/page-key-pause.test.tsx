@@ -7,7 +7,7 @@ import { act, type ReactNode } from 'react';
 import { useSWRConfig, type ScopedMutator } from 'swr';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { mount, unmountAll } from '../../test-support/dom';
 import { fakeWeb } from '../../test-support/fake-web';
 import { createInitialState } from '../../store/state';
@@ -15,7 +15,7 @@ import { setUiState } from '../../store/store';
 import { dispatch, transactions } from '../../store/transactions';
 import { pageRow } from '../file-model/fixtures';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => {} }) }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: () => {} }) }));
 
 const { PageObject } = await import('./page-object');
 const { FileObject } = await import('../file-object/file-object');

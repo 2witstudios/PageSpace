@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect } from 'react';
-import { IMAGO_BASE_PATH } from '@/lib/auth/sign-in-url';
-import { useUIStore } from '@/retained/stores/useUIStore';
+import { IMAGO_BASE_PATH } from '@/imago/routing/base-path';
+import { useUIStore } from '@/imago/retained/stores/useUIStore';
 import { dispatch, transactions } from '../../store/transactions';
 import { scopeDriveOf } from '../drives/section-scope';
 import { stageFor, type Stage } from '../stage/stage';

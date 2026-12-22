@@ -1,6 +1,6 @@
-import { redirect } from 'next/navigation';
+import { redirect } from '@/imago/routing/redirect';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
-import { getViewer } from '@/lib/auth/get-viewer';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
 import { homeSectionPath, type HomeSection, type SearchParams } from './home-section-path';
 
 /**

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
-import type { MCPConfig, MCPServerConfig, MCPServerStatusInfo } from '@/retained/types/mcp';
+import type { MCPConfig, MCPServerConfig, MCPServerStatusInfo } from '@/imago/retained/types/mcp';
 
 /**
  * Custom hook for managing MCP server operations

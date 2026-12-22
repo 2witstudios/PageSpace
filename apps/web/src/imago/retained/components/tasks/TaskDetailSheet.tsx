@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 import {
   Bell,
   ExternalLink,
@@ -10,40 +10,40 @@ import {
   FileText,
   Zap,
 } from 'lucide-react';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { usePageContent } from '@/retained/hooks/usePageContent';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { usePageContent } from '@/imago/retained/hooks/usePageContent';
 
-const RichEditor = dynamic(() => import('@/retained/components/editors/RichEditor'), { ssr: false });
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Badge } from '@/retained/components/ui/badge';
-import { Checkbox } from '@/retained/components/ui/checkbox';
+const RichEditor = dynamic(() => import('@/imago/retained/components/editors/RichEditor'), { ssr: false });
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Checkbox } from '@/imago/retained/components/ui/checkbox';
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
   SheetDescription,
-} from '@/retained/components/ui/sheet';
+} from '@/imago/retained/components/ui/sheet';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
-import { cn } from '@/retained/lib/utils';
-import { MultiAssigneeSelect } from '@/retained/components/layout/middle-content/page-views/task-list/MultiAssigneeSelect';
-import { DueDatePicker } from '@/retained/components/layout/middle-content/page-views/task-list/DueDatePicker';
-import { TaskAgentTriggersDialog } from '@/retained/components/layout/middle-content/page-views/task-list/TaskAgentTriggersDialog';
+} from '@/imago/retained/components/ui/select';
+import { cn } from '@/imago/retained/lib/utils';
+import { MultiAssigneeSelect } from '@/imago/retained/components/layout/middle-content/page-views/task-list/MultiAssigneeSelect';
+import { DueDatePicker } from '@/imago/retained/components/layout/middle-content/page-views/task-list/DueDatePicker';
+import { TaskAgentTriggersDialog } from '@/imago/retained/components/layout/middle-content/page-views/task-list/TaskAgentTriggersDialog';
 import {
   PRIORITY_CONFIG,
   buildStatusConfig,
   getStatusOrder,
   type TaskPriority,
   type TaskStatusConfig,
-} from '@/retained/components/layout/middle-content/page-views/task-list/task-list-types';
-import { usePermissions } from '@/retained/hooks/usePermissions';
+} from '@/imago/retained/components/layout/middle-content/page-views/task-list/task-list-types';
+import { usePermissions } from '@/imago/retained/hooks/usePermissions';
 import type { Task } from './types';
 import { getStatusDisplay } from './task-helpers';
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useRef, useState, type RefObject } from 'react';
-import { triggerHaptic } from '@/retained/lib/haptics';
+import { triggerHaptic } from '@/imago/retained/lib/haptics';
 
 export interface UsePullToRefreshOptions {
   /** Direction to pull from: 'top' for pull-down, 'bottom' for pull-up */

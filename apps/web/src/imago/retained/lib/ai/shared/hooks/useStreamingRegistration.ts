@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useEditingStore, type EditingSession } from '@/retained/stores/useEditingStore';
+import { useEditingStore, type EditingSession } from '@/imago/retained/stores/useEditingStore';
 
 /**
  * Registers/unregisters streaming state with the editing store.

@@ -20,7 +20,7 @@
  * Pure: no I/O, no clock, no randomness, no module-level mutable state.
  */
 
-import type { LocationContext } from '@/retained/lib/ai/shared/chat-types';
+import type { LocationContext } from '@/imago/retained/lib/ai/shared/chat-types';
 import type { VoiceLocationContext } from '@pagespace/lib/realtime/voice-bridge-contract';
 
 export const toVoiceLocationContext = (

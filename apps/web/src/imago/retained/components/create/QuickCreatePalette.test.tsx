@@ -2,8 +2,8 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, typeInto, unmountAll } from '@/ui/test-support/dom';
-import { useUIStore } from '@/retained/stores/useUIStore';
+import { mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
+import { useUIStore } from '@/imago/retained/stores/useUIStore';
 import QuickCreatePalette from './QuickCreatePalette';
 
 const spies = vi.hoisted(() => ({
@@ -13,11 +13,11 @@ const spies = vi.hoisted(() => ({
 }));
 
 const navigation = vi.hoisted(() => ({ search: '' }));
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => '/d1/files/open-file',
   useSearchParams: () => new URLSearchParams(navigation.search),
 }));
-vi.mock('@/retained-adapters/navigation', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({
   useParams: () => ({ driveId: 'd1' }),
   usePathname: () => '/dashboard/d1/files',
 }));
@@ -25,14 +25,14 @@ vi.mock('swr', () => ({
   default: () => ({ data: [] }),
   useSWRConfig: () => ({ mutate: vi.fn() }),
 }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   post: spies.post,
   fetchWithAuth: vi.fn(),
 }));
-vi.mock('@/retained/lib/upload/orchestrator', () => ({ uploadFileToS3: spies.uploadFileToS3 }));
-vi.mock('@/retained/hooks/usePageNavigation', () => ({ usePageNavigation: () => ({ navigateToPage: spies.navigateToPage }) }));
-vi.mock('@/retained/hooks/useBreadcrumbs', () => ({ useBreadcrumbs: () => ({ breadcrumbs: [] }) }));
-vi.mock('@/retained/hooks/useDisplayPreferences', () => ({
+vi.mock('@/imago/retained/lib/upload/orchestrator', () => ({ uploadFileToS3: spies.uploadFileToS3 }));
+vi.mock('@/imago/retained/hooks/usePageNavigation', () => ({ usePageNavigation: () => ({ navigateToPage: spies.navigateToPage }) }));
+vi.mock('@/imago/retained/hooks/useBreadcrumbs', () => ({ useBreadcrumbs: () => ({ breadcrumbs: [] }) }));
+vi.mock('@/imago/retained/hooks/useDisplayPreferences', () => ({
   useDisplayPreferences: () => ({ preferences: { defaultMarkdownMode: false } }),
 }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));

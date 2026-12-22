@@ -1,6 +1,6 @@
 import { Bot } from 'lucide-react';
-import { Badge } from '@/retained/components/ui/badge';
-import { cn } from '@/retained/lib/utils';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { cn } from '@/imago/retained/lib/utils';
 import { isAgentAccount } from '@pagespace/lib/auth/agent/display-name';
 
 /**

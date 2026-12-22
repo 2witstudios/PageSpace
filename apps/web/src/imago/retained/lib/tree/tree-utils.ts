@@ -1,4 +1,4 @@
-import { TreePage } from "@/retained/hooks/usePageTree";
+import { TreePage } from "@/imago/retained/hooks/usePageTree";
 
 export function findNodeAndParent(
   tree: TreePage[],

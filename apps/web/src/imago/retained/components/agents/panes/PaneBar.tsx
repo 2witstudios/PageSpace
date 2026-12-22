@@ -34,7 +34,7 @@
  */
 
 import type { MouseEvent, ReactNode } from 'react';
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 import {
   Check,
   ExternalLink,
@@ -48,9 +48,9 @@ import {
   SquareSplitVertical,
   X,
 } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import type { AgentSettingsSaveState } from '@/retained/lib/ai/shared/hooks/useAgentSettingsSaveState';
-import { Button } from '@/retained/components/ui/button';
+import { cn } from '@/imago/retained/lib/utils';
+import type { AgentSettingsSaveState } from '@/imago/retained/lib/ai/shared/hooks/useAgentSettingsSaveState';
+import { Button } from '@/imago/retained/components/ui/button';
 
 export default function PaneBar({
   isActive,

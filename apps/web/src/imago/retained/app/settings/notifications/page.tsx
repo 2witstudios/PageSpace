@@ -1,24 +1,24 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { useRouter } from '@/retained-adapters/navigation';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useRouter } from '@/imago/retained-adapters/navigation';
 import useSWR from 'swr';
-import { Switch } from '@/retained/components/ui/switch';
-import { RadioGroup, RadioGroupItem } from '@/retained/components/ui/radio-group';
-import { Label } from '@/retained/components/ui/label';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { RadioGroup, RadioGroupItem } from '@/imago/retained/components/ui/radio-group';
+import { Label } from '@/imago/retained/components/ui/label';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
-import { patch, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useToastPreferences } from '@/retained/hooks/useToastPreferences';
-import type { ToastNotificationLevel } from '@/retained/lib/notifications/toast-eligible-types';
-import { AgentMessagesSection } from '@/retained/components/settings/AgentMessagesSection';
+import { patch, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useToastPreferences } from '@/imago/retained/hooks/useToastPreferences';
+import type { ToastNotificationLevel } from '@/imago/retained/lib/notifications/toast-eligible-types';
+import { AgentMessagesSection } from '@/imago/retained/components/settings/AgentMessagesSection';
 import {
   SettingsGroup,
   SettingsRow,
   SettingsScreen,
   SettingsSection,
-} from '@/ui/settings/settings-screen/settings-screen';
+} from '@/imago/ui/settings/settings-screen/settings-screen';
 
 const fetcher = async (url: string) => {
   const response = await fetchWithAuth(url);

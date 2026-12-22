@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import { Play, Pencil, Trash2, Loader2, Clock } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
-import { Switch } from '@/retained/components/ui/switch';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Switch } from '@/imago/retained/components/ui/switch';
 import {
   Table,
   TableBody,
@@ -11,14 +11,14 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@/retained/components/ui/table';
+} from '@/imago/retained/components/ui/table';
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from '@/retained/components/ui/tooltip';
+} from '@/imago/retained/components/ui/tooltip';
 import { automationRunState } from '@pagespace/lib/billing/automation-run-record';
-import { AutomationSkippedBadge, AutomationSpendLine, type AutomationSpendContext } from '@/retained/components/wallets/AutomationSpendState';
+import { AutomationSkippedBadge, AutomationSpendLine, type AutomationSpendContext } from '@/imago/retained/components/wallets/AutomationSpendState';
 import { WorkflowStatusBadge } from './WorkflowStatusBadge';
 import type { Workflow } from './types';
 

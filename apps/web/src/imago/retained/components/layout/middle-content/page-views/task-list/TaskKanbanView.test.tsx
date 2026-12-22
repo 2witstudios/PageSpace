@@ -2,7 +2,7 @@
 import { createElement } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { TaskKanbanView } from './TaskKanbanView';
 import type { TaskHandlers, TaskItem, TaskStatusConfig } from './task-list-types';
 

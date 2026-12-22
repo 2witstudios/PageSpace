@@ -6,8 +6,8 @@ import {
   Dialog,
   DialogContent,
   DialogTitle,
-} from '@/retained/components/ui/dialog';
-import { Button } from '@/retained/components/ui/button';
+} from '@/imago/retained/components/ui/dialog';
+import { Button } from '@/imago/retained/components/ui/button';
 import {
   type MessageWithAttachment,
   isImageAttachment,
@@ -18,7 +18,7 @@ import {
   getAttachmentSize,
   formatFileSize,
   hasAttachment,
-} from '@/retained/lib/attachment-utils';
+} from '@/imago/retained/lib/attachment-utils';
 
 interface MessageAttachmentProps {
   message: MessageWithAttachment;

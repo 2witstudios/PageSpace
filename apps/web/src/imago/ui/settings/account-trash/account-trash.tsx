@@ -6,8 +6,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { useDriveStore, type Drive } from '@/retained/hooks/useDrive';
-import { post, del } from '@/retained/lib/auth/auth-fetch';
+import { useDriveStore, type Drive } from '@/imago/retained/hooks/useDrive';
+import { post, del } from '@/imago/retained/lib/auth/auth-fetch';
 import { Icon } from '../../components/icon/icon';
 import { SettingsGroup, SettingsScreen } from '../settings-screen/settings-screen';
 import { confirmMatches, trashedDrivesOf, trashedLabel } from './account-trash-model';

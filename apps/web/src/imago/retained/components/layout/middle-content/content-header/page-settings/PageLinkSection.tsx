@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { imagoBrowserPath } from '@/retained-adapters/navigation';
-import { Button } from '@/retained/components/ui/button';
+import { imagoBrowserPath } from '@/imago/retained-adapters/navigation';
+import { Button } from '@/imago/retained/components/ui/button';
 import { Copy } from 'lucide-react';
 import { toast } from 'sonner';
 

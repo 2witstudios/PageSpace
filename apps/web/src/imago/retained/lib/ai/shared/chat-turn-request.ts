@@ -1,6 +1,6 @@
 import type { UIMessage } from 'ai';
-import { isPausingToolPartType } from '@/retained/lib/ai/tools/pausing-tools';
-import { extractClientAskUserResults, type ClientAskUserResult } from '@/retained/lib/ai/shared/ask-user-client';
+import { isPausingToolPartType } from '@/imago/retained/lib/ai/tools/pausing-tools';
+import { extractClientAskUserResults, type ClientAskUserResult } from '@/imago/retained/lib/ai/shared/ask-user-client';
 
 /**
  * THE TURN A CHAT REQUEST NAMES — the client half of the turn contract (CHAT-1).

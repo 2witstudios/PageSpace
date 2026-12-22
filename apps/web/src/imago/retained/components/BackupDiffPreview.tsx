@@ -3,9 +3,9 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/retained/components/ui/button';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import type { RestoreDiff } from '@/retained-adapters/ui-contracts';
+import { Button } from '@/imago/retained/components/ui/button';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import type { RestoreDiff } from '@/imago/retained-adapters/ui-contracts';
 
 export type DiffSummary = {
   total: number;

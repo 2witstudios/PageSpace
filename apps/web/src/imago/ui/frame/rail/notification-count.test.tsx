@@ -3,10 +3,10 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
-import { fakeRealtime } from '@/ui/test-support/fake-realtime';
-import { fakeWeb, type FakeRoute } from '@/ui/test-support/fake-web';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
+import { fakeRealtime } from '@/imago/ui/test-support/fake-realtime';
+import { fakeWeb, type FakeRoute } from '@/imago/ui/test-support/fake-web';
 import { NOTIFICATION_COUNT, useNotificationCount } from './notification-count';
 
 declare global {

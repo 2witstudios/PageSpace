@@ -54,7 +54,6 @@ const EXPECTED_SERVICES: Record<string, { dockerfile: string; context: string }>
   cron: { dockerfile: 'docker/cron/Dockerfile', context: 'docker/cron' },
   admin: { dockerfile: 'apps/admin/Dockerfile', context: '.' },
   marketing: { dockerfile: 'apps/marketing/Dockerfile', context: '.' },
-  imago: { dockerfile: 'apps/imago/Dockerfile', context: '.' },
   'credential-plane': { dockerfile: 'apps/web/Dockerfile.credential-plane', context: '.' },
 };
 
@@ -96,11 +95,8 @@ describe('Docker Images CI workflow', () => {
     const cookieDomainArg = (service: string): string | undefined =>
       buildArgs(service).find((arg) => arg.startsWith('NEXT_PUBLIC_COOKIE_DOMAIN='));
 
-    it('given web bakes NEXT_PUBLIC_COOKIE_DOMAIN, should bake the same value into imago (IMG-1.7a)', () => {
-      // Both apps write the `theme` cookie; a different (or missing) domain in
-      // imago would leave a host-only cookie beside classic's shared one.
+    it("should bake classic and Imago's shared cookie domain into web (IMG-1.7a)", () => {
       expect(cookieDomainArg('web')).toBe('NEXT_PUBLIC_COOKIE_DOMAIN=.pagespace.ai');
-      expect(cookieDomainArg('imago')).toBe(cookieDomainArg('web'));
     });
   });
 
@@ -117,13 +113,8 @@ describe('Docker Images CI workflow', () => {
       'NEXT_PUBLIC_PUBLISH_EDGE_IPV4',
       'NEXT_PUBLIC_PUBLISH_EDGE_IPV6',
       'NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET',
-    ])('given web bakes %s, should bake the same value into imago', (name) => {
-      // Both apps' settings/domains show these as the DNS records a custom
-      // domain points at; an edge change made only in web would leave imago
-      // telling customers to point at a stale address.
-      const web = edgeArg('web', name);
-      expect(web).toMatch(new RegExp(`^${name}=.+`));
-      expect(edgeArg('imago', name)).toBe(web);
+    ])('should bake %s into web, whose settings/domains shows it as the DNS record a custom domain points at', (name) => {
+      expect(edgeArg('web', name)).toMatch(new RegExp(`^${name}=.+`));
     });
   });
 

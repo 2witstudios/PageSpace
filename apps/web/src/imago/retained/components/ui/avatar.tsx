@@ -3,7 +3,7 @@
 import * as React from "react"
 import * as AvatarPrimitive from "@radix-ui/react-avatar"
 
-import { cn } from "@/retained/lib/utils"
+import { cn } from "@/imago/retained/lib/utils"
 
 function sanitizeAvatarSrc(src: string | undefined): string | undefined {
   if (!src) {

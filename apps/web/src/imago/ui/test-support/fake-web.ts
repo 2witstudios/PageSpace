@@ -2,7 +2,7 @@
 // that records every request and answers it from a route table keyed by
 // "METHOD /path?query". The CSRF endpoint mints tok-1, tok-2, ….
 
-import { CSRF_ENDPOINT, CSRF_HEADER, createApiClient, type ApiClient } from '@/api/client';
+import { CSRF_ENDPOINT, CSRF_HEADER, createApiClient, type ApiClient } from '@/imago/api/client';
 
 export type Recorded = {
   readonly method: string;
@@ -39,7 +39,7 @@ export const fakeWeb = (routes: Record<string, FakeRoute>) => {
       return route(request);
     },
     navigate: () => {},
-    location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d1/tasks' }),
+    location: () => ({ pathname: '/imago/d1/tasks' }),
     refreshSession: async () => false,
   });
   /** Requests other than GETs: the writes the client made. */

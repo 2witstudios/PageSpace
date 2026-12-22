@@ -2,11 +2,11 @@
 import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
-import type { RealtimeClient, RealtimeSocket } from '@/realtime/realtime-client';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
+import type { RealtimeClient, RealtimeSocket } from '@/imago/realtime/realtime-client';
 import { click, mount, press, unmountAll } from '../../test-support/dom';
-import { useMultiSelectStore } from '@/retained/stores/useMultiSelectStore';
+import { useMultiSelectStore } from '@/imago/retained/stores/useMultiSelectStore';
 import { fakeWeb, type FakeRoute } from '../../test-support/fake-web';
 import { createInitialState } from '../../store/state';
 import { setUiState } from '../../store/store';
@@ -16,12 +16,12 @@ import { VIEW_STORAGE_KEY } from './files-browser-model';
 
 const router = vi.hoisted(() => ({ pushed: [] as string[] }));
 
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: (href: string) => router.pushed.push(href) }),
 }));
 // The retained layer is the seam: its surface is a passthrough, its favorites store is recorded.
-vi.mock('@/retained-adapters/retained-provider', async () => {
+vi.mock('@/imago/retained-adapters/retained-provider', async () => {
   const { createElement } = await import('react');
   return {
     RetainedSurface: ({ children }: { readonly children: ReactNode }) => createElement('div', null, children),
@@ -36,27 +36,27 @@ vi.mock('../page-object-menu/page-object-menu', async () => {
   };
 });
 // Each dialog stands in as a button that confirms with a fixed answer, shown only while open.
-vi.mock('@/retained/components/dialogs/RenameDialog', async () => {
+vi.mock('@/imago/retained/components/dialogs/RenameDialog', async () => {
   const { createElement } = await import('react');
   return {
     RenameDialog: (props: { readonly isOpen: boolean; readonly onRename: (title: string) => void }) =>
       props.isOpen ? createElement('button', { type: 'button', 'data-dialog': 'rename', onClick: () => props.onRename('Renamed') }, 'Confirm rename') : null,
   };
 });
-vi.mock('@/retained/components/dialogs/DeletePageDialog', async () => {
+vi.mock('@/imago/retained/components/dialogs/DeletePageDialog', async () => {
   const { createElement } = await import('react');
   return {
     DeletePageDialog: (props: { readonly isOpen: boolean; readonly onConfirm: (trashChildren: boolean) => void }) =>
       props.isOpen ? createElement('button', { type: 'button', 'data-dialog': 'trash', onClick: () => props.onConfirm(false) }, 'Confirm trash') : null,
   };
 });
-vi.mock('@/retained/components/dialogs/MovePageDialog', async () => {
+vi.mock('@/imago/retained/components/dialogs/MovePageDialog', async () => {
   const { createElement } = await import('react');
   return {
     MovePageDialog: (props: { readonly isOpen: boolean }) => (props.isOpen ? createElement('div', { 'data-dialog': 'move' }) : null),
   };
 });
-vi.mock('@/retained/components/dialogs/CopyPageDialog', async () => {
+vi.mock('@/imago/retained/components/dialogs/CopyPageDialog', async () => {
   const { createElement } = await import('react');
   return {
     CopyPageDialog: (props: { readonly isOpen: boolean }) => (props.isOpen ? createElement('div', { 'data-dialog': 'copy' }) : null),

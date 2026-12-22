@@ -2,11 +2,11 @@
 
 import { useState, type ReactNode } from 'react';
 import useSWR from 'swr';
-import { usePathname } from 'next/navigation';
+import { usePathname } from '@/imago/routing/navigation';
 import { stageFor } from '../../frame/stage/stage';
-import { useApiClient } from '@/api/swr-provider';
-import { RetainedSurface } from '@/retained-adapters/retained-provider';
-import SidebarActivityTab from '@/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
+import SidebarActivityTab from '@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab';
 import { renderIcon } from '../../components/icon/icon.render';
 import { headControlClass } from '../../frame/controls/controls-class';
 import { dispatch, transactions } from '../../store/transactions';

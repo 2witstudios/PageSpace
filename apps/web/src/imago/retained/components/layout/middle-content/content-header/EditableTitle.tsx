@@ -2,14 +2,14 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useSWRConfig } from 'swr';
-import { findNodeAndParent } from '@/retained/lib/tree/tree-utils';
-import { usePageStore } from '@/retained/hooks/usePage';
-import { Input } from '@/retained/components/ui/input';
+import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
+import { usePageStore } from '@/imago/retained/hooks/usePage';
+import { Input } from '@/imago/retained/components/ui/input';
 import { toast } from 'sonner';
-import { usePageTree } from '@/retained/hooks/usePageTree';
-import { useParams } from '@/retained-adapters/navigation';
-import { patch } from '@/retained/lib/auth/auth-fetch';
-import { useTabsStore } from '@/retained/stores/useTabsStore';
+import { usePageTree } from '@/imago/retained/hooks/usePageTree';
+import { useParams } from '@/imago/retained-adapters/navigation';
+import { patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { useTabsStore } from '@/imago/retained/stores/useTabsStore';
 
 /** The classic header's title, or the v3 in-body title (34–40px, the board's document h1). */
 export type EditableTitleVariant = 'header' | 'body';

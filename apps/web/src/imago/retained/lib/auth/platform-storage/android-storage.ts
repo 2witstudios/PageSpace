@@ -140,7 +140,7 @@ export class AndroidStorage implements PlatformStorage {
   readonly platform = 'android' as const;
 
   private async keychain() {
-    const { PageSpaceKeychain } = await import('@/retained/lib/keychain-plugin');
+    const { PageSpaceKeychain } = await import('@/imago/retained/lib/keychain-plugin');
     return PageSpaceKeychain;
   }
 

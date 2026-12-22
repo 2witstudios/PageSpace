@@ -1,15 +1,15 @@
 'use client';
 
-import { useDevices, type Device } from '@/retained/hooks/useDevices';
+import { useDevices, type Device } from '@/imago/retained/hooks/useDevices';
 import { DeviceRow } from './DeviceRow';
 import { RevokeDeviceDialog } from './RevokeDeviceDialog';
 import { useState, useEffect } from 'react';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { Alert, AlertDescription } from '@/retained/components/ui/alert';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { AlertCircle } from 'lucide-react';
-import { useSocket } from '@/retained/hooks/useSocket';
+import { useSocket } from '@/imago/retained/hooks/useSocket';
 import { toast } from 'sonner';
-import { useAuth } from '@/retained/hooks/useAuth';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
 
 export function DeviceList() {
   const { devices, isLoading, isError, refetch } = useDevices();

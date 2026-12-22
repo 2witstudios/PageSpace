@@ -3,7 +3,7 @@
 import * as React from "react"
 import * as PopoverPrimitive from "@radix-ui/react-popover"
 
-import { cn } from "@/retained/lib/utils"
+import { cn } from "@/imago/retained/lib/utils"
 
 function Popover({
   ...props

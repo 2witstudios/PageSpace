@@ -2,8 +2,8 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useFavorites } from '@/retained/hooks/useFavorites';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useFavorites } from '@/imago/retained/hooks/useFavorites';
 import { click, mount, typeInto, unmountAll } from '../../test-support/dom';
 import { BrandChip } from './brand-chip';
 
@@ -20,14 +20,14 @@ const web = vi.hoisted(() => ({
 
 // The retained navigation adapter: pick-a-drive pushes the classic grammar,
 // which the real adapter rewrites to the imago route (its own suite proves it).
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useRouter: () => ({ push: (href: string) => web.pushed.push(href) }),
   usePathname: () => '/d-alpha/tasks',
   useParams: () => ({ driveId: 'd-alpha' }),
   useSearchParams: () => new URLSearchParams(),
 }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => {
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => {
   const json = (body: unknown) => Promise.resolve(Response.json(body));
   return {
     fetchWithAuth: (url: string, init?: { method?: string }) => {

@@ -3,60 +3,60 @@ import { act, useState, type ReactNode } from 'react';
 import type { FileUIPart } from 'ai';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { SWRConfig } from 'swr';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { ChatAttachmentsProvider } from '@/retained-adapters/chat-attachments';
-import { useRetainedChatSelection } from '@/retained-adapters/session-selection';
-import { chatPaths } from '@/ui/chat/chat-api/chat-api';
-import { agentConversation, conversationsPage, driveAgentsBody, pointers } from '@/ui/chat/chat-model/fixtures';
-import { ChatPane } from '@/ui/chat/chat-pane/chat-pane';
-import { PageView } from '@/ui/files/page-view/page-view';
-import { pageKey } from '@/ui/files/page-object/page-object';
-import { stageFor } from '@/ui/frame/stage/stage';
-import { createInitialState } from '@/ui/store/state';
-import { getUiState, setUiState } from '@/ui/store/store';
-import { dispatch, transactions } from '@/ui/store/transactions';
-import { click, mount, typeInto, unmountAll } from '@/ui/test-support/dom';
-import { fakeWeb } from '@/ui/test-support/fake-web';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { ChatAttachmentsProvider } from '@/imago/retained-adapters/chat-attachments';
+import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
+import { chatPaths } from '@/imago/ui/chat/chat-api/chat-api';
+import { agentConversation, conversationsPage, driveAgentsBody, pointers } from '@/imago/ui/chat/chat-model/fixtures';
+import { ChatPane } from '@/imago/ui/chat/chat-pane/chat-pane';
+import { PageView } from '@/imago/ui/files/page-view/page-view';
+import { pageKey } from '@/imago/ui/files/page-object/page-object';
+import { stageFor } from '@/imago/ui/frame/stage/stage';
+import { createInitialState } from '@/imago/ui/store/state';
+import { getUiState, setUiState } from '@/imago/ui/store/store';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
+import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
+import { fakeWeb } from '@/imago/ui/test-support/fake-web';
 import { AgentPage } from './agent-page';
 import type { PageTypeProps } from './shared';
 
 const sendTurn = vi.hoisted(() => vi.fn(async (_id: string, _text: string, _files?: FileUIPart[]) => true));
-vi.mock('@/retained/components/agents/chat/useAgentSessionChat', () => ({
+vi.mock('@/imago/retained/components/agents/chat/useAgentSessionChat', () => ({
   useAgentSessionChat: ({ conversationId }: { conversationId: string }) => ({
     messages: [], remoteStreams: [], messagesLoadStatus: 'loaded',
     handleSend: (text: string, files?: FileUIPart[]) => sendTurn(conversationId, text, files),
   }),
 }));
-vi.mock('@/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab', () => ({
+vi.mock('@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab', () => ({
   SidebarMessagesContent: () => null,
 }));
-vi.mock('@/retained/components/ai/shared/chat', () => ({ UndoAiChangesDialog: () => null }));
-vi.mock('@/retained/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesArea: () => null }));
-vi.mock('@/retained/components/ai/voice/realtime', () => ({ VoiceCallBarForConversation: () => null }));
-vi.mock('@/retained/components/agents/chat/ImagoVoiceCallToggle', () => ({ ImagoVoiceCallToggle: () => null }));
-vi.mock('@/retained/components/ai/chat/input/ProviderModelSelector', () => ({ ProviderModelSelector: () => null }));
-vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
-vi.mock('@/retained-adapters/agent-settings', () => ({ AgentSettings: () => null }));
-vi.mock('@/ui/chat/chips-row/chips-row', () => ({ ChipsRow: () => null }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/components/ai/shared/chat', () => ({ UndoAiChangesDialog: () => null }));
+vi.mock('@/imago/retained/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesArea: () => null }));
+vi.mock('@/imago/retained/components/ai/voice/realtime', () => ({ VoiceCallBarForConversation: () => null }));
+vi.mock('@/imago/retained/components/agents/chat/ImagoVoiceCallToggle', () => ({ ImagoVoiceCallToggle: () => null }));
+vi.mock('@/imago/retained/components/ai/chat/input/ProviderModelSelector', () => ({ ProviderModelSelector: () => null }));
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
+vi.mock('@/imago/retained-adapters/agent-settings', () => ({ AgentSettings: () => null }));
+vi.mock('@/imago/ui/chat/chips-row/chips-row', () => ({ ChipsRow: () => null }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: async () => Response.json({}),
 }));
-vi.mock('@/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
-vi.mock('@/retained/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
-vi.mock('@/retained/hooks/useConversationSpend', () => ({
+vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
+vi.mock('@/imago/retained/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
+vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
   useConversationSpend: () => ({ spend: { options: [] }, isPending: false }),
   useDriveSpend: () => ({ spend: { options: [] } }),
 }));
-vi.mock('@/ui/chat/spend-strip/spend-strip', () => ({
+vi.mock('@/imago/ui/chat/spend-strip/spend-strip', () => ({
   SpendStrip: ({ onChooseDraftSource }: { onChooseDraftSource?: (id: string) => Promise<void> }) => onChooseDraftSource
     ? <button type="button" onClick={() => void onChooseDraftSource('wallet')}>Choose draft source</button>
     : null,
 }));
-vi.mock('@/retained/lib/ai/shared/utils/image-resize', () => ({
+vi.mock('@/imago/retained/lib/ai/shared/utils/image-resize', () => ({
   MAX_IMAGES_PER_MESSAGE: 5,
   resizeImageForVision: async () => ({ dataUrl: 'data:image/png;base64,AA==', mediaType: 'image/png' }),
 }));
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useRouter: () => ({}),
   usePathname: () => window.location.pathname,
   useSearchParams: () => new URLSearchParams(window.location.search),

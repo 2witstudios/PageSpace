@@ -1,12 +1,11 @@
-import { withAllDrives } from '@/ui/frame/drives/section-scope';
-import { redirect } from 'next/navigation';
+import { withAllDrives } from '@/imago/ui/frame/drives/section-scope';
+import { redirect } from '@/imago/routing/redirect';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
-import { getViewer } from '@/lib/auth/get-viewer';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
 
 // Bare /imago has no stage of its own: chat replaces Home (D3), so it opens
-// Chat with All drives selected. A relative redirect gets the /imago basePath
-// from Next.
+// Chat with All drives selected. The routing redirect adds the /imago mount point.
 //
 // It never sends anyone to classic. A viewer with no Home drive (a session
 // from before Home, or one a device token refreshed: every sign-in route

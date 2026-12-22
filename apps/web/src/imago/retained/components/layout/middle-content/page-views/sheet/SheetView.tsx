@@ -1,12 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import DocumentConflictGate from '@/retained/components/layout/middle-content/page-views/document/DocumentConflictGate';
-import { TreePage, usePageTree } from '@/retained/hooks/usePageTree';
-import { useSocket } from '@/retained/hooks/useSocket';
-import { useAuth } from '@/retained/hooks/useAuth';
+import DocumentConflictGate from '@/imago/retained/components/layout/middle-content/page-views/document/DocumentConflictGate';
+import { TreePage, usePageTree } from '@/imago/retained/hooks/usePageTree';
+import { useSocket } from '@/imago/retained/hooks/useSocket';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { toast } from 'sonner';
-import { PullToRefresh } from '@/retained/components/ui/pull-to-refresh';
+import { PullToRefresh } from '@/imago/retained/components/ui/pull-to-refresh';
 import {
   SheetData,
   SheetExternalReferenceToken,
@@ -24,9 +24,9 @@ import {
 } from '@pagespace/lib/sheets/sheet';
 import { FloatingCellEditor } from './FloatingCellEditor';
 import { useSheetHistory } from './useSheetHistory';
-import { useSuggestion } from '@/retained/hooks/useSuggestion';
-import { SuggestionProvider, useSuggestionContext } from '@/retained/components/providers/SuggestionProvider';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { useSuggestion } from '@/imago/retained/hooks/useSuggestion';
+import { SuggestionProvider, useSuggestionContext } from '@/imago/retained/components/providers/SuggestionProvider';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { useSheetFind } from './hooks/useSheetFind';
 import {
   clampSelection,
@@ -69,12 +69,12 @@ import { useSheetPermissions } from './hooks/useSheetPermissions';
 import { useExternalSheets } from './hooks/useExternalSheets';
 import { useSheetPersistence } from './hooks/useSheetPersistence';
 import { useSheetKeyboardShortcuts } from './hooks/useSheetKeyboardShortcuts';
-import { useEditingSession } from '@/retained/stores/useEditingSession';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
 import { shouldRegisterSheetEditing } from './core/editing';
 import { sheetTriggerPattern } from './core/constants';
 import { SheetStatusBar } from './components/SheetStatusBar';
 import { SheetContextMenu } from './components/SheetContextMenu';
-import { ContextMenu, ContextMenuTrigger } from '@/retained/components/ui/context-menu';
+import { ContextMenu, ContextMenuTrigger } from '@/imago/retained/components/ui/context-menu';
 import { SheetMobileActionSheet } from './components/SheetMobileActionSheet';
 import { SheetFormulaBar } from './components/SheetFormulaBar';
 import { SheetGrid } from './components/SheetGrid';

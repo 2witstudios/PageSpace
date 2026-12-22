@@ -2,25 +2,25 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import DisplaySettingsPage from './page';
-import { useDisplayPreferences } from '@/retained/hooks/useDisplayPreferences';
-import { useThemePreference } from '@/lib/theme/theme-provider';
-import type { ThemePreference } from '@/lib/theme/theme-preference';
+import { useDisplayPreferences } from '@/imago/retained/hooks/useDisplayPreferences';
+import { useThemePreference } from '@/imago/lib/theme/theme-provider';
+import type { ThemePreference } from '@/imago/lib/theme/theme-preference';
 
-vi.mock('@/retained/hooks/useAuth', () => ({
+vi.mock('@/imago/retained/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'u1' }, isLoading: false }),
 }));
 
-vi.mock('@/retained-adapters/navigation', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-vi.mock('@/retained/hooks/useDisplayPreferences', () => ({
+vi.mock('@/imago/retained/hooks/useDisplayPreferences', () => ({
   useDisplayPreferences: vi.fn(),
 }));
 
-vi.mock('@/lib/theme/theme-provider', () => ({
+vi.mock('@/imago/lib/theme/theme-provider', () => ({
   useThemePreference: vi.fn(),
 }));
 

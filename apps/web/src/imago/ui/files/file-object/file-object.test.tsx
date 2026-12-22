@@ -2,9 +2,9 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
-import type { RealtimeClient, RealtimeSocket } from '@/realtime/realtime-client';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
+import type { RealtimeClient, RealtimeSocket } from '@/imago/realtime/realtime-client';
 import { mount, unmountAll } from '../../test-support/dom';
 import { fakeWeb, type FakeRoute } from '../../test-support/fake-web';
 import { createInitialState } from '../../store/state';
@@ -12,7 +12,7 @@ import { setUiState } from '../../store/store';
 import { treeRow } from '../file-model/fixtures';
 import { PageObject } from '../page-object/page-object';
 
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: () => {} }) }));
+vi.mock('@/imago/routing/navigation', () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: () => {} }) }));
 
 const { FileObject } = await import('./file-object');
 

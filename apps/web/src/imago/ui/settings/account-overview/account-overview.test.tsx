@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { accountNav, type NavContext } from '../settings-nav/settings-nav';
 import { AccountOverviewView } from './account-overview';
 import { overviewGroups } from './account-overview-model';

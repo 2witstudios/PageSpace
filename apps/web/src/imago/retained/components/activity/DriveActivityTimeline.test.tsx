@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import type { ActivityLog, Pagination } from './types';
 import { DriveActivityTimeline } from './DriveActivityTimeline';
 
@@ -10,10 +10,10 @@ const nav = vi.hoisted(() => ({ search: '' }));
 const api = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), post: vi.fn() }));
 const swr = vi.hoisted(() => ({ data: undefined as unknown }));
 
-vi.mock('@/retained-adapters/navigation', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({
   useSearchParams: () => new URLSearchParams(nav.search),
 }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => api);
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => api);
 vi.mock('swr', () => ({ default: (key: string | null) => ({ data: key === null ? undefined : swr.data }) }));
 
 const row = (overrides: Partial<ActivityLog>): ActivityLog => ({

@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useParams } from '@/retained-adapters/navigation';
-import { Skeleton } from '@/retained/components/ui/skeleton';
+import { useParams } from '@/imago/retained-adapters/navigation';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
 import { Shield } from 'lucide-react';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { DriveDeleteSection } from '@/retained/components/settings/DriveDeleteSection';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { DriveDeleteSection } from '@/imago/retained/components/settings/DriveDeleteSection';
 import { homeDriveActionError } from '@pagespace/lib/services/drive-guards';
-import { SettingsScreen, SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
+import { SettingsScreen, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 export default function DangerZonePage() {
   const params = useParams();

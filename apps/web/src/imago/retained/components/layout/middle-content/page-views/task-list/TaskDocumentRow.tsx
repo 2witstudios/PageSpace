@@ -1,13 +1,13 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { usePageContent } from '@/retained/hooks/usePageContent';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { usePageContent } from '@/imago/retained/hooks/usePageContent';
 import { TaskItem } from './task-list-types';
 import { TASK_TABLE_COLUMN_COUNT } from './table-columns';
 import { depthIndentStyle } from './task-tree-core';
 
-const RichEditor = dynamic(() => import('@/retained/components/editors/RichEditor'), { ssr: false });
+const RichEditor = dynamic(() => import('@/imago/retained/components/editors/RichEditor'), { ssr: false });
 
 interface TaskDocumentRowProps {
   task: TaskItem;

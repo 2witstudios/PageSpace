@@ -1,14 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from '@/retained-adapters/navigation';
-import Link from '@/retained-adapters/link';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
+import { useRouter } from '@/imago/retained-adapters/navigation';
+import Link from '@/imago/retained-adapters/link';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
 import { toast } from 'sonner';
-import { del, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useDriveStore } from '@/retained/hooks/useDrive';
+import { del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import {
   countTreePages,
   deleteConsequences,

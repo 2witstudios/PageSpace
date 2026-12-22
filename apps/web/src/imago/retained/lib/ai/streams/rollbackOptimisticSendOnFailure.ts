@@ -1,5 +1,5 @@
 import { isThenable } from './isThenable';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 
 /**
  * Attaches a rollback to a send's result (epic leaf 6.5, M9): if the send

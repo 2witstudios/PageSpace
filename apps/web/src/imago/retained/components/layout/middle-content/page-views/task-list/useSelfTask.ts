@@ -3,17 +3,17 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import useSWR from 'swr';
 import { toast } from 'sonner';
-import { fetchWithAuth, patch } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
 import {
   resolveToggleStatus,
   blockedByOpenSubTasks,
   blockedStatusTransition,
   subTasksBlockedMessage,
-} from '@/retained/lib/tasks/task-cache-core';
-import { taskWriteErrorMessage } from '@/retained/lib/tasks/task-write-errors';
-import type { TaskFieldPatch } from '@/retained/lib/tasks/task-cache-core';
+} from '@/imago/retained/lib/tasks/task-cache-core';
+import { taskWriteErrorMessage } from '@/imago/retained/lib/tasks/task-write-errors';
+import type { TaskFieldPatch } from '@/imago/retained/lib/tasks/task-cache-core';
 import { isCompletedStatus, type TaskStatusConfig } from './task-list-types';
-import type { TaskWriteMachinery } from '@/retained/lib/tasks/task-write-machinery';
+import type { TaskWriteMachinery } from '@/imago/retained/lib/tasks/task-write-machinery';
 
 /** The SWR key for a page's own task row, so callers can refresh it. */
 export const selfTaskKey = (pageId: string) => `/api/pages/${pageId}/task`;

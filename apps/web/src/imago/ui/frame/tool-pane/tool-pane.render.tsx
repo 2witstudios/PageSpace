@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { ReactNode } from 'react';
 import { renderPaneHeader } from '../pane/pane-header';
 import { listBodyClassFor, listPaneClass, type PaneVariant } from '../list-pane/list-pane-class';

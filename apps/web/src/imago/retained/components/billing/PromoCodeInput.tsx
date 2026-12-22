@@ -1,12 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { Input } from '@/retained/components/ui/input';
-import { Button } from '@/retained/components/ui/button';
-import { Badge } from '@/retained/components/ui/badge';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Badge } from '@/imago/retained/components/ui/badge';
 import { Loader2, CheckCircle, X, Tag } from 'lucide-react';
-import { post } from '@/retained/lib/auth/auth-fetch';
-import { cn } from '@/retained/lib/utils';
+import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { cn } from '@/imago/retained/lib/utils';
 
 export interface AppliedPromo {
   code: string;

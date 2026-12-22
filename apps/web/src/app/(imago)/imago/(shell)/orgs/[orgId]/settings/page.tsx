@@ -1,6 +1,6 @@
-import RetainedPage from '@/retained/app/orgs/[orgId]/settings/page';
+import RetainedPage from '@/imago/retained/app/orgs/[orgId]/settings/page';
 import type { ComponentProps } from 'react';
-import { getViewer } from '@/lib/auth/get-viewer';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
 
 export default async function Page(props: ComponentProps<typeof RetainedPage> & object) {
   await getViewer();

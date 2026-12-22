@@ -3,10 +3,10 @@
 import useSWR from 'swr';
 import { guestChoice, inviteeStanding, seatChoice } from '@pagespace/lib/organizations/invite-choice';
 import type { GuestPolicy } from '@pagespace/lib/organizations/policies-core';
-import { Badge } from '@/retained/components/ui/badge';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/retained/components/ui/card';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { cn } from '@/retained/lib/utils';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { cn } from '@/imago/retained/lib/utils';
 
 export type JoinChoice = 'guest' | 'member';
 

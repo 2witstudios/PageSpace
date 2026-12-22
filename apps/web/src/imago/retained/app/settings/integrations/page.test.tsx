@@ -2,39 +2,39 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import IntegrationsSettingsPage from './page';
-import { useAuth } from '@/retained/hooks/useAuth';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
 import {
   useAvailableBuiltins,
   useGoogleCalendarStatus,
   useProviders,
   useUserConnections,
-} from '@/retained/hooks/useIntegrations';
+} from '@/imago/retained/hooks/useIntegrations';
 
-vi.mock('@/retained/hooks/useAuth', () => ({ useAuth: vi.fn() }));
+vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: vi.fn() }));
 
-vi.mock('@/retained-adapters/navigation', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-vi.mock('@/retained/hooks/useIntegrations', () => ({
+vi.mock('@/imago/retained/hooks/useIntegrations', () => ({
   useProviders: vi.fn(),
   useUserConnections: vi.fn(),
   useAvailableBuiltins: vi.fn(),
   useGoogleCalendarStatus: vi.fn(),
 }));
 
-vi.mock('@/retained/components/integrations/ConnectIntegrationDialog', () => ({
+vi.mock('@/imago/retained/components/integrations/ConnectIntegrationDialog', () => ({
   ConnectIntegrationDialog: () => null,
 }));
 
-vi.mock('@/retained/components/integrations/DisconnectConfirmDialog', () => ({
+vi.mock('@/imago/retained/components/integrations/DisconnectConfirmDialog', () => ({
   DisconnectWithAgentCount: () => null,
 }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   del: vi.fn(async () => ({})),
   patch: vi.fn(async () => ({})),
   post: vi.fn(async () => ({})),

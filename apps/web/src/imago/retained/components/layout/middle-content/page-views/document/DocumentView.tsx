@@ -2,21 +2,21 @@
 
 import React, { useEffect, useState, useCallback, useRef, useId, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
-import { useDocument } from '@/retained/hooks/useDocument';
+import { useDocument } from '@/imago/retained/hooks/useDocument';
 import { Editor } from '@tiptap/react';
-import Toolbar from '@/retained/components/editors/Toolbar';
+import Toolbar from '@/imago/retained/components/editors/Toolbar';
 import { motion, AnimatePresence } from 'motion/react';
-import { useDocumentStore } from '@/retained/stores/useDocumentStore';
-import { usePageContentSocket } from '@/retained/hooks/usePageContentSocket';
-import { PageEventPayload } from '@/retained-adapters/ui-contracts';
+import { useDocumentStore } from '@/imago/retained/stores/useDocumentStore';
+import { usePageContentSocket } from '@/imago/retained/hooks/usePageContentSocket';
+import { PageEventPayload } from '@/imago/retained-adapters/ui-contracts';
 import { toast } from 'sonner';
-import { usePermissions } from '@/retained/hooks/usePermissions';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { useFindStore } from '@/retained/stores/useFindStore';
-import { dispatchFind, getPluginMatches } from '@/retained/lib/editor/find-plugin';
-import { PullToRefresh } from '@/retained/components/ui/pull-to-refresh';
-import { CustomScrollArea } from '@/retained/components/ui/custom-scroll-area';
+import { usePermissions } from '@/imago/retained/hooks/usePermissions';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useFindStore } from '@/imago/retained/stores/useFindStore';
+import { dispatchFind, getPluginMatches } from '@/imago/retained/lib/editor/find-plugin';
+import { PullToRefresh } from '@/imago/retained/components/ui/pull-to-refresh';
+import { CustomScrollArea } from '@/imago/retained/components/ui/custom-scroll-area';
 import DocumentConflictGate from './DocumentConflictGate';
 
 /** What the v3 Formatting strip needs from the editor this view owns. */
@@ -36,8 +36,8 @@ interface DocumentViewProps {
   bodyHeader?: ReactNode;
 }
 
-const MonacoEditor = dynamic(() => import('@/retained/components/editors/MonacoEditor'), { ssr: false });
-const RichEditor = dynamic(() => import('@/retained/components/editors/RichEditor'), { ssr: false });
+const MonacoEditor = dynamic(() => import('@/imago/retained/components/editors/MonacoEditor'), { ssr: false });
+const RichEditor = dynamic(() => import('@/imago/retained/components/editors/RichEditor'), { ssr: false });
 
 
 const DocumentView = ({ pageId, driveId, renderToolbar, bodyHeader }: DocumentViewProps) => {

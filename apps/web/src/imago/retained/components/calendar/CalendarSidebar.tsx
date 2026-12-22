@@ -1,7 +1,7 @@
 'use client';
 
 import { Bot, User } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import type { EventColorConfig } from './calendar-types';
 
 interface CalendarEntry {

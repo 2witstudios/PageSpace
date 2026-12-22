@@ -58,7 +58,7 @@ import "./imago-window.css";
 
 export type ImagoPageType = "doc" | "tasks" | "sheet" | "channel" | "folder" | "agent" | "canvas" | "code" | "file";
 
-/** Page-type icons as apps/imago's page-type-icon.ts draws them. */
+/** Page-type icons as Imago's page-type-icon.ts draws them. */
 const PAGE_ICONS: Record<ImagoPageType, LucideIcon> = {
   doc: FileText,
   tasks: ListTodo,

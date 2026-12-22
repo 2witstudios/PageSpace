@@ -8,12 +8,12 @@ import { AgentDreamsPanel, type AgentDreamsResponse } from './AgentDreamsPanel';
 const { fetchWithAuth, post } = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), post: vi.fn() }));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth,
   post,
   ApiRequestError: class ApiRequestError extends Error {},
 }));
-vi.mock('@/retained-adapters/link', () => ({
+vi.mock('@/imago/retained-adapters/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={`/imago${href}`} {...rest}>{children}</a>,
 }));
 

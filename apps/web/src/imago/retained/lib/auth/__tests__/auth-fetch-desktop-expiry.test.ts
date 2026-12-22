@@ -7,17 +7,17 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
  * paired to it connected on their own machine keys.
  */
 
-vi.mock('@/retained/lib/logging/client-logger', () => ({
+vi.mock('@/imago/retained/lib/logging/client-logger', () => ({
   createClientLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
 }));
 
-vi.mock('@/retained/lib/capacitor-bridge', () => ({
+vi.mock('@/imago/retained/lib/capacitor-bridge', () => ({
   isNativeApp: () => false,
 }));
 
 const clearSession = vi.fn().mockResolvedValue(undefined);
 
-vi.mock('@/retained/lib/auth/platform-storage', () => ({
+vi.mock('@/imago/retained/lib/auth/platform-storage', () => ({
   getPlatformStorage: () => ({
     platform: 'desktop',
     getSessionToken: vi.fn().mockResolvedValue(null),

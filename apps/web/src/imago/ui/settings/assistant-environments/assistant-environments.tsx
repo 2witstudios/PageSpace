@@ -11,16 +11,16 @@ import type {
 import { ACCESS_LEVEL_LABELS, type AccessLevel } from '@pagespace/lib/env-bridge/access-level';
 import type { AgentException } from '@pagespace/lib/env-bridge/agent-exceptions';
 import { AccessLevelControl, AgentExceptionsControl, type RowMessage } from '@pagespace/lib/env-bridge/access-level-row';
-import { ApiRequestError, del, fetchJSON, patch, post, put } from '@/retained/lib/auth/auth-fetch';
+import { ApiRequestError, del, fetchJSON, patch, post, put } from '@/imago/retained/lib/auth/auth-fetch';
 import { ConnectComputer } from './connect-computer';
-import { useEditingSession } from '@/retained/stores/useEditingSession';
-import { EnvActivityPanel } from '@/retained/components/agents/EnvActivityPanel';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
+import { EnvActivityPanel } from '@/imago/retained/components/agents/EnvActivityPanel';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
+} from '@/imago/retained/components/ui/alert-dialog';
 import { SettingsGroup, SettingsSection } from '../settings-screen/settings-screen';
 
 const SETTINGS_URL = '/api/user/assistant-environments';

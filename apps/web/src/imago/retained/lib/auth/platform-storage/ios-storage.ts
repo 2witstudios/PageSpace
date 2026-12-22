@@ -5,12 +5,12 @@ export class IOSStorage implements PlatformStorage {
   readonly platform = 'ios' as const;
 
   async getSessionToken(): Promise<string | null> {
-    const { getSessionToken } = await import('@/retained/lib/native-google-auth');
+    const { getSessionToken } = await import('@/imago/retained/lib/native-google-auth');
     return getSessionToken();
   }
 
   async getStoredSession(): Promise<StoredSession | null> {
-    const { getStoredSession } = await import('@/retained/lib/native-google-auth');
+    const { getStoredSession } = await import('@/imago/retained/lib/native-google-auth');
     const session = await getStoredSession();
     if (!session) return null;
     return {
@@ -22,7 +22,7 @@ export class IOSStorage implements PlatformStorage {
   }
 
   async storeSession(session: StoredSession): Promise<void> {
-    const { PageSpaceKeychain } = await import('@/retained/lib/keychain-plugin');
+    const { PageSpaceKeychain } = await import('@/imago/retained/lib/keychain-plugin');
     await PageSpaceKeychain.set({
       key: 'pagespace_session',
       value: JSON.stringify(session),
@@ -30,7 +30,7 @@ export class IOSStorage implements PlatformStorage {
   }
 
   async clearSession(): Promise<void> {
-    const { clearStoredSession } = await import('@/retained/lib/native-google-auth');
+    const { clearStoredSession } = await import('@/imago/retained/lib/native-google-auth');
     await clearStoredSession();
     this.dispatchAuthEvent('auth:cleared');
   }

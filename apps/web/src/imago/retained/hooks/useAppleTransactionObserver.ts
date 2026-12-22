@@ -21,7 +21,7 @@ export function useAppleTransactionObserver(isAuthenticated: boolean): void {
     if (!active) return;
     let cancelled = false;
     let stop: (() => void) | null = null;
-    import('@/retained/lib/iap/apple-store')
+    import('@/imago/retained/lib/iap/apple-store')
       .then(({ startAppleTransactionObserver }) => {
         if (!cancelled) stop = startAppleTransactionObserver();
       })

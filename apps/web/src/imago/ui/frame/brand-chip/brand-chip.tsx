@@ -1,7 +1,7 @@
 'use client';
 
-import { usePathname } from '@/retained-adapters/navigation';
-import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
+import { usePathname } from '@/imago/retained-adapters/navigation';
+import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
 import type { DriveSummary } from '../drives/drives';
 import { useDriveSwitcher } from '../drives/use-drive-switcher';
 import { renderBrandChip } from './brand-chip.render';

@@ -1,9 +1,9 @@
 'use client';
 import { useEffect } from 'react';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { usePendingStreamsStore } from '@/retained/stores/usePendingStreamsStore';
-import type { StreamingPhase } from '@/ui/chat/chat-plugin';
-import { dispatch, transactions } from '@/ui/store/transactions';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { usePendingStreamsStore } from '@/imago/retained/stores/usePendingStreamsStore';
+import type { StreamingPhase } from '@/imago/ui/chat/chat-plugin';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
 
 /**
  * Where a conversation's turn is: thinking while its send waits, speaking once the viewer's own

@@ -9,11 +9,11 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
-import { Alert, AlertDescription } from '@/retained/components/ui/alert';
+} from '@/imago/retained/components/ui/alert-dialog';
+import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { AlertTriangle } from 'lucide-react';
-import { useConnectionGrantCount } from '@/retained/hooks/useIntegrations';
-import type { SafeConnection } from '@/retained/components/integrations/types';
+import { useConnectionGrantCount } from '@/imago/retained/hooks/useIntegrations';
+import type { SafeConnection } from '@/imago/retained/components/integrations/types';
 
 interface DisconnectConfirmDialogProps {
   open: boolean;

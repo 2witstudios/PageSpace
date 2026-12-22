@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { OrgSignInDenial } from '@/retained/lib/auth/org-sign-in-denial';
+import type { OrgSignInDenial } from '@/imago/retained/lib/auth/org-sign-in-denial';
 
 /**
  * The re-authentication prompt's state (D-OW-45). The shared fetch layer reports every org sign-in denial here; the

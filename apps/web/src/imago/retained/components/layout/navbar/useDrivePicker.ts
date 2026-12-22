@@ -1,17 +1,17 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/imago/routing/navigation";
 
 import { groupPickerDrives, type PickerGroup } from "@pagespace/lib/organizations/drive-picker-groups";
-import { useDriveStore, type Drive } from "@/retained/hooks/useDrive";
-import { useMyOrganizations } from "@/retained/hooks/useMyOrganizations";
-import { useFavorites } from "@/retained/hooks/useFavorites";
-import { fetchWithAuth } from "@/retained/lib/auth/auth-fetch";
-import { switchScopeHref } from "@/ui/frame/drives/drives";
-import { useHomeDriveId } from "@/ui/frame/drives/home-drive-context";
-import { useRouteAddress } from "@/ui/frame/drives/use-section-scope";
-import { stageFor } from "@/ui/frame/stage/stage";
+import { useDriveStore, type Drive } from "@/imago/retained/hooks/useDrive";
+import { useMyOrganizations } from "@/imago/retained/hooks/useMyOrganizations";
+import { useFavorites } from "@/imago/retained/hooks/useFavorites";
+import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch";
+import { switchScopeHref } from "@/imago/ui/frame/drives/drives";
+import { useHomeDriveId } from "@/imago/ui/frame/drives/home-drive-context";
+import { useRouteAddress } from "@/imago/ui/frame/drives/use-section-scope";
+import { stageFor } from "@/imago/ui/frame/stage/stage";
 
 const RECENT_LIMIT = 5;
 

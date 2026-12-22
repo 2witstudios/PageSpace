@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { KeyboardEvent, MouseEvent, ReactNode, Ref, SyntheticEvent } from 'react';
 import { renderIcon } from '../../components/icon/icon.render';
 import { renderDriveMark, type DriveMarkDrive } from '../../components/drive-mark/drive-mark.render';

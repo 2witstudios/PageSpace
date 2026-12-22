@@ -2,9 +2,9 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { fakeWeb } from '@/ui/test-support/fake-web';
-import { click, mount, typeInto, unmountAll } from '@/ui/test-support/dom';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { fakeWeb } from '@/imago/ui/test-support/fake-web';
+import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
 import { FeedbackDialog, FEEDBACK_ENDPOINT } from './FeedbackDialog';
 
 const onClose = vi.fn();

@@ -2,25 +2,25 @@
 import { act } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { DriveMembers } from './DriveMembers';
 
 const spies = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), patch: vi.fn(), del: vi.fn(), post: vi.fn() }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: spies.fetchWithAuth,
   patch: spies.patch,
   del: spies.del,
   post: spies.post,
 }));
-vi.mock('@/retained-adapters/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/retained-adapters/navigation')>()),
+vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/imago/retained-adapters/navigation')>()),
   useRouter: () => ({ push: vi.fn() }),
 }));
-vi.mock('@/retained/hooks/useSocket', () => ({ useSocket: () => null }));
+vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('@/retained/components/members/InviteAgentDialog', () => ({ InviteAgentDialog: () => null }));
-vi.mock('@/retained/hooks/useDriveShareLink', () => ({
+vi.mock('@/imago/retained/components/members/InviteAgentDialog', () => ({ InviteAgentDialog: () => null }));
+vi.mock('@/imago/retained/hooks/useDriveShareLink', () => ({
   useDriveShareLink: () => ({
     links: [],
     customRoles: [],

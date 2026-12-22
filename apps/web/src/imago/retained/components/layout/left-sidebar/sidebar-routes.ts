@@ -1,4 +1,4 @@
-import { sectionForPathname } from "@/retained/lib/dashboard/focus";
+import { sectionForPathname } from "@/imago/retained/lib/dashboard/focus";
 
 /**
  * Which sidebar a pathname gets. One driveless destination (DMs) and two

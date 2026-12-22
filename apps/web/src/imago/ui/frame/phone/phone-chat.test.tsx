@@ -2,8 +2,8 @@
 import { act } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { createApiClient } from '@/api/client';
-import { ImagoSWRProvider } from '@/api/swr-provider';
+import { createApiClient } from '@/imago/api/client';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { mount, unmountAll } from '../../test-support/dom';
 import { phoneDocBodyClass } from './phone-doc-class';
 import { PhoneAsk } from './phone-ask';
@@ -11,7 +11,7 @@ import { PhoneChatBack } from './phone-chat-back';
 import { PhoneOpenPages } from './phone-open-pages';
 import { newTab } from '../tabs/tabs-model';
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/d1/files/plan', useRouter: () => ({ push: () => {} }) }));
+vi.mock('@/imago/routing/navigation', () => ({ usePathname: () => '/d1/files/plan', useRouter: () => ({ push: () => {} }) }));
 
 afterEach(unmountAll);
 
@@ -19,7 +19,7 @@ const client = createApiClient({
   fetch: async (input) =>
     Response.json(new URL(input, 'http://x').pathname === '/api/pages/plan' ? { id: 'plan', title: 'Q4 Launch Plan', type: 'DOCUMENT' } : {}, { status: 200 }),
   navigate: () => {},
-  location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d1' }),
+  location: () => ({ pathname: '/imago/d1' }),
   refreshSession: async () => false,
 });
 

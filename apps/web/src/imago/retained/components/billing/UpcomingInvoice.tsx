@@ -1,6 +1,6 @@
 'use client';
 
-import { dollarsFromCents } from '@/retained/lib/subscription/credits';
+import { dollarsFromCents } from '@/imago/retained/lib/subscription/credits';
 
 interface UpcomingInvoiceProps {
   invoice: {

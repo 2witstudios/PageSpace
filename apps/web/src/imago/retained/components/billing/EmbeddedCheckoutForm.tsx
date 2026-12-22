@@ -3,15 +3,15 @@
 import { useState } from 'react';
 import { stripeReturnPath } from '@pagespace/lib/billing/stripe-return';
 import { useStripe, useElements, PaymentElement } from '@stripe/react-stripe-js';
-import { MarketingLink } from '@/retained/components/ui/MarketingLink';
-import { Button } from '@/retained/components/ui/button';
-import { Alert, AlertDescription } from '@/retained/components/ui/alert';
-import { Badge } from '@/retained/components/ui/badge';
+import { MarketingLink } from '@/imago/retained/components/ui/MarketingLink';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
+import { Badge } from '@/imago/retained/components/ui/badge';
 import { Loader2, AlertCircle, Tag } from 'lucide-react';
-import type { PlanDefinition } from '@/retained/lib/subscription/plans';
+import type { PlanDefinition } from '@/imago/retained/lib/subscription/plans';
 import { PromoCodeInput, type AppliedPromo } from './PromoCodeInput';
-import { post } from '@/retained/lib/auth/auth-fetch';
-import { centsFromDollars, dollarsFromCents } from '@/retained/lib/subscription/credits';
+import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { centsFromDollars, dollarsFromCents } from '@/imago/retained/lib/subscription/credits';
 
 interface ApplyPromoResponse {
   success: boolean;

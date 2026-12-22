@@ -2,7 +2,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { useDocumentManagerStore } from '@/retained/stores/useDocumentManagerStore';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
 import CanvasPageView from './CanvasPageView';
 
 const pageId = 'live-canvas';
@@ -21,26 +21,26 @@ const socket = {
 const pageEvent = (name: string, event?: PageSignal) =>
   act(async () => { listeners.get(name)?.forEach((listener) => listener(event)); });
 const fetchPage = vi.hoisted(() => vi.fn<typeof fetch>());
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: fetchPage }));
-vi.mock('@/retained/hooks/useSocket', () => ({ useSocket: () => socket }));
-vi.mock('@/retained/components/ai/shared', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: fetchPage }));
+vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => socket }));
+vi.mock('@/imago/retained/components/ai/shared', () => ({
   ErrorBoundary: ({ children }: { children: React.ReactNode }) => children,
 }));
-vi.mock('@/retained/stores/usePublishStatusStore', () => {
+vi.mock('@/imago/retained/stores/usePublishStatusStore', () => {
   const fetchStatus = () => undefined;
   return { usePublishStatusStore: (select: (state: { fetchStatus: typeof fetchStatus; statuses: Map<string, never> }) => unknown) =>
     select({ fetchStatus, statuses: new Map<string, never>() }) };
 });
 vi.mock('./settings/CanvasSettingsPanel', () => ({ CanvasSettingsPanel: () => null }));
-vi.mock('@/retained/components/layout/middle-content/page-views/document/DocumentConflictGate', () => ({ default: () => null }));
-vi.mock('@/retained/components/ui/dialog', () => ({
+vi.mock('@/imago/retained/components/layout/middle-content/page-views/document/DocumentConflictGate', () => ({ default: () => null }));
+vi.mock('@/imago/retained/components/ui/dialog', () => ({
   Dialog: ({ open, children }: { open: boolean; children: React.ReactNode }) => open ? <div role="dialog">{children}</div> : null,
   DialogContent: ({ children }: { children: React.ReactNode }) => children,
   DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
 }));
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
-vi.mock('@/retained-adapters/theme', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/imago/retained-adapters/theme', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('./useCanvasTab', () => ({ useCanvasTab: () => ({ activeTab: 'view', isReadOnly: false }) }));
 
 let container: HTMLDivElement;

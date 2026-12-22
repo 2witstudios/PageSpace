@@ -3,15 +3,15 @@
 import { useState } from 'react';
 import { MoreVertical, Flag, Ban } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/retained/components/ui/button';
-import { Label } from '@/retained/components/ui/label';
-import { Textarea } from '@/retained/components/ui/textarea';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Textarea } from '@/imago/retained/components/ui/textarea';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
+} from '@/imago/retained/components/ui/dropdown-menu';
 import {
   Dialog,
   DialogContent,
@@ -19,7 +19,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/retained/components/ui/dialog';
+} from '@/imago/retained/components/ui/dialog';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -28,8 +28,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
-import { post } from '@/retained/lib/auth/auth-fetch';
+} from '@/imago/retained/components/ui/alert-dialog';
+import { post } from '@/imago/retained/lib/auth/auth-fetch';
 
 interface UserSafetyMenuProps {
   userId: string;

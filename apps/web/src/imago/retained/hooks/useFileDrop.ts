@@ -3,12 +3,12 @@
 import { useState, useCallback, DragEvent } from 'react';
 import { toast } from 'sonner';
 import { formatBytes } from '@pagespace/lib/client-safe';
-import { imagoReturnPath } from '@/lib/auth/sign-in-url';
-import { useBillingVisibility } from '@/retained/hooks/useBillingVisibility';
-import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
-import { useAuthStore } from '@/retained/stores/useAuthStore';
-import { post } from '@/retained/lib/auth/auth-fetch';
-import { uploadFileToS3, type UploadedPage } from '@/retained/lib/upload/orchestrator';
+import { imagoReturnPath } from '@/imago/lib/auth/sign-in-url';
+import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
+import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
+import { useAuthStore } from '@/imago/retained/stores/useAuthStore';
+import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { uploadFileToS3, type UploadedPage } from '@/imago/retained/lib/upload/orchestrator';
 
 interface FileDropState {
   isDraggingFiles: boolean;

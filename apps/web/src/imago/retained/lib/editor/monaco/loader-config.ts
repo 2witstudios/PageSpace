@@ -52,7 +52,7 @@ export const resolveMonacoVsPath = (rawAssetPrefix: string, origin: string): str
 
 export const getMonacoVsPath = (targetWindow: MonacoWindow): string =>
   resolveMonacoVsPath(
-    targetWindow.__NEXT_DATA__?.assetPrefix ?? '/imago',
+    targetWindow.__NEXT_DATA__?.assetPrefix ?? '',
     targetWindow.location.origin
   );
 

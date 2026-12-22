@@ -6,8 +6,8 @@ const { isCapacitorApp, openExternalUrl } = vi.hoisted(() => ({
   isCapacitorApp: vi.fn(() => false),
   openExternalUrl: vi.fn(),
 }));
-vi.mock('@/retained/lib/capacitor-bridge', () => ({ isCapacitorApp }));
-vi.mock('@/retained/lib/navigation/app-navigation', () => ({ openExternalUrl }));
+vi.mock('@/imago/retained/lib/capacitor-bridge', () => ({ isCapacitorApp }));
+vi.mock('@/imago/retained/lib/navigation/app-navigation', () => ({ openExternalUrl }));
 
 import { MarketingLink } from '../MarketingLink';
 

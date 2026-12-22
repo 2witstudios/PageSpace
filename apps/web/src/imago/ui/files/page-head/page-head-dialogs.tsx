@@ -2,14 +2,14 @@
 
 import useSWR, { useSWRConfig } from 'swr';
 import { toast } from 'sonner';
-import { RetainedSurface } from '@/retained-adapters/retained-provider';
-import { DeletePageDialog } from '@/retained/components/dialogs/DeletePageDialog';
-import { RenameDialog } from '@/retained/components/dialogs/RenameDialog';
-import { MovePageDialog } from '@/retained/components/dialogs/MovePageDialog';
-import { CopyPageDialog } from '@/retained/components/dialogs/CopyPageDialog';
-import { ShareDialog } from '@/retained/components/layout/middle-content/content-header/page-settings/ShareDialog';
-import { del, patch } from '@/retained/lib/auth/auth-fetch';
-import { useUIStore } from '@/retained/stores/useUIStore';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
+import { DeletePageDialog } from '@/imago/retained/components/dialogs/DeletePageDialog';
+import { RenameDialog } from '@/imago/retained/components/dialogs/RenameDialog';
+import { MovePageDialog } from '@/imago/retained/components/dialogs/MovePageDialog';
+import { CopyPageDialog } from '@/imago/retained/components/dialogs/CopyPageDialog';
+import { ShareDialog } from '@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog';
+import { del, patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { useUIStore } from '@/imago/retained/stores/useUIStore';
 import { pageKey, usePage } from '../page-object/page-object';
 import { menuPageOf } from '../page-actions/page-actions';
 import type { PageActionDialog } from '../page-actions/page-actions-model';

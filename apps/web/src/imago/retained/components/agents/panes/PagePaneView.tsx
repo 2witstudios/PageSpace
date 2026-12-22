@@ -21,9 +21,9 @@ import dynamic from 'next/dynamic';
 import useSWR from 'swr';
 import type { ComponentType, ReactNode } from 'react';
 import { getPageTypeComponent, isPaneablePageType } from '@pagespace/lib/content/page-types.config';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import type { TreePage } from '@/retained/hooks/usePageTree';
-import { Skeleton } from '@/retained/components/ui/skeleton';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import type { TreePage } from '@/imago/retained/hooks/usePageTree';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
 
 export interface PagePaneViewProps {
   pageId: string;
@@ -36,13 +36,13 @@ export interface PagePaneViewProps {
 // chat pane). `isPaneablePageType` is the same exclusion the picker's search
 // applies.
 const componentMap = {
-  DocumentView: dynamic(() => import('@/retained/components/layout/middle-content/page-views/document/DocumentView'), { ssr: false }),
-  CodePageView: dynamic(() => import('@/retained/components/layout/middle-content/page-views/code/CodePageView'), { ssr: false }),
-  CanvasPageView: dynamic(() => import('@/retained/components/layout/middle-content/page-views/canvas/CanvasPageView'), { ssr: false }),
-  ChannelView: dynamic(() => import('@/retained/components/layout/middle-content/page-views/channel/ChannelView'), { ssr: false }),
-  FileViewer: dynamic(() => import('@/retained/components/layout/middle-content/page-views/file/FileViewer'), { ssr: false }),
-  SheetView: dynamic(() => import('@/retained/components/layout/middle-content/page-views/sheet/SheetView'), { ssr: false }),
-  TaskListView: dynamic(() => import('@/retained/components/layout/middle-content/page-views/task-list/TaskListView'), { ssr: false }),
+  DocumentView: dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/document/DocumentView'), { ssr: false }),
+  CodePageView: dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/code/CodePageView'), { ssr: false }),
+  CanvasPageView: dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/canvas/CanvasPageView'), { ssr: false }),
+  ChannelView: dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/channel/ChannelView'), { ssr: false }),
+  FileViewer: dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/file/FileViewer'), { ssr: false }),
+  SheetView: dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/sheet/SheetView'), { ssr: false }),
+  TaskListView: dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/task-list/TaskListView'), { ssr: false }),
 };
 
 async function fetcher(url: string): Promise<TreePage> {

@@ -3,10 +3,10 @@
 import type { ComponentType } from 'react';
 import { ArrowLeft, BotMessageSquare, File, FileCode, FileImage, FileSpreadsheet, FileText, Folder, MessagesSquare, SquareCheckBig, X } from 'lucide-react';
 import { format } from 'date-fns';
-import Link from '@/retained-adapters/link';
-import { Badge } from '@/retained/components/ui/badge';
-import { Button } from '@/retained/components/ui/button';
-import type { SnapshotPageNode } from '@/retained-adapters/ui-contracts';
+import Link from '@/imago/retained-adapters/link';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import type { SnapshotPageNode } from '@/imago/retained-adapters/ui-contracts';
 import { sourceLabel, type SerializedBackup } from '../../utils';
 import { getNodeIcon, type FlatSnapshotNode } from './utils';
 

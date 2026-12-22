@@ -11,7 +11,7 @@ vi.mock('./use-push-notifications', () => ({
   usePushNotifications: () => mockUsePushNotifications(),
 }));
 
-vi.mock('@/retained/hooks/useCapacitor', () => ({
+vi.mock('@/imago/retained/hooks/useCapacitor', () => ({
   useCapacitor: () => mockUseCapacitor(),
 }));
 

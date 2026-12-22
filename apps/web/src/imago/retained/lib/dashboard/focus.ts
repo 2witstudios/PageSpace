@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useParams, usePathname, useRouter, useSearchParams } from '@/retained-adapters/navigation';
+import { useParams, usePathname, useRouter, useSearchParams } from '@/imago/retained-adapters/navigation';
 import { isValidId } from '@pagespace/lib/validators/id-validators';
 
 /**

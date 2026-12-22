@@ -5,7 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import MessageQuoteBlock from '../MessageQuoteBlock';
 import type { QuotedMessageSnapshot } from '@pagespace/lib/services/quote-enrichment';
 
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 

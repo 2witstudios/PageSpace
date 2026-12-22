@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { usePendingStreamsStore } from '@/retained/stores/usePendingStreamsStore';
-import { useStreamingRegistration } from '@/retained/lib/ai/shared';
-import { deriveStreamingRegistrations } from '@/retained/lib/ai/streams/deriveStreamingRegistrations';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { usePendingStreamsStore } from '@/imago/retained/stores/usePendingStreamsStore';
+import { useStreamingRegistration } from '@/imago/retained/lib/ai/shared';
+import { deriveStreamingRegistrations } from '@/imago/retained/lib/ai/streams/deriveStreamingRegistrations';
 
 /** Only ever used to ask `deriveStreamingRegistrations` for the streams half on its own. */
 const NO_PENDING_SENDS: ReadonlySet<string> = new Set();

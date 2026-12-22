@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useId, useMemo, type ReactNode } from 'react';
-import { useSpendContextStore, type SpendContext } from '@/retained/stores/useSpendContextStore';
+import { useSpendContextStore, type SpendContext } from '@/imago/retained/stores/useSpendContextStore';
 
 const SpendSurfaceContext = createContext<SpendContext | null>(null);
 

@@ -1,17 +1,17 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { useSearchParams } from 'next/navigation';
-import Link from 'next/link';
-import { useRouter } from '@/retained-adapters/navigation';
+import { useSearchParams } from '@/imago/routing/navigation';
+import Link from '@/imago/routing/link';
+import { useRouter } from '@/imago/retained-adapters/navigation';
 import { Icon } from '../../components/icon/icon';
-import { useWorkflowList } from '@/retained/components/workflows/workflow-data';
+import { useWorkflowList } from '@/imago/retained/components/workflows/workflow-data';
 import {
   lastRunLabel,
   lastRunTone,
   scheduleText,
-} from '@/retained/components/workflows/workflow-view-model';
-import type { Workflow } from '@/retained/components/workflows/types';
+} from '@/imago/retained/components/workflows/workflow-view-model';
+import type { Workflow } from '@/imago/retained/components/workflows/types';
 import { renderToolPane, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
 import { toolScreenHref } from '../../frame/tool-pane/tool-screen';
 import {

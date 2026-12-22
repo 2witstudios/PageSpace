@@ -2,18 +2,18 @@
 
 import React, { useEffect, useState, useCallback, useRef, useId } from 'react';
 import dynamic from 'next/dynamic';
-import { useDocument } from '@/retained/hooks/useDocument';
-import DocumentConflictGate from '@/retained/components/layout/middle-content/page-views/document/DocumentConflictGate';
+import { useDocument } from '@/imago/retained/hooks/useDocument';
+import DocumentConflictGate from '@/imago/retained/components/layout/middle-content/page-views/document/DocumentConflictGate';
 import { motion, AnimatePresence } from 'motion/react';
-import { usePageContentSocket } from '@/retained/hooks/usePageContentSocket';
-import type { PageEventPayload } from '@/retained-adapters/ui-contracts';
+import { usePageContentSocket } from '@/imago/retained/hooks/usePageContentSocket';
+import type { PageEventPayload } from '@/imago/retained-adapters/ui-contracts';
 import { toast } from 'sonner';
-import { usePermissions } from '@/retained/hooks/usePermissions';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { usePageTree } from '@/retained/hooks/usePageTree';
-import { findNodeAndParent } from '@/retained/lib/tree/tree-utils';
-import { useParams } from '@/retained-adapters/navigation';
+import { usePermissions } from '@/imago/retained/hooks/usePermissions';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { usePageTree } from '@/imago/retained/hooks/usePageTree';
+import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
+import { useParams } from '@/imago/retained-adapters/navigation';
 import { CodeLanguageSelect } from './CodeLanguageSelect';
 
 interface CodePageViewProps {
@@ -36,7 +36,7 @@ interface CodePageViewProps {
   onLanguageChange?: (language: string) => void;
 }
 
-const MonacoEditor = dynamic(() => import('@/retained/components/editors/MonacoEditor'), { ssr: false });
+const MonacoEditor = dynamic(() => import('@/imago/retained/components/editors/MonacoEditor'), { ssr: false });
 
 
 import { detectLanguageFromFilename } from '@pagespace/lib/utils/language-detection';

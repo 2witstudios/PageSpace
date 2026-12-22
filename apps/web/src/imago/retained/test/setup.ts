@@ -8,7 +8,7 @@ afterEach(() => {
 })
 
 // Mock Next.js router
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useRouter: vi.fn(() => ({
     push: vi.fn(),
     replace: vi.fn(),

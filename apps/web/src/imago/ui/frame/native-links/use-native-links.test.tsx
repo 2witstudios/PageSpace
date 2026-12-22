@@ -4,9 +4,9 @@ import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '../../test-support/dom';
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => router }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => router }));
 const openExternalUrl = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('@/retained/lib/navigation/app-navigation', () => ({ openExternalUrl }));
+vi.mock('@/imago/retained/lib/navigation/app-navigation', () => ({ openExternalUrl }));
 
 const { useNativeLinks } = await import('./use-native-links');
 

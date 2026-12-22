@@ -1,6 +1,6 @@
 import { createContext, useContext, useState } from 'react';
-import { MentionSuggestion } from '@/retained/types/mentions';
-import { Position } from '@/retained/services/positioningService';
+import { MentionSuggestion } from '@/imago/retained/types/mentions';
+import { Position } from '@/imago/retained/services/positioningService';
 
 export interface SuggestionContextProps {
   isOpen: boolean;

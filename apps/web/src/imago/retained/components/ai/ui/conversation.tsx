@@ -1,7 +1,7 @@
 "use client";
 
-import { Button } from "@/retained/components/ui/button";
-import { cn } from "@/retained/lib/utils/index";
+import { Button } from "@/imago/retained/components/ui/button";
+import { cn } from "@/imago/retained/lib/utils/index";
 import { ArrowDownIcon } from "lucide-react";
 import { useCallback, type ComponentProps, useRef, useEffect, useState, type RefObject } from "react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";

@@ -4,8 +4,8 @@ import { assert } from 'riteway/vitest';
 import { act } from 'react';
 import { mount, unmountAll } from '../../test-support/dom';
 import { treeRow } from '../file-model/fixtures';
-import { useDocumentManagerStore } from '@/retained/stores/useDocumentManagerStore';
-import type { TreePage } from '@/retained/hooks/usePageTree';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
+import type { TreePage } from '@/imago/retained/hooks/usePageTree';
 
 // The retained editor is a dynamic Monaco import; the strip is what these tests cover.
 vi.mock('next/dynamic', () => ({ default: () => () => null }));

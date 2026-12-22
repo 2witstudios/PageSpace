@@ -1,13 +1,13 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/routing/navigation';
 import useSWR, { useSWRConfig } from 'swr';
 import { toast } from 'sonner';
-import { useApiClient } from '@/api/swr-provider';
-import { RetainedSurface } from '@/retained-adapters/retained-provider';
-import { UserSafetyDialogs, type UserSafetyDialog } from '@/retained/components/moderation/UserSafetyMenu';
-import { isNativeApp } from '@/retained/lib/capacitor-bridge';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
+import { UserSafetyDialogs, type UserSafetyDialog } from '@/imago/retained/components/moderation/UserSafetyMenu';
+import { isNativeApp } from '@/imago/retained/lib/capacitor-bridge';
 import { FAVORITES, favoritesOf } from '../../files/favorites/favorites';
 import { addFavorite, removeFavorite } from '../../files/page-actions/page-actions-api';
 import { withDmScope } from '../../frame/drives/section-scope';

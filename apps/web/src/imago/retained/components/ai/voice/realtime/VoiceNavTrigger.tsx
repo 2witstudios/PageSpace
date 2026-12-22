@@ -1,19 +1,19 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { usePathname } from '@/retained-adapters/navigation';
+import { usePathname } from '@/imago/retained-adapters/navigation';
 import { Loader2, Mic, MicOff } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { Button } from '@/retained/components/ui/button';
-import { cn } from '@/retained/lib/utils';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useVoiceBinding } from '@/retained/hooks/voice/useVoiceBinding';
-import { useVoiceSession, useVoiceSessionControls } from '@/retained/contexts/VoiceSessionContext';
-import { resolveLocationContext } from '@/retained/lib/ai/shared/resolveLocationContext';
-import { toVoiceLocationContext } from '@/retained/lib/ai/realtime/voice-location';
-import { describeCall, isCallLive } from '@/retained/lib/ai/realtime/call-chrome';
-import type { VoiceSurface } from '@/retained/lib/ai/realtime/voice-binding';
+import { Button } from '@/imago/retained/components/ui/button';
+import { cn } from '@/imago/retained/lib/utils';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useVoiceBinding } from '@/imago/retained/hooks/voice/useVoiceBinding';
+import { useVoiceSession, useVoiceSessionControls } from '@/imago/retained/contexts/VoiceSessionContext';
+import { resolveLocationContext } from '@/imago/retained/lib/ai/shared/resolveLocationContext';
+import { toVoiceLocationContext } from '@/imago/retained/lib/ai/realtime/voice-location';
+import { describeCall, isCallLive } from '@/imago/retained/lib/ai/realtime/call-chrome';
+import type { VoiceSurface } from '@/imago/retained/lib/ai/realtime/voice-binding';
 
 export interface VoiceNavTriggerProps {
   /**

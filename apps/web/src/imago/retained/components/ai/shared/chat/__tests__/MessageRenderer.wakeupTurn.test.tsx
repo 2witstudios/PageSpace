@@ -7,11 +7,11 @@ import { MessageRenderer } from '../MessageRenderer';
 import { CompactMessageRenderer } from '../CompactMessageRenderer';
 import type { ConversationMessage } from '../message-types';
 
-vi.mock('@/retained/hooks/useAuth', () => ({
+vi.mock('@/imago/retained/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }),
 }));
-vi.mock('@/retained/hooks/useSocket', () => ({ useSocket: () => null }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }), usePathname: () => '/imago' }));
+vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }), usePathname: () => '/imago' }));
 
 afterEach(cleanup);
 

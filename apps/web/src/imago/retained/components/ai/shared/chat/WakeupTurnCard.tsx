@@ -1,14 +1,14 @@
 import React from 'react';
 import { AlarmClock, Eye } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import { wakeupTurnLabel } from '@/retained/lib/wakeups/wakeup-display';
+import { cn } from '@/imago/retained/lib/utils';
+import { wakeupTurnLabel } from '@/imago/retained/lib/wakeups/wakeup-display';
 import {
   WAKEUP_DATA_PART_TYPE,
   WAKEUP_MESSAGE_SOURCE,
   isWakeupTurnData,
   summarizeChanges,
   type WakeupTurnData,
-} from '@/retained/lib/wakeups/wakeup-shared';
+} from '@/imago/retained/lib/wakeups/wakeup-shared';
 import type { ConversationMessage } from './message-types';
 
 /**

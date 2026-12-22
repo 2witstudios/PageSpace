@@ -11,9 +11,9 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
-import { leaveOrganization } from '@/retained/lib/orgs/org-api';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
+} from '@/imago/retained/components/ui/alert-dialog';
+import { leaveOrganization } from '@/imago/retained/lib/orgs/org-api';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
 
 /** Confirms, then leaves (POST /api/orgs/[orgId]/leave). The one org action a plain Member has (UI-11). */
 export function LeaveOrgDialog({ orgId, orgName, open, onOpenChange, onLeft }: {

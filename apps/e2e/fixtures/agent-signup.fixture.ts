@@ -4,7 +4,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq } from '@pagespace/db/operators';
 import { creditLedger } from '@pagespace/db/schema/credits';
 import { wallets, personalRootWalletOf } from '@pagespace/db/schema/wallets';
-import { consentCookie } from './chat.fixture';
+import { classicChoiceCookie, consentCookie } from './chat.fixture';
 
 /**
  * Agent Signup E2E fixtures (ADR 0008, Phase 5): a browser context with no account in it, calls
@@ -13,12 +13,14 @@ import { consentCookie } from './chat.fixture';
  */
 
 /**
- * A browser context with no session, only the recorded cookie-consent decision: the banner is
- * fixed over the bottom of the viewport and would sit on top of the signup and claim buttons.
+ * A browser context with no session, only the recorded cookie-consent decision (the banner is
+ * fixed over the bottom of the viewport and would sit on top of the signup and claim buttons) and
+ * the choice of classic, which these specs drive.
  */
 export async function anonymousContext(browser: Browser, baseURL: string): Promise<BrowserContext> {
   const context = await browser.newContext({ baseURL });
-  await context.addCookies([consentCookie(new URL(baseURL))]);
+  const url = new URL(baseURL);
+  await context.addCookies([consentCookie(url), classicChoiceCookie(url)]);
   return context;
 }
 

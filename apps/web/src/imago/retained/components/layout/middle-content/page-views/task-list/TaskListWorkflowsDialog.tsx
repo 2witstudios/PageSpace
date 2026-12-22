@@ -9,16 +9,16 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/retained/components/ui/dialog';
-import { Button } from '@/retained/components/ui/button';
-import { post, patch } from '@/retained/lib/auth/auth-fetch';
-import { useAutomationSpendContext } from '@/retained/hooks/useAutomationSpendContext';
-import { useWorkflows } from '@/retained/hooks/useWorkflows';
-import { WorkflowList } from '@/retained/components/workflows/WorkflowList';
-import { WorkflowForm, type WorkflowFormData } from '@/retained/components/workflows/WorkflowForm';
-import { synthesizeSteps } from '@/retained/components/workflows/WorkflowStepsEditor';
-import { DeleteWorkflowDialog } from '@/retained/components/workflows/DeleteWorkflowDialog';
-import type { Workflow } from '@/retained/components/workflows/types';
+} from '@/imago/retained/components/ui/dialog';
+import { Button } from '@/imago/retained/components/ui/button';
+import { post, patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { useAutomationSpendContext } from '@/imago/retained/hooks/useAutomationSpendContext';
+import { useWorkflows } from '@/imago/retained/hooks/useWorkflows';
+import { WorkflowList } from '@/imago/retained/components/workflows/WorkflowList';
+import { WorkflowForm, type WorkflowFormData } from '@/imago/retained/components/workflows/WorkflowForm';
+import { synthesizeSteps } from '@/imago/retained/components/workflows/WorkflowStepsEditor';
+import { DeleteWorkflowDialog } from '@/imago/retained/components/workflows/DeleteWorkflowDialog';
+import type { Workflow } from '@/imago/retained/components/workflows/types';
 
 interface TaskListWorkflowsDialogProps {
   open: boolean;

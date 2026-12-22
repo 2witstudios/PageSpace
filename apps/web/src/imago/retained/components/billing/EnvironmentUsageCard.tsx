@@ -2,10 +2,10 @@
 
 import { useEffect } from 'react';
 import useSWR from 'swr';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { formatWholeCredits } from '@/retained/lib/subscription/credits';
-import { useSocketStore } from '@/retained/stores/useSocketStore';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { formatWholeCredits } from '@/imago/retained/lib/subscription/credits';
+import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 
 interface EnvironmentRow {
   envId: string | null;

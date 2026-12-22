@@ -1,13 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/retained/components/ui/button';
-import { Badge } from '@/retained/components/ui/badge';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/retained/components/ui/collapsible';
-import { Separator } from '@/retained/components/ui/separator';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/imago/retained/components/ui/collapsible';
+import { Separator } from '@/imago/retained/components/ui/separator';
 import { Smartphone, Monitor, Laptop, Shield, ChevronDown, ChevronUp } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
-import type { Device } from '@/retained/hooks/useDevices';
+import type { Device } from '@/imago/retained/hooks/useDevices';
 
 const platformIcons = {
   ios: Smartphone,

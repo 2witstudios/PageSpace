@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ObjectMenuRow } from '../../components/object-menu/object-menu-row';

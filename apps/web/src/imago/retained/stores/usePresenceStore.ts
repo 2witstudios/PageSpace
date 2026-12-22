@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import type { PresenceViewer } from '@/retained-adapters/ui-contracts';
+import type { PresenceViewer } from '@/imago/retained-adapters/ui-contracts';
 
 interface PresenceState {
   // pageId → list of unique viewers (deduplicated by userId on server)

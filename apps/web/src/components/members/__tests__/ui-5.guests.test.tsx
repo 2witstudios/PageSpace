@@ -27,7 +27,7 @@ vi.mock('../DriveShareLinkSection', () => ({ DriveShareLinkSection: () => null }
 vi.mock('@/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: (id: string | null) => (id ? { id, name: 'Northwind Labs', lapsed: false } : null) }) }));
 
 import { DriveMembers } from '../DriveMembers';
-import InviteMemberPage from '@/app/dashboard/[driveId]/members/invite/page';
+import InviteMemberPage from '@/app/(classic)/dashboard/[driveId]/members/invite/page';
 import { useDriveStore } from '@/hooks/useDrive';
 
 const ok = (body: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) });

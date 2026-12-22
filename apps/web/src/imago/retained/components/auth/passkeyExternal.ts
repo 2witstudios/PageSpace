@@ -1,4 +1,4 @@
-import { currentDesktopShell, desktopDeepLink, parseDesktopShell, type DesktopShell } from '@/retained/lib/auth/desktop-shell';
+import { currentDesktopShell, desktopDeepLink, parseDesktopShell, type DesktopShell } from '@/imago/retained/lib/auth/desktop-shell';
 
 /**
  * These handoffs run in the SYSTEM BROWSER, where the preload bridge is absent,

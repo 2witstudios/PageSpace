@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
-import { useSocket } from '@/retained/hooks/useSocket';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { patch, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { useSocket } from '@/imago/retained/hooks/useSocket';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { patch, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { useGroupedParts } from './useGroupedParts';
 import { useToolCallOpenState } from './useToolCallOpenState';
 import type { ConversationMessage } from './message-types';

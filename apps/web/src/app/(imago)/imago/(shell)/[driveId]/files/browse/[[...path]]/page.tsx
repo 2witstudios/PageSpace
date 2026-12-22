@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { getViewer } from '@/lib/auth/get-viewer';
-import { FilesBrowser } from '@/ui/files/files-browser/files-browser';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
+import { FilesBrowser } from '@/imago/ui/files/files-browser/files-browser';
 
 type Props = { readonly params: Promise<{ driveId: string; path?: string[] }> };
 

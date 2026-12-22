@@ -1,8 +1,8 @@
 'use client';
 
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 import { ChevronLeft } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 
 /** The canvas page head: a back link, the title, and one line of description. */
 export function OrgPageHeader({ backHref, backLabel, title, description }: { backHref: string; backLabel: string; title: string; description?: React.ReactNode }) {

@@ -1,6 +1,6 @@
-import { AgentsWorkspace } from '@/retained-adapters/agents-workspace';
-import { getViewer } from '@/lib/auth/get-viewer';
-import { SectionScoped } from '@/ui/frame/drives/section-scoped';
+import { AgentsWorkspace } from '@/imago/retained-adapters/agents-workspace';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
+import { SectionScoped } from '@/imago/ui/frame/drives/section-scoped';
 
 export default async function AgentsPage({ params }: { params: Promise<{ driveId: string }> }) {
   await getViewer();

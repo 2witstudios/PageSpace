@@ -2,8 +2,8 @@
 // cookie on each request). A drive's invite links are the owner's and admins' to see:
 // for anyone else the route refuses, and the count stays undefined.
 
-import type { ApiClient } from '@/api/client';
-import { ApiError } from '@/api/errors';
+import type { ApiClient } from '@/imago/api/client';
+import { ApiError } from '@/imago/api/errors';
 import { partitionMembers, type RosterCounts } from './members-roster';
 
 const segment = encodeURIComponent;

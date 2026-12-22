@@ -2,10 +2,10 @@
 
 import { GuestBadge, MemberSourceBadge } from './PageLinkGuestsSection';
 import { Trash2 } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
-import { Badge } from '@/retained/components/ui/badge';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
-import Link from '@/retained-adapters/link';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import Link from '@/imago/retained-adapters/link';
 
 interface MemberRowProps {
   member: {

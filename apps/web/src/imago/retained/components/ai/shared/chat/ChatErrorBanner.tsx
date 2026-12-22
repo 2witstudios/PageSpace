@@ -2,10 +2,10 @@
 
 import React from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import { cn } from '@/retained/lib/utils';
-import type { AIErrorCause } from '@/retained/lib/ai/shared/aiErrorCause';
-import { BuyCreditsButton } from '@/retained/components/billing/BuyCreditsButton';
-import { SpendRefusalCard } from '@/retained/components/wallets/SpendRefusalCard';
+import { cn } from '@/imago/retained/lib/utils';
+import type { AIErrorCause } from '@/imago/retained/lib/ai/shared/aiErrorCause';
+import { BuyCreditsButton } from '@/imago/retained/components/billing/BuyCreditsButton';
+import { SpendRefusalCard } from '@/imago/retained/components/wallets/SpendRefusalCard';
 
 export interface ChatErrorBannerProps {
   /** The typed error cause (epic leaf 6.5), or null when there's nothing to show. */

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 
 type CustomScrollAreaProps = React.HTMLAttributes<HTMLDivElement>;
 

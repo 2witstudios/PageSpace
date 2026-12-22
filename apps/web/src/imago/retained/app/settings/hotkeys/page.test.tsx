@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, typeInto, unmountAll } from '@/ui/test-support/dom';
-import { HOTKEY_REGISTRY } from '@/retained/lib/hotkeys/registry';
-import { useHotkeyStore } from '@/retained/stores/useHotkeyStore';
+import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
+import { HOTKEY_REGISTRY } from '@/imago/retained/lib/hotkeys/registry';
+import { useHotkeyStore } from '@/imago/retained/stores/useHotkeyStore';
 import HotkeysSettingsPage from './page';
 
 const spies = vi.hoisted(() => ({
@@ -11,14 +11,14 @@ const spies = vi.hoisted(() => ({
   mutate: vi.fn(),
 }));
 
-vi.mock('@/retained/hooks/useHotkeyPreferences', () => ({
+vi.mock('@/imago/retained/hooks/useHotkeyPreferences', () => ({
   useHotkeyPreferences: () => ({ preferences: [], isLoading: false, mutate: spies.mutate }),
   updateHotkeyPreference: vi.fn(),
   deleteHotkeyPreference: spies.deleteHotkeyPreference,
   fetchHotkeyPreferences: vi.fn(async () => []),
   unusablePreferences: () => [],
 }));
-vi.mock('@/retained/hooks/useIsMac', () => ({ useIsMac: () => false }));
+vi.mock('@/imago/retained/hooks/useIsMac', () => ({ useIsMac: () => false }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 const labelOf = (id: string): string => HOTKEY_REGISTRY.find((h) => h.id === id)!.label;

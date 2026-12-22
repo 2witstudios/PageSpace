@@ -2,16 +2,16 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { imagoBrowserPath } from '@/retained-adapters/navigation';
+import { imagoBrowserPath } from '@/imago/retained-adapters/navigation';
 import { KeyRound, Plus } from 'lucide-react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/retained/components/ui/card';
-import { Badge } from '@/retained/components/ui/badge';
-import { Button } from '@/retained/components/ui/button';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { ApiRequestError, patch, post } from '@/retained/lib/auth/auth-fetch';
-import { readStepUpTokenFromHash, stripStepUpTokenFromHash } from '@/retained/lib/auth/step-up-ceremony';
-import { useAgentAccounts, type AgentAccountScope } from '@/retained/hooks/useAgentAccounts';
-import { refusalOf, takePendingAccountChange } from '@/retained/hooks/useAgentAccountSettings';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { ApiRequestError, patch, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { readStepUpTokenFromHash, stripStepUpTokenFromHash } from '@/imago/retained/lib/auth/step-up-ceremony';
+import { useAgentAccounts, type AgentAccountScope } from '@/imago/retained/hooks/useAgentAccounts';
+import { refusalOf, takePendingAccountChange } from '@/imago/retained/hooks/useAgentAccountSettings';
 import { AddAgentAccountDialog } from './AddAgentAccountDialog';
 import { AgentAccountPermissionsDialog } from './AgentAccountPermissionsDialog';
 

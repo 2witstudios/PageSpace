@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import type { CalendarViewMode } from '@/retained/components/calendar/calendar-types';
+import type { CalendarViewMode } from '@/imago/retained/components/calendar/calendar-types';
 import { renderIcon } from '../../components/icon/icon.render';
 import { headControlClass } from '../../frame/controls/controls-class';
 import { ToolbarStrip } from '../../frame/toolbar-strip/toolbar-strip';

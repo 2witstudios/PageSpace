@@ -1,17 +1,17 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import Link from '@/retained-adapters/link';
-import { Button } from '@/retained/components/ui/button';
-import { Switch } from '@/retained/components/ui/switch';
-import { Badge } from '@/retained/components/ui/badge';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/retained/components/ui/tooltip';
+import Link from '@/imago/retained-adapters/link';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/imago/retained/components/ui/tooltip';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
+} from '@/imago/retained/components/ui/dropdown-menu';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,19 +21,19 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
+} from '@/imago/retained/components/ui/alert-dialog';
 import { Loader2, MoreHorizontal, Pencil, Trash2, Plus } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
+import { cn } from '@/imago/retained/lib/utils';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { toast } from 'sonner';
-import { useCommands } from '@/retained/hooks/useCommands';
-import { useDriveStore } from '@/retained/hooks/useDrive';
+import { useCommands } from '@/imago/retained/hooks/useCommands';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import {
   personalCommands,
   commandsForDrive,
   shadowedDriveNames,
   type CommandItem,
-} from '@/retained/lib/commands/command-list-core';
+} from '@/imago/retained/lib/commands/command-list-core';
 import {
   toggleToast,
   TOGGLE_FAILED_TOAST,
@@ -45,7 +45,7 @@ import {
   ENTRY_PAGE_UNAVAILABLE_BADGE,
   ENTRY_PAGE_UNAVAILABLE_TOOLTIP,
   type CommandFormScope,
-} from '@/retained/lib/commands/command-form-core';
+} from '@/imago/retained/lib/commands/command-form-core';
 import { CommandFormDialog } from './CommandFormDialog';
 
 interface CommandsSettingsProps {

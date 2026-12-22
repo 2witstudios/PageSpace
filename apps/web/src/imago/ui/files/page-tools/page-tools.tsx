@@ -2,16 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useSWRConfig } from 'swr';
-import { RetainedSurface } from '@/retained-adapters/retained-provider';
-import { PageHistory } from '@/retained-adapters/page-history';
-import { PublishSettingsDialog, dialogSettingsOf } from '@/retained/components/layout/middle-content/content-header/PublishSettingsDialog';
-import { usePublishActions } from '@/retained/components/layout/middle-content/content-header/usePublishActions';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
+import { PageHistory } from '@/imago/retained-adapters/page-history';
+import { PublishSettingsDialog, dialogSettingsOf } from '@/imago/retained/components/layout/middle-content/content-header/PublishSettingsDialog';
+import { usePublishActions } from '@/imago/retained/components/layout/middle-content/content-header/usePublishActions';
 import {
   contentModeOf,
   useContentModeConversion,
   type ContentMode,
-} from '@/retained/components/layout/middle-content/content-header/useContentModeConversion';
-import { usePublishStatusStore } from '@/retained/stores/usePublishStatusStore';
+} from '@/imago/retained/components/layout/middle-content/content-header/useContentModeConversion';
+import { usePublishStatusStore } from '@/imago/retained/stores/usePublishStatusStore';
 import { isPublishablePageType } from '@pagespace/lib/content/page-types.config';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { pageKey, usePage } from '../page-object/page-object';

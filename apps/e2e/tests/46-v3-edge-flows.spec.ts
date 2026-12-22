@@ -17,11 +17,9 @@ import { hashToken, getTokenPrefix } from '@pagespace/lib/auth/token-utils';
  * `data-auth-frame`, so that attribute is the stable proof a page shipped in the v3 look (the
  * classic branch renders AuthShell or nothing, never the attribute).
  *
- * CI's web runs WITHOUT the runtime IMAGO_ENABLED, so every destination below is the classic one
- * (/dashboard/…, /settings/notifications): the v3 look must never send anyone to an /imago that
- * the deployment does not serve (tenants run this same image without Imago). The /dashboard →
- * /imago forwarding itself (IMX-1.3) is proved by the middleware's unit tests, not here: turning
- * IMAGO_ENABLED on for this job's web would move every classic spec in the run onto Imago.
+ * CI's web serves Imago (runtime IMAGO_ENABLED=true) and these browsers have chosen classic
+ * (classicChoiceCookie), so /dashboard destinations stay classic. Links that do not look at the
+ * browser's choice, such as the notification preferences below, are Imago's.
  *
  * Covered: sign-in (direct, and a signed-out /dashboard deep link reaching it), sign-up (render),
  * a drive invite (render), OAuth consent (scopes, Allow/Deny, and a Deny that returns
@@ -38,6 +36,9 @@ import { hashToken, getTokenPrefix } from '@pagespace/lib/auth/token-utils';
  */
 
 test.use({ storageState: { cookies: [], origins: [] } });
+
+/** Where Imago keeps notification preferences (getNotificationPreferencesHref). */
+const IMAGO_NOTIFICATION_PREFERENCES = '/imago/account/notifications';
 
 const openContexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -178,7 +179,7 @@ test.describe('IMX-1.2 v3 edge pages', () => {
       .toBe(200);
   });
 
-  test('unsubscribe: confirming opts out and lands on the success page, with classic preferences', async ({ browser, baseURL }) => {
+  test('unsubscribe: confirming opts out and lands on the success page, with Imago preferences', async ({ browser, baseURL }) => {
     const user = await seedUser();
     const token = `ps_unsub_${randomBytes(24).toString('base64url')}`;
     await db.insert(emailUnsubscribeTokens).values({
@@ -192,10 +193,10 @@ test.describe('IMX-1.2 v3 edge pages', () => {
     const page = await anonymousPage(browser, baseURL!);
     await page.goto(`/unsubscribe?token=${encodeURIComponent(token)}&type=NEW_DIRECT_MESSAGE`);
     await expect(v3Frame(page)).toBeVisible();
-    // No runtime IMAGO_ENABLED on this job's web, so preferences are classic's.
+    // This job's web serves Imago, so preferences are Imago's.
     await expect(page.getByRole('link', { name: 'Keep them, manage preferences' })).toHaveAttribute(
       'href',
-      '/settings/notifications',
+      IMAGO_NOTIFICATION_PREFERENCES,
     );
 
     await page.getByRole('button', { name: 'Yes, unsubscribe me' }).click();
@@ -203,7 +204,7 @@ test.describe('IMX-1.2 v3 edge pages', () => {
     await expect(v3Frame(page)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Manage All Preferences' })).toHaveAttribute(
       'href',
-      '/settings/notifications',
+      IMAGO_NOTIFICATION_PREFERENCES,
     );
   });
 

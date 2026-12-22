@@ -1,5 +1,5 @@
 import type { UIMessage } from 'ai';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 
 /**
  * THE settled messages a send REASONS OVER for a conversation — one implementation, shared by

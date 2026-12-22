@@ -1,7 +1,7 @@
 'use client';
 
 import type { PresentationGrid } from '@pagespace/lib/client-safe';
-import { createPresentationDelivery } from '@/retained/lib/ai/shared/presentation-actions';
+import { createPresentationDelivery } from '@/imago/retained/lib/ai/shared/presentation-actions';
 
 /**
  * THE SEND SHELL — what replaces `useChat`, and why replacing it was the fix rather than a
@@ -75,28 +75,28 @@ import { createPresentationDelivery } from '@/retained/lib/ai/shared/presentatio
 
 import { useCallback, useRef, useState } from 'react';
 import type { UIMessage } from 'ai';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { getBrowserSessionId } from '@/retained/lib/ai/core/browser-session-id';
-import { toErrorCause } from '@/retained/lib/ai/shared/toErrorCause';
-import { askUserAnswersComplete } from '@/retained/lib/ai/shared/ask-user-client';
-import { readLegacyStreamStart } from '@/retained/lib/ai/core/legacy-stream-start';
-import { readInlineReply } from '@/retained/lib/ai/core/inline-reply';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
-import { synthesizeAssistantMessage } from '@/retained/lib/ai/streams/synthesizeAssistantMessage';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { getBrowserSessionId } from '@/imago/retained/lib/ai/core/browser-session-id';
+import { toErrorCause } from '@/imago/retained/lib/ai/shared/toErrorCause';
+import { askUserAnswersComplete } from '@/imago/retained/lib/ai/shared/ask-user-client';
+import { readLegacyStreamStart } from '@/imago/retained/lib/ai/core/legacy-stream-start';
+import { readInlineReply } from '@/imago/retained/lib/ai/core/inline-reply';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
+import { synthesizeAssistantMessage } from '@/imago/retained/lib/ai/streams/synthesizeAssistantMessage';
 import {
   DETACHED_STREAM_ENABLED,
   STREAM_MODE_DETACHED,
   STREAM_MODE_HEADER,
   readAdmissionEnvelope,
-} from '@/retained/lib/ai/core/detached-stream-mode';
-import { openStreamSession } from '@/retained/lib/ai/streams/streamSessionRegistry';
-import { isPausingToolPartType } from '@/retained/lib/ai/tools/pausing-tools';
+} from '@/imago/retained/lib/ai/core/detached-stream-mode';
+import { openStreamSession } from '@/imago/retained/lib/ai/streams/streamSessionRegistry';
+import { isPausingToolPartType } from '@/imago/retained/lib/ai/tools/pausing-tools';
 import {
   regenerateTurnRequest,
   toolAnswerTurnRequest,
   userMessageTurnRequest,
   type ChatTurnRequest,
-} from '@/retained/lib/ai/shared/chat-turn-request';
+} from '@/imago/retained/lib/ai/shared/chat-turn-request';
 
 /** The status vocabulary the surfaces already speak, kept so their branches do not churn. */
 export type ChatSessionStatus = 'ready' | 'submitted' | 'streaming' | 'error';

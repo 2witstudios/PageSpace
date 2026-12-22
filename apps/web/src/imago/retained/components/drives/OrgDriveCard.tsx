@@ -1,24 +1,24 @@
 'use client';
 
 import { useState } from 'react';
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 import useSWR from 'swr';
 import { toast } from 'sonner';
 import { Settings } from 'lucide-react';
 import { orgDriveSummaryCopy } from '@pagespace/lib/billing/wallet-surface';
 import type { Drive } from '@pagespace/lib/types';
-import { Button } from '@/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/retained/components/ui/card';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/retained/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
-import { Separator } from '@/retained/components/ui/separator';
-import { OrgMark } from '@/retained/components/orgs/OrgMark';
-import { del, fetchWithAuth, patch, put } from '@/retained/lib/auth/auth-fetch';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
-import { useDriveWallet } from '@/retained/hooks/useDriveWallet';
-import { useMyOrganizations, type MyOrganization } from '@/retained/hooks/useMyOrganizations';
-import { cn } from '@/retained/lib/utils';
-import { visibilityChangeAllowed } from '@/retained/lib/orgs/org-lapse';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { Separator } from '@/imago/retained/components/ui/separator';
+import { OrgMark } from '@/imago/retained/components/orgs/OrgMark';
+import { del, fetchWithAuth, patch, put } from '@/imago/retained/lib/auth/auth-fetch';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { useDriveWallet } from '@/imago/retained/hooks/useDriveWallet';
+import { useMyOrganizations, type MyOrganization } from '@/imago/retained/hooks/useMyOrganizations';
+import { cn } from '@/imago/retained/lib/utils';
+import { visibilityChangeAllowed } from '@/imago/retained/lib/orgs/org-lapse';
 
 type Visibility = 'OPEN' | 'RESTRICTED' | 'PRIVATE';
 

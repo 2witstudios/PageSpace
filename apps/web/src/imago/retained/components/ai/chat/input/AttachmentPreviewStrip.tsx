@@ -2,8 +2,8 @@
 
 import React from 'react';
 import { X, Loader2 } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import type { ImageAttachment } from '@/retained/lib/ai/shared/hooks/useImageAttachments';
+import { cn } from '@/imago/retained/lib/utils';
+import type { ImageAttachment } from '@/imago/retained/lib/ai/shared/hooks/useImageAttachments';
 
 interface AttachmentPreviewStripProps {
   attachments: ImageAttachment[];

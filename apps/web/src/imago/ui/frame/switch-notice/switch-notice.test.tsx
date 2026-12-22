@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { fakeWeb } from '../../test-support/fake-web';
 import { click, mount, unmountAll } from '../../test-support/dom';
 import { SwitchNotice } from './switch-notice';

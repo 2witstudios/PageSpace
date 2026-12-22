@@ -2,24 +2,24 @@
 
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Trash2, Plus, Braces, Bot, Wrench } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Textarea } from '@/retained/components/ui/textarea';
-import { Label } from '@/retained/components/ui/label';
-import { Badge } from '@/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Textarea } from '@/imago/retained/components/ui/textarea';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Badge } from '@/imago/retained/components/ui/badge';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
+} from '@/imago/retained/components/ui/select';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
+} from '@/imago/retained/components/ui/dropdown-menu';
 
 /**
  * Mirrors packages/db/src/schema/workflows.ts's WorkflowStep union. Declared

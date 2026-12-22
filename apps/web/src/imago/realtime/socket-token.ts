@@ -6,8 +6,8 @@
 // realtime validates at the handshake. Only that token ever goes into the
 // socket's auth; nothing long-lived does.
 
-import type { ApiClient } from '@/api/client';
-import { ApiError, INVALID_RESPONSE } from '@/api/errors';
+import type { ApiClient } from '@/imago/api/client';
+import { ApiError, INVALID_RESPONSE } from '@/imago/api/errors';
 
 /** apps/web's socket token route. */
 export const SOCKET_TOKEN_ENDPOINT = '/api/auth/socket-token';

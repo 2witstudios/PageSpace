@@ -1,8 +1,8 @@
 import useSWR from 'swr';
 import { useEffect, useMemo, useRef } from 'react';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { type AgentInfo } from '@/retained/stores/page-agents';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { type AgentInfo } from '@/imago/retained/stores/page-agents';
 
 /**
  * Agent summary from the multi-drive API

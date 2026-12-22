@@ -21,8 +21,8 @@
  */
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { useSocket } from '@/retained/hooks/useSocket';
-import { useSocketStore } from '@/retained/stores/useSocketStore';
+import { useSocket } from '@/imago/retained/hooks/useSocket';
+import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import XtermTerminal from './XtermTerminal';
 
 export const STALLED_AFTER_MS = 8000;

@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams } from '@/imago/routing/navigation';
 import { renderToolPane, renderToolScreenRow, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
 import { useToolScreen } from '../../frame/tool-pane/tool-screen';
 import { trashFilterFrom, type TrashFilter } from './trash-model';

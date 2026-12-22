@@ -1,4 +1,4 @@
-import { useDeploymentCapability } from '@/retained/hooks/useDeploymentCapability';
+import { useDeploymentCapability } from '@/imago/retained/hooks/useDeploymentCapability';
 
 /**
  * Whether dev-server preview is turned on for this deployment

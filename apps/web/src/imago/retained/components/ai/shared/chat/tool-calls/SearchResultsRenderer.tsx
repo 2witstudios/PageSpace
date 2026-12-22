@@ -1,10 +1,10 @@
 'use client';
 
 import React, { memo } from 'react';
-import { usePageNavigation } from '@/retained/hooks/usePageNavigation';
+import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 import { Search, ExternalLink, FileText, Hash } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import { PageTypeIcon } from '@/retained/components/common/PageTypeIcon';
+import { cn } from '@/imago/retained/lib/utils';
+import { PageTypeIcon } from '@/imago/retained/components/common/PageTypeIcon';
 import { PageType } from '@pagespace/lib/utils/enums';
 
 interface SearchMatch {

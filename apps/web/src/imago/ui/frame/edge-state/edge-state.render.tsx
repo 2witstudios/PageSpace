@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ApiError } from '@/api/errors';
+import { ApiError } from '@/imago/api/errors';
 import { renderButton } from '../../components/button/button.render';
 import { edgeLoadingClass } from './edge-state-class';
 import { notFoundClass, notFoundDetailClass, notFoundTitleClass } from '../not-found/not-found-class';

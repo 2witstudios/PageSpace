@@ -3,12 +3,12 @@ import { act, createElement as h } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import useSWR from 'swr';
-import { ImagoSWRProvider, shouldRetryOnError } from '@/api/swr-provider';
-import { ApiError } from '@/api/errors';
-import { fakeWeb } from '@/ui/test-support/fake-web';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { ImagoSWRProvider, shouldRetryOnError } from '@/imago/api/swr-provider';
+import { ApiError } from '@/imago/api/errors';
+import { fakeWeb } from '@/imago/ui/test-support/fake-web';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 
-vi.mock('@/retained/stores/useSocketStore', () => ({
+vi.mock('@/imago/retained/stores/useSocketStore', () => ({
   useSocketStore: (select: (store: { socket: null; connect: () => Promise<void> }) => unknown) => select({ socket: null, connect: async () => {} }),
 }));
 

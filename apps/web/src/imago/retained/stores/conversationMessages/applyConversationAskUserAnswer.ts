@@ -1,4 +1,4 @@
-import { applyAskUserAnswer, type AskUserAnswerPayload } from '@/retained/lib/ai/streams/applyAskUserAnswer';
+import { applyAskUserAnswer, type AskUserAnswerPayload } from '@/imago/retained/lib/ai/streams/applyAskUserAnswer';
 import type { ConversationMessagesById } from './seedEmpty';
 
 export interface ApplyConversationAskUserAnswerEvent {

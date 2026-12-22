@@ -1,13 +1,13 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { TreePage } from '@/retained/hooks/usePageTree';
+import { TreePage } from '@/imago/retained/hooks/usePageTree';
 import { Loader2 } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 const MonacoEditor = dynamic(
-  () => import('@/retained/components/editors/MonacoEditor'),
+  () => import('@/imago/retained/components/editors/MonacoEditor'),
   {
     ssr: false,
     loading: () => (

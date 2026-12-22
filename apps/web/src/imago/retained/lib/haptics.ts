@@ -1,4 +1,4 @@
-import { isCapacitorApp } from '@/retained/lib/capacitor-bridge';
+import { isCapacitorApp } from '@/imago/retained/lib/capacitor-bridge';
 
 export type HapticStyle = 'light' | 'medium' | 'heavy';
 

@@ -1,6 +1,6 @@
 import { useRef, useEffect } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import type { PageTypeValue } from '@pagespace/lib/utils/enums';
 
 interface BreadcrumbItem {

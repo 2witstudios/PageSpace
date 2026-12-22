@@ -4,7 +4,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { SWRConfig } from 'swr';
-import { click, mount, typeInto, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
 import { PageWebhooksDialog } from './PageWebhooksDialog';
 
 type Listing = { webhooks: unknown[] } | { error: string; status: number };
@@ -24,13 +24,13 @@ const spies = vi.hoisted(() => ({
   toastError: vi.fn(),
 }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: spies.fetchWithAuth,
   post: spies.post,
   patch: spies.patch,
   del: spies.del,
 }));
-vi.mock('@/retained/stores/useAuthStore', () => ({
+vi.mock('@/imago/retained/stores/useAuthStore', () => ({
   useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'me' } }),
 }));
 vi.mock('sonner', () => ({ toast: { success: spies.toastSuccess, error: spies.toastError } }));

@@ -28,8 +28,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
-import { Button } from '@/retained/components/ui/button';
+} from '@/imago/retained/components/ui/alert-dialog';
+import { Button } from '@/imago/retained/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -37,12 +37,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/retained/components/ui/dialog';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
+} from '@/imago/retained/components/ui/dialog';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
 import { MAX_DRIVE_ENV_NAME_LENGTH } from '@pagespace/lib/drive-envs/env-contract';
-import { useEditingSession } from '@/retained/stores/useEditingSession';
-import { LocalEnvEnrollmentPanel, type LocalEnvEnrollmentIssue } from '@/retained/components/agents/LocalEnvEnrollment';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
+import { LocalEnvEnrollmentPanel, type LocalEnvEnrollmentIssue } from '@/imago/retained/components/agents/LocalEnvEnrollment';
 
 /**
  * Rename — the only edit an environment has (it has exactly one editable

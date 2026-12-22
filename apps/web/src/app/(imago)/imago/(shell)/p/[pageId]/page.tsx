@@ -1,6 +1,6 @@
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
-import { getViewer } from '@/lib/auth/get-viewer';
-import { PageResolver } from '@/retained-adapters/page-resolver';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
+import { PageResolver } from '@/imago/retained-adapters/page-resolver';
 
 export default async function Page({ params }: { params: Promise<{ pageId: string }> }) {
   const [{ pageId }, viewer] = await Promise.all([params, getViewer()]);

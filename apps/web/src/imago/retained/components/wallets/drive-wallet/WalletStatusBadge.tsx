@@ -1,7 +1,7 @@
 import type { WalletStatus } from '@pagespace/lib/billing/wallet-core';
 import { walletStatusCopy } from '@pagespace/lib/billing/wallet-surface';
-import { Badge } from '@/retained/components/ui/badge';
-import { cn } from '@/retained/lib/utils';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { cn } from '@/imago/retained/lib/utils';
 
 const TONE: Record<WalletStatus, string> = {
   active: 'border-transparent bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-green-300',

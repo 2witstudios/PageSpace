@@ -8,23 +8,23 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/retained/components/ui/dialog";
-import { Button } from "@/retained/components/ui/button";
+} from "@/imago/retained/components/ui/dialog";
+import { Button } from "@/imago/retained/components/ui/button";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/retained/components/ui/select";
-import { Label } from "@/retained/components/ui/label";
-import { Checkbox } from "@/retained/components/ui/checkbox";
+} from "@/imago/retained/components/ui/select";
+import { Label } from "@/imago/retained/components/ui/label";
+import { Checkbox } from "@/imago/retained/components/ui/checkbox";
 import { Loader2, FolderInput, ChevronRight, Copy } from "lucide-react";
 import { toast } from "sonner";
-import { useDriveStore, Drive } from "@/retained/hooks/useDrive";
-import { fetchWithAuth } from "@/retained/lib/auth/auth-fetch";
-import { SelectedPageInfo } from "@/retained/stores/useMultiSelectStore";
-import { cn } from "@/retained/lib/utils";
+import { useDriveStore, Drive } from "@/imago/retained/hooks/useDrive";
+import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch";
+import { SelectedPageInfo } from "@/imago/retained/stores/useMultiSelectStore";
+import { cn } from "@/imago/retained/lib/utils";
 
 interface TreeNode {
   id: string;

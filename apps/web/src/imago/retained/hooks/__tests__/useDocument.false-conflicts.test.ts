@@ -8,15 +8,15 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useDocumentManagerStore } from '@/retained/stores/useDocumentManagerStore';
-import { useDirtyStore } from '@/retained/stores/useDirtyStore';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
+import { useDirtyStore } from '@/imago/retained/stores/useDirtyStore';
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../useSocket', () => ({ useSocket: vi.fn(() => ({ id: 'socket-123' })) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
 import { useDocument } from '../useDocument';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 const answer = (body: Record<string, unknown>, status = 200) =>
   ({ ok: status < 400, status, json: () => Promise.resolve(body) }) as Response;

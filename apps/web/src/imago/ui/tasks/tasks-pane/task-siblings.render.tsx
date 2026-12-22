@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { ReactNode } from 'react';
 import { Icon } from '../../components/icon/icon';
 import { ProgressMeter } from '../../components/progress-meter/progress-meter';

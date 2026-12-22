@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { ReactNode } from 'react';
 import { useSidebarControl } from '../../frame/list-pane/sidebar-controls';
 import type { PageTypeValue } from '@pagespace/lib/utils/enums';

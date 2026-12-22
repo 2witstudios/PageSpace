@@ -66,7 +66,7 @@ describe('shell frame classes', () => {
   });
 });
 
-const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../app');
+const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../../app/(imago)');
 
 /** The real globals.css compiled with exactly the given candidate classes. */
 const compile = async (classes: readonly string[]): Promise<Root> => {
@@ -168,7 +168,7 @@ describe('the frame’s safe areas above a phone', () => {
   test('the frame-safe-area utility', async () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
-    const css = readFileSync(join(__dirname, '../../../app/theme/v3.css'), 'utf8');
+    const css = readFileSync(join(__dirname, '../../../../app/(imago)/theme/v3.css'), 'utf8');
     const start = css.indexOf('@utility frame-safe-area');
     const utility = start === -1 ? '' : css.slice(start, css.indexOf('\n}\n', start));
     const inset = (side: string) => new RegExp(`padding-${side}:\\s*env\\(safe-area-inset-${side}, 0px\\)`).test(utility);

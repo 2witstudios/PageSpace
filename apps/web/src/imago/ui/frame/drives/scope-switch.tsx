@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/routing/navigation';
 import useSWR from 'swr';
 import { ChoiceMenu } from '../../components/popover/menu';
 import { renderIcon } from '../../components/icon/icon.render';

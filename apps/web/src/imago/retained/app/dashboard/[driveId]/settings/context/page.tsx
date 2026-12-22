@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useParams, useRouter } from '@/retained-adapters/navigation';
-import { Button } from '@/retained/components/ui/button';
-import { Skeleton } from '@/retained/components/ui/skeleton';
+import { useParams, useRouter } from '@/imago/retained-adapters/navigation';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
 import { Shield } from 'lucide-react';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { DriveAISettings } from '@/retained/components/settings/DriveAISettings';
-import { SettingsScreen } from '@/ui/settings/settings-screen/settings-screen';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { DriveAISettings } from '@/imago/retained/components/settings/DriveAISettings';
+import { SettingsScreen } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 export default function ContextSettingsPage() {
   const params = useParams();

@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { HELD_ASSETS_DESCRIPTION, HELD_ASSETS_MESSAGE, heldAssetCount } from '@pagespace/lib/content-safety/held-assets';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { Label } from '@/retained/components/ui/label';
-import { Switch } from '@/retained/components/ui/switch';
-import { usePublishStatusStore } from '@/retained/stores/usePublishStatusStore';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { usePublishStatusStore } from '@/imago/retained/stores/usePublishStatusStore';
 
 interface CanvasAppearanceSettingsSectionProps {
   pageId: string;

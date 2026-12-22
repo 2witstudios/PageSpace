@@ -1,18 +1,18 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import type { CreditBalance } from '@/retained/hooks/useCreditBalance';
+import type { CreditBalance } from '@/imago/retained/hooks/useCreditBalance';
 
 const state = vi.hoisted(() => ({ balance: null as CreditBalance | null, channel: 'stripe' as 'stripe' | 'apple' | 'none' }));
 
-vi.mock('@/retained/hooks/useCreditBalance', () => ({
+vi.mock('@/imago/retained/hooks/useCreditBalance', () => ({
   useCreditBalance: () => ({ balance: state.balance, isLoading: false, isError: false }),
 }));
-vi.mock('@/retained/hooks/useBillingVisibility', () => ({
+vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   useBillingVisibility: () => ({ channel: state.channel, showBilling: state.channel === 'stripe', showPurchases: state.channel !== 'none' }),
 }));
-vi.mock('@/retained/components/billing/BuyCreditsButton', () => ({ BuyCreditsButton: () => <button type="button">Buy credits</button> }));
-vi.mock('@/retained/components/billing/UpgradeTierButton', () => ({ UpgradeTierButton: () => null }));
+vi.mock('@/imago/retained/components/billing/BuyCreditsButton', () => ({ BuyCreditsButton: () => <button type="button">Buy credits</button> }));
+vi.mock('@/imago/retained/components/billing/UpgradeTierButton', () => ({ UpgradeTierButton: () => null }));
 
 const { CreditBalanceCard } = await import('./CreditBalanceCard');
 

@@ -7,8 +7,8 @@
  */
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useMCP } from '@/retained/hooks/useMCP';
-import { useMCPStore } from '@/retained/stores/useMCPStore';
+import { useMCP } from '@/imago/retained/hooks/useMCP';
+import { useMCPStore } from '@/imago/retained/stores/useMCPStore';
 import { toast } from 'sonner';
 import type { MCPToolSchema } from '../chat-types';
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
 import PrivacySettingsPage from './page';
 
 const spies = vi.hoisted(() => ({
@@ -14,8 +14,8 @@ const spies = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('@/retained/hooks/useCapacitor', () => ({ useCapacitor: () => spies.native }));
-vi.mock('@/retained/stores/useConsentStore', () => ({
+vi.mock('@/imago/retained/hooks/useCapacitor', () => ({ useCapacitor: () => spies.native }));
+vi.mock('@/imago/retained/stores/useConsentStore', () => ({
   useConsentStore: <T,>(selector: (s: unknown) => T): T =>
     selector({
       hydrate: vi.fn(),

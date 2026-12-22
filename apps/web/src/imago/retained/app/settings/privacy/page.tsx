@@ -1,19 +1,19 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from '@/retained-adapters/link';
-import { Button } from '@/retained/components/ui/button';
-import { Switch } from '@/retained/components/ui/switch';
-import { MarketingLink } from '@/retained/components/ui/MarketingLink';
+import Link from '@/imago/retained-adapters/link';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { MarketingLink } from '@/imago/retained/components/ui/MarketingLink';
 import { toast } from 'sonner';
-import { useConsentStore } from '@/retained/stores/useConsentStore';
-import { useCapacitor } from '@/retained/hooks/useCapacitor';
+import { useConsentStore } from '@/imago/retained/stores/useConsentStore';
+import { useCapacitor } from '@/imago/retained/hooks/useCapacitor';
 import {
   SettingsGroup,
   SettingsRow,
   SettingsScreen,
   SettingsSection,
-} from '@/ui/settings/settings-screen/settings-screen';
+} from '@/imago/ui/settings/settings-screen/settings-screen';
 
 /**
  * Cookie & privacy settings — lets a user review or withdraw cookie consent at any time.

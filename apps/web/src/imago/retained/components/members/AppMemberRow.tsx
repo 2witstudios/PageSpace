@@ -2,11 +2,11 @@
 
 import { useState } from 'react';
 import { KeyRound, Trash2 } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
-import { Badge } from '@/retained/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
-import { getRoleColorClasses } from '@/retained/lib/utils';
-import { patch, del } from '@/retained/lib/auth/auth-fetch';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { getRoleColorClasses } from '@/imago/retained/lib/utils';
+import { patch, del } from '@/imago/retained/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 
 export interface AppMember {

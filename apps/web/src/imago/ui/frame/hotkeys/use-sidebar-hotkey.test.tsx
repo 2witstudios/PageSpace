@@ -2,7 +2,7 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { useHotkeyStore } from '@/retained/stores/useHotkeyStore';
+import { useHotkeyStore } from '@/imago/retained/stores/useHotkeyStore';
 import { useSidebarHotkey } from './use-sidebar-hotkey';
 
 afterEach(() => {

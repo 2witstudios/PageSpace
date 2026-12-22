@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-import { detectCoarsePointer } from "@/retained/lib/pointer-capability";
+import { detectCoarsePointer } from "@/imago/retained/lib/pointer-capability";
 
 /**
  * Detects if the current device is a touch device.

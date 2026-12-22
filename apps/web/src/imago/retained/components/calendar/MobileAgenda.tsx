@@ -11,10 +11,10 @@ import {
   useState,
 } from 'react';
 import { format, isTomorrow, isYesterday } from 'date-fns';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { Calendar, MapPin, Plus, Zap } from 'lucide-react';
-import Link from '@/retained-adapters/link';
-import { Button } from '@/retained/components/ui/button';
+import Link from '@/imago/retained-adapters/link';
+import { Button } from '@/imago/retained/components/ui/button';
 import {
   CalendarEvent,
   CalendarHandlers,

@@ -1,10 +1,10 @@
 'use client';
 
-import { useRouter } from '@/retained-adapters/navigation';
-import { Button } from '@/retained/components/ui/button';
-import { PLANS } from '@/retained/lib/subscription/plans';
-import { cn } from '@/retained/lib/utils';
-import { useBillingVisibility } from '@/retained/hooks/useBillingVisibility';
+import { useRouter } from '@/imago/retained-adapters/navigation';
+import { Button } from '@/imago/retained/components/ui/button';
+import { PLANS } from '@/imago/retained/lib/subscription/plans';
+import { cn } from '@/imago/retained/lib/utils';
+import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 
 interface UpgradeTierButtonProps {
   /** Whether the current user is on the free tier — the only tier this CTA targets. */

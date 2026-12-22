@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { RailTileMenu } from './rail';

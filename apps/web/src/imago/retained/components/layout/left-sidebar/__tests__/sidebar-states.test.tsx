@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 /**
  * The one thing this module's Retry button must never do: hand `onAction`
  * anything. `onClick` always receives the click's MouseEvent, and a caller

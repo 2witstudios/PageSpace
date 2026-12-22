@@ -1,6 +1,6 @@
 'use client';
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from '@/imago/routing/navigation';
 import { Fragment, useLayoutEffect, useState, type ReactNode } from 'react';
 import useSWR, { SWRConfig } from 'swr';
 import { useUiState } from '../../store/store';
@@ -34,7 +34,7 @@ import { SwitchNotice } from '../switch-notice/switch-notice';
 import { useNativeLinks } from '../native-links/use-native-links';
 import { TabBar } from '../tabs/tab-bar';
 import { useSidebarHotkey } from '../hotkeys/use-sidebar-hotkey';
-import { useHotkeyPreferences } from '@/retained/hooks/useHotkeyPreferences';
+import { useHotkeyPreferences } from '@/imago/retained/hooks/useHotkeyPreferences';
 import { sectionPath } from '../tabs/tabs-model';
 import type { Columns } from '../stage/columns';
 import { AccountNavPane, DriveSettingsNavPane } from '../../settings/settings-nav/settings-nav-pane';
@@ -71,12 +71,12 @@ import { dispatch, transactions } from '../../store/transactions';
 import { renderShell } from './shell.render';
 import { useHydrated } from './use-hydrated';
 import { useDesktopFrame } from './desktop-frame';
-import { RetainedSurface } from '@/retained-adapters/retained-provider';
-import { OrgReauthenticationPrompt } from '@/retained/components/auth/OrgReauthenticationPrompt';
-import { OrgSurfaceBanner } from '@/retained/components/orgs/OrgSurfaceBanner';
-import { parseAgentSelection } from '@/retained/lib/agents/agent-selection';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
+import { OrgReauthenticationPrompt } from '@/imago/retained/components/auth/OrgReauthenticationPrompt';
+import { OrgSurfaceBanner } from '@/imago/retained/components/orgs/OrgSurfaceBanner';
+import { parseAgentSelection } from '@/imago/retained/lib/agents/agent-selection';
 import { SessionToolbar } from '../../tools/agents/session-toolbar';
-import { TimezoneSync } from '@/ui/frame/timezone-sync/timezone-sync';
+import { TimezoneSync } from '@/imago/ui/frame/timezone-sync/timezone-sync';
 
 export type ShellProps = {
   /** The route's page: it renders only the object's content. */

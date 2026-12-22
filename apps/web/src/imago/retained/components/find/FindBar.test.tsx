@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, press, unmountAll, typeInto, click } from '@/ui/test-support/dom';
-import { useFindStore } from '@/retained/stores/useFindStore';
+import { mount, press, unmountAll, typeInto, click } from '@/imago/ui/test-support/dom';
+import { useFindStore } from '@/imago/retained/stores/useFindStore';
 import { FindBar } from './FindBar';
 
 const openWithMatches = (query: string, totalMatches: number) =>

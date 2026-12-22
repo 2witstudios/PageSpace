@@ -3,8 +3,8 @@
 import * as React from "react"
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"
 
-import { cn } from "@/retained/lib/utils"
-import { buttonVariants } from "@/retained/components/ui/button"
+import { cn } from "@/imago/retained/lib/utils"
+import { buttonVariants } from "@/imago/retained/components/ui/button"
 
 function AlertDialog({
   ...props

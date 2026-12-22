@@ -4,15 +4,15 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { mount, unmountAll } from '@/ui/test-support/dom';
-import { fakeWeb } from '@/ui/test-support/fake-web';
-import { createInitialState } from '@/ui/store/state';
-import { getUiState, setUiState } from '@/ui/store/store';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { fakeWeb } from '@/imago/ui/test-support/fake-web';
+import { createInitialState } from '@/imago/ui/store/state';
+import { getUiState, setUiState } from '@/imago/ui/store/store';
 import { OnboardingGate } from './OnboardingGate';
 
 const deployment = vi.hoisted(() => ({ onPrem: false }));
-vi.mock('@/retained/lib/deployment-mode', () => ({ isOnPrem: () => deployment.onPrem }));
+vi.mock('@/imago/retained/lib/deployment-mode', () => ({ isOnPrem: () => deployment.onPrem }));
 
 const settle = async () => {
   await act(async () => {

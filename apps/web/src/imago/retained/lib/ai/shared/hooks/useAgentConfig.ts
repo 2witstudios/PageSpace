@@ -20,7 +20,7 @@
  * without ever issuing a request.
  */
 import useSWR from 'swr';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import type { AgentConfig } from '../chat-types';
 
 function agentConfigKey(pageId: string | null): string | null {

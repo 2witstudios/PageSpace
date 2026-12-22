@@ -3,16 +3,16 @@
 import React, { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { ArrowUp, X, FileIcon, ImageIcon, FileText, CornerUpLeft } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import { AgentBadge } from '@/retained/components/shared/AgentBadge';
-import { InputCard } from '@/retained/components/ui/floating-input';
-import { ChatTextarea, type ChatTextareaRef } from '@/retained/components/ai/chat/input/ChatTextarea';
+import { cn } from '@/imago/retained/lib/utils';
+import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
+import { InputCard } from '@/imago/retained/components/ui/floating-input';
+import { ChatTextarea, type ChatTextareaRef } from '@/imago/retained/components/ai/chat/input/ChatTextarea';
 import { ChannelInputFooter } from './ChannelInputFooter';
-import { useAttachmentUpload, type FileAttachment } from '@/retained/hooks/useAttachmentUpload';
-import { formatFileSize } from '@/retained/lib/attachment-utils';
-import { useEditingSession } from '@/retained/stores/useEditingSession';
-import { MentionFormatter } from '@/retained/lib/mentions/mentionConfig';
-import type { MentionSuggestion } from '@/retained/types/mentions';
+import { useAttachmentUpload, type FileAttachment } from '@/imago/retained/hooks/useAttachmentUpload';
+import { formatFileSize } from '@/imago/retained/lib/attachment-utils';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
+import { MentionFormatter } from '@/imago/retained/lib/mentions/mentionConfig';
+import type { MentionSuggestion } from '@/imago/retained/types/mentions';
 
 export type { FileAttachment };
 

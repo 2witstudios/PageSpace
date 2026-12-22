@@ -2,9 +2,9 @@
 
 import { useRef, useCallback, useMemo } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
-import { fetchWithAuth, post, patch, del } from '@/retained/lib/auth/auth-fetch';
-import { useCalendarSocket } from '@/retained/hooks/useCalendarSocket';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
+import { fetchWithAuth, post, patch, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { useCalendarSocket } from '@/imago/retained/hooks/useCalendarSocket';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 import { CalendarEvent, CalendarEventAttendee, RecurrenceRule, TaskWithDueDate } from './calendar-types';
 import {
   startOfMonth,

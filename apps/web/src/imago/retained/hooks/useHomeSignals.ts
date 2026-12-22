@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { composeLine, type ComposedLine } from "@pagespace/lib/home-signals/composer";
 import type { HomeContext, Signal } from "@pagespace/lib/home-signals/types";
-import { fetchWithAuth } from "@/retained/lib/auth/auth-fetch";
-import type { PulseResponse } from "@/retained/types/pulse";
+import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch";
+import type { PulseResponse } from "@/imago/retained/types/pulse";
 
 const fetcher = async (url: string) => {
   const response = await fetchWithAuth(url);

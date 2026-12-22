@@ -1,16 +1,16 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useParams } from '@/retained-adapters/navigation';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { Alert, AlertDescription } from '@/retained/components/ui/alert';
+import { useParams } from '@/imago/retained-adapters/navigation';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { Info } from 'lucide-react';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { canManageDriveCommands } from '@/retained/lib/commands/command-gating';
-import { DRIVE_READONLY_NOTICE } from '@/retained/lib/commands/command-form-core';
-import { CommandsSettings } from '@/retained/components/commands/CommandsSettings';
-import { SettingsScreen } from '@/ui/settings/settings-screen/settings-screen';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { canManageDriveCommands } from '@/imago/retained/lib/commands/command-gating';
+import { DRIVE_READONLY_NOTICE } from '@/imago/retained/lib/commands/command-form-core';
+import { CommandsSettings } from '@/imago/retained/components/commands/CommandsSettings';
+import { SettingsScreen } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 export default function DriveCommandsSettingsPage() {
   const params = useParams();

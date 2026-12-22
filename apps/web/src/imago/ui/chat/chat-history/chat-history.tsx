@@ -5,12 +5,12 @@
 // for its latest), grouped by the viewer's day. Picking one or New chat only
 // changes shell state, so the pane, its composer and the rail stay mounted.
 
-import { useRetainedChatSelection } from '@/retained-adapters/session-selection';
+import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useSidebarControl } from '@/ui/frame/list-pane/sidebar-controls';
-import { useUiState } from '@/ui/store/store';
-import type { UiState } from '@/ui/store/state';
-import { dispatch, transactions } from '@/ui/store/transactions';
+import { useSidebarControl } from '@/imago/ui/frame/list-pane/sidebar-controls';
+import { useUiState } from '@/imago/ui/store/store';
+import type { UiState } from '@/imago/ui/store/state';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { shownConversationId } from '../chat-plugin';
 import { useAgentConversations } from '../use-chat-data/use-chat-data';
 import { useChatAgent } from '../use-chat-agent/use-chat-agent';

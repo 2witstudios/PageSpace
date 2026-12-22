@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { useImagoAgents } from '@/ui/chat/use-chat-data/use-chat-data';
-import { imagoPageIdOf } from '@/ui/chat/chat-agents/chat-agents';
-import { fileHref } from '@/ui/files/files-browser/files-browser-model';
-import { useHomeDriveId } from '@/ui/frame/drives/home-drive-context';
-import { AssistantModelDefaults } from '@/ui/settings/assistant-preferences/assistant-preferences';
-import { SettingsScreen } from '@/ui/settings/settings-screen/settings-screen';
+import { useRouter } from '@/imago/routing/navigation';
+import { useImagoAgents } from '@/imago/ui/chat/use-chat-data/use-chat-data';
+import { imagoPageIdOf } from '@/imago/ui/chat/chat-agents/chat-agents';
+import { fileHref } from '@/imago/ui/files/files-browser/files-browser-model';
+import { useHomeDriveId } from '@/imago/ui/frame/drives/home-drive-context';
+import { AssistantModelDefaults } from '@/imago/ui/settings/assistant-preferences/assistant-preferences';
+import { SettingsScreen } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 export default function LegacyAiSettingsPage() {
   const router = useRouter();

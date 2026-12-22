@@ -1,6 +1,6 @@
 import type { MarkColor } from '@pagespace/lib/avatars/avatar-core';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
-import { cn } from '@/retained/lib/utils';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { cn } from '@/imago/retained/lib/utils';
 
 const SIZES = {
   sm: 'h-[18px] w-[18px] rounded text-[9px]',

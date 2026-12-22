@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Bot, Check, RotateCcw } from 'lucide-react';
-import { ImagoOrb } from '@/ui/metal/imago-orb/imago-orb';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/retained/components/ui/dialog';
-import { Button } from '@/retained/components/ui/button';
-import { Textarea } from '@/retained/components/ui/textarea';
-import { cn } from '@/retained/lib/utils/index';
-import { isOnPrem } from '@/retained/lib/deployment-mode';
+import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/imago/retained/components/ui/dialog';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Textarea } from '@/imago/retained/components/ui/textarea';
+import { cn } from '@/imago/retained/lib/utils/index';
+import { isOnPrem } from '@/imago/retained/lib/deployment-mode';
 import {
   SCALE_CONTENT,
   SCALE_OPTIONS,

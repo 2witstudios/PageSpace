@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useThemePreference } from '@/lib/theme/theme-provider';
+import { useThemePreference } from '@/imago/lib/theme/theme-provider';
 
 export function useTheme() {
   const { preference, selectPreference } = useThemePreference();

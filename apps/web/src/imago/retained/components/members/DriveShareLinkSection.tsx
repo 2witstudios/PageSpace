@@ -1,7 +1,7 @@
 'use client';
 
-import { Button } from '@/retained/components/ui/button';
-import { Badge } from '@/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Badge } from '@/imago/retained/components/ui/badge';
 import {
   Select,
   SelectContent,
@@ -9,14 +9,14 @@ import {
   SelectSeparator,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
+} from '@/imago/retained/components/ui/select';
 import { Link2, Copy, Trash2 } from 'lucide-react';
 import {
   useDriveShareLink,
   type DriveLink,
   type SelectedShareRole,
-} from '@/retained/hooks/useDriveShareLink';
-import { getRoleColorClasses } from '@/retained/lib/utils';
+} from '@/imago/retained/hooks/useDriveShareLink';
+import { getRoleColorClasses } from '@/imago/retained/lib/utils';
 
 function selectedRoleToSelectValue(role: SelectedShareRole): string {
   if (role.kind === 'admin') return 'admin';

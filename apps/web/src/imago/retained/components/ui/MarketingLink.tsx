@@ -1,8 +1,8 @@
 'use client';
 
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode } from 'react';
-import { isCapacitorApp } from '@/retained/lib/capacitor-bridge';
-import { openExternalUrl } from '@/retained/lib/navigation/app-navigation';
+import { isCapacitorApp } from '@/imago/retained/lib/capacitor-bridge';
+import { openExternalUrl } from '@/imago/retained/lib/navigation/app-navigation';
 
 interface MarketingLinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
   /** A same-host path served by the marketing site, e.g. `/terms`, or an absolute URL (Apple's EULA). */

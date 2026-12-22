@@ -12,16 +12,16 @@ const state = vi.hoisted(() => ({
   drives: { updateDrive: vi.fn(), removeDrive: vi.fn() },
 }));
 
-vi.mock('@/api/swr-provider', () => ({ useApiClient: () => state.client }));
-vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
+vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => state.client }));
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
 vi.mock('sonner', () => ({ toast: state.toast }));
 vi.mock('swr', () => ({
   default: (key: string) => ({ data: key === '/api/user/favorites' ? state.favorites : undefined }),
   useSWRConfig: () => ({ mutate: state.mutate }),
 }));
-vi.mock('@/retained/hooks/useFavorites', () => ({ useFavorites: { getState: () => state.store } }));
-vi.mock('@/retained/hooks/useDrive', () => ({ useDriveStore: { getState: () => state.drives } }));
-vi.mock('@/retained/components/dialogs/RenameDialog', () => ({
+vi.mock('@/imago/retained/hooks/useFavorites', () => ({ useFavorites: { getState: () => state.store } }));
+vi.mock('@/imago/retained/hooks/useDrive', () => ({ useDriveStore: { getState: () => state.drives } }));
+vi.mock('@/imago/retained/components/dialogs/RenameDialog', () => ({
   RenameDialog: ({ isOpen, onRename }: { isOpen: boolean; onRename: (name: string) => void }) =>
     isOpen ? (
       <button type="button" onClick={() => onRename('Renamed')}>
@@ -29,7 +29,7 @@ vi.mock('@/retained/components/dialogs/RenameDialog', () => ({
       </button>
     ) : null,
 }));
-vi.mock('@/retained/components/dialogs/DeleteDriveDialog', () => ({
+vi.mock('@/imago/retained/components/dialogs/DeleteDriveDialog', () => ({
   DeleteDriveDialog: ({ isOpen, onConfirm }: { isOpen: boolean; onConfirm: () => void }) =>
     isOpen ? (
       <button type="button" onClick={onConfirm}>

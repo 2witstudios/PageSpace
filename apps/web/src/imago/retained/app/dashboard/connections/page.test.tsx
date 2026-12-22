@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import ConnectionsPage from './page';
-import { post } from '@/retained/lib/auth/auth-fetch';
+import { post } from '@/imago/retained/lib/auth/auth-fetch';
 
 const swr = vi.hoisted(() => ({ data: {} as Record<string, unknown> }));
 
@@ -11,23 +11,23 @@ vi.mock('swr', () => ({
   useSWRConfig: () => ({ mutate: vi.fn() }),
 }));
 
-vi.mock('@/retained/hooks/useAuth', () => ({
+vi.mock('@/imago/retained/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'me' }, isLoading: false }),
 }));
 
-vi.mock('@/retained-adapters/navigation', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
 
-vi.mock('@/retained/hooks/useSocket', () => ({ useSocket: () => null }));
+vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
 
-vi.mock('@/retained/stores/useNotificationStore', () => ({
+vi.mock('@/imago/retained/stores/useNotificationStore', () => ({
   useNotificationStore: { getState: () => ({ notifications: [], updateNotification: vi.fn() }) },
 }));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   post: vi.fn(async () => ({})),
   patch: vi.fn(async () => ({})),
   del: vi.fn(async () => ({})),

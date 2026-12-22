@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import UsagePage from './page';
-import { patch } from '@/retained/lib/auth/auth-fetch';
+import { patch } from '@/imago/retained/lib/auth/auth-fetch';
 
 const state = vi.hoisted(() => ({ billingHidden: false, query: '' }));
 
@@ -18,13 +18,13 @@ vi.mock('swr', () => ({
   }),
 }));
 
-vi.mock('@/retained-adapters/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/retained-adapters/navigation')>()),
+vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/imago/retained-adapters/navigation')>()),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(state.query),
 }));
 
-vi.mock('@/retained/hooks/useBillingVisibility', () => ({
+vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   useBillingVisibility: () => ({
     showBilling: !state.billingHidden,
     hideBilling: state.billingHidden,
@@ -34,23 +34,23 @@ vi.mock('@/retained/hooks/useBillingVisibility', () => ({
   }),
 }));
 
-vi.mock('@/retained/stores/useSocketStore', () => ({
+vi.mock('@/imago/retained/stores/useSocketStore', () => ({
   useSocketStore: (selector: (s: { socket: null; connect: () => void }) => unknown) =>
     selector({ socket: null, connect: () => {} }),
 }));
 
-vi.mock('@/retained/components/billing/BuyCreditsButton', async () => {
+vi.mock('@/imago/retained/components/billing/BuyCreditsButton', async () => {
   const { createElement } = await import('react');
   return {
     BuyCreditsButton: () => createElement('button', { type: 'button' }, 'Buy credits'),
   };
 });
 
-vi.mock('@/retained/components/billing/UpgradeTierButton', () => ({
+vi.mock('@/imago/retained/components/billing/UpgradeTierButton', () => ({
   UpgradeTierButton: () => null,
 }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
   patch: vi.fn(),
 }));

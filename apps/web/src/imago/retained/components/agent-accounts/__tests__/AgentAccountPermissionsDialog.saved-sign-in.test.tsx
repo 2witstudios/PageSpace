@@ -22,13 +22,13 @@ const settings = {
 };
 SETTINGS_REF.current = settings;
 
-vi.mock('@/retained/hooks/useAgentAccountSettings', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/retained/hooks/useAgentAccountSettings')>();
+vi.mock('@/imago/retained/hooks/useAgentAccountSettings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/imago/retained/hooks/useAgentAccountSettings')>();
   return { ...actual, useAgentAccountSettings: () => ({ settings: SETTINGS_REF.current, isLoading: false, error: undefined, mutate: vi.fn(async () => undefined) }) };
 });
-vi.mock('@/retained/hooks/page-agents/usePageAgents', () => ({ usePageAgents: () => ({ allAgents: [] }) }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ post: mockPost, patch: vi.fn(), del: vi.fn(), fetchWithAuth: vi.fn(), ApiRequestError: class extends Error {} }));
-vi.mock('@/retained/lib/auth/step-up-ceremony', () => ({ attemptStepUp: vi.fn() }));
+vi.mock('@/imago/retained/hooks/page-agents/usePageAgents', () => ({ usePageAgents: () => ({ allAgents: [] }) }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ post: mockPost, patch: vi.fn(), del: vi.fn(), fetchWithAuth: vi.fn(), ApiRequestError: class extends Error {} }));
+vi.mock('@/imago/retained/lib/auth/step-up-ceremony', () => ({ attemptStepUp: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
 
 import { AgentAccountPermissionsDialog } from '../AgentAccountPermissionsDialog';

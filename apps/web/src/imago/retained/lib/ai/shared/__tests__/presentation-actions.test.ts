@@ -2,12 +2,12 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { WorkspaceNode } from '@pagespace/lib/agent-workspaces/workspace-node';
 import type { WorkspaceNodeTarget } from '@pagespace/lib/agent-workspaces/workspace-node-wire';
-import { createPresentationDelivery } from '@/retained/lib/ai/shared/presentation-actions';
-import { useAgentWorkspaceStore } from '@/retained/stores/agent-workspace/useAgentWorkspaceStore';
+import { createPresentationDelivery } from '@/imago/retained/lib/ai/shared/presentation-actions';
+import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
-vi.mock('@/retained/hooks/conversationMessagesLoaders', () => ({ recoverCompletedReplyParts: vi.fn() }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
+vi.mock('@/imago/retained/hooks/conversationMessagesLoaders', () => ({ recoverCompletedReplyParts: vi.fn() }));
 
 const workspaceId = 'workspace';
 const conversationId = 'conversation';

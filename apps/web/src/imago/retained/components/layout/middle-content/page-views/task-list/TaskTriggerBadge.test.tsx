@@ -2,7 +2,7 @@
 import { createElement } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { TaskTriggerBadge } from './TaskTriggerBadge';
 
 afterEach(unmountAll);

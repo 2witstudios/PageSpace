@@ -1,23 +1,23 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { useRouter, useSearchParams, imagoBrowserPath } from "@/retained-adapters/navigation";
-import { Button } from "@/retained/components/ui/button";
-import { Alert, AlertDescription } from "@/retained/components/ui/alert";
-import { Badge } from "@/retained/components/ui/badge";
-import { Skeleton } from "@/retained/components/ui/skeleton";
-import { Checkbox } from "@/retained/components/ui/checkbox";
-import { Label } from "@/retained/components/ui/label";
+import { useRouter, useSearchParams, imagoBrowserPath } from "@/imago/retained-adapters/navigation";
+import { Button } from "@/imago/retained/components/ui/button";
+import { Alert, AlertDescription } from "@/imago/retained/components/ui/alert";
+import { Badge } from "@/imago/retained/components/ui/badge";
+import { Skeleton } from "@/imago/retained/components/ui/skeleton";
+import { Checkbox } from "@/imago/retained/components/ui/checkbox";
+import { Label } from "@/imago/retained/components/ui/label";
 import { AlertCircle, RefreshCw, ExternalLink } from "lucide-react";
-import { fetchWithAuth } from "@/retained/lib/auth/auth-fetch";
+import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch";
 import { toast } from "sonner";
-import { startThirdPartyOAuth } from "@/retained/lib/navigation/oauth-redirect";
+import { startThirdPartyOAuth } from "@/imago/retained/lib/navigation/oauth-redirect";
 import {
   SettingsGroup,
   SettingsRow,
   SettingsScreen,
   SettingsSection,
-} from "@/ui/settings/settings-screen/settings-screen";
+} from "@/imago/ui/settings/settings-screen/settings-screen";
 
 interface ConnectionStatus {
   connected: boolean;

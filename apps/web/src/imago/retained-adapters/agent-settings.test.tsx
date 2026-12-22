@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { createElement } from 'react';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { AgentSettings } from './agent-settings';
 
 const form = vi.hoisted(() => ({
@@ -12,7 +12,7 @@ const form = vi.hoisted(() => ({
   discardChanges: vi.fn(),
 }));
 
-vi.mock('@/retained/components/ai/page-agents/PageAgentSettingsTab', async () => {
+vi.mock('@/imago/retained/components/ai/page-agents/PageAgentSettingsTab', async () => {
   const { forwardRef, useEffect, useImperativeHandle, createElement: h } = await import('react');
   const Tab = forwardRef<unknown, { category?: string; onDirtyChange?: (dirty: boolean) => void }>((props, ref) => {
     useImperativeHandle(ref, () => ({ submitForm: form.submitForm, discardChanges: form.discardChanges, isSaving: false }));
@@ -25,7 +25,7 @@ vi.mock('@/retained/components/ai/page-agents/PageAgentSettingsTab', async () =>
   return { default: Tab };
 });
 
-vi.mock('@/retained/components/ai/page-agents/AgentScheduledPanel', async () => {
+vi.mock('@/imago/retained/components/ai/page-agents/AgentScheduledPanel', async () => {
   const { createElement: h } = await import('react');
   return {
     AgentScheduledPanel: (props: { pageId: string; onOpenConversation?: (id: string) => void }) =>
@@ -33,15 +33,15 @@ vi.mock('@/retained/components/ai/page-agents/AgentScheduledPanel', async () => 
   };
 });
 
-vi.mock('@/retained/hooks/usePermissions', () => ({
+vi.mock('@/imago/retained/hooks/usePermissions', () => ({
   usePermissions: () => ({ permissions: { canEdit: form.canEdit } }),
 }));
 
-vi.mock('@/retained/lib/ai/shared/hooks/useAgentConfig', () => ({
+vi.mock('@/imago/retained/lib/ai/shared/hooks/useAgentConfig', () => ({
   useAgentConfig: () => ({ config: { systemPrompt: '', enabledTools: [] }, setConfig: () => undefined, revalidate: () => undefined }),
 }));
 
-vi.mock('@/retained/lib/ai/shared/hooks/useProviderSettings', () => ({
+vi.mock('@/imago/retained/lib/ai/shared/hooks/useProviderSettings', () => ({
   useProviderSettings: () => ({
     selectedProvider: 'anthropic',
     selectedModel: 'claude',
@@ -51,15 +51,15 @@ vi.mock('@/retained/lib/ai/shared/hooks/useProviderSettings', () => ({
   }),
 }));
 
-vi.mock('@/ui/settings/assistant-preferences/assistant-preferences', () => ({
+vi.mock('@/imago/ui/settings/assistant-preferences/assistant-preferences', () => ({
   AssistantPreferences: () => createElement('div', { 'data-testid': 'assistant-preferences' }),
 }));
 
-vi.mock('@/ui/settings/assistant-environments/assistant-environments', () => ({
+vi.mock('@/imago/ui/settings/assistant-environments/assistant-environments', () => ({
   AssistantEnvironments: () => createElement('div', { 'data-testid': 'assistant-environments' }),
 }));
 
-vi.mock('@/ui/settings/imago-accounts/imago-accounts', () => ({
+vi.mock('@/imago/ui/settings/imago-accounts/imago-accounts', () => ({
   ImagoAccounts: ({ pageId }: { pageId: string }) =>
     createElement('div', { 'data-testid': 'imago-accounts', 'data-page': pageId }),
 }));

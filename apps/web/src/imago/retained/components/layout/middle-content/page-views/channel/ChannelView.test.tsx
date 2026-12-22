@@ -3,7 +3,7 @@ import { createElement, type ComponentProps, type ReactNode } from 'react';
 import { act } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
 import ChannelView from './ChannelView';
 
 const fixtures = vi.hoisted(() => ({
@@ -12,38 +12,38 @@ const fixtures = vi.hoisted(() => ({
   inputProps: null as Record<string, unknown> | null,
 }));
 
-vi.mock('@/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me', name: 'Jono' } }) }));
-vi.mock('@/retained/hooks/usePermissions', () => ({
+vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me', name: 'Jono' } }) }));
+vi.mock('@/imago/retained/hooks/usePermissions', () => ({
   usePermissions: () => ({ permissions: { canEdit: true, canView: true } }),
   getPermissionErrorMessage: () => 'You cannot send here',
 }));
-vi.mock('@/retained/hooks/useMobile', () => ({ useMobile: () => false }));
-vi.mock('@/retained/stores/useSocketStore', () => ({
+vi.mock('@/imago/retained/hooks/useMobile', () => ({ useMobile: () => false }));
+vi.mock('@/imago/retained/stores/useSocketStore', () => ({
   useSocketStore: (selector: (state: unknown) => unknown) =>
     selector({ socket: null, connectionStatus: 'disconnected', connect: () => {} }),
 }));
-vi.mock('@/retained/stores/useNotificationStore', () => ({ refetchNotificationsIfMarkedRead: () => {} }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/stores/useNotificationStore', () => ({ refetchNotificationsIfMarkedRead: () => {} }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: async () => Response.json({ messages: fixtures.messages, lastReadAt: fixtures.lastReadAt, hasMore: false }),
   post: async () => ({ success: true, notificationsMarkedRead: 0 }),
   del: async () => ({}),
   patch: async () => ({}),
   fetchJSON: async () => ({}),
 }));
-vi.mock('@/retained/components/shared/MessageInput', () => ({
+vi.mock('@/imago/retained/components/shared/MessageInput', () => ({
   MessageInput: (props: Record<string, unknown>) => {
     fixtures.inputProps = props;
     return null;
   },
   buildEditingSessionKey: () => 'channel:c1',
 }));
-vi.mock('@/retained/components/shared/PageWebhooksDialog', () => ({ PageWebhooksDialog: () => null }));
-vi.mock('@/retained/components/messages/MessageLinkPreviews', () => ({ MessageLinkPreviews: () => null }));
-vi.mock('@/retained/components/messages/RichText', () => ({
+vi.mock('@/imago/retained/components/shared/PageWebhooksDialog', () => ({ PageWebhooksDialog: () => null }));
+vi.mock('@/imago/retained/components/messages/MessageLinkPreviews', () => ({ MessageLinkPreviews: () => null }));
+vi.mock('@/imago/retained/components/messages/RichText', () => ({
   RichText: ({ content }: { content: string }) => createElement('span', null, content),
   addHardLineBreaks: (value: string) => value,
 }));
-vi.mock('@/retained/components/ai/ui/conversation', () => ({
+vi.mock('@/imago/retained/components/ai/ui/conversation', () => ({
   Conversation: ({ children, className }: { children?: ReactNode; className?: string }) =>
     createElement('div', { className }, children),
   ConversationContent: ({ children, ...rest }: { children?: ReactNode } & Record<string, unknown>) =>

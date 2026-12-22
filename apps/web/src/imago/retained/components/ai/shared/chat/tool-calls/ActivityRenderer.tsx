@@ -1,7 +1,7 @@
 'use client';
 
 import React, { memo } from 'react';
-import { usePageNavigation } from '@/retained/hooks/usePageNavigation';
+import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 import {
   Activity,
   ExternalLink,
@@ -13,8 +13,8 @@ import {
   MessageSquare,
   Clock
 } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import { PageTypeIcon } from '@/retained/components/common/PageTypeIcon';
+import { cn } from '@/imago/retained/lib/utils';
+import { PageTypeIcon } from '@/imago/retained/components/common/PageTypeIcon';
 import { PageType } from '@pagespace/lib/utils/enums';
 
 type ActivityAction = 'created' | 'updated' | 'deleted' | 'restored' | 'moved' | 'commented' | 'renamed';

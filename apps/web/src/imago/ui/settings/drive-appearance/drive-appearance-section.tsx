@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
 import { useDriveSettings, type WriteResult } from '../use-drive-settings/use-drive-settings';
 import { renderDriveAppearance } from './drive-appearance-section.render';
 

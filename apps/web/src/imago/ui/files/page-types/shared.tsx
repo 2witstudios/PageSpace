@@ -2,11 +2,11 @@
 
 import { useCallback, useState } from 'react';
 import { Download } from 'lucide-react';
-import { SaveStatusIndicator } from '@/retained/components/layout/middle-content/content-header/SaveStatusIndicator';
-import { Button } from '@/retained/components/ui/button';
-import { useDocumentManagerStore } from '@/retained/stores/useDocumentManagerStore';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import type { TreePage } from '@/retained/hooks/usePageTree';
+import { SaveStatusIndicator } from '@/imago/retained/components/layout/middle-content/content-header/SaveStatusIndicator';
+import { Button } from '@/imago/retained/components/ui/button';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import type { TreePage } from '@/imago/retained/hooks/usePageTree';
 
 /** What every page-type module receives from the page view. */
 export type PageTypeProps = { readonly page: TreePage; readonly driveId: string; readonly pageId: string };

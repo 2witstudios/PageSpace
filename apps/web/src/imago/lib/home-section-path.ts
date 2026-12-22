@@ -1,4 +1,4 @@
-import { withAllDrives } from '@/ui/frame/drives/section-scope';
+import { withAllDrives } from '@/imago/ui/frame/drives/section-scope';
 
 /** The cross-drive views the account once held, now All drives sections (ADR 0007 D4, amended). */
 export type HomeSection = 'tasks' | 'calendar' | 'activity' | 'agents' | 'messages';

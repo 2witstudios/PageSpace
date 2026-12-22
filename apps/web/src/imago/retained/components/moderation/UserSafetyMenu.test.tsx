@@ -6,7 +6,7 @@ import { UserSafetyDialogs, UserSafetyMenu } from "./UserSafetyMenu"
 const post = vi.fn()
 const toast = { success: vi.fn(), error: vi.fn() }
 
-vi.mock("@/retained/lib/auth/auth-fetch", () => ({
+vi.mock("@/imago/retained/lib/auth/auth-fetch", () => ({
   post: (...args: unknown[]) => post(...args),
 }))
 vi.mock("sonner", () => ({

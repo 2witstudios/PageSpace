@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react';
 import { ChevronsUpDown, Folder, Layers } from 'lucide-react';
 
-import DriveSwitcherDialog from '@/retained/components/layout/navbar/DriveSwitcherDialog';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { focusDriveId, useFocus, type Focus, type FocusSection } from '@/retained/lib/dashboard/focus';
-import { cn } from '@/retained/lib/utils';
+import DriveSwitcherDialog from '@/imago/retained/components/layout/navbar/DriveSwitcherDialog';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { focusDriveId, useFocus, type Focus, type FocusSection } from '@/imago/retained/lib/dashboard/focus';
+import { cn } from '@/imago/retained/lib/utils';
 
 const ALL_DRIVES_LABEL = 'All drives';
 

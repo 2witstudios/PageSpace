@@ -7,7 +7,7 @@ import { setUiState } from '../../store/store';
 import type { FileNode } from '../file-model/file-node';
 import type { FileTree } from '../use-file-tree/use-file-tree';
 
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: () => {} }) }));
+vi.mock('@/imago/routing/navigation', () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: () => {} }) }));
 
 /**
  * The tree FolderView reads, as useFileTree hands it over once a children
@@ -19,7 +19,7 @@ vi.mock('../use-file-tree/use-file-tree', () => ({
   useFileTree: () => seam.tree,
 }));
 
-vi.mock('@/api/swr-provider', () => ({ useApiClient: () => ({}) }));
+vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => ({}) }));
 
 // The row menu, the retained dialogs and the upload are seams: their own tests cover them.
 vi.mock('../page-object-menu/page-object-menu', async () => {
@@ -29,14 +29,14 @@ vi.mock('../page-object-menu/page-object-menu', async () => {
       createElement('button', { type: 'button', 'aria-label': `Actions for ${props.title}`, 'data-page-menu': '' }, '…'),
   };
 });
-vi.mock('@/retained-adapters/retained-provider', async () => {
+vi.mock('@/imago/retained-adapters/retained-provider', async () => {
   const { createElement } = await import('react');
   return { RetainedSurface: ({ children }: { readonly children: unknown }) => createElement('div', null, children as never) };
 });
-vi.mock('@/retained/components/dialogs/RenameDialog', () => ({ RenameDialog: () => null }));
-vi.mock('@/retained/components/dialogs/DeletePageDialog', () => ({ DeletePageDialog: () => null }));
-vi.mock('@/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: () => null }));
-vi.mock('@/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: () => null }));
+vi.mock('@/imago/retained/components/dialogs/RenameDialog', () => ({ RenameDialog: () => null }));
+vi.mock('@/imago/retained/components/dialogs/DeletePageDialog', () => ({ DeletePageDialog: () => null }));
+vi.mock('@/imago/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: () => null }));
+vi.mock('@/imago/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: () => null }));
 
 const { FolderView } = await import('./folder-view');
 

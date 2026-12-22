@@ -1,5 +1,5 @@
 import React from 'react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { encodeCellAddress } from '@pagespace/lib/sheets/sheet';
 import type { GridSelection } from '../core/selection';
 import type { CopyMode } from '../core/clipboard';

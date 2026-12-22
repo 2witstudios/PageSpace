@@ -3,7 +3,7 @@
  * Simple and works everywhere - dashboard, sidebar, across navigation
  */
 
-import { getCookieValue } from '@/retained/lib/utils/get-cookie-value';
+import { getCookieValue } from '@/imago/retained/lib/utils/get-cookie-value';
 import { createId } from '@paralleldrive/cuid2';
 
 /**

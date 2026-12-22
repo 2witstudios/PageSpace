@@ -1,16 +1,16 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import { useState, type ReactNode } from 'react';
 import { usePage } from '../page-object/page-object';
 import { usePageTrail } from '../../tasks/use-tasks/use-tasks';
 import { renderIcon } from '../../components/icon/icon.render';
 import { headControlClass } from '../../frame/controls/controls-class';
 import { pageTabOf } from '../../frame/tabs/tab-label';
-import { RetainedSurface } from '@/retained-adapters/retained-provider';
-import { ShareDialog } from '@/retained/components/layout/middle-content/content-header/page-settings/ShareDialog';
-import { PageViewers } from '@/retained/components/common/PageViewers';
-import { usePagePresence } from '@/retained/hooks/usePagePresence';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
+import { ShareDialog } from '@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog';
+import { PageViewers } from '@/imago/retained/components/common/PageViewers';
+import { usePagePresence } from '@/imago/retained/hooks/usePagePresence';
 import { PageActionsMenu } from '../page-actions/page-actions';
 import type { PageActionDialog } from '../page-actions/page-actions-model';
 import { usePageTools } from '../page-tools/page-tools';

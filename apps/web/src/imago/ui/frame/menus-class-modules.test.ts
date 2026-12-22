@@ -23,7 +23,7 @@ import {
 } from './not-found/not-found-class';
 import { edgeLoadingClass } from './edge-state/edge-state-class';
 
-const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../app');
+const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../app/(imago)');
 const appRoot = join(appDir, '..', '..');
 
 /** The real globals.css compiled with exactly the given candidate classes. */

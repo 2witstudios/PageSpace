@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import '@/ui/test-support/dom';
+import '@/imago/ui/test-support/dom';
 import { AppBanner } from './app-banner';
 
 declare global {
@@ -13,7 +13,7 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => router }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => router }));
 
 const setOnline = (online: boolean) =>
   Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => online });

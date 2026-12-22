@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { getUserDriveAccess } from '@pagespace/lib/permissions/permissions';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
-import { getViewer } from '@/lib/auth/get-viewer';
-import { DRIVE_NOT_FOUND, renderNotFound } from '@/ui/frame/not-found/not-found.render';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
+import { DRIVE_NOT_FOUND, renderNotFound } from '@/imago/ui/frame/not-found/not-found.render';
 
 /**
  * The drive gate. A drive id in the URL is the client's claim; access is the

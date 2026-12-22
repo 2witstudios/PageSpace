@@ -1,6 +1,7 @@
 import { createMcpToken } from '../support/db';
 import { mcpPost } from '../support/http';
 import { browserGet } from '../fixtures/browser-api.fixture';
+import { classicChoiceCookie } from '../fixtures/chat.fixture';
 import { DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL } from '@pagespace/lib/ai/model-defaults';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
@@ -298,6 +299,8 @@ test('Classic and Imago persist an agent model independently of the account defa
   const { context, page } = await freshBrowser(browser, baseURL!);
   contexts.push(context);
 
+  // Classic's settings first: without the choice, /dashboard would open Imago's.
+  await context.addCookies([classicChoiceCookie(new URL(baseURL!))]);
   const classicPath = `/dashboard/${user.homeDriveId}/${agent.id}`;
   const openClassicSettings = async () => {
     await page.getByRole('tab', { name: 'Model test agent settings' }).click();

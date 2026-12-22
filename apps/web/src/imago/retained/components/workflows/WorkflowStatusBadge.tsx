@@ -1,6 +1,6 @@
 'use client';
 
-import { Badge } from '@/retained/components/ui/badge';
+import { Badge } from '@/imago/retained/components/ui/badge';
 
 const STATUS_CONFIG = {
   never_run: { label: 'Never run', variant: 'secondary' as const },

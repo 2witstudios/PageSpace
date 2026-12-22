@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { UIMessage } from 'ai';
-import { Conversation } from '@/retained/components/ai/ui/conversation';
-import { ChatColumnProvider } from '@/retained/components/ai/shared/chat/chat-column';
+import { Conversation } from '@/imago/retained/components/ai/ui/conversation';
+import { ChatColumnProvider } from '@/imago/retained/components/ai/shared/chat/chat-column';
 import { SidebarMessagesContent, type SidebarMessagesContentProps } from '../SidebarChatTab';
 
-vi.mock('@/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }) }));
-vi.mock('@/retained/hooks/useSocket', () => ({ useSocket: () => null }));
+vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }) }));
+vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
 
 const messages: UIMessage[] = [
   { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Thanks' }] },

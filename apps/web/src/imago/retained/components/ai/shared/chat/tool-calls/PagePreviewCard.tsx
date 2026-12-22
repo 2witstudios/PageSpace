@@ -1,9 +1,9 @@
 import useSWR from 'swr';
 import { getPageTypeDisplayName, PageType, pagePresentationPath, pagePresentationResult, type PagePreview } from '@pagespace/lib/client-safe';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import Link from '@/retained-adapters/link';
-import { useRouteAddress } from '@/ui/frame/drives/use-section-scope';
-import { presentationTabPath } from '@/ui/frame/tabs/tabs-model';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import Link from '@/imago/retained-adapters/link';
+import { useRouteAddress } from '@/imago/ui/frame/drives/use-section-scope';
+import { presentationTabPath } from '@/imago/ui/frame/tabs/tabs-model';
 
 async function loadPreview<T>(path: string): Promise<T> {
   const response = await fetchWithAuth(path, { cache: 'no-store' });

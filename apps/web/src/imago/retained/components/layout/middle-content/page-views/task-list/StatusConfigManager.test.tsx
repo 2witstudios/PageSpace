@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, typeInto, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
 import { StatusConfigManager } from './StatusConfigManager';
 import type { TaskStatusConfig } from './task-list-types';
 
@@ -14,7 +14,7 @@ const spies = vi.hoisted(() => ({
   onConfigsChanged: vi.fn(),
 }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   post: spies.post,
   put: spies.put,
   del: spies.del,

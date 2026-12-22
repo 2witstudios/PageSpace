@@ -1,6 +1,6 @@
 'use client';
 
-import { TreePage } from '@/retained/hooks/usePageTree';
+import { TreePage } from '@/imago/retained/hooks/usePageTree';
 
 // Import specialized viewers
 import PDFViewer from './viewers/PDFViewer';

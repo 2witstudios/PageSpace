@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { describe, expect, it } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useDriveEnvs } from './useDriveEnvs';

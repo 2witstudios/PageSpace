@@ -1,6 +1,6 @@
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Monitor, Moon, Sun, type LucideIcon } from 'lucide-react';
-import type { ThemePreference } from '@/lib/theme/theme-preference';
+import type { ThemePreference } from '@/imago/lib/theme/theme-preference';
 import { optionClass, switcherClass } from './theme-switcher-class';
 
 const options = [

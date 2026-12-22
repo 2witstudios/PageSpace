@@ -13,7 +13,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
+} from '@/imago/retained/components/ui/alert-dialog';
 import {
   Dialog,
   DialogContent,
@@ -21,13 +21,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/retained/components/ui/dialog';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Switch } from '@/retained/components/ui/switch';
-import { fetchWithAuth, post, patch, del } from '@/retained/lib/auth/auth-fetch';
-import { AutomationSkipNote, AutomationSpendLine, isSpendSkip } from '@/retained/components/wallets/AutomationSpendState';
-import { useAuthStore } from '@/retained/stores/useAuthStore';
+} from '@/imago/retained/components/ui/dialog';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { fetchWithAuth, post, patch, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { AutomationSkipNote, AutomationSpendLine, isSpendSkip } from '@/imago/retained/components/wallets/AutomationSpendState';
+import { useAuthStore } from '@/imago/retained/stores/useAuthStore';
 
 interface WebhookRow {
   id: string;

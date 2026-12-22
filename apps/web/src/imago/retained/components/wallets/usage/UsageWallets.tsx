@@ -1,28 +1,28 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 import { toast } from 'sonner';
 import { Building2, Coins, Folder, HandCoins } from 'lucide-react';
 import { spendFromRowCopy, spendMeterPercent } from '@pagespace/lib/billing/wallet-surface';
 import { effectiveDefaultSpendSource } from '@pagespace/lib/billing/spend-target';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
-import { Badge } from '@/retained/components/ui/badge';
-import { Button } from '@/retained/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/retained/components/ui/dropdown-menu';
-import { Progress } from '@/retained/components/ui/progress';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { Switch } from '@/retained/components/ui/switch';
-import { fetchWithAuth, put } from '@/retained/lib/auth/auth-fetch';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
-import { useCreditBalance } from '@/retained/hooks/useCreditBalance';
-import { nextGrantOf } from '@/lib/credits/next-grant';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
-import { useMyWallets, type MyWallets } from '@/retained/hooks/useMyWallets';
-import { formatCreditCount } from '@/retained/lib/subscription/credits';
-import { cn } from '@/retained/lib/utils';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/imago/retained/components/ui/dropdown-menu';
+import { Progress } from '@/imago/retained/components/ui/progress';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { fetchWithAuth, put } from '@/imago/retained/lib/auth/auth-fetch';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
+import { nextGrantOf } from '@/imago/lib/credits/next-grant';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
+import { useMyWallets, type MyWallets } from '@/imago/retained/hooks/useMyWallets';
+import { formatCreditCount } from '@/imago/retained/lib/subscription/credits';
+import { cn } from '@/imago/retained/lib/utils';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { WalletStatusBadge } from '../drive-wallet/WalletStatusBadge';
 
 /**

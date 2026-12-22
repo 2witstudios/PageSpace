@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { imagoBrowserPath } from '@/retained-adapters/navigation';
-import { startThirdPartyOAuth } from '@/retained/lib/navigation/oauth-redirect';
+import { imagoBrowserPath } from '@/imago/retained-adapters/navigation';
+import { startThirdPartyOAuth } from '@/imago/retained/lib/navigation/oauth-redirect';
 import {
   Dialog,
   DialogContent,
@@ -10,20 +10,20 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/retained/components/ui/dialog';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
+} from '@/imago/retained/components/ui/dialog';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
+} from '@/imago/retained/components/ui/select';
 import { Loader2, ShieldCheck, UserCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { post } from '@/retained/lib/auth/auth-fetch';
+import { post } from '@/imago/retained/lib/auth/auth-fetch';
 import type { SafeProvider } from './types';
 
 interface ConnectIntegrationDialogProps {

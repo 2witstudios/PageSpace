@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Popover, PopoverContent, PopoverTrigger } from '@/retained/components/ui/popover';
-import { Dialog, DialogContent, DialogTitle } from '@/retained/components/ui/dialog';
+import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
+import { Dialog, DialogContent, DialogTitle } from '@/imago/retained/components/ui/dialog';
 import { useState } from 'react';
 import { MessageRenderer } from '../MessageRenderer';
 import { CompactMessageRenderer } from '../CompactMessageRenderer';
 import type { ConversationMessage } from '../message-types';
-import { forgetComposedHere, noteComposedHere } from '@/retained/stores/conversationMessages/composedHere';
+import { forgetComposedHere, noteComposedHere } from '@/imago/retained/stores/conversationMessages/composedHere';
 
 beforeEach(() => {
   auth.user = { id: 'user-1', name: 'Test User' };
@@ -18,14 +18,14 @@ beforeEach(() => {
 });
 
 const auth = vi.hoisted(() => ({ user: { id: 'user-1', name: 'Test User' } as { id: string; name: string } | null }));
-vi.mock('@/retained/hooks/useAuth', () => ({
+vi.mock('@/imago/retained/hooks/useAuth', () => ({
   useAuth: () => ({ user: auth.user }),
 }));
 
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { error: toastError } }));
 
-vi.mock('@/retained/hooks/useSocket', () => ({
+vi.mock('@/imago/retained/hooks/useSocket', () => ({
   useSocket: () => null,
 }));
 

@@ -4,17 +4,17 @@ import { assert } from 'riteway/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import BillingPage from './page';
-import { fetchWithAuth, post } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
 
 const state = vi.hoisted(() => ({ billingHidden: false }));
 
-vi.mock('@/retained-adapters/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/retained-adapters/navigation')>()),
+vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/imago/retained-adapters/navigation')>()),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(''),
 }));
 
-vi.mock('@/retained/hooks/useBillingVisibility', () => ({
+vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   useBillingVisibility: () => ({
     showBilling: !state.billingHidden,
     hideBilling: state.billingHidden,
@@ -22,7 +22,7 @@ vi.mock('@/retained/hooks/useBillingVisibility', () => ({
   }),
 }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),

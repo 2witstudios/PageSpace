@@ -4,9 +4,9 @@ import { useId, useState } from 'react';
 import useSWR from 'swr';
 import { desktopPairingUnavailable, LOCAL_ENV_CLI_SETUP } from '@pagespace/lib/env-bridge/desktop-pairing-client';
 import type { Drive } from '@pagespace/lib/types';
-import { fetchJSON } from '@/retained/lib/auth/auth-fetch';
-import { computerSetupUrl } from '@/retained/lib/open-computer-setup';
-import { Button } from '@/retained/components/ui/button';
+import { fetchJSON } from '@/imago/retained/lib/auth/auth-fetch';
+import { computerSetupUrl } from '@/imago/retained/lib/open-computer-setup';
+import { Button } from '@/imago/retained/components/ui/button';
 
 export function ConnectComputer({ homeDriveId }: { homeDriveId: string }) {
   const [open, setOpen] = useState(false);

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import { ImagoOrb } from '../../metal/imago-orb/imago-orb';
 import { renderPageIcon } from '../../metal/page-icon';
 import type { ReactNode } from 'react';

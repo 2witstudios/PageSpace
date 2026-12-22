@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect } from 'react';
-import { put } from '@/retained/lib/auth/auth-fetch';
-import { browserTimezone } from '@/retained/components/settings/AgentMessagesSection';
+import { put } from '@/imago/retained/lib/auth/auth-fetch';
+import { browserTimezone } from '@/imago/retained/components/settings/AgentMessagesSection';
 
 const STORAGE_KEY = 'pagespace:timezone-synced';
 

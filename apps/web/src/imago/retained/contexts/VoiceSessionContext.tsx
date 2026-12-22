@@ -15,16 +15,16 @@ import {
   connectVoiceCall,
   type VoiceConnectDeps,
   type VoiceConnection,
-} from '@/retained/lib/ai/realtime/connect';
+} from '@/imago/retained/lib/ai/realtime/connect';
 import {
   initialSessionState,
   sessionReducer,
   type SessionState,
-} from '@/retained/lib/ai/realtime/session-state';
+} from '@/imago/retained/lib/ai/realtime/session-state';
 import { toast } from 'sonner';
-import { chainDelayMs } from '@/retained/lib/ai/realtime/chain-schedule';
-import { spendFallbackNoticeText } from '@/retained/lib/ai/shared/spend-fallback-notice';
-import { decideBind, type VoiceTarget } from '@/retained/lib/ai/realtime/voice-target';
+import { chainDelayMs } from '@/imago/retained/lib/ai/realtime/chain-schedule';
+import { spendFallbackNoticeText } from '@/imago/retained/lib/ai/shared/spend-fallback-notice';
+import { decideBind, type VoiceTarget } from '@/imago/retained/lib/ai/realtime/voice-target';
 import type { VoiceLocationContext } from '@pagespace/lib/realtime/voice-bridge-contract';
 
 /**

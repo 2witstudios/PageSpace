@@ -1,8 +1,8 @@
 'use client';
 
-import { Alert, AlertDescription, AlertTitle } from '@/retained/components/ui/alert';
-import { Button } from '@/retained/components/ui/button';
-import { useRouter } from '@/retained-adapters/navigation';
+import { Alert, AlertDescription, AlertTitle } from '@/imago/retained/components/ui/alert';
+import { Button } from '@/imago/retained/components/ui/button';
+import { useRouter } from '@/imago/retained-adapters/navigation';
 import { AlertCircle } from 'lucide-react';
 
 interface VerificationRequiredAlertProps {

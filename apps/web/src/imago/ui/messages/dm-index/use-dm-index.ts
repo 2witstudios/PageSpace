@@ -5,7 +5,7 @@
 
 import { useCallback } from 'react';
 import useSWR from 'swr';
-import { useApiClient } from '@/api/swr-provider';
+import { useApiClient } from '@/imago/api/swr-provider';
 import { fetchMessageablePeople } from './dm-index-api';
 
 export const useMessageablePeople = () => {

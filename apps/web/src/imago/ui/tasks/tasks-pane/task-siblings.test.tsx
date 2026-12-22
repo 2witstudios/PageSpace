@@ -2,14 +2,14 @@
 import { act } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { mount, unmountAll } from '../../test-support/dom';
-import { fakeWeb } from '@/ui/test-support/fake-web';
+import { fakeWeb } from '@/imago/ui/test-support/fake-web';
 import { taskItem, taskListResponse } from '../task-model/fixtures';
 import { TasksPane } from './tasks-pane';
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => router }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => router }));
 
 afterEach(() => {
   unmountAll();

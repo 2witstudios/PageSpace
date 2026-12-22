@@ -27,14 +27,14 @@ vi.mock('@capacitor/push-notifications', () => ({
   },
 }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ post: mockPost, del: mockDel }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ post: mockPost, del: mockDel }));
 
-vi.mock('@/retained/lib/analytics', () => ({
+vi.mock('@/imago/retained/lib/analytics', () => ({
   getOrCreateDeviceId: () => 'device-abc',
   getDeviceName: () => 'Pixel 8',
 }));
 
-vi.mock('@/retained/hooks/useAuth', () => ({
+vi.mock('@/imago/retained/hooks/useAuth', () => ({
   useAuth: () => ({ isAuthenticated: true, user: { id: 'user-1' } }),
 }));
 
@@ -70,7 +70,7 @@ const WEB_STATE: MockCapacitorState = {
 
 let mockCapacitorState: MockCapacitorState = ANDROID_STATE;
 
-vi.mock('@/retained/hooks/useCapacitor', () => ({
+vi.mock('@/imago/retained/hooks/useCapacitor', () => ({
   useCapacitor: () => mockCapacitorState,
 }));
 

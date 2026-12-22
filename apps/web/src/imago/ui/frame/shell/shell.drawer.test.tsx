@@ -5,50 +5,50 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { fakeRealtime } from '../../test-support/fake-realtime';
 
 // The phone drawer with the real section panes in it (Pages, Calendar, Console), tapped while
 // the URL is somewhere else: what each pick navigates to is the point, so only their data and
 // classic's heavy widgets are stubbed.
 const navigation = vi.hoisted(() => ({ pathname: '/drive-1/files/page-1' as string, search: '', pushed: [] as string[], replaced: [] as string[] }));
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => navigation.pathname,
   useSearchParams: () => new URLSearchParams(navigation.search),
   useRouter: () => ({ push: (path: string) => navigation.pushed.push(path), replace: (path: string) => navigation.replaced.push(path) }),
 }));
-vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
-vi.mock('@/retained/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => null }));
-vi.mock('@/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => null }));
-vi.mock('@/ui/components/theme-switcher/theme-switcher', () => ({ ThemeSwitcher: () => null }));
-vi.mock('@/ui/components/text-size-switcher/text-size-switcher', () => ({ TextSizeSwitcher: () => null }));
-vi.mock('@/retained/components/layout/navbar/DriveSwitcherDialog', () => ({ default: () => null }));
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
+vi.mock('@/imago/retained/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => null }));
+vi.mock('@/imago/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => null }));
+vi.mock('@/imago/ui/components/theme-switcher/theme-switcher', () => ({ ThemeSwitcher: () => null }));
+vi.mock('@/imago/ui/components/text-size-switcher/text-size-switcher', () => ({ TextSizeSwitcher: () => null }));
+vi.mock('@/imago/retained/components/layout/navbar/DriveSwitcherDialog', () => ({ default: () => null }));
 // The drive list the panes read: both drives, page creation allowed.
-vi.mock('@/retained/hooks/useDrive', () => {
+vi.mock('@/imago/retained/hooks/useDrive', () => {
   const state = { drives: [{ id: 'home-1', name: 'Home' }, { id: 'drive-1', name: 'Alpha' }], fetchDrives: async () => {} };
   return { useDriveStore: <T,>(selector: (value: typeof state) => T): T => selector(state) };
 });
 // Classic's page tree: one row linking into the drive it was given.
-vi.mock('@/retained/components/layout/left-sidebar/page-tree/PageTree', () => ({
+vi.mock('@/imago/retained/components/layout/left-sidebar/page-tree/PageTree', () => ({
   default: ({ driveId }: { driveId: string }) => h('a', { href: `/${driveId}/files/tree-page`, 'data-tree': driveId }, 'Tree page'),
 }));
 // Classic's agents sidebar: a session row that selects through the agent surface store, as its rows do.
-vi.mock('@/retained/components/layout/left-sidebar/AgentsSidebar', async () => {
-  const { useAgentSurfaceStore } = await import('@/retained/stores/agents/useAgentSurfaceStore');
+vi.mock('@/imago/retained/components/layout/left-sidebar/AgentsSidebar', async () => {
+  const { useAgentSurfaceStore } = await import('@/imago/retained/stores/agents/useAgentSurfaceStore');
   return { default: () => h('button', { type: 'button', 'aria-label': 'Session s1', onClick: () => useAgentSurfaceStore.getState().selectSession('s1') }) };
 });
-vi.mock('@/ui/chat/chat-pane/chat-pane', () => ({ ChatPane: ({ leading }: { leading?: ReactNode }) => h('aside', { 'aria-label': 'Imago' }, leading) }));
-vi.mock('@/ui/chat/chat-history/chat-history', () => ({ ChatHistory: () => h('section', { 'aria-label': 'Chat history' }) }));
-vi.mock('@/ui/frame/phone/phone-doc-head', () => ({
+vi.mock('@/imago/ui/chat/chat-pane/chat-pane', () => ({ ChatPane: ({ leading }: { leading?: ReactNode }) => h('aside', { 'aria-label': 'Imago' }, leading) }));
+vi.mock('@/imago/ui/chat/chat-history/chat-history', () => ({ ChatHistory: () => h('section', { 'aria-label': 'Chat history' }) }));
+vi.mock('@/imago/ui/frame/phone/phone-doc-head', () => ({
   PhoneDocHead: ({ pageId, leading }: { pageId: string; leading?: ReactNode }) => h('header', { 'data-phone-head': pageId }, leading),
 }));
-vi.mock('@/ui/frame/phone/phone-ask', async () => {
+vi.mock('@/imago/ui/frame/phone/phone-ask', async () => {
   const actual = await vi.importActual<typeof import('../phone/phone-ask')>('../phone/phone-ask');
   return { ...actual, PhonePageAsk: () => null };
 });
 
 const { Shell } = await import('./shell');
-const { useAgentSurfaceStore } = await import('@/retained/stores/agents/useAgentSurfaceStore');
+const { useAgentSurfaceStore } = await import('@/imago/retained/stores/agents/useAgentSurfaceStore');
 
 let root: Root | null = null;
 let container: HTMLElement;

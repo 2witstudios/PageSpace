@@ -1,4 +1,4 @@
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 const LS_PREFIX = 'draft:';
 

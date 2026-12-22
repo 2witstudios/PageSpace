@@ -1,6 +1,6 @@
 'use client';
 
-import { dollarsFromCents } from '@/retained/lib/subscription/credits';
+import { dollarsFromCents } from '@/imago/retained/lib/subscription/credits';
 
 import { useState, useEffect, useCallback } from 'react';
 import {
@@ -10,12 +10,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/retained/components/ui/dialog';
-import { Button } from '@/retained/components/ui/button';
-import { Alert, AlertDescription } from '@/retained/components/ui/alert';
+} from '@/imago/retained/components/ui/dialog';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { Loader2, AlertCircle, ArrowUp, ArrowDown } from 'lucide-react';
-import { fetchWithAuth, post } from '@/retained/lib/auth/auth-fetch';
-import type { PlanDefinition } from '@/retained/lib/subscription/plans';
+import { fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
+import type { PlanDefinition } from '@/imago/retained/lib/subscription/plans';
 import { PromoCodeInput, type AppliedPromo } from './PromoCodeInput';
 
 interface PlanChangeConfirmationProps {

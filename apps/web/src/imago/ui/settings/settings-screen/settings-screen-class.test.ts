@@ -11,7 +11,7 @@ import * as settingsScreenClasses from './settings-screen-class';
 
 const classes = { ...appearanceClasses, ...imagoAccessClasses, ...settingsScreenClasses };
 
-const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../app');
+const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../../app/(imago)');
 const appRoot = join(appDir, '..', '..');
 
 /** The real globals.css compiled with exactly the given candidate classes. */

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { HTMLAttributes, KeyboardEvent, ReactNode, Ref } from 'react';
 import type { IconName } from '../../components/icon/icon-names';
 import { renderIcon } from '../../components/icon/icon.render';

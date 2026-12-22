@@ -2,9 +2,9 @@
 
 import React, { memo } from 'react';
 import { Users, Crown } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
-import { AgentBadge } from '@/retained/components/shared/AgentBadge';
+import { cn } from '@/imago/retained/lib/utils';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
 
 export interface MemberInfo {
   userId?: string;

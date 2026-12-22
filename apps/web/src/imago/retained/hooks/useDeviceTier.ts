@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { useBreakpoint } from "./useBreakpoint";
-import { isIPad } from "@/retained/lib/capacitor-bridge";
+import { isIPad } from "@/imago/retained/lib/capacitor-bridge";
 
 export type DeviceTier = "mobile" | "tablet" | "desktop";
 

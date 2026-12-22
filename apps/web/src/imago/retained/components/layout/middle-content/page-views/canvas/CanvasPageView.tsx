@@ -2,18 +2,18 @@
 
 import React, { useEffect, useCallback, useRef, useState, useId } from 'react';
 import dynamic from 'next/dynamic';
-import { CanvasFrame } from '@/retained/components/canvas/CanvasFrame';
-import { ErrorBoundary } from '@/retained/components/ai/shared';
+import { CanvasFrame } from '@/imago/retained/components/canvas/CanvasFrame';
+import { ErrorBoundary } from '@/imago/retained/components/ai/shared';
 import { useCanvasPreviewRevision } from '@pagespace/lib/canvas/use-canvas-preview-revision';
-import { Dialog, DialogContent, DialogTitle } from '@/retained/components/ui/dialog';
-import { useDocument } from '@/retained/hooks/useDocument';
-import DocumentConflictGate from '@/retained/components/layout/middle-content/page-views/document/DocumentConflictGate';
-import { useDocumentManagerStore } from '@/retained/stores/useDocumentManagerStore';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { useSocket } from '@/retained/hooks/useSocket';
-import { useFindStore } from '@/retained/stores/useFindStore';
-import { usePublishStatusStore } from '@/retained/stores/usePublishStatusStore';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { Dialog, DialogContent, DialogTitle } from '@/imago/retained/components/ui/dialog';
+import { useDocument } from '@/imago/retained/hooks/useDocument';
+import DocumentConflictGate from '@/imago/retained/components/layout/middle-content/page-views/document/DocumentConflictGate';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useSocket } from '@/imago/retained/hooks/useSocket';
+import { useFindStore } from '@/imago/retained/stores/useFindStore';
+import { usePublishStatusStore } from '@/imago/retained/stores/usePublishStatusStore';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { CanvasSettingsPanel } from './settings/CanvasSettingsPanel';
 import { useCanvasTab } from './useCanvasTab';
 import { CanvasFormTargetFooter, CanvasPreviewHeader } from './CanvasPreviewChrome';
@@ -32,7 +32,7 @@ interface CanvasPageViewProps {
   driveId: string;
 }
 
-const MonacoEditor = dynamic(() => import('@/retained/components/editors/MonacoEditor'), { ssr: false });
+const MonacoEditor = dynamic(() => import('@/imago/retained/components/editors/MonacoEditor'), { ssr: false });
 
 const CanvasPageView = ({ pageId, driveId }: CanvasPageViewProps) => {
   // The tab itself is chosen in the page strip (ui/files/page-types/canvas-page.tsx); this

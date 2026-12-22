@@ -1,6 +1,6 @@
 import type { UIMessage } from 'ai';
-import type { MessageEditPayload } from '@/retained/lib/ai/streams/applyMessageEdit';
-import type { AskUserAnswerPayload } from '@/retained/lib/ai/streams/applyAskUserAnswer';
+import type { MessageEditPayload } from '@/imago/retained/lib/ai/streams/applyMessageEdit';
+import type { AskUserAnswerPayload } from '@/imago/retained/lib/ai/streams/applyAskUserAnswer';
 
 type PendingMutationKind =
   | { type: 'remoteMessage'; message: UIMessage }
@@ -92,7 +92,7 @@ export interface ConversationCacheEntry {
    * baseline yet": an entry exists (subscribe-on-open guarantees one the moment
    * a surface opens the conversation) but nothing has told us where it stands,
    * so `decideConversationApply` answers `refetch` for any versioned event
-   * rather than guessing. See `@/retained/lib/realtime/conversation-apply`.
+   * rather than guessing. See `@/imago/retained/lib/realtime/conversation-apply`.
    */
   rev: number | null;
 }

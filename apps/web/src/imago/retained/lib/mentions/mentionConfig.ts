@@ -1,5 +1,5 @@
-import { MentionType } from '@/retained/types/mentions';
-import { createClientLogger } from '@/retained/lib/logging/client-logger';
+import { MentionType } from '@/imago/retained/types/mentions';
+import { createClientLogger } from '@/imago/retained/lib/logging/client-logger';
 
 export type MentionFormatType = 'label' | 'markdown' | 'markdown-typed';
 

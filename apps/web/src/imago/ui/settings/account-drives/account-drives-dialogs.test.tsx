@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act } from 'react';
 import type { Drive } from '@pagespace/lib/types';
-import { click, mount, typeInto, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
 import { AccountDrives } from './account-drives';
 
 const mocks = vi.hoisted(() => ({
@@ -17,10 +17,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('sonner', () => ({ toast: mocks.toast }));
-vi.mock('@/retained-adapters/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
-vi.mock('@/retained/components/layout/left-sidebar/CreateDriveDialog', () => ({ default: () => null }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ del: mocks.del, patch: mocks.patch }));
-vi.mock('@/retained/hooks/useFavorites', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock('@/imago/retained/components/layout/left-sidebar/CreateDriveDialog', () => ({ default: () => null }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ del: mocks.del, patch: mocks.patch }));
+vi.mock('@/imago/retained/hooks/useFavorites', () => ({
   useFavorites: () => ({
     isFavorite: () => false,
     addFavorite: vi.fn(),
@@ -29,7 +29,7 @@ vi.mock('@/retained/hooks/useFavorites', () => ({
   }),
   useFavoritesSync: () => undefined,
 }));
-vi.mock('@/retained/hooks/useDrive', () => {
+vi.mock('@/imago/retained/hooks/useDrive', () => {
   const state = {
     get drives() {
       return mocks.drives;

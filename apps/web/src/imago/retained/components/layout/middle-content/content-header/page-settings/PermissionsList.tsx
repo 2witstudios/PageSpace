@@ -1,15 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { usePageStore } from '@/retained/hooks/usePage';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
-import { Checkbox } from '@/retained/components/ui/checkbox';
-import { Button } from '@/retained/components/ui/button';
-import { Skeleton } from '@/retained/components/ui/skeleton';
+import { usePageStore } from '@/imago/retained/hooks/usePage';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
 import { Trash2, Shield, Users } from 'lucide-react';
 import { toast } from 'sonner';
-import { post, del, put, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import type { RoleGrant } from '@/retained-adapters/ui-contracts';
+import { post, del, put, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import type { RoleGrant } from '@/imago/retained-adapters/ui-contracts';
 
 type User = {
   id: string;

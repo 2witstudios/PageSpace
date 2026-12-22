@@ -11,7 +11,7 @@ import type { Mark, Node as PmNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { collabExtensions } from '@pagespace/editor/collab-schema';
-import { IMAGO_BASE_PATH } from '@/lib/auth/sign-in-url';
+import { IMAGO_BASE_PATH } from '@/imago/routing/base-path';
 import { fileHref } from '../create-file/create-file';
 import { documentProseClasses as classes } from './document-view-class';
 

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { ReactNode, Ref, SyntheticEvent } from 'react';
 import { renderAvatar } from '../../components/avatar/avatar.render';
 import { renderRailTooltip } from '../rail-button/rail-button.render';

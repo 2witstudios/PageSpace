@@ -1,4 +1,4 @@
-import type { PendingStream } from '@/retained/stores/usePendingStreamsStore';
+import type { PendingStream } from '@/imago/retained/stores/usePendingStreamsStore';
 
 interface ChannelStreamsState {
   getRemotePageStreams: (channelId: string) => PendingStream[];

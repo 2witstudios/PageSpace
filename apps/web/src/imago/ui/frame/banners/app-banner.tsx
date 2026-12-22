@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/routing/navigation';
 import { bannerActionClass, renderBannerSlot } from './banner-slot.render';
 import { bannerPriority, pickBanner, type Banner } from './banner-registry';
 import { useOnline } from './use-online';

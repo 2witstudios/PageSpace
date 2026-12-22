@@ -1,15 +1,15 @@
 'use client';
 
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import Link from '@/imago/routing/link';
+import { useRouter } from '@/imago/routing/navigation';
 import { Settings, X } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 import {
   isShownNotification,
   groupForBell,
   notificationHref,
   type StoredNotification,
-} from '@/retained/lib/notifications/notification-groups';
+} from '@/imago/retained/lib/notifications/notification-groups';
 import { isClassicPath } from '@pagespace/lib/notifications/agent-message-path';
 import { isConnectionRequest } from '@pagespace/lib/notifications/guards';
 import { NotificationItem } from './notification-item';

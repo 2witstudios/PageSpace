@@ -1,15 +1,15 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Button } from '@/retained/components/ui/button';
-import { Label } from '@/retained/components/ui/label';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { Textarea } from '@/retained/components/ui/textarea';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Textarea } from '@/imago/retained/components/ui/textarea';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { fetchWithAuth, patch } from '@/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
+import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 interface DriveAISettingsProps {
   driveId: string;

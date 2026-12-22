@@ -1,17 +1,17 @@
 'use client';
 
-import { useAutomationSpendContext } from '@/retained/hooks/useAutomationSpendContext';
-import { AutomationSpendLine, type AutomationSpendContext } from '@/retained/components/wallets/AutomationSpendState';
+import { useAutomationSpendContext } from '@/imago/retained/hooks/useAutomationSpendContext';
+import { AutomationSpendLine, type AutomationSpendContext } from '@/imago/retained/components/wallets/AutomationSpendState';
 import { useState, type ReactNode } from 'react';
-import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import Link from '@/imago/routing/link';
+import { useSearchParams } from '@/imago/routing/navigation';
 import { Pencil, Play, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { useRouter } from '@/retained-adapters/navigation';
-import { Badge } from '@/retained/components/ui/badge';
-import { Button } from '@/retained/components/ui/button';
-import { Switch } from '@/retained/components/ui/switch';
-import { del, patch, post } from '@/retained/lib/auth/auth-fetch';
+import { useRouter } from '@/imago/retained-adapters/navigation';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { del, patch, post } from '@/imago/retained/lib/auth/auth-fetch';
 import { DeleteWorkflowDialog } from './DeleteWorkflowDialog';
 import { WorkflowForm, type WorkflowFormData } from './WorkflowForm';
 import { synthesizeSteps } from './WorkflowStepsEditor';

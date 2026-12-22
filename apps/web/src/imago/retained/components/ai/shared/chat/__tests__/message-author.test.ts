@@ -1,7 +1,7 @@
 import { beforeEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { isOwnMessage, withRemoteAuthor } from '../message-author';
-import { forgetComposedHere, noteComposedHere } from '@/retained/stores/conversationMessages/composedHere';
+import { forgetComposedHere, noteComposedHere } from '@/imago/retained/stores/conversationMessages/composedHere';
 import type { ConversationMessage } from '../message-types';
 
 const said = (overrides: Partial<ConversationMessage> = {}): ConversationMessage => ({

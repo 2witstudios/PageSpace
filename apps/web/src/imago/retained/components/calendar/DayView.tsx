@@ -7,9 +7,9 @@ import {
   setHours,
   setMinutes,
 } from 'date-fns';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { MapPin, Users, Zap } from 'lucide-react';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
 import {
   CalendarEvent,
   CalendarHandlers,

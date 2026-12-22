@@ -10,10 +10,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
-import { Alert, AlertDescription } from '@/retained/components/ui/alert';
+} from '@/imago/retained/components/ui/alert-dialog';
+import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { AlertTriangle } from 'lucide-react';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 
 interface RevokeAllDevicesDialogProps {

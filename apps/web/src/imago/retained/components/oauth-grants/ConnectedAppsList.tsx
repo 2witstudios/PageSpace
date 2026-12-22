@@ -1,12 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { del } from '@/retained/lib/auth/auth-fetch';
-import { attemptStepUp, readStepUpTokenFromHash, stripStepUpTokenFromHash } from '@/retained/lib/auth/step-up-ceremony';
-import { useOAuthGrants, type OAuthGrant } from '@/retained/hooks/useOAuthGrants';
-import { Button } from '@/retained/components/ui/button';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { Alert, AlertDescription } from '@/retained/components/ui/alert';
+import { del } from '@/imago/retained/lib/auth/auth-fetch';
+import { attemptStepUp, readStepUpTokenFromHash, stripStepUpTokenFromHash } from '@/imago/retained/lib/auth/step-up-ceremony';
+import { useOAuthGrants, type OAuthGrant } from '@/imago/retained/hooks/useOAuthGrants';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { AlertCircle } from 'lucide-react';
 import {
   AlertDialog,
@@ -17,7 +17,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
+} from '@/imago/retained/components/ui/alert-dialog';
 import { toast } from 'sonner';
 
 /**

@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams, usePathname } from '@/retained-adapters/navigation';
+import { useParams, usePathname } from '@/imago/retained-adapters/navigation';
 
 /**
  * Hook to detect if we're on the dashboard or drive root where GlobalAssistantView

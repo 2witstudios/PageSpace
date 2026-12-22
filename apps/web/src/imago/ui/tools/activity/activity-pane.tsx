@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams } from '@/imago/routing/navigation';
 import useSWR from 'swr';
 import { withAgentMarker } from '@pagespace/lib/auth/agent/display-name';
-import { useApiClient } from '@/api/swr-provider';
-import type { ApiClient } from '@/api/client';
+import { useApiClient } from '@/imago/api/swr-provider';
+import type { ApiClient } from '@/imago/api/client';
 import { cn } from '../../cn';
 import { renderToolPane, renderToolScreenRow, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
 import { SCOPE_PARAM, withAllDrives } from '../../frame/drives/section-scope';

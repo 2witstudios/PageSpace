@@ -1,10 +1,10 @@
 import { create } from 'zustand';
-import { applyAddStream } from '@/retained/stores/pendingStreams/applyAddStream';
-import { applyAppendPart } from '@/retained/stores/pendingStreams/applyAppendPart';
-import { applySetStreamParts } from '@/retained/stores/pendingStreams/applySetStreamParts';
-import { applyRemoveStream } from '@/retained/stores/pendingStreams/applyRemoveStream';
-import { applyClearPageStreams } from '@/retained/stores/pendingStreams/applyClearPageStreams';
-import type { PendingStream, PendingStreamsMap } from '@/retained/stores/pendingStreams/applyAddStream';
+import { applyAddStream } from '@/imago/retained/stores/pendingStreams/applyAddStream';
+import { applyAppendPart } from '@/imago/retained/stores/pendingStreams/applyAppendPart';
+import { applySetStreamParts } from '@/imago/retained/stores/pendingStreams/applySetStreamParts';
+import { applyRemoveStream } from '@/imago/retained/stores/pendingStreams/applyRemoveStream';
+import { applyClearPageStreams } from '@/imago/retained/stores/pendingStreams/applyClearPageStreams';
+import type { PendingStream, PendingStreamsMap } from '@/imago/retained/stores/pendingStreams/applyAddStream';
 
 export type { PendingStream };
 

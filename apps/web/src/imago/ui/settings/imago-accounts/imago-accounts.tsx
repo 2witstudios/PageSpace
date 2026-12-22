@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import useSWR from 'swr';
 import type { SafeAccount } from '@pagespace/lib/agent-accounts/to-safe-account';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 type ImagoAccount = Pick<SafeAccount, 'id' | 'name' | 'ownerKind' | 'allowedOrigins'>;
 type Inventory = { configured: boolean; accounts: ImagoAccount[] };

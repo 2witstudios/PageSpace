@@ -1,8 +1,8 @@
 'use client';
 
 import React, { forwardRef } from 'react';
-import { cn } from '@/retained/lib/utils';
-import { COMMAND_TOKEN_TYPE, type TrackedToken } from '@/retained/lib/tokens/message-tokens';
+import { cn } from '@/imago/retained/lib/utils';
+import { COMMAND_TOKEN_TYPE, type TrackedToken } from '@/imago/retained/lib/tokens/message-tokens';
 
 interface MentionHighlightOverlayProps {
   /** Display text (same as textarea value — no markdown IDs) */

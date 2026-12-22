@@ -29,11 +29,11 @@
 import { useCallback, useMemo } from 'react';
 import type { UIMessage } from 'ai';
 import { useMessageActions } from './useMessageActions';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { planRetry } from '@/retained/lib/ai/streams/planRetry';
-import type { MessageEditPayload } from '@/retained/lib/ai/streams/applyMessageEdit';
-import type { RenderedMessage } from '@/retained/lib/ai/streams/selectRenderedMessages';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { planRetry } from '@/imago/retained/lib/ai/streams/planRetry';
+import type { MessageEditPayload } from '@/imago/retained/lib/ai/streams/applyMessageEdit';
+import type { RenderedMessage } from '@/imago/retained/lib/ai/streams/selectRenderedMessages';
 
 export interface UseCacheMessageActionsOptions {
   /** For agent mode: the agent/page ID. For global mode: null. */

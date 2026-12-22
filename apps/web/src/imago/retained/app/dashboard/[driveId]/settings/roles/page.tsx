@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useParams, useRouter } from '@/retained-adapters/navigation';
-import { Button } from '@/retained/components/ui/button';
-import { Skeleton } from '@/retained/components/ui/skeleton';
+import { useParams, useRouter } from '@/imago/retained-adapters/navigation';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
 import { Shield } from 'lucide-react';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { RolesManager } from '@/retained/components/settings/RolesManager';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { RolesManager } from '@/imago/retained/components/settings/RolesManager';
 
 export default function RolesSettingsPage() {
   const params = useParams();

@@ -7,7 +7,7 @@ import { useMemo } from 'react';
 import type { UIMessage } from 'ai';
 import type { TextPart, FilePart, ToolPart, ProcessedToolPart, GroupedPart } from './message-types';
 import { isValidToolState } from './message-types';
-import { FINISH_TOOL_NAME } from '@/retained/lib/ai/tools/finish-tool';
+import { FINISH_TOOL_NAME } from '@/imago/retained/lib/ai/tools/finish-tool';
 import { isStandaloneTool, isHiddenTool, resolveEffectiveToolName } from './tool-calls/tool-significance';
 
 /**

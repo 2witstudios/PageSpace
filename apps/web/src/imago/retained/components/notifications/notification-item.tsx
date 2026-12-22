@@ -4,9 +4,9 @@ import { formatDistanceToNow } from 'date-fns';
 import { X } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
 import { isConnectionRequest } from '@pagespace/lib/notifications/guards';
-import { Button } from '@/retained/components/ui/button';
-import { cn } from '@/retained/lib/utils';
-import type { StoredNotification } from '@/retained/lib/notifications/notification-groups';
+import { Button } from '@/imago/retained/components/ui/button';
+import { cn } from '@/imago/retained/lib/utils';
+import type { StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';
 import { getNotificationIcon } from './notification-icons';
 
 export type NotificationItemVariant = 'dropdown' | 'page';

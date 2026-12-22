@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSWRConfig } from 'swr';
-import { useApiClient } from '@/api/swr-provider';
+import { useApiClient } from '@/imago/api/swr-provider';
 import { fetchDirectThreads } from '../messages-api/messages-api';
 import { renderErrorState, renderLoadingState } from '../../frame/edge-state/edge-state.render';
 import { CONVERSATION_NOT_FOUND, renderNotFound } from '../../frame/not-found/not-found.render';

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 
 const fixtures = vi.hoisted(() => {
   const command = (
@@ -36,7 +36,7 @@ const fixtures = vi.hoisted(() => {
   };
 });
 
-vi.mock('@/retained/hooks/useCommands', () => ({
+vi.mock('@/imago/retained/hooks/useCommands', () => ({
   useCommands: () => ({
     commands: fixtures.commands,
     isLoading: false,
@@ -46,11 +46,11 @@ vi.mock('@/retained/hooks/useCommands', () => ({
     deleteCommand: vi.fn(),
   }),
 }));
-vi.mock('@/retained/hooks/useDrive', () => ({
+vi.mock('@/imago/retained/hooks/useDrive', () => ({
   useDriveStore: (select: (state: { drives: unknown[] }) => unknown) =>
     select({ drives: [{ id: 'd1', name: 'Studio' }] }),
 }));
-vi.mock('@/retained-adapters/link', () => ({
+vi.mock('@/imago/retained-adapters/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...rest}>
       {children}

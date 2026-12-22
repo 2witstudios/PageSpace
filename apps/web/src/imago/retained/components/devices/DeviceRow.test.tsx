@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll, click } from '@/ui/test-support/dom';
-import type { Device } from '@/retained/hooks/useDevices';
+import { mount, unmountAll, click } from '@/imago/ui/test-support/dom';
+import type { Device } from '@/imago/retained/hooks/useDevices';
 import { DeviceRow } from './DeviceRow';
 
 afterEach(unmountAll);

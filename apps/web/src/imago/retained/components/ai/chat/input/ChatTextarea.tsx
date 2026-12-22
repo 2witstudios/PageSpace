@@ -1,20 +1,20 @@
 'use client';
 
 import React, { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
-import { useSuggestion } from '@/retained/hooks/useSuggestion';
-import { MentionPickerPortal } from '@/retained/components/mentions/MentionPickerPortal';
+import { useSuggestion } from '@/imago/retained/hooks/useSuggestion';
+import { MentionPickerPortal } from '@/imago/retained/components/mentions/MentionPickerPortal';
 import {
   SuggestionProvider,
   useSuggestionContext,
-} from '@/retained/components/providers/SuggestionProvider';
-import { cn } from '@/retained/lib/utils';
-import { MentionHighlightOverlay } from '@/retained/components/ui/mention-highlight-overlay';
-import { useMentionOverlay } from '@/retained/hooks/useMentionOverlay';
-import { useMessageTokens } from '@/retained/hooks/useMessageTokens';
-import { useEnterToSend } from '@/retained/hooks/useEnterToSend';
-import { useCommandSuggestion } from '@/retained/hooks/useCommandSuggestion';
-import { CommandPickerPortal } from '@/retained/components/commands/CommandPickerPortal';
-import { commandResultsAnnouncement } from '@/retained/lib/commands/command-picker-core';
+} from '@/imago/retained/components/providers/SuggestionProvider';
+import { cn } from '@/imago/retained/lib/utils';
+import { MentionHighlightOverlay } from '@/imago/retained/components/ui/mention-highlight-overlay';
+import { useMentionOverlay } from '@/imago/retained/hooks/useMentionOverlay';
+import { useMessageTokens } from '@/imago/retained/hooks/useMessageTokens';
+import { useEnterToSend } from '@/imago/retained/hooks/useEnterToSend';
+import { useCommandSuggestion } from '@/imago/retained/hooks/useCommandSuggestion';
+import { CommandPickerPortal } from '@/imago/retained/components/commands/CommandPickerPortal';
+import { commandResultsAnnouncement } from '@/imago/retained/lib/commands/command-picker-core';
 
 // Typography classes applied to both the textarea and the mention overlay.
 // They must stay in sync — mismatched line-height causes the overlay text to

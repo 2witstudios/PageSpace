@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { imagoHref, imagoBrowserPath, retainedRouterHref, navigateRetained, classicPathname } from './navigation';
-import { stageFor } from '@/ui/frame/stage/stage';
-import { openComputerSetup } from '@/retained/lib/open-computer-setup';
-import { signInLocation } from '@/lib/auth/sign-in-url';
+import { stageFor } from '@/imago/ui/frame/stage/stage';
+import { openComputerSetup } from '@/imago/retained/lib/open-computer-setup';
+import { signInLocation } from '@/imago/lib/auth/sign-in-url';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -20,24 +20,12 @@ it('opens Imago settings from the Desktop Agents and Terminal entry point', () =
 
   openComputerSetup('drive');
   expect(openSetup).not.toHaveBeenCalled();
-  expect(assign).toHaveBeenCalledExactlyOnceWith('https://pagespace.test/imago/account/local-envs/connect?drive=drive');
-});
-
-it('opens computer setup on the Imago origin in standalone development', async () => {
-  vi.stubEnv('NEXT_PUBLIC_WEB_APP_URL', 'http://localhost:3000');
-  const assign = vi.fn();
-  vi.stubGlobal('window', { location: { origin: 'http://localhost:3006', assign } });
-
-  await openComputerSetup('drive 123');
-
-  expect(assign).toHaveBeenCalledExactlyOnceWith('http://localhost:3006/imago/account/local-envs/connect?drive=drive%20123');
+  expect(assign).toHaveBeenCalledTimes(1);
+  expect(assign).toHaveBeenCalledWith('https://pagespace.test/imago/account/local-envs/connect?drive=drive');
 });
 
 it('preserves the pairing code and Imago destination through system-browser sign-in', () => {
-  const next = new URL(signInLocation({
-    origin: 'https://pagespace.test',
-    pathname: '/account/local-envs/connect/ABCD-EFGH',
-  })).searchParams.get('next');
+  const next = new URL(signInLocation('/account/local-envs/connect/ABCD-EFGH'), 'https://pagespace.test').searchParams.get('next');
   expect(next).toBe('/imago/account/local-envs/connect/ABCD-EFGH');
 });
 
@@ -72,14 +60,6 @@ describe('retained destinations stay inside the persistent shell', () => {
   ])('routes %s without putting public auth under the basePath', (source, destination) => {
     expect(retainedRouterHref(source, 'https://pagespace.ai')).toBe(destination);
   });
-  it('uses the configured public auth origin on standalone production deployments', () => {
-    vi.stubEnv('NODE_ENV', 'production');
-    vi.stubEnv('NEXT_PUBLIC_WEB_APP_URL', 'http://localhost:3000');
-    expect(retainedRouterHref('/auth/signin?next=%2Fimago', 'http://localhost:3006'))
-      .toBe('http://localhost:3000/auth/signin?next=%2Fimago');
-    expect(retainedRouterHref('/auth/account-deleted?appleSignIn=manual', 'http://localhost:3006'))
-      .toBe('http://localhost:3000/auth/account-deleted?appleSignIn=manual');
-  });
   it('gives retained path readers their established drive/section shape', () => {
     expect(classicPathname('/drive123/files/page456')).toBe('/dashboard/drive123/page456');
     expect(classicPathname('/drive123/messages/page456')).toBe('/dashboard/drive123/channels/page456');
@@ -98,7 +78,8 @@ it.each([
 ] as const)('uses the correct navigation transport for %s', (href, destination, auth) => {
   const exit = vi.fn(); const route = vi.fn();
   navigateRetained(href, { origin: 'https://pagespace.ai', exit, route });
-  expect(auth ? exit : route).toHaveBeenCalledExactlyOnceWith(destination);
+  expect(auth ? exit : route).toHaveBeenCalledTimes(1);
+  expect(auth ? exit : route).toHaveBeenCalledWith(destination);
   expect(auth ? route : exit).not.toHaveBeenCalled();
 });
 

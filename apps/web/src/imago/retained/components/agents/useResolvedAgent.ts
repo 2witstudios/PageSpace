@@ -16,9 +16,9 @@
  */
 import { useCallback, useMemo } from 'react';
 import useSWR from 'swr';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import type { AgentInfo } from '@/retained/types/agent';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import type { AgentInfo } from '@/imago/retained/types/agent';
 
 interface PageInfoResponse {
   id: string;

@@ -1,4 +1,4 @@
-import type { MentionType } from '@/retained/types/mentions';
+import type { MentionType } from '@/imago/retained/types/mentions';
 
 /**
  * Unified inline-token model for chat inputs.

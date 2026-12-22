@@ -2,14 +2,14 @@
 
 import { MouseEvent, KeyboardEvent } from 'react';
 import useSWR from 'swr';
-import { useRouter } from '@/retained-adapters/navigation';
-import { Tooltip, TooltipTrigger, TooltipContent } from '@/retained/components/ui/tooltip';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { cn } from '@/retained/lib/utils';
+import { useRouter } from '@/imago/retained-adapters/navigation';
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/imago/retained/components/ui/tooltip';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { cn } from '@/imago/retained/lib/utils';
 import {
   buildCommandChipViewModel,
   type CommandChipResolution,
-} from '@/retained/lib/commands/command-chip-model';
+} from '@/imago/retained/lib/commands/command-chip-model';
 
 interface CommandChipProps {
   commandId: string;

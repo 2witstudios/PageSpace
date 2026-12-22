@@ -3,7 +3,7 @@ import { describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { VerificationRequiredAlert } from './VerificationRequiredAlert';
 
-vi.mock('@/retained-adapters/navigation', () => ({ useRouter: () => ({ push: () => {} }) }));
+vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: () => {} }) }));
 
 describe('VerificationRequiredAlert', () => {
   test('the blocked-action card with its copy and the way to settings', () => {

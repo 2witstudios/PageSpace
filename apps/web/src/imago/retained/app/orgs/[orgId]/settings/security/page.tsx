@@ -4,18 +4,18 @@ import { useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { Copy, Info, Loader2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/retained/components/ui/card';
-import { Input } from '@/retained/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
-import { useOrgAdminRead } from '@/retained/hooks/useOrgs';
-import { OrgBadge } from '@/retained/components/orgs/OrgBadge';
-import { OrgSettingsShell, type OrgSettingsContext } from '@/retained/components/orgs/OrgSettingsShell';
-import { ApiRequestError, del, patch, post } from '@/retained/lib/auth/auth-fetch';
-import { Label } from '@/retained/components/ui/label';
-import { Switch } from '@/retained/components/ui/switch';
-import { isOrgSignInDenialCode } from '@/retained/lib/auth/org-sign-in-denial';
-import { reauthenticateCurrentSession } from '@/retained/lib/auth/session-reauthentication';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
+import { OrgBadge } from '@/imago/retained/components/orgs/OrgBadge';
+import { OrgSettingsShell, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
+import { ApiRequestError, del, patch, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { isOrgSignInDenialCode } from '@/imago/retained/lib/auth/org-sign-in-denial';
+import { reauthenticateCurrentSession } from '@/imago/retained/lib/auth/session-reauthentication';
 import {
   SESSION_AGE_OPTIONS,
   SESSION_AGE_RANGE_TEXT,
@@ -27,10 +27,10 @@ import {
   signInPreviewQuery,
   type SignInBlockedCounts,
   type SignInPolicyDraft,
-} from '@/retained/lib/orgs/sign-in-policy-ui';
-import { isOrgKey, orgReadKeys, type OrgPolicies } from '@/retained/lib/orgs/org-api';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
-import { formatOrgLongDate } from '@/retained/lib/orgs/org-format';
+} from '@/imago/retained/lib/orgs/sign-in-policy-ui';
+import { isOrgKey, orgReadKeys, type OrgPolicies } from '@/imago/retained/lib/orgs/org-api';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { formatOrgLongDate } from '@/imago/retained/lib/orgs/org-format';
 
 interface OrgDomain {
   id: string;

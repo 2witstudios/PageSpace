@@ -1,10 +1,10 @@
 'use client';
 
-import { createClientLogger } from '@/retained/lib/logging/client-logger';
+import { createClientLogger } from '@/imago/retained/lib/logging/client-logger';
 import { getPlatformStorage, type PlatformStorage, type StoredSession } from './platform-storage';
-import { isNativeApp } from '@/retained/lib/capacitor-bridge';
+import { isNativeApp } from '@/imago/retained/lib/capacitor-bridge';
 import { readOrgSignInDenial } from './org-sign-in-denial';
-import { useOrgReauthStore } from '@/retained/stores/useOrgReauthStore';
+import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
 
 interface FetchOptions extends RequestInit {
   skipAuth?: boolean;
@@ -617,7 +617,7 @@ class AuthFetch {
 
       if (shouldLogout && typeof window !== 'undefined') {
         // Only dispatch auth:expired if user WAS authenticated (prevents loop for new users)
-        const { useAuthStore } = await import('@/retained/stores/useAuthStore');
+        const { useAuthStore } = await import('@/imago/retained/stores/useAuthStore');
         if (useAuthStore.getState().isAuthenticated) {
           window.dispatchEvent(new CustomEvent('auth:expired'));
         }
@@ -827,7 +827,7 @@ class AuthFetch {
       }
 
       this.logger.debug('Web: Attempting session recovery via device token');
-      const { getOrCreateDeviceId } = await import('@/retained/lib/analytics/device-fingerprint');
+      const { getOrCreateDeviceId } = await import('@/imago/retained/lib/analytics/device-fingerprint');
       const deviceId = getOrCreateDeviceId();
 
       const response = await fetch('/api/auth/device/refresh', {
@@ -1133,7 +1133,7 @@ class AuthFetch {
       // authenticated.
       if (allowSignOut && result.shouldLogout && typeof window !== 'undefined') {
         // Only dispatch auth:expired if user WAS authenticated (prevents loop for new users)
-        const { useAuthStore } = await import('@/retained/stores/useAuthStore');
+        const { useAuthStore } = await import('@/imago/retained/stores/useAuthStore');
         if (useAuthStore.getState().isAuthenticated) {
           window.dispatchEvent(new CustomEvent('auth:expired'));
         }

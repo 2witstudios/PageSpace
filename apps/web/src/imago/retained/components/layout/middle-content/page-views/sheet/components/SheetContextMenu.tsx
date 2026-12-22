@@ -6,7 +6,7 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
-} from '@/retained/components/ui/context-menu';
+} from '@/imago/retained/components/ui/context-menu';
 import type { CopyMode, PasteMode } from '../core/clipboard';
 
 interface SheetContextMenuProps {

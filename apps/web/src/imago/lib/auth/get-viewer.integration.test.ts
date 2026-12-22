@@ -18,7 +18,6 @@ const request = vi.hoisted(() => ({ headers: new Headers() }));
 
 vi.mock('server-only', () => ({}));
 // Redirects are built on the configured web origin, never the request's Host.
-vi.stubEnv('WEB_APP_URL', 'https://pagespace.ai');
 vi.mock('next/headers', () => ({
   cookies: async () => new RequestCookies(request.headers),
   headers: async () => request.headers,
@@ -30,6 +29,9 @@ type Outcome =
   | { kind: 'viewer'; viewer: Awaited<ReturnType<typeof getViewer>> }
   | { kind: 'redirect'; location: URL }
   | { kind: 'error'; error: unknown };
+
+/** Stands in for the browser's origin when a relative redirect is parsed. */
+const RELATIVE = 'https://relative.invalid';
 
 const run = async ({
   session,
@@ -48,18 +50,19 @@ const run = async ({
     return { kind: 'viewer', viewer: await getViewer() };
   } catch (error) {
     if (isRedirectError(error)) {
-      return { kind: 'redirect', location: new URL(getURLFromRedirectError(error)) };
+      return { kind: 'redirect', location: new URL(getURLFromRedirectError(error), RELATIVE) };
     }
     return { kind: 'error', error };
   }
 };
 
-const SIGN_IN = 'https://pagespace.ai/auth/signin';
+const SIGN_IN = '/auth/signin';
 
 const signInTarget = (outcome: Outcome): { url: string; next: string | null } | Outcome =>
   outcome.kind === 'redirect'
     ? {
-        url: `${outcome.location.origin}${outcome.location.pathname}`,
+        // An absolute redirect keeps its origin here, and so fails: sign-in is on Imago's own.
+        url: `${outcome.location.origin === RELATIVE ? '' : outcome.location.origin}${outcome.location.pathname}`,
         next: outcome.location.searchParams.get('next'),
       }
     : outcome;

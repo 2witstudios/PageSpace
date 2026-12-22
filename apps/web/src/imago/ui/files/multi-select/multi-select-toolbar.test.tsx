@@ -8,8 +8,8 @@ const state = vi.hoisted(() => ({
   toast: { loading: vi.fn(() => 'id'), success: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock('@/api/swr-provider', () => ({ useApiClient: () => state.client }));
-vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
+vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => state.client }));
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
 vi.mock('sonner', () => ({ toast: state.toast }));
 
 import { MultiSelectToolbar } from './multi-select-toolbar';

@@ -1,24 +1,24 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams } from '@/imago/routing/navigation';
 import { AlarmClock, Bot, Cable, History, KeyRound, MessageSquare, Moon, Plus, Settings, Shield, Wrench, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
-import Link from '@/retained-adapters/link';
-import { RetainedChat } from '@/retained-adapters/retained-chat';
-import { IsolatedChatComposer } from '@/retained-adapters/chat-draft';
-import type { AgentSettingsCategory, AgentSettingsMenuItem } from '@/retained/components/ai/page-agents/AgentSettingsMenu';
-import { AgentSettings } from '@/retained-adapters/agent-settings';
-import PageAgentHistoryTab from '@/retained/components/ai/page-agents/PageAgentHistoryTab';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { buildAgentSelectionUrl } from '@/retained/lib/agents/agent-selection';
-import { useAgentConversations, useImagoAgents } from '@/ui/chat/use-chat-data/use-chat-data';
-import { imagoPageIdOf } from '@/ui/chat/chat-agents/chat-agents';
-import { ToolbarStrip } from '@/ui/frame/toolbar-strip/toolbar-strip';
-import { SettingsSubnav } from '@/ui/files/settings-subnav/settings-subnav';
-import { useScrollToMessage } from '@/retained/hooks/useScrollToMessage';
+import Link from '@/imago/retained-adapters/link';
+import { RetainedChat } from '@/imago/retained-adapters/retained-chat';
+import { IsolatedChatComposer } from '@/imago/retained-adapters/chat-draft';
+import type { AgentSettingsCategory, AgentSettingsMenuItem } from '@/imago/retained/components/ai/page-agents/AgentSettingsMenu';
+import { AgentSettings } from '@/imago/retained-adapters/agent-settings';
+import PageAgentHistoryTab from '@/imago/retained/components/ai/page-agents/PageAgentHistoryTab';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { buildAgentSelectionUrl } from '@/imago/retained/lib/agents/agent-selection';
+import { useAgentConversations, useImagoAgents } from '@/imago/ui/chat/use-chat-data/use-chat-data';
+import { imagoPageIdOf } from '@/imago/ui/chat/chat-agents/chat-agents';
+import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
+import { SettingsSubnav } from '@/imago/ui/files/settings-subnav/settings-subnav';
+import { useScrollToMessage } from '@/imago/retained/hooks/useScrollToMessage';
 import type { PageTypeProps } from './shared';
-import { ChipsRow } from '@/ui/chat/chips-row/chips-row';
+import { ChipsRow } from '@/imago/ui/chat/chips-row/chips-row';
 
 /** The three faces of an agent page's middle (C-Files-AiChat): the Agent views tabs. */
 export type AgentView = 'chat' | 'history' | 'settings';

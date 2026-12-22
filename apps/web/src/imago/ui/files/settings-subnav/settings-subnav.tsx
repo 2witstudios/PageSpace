@@ -2,8 +2,8 @@
 
 import type { ReactNode } from 'react';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { paneHeaderClass } from '@/ui/frame/pane/pane-class';
-import { headControlClass } from '@/ui/frame/controls/controls-class';
+import { paneHeaderClass } from '@/imago/ui/frame/pane/pane-class';
+import { headControlClass } from '@/imago/ui/frame/controls/controls-class';
 import { useSettingsSubnavStore } from './settings-subnav-store';
 
 /** One category row of a settings sub-nav: the key it selects, its title and its one-line copy. */

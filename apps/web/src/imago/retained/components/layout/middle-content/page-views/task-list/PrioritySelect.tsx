@@ -5,11 +5,11 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '@/retained/components/ui/popover';
-import { Button } from '@/retained/components/ui/button';
-import { Badge } from '@/retained/components/ui/badge';
+} from '@/imago/retained/components/ui/popover';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Badge } from '@/imago/retained/components/ui/badge';
 import { Check, Flag } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 
 const PRIORITY_CONFIG = {
   low: {

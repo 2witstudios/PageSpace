@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { dispatch, transactions } from '@/ui/store/transactions';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
 
 /** The two suggestions an empty side chat offers (C-Files-AiChat, Imago column). */
 export const SIDE_CHAT_SUGGESTIONS: readonly string[] = ['Summarize this conversation', 'What are you working on?'];

@@ -4,21 +4,21 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const { join, opened, fetchWithAuth, readReply, activeStreams } = vi.hoisted(() => ({
   join: vi.fn(), opened: vi.fn(), fetchWithAuth: vi.fn(), readReply: vi.fn(), activeStreams: vi.fn(),
 }));
-vi.mock('@/retained/lib/ai/core/stream-join-client', async (original) => ({
-  ...await original<typeof import('@/retained/lib/ai/core/stream-join-client')>(),
+vi.mock('@/imago/retained/lib/ai/core/stream-join-client', async (original) => ({
+  ...await original<typeof import('@/imago/retained/lib/ai/core/stream-join-client')>(),
   consumeStreamJoin: join,
 }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
-vi.mock('@/retained/hooks/conversationMessagesActions', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
+vi.mock('@/imago/retained/hooks/conversationMessagesActions', () => ({
   conversationMessagesActions: { beginServerSnapshot: vi.fn(), applyServerSnapshot: vi.fn() },
 }));
-vi.mock('@/retained/stores/agent-workspace/useAgentWorkspaceStore', () => ({ useAgentWorkspaceStore: {} }));
-vi.mock('@/ui/store/transactions', () => ({ dispatch: opened, transactions: { openBackgroundTab: 'openBackgroundTab' } }));
+vi.mock('@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore', () => ({ useAgentWorkspaceStore: {} }));
+vi.mock('@/imago/ui/store/transactions', () => ({ dispatch: opened, transactions: { openBackgroundTab: 'openBackgroundTab' } }));
 
-import { StreamJoinError } from '@/retained/lib/ai/core/stream-join-client';
-import { STREAM_JOIN_POLL_INTERVAL_MS } from '@/retained/lib/ai/core/stream-join-poll-fallback';
-import { createPresentationDelivery } from '@/retained/lib/ai/shared/presentation-actions';
-import { completeStreamSession, onStreamSessionEnd, openStreamSession, resetStreamSessionRegistry } from '@/retained/lib/ai/streams/streamSessionRegistry';
+import { StreamJoinError } from '@/imago/retained/lib/ai/core/stream-join-client';
+import { STREAM_JOIN_POLL_INTERVAL_MS } from '@/imago/retained/lib/ai/core/stream-join-poll-fallback';
+import { createPresentationDelivery } from '@/imago/retained/lib/ai/shared/presentation-actions';
+import { completeStreamSession, onStreamSessionEnd, openStreamSession, resetStreamSessionRegistry } from '@/imago/retained/lib/ai/streams/streamSessionRegistry';
 
 const action = {
   type: 'tool-open_page_in_tab',

@@ -2,9 +2,9 @@
 
 import React from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 import { ArrowRight, Loader2, StopCircle } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 
 export interface InputActionsProps {
   /** Whether AI is currently streaming */

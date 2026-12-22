@@ -1,9 +1,9 @@
 'use client';
 
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 import { ArrowLeft } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
-import { AgentAccountsPanel } from '@/retained/components/agent-accounts/AgentAccountsPanel';
+import { Button } from '@/imago/retained/components/ui/button';
+import { AgentAccountsPanel } from '@/imago/retained/components/agent-accounts/AgentAccountsPanel';
 import { ModelKeyCard } from './ModelKeyCard';
 
 /**

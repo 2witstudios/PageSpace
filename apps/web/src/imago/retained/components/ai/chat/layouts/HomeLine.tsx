@@ -12,9 +12,9 @@ import {
   Newspaper,
   type LucideIcon,
 } from "lucide-react";
-import Link from "@/retained-adapters/link";
+import Link from "@/imago/retained-adapters/link";
 import type { ComposedLine, SignalIconName } from "@pagespace/lib/home-signals/composer";
-import { cn } from "@/retained/lib/utils";
+import { cn } from "@/imago/retained/lib/utils";
 
 // Keyed by SignalIconName (not a bare string) so a new icon NAME introduced
 // in composer.ts's SIGNAL_ICON — the actual value domain ComposedLine.icon

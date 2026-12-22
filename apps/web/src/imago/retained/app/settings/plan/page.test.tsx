@@ -8,7 +8,7 @@ configure({ asyncUtilTimeout: 5000 });
 import { SWRConfig } from 'swr';
 import type { ReactNode } from 'react';
 import PlanPage from './page';
-import { fetchWithAuth, post } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
 
 const state = vi.hoisted(() => ({
   tier: 'pro' as 'free' | 'pro',
@@ -26,13 +26,13 @@ const apple = vi.hoisted(() => ({
 const pushMock = vi.hoisted(() => vi.fn());
 const replaceMock = vi.hoisted(() => vi.fn());
 
-vi.mock('@/retained-adapters/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/retained-adapters/navigation')>()),
+vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/imago/retained-adapters/navigation')>()),
   useRouter: () => ({ push: pushMock, replace: replaceMock, refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(state.query),
 }));
 
-vi.mock('@/retained/hooks/useBillingVisibility', () => ({
+vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   useBillingVisibility: () => {
     const channel = state.billingHidden ? 'none' : state.channel;
     return {
@@ -45,7 +45,7 @@ vi.mock('@/retained/hooks/useBillingVisibility', () => ({
   },
 }));
 
-vi.mock('@/retained/hooks/useAppleProducts', () => ({
+vi.mock('@/imago/retained/hooks/useAppleProducts', () => ({
   useAppleProducts: () => ({
     isLoading: false,
     isError: false,
@@ -61,13 +61,13 @@ vi.mock('@/retained/hooks/useAppleProducts', () => ({
   }),
 }));
 
-vi.mock('@/retained/lib/iap/apple-store', () => ({
+vi.mock('@/imago/retained/lib/iap/apple-store', () => ({
   purchaseAppleProduct: apple.purchase,
   restoreApplePurchases: apple.restore,
   manageAppleSubscriptions: apple.manage,
 }));
 
-vi.mock('@/retained/hooks/useCreditBalance', () => ({
+vi.mock('@/imago/retained/hooks/useCreditBalance', () => ({
   useCreditBalance: () => ({
     balance: {
       billingEnabled: true,
@@ -83,21 +83,21 @@ vi.mock('@/retained/hooks/useCreditBalance', () => ({
   }),
 }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
   post: vi.fn(),
   getCachedCSRFToken: vi.fn(),
 }));
 
-vi.mock('@/retained-adapters/theme', () => ({
+vi.mock('@/imago/retained-adapters/theme', () => ({
   useTheme: () => ({ resolvedTheme: 'light' }),
 }));
 
-vi.mock('@/retained/components/billing/EmbeddedCheckoutForm', () => ({
+vi.mock('@/imago/retained/components/billing/EmbeddedCheckoutForm', () => ({
   EmbeddedCheckoutForm: () => null,
 }));
 
-vi.mock('@/retained/components/billing/StripeProvider', () => ({
+vi.mock('@/imago/retained/components/billing/StripeProvider', () => ({
   StripeProvider: ({ children }: { children: ReactNode }) => children,
 }));
 

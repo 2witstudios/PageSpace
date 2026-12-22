@@ -2,9 +2,9 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
-import type { RealtimeClient, RealtimeSocket } from '@/realtime/realtime-client';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
+import type { RealtimeClient, RealtimeSocket } from '@/imago/realtime/realtime-client';
 import { click, mount, unmountAll } from '../../test-support/dom';
 import { fakeWeb, type FakeRoute } from '../../test-support/fake-web';
 import { createInitialState } from '../../store/state';
@@ -15,7 +15,7 @@ import { REVALIDATE_DELAY_MS } from '../use-file-tree/use-file-tree';
 
 // The router is Next's seam: opening a page is a push to its address.
 const router = vi.hoisted(() => ({ pushed: [] as string[] }));
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(),
+vi.mock('@/imago/routing/navigation', () => ({ useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: (href: string) => router.pushed.push(href) }),
 }));
 
@@ -27,16 +27,16 @@ vi.mock('../page-object-menu/page-object-menu', async () => {
       createElement('button', { type: 'button', 'aria-label': `Actions for ${props.title}`, 'data-page-menu': '' }, '…'),
   };
 });
-vi.mock('@/retained-adapters/retained-provider', async () => {
+vi.mock('@/imago/retained-adapters/retained-provider', async () => {
   const { createElement } = await import('react');
   return { RetainedSurface: ({ children }: { readonly children: unknown }) => createElement('div', null, children as never) };
 });
-vi.mock('@/retained/components/dialogs/RenameDialog', () => ({ RenameDialog: () => null }));
-vi.mock('@/retained/components/dialogs/DeletePageDialog', () => ({ DeletePageDialog: () => null }));
-vi.mock('@/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: () => null }));
-vi.mock('@/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: () => null }));
+vi.mock('@/imago/retained/components/dialogs/RenameDialog', () => ({ RenameDialog: () => null }));
+vi.mock('@/imago/retained/components/dialogs/DeletePageDialog', () => ({ DeletePageDialog: () => null }));
+vi.mock('@/imago/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: () => null }));
+vi.mock('@/imago/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: () => null }));
 const uploads = vi.hoisted(() => ({ sent: [] as string[] }));
-vi.mock('@/retained/lib/upload/orchestrator', () => ({
+vi.mock('@/imago/retained/lib/upload/orchestrator', () => ({
   uploadFileToS3: async (file: File) => {
     uploads.sent.push(file.name);
   },

@@ -1,10 +1,10 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
-import { triggerHaptic } from '@/retained/lib/haptics';
+import { triggerHaptic } from '@/imago/retained/lib/haptics';
 import { useMobile } from './useMobile';
 import { useTouchDevice } from './useTouchDevice';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 
 export interface UseChatPullToRefreshOptions {
   /** Whether the refresh is currently disabled (e.g., during streaming) */

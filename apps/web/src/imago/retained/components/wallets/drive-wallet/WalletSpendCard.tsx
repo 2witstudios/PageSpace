@@ -1,10 +1,10 @@
 'use client';
 
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 import type { ConsumerSpendView } from '@pagespace/lib/billing/wallet-views';
 import { spendMeterPercent, spendRowDetail, spendRowLabel } from '@pagespace/lib/billing/wallet-surface';
-import { SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
-import { Progress } from '@/retained/components/ui/progress';
+import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
+import { Progress } from '@/imago/retained/components/ui/progress';
 
 /**
  * Spend this month by member (Spec UI-9, SPEND-10; canvas v9 DriveWallet): for the drive lead and

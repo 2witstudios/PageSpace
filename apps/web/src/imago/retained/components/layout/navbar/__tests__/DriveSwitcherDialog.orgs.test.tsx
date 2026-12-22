@@ -1,22 +1,22 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Drive } from '@pagespace/lib/types';
 
 const push = vi.hoisted(() => vi.fn());
-vi.mock('@/retained-adapters/navigation', () => ({ imagoHref: (href: string) => href, useRouter: () => ({ push }), useParams: () => ({}), usePathname: () => '/dashboard' }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(() => Promise.resolve(new Response(null, { status: 200 }))), post: vi.fn(), del: vi.fn() }));
-vi.mock('@/retained/components/layout/left-sidebar/CreateDriveDialog', () => ({ default: () => null }));
-vi.mock('@/retained/hooks/useMyOrganizations', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({ imagoHref: (href: string) => href, useRouter: () => ({ push }), useParams: () => ({}), usePathname: () => '/dashboard' }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(() => Promise.resolve(new Response(null, { status: 200 }))), post: vi.fn(), del: vi.fn() }));
+vi.mock('@/imago/retained/components/layout/left-sidebar/CreateDriveDialog', () => ({ default: () => null }));
+vi.mock('@/imago/retained/hooks/useMyOrganizations', () => ({
   useMyOrganizations: () => ({ organizations: [{ id: 'o-northwind', name: 'Northwind Labs', slug: 'northwind', avatarUrl: null, role: 'MEMBER' }] }),
 }));
 
 import DriveSwitcherDialog from '../DriveSwitcherDialog';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useFavorites } from '@/retained/hooks/useFavorites';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useFavorites } from '@/imago/retained/hooks/useFavorites';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 const drive = (o: Partial<Drive> & Pick<Drive, 'id' | 'name'>): Drive => ({
   slug: o.name.toLowerCase(), ownerId: 'u1', isTrashed: false, trashedAt: null,

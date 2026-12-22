@@ -38,30 +38,30 @@ import {
   useChatErrorCause,
   useAnswerAskUser,
   buildGlobalChatRequestBody,
-} from '@/retained/lib/ai/shared';
-import { buildContextRef, type ContextRef } from '@/retained/lib/ai/shared/buildContextRef';
-import { buildUserMessage } from '@/retained/lib/ai/streams/buildUserMessage';
-import { rollbackOptimisticSendOnFailure } from '@/retained/lib/ai/streams/rollbackOptimisticSendOnFailure';
-import { restoreDraftOnBodyTooLarge } from '@/retained/lib/ai/shared/restoreDraftOnBodyTooLarge';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
-import { getOutboundMessages } from '@/retained/hooks/outboundMessages';
+} from '@/imago/retained/lib/ai/shared';
+import { buildContextRef, type ContextRef } from '@/imago/retained/lib/ai/shared/buildContextRef';
+import { buildUserMessage } from '@/imago/retained/lib/ai/streams/buildUserMessage';
+import { rollbackOptimisticSendOnFailure } from '@/imago/retained/lib/ai/streams/rollbackOptimisticSendOnFailure';
+import { restoreDraftOnBodyTooLarge } from '@/imago/retained/lib/ai/shared/restoreDraftOnBodyTooLarge';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
+import { getOutboundMessages } from '@/imago/retained/hooks/outboundMessages';
 import {
   loadGlobalConversationMessages,
   loadOlderGlobalConversationMessages,
-} from '@/retained/hooks/conversationMessagesLoaders';
+} from '@/imago/retained/hooks/conversationMessagesLoaders';
 import {
   useRenderedMessages,
   useConversationLoadState,
   useConversationOlderPageState,
-} from '@/retained/hooks/useRenderedMessages';
-import { useActiveStream, useConversationActiveStream } from '@/retained/hooks/useActiveStream';
-import { useStopStream } from '@/retained/hooks/useStopStream';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { useDesktopMcp } from '@/lib/native/desktop/desktop-mcp';
-import { useRouteAddress } from '@/ui/frame/drives/use-section-scope';
+} from '@/imago/retained/hooks/useRenderedMessages';
+import { useActiveStream, useConversationActiveStream } from '@/imago/retained/hooks/useActiveStream';
+import { useStopStream } from '@/imago/retained/hooks/useStopStream';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useDesktopMcp } from '@/imago/lib/native/desktop/desktop-mcp';
+import { useRouteAddress } from '@/imago/ui/frame/drives/use-section-scope';
 
-import { useConversationSubscription } from '@/retained/hooks/useConversationSubscription';
-import { useAssistantSettingsStore } from '@/retained/stores/useAssistantSettingsStore';
+import { useConversationSubscription } from '@/imago/retained/hooks/useConversationSubscription';
+import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
 import type { UseAgentSessionChatReturn } from './useAgentSessionChat';
 
 /**

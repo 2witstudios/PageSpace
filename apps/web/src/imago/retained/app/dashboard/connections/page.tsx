@@ -1,30 +1,30 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { useRouter } from '@/retained-adapters/navigation';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useRouter } from '@/imago/retained-adapters/navigation';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
 import { UserCheck, UserX, MessageSquare, MoreVertical, UserMinus, Ban, Mail } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
+} from '@/imago/retained/components/ui/dropdown-menu';
 import useSWR, { useSWRConfig } from 'swr';
 import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
-import { VerificationRequiredAlert } from '@/retained/components/VerificationRequiredAlert';
-import { post, patch, del, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useSocket } from '@/retained/hooks/useSocket';
-import { useNotificationStore } from '@/retained/stores/useNotificationStore';
+import { VerificationRequiredAlert } from '@/imago/retained/components/VerificationRequiredAlert';
+import { post, patch, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useSocket } from '@/imago/retained/hooks/useSocket';
+import { useNotificationStore } from '@/imago/retained/stores/useNotificationStore';
 import {
   SettingsGroup,
   SettingsScreen,
   SettingsSection,
-} from '@/ui/settings/settings-screen/settings-screen';
+} from '@/imago/ui/settings/settings-screen/settings-screen';
 
 const fetcher = async (url: string) => {
   const response = await fetchWithAuth(url);

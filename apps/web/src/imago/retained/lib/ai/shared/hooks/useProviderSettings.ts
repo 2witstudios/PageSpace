@@ -4,8 +4,8 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { DEFAULT_PROVIDER } from '@/retained/lib/ai/core/ai-providers-config';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { DEFAULT_PROVIDER } from '@/imago/retained/lib/ai/core/ai-providers-config';
 import type { ProviderSettings } from '../chat-types';
 
 interface UseProviderSettingsOptions {

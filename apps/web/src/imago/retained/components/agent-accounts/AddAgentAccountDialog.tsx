@@ -2,16 +2,16 @@
 
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/retained/components/ui/dialog';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
-import { Checkbox } from '@/retained/components/ui/checkbox';
-import { RadioGroup, RadioGroupItem } from '@/retained/components/ui/radio-group';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
-import { ApiRequestError, post } from '@/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { agentAccountsUrl, type AgentAccountScope } from '@/retained/hooks/useAgentAccounts';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { RadioGroup, RadioGroupItem } from '@/imago/retained/components/ui/radio-group';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { ApiRequestError, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { agentAccountsUrl, type AgentAccountScope } from '@/imago/retained/hooks/useAgentAccounts';
 
 type Placement = 'bearer' | 'authorization' | 'header' | 'query';
 type Mode = 'key' | 'google' | 'ssh' | 'login';

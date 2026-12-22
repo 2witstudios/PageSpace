@@ -1,5 +1,5 @@
 import React, { useMemo, useEffect, useState } from 'react';
-import { Badge } from '@/retained/components/ui/badge';
+import { Badge } from '@/imago/retained/components/ui/badge';
 import { getTaskStatusIcon } from './task-utils';
 import type { Task } from './useAggregatedTasks';
 

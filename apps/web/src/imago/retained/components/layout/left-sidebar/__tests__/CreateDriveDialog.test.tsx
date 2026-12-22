@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiRequestError } from '@/retained/lib/auth/auth-fetch';
+import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
 
 type Org = { id: string; name: string; slug: string; avatarUrl: null; role: 'OWNER' | 'ADMIN' | 'MEMBER'; canCreateDrives: boolean };
 
@@ -16,11 +16,11 @@ const mocks = vi.hoisted(() => ({
   drives: [] as Array<{ id: string; orgId: string | null }>,
 }));
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError, success: vi.fn() } }));
-vi.mock('@/retained/lib/auth/auth-fetch', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/retained/lib/auth/auth-fetch')>()), post: mocks.post }));
-vi.mock('@/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ organizations: mocks.orgs }) }));
-vi.mock('@/retained/hooks/useDrive', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/imago/retained/lib/auth/auth-fetch')>()), post: mocks.post }));
+vi.mock('@/imago/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ organizations: mocks.orgs }) }));
+vi.mock('@/imago/retained/hooks/useDrive', () => ({
   useDriveStore: (select: (s: Record<string, unknown>) => unknown) =>
     select({ drives: mocks.drives, currentDriveId: mocks.currentDriveId, addDrive: vi.fn(), setCurrentDrive: vi.fn(), fetchDrives: vi.fn() }),
 }));

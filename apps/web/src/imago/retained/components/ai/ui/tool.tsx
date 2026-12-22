@@ -4,8 +4,8 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@/retained/components/ui/collapsible";
-import { cn } from "@/retained/lib/utils/index";
+} from "@/imago/retained/components/ui/collapsible";
+import { cn } from "@/imago/retained/lib/utils/index";
 import type { ToolUIPart } from "ai";
 import {
   CheckCircleIcon,

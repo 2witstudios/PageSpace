@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
-import { useMobileKeyboard, getKeyboardHeight, isKeyboardOpen } from '@/retained/hooks/useMobileKeyboard';
-import { useEnterToSend } from '@/retained/hooks/useEnterToSend';
+import { useMobileKeyboard, getKeyboardHeight, isKeyboardOpen } from '@/imago/retained/hooks/useMobileKeyboard';
+import { useEnterToSend } from '@/imago/retained/hooks/useEnterToSend';
 
 /** iOS's model (Safari and the Capacitor app, Keyboard resize: None): only the visual viewport shrinks. */
 const viewport = { height: 1024, offsetTop: 0, scale: 1, listeners: [] as (() => void)[] };

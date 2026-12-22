@@ -72,11 +72,7 @@ export function ThemeProvider({
         document.cookie = cookie;
       },
       readCookies: () => document.cookie,
-      // Same-origin in production (pagespace.ai/imago), so classic's
-      // next-themes sees this key. In dev imago (:3006) and classic (:3000)
-      // are separate origins: the cookie is shared (localhost ignores the
-      // port) but this storage is not, so a classic tab can restore its own
-      // stored theme and write it back over imago's choice. Dev only.
+      // Same origin as classic, whose next-themes reads this key.
       writeStorage: (chosen) => {
         try {
           localStorage.setItem(THEME_STORAGE_KEY, chosen);

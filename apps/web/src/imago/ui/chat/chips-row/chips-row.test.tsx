@@ -7,7 +7,7 @@ import { mount, unmountAll } from '../../test-support/dom';
 import { ChipsRow, chipsRowClass } from './chips-row';
 
 const display = vi.hoisted(() => ({ showTokenCounts: true }));
-vi.mock('@/retained/hooks/useDisplayPreferences', () => ({ useDisplayPreferences: () => ({ preferences: display }) }));
+vi.mock('@/imago/retained/hooks/useDisplayPreferences', () => ({ useDisplayPreferences: () => ({ preferences: display }) }));
 
 const rendered = vi.hoisted(() => ({ messages: [] as UIMessage[] }));
 const calls = vi.hoisted(() => ({
@@ -18,37 +18,37 @@ const calls = vi.hoisted(() => ({
   wakeups: [] as unknown[],
 }));
 
-vi.mock('@/retained/components/ai/shared/PlanChip', () => ({
+vi.mock('@/imago/retained/components/ai/shared/PlanChip', () => ({
   PlanChip: (props: unknown) => {
     calls.plan.push(props);
     return null;
   },
 }));
-vi.mock('@/retained/components/ai/shared/TasksDropdown', () => ({
+vi.mock('@/imago/retained/components/ai/shared/TasksDropdown', () => ({
   TasksDropdown: (props: unknown) => {
     calls.tasks.push(props);
     return null;
   },
 }));
-vi.mock('@/retained/components/ai/shared/AiUsageMonitor', () => ({
+vi.mock('@/imago/retained/components/ai/shared/AiUsageMonitor', () => ({
   AiUsageMonitor: (props: unknown) => {
     calls.usage.push(props);
     return null;
   },
 }));
-vi.mock('@/retained/components/ai/shared/wakeups/PendingWakeupsChip', () => ({
+vi.mock('@/imago/retained/components/ai/shared/wakeups/PendingWakeupsChip', () => ({
   PendingWakeupsChip: (props: unknown) => {
     calls.wakeups.push(props);
     return null;
   },
 }));
-vi.mock('@/retained/hooks/useRenderedMessages', () => ({
+vi.mock('@/imago/retained/hooks/useRenderedMessages', () => ({
   useRenderedMessages: (pageId: string, conversationId: string | null) => {
     calls.streams.push([pageId, conversationId]);
     return rendered.messages.map((message) => ({ message }));
   },
 }));
-vi.mock('@/retained-adapters/retained-provider', () => ({
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({
   RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 

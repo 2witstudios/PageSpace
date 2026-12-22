@@ -1,9 +1,9 @@
 'use client';
 
 import { toast } from 'sonner';
-import { SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
-import { post } from '@/retained/lib/auth/auth-fetch';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
+import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
+import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
 import { CreditAmountField } from './CreditAmountField';
 
 /**

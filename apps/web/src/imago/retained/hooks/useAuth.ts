@@ -1,14 +1,14 @@
 'use client';
 
 import { useEffect, useCallback, useRef, useState } from 'react';
-import { useRouter } from '@/retained-adapters/navigation';
-import { useAuthStore, authStoreHelpers } from '@/retained/stores/useAuthStore';
+import { useRouter } from '@/imago/retained-adapters/navigation';
+import { useAuthStore, authStoreHelpers } from '@/imago/retained/stores/useAuthStore';
 import { useTokenRefresh } from './useTokenRefresh';
-import { purgePendingSetups } from '@/retained/lib/orgs/pending-setup';
-import { useOrgReauthStore } from '@/retained/stores/useOrgReauthStore';
-import { post, clearSessionCache } from '@/retained/lib/auth/auth-fetch';
-import { setAppNavigator } from '@/retained/lib/navigation/app-navigator';
-import { getOrCreateDeviceId, getDeviceName } from '@/retained/lib/analytics';
+import { purgePendingSetups } from '@/imago/retained/lib/orgs/pending-setup';
+import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
+import { post, clearSessionCache } from '@/imago/retained/lib/auth/auth-fetch';
+import { setAppNavigator } from '@/imago/retained/lib/navigation/app-navigator';
+import { getOrCreateDeviceId, getDeviceName } from '@/imago/retained/lib/analytics';
 import type { SubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 
 // Module-level flag to prevent concurrent lazy device registration attempts
@@ -78,7 +78,7 @@ export function useAuth(): {
       // device context must never block logout.
       let logoutBody: Record<string, unknown> = {};
       try {
-        const { getPlatformStorage } = await import('@/retained/lib/auth/platform-storage');
+        const { getPlatformStorage } = await import('@/imago/retained/lib/auth/platform-storage');
         const storage = getPlatformStorage();
         const stored = await storage.getStoredSession();
         logoutBody = {
@@ -116,9 +116,9 @@ export function useAuth(): {
       // in a half-logged-out shell.
       if (typeof window !== 'undefined') {
         try {
-          const { hasNativeCapability } = await import('@/retained/lib/capacitor-bridge');
+          const { hasNativeCapability } = await import('@/imago/retained/lib/capacitor-bridge');
           if (hasNativeCapability('secureStore')) {
-            const { getPlatformStorage } = await import('@/retained/lib/auth/platform-storage');
+            const { getPlatformStorage } = await import('@/imago/retained/lib/auth/platform-storage');
             await getPlatformStorage().clearSession();
           }
         } catch (err) {
@@ -143,14 +143,14 @@ export function useAuth(): {
       // Reset to a single /dashboard tab — closeAllTabs() preserves pinned tabs by design,
       // but logout must fully clear session-specific state including pinned tabs.
       try {
-        const { useTabsStore } = await import('@/retained/stores/useTabsStore');
+        const { useTabsStore } = await import('@/imago/retained/stores/useTabsStore');
         useTabsStore.setState({ tabs: [], activeTabId: null });
       } catch {
         // Non-critical — tabs will just show dashboard on next login
       }
 
       try {
-        const { useDriveStore } = await import('@/retained/hooks/useDrive');
+        const { useDriveStore } = await import('@/imago/retained/hooks/useDrive');
         useDriveStore.getState().reset();
       } catch {
         // Non-critical
@@ -166,7 +166,7 @@ export function useAuth(): {
       // dashboard remounts against a warm cache and feeds the old user's
       // payload straight back in before the new fetch lands.
       try {
-        const { useHotkeyStore } = await import('@/retained/stores/useHotkeyStore');
+        const { useHotkeyStore } = await import('@/imago/retained/stores/useHotkeyStore');
         useHotkeyStore.getState().reset();
         const { mutate: globalMutate } = await import('swr');
         await globalMutate('/api/settings/hotkey-preferences', undefined, { revalidate: false });
@@ -253,7 +253,7 @@ export function useAuth(): {
     const registerDevice = async () => {
       try {
         // Skip for Capacitor apps — they handle device tokens via platform-specific mechanisms
-        const { isCapacitorApp } = await import('@/retained/lib/capacitor-bridge');
+        const { isCapacitorApp } = await import('@/imago/retained/lib/capacitor-bridge');
         if (isCapacitorApp()) return;
 
         const deviceId = getOrCreateDeviceId();

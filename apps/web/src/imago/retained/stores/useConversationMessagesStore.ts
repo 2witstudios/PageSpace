@@ -1,20 +1,20 @@
 import { create } from 'zustand';
 import type { UIMessage } from 'ai';
-import { applyStartLoad } from '@/retained/stores/conversationMessages/applyStartLoad';
-import { applyLoad } from '@/retained/stores/conversationMessages/applyLoad';
-import { applyFailLoad } from '@/retained/stores/conversationMessages/applyFailLoad';
-import { applyOptimisticSend } from '@/retained/stores/conversationMessages/applyOptimisticSend';
-import { applyOptimisticSendFailure } from '@/retained/stores/conversationMessages/applyOptimisticSendFailure';
-import { applyOlderPage } from '@/retained/stores/conversationMessages/applyOlderPage';
-import { applyConversationEdit } from '@/retained/stores/conversationMessages/applyConversationEdit';
-import { applyConversationDelete } from '@/retained/stores/conversationMessages/applyConversationDelete';
-import { applyConversationAskUserAnswer } from '@/retained/stores/conversationMessages/applyConversationAskUserAnswer';
-import { applyRemoteUserMessage } from '@/retained/stores/conversationMessages/applyRemoteUserMessage';
-import { applyConfirmedMessage } from '@/retained/stores/conversationMessages/applyConfirmedMessage';
-import { promoteOptimisticSends } from '@/retained/stores/conversationMessages/promoteOptimisticSends';
-import { replayPendingMutations } from '@/retained/stores/conversationMessages/replayPendingMutations';
-import { mergeSnapshotTail } from '@/retained/stores/conversationMessages/mergeSnapshotTail';
-import { advanceRev } from '@/retained/stores/conversationMessages/advanceRev';
+import { applyStartLoad } from '@/imago/retained/stores/conversationMessages/applyStartLoad';
+import { applyLoad } from '@/imago/retained/stores/conversationMessages/applyLoad';
+import { applyFailLoad } from '@/imago/retained/stores/conversationMessages/applyFailLoad';
+import { applyOptimisticSend } from '@/imago/retained/stores/conversationMessages/applyOptimisticSend';
+import { applyOptimisticSendFailure } from '@/imago/retained/stores/conversationMessages/applyOptimisticSendFailure';
+import { applyOlderPage } from '@/imago/retained/stores/conversationMessages/applyOlderPage';
+import { applyConversationEdit } from '@/imago/retained/stores/conversationMessages/applyConversationEdit';
+import { applyConversationDelete } from '@/imago/retained/stores/conversationMessages/applyConversationDelete';
+import { applyConversationAskUserAnswer } from '@/imago/retained/stores/conversationMessages/applyConversationAskUserAnswer';
+import { applyRemoteUserMessage } from '@/imago/retained/stores/conversationMessages/applyRemoteUserMessage';
+import { applyConfirmedMessage } from '@/imago/retained/stores/conversationMessages/applyConfirmedMessage';
+import { promoteOptimisticSends } from '@/imago/retained/stores/conversationMessages/promoteOptimisticSends';
+import { replayPendingMutations } from '@/imago/retained/stores/conversationMessages/replayPendingMutations';
+import { mergeSnapshotTail } from '@/imago/retained/stores/conversationMessages/mergeSnapshotTail';
+import { advanceRev } from '@/imago/retained/stores/conversationMessages/advanceRev';
 import {
   applyEnqueueQueuedSend,
   applyRemoveQueuedSend,
@@ -24,14 +24,14 @@ import {
   applySetQueuedSends,
   MAX_QUEUED_SENDS,
   type QueuedSendsByConversationId,
-} from '@/retained/stores/conversationMessages/applyQueuedSends';
-import { seedEmpty, type ConversationCacheEntry, type ConversationMessagesById } from '@/retained/stores/conversationMessages/seedEmpty';
+} from '@/imago/retained/stores/conversationMessages/applyQueuedSends';
+import { seedEmpty, type ConversationCacheEntry, type ConversationMessagesById } from '@/imago/retained/stores/conversationMessages/seedEmpty';
 
 export { MAX_QUEUED_SENDS };
 export type { QueuedSendsByConversationId };
-import type { MessageEditPayload } from '@/retained/lib/ai/streams/applyMessageEdit';
-import { noteComposedHere } from '@/retained/stores/conversationMessages/composedHere';
-import { revertAskUserAnswer, type AskUserAnswerPayload, type AskUserAnswerRevertPayload } from '@/retained/lib/ai/streams/applyAskUserAnswer';
+import type { MessageEditPayload } from '@/imago/retained/lib/ai/streams/applyMessageEdit';
+import { noteComposedHere } from '@/imago/retained/stores/conversationMessages/composedHere';
+import { revertAskUserAnswer, type AskUserAnswerPayload, type AskUserAnswerRevertPayload } from '@/imago/retained/lib/ai/streams/applyAskUserAnswer';
 
 export type { ConversationCacheEntry, ConversationMessagesById };
 

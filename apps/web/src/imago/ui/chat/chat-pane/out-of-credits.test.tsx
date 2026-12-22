@@ -3,16 +3,16 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '../../test-support/dom';
-import { useChatErrorStore } from '@/retained/stores/useChatErrorStore';
-import type { AIErrorCause } from '@/retained/lib/ai/shared/aiErrorCause';
-import { monthlyCreditsPhrase } from '@/retained/lib/subscription/credits';
+import { useChatErrorStore } from '@/imago/retained/stores/useChatErrorStore';
+import type { AIErrorCause } from '@/imago/retained/lib/ai/shared/aiErrorCause';
+import { monthlyCreditsPhrase } from '@/imago/retained/lib/subscription/credits';
 import { OUT_OF_CREDITS_COPY, OutOfCreditsAlert, PLAN_HREF, UPGRADE_TO_PRO_LABEL } from './out-of-credits';
 
 const cause = (code: AIErrorCause['code'], message = ''): AIErrorCause => ({ code, httpStatus: null, message, retryable: false });
 
 const billing = vi.hoisted(() => ({ channel: 'stripe' as 'stripe' | 'apple' | 'none' }));
 
-vi.mock('@/retained/hooks/useBillingVisibility', () => ({
+vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   useBillingVisibility: () => ({
     channel: billing.channel,
     showBilling: billing.channel === 'stripe',
@@ -20,11 +20,11 @@ vi.mock('@/retained/hooks/useBillingVisibility', () => ({
   }),
 }));
 
-vi.mock('@/retained/components/billing/BuyCreditsButton', () => ({
+vi.mock('@/imago/retained/components/billing/BuyCreditsButton', () => ({
   BuyCreditsButton: () => <button type="button">Buy credits</button>,
 }));
 
-vi.mock('@/retained-adapters/link', () => ({
+vi.mock('@/imago/retained-adapters/link', () => ({
   default: (props: { href: string; className?: string; children?: ReactNode }) => (
     <a href={`/imago${props.href}`} className={props.className}>{props.children}</a>
   ),

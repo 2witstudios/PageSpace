@@ -1,7 +1,7 @@
 'use client';
 
-import { useAuth } from '@/retained/hooks/useAuth';
-import { TaskListView } from '@/ui/tasks/task-list-view/task-list-view';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { TaskListView } from '@/imago/ui/tasks/task-list-view/task-list-view';
 import type { PageTypeProps } from './shared';
 
 /**

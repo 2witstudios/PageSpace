@@ -3,11 +3,11 @@
 import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { detectLanguageFromFilename } from '@pagespace/lib/utils/language-detection';
-import { ToolbarStrip } from '@/ui/frame/toolbar-strip/toolbar-strip';
-import { CodeLanguageSelect } from '@/retained/components/layout/middle-content/page-views/code/CodeLanguageSelect';
+import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
+import { CodeLanguageSelect } from '@/imago/retained/components/layout/middle-content/page-views/code/CodeLanguageSelect';
 import { SaveStatus, type PageTypeProps } from './shared';
 
-const CodePageView = dynamic(() => import('@/retained/components/layout/middle-content/page-views/code/CodePageView'), { ssr: false });
+const CodePageView = dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/code/CodePageView'), { ssr: false });
 
 /**
  * A code page in the v3 middle (C-Files-Code): the Page tools strip with the Language select

@@ -2,7 +2,7 @@
 
 import useSWR from 'swr';
 import { extractPageUrls } from '@pagespace/lib/links/page-url-parser';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 export interface LinkPreviewData {
   id: string;

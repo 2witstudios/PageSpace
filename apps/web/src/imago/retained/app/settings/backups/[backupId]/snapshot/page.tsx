@@ -1,12 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from '@/retained-adapters/navigation';
+import { useRouter } from '@/imago/retained-adapters/navigation';
 import useSWR from 'swr';
 import { Loader2 } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import type { SnapshotPageNode } from '@/retained-adapters/ui-contracts';
+import { Button } from '@/imago/retained/components/ui/button';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import type { SnapshotPageNode } from '@/imago/retained-adapters/ui-contracts';
 import { flattenTree, type FlatSnapshotNode } from './utils';
 import { SnapshotPane, type SnapshotMeta } from './SnapshotPane';
 import { SnapshotReader } from './SnapshotReader';

@@ -4,7 +4,7 @@ import { CSSProperties, ReactNode } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { UniqueIdentifier } from "@dnd-kit/core";
-import { Projection } from "@/retained/lib/tree/sortable-tree";
+import { Projection } from "@/imago/retained/lib/tree/sortable-tree";
 
 interface HandleProps {
   ref: (element: HTMLElement | null) => void;

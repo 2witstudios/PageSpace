@@ -1,13 +1,13 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { ToolbarStrip } from '@/ui/frame/toolbar-strip/toolbar-strip';
-import { renderIconButton } from '@/ui/components/icon-button/icon-button.render';
-import { Popover, PopoverContent, PopoverTrigger } from '@/retained/components/ui/popover';
-import type { SheetToolsControls } from '@/retained/components/layout/middle-content/page-views/sheet/SheetView';
+import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
+import { renderIconButton } from '@/imago/ui/components/icon-button/icon-button.render';
+import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
+import type { SheetToolsControls } from '@/imago/retained/components/layout/middle-content/page-views/sheet/SheetView';
 import { SaveStatus, type PageTypeProps } from './shared';
 
-const SheetView = dynamic(() => import('@/retained/components/layout/middle-content/page-views/sheet/SheetView'), { ssr: false });
+const SheetView = dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/sheet/SheetView'), { ssr: false });
 
 /**
  * The sheet's Page tools strip (C-Files-Sheet): size, Undo, Redo and save status. The

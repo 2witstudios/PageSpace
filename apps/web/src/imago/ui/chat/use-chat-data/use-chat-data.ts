@@ -12,8 +12,8 @@
 import { useEffect, useRef } from 'react';
 import useSWR from 'swr';
 import useSWRInfinite from 'swr/infinite';
-import { useApiClient } from '@/api/swr-provider';
-import { getUiState, useUiState } from '@/ui/store/store';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { getUiState, useUiState } from '@/imago/ui/store/store';
 import { isStreaming } from '../chat-plugin';
 import { imagoPageIdOf } from '../chat-agents/chat-agents';
 import type { AgentConversation, ChatMessage, ConversationsPage, MessagesPage } from '../chat-model/chat';

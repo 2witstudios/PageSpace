@@ -1,6 +1,6 @@
 'use client';
 
-import AgentsSurface from '@/retained/components/agents/AgentsSurface';
+import AgentsSurface from '@/imago/retained/components/agents/AgentsSurface';
 import { RetainedSurface } from './retained-provider';
 
 /**

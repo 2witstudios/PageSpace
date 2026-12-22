@@ -3,9 +3,9 @@
 import { memo, type ReactNode } from 'react';
 import { format, isPast, isToday, differenceInDays } from 'date-fns';
 import { ChevronRight, AlertCircle } from 'lucide-react';
-import { Checkbox } from '@/retained/components/ui/checkbox';
-import { cn } from '@/retained/lib/utils';
-import { PRIORITY_CONFIG } from '@/retained/components/layout/middle-content/page-views/task-list/task-list-types';
+import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { cn } from '@/imago/retained/lib/utils';
+import { PRIORITY_CONFIG } from '@/imago/retained/components/layout/middle-content/page-views/task-list/task-list-types';
 import type { Task } from './types';
 import { getStatusDisplay, getAssigneeText } from './task-helpers';
 

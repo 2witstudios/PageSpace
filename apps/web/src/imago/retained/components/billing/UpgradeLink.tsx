@@ -1,8 +1,8 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import Link from '@/retained-adapters/link';
-import { useBillingVisibility, type BillingChannel } from '@/retained/hooks/useBillingVisibility';
+import Link from '@/imago/retained-adapters/link';
+import { useBillingVisibility, type BillingChannel } from '@/imago/retained/hooks/useBillingVisibility';
 
 interface UpgradeLinkProps {
   href: string;

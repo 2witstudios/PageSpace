@@ -1,11 +1,11 @@
 import { create } from 'zustand';
-import { getHotkeyDefinition } from '@/retained/lib/hotkeys/registry';
+import { getHotkeyDefinition } from '@/imago/retained/lib/hotkeys/registry';
 import {
   isMacPlatform,
   isUsableBinding,
   resolveEventKey,
   splitBinding,
-} from '@/retained/lib/hotkeys/binding';
+} from '@/imago/retained/lib/hotkeys/binding';
 
 interface HotkeyBinding {
   hotkeyId: string;

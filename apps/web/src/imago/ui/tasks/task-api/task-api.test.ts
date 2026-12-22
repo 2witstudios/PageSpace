@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ApiError } from '@/api/errors';
+import { ApiError } from '@/imago/api/errors';
 import {
   createTask,
   deleteTask,
@@ -20,7 +20,7 @@ import {
   taskPaths,
   updateTask,
 } from './task-api';
-import { fakeWeb } from '@/ui/test-support/fake-web';
+import { fakeWeb } from '@/imago/ui/test-support/fake-web';
 import { seededConfigs, statusConfig, taskItem, taskListResponse } from '../task-model/fixtures';
 import type { DriveTaskResponse } from '../task-model/task';
 import { statusesFrom } from '../task-model/from-api';

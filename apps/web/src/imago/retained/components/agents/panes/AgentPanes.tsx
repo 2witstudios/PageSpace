@@ -51,10 +51,10 @@ import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 import type { Cache } from 'swr';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
-import { ApiRequestError, fetchWithAuth, post, del } from '@/retained/lib/auth/auth-fetch';
-import { useAgentWorkspaceStore } from '@/retained/stores/agent-workspace/useAgentWorkspaceStore';
-import { useAgentSurfaceStore } from '@/retained/stores/agents/useAgentSurfaceStore';
-import { useWorkspaceLayoutSync } from '@/retained/stores/agent-workspace/useWorkspaceLayoutSync';
+import { ApiRequestError, fetchWithAuth, post, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
+import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
+import { useWorkspaceLayoutSync } from '@/imago/retained/stores/agent-workspace/useWorkspaceLayoutSync';
 import {
   conversationDirectoryOf,
   indexTargets,
@@ -62,18 +62,18 @@ import {
   nodeShowing,
   paneNodesOf,
   titleOf,
-} from '@/retained/stores/agent-workspace/workspace-tree-view';
+} from '@/imago/retained/stores/agent-workspace/workspace-tree-view';
 import { findNode, type PaneNode } from '@pagespace/lib/agent-workspaces/workspace-node';
-import { usePageAgents } from '@/retained/hooks/page-agents/usePageAgents';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { useConversationActiveStream } from '@/retained/hooks/useActiveStream';
-import { AISelector } from '@/retained/components/ai/shared';
-import { useConversations } from '@/retained/lib/ai/shared/hooks/useConversations';
-import { useAgentConfig } from '@/retained/lib/ai/shared/hooks/useAgentConfig';
-import { useAgentSettingsSaveState } from '@/retained/lib/ai/shared/hooks/useAgentSettingsSaveState';
-import { useProviderSettings } from '@/retained/lib/ai/shared/hooks/useProviderSettings';
-import { PageAgentHistoryTab, PageAgentSettingsTab, type PageAgentSettingsTabRef } from '@/retained/components/ai/page-agents';
-import { buildAgentSelectionUrl } from '@/retained/lib/agents/agent-selection';
+import { usePageAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useConversationActiveStream } from '@/imago/retained/hooks/useActiveStream';
+import { AISelector } from '@/imago/retained/components/ai/shared';
+import { useConversations } from '@/imago/retained/lib/ai/shared/hooks/useConversations';
+import { useAgentConfig } from '@/imago/retained/lib/ai/shared/hooks/useAgentConfig';
+import { useAgentSettingsSaveState } from '@/imago/retained/lib/ai/shared/hooks/useAgentSettingsSaveState';
+import { useProviderSettings } from '@/imago/retained/lib/ai/shared/hooks/useProviderSettings';
+import { PageAgentHistoryTab, PageAgentSettingsTab, type PageAgentSettingsTabRef } from '@/imago/retained/components/ai/page-agents';
+import { buildAgentSelectionUrl } from '@/imago/retained/lib/agents/agent-selection';
 import EndSessionDialog from '../EndSessionDialog';
 import { useResolvedAgent } from '../useResolvedAgent';
 import { useSessionRecord } from '../useSessionRecord';
@@ -101,7 +101,7 @@ import {
 } from './workspace-conversations';
 import PaneChat from './PaneChat';
 import PagePaneView from './PagePaneView';
-import { PortsPane } from '@/retained/components/dev-preview/PortsPane';
+import { PortsPane } from '@/imago/retained/components/dev-preview/PortsPane';
 import Shell from '../shell/Shell';
 
 export interface AgentPanesProps {

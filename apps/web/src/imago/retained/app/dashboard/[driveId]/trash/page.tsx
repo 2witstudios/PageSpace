@@ -1,8 +1,8 @@
 'use client';
 
-import { useParams, useRouter, useSearchParams } from '@/retained-adapters/navigation';
-import { TrashView } from '@/ui/tools/trash/trash-view';
-import { trashFilterFrom } from '@/ui/tools/trash/trash-model';
+import { useParams, useRouter, useSearchParams } from '@/imago/retained-adapters/navigation';
+import { TrashView } from '@/imago/ui/tools/trash/trash-view';
+import { trashFilterFrom } from '@/imago/ui/tools/trash/trash-model';
 
 /** The trash middle; the Trash pane beside it (its Type filter) is the shell's. */
 export default function TrashPage() {

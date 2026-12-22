@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { useChatErrorStore } from '@/retained/stores/useChatErrorStore';
-import { parseLegacyErrorMessage } from '@/retained/lib/ai/shared/parseLegacyErrorMessage';
-import { isAIErrorCause, type AIErrorCause } from '@/retained/lib/ai/shared/aiErrorCause';
+import { useChatErrorStore } from '@/imago/retained/stores/useChatErrorStore';
+import { parseLegacyErrorMessage } from '@/imago/retained/lib/ai/shared/parseLegacyErrorMessage';
+import { isAIErrorCause, type AIErrorCause } from '@/imago/retained/lib/ai/shared/aiErrorCause';
 
 export interface UseChatErrorCauseResult {
   cause: AIErrorCause | null;

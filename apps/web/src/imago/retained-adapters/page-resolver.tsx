@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { usePage } from '@/ui/files/page-object/page-object';
-import { renderLoadingState, renderErrorState, edgeOf } from '@/ui/frame/edge-state/edge-state.render';
+import { useRouter } from '@/imago/routing/navigation';
+import { usePage } from '@/imago/ui/files/page-object/page-object';
+import { renderLoadingState, renderErrorState, edgeOf } from '@/imago/ui/frame/edge-state/edge-state.render';
 import { renderPageUnavailable } from './page-unavailable';
 
 /** Resolve citations through the permission-filtered API, never the current drive. */

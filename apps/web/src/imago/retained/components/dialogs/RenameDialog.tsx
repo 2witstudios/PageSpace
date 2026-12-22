@@ -6,11 +6,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/retained/components/ui/dialog";
-import { Button } from "@/retained/components/ui/button";
-import { Input } from "@/retained/components/ui/input";
-import { Label } from "@/retained/components/ui/label";
-import { useEditingSession } from "@/retained/stores/useEditingSession";
+} from "@/imago/retained/components/ui/dialog";
+import { Button } from "@/imago/retained/components/ui/button";
+import { Input } from "@/imago/retained/components/ui/input";
+import { Label } from "@/imago/retained/components/ui/label";
+import { useEditingSession } from "@/imago/retained/stores/useEditingSession";
 
 interface RenameDialogProps {
   isOpen: boolean;

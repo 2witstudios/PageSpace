@@ -19,8 +19,8 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import useSWR, { type KeyedMutator } from 'swr';
-import { useApiClient } from '@/api/swr-provider';
-import { useSocketEvent } from '@/realtime/realtime-provider';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { useSocketEvent } from '@/imago/realtime/realtime-provider';
 import type { ChannelThread, DirectThread, MessageThread, SidebarBadges } from '../message-model/message';
 import { applyInboxEvent, concerns, inboxEventOf, type ThreadScope } from '../inbox-event/inbox-event';
 import { fetchChannels, fetchDirectThreads, fetchDriveChannels, messagePaths } from '../messages-api/messages-api';

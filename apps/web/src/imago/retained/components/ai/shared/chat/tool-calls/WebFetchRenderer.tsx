@@ -2,7 +2,7 @@
 
 import React, { memo, useMemo } from 'react';
 import { Globe, ExternalLink } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { markdownToHtml, sanitizeHtmlAllowlist } from './content-utils';
 
 interface WebFetchRendererProps {

@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter, usePathname } from '@/retained-adapters/navigation';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
+import { useRouter, usePathname } from '@/imago/retained-adapters/navigation';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,9 +11,9 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
+} from '@/imago/retained/components/ui/dropdown-menu';
 import { Coins, CreditCard, Loader2 } from 'lucide-react';
-import { post } from '@/retained/lib/auth/auth-fetch';
+import { post } from '@/imago/retained/lib/auth/auth-fetch';
 import {
   CREDIT_PACK_LIST,
   centsFromCredits,
@@ -25,14 +25,14 @@ import {
   validateTopupCredits,
   CREDIT_TOPUP_MIN_CREDITS,
   CREDIT_TOPUP_MAX_CREDITS,
-} from '@/retained/lib/subscription/credits';
+} from '@/imago/retained/lib/subscription/credits';
 
 const TOPUP_MIN_CENTS = centsFromCredits(CREDIT_TOPUP_MIN_CREDITS);
 const TOPUP_MAX_CENTS = centsFromCredits(CREDIT_TOPUP_MAX_CREDITS);
-import { useBillingVisibility } from '@/retained/hooks/useBillingVisibility';
-import { useCreditBalance } from '@/retained/hooks/useCreditBalance';
-import { useAppleProducts } from '@/retained/hooks/useAppleProducts';
-import { purchaseResultMessage } from '@/retained/lib/iap/apple-store-core';
+import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
+import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
+import { useAppleProducts } from '@/imago/retained/hooks/useAppleProducts';
+import { purchaseResultMessage } from '@/imago/retained/lib/iap/apple-store-core';
 
 interface BuyCreditsButtonProps {
   /** Visual variant for the trigger button. */
@@ -260,7 +260,7 @@ function AppleBuyCreditsButton({
     setBuying(productId);
     setNotice(null);
     try {
-      const { purchaseAppleProduct } = await import('@/retained/lib/iap/apple-store');
+      const { purchaseAppleProduct } = await import('@/imago/retained/lib/iap/apple-store');
       setNotice(purchaseResultMessage(await purchaseAppleProduct(productId)));
     } catch (err) {
       // e.g. a stale chunk after a deploy — the iOS shell loads the remote web app.

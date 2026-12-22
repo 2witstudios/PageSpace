@@ -1,7 +1,7 @@
 'use client';
 
 import { startAuthentication, WebAuthnAbortService } from '@simplewebauthn/browser';
-import { post } from '@/retained/lib/auth/auth-fetch';
+import { post } from '@/imago/retained/lib/auth/auth-fetch';
 
 /**
  * Shared WebAuthn-attempt-then-magic-link-fallback flow (Phase 8 credential

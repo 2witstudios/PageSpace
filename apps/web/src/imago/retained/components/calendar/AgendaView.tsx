@@ -10,11 +10,11 @@ import {
   isTomorrow,
   isYesterday,
 } from 'date-fns';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { MapPin, Clock, Users, ExternalLink, Calendar, Zap } from 'lucide-react';
-import Link from '@/retained-adapters/link';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
-import { Badge } from '@/retained/components/ui/badge';
+import Link from '@/imago/retained-adapters/link';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { Badge } from '@/imago/retained/components/ui/badge';
 import { withAgentMarker } from '@pagespace/lib/auth/agent/display-name';
 import {
   CalendarEvent,

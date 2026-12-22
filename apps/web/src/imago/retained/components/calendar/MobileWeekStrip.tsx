@@ -10,7 +10,7 @@ import {
   format,
   isSameMonth,
 } from 'date-fns';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { ChevronDown } from 'lucide-react';
 import {
   CalendarEvent,

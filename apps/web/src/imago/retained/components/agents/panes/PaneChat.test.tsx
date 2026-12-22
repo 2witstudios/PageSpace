@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 
 const resolved = vi.hoisted(() => ({
   current: { agent: null as { id: string } | null, isLoading: false, error: undefined as Error | undefined, retry: () => {} },

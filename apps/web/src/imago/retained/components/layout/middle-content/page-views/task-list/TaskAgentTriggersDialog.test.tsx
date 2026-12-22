@@ -4,7 +4,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { SWRConfig } from 'swr';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { TaskAgentTriggersDialog } from './TaskAgentTriggersDialog';
 
 type TriggerFixture = {
@@ -29,7 +29,7 @@ const spies = vi.hoisted(() => ({
   del: vi.fn(),
 }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: spies.fetchWithAuth,
   put: spies.put,
   del: spies.del,

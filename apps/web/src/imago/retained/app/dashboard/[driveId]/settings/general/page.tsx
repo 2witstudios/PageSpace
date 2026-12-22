@@ -1,28 +1,28 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { useParams, useRouter } from '@/retained-adapters/navigation';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
-import { Skeleton } from '@/retained/components/ui/skeleton';
+import { useParams, useRouter } from '@/imago/retained-adapters/navigation';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
 import { Shield, Loader2, Home } from 'lucide-react';
-import Link from '@/retained-adapters/link';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import type { TreePage } from '@/retained/hooks/usePageTree';
-import { usePageTree } from '@/retained/hooks/usePageTree';
-import { findNodeAndParent } from '@/retained/lib/tree/tree-utils';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { PagePickerPopover } from '@/retained/components/common/PagePickerPopover';
-import { OrgDriveCard } from '@/retained/components/drives/OrgDriveCard';
+import Link from '@/imago/retained-adapters/link';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import type { TreePage } from '@/imago/retained/hooks/usePageTree';
+import { usePageTree } from '@/imago/retained/hooks/usePageTree';
+import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { PagePickerPopover } from '@/imago/retained/components/common/PagePickerPopover';
+import { OrgDriveCard } from '@/imago/retained/components/drives/OrgDriveCard';
 import { toast } from 'sonner';
-import { fetchWithAuth, patch } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
 import { homeDriveActionError } from '@pagespace/lib/services/drive-guards';
 import useSWR from 'swr';
-import { SettingsGroup, SettingsRow, SettingsScreen, SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
-import { DriveAppearanceSection } from '@/ui/settings/drive-appearance/drive-appearance-section';
-import { ImagoAccessSection } from '@/ui/settings/imago-access/imago-access-section';
+import { SettingsGroup, SettingsRow, SettingsScreen, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
+import { DriveAppearanceSection } from '@/imago/ui/settings/drive-appearance/drive-appearance-section';
+import { ImagoAccessSection } from '@/imago/ui/settings/imago-access/imago-access-section';
 
 interface DriveMember {
   id: string;

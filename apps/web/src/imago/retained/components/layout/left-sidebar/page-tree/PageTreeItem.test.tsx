@@ -2,24 +2,24 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import type { TreePage } from '@/retained/hooks/usePageTree';
+import type { TreePage } from '@/imago/retained/hooks/usePageTree';
 import { PageTreeItem, type PageTreeItemProps } from './PageTreeItem';
 
-vi.mock('@/retained-adapters/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/retained-adapters/navigation')>()),
+vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/imago/retained-adapters/navigation')>()),
   useParams: () => ({ driveId: 'drive-1' }),
 }));
-vi.mock('@/retained/hooks/useFavorites', () => ({
+vi.mock('@/imago/retained/hooks/useFavorites', () => ({
   useFavorites: () => ({ addFavorite: vi.fn(), removeFavorite: vi.fn(), isFavorite: () => false }),
 }));
-vi.mock('@/retained/components/common/PageViewers', () => ({ PageViewersInline: () => null }));
-vi.mock('@/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({ ShareDialog: () => null }));
-vi.mock('@/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: () => null }));
-vi.mock('@/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: () => null }));
-vi.mock('@/retained/components/dialogs/RenameDialog', () => ({
+vi.mock('@/imago/retained/components/common/PageViewers', () => ({ PageViewersInline: () => null }));
+vi.mock('@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({ ShareDialog: () => null }));
+vi.mock('@/imago/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: () => null }));
+vi.mock('@/imago/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: () => null }));
+vi.mock('@/imago/retained/components/dialogs/RenameDialog', () => ({
   RenameDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Rename dialog</p> : null),
 }));
-vi.mock('@/retained/components/dialogs/DeletePageDialog', () => ({
+vi.mock('@/imago/retained/components/dialogs/DeletePageDialog', () => ({
   DeletePageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Trash dialog</p> : null),
 }));
 

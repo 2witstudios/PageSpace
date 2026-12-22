@@ -139,9 +139,9 @@ run_db_test_suite() {
     fi
 }
 
-# apps/imago keeps its DB-backed suites (*.integration.test.ts) out of its
-# default vitest config; they run through its `test:integration` script, as
-# ci.yml runs them.
+# Imago (apps/web/src/imago) keeps its DB-backed suites (*.integration.test.ts)
+# out of its default vitest config; they run through web's
+# `test:imago:integration` script, as ci.yml runs them.
 run_integration_test_suite() {
     local name="$1"
     local filter="$2"
@@ -150,7 +150,7 @@ run_integration_test_suite() {
     TOTAL=$((TOTAL + 1))
     echo -e "${YELLOW}▶ Running: ${name}${NC}"
 
-    if bun run --filter "$filter" test:integration -- "$path" --reporter=dot 2>&1; then
+    if bun run --filter "$filter" test:imago:integration -- "$path" --reporter=dot 2>&1; then
         echo -e "${GREEN}✓ ${name} passed${NC}"
         echo ""
     else
@@ -346,18 +346,17 @@ run_test_suite "Agent Session Access (drive members only, unknown is never a gra
 run_db_test_suite "GDPR Export of Imago Drive Access (the user's own rows only)" "@pagespace/lib" "src/compliance/export/__tests__/imago-drive-access-export.integration.test.ts"
 
 # =============================================================================
-# Imago App Boundaries (apps/imago: same-origin app on classic's session)
+# Imago App Boundaries (apps/web/src/imago: classic's session and origin)
 # =============================================================================
 echo "🖼️ Imago App"
 echo "------------"
 
-run_test_suite "Imago Middleware (flag gate, session-cookie gate, prefetch matcher, redirect origin)" "@pagespace/imago" "src/middleware.test.ts"
-run_test_suite "Imago CSP & Security Headers" "@pagespace/imago" "src/middleware/security-headers.test.ts"
-run_test_suite "Imago Sign-in URL (return-path sanitiser, configured origin)" "@pagespace/imago" "src/lib/auth/sign-in-url.test.ts"
-run_test_suite "Imago getViewer (session validation, redirect to sign-in)" "@pagespace/imago" "src/lib/auth/get-viewer.test.ts"
-run_integration_test_suite "Imago getViewer against the real session service" "@pagespace/imago" "src/lib/auth/get-viewer.integration.test.ts"
-run_test_suite "Imago API Client (CSRF token, sign-in on 401)" "@pagespace/imago" "src/api/client.test.ts"
-run_test_suite "Imago Socket Token" "@pagespace/imago" "src/realtime/socket-token.test.ts"
+run_test_suite "Imago Middleware (flag gate, session-cookie gate, prefetch matcher, redirect origin, headers)" "web" "src/imago/middleware.test.ts"
+run_test_suite "Imago Sign-in URL (return-path sanitiser, configured origin)" "web" "src/imago/lib/auth/sign-in-url.test.ts"
+run_test_suite "Imago getViewer (session validation, redirect to sign-in)" "web" "src/imago/lib/auth/get-viewer.test.ts"
+run_integration_test_suite "Imago getViewer against the real session service" "web" "src/imago/lib/auth/get-viewer.integration.test.ts"
+run_test_suite "Imago API Client (CSRF token, sign-in on 401)" "web" "src/imago/api/client.test.ts"
+run_test_suite "Imago Socket Token" "web" "src/imago/realtime/socket-token.test.ts"
 run_test_suite "Classic Sign-in next= Allow-list (/imago only as a safe path)" "web" "src/lib/auth/__tests__/resolve-signin-next.test.ts"
 
 # =============================================================================

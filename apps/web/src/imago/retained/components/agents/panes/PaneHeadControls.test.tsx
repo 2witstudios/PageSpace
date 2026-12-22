@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { act } from 'react';
 import { afterEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
-import { useAgentPaneRequestStore } from '@/retained/stores/agent-workspace/useAgentPaneRequestStore';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { useAgentPaneRequestStore } from '@/imago/retained/stores/agent-workspace/useAgentPaneRequestStore';
 import { usePaneRequest } from './PaneHeadControls';
 
 afterEach(unmountAll);

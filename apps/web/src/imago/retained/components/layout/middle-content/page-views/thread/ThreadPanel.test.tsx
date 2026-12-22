@@ -4,14 +4,14 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { SWRConfig } from 'swr';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { ThreadPanel, type ThreadPanelProps } from './ThreadPanel';
 
 const spies = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
 }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: spies.fetchWithAuth,
   post: vi.fn(),
   patch: vi.fn(),
@@ -19,24 +19,24 @@ vi.mock('@/retained/lib/auth/auth-fetch', () => ({
 }));
 
 // The composer is covered by its own tests; here it only has to show the label it was given.
-vi.mock('@/retained/components/shared/MessageInput', () => ({
+vi.mock('@/imago/retained/components/shared/MessageInput', () => ({
   MessageInput: (props: { alsoSendToParentLabel?: string; placeholder?: string }) =>
     createElement('div', { 'data-testid': 'composer' }, props.alsoSendToParentLabel ?? 'no-label'),
 }));
 
 // Rich text, link previews, attachments, reactions and hover actions are rendered by their own
 // components; here they only need to stand in so the thread's own markup can be asserted.
-vi.mock('@/retained/components/messages/RichText', () => ({
+vi.mock('@/imago/retained/components/messages/RichText', () => ({
   RichText: (props: { content: string }) => createElement('span', null, props.content),
   addHardLineBreaks: (content: string) => content,
 }));
-vi.mock('@/retained/components/messages/MessageLinkPreviews', () => ({ MessageLinkPreviews: () => null }));
-vi.mock('@/retained/components/shared/MessageAttachments', () => ({ MessageAttachments: () => null }));
-vi.mock('@/retained/components/shared/MessageReactions', () => ({ MessageReactions: () => null }));
-vi.mock('@/retained/components/shared/MessageHoverToolbar', () => ({ MessageHoverToolbar: () => null }));
+vi.mock('@/imago/retained/components/messages/MessageLinkPreviews', () => ({ MessageLinkPreviews: () => null }));
+vi.mock('@/imago/retained/components/shared/MessageAttachments', () => ({ MessageAttachments: () => null }));
+vi.mock('@/imago/retained/components/shared/MessageReactions', () => ({ MessageReactions: () => null }));
+vi.mock('@/imago/retained/components/shared/MessageHoverToolbar', () => ({ MessageHoverToolbar: () => null }));
 
 const keyboard = vi.hoisted(() => ({ isOpen: false, height: 0 }));
-vi.mock('@/retained/hooks/useMobileKeyboard', () => ({
+vi.mock('@/imago/retained/hooks/useMobileKeyboard', () => ({
   useMobileKeyboard: () => keyboard,
 }));
 

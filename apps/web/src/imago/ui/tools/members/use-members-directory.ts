@@ -1,8 +1,8 @@
 'use client';
 
 import useSWR from 'swr';
-import { useApiClient } from '@/api/swr-provider';
-import { useSocketEvent } from '@/realtime/realtime-provider';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { useSocketEvent } from '@/imago/realtime/realtime-provider';
 import { fetchMembersDirectory } from './members-api';
 
 /** The same member events the roster listens to: an invite, a removal or a role change refreshes the names. */

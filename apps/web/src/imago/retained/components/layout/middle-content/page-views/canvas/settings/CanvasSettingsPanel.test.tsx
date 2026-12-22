@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
-import { useSettingsSubnavStore } from '@/ui/files/settings-subnav/settings-subnav-store';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { useSettingsSubnavStore } from '@/imago/ui/files/settings-subnav/settings-subnav-store';
 import { CanvasSettingsPanel } from './CanvasSettingsPanel';
 
 const navigation = vi.hoisted(() => ({ category: null as string | null, replace: vi.fn() }));
 
-vi.mock('@/retained-adapters/navigation', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({
   usePathname: () => '/d1/files/p1',
   useRouter: () => ({ replace: navigation.replace }),
   useSearchParams: () => new URLSearchParams(navigation.category === null ? 'tab=settings' : `tab=settings&category=${navigation.category}`),

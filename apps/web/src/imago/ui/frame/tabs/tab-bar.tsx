@@ -19,7 +19,7 @@ import { objectMenuLabel, type ObjectMenuGroups } from '../../components/object-
 import { useObjectMenu } from '../../components/object-menu/use-object-menu';
 import { MenuAnchor } from '../../components/object-menu/menu-anchor';
 import { TAB_MENU_LABELS, roveTabIndex, tabMenuItems, type TabMenuItem } from './tabs-menu-model';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/routing/navigation';
 import useSWR from 'swr';
 import { pageTypeIcons } from '../../components/page-type-icon/page-type-icon';
 import { useImagoPageId } from '../../chat/use-chat-data/use-chat-data';

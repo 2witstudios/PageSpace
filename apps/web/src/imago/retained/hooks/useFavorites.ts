@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { post, del, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import type { FavoriteItem } from '@/retained-adapters/ui-contracts';
+import { post, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import type { FavoriteItem } from '@/imago/retained-adapters/ui-contracts';
 
 interface FavoritesState {
   // Raw favorites data from API

@@ -21,18 +21,18 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Card, CardContent } from '@/retained/components/ui/card';
-import { Badge } from '@/retained/components/ui/badge';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Checkbox } from '@/retained/components/ui/checkbox';
-import { ScrollArea } from '@/retained/components/ui/scroll-area';
+import { Card, CardContent } from '@/imago/retained/components/ui/card';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { ScrollArea } from '@/imago/retained/components/ui/scroll-area';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
+} from '@/imago/retained/components/ui/dropdown-menu';
 import {
   MoreHorizontal,
   Pencil,
@@ -42,8 +42,8 @@ import {
   Plus,
   Zap,
 } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import { compareByPagePosition } from '@/retained/services/api/task-ordering';
+import { cn } from '@/imago/retained/lib/utils';
+import { compareByPagePosition } from '@/imago/retained/services/api/task-ordering';
 import {
   TaskItem,
   TaskStatusConfig,

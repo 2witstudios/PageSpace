@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { MouseEvent, ReactNode } from 'react';
 import type { IconName } from '../../components/icon/icon-names';
 import { unreadName, type RailPlace } from '../rail/rail-items';

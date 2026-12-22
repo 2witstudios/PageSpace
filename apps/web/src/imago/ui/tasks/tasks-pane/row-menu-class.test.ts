@@ -9,7 +9,7 @@ import { taskSiblingsLinkClass, taskSiblingsRowClass } from './task-siblings-cla
 import { taskGlanceRowClass, taskListLinkClass, taskListRowClass, taskRowLinkClass } from './tasks-pane-class';
 import { paneRowClass, paneRowLinkClass } from '../../files/files-pane/pane-groups';
 
-const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../app');
+const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../../app/(imago)');
 const appRoot = join(appDir, '..', '..');
 
 const compile = async (classes: readonly string[]): Promise<string> => {

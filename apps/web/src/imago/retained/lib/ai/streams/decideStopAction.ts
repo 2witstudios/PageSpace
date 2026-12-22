@@ -1,4 +1,4 @@
-import type { ActiveStream } from '@/retained/lib/ai/streams/selectActiveStream';
+import type { ActiveStream } from '@/imago/retained/lib/ai/streams/selectActiveStream';
 
 /**
  * What the SERVER-side abort should name. The local `stop()` is not modelled here: callers run

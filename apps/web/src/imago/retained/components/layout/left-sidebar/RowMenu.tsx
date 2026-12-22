@@ -2,23 +2,23 @@
 
 import { Fragment, type ComponentType, type ReactNode } from 'react';
 import { MoreHorizontal } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
-} from '@/retained/components/ui/context-menu';
+} from '@/imago/retained/components/ui/context-menu';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
-import { useTouchDevice } from '@/retained/hooks/useTouchDevice';
-import { cn } from '@/retained/lib/utils';
+} from '@/imago/retained/components/ui/dropdown-menu';
+import { useTouchDevice } from '@/imago/retained/hooks/useTouchDevice';
+import { cn } from '@/imago/retained/lib/utils';
 
 export interface RowMenuItem {
   label: string;

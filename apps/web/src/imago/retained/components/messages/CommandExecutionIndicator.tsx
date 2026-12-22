@@ -1,9 +1,9 @@
 'use client';
 
 import { SlashSquare } from 'lucide-react';
-import { Tooltip, TooltipTrigger, TooltipContent } from '@/retained/components/ui/tooltip';
-import { cn } from '@/retained/lib/utils';
-import { buildExecutionIndicatorViewModel } from '@/retained/lib/commands/execution-indicator-model';
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/imago/retained/components/ui/tooltip';
+import { cn } from '@/imago/retained/lib/utils';
+import { buildExecutionIndicatorViewModel } from '@/imago/retained/lib/commands/execution-indicator-model';
 
 /**
  * Command execution indicator (UX spec §7): the "Using /foo" pill attached

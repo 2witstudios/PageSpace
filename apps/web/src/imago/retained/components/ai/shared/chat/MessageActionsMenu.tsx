@@ -11,8 +11,8 @@ import {
   ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuTrigger,
-} from '@/retained/components/ui/context-menu';
-import { cn } from '@/retained/lib/utils';
+} from '@/imago/retained/components/ui/context-menu';
+import { cn } from '@/imago/retained/lib/utils';
 import { SpokenTurnGlyph } from './SpokenTurnGlyph';
 import { copyTextFor, messageMenuItems, messageTimeLabel } from './message-actions';
 import { menuTargetClass } from './message-bubble-class';

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { KeyboardEvent, PointerEvent, ReactNode, Ref } from 'react';
 import { renderIconButton } from '../../components/icon-button/icon-button.render';
 import { renderSegmentedControl } from '../../components/segmented-control/segmented-control.render';

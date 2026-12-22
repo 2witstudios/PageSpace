@@ -2,17 +2,17 @@
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Bot, History, Loader2, Search } from 'lucide-react';
-import { Badge } from '@/retained/components/ui/badge';
-import { Button } from '@/retained/components/ui/button';
-import { Label } from '@/retained/components/ui/label';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { Switch } from '@/retained/components/ui/switch';
-import { fetchJSON, post } from '@/retained/lib/auth/auth-fetch';
-import { useActivitySocket } from '@/retained/hooks/useActivitySocket';
-import { cn } from '@/retained/lib/utils';
-import { AgentBadge } from '@/retained/components/shared/AgentBadge';
-import type { RollbackToPointPreview } from '@/retained-adapters/ui-contracts';
-import type { ActivityActionPreview, ActivityActionResult } from '@/retained/types/activity-actions';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { fetchJSON, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { useActivitySocket } from '@/imago/retained/hooks/useActivitySocket';
+import { cn } from '@/imago/retained/lib/utils';
+import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
+import type { RollbackToPointPreview } from '@/imago/retained-adapters/ui-contracts';
+import type { ActivityActionPreview, ActivityActionResult } from '@/imago/retained/types/activity-actions';
 import {
   actorOf,
   aiViaOf,

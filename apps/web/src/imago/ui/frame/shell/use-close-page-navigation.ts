@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/routing/navigation';
 import { CLOSE_PAGE_INTENT } from '../drives/section-scope';
 import { dispatch, transactions } from '../../store/transactions';
 

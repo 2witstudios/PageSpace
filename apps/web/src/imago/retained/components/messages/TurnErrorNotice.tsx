@@ -1,7 +1,7 @@
 'use client';
 
 import { AlertCircle } from 'lucide-react';
-import { parseTurnError, turnErrorMessage } from '@/retained/lib/ai/shared/turn-error';
+import { parseTurnError, turnErrorMessage } from '@/imago/retained/lib/ai/shared/turn-error';
 
 /**
  * CHAT-7: the turn ended for a reason the person can act on — e.g. context overflow, a

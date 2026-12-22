@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter } from '@/imago/routing/navigation';
 import { withAllDrives } from '../drives/section-scope';
 import { stageFor, toolViewSegment, type DriveTool } from '../stage/stage';
 

@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import useSWRInfinite from 'swr/infinite';
 import type { SWRInfiniteKeyedMutator } from 'swr/infinite';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import type { TaskItem, TaskListData, TaskStatusConfig } from './task-list-types';
-import { shouldAppendOptimistically } from '@/retained/lib/tasks/task-cache-core';
+import { shouldAppendOptimistically } from '@/imago/retained/lib/tasks/task-cache-core';
 
 /**
  * Sub-tasks come from the SAME route the top-level list uses — called with the

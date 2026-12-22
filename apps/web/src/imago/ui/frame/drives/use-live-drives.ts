@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { useSWRConfig } from 'swr';
-import { useSocketStore } from '@/retained/stores/useSocketStore';
+import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import { DRIVES } from './drives';
 
 /** The drive events the realtime server sends to each viewer's own drives room (user:<id>:drives). */

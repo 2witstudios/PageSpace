@@ -1,50 +1,50 @@
 'use client';
 
 import { useEffect, useState, useRef, useCallback, Fragment } from 'react';
-import { useParams } from '@/retained-adapters/navigation';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { useDraft } from '@/retained/hooks/useDraft';
-import { buildDraftKey } from '@/retained/lib/draft/draft';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
+import { useParams } from '@/imago/retained-adapters/navigation';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useDraft } from '@/imago/retained/hooks/useDraft';
+import { buildDraftKey } from '@/imago/retained/lib/draft/draft';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
 import {
   Conversation,
   ConversationContent,
   ConversationScrollButton,
-} from '@/retained/components/ai/ui/conversation';
-import { type ChannelInputRef } from '@/retained/components/layout/middle-content/page-views/channel/ChannelInput';
-import { MessageInput } from '@/retained/components/shared/MessageInput';
-import { MessageDropZone } from '@/retained/components/layout/middle-content/page-views/channel/MessageDropZone';
-import type { FileAttachment } from '@/retained/hooks/useAttachmentUpload';
-import { MessageAttachments } from '@/retained/components/shared/MessageAttachments';
-import type { MessageAttachmentLike } from '@/retained/lib/attachment-utils';
+} from '@/imago/retained/components/ai/ui/conversation';
+import { type ChannelInputRef } from '@/imago/retained/components/layout/middle-content/page-views/channel/ChannelInput';
+import { MessageInput } from '@/imago/retained/components/shared/MessageInput';
+import { MessageDropZone } from '@/imago/retained/components/layout/middle-content/page-views/channel/MessageDropZone';
+import type { FileAttachment } from '@/imago/retained/hooks/useAttachmentUpload';
+import { MessageAttachments } from '@/imago/retained/components/shared/MessageAttachments';
+import type { MessageAttachmentLike } from '@/imago/retained/lib/attachment-utils';
 import { createId } from '@paralleldrive/cuid2';
-import { reconcileOptimistic, sameAttachmentBatch } from '@/retained/lib/messages/reconcile-optimistic';
-import { MessageReactions, type Reaction } from '@/retained/components/shared/MessageReactions';
-import { MessageHoverToolbar } from '@/retained/components/shared/MessageHoverToolbar';
-import { RichText, addHardLineBreaks } from '@/retained/components/messages/RichText';
-import { MessageLinkPreviews } from '@/retained/components/messages/MessageLinkPreviews';
-import type { AttachmentMeta } from '@/retained/lib/attachment-utils';
+import { reconcileOptimistic, sameAttachmentBatch } from '@/imago/retained/lib/messages/reconcile-optimistic';
+import { MessageReactions, type Reaction } from '@/imago/retained/components/shared/MessageReactions';
+import { MessageHoverToolbar } from '@/imago/retained/components/shared/MessageHoverToolbar';
+import { RichText, addHardLineBreaks } from '@/imago/retained/components/messages/RichText';
+import { MessageLinkPreviews } from '@/imago/retained/components/messages/MessageLinkPreviews';
+import type { AttachmentMeta } from '@/imago/retained/lib/attachment-utils';
 import useSWR from 'swr';
 import { toast } from 'sonner';
-import { useSocket } from '@/retained/hooks/useSocket';
-import { post, patch, del, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { refetchNotificationsIfMarkedRead } from '@/retained/stores/useNotificationStore';
+import { useSocket } from '@/imago/retained/hooks/useSocket';
+import { post, patch, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { refetchNotificationsIfMarkedRead } from '@/imago/retained/stores/useNotificationStore';
 import { Check, MessageSquareText, X } from 'lucide-react';
-import MessageQuoteBlock from '@/retained/components/messages/MessageQuoteBlock';
-import { ThreadOriginBadge } from '@/retained/components/messages/ThreadOriginBadge';
+import MessageQuoteBlock from '@/imago/retained/components/messages/MessageQuoteBlock';
+import { ThreadOriginBadge } from '@/imago/retained/components/messages/ThreadOriginBadge';
 import type { QuotedMessageSnapshot } from '@pagespace/lib/services/quote-enrichment';
 import { buildThreadPreview } from '@pagespace/lib/services/preview';
-import { useThreadPanelStore } from '@/retained/stores/useThreadPanelStore';
-import { ThreadPanel } from '@/retained/components/layout/middle-content/page-views/thread/ThreadPanel';
-import { Sheet, SheetContent, SheetTitle } from '@/retained/components/ui/sheet';
-import { useMobile } from '@/retained/hooks/useMobile';
+import { useThreadPanelStore } from '@/imago/retained/stores/useThreadPanelStore';
+import { ThreadPanel } from '@/imago/retained/components/layout/middle-content/page-views/thread/ThreadPanel';
+import { Sheet, SheetContent, SheetTitle } from '@/imago/retained/components/ui/sheet';
+import { useMobile } from '@/imago/retained/hooks/useMobile';
 import { formatDistanceToNow } from 'date-fns';
-import { isFirstInGroup, formatMessageDate } from '@/retained/lib/messages/grouping';
-import { MessageDateSeparator } from '@/retained/components/messages/MessageDateSeparator';
-import { cn } from '@/retained/lib/utils';
-import { ToolbarStrip } from '@/ui/frame/toolbar-strip/toolbar-strip';
-import { unreadMarkerOf, type UnreadMarker } from '@/retained/lib/messages/unread-divider';
-import { AgentBadge } from '@/retained/components/shared/AgentBadge';
+import { isFirstInGroup, formatMessageDate } from '@/imago/retained/lib/messages/grouping';
+import { MessageDateSeparator } from '@/imago/retained/components/messages/MessageDateSeparator';
+import { cn } from '@/imago/retained/lib/utils';
+import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
+import { unreadMarkerOf, type UnreadMarker } from '@/imago/retained/lib/messages/unread-divider';
+import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
 
 interface MessageAttachmentBearing {
   conversationId?: string;

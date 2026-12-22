@@ -1,8 +1,8 @@
 'use client';
 
 import { Bot } from 'lucide-react';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
-import { cn } from '@/retained/lib/utils';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { cn } from '@/imago/retained/lib/utils';
 import type { TaskItem } from './task-list-types';
 import { withAgentMarker } from '@pagespace/lib/auth/agent/display-name';
 

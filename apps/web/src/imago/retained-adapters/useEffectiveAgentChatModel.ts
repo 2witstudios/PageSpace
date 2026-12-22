@@ -2,8 +2,8 @@
 
 import { useEffect } from 'react';
 import { DEFAULT_AI_MODEL } from '@pagespace/lib/ai/model-defaults';
-import { useImagoPageId } from '@/ui/chat/use-chat-data/use-chat-data';
-import { useAssistantSettingsStore } from '@/retained/stores/useAssistantSettingsStore';
+import { useImagoPageId } from '@/imago/ui/chat/use-chat-data/use-chat-data';
+import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
 
 export function useEffectiveAgentChatModel(agentId: string | null, pageModel: string | null | undefined): string {
   const imagoPageId = useImagoPageId();

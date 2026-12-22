@@ -2,7 +2,7 @@
 // (createRealtimeClient) over sockets that never touch the network.
 
 import { act } from 'react';
-import { createRealtimeClient, type RealtimeSocket } from '@/realtime/realtime-client';
+import { createRealtimeClient, type RealtimeSocket } from '@/imago/realtime/realtime-client';
 
 type Listener = (...args: unknown[]) => void;
 

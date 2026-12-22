@@ -1,4 +1,4 @@
-import { applyMessageEdit, type MessageEditPayload } from '@/retained/lib/ai/streams/applyMessageEdit';
+import { applyMessageEdit, type MessageEditPayload } from '@/imago/retained/lib/ai/streams/applyMessageEdit';
 import type { ConversationMessagesById } from './seedEmpty';
 
 export interface ApplyConversationEditEvent {

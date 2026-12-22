@@ -1,7 +1,7 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { createApiClient } from '@/api/client';
-import { ApiError, INVALID_RESPONSE } from '@/api/errors';
+import { createApiClient } from '@/imago/api/client';
+import { ApiError, INVALID_RESPONSE } from '@/imago/api/errors';
 import { SOCKET_TOKEN_ENDPOINT, fetchSocketToken } from './socket-token';
 
 type Call = { url: string; method: string; credentials: RequestCredentials | undefined; headers: Headers };
@@ -24,7 +24,7 @@ const clientAnswering = (answer: () => Response) => {
     navigate: (url) => {
       navigations.push(url);
     },
-    location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/drive-1/files' }),
+    location: () => ({ pathname: '/imago/drive-1/files' }),
     refreshSession: async () => false,
   });
   return { client, calls, navigations };
@@ -113,7 +113,7 @@ describe('fetchSocketToken', () => {
       given: 'a 401 from the socket-token route',
       should: "send the page to sign-in through the API client's 401 handling",
       actual: navigations,
-      expected: ['http://localhost:3006/auth/signin?next=%2Fimago%2Fdrive-1%2Ffiles'],
+      expected: ['/auth/signin?next=%2Fimago%2Fdrive-1%2Ffiles'],
     });
   });
 });

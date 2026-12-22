@@ -126,7 +126,7 @@ const TiptapSuggestionList = forwardRef<SuggestionListRef, TiptapSuggestionListP
  * With a driveId, the direct dashboard URL. Without one — the AI-authored shape
  * carries `data-page-id` and nothing else — the `/p/{pageId}` resolver, which
  * exists precisely so "mentions [can] link directly to a page ID without
- * knowing the driveId" (`app/p/[pageId]/page.tsx`). Null when there is no id,
+ * knowing the driveId" (`app/(classic)/p/[pageId]/page.tsx`). Null when there is no id,
  * so the chip simply does not navigate, rather than following the bare
  * `/dashboard/` this used to fall back to, which landed on the dashboard root
  * instead of the mentioned page.

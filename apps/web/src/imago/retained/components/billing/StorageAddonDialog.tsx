@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { formatDollars } from '@pagespace/lib/billing/money-model';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -11,7 +11,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/retained/components/ui/dialog';
+} from '@/imago/retained/components/ui/dialog';
 
 /** The storage add-on as both the personal and the org endpoints describe it. */
 export interface StorageAddonState {

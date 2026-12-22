@@ -5,16 +5,16 @@ import { formatDistanceToNowStrict } from 'date-fns';
 import { Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { OrgAuditCategory } from '@pagespace/lib/audit/org-audit-query-core';
-import { Avatar, AvatarFallback } from '@/retained/components/ui/avatar';
-import { Button } from '@/retained/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
-import { useOrgAdminRead } from '@/retained/hooks/useOrgs';
-import { OrgBadge } from '@/retained/components/orgs/OrgBadge';
-import { OrgSettingsShell, type OrgSettingsContext } from '@/retained/components/orgs/OrgSettingsShell';
-import { ApiRequestError, fetchJSON, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { orgKeys, type OrgDriveDirectoryEntry } from '@/retained/lib/orgs/org-api';
-import { AUDIT_CATEGORY_LABELS, auditDetailLine, auditQueryString, auditSentence, type AuditFilters } from '@/retained/lib/orgs/org-audit';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
+import { Avatar, AvatarFallback } from '@/imago/retained/components/ui/avatar';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
+import { OrgBadge } from '@/imago/retained/components/orgs/OrgBadge';
+import { OrgSettingsShell, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
+import { ApiRequestError, fetchJSON, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { orgKeys, type OrgDriveDirectoryEntry } from '@/imago/retained/lib/orgs/org-api';
+import { AUDIT_CATEGORY_LABELS, auditDetailLine, auditQueryString, auditSentence, type AuditFilters } from '@/imago/retained/lib/orgs/org-audit';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
 
 interface AuditEntry {
   timestamp: string;

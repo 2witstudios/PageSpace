@@ -2,17 +2,17 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { post, put, del } from '@/retained/lib/auth/auth-fetch';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Badge } from '@/retained/components/ui/badge';
+import { post, put, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Badge } from '@/imago/retained/components/ui/badge';
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from '@/retained/components/ui/dialog';
+} from '@/imago/retained/components/ui/dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,17 +22,17 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
+} from '@/imago/retained/components/ui/alert-dialog';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
-import { Label } from '@/retained/components/ui/label';
+} from '@/imago/retained/components/ui/select';
+import { Label } from '@/imago/retained/components/ui/label';
 import { Plus, Settings2, Trash2, Pencil, AlertTriangle } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import type { TaskStatusConfig, TaskStatusGroup } from './task-list-types';
 
 const GROUP_LABELS: Record<TaskStatusGroup, string> = {

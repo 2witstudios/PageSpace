@@ -2,13 +2,13 @@
 
 import { useState } from 'react';
 import dynamic from 'next/dynamic';
-import { usePathname } from 'next/navigation';
-import { PageWebhooksDialog, useCanManagePageWebhooks } from '@/retained/components/shared/PageWebhooksDialog';
-import { IconButton } from '@/ui/components/icon-button/icon-button';
-import { ToolbarStrip } from '@/ui/frame/toolbar-strip/toolbar-strip';
+import { usePathname } from '@/imago/routing/navigation';
+import { PageWebhooksDialog, useCanManagePageWebhooks } from '@/imago/retained/components/shared/PageWebhooksDialog';
+import { IconButton } from '@/imago/ui/components/icon-button/icon-button';
+import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import type { PageTypeProps } from './shared';
 
-const ChannelView = dynamic(() => import('@/retained/components/layout/middle-content/page-views/channel/ChannelView'), { ssr: false });
+const ChannelView = dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/channel/ChannelView'), { ssr: false });
 
 /**
  * A channel in the v3 middle (C-Files-Channel): the Channel tools strip, then classic's posts and

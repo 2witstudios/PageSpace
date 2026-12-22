@@ -1,6 +1,6 @@
 'use client';
 
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from '@/imago/routing/navigation';
 import { addressWithSearch, ALL_DRIVES_SCOPE, SCOPE_PARAM } from './section-scope';
 
 export const useRouteAddress = (): string => {

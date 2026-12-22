@@ -1,7 +1,7 @@
 'use client';
 
 import useSWR from 'swr';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import type { SafeAccount } from '@pagespace/lib/agent-accounts/to-safe-account';
 
 /** Whose accounts: the signed-in person's (their global assistant), or an agent page's. */

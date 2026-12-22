@@ -12,7 +12,7 @@ import { OrgBadge, OrgRoleBadge } from '@/components/orgs/OrgBadge';
 import { LeaveOrgDialog } from '@/components/orgs/LeaveOrgDialog';
 import { PendingSetupCard } from '@/components/orgs/PendingSetupCard';
 import { ORG_HUB_ICONS } from '@/components/orgs/org-hub-icons';
-import { SettingsRow } from '@/app/settings/SettingsRow';
+import { SettingsRow } from '@/app/(classic)/settings/SettingsRow';
 import { orgHubSections, type OrgHubRow } from '@/lib/orgs/org-hub';
 import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
 import { formatOrgShortDate } from '@/lib/orgs/org-format';

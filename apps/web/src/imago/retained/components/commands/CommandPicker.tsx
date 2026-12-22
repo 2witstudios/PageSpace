@@ -1,14 +1,14 @@
 'use client';
 
 import React from 'react';
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 import { Layers } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import {
   Tooltip,
   TooltipTrigger,
   TooltipContent,
-} from '@/retained/components/ui/tooltip';
+} from '@/imago/retained/components/ui/tooltip';
 import {
   type CommandSuggestionItem,
   scopeBadgeLabel,
@@ -17,7 +17,7 @@ import {
   noMatchesCopy,
   COMMANDS_LOAD_ERROR,
   COMMANDS_SETTINGS_ROUTE,
-} from '@/retained/lib/commands/command-picker-core';
+} from '@/imago/retained/lib/commands/command-picker-core';
 import type { CommandScope } from '@pagespace/lib/commands/command-core';
 
 // Compact badge style mirroring the mention picker's group badge, with a

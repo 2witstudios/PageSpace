@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSWRConfig } from 'swr';
-import { useRouter } from '@/retained-adapters/navigation';
-import { post, fetchWithAuth, refreshAuthSession, clearSessionCache } from '@/retained/lib/auth/auth-fetch';
+import { useRouter } from '@/imago/retained-adapters/navigation';
+import { post, fetchWithAuth, refreshAuthSession, clearSessionCache } from '@/imago/retained/lib/auth/auth-fetch';
 
 interface TokenRefreshOptions {
   refreshBeforeExpiryMs?: number; // How long before expiry to refresh (default: 2 minutes)
@@ -90,7 +90,7 @@ export function useTokenRefresh(options: TokenRefreshOptions = {}) {
               const userData = await userResponse.json();
 
               // Update Zustand store directly (avoid orphaned SWR mutate)
-              const { useAuthStore } = await import('@/retained/stores/useAuthStore');
+              const { useAuthStore } = await import('@/imago/retained/stores/useAuthStore');
               const authStore = useAuthStore.getState();
               authStore.setUser(userData);
               authStore.clearFailedAttempts();

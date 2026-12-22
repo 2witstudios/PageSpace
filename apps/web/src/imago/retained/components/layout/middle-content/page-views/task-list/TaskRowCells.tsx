@@ -1,21 +1,21 @@
 'use client';
 
-import { TableCell } from '@/retained/components/ui/table';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Badge } from '@/retained/components/ui/badge';
-import { Checkbox } from '@/retained/components/ui/checkbox';
+import { TableCell } from '@/imago/retained/components/ui/table';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Checkbox } from '@/imago/retained/components/ui/checkbox';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/retained/components/ui/select';
+} from '@/imago/retained/components/ui/select';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
+} from '@/imago/retained/components/ui/dropdown-menu';
 import {
   MoreHorizontal, Pencil, Trash2, FileText, Zap,
   ChevronRight, ChevronDown, ListPlus,
 } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { MultiAssigneeSelect } from './MultiAssigneeSelect';
 import { DueDatePicker } from './DueDatePicker';
 import {

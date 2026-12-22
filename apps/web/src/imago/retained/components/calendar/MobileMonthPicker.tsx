@@ -19,15 +19,15 @@ import {
   setDate,
   getDaysInMonth,
 } from 'date-fns';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
-} from '@/retained/components/ui/sheet';
+} from '@/imago/retained/components/ui/sheet';
 import { isToday } from './calendar-types';
 
 interface MobileMonthPickerProps {

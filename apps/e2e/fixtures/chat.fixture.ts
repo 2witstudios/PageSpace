@@ -65,6 +65,7 @@ export async function authedContext(
       expires: Math.floor((Date.now() + SESSION_TTL_MS) / 1000),
     },
     consentCookie(url),
+    classicChoiceCookie(url),
   ]);
   return context;
 }
@@ -100,6 +101,24 @@ export function consentCookie(url: URL): Parameters<BrowserContext['addCookies']
     domain: url.hostname,
     path: '/',
     httpOnly: false,
+    secure: url.protocol === 'https:',
+    sameSite: 'Lax',
+  };
+}
+
+/**
+ * "Classic PageSpace", chosen in this browser. The run's web serves Imago (IMAGO_ENABLED=true), so
+ * without it a signed-in page load under /dashboard is redirected to /imago and a spec about a
+ * classic screen never sees it. The name and value are apps/web's UI_CHOICE_COOKIE
+ * (src/lib/imago/dashboard-redirect.ts). Imago specs' contexts (imago.fixture.ts) go without it.
+ */
+export function classicChoiceCookie(url: URL): Parameters<BrowserContext['addCookies']>[0][number] {
+  return {
+    name: 'ps_ui',
+    value: 'classic',
+    domain: url.hostname,
+    path: '/',
+    httpOnly: true,
     secure: url.protocol === 'https:',
     sameSite: 'Lax',
   };

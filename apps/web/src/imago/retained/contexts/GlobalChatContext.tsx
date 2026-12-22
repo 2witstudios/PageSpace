@@ -1,30 +1,30 @@
 'use client';
 
 import React, { createContext, useContext, ReactNode, useReducer, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { conversationState } from '@/retained/lib/ai/core/conversation-state';
-import { getAgentId, getConversationId, setConversationId } from '@/retained/lib/url-state';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { conversationState } from '@/imago/retained/lib/ai/core/conversation-state';
+import { getAgentId, getConversationId, setConversationId } from '@/imago/retained/lib/url-state';
 import {
   conversationIdentityReducer,
   conversationIdFrom,
   isResolving,
   type ConversationIdentityState,
-} from '@/retained/lib/ai/shared';
-import { shouldRefreshOnReconnect } from '@/retained/lib/ai/streams/shouldRefreshOnReconnect';
-import { shouldRefreshAfterUndo } from '@/retained/lib/ai/streams/shouldRefreshAfterUndo';
-import { getBrowserSessionId } from '@/retained/lib/ai/core/browser-session-id';
-import { useSocketStore } from '@/retained/stores/useSocketStore';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { useChannelStreamSocket } from '@/retained/hooks/useChannelStreamSocket';
-import type { ChatGlobalConversationAddedPayload } from '@/retained-adapters/ui-contracts';
+} from '@/imago/retained/lib/ai/shared';
+import { shouldRefreshOnReconnect } from '@/imago/retained/lib/ai/streams/shouldRefreshOnReconnect';
+import { shouldRefreshAfterUndo } from '@/imago/retained/lib/ai/streams/shouldRefreshAfterUndo';
+import { getBrowserSessionId } from '@/imago/retained/lib/ai/core/browser-session-id';
+import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useChannelStreamSocket } from '@/imago/retained/hooks/useChannelStreamSocket';
+import type { ChatGlobalConversationAddedPayload } from '@/imago/retained-adapters/ui-contracts';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
-import { loadGlobalConversationMessages, refreshConversationSnapshot } from '@/retained/hooks/conversationMessagesLoaders';
-import { buildConversationCacheHandlers } from '@/retained/hooks/conversationCacheSocketHandlers';
-import { useConversationSubscription } from '@/retained/hooks/useConversationSubscription';
-import { DerivedStreamingRegistrations } from '@/retained/components/ai/shared/DerivedStreamingRegistrations';
-import { SessionDirectoryListener } from '@/retained/lib/realtime/session-directory-listener';
-import { WorkspaceNodesListener } from '@/retained/lib/realtime/workspace-nodes-listener';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
+import { loadGlobalConversationMessages, refreshConversationSnapshot } from '@/imago/retained/hooks/conversationMessagesLoaders';
+import { buildConversationCacheHandlers } from '@/imago/retained/hooks/conversationCacheSocketHandlers';
+import { useConversationSubscription } from '@/imago/retained/hooks/useConversationSubscription';
+import { DerivedStreamingRegistrations } from '@/imago/retained/components/ai/shared/DerivedStreamingRegistrations';
+import { SessionDirectoryListener } from '@/imago/retained/lib/realtime/session-directory-listener';
+import { WorkspaceNodesListener } from '@/imago/retained/lib/realtime/workspace-nodes-listener';
 
 /**
  * Global Chat Context — conversation identity + controls, and the app-wide listeners that

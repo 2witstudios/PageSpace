@@ -1,4 +1,4 @@
-import type { PendingStreamsMap } from '@/retained/stores/pendingStreams/applyAddStream';
+import type { PendingStreamsMap } from '@/imago/retained/stores/pendingStreams/applyAddStream';
 
 /**
  * Which conversations must currently hold an editing-store streaming registration.

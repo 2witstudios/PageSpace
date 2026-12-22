@@ -1,13 +1,13 @@
 'use client';
 
 import { useCallback, useEffect } from 'react';
-import { useSearchParams } from '@/retained-adapters/navigation';
+import { useSearchParams } from '@/imago/retained-adapters/navigation';
 import { Loader2 } from 'lucide-react';
 
-import { useAgentSurfaceStore } from '@/retained/stores/agents/useAgentSurfaceStore';
-import { useAgentWorkspaceStore } from '@/retained/stores/agent-workspace/useAgentWorkspaceStore';
-import { gridPanesOf } from '@/retained/stores/agent-workspace/workspace-tree-view';
-import { useLatestRef } from '@/retained/hooks/useLatestRef';
+import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
+import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
+import { gridPanesOf } from '@/imago/retained/stores/agent-workspace/workspace-tree-view';
+import { useLatestRef } from '@/imago/retained/hooks/useLatestRef';
 import { useSessionRecord } from './useSessionRecord';
 import AgentPanes from './panes/AgentPanes';
 import AgentsPastConversationsList from './AgentsPastConversationsList';

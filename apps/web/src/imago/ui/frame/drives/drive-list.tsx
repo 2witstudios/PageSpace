@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { ReactNode } from 'react';
 import useSWR from 'swr';
 import { renderDriveMark } from '../../components/drive-mark/drive-mark.render';

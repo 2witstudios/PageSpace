@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { afterEach } from 'vitest';
 import { SettingsGroup, SettingsRow, SettingsScreen, SettingsSection } from './settings-screen';
 

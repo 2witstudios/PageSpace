@@ -46,20 +46,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, ExternalLink, Loader2, Play, RefreshCw, ScanSearch, Share2, Square } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { Badge } from '@/retained/components/ui/badge';
-import { Button } from '@/retained/components/ui/button';
-import { post } from '@/retained/lib/auth/auth-fetch';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import { post } from '@/imago/retained/lib/auth/auth-fetch';
 import { isDevPreviewReauthMessageFor } from '@pagespace/lib/services/sandbox/preview/dev-preview-contract';
 import { DETECTION_UNAVAILABLE_MESSAGE } from '@pagespace/lib/services/sandbox/preview/dev-preview-core';
-import { useDevPreviewCapability } from '@/retained/hooks/dev-preview/useDevPreviewCapability';
+import { useDevPreviewCapability } from '@/imago/retained/hooks/dev-preview/useDevPreviewCapability';
 import {
   devPreviewActionsPath,
   devPreviewPortsPath,
   sessionDevPreviewPath,
   useDevPreviewStatus,
   type DevPreviewStatusDTO,
-} from '@/retained/hooks/dev-preview/useDevPreviewStatus';
-import { useEditingSession } from '@/retained/stores/useEditingSession';
+} from '@/imago/retained/hooks/dev-preview/useDevPreviewStatus';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
 // Type-only, so nothing from that module reaches the browser bundle.
 import type { DevPreviewUserAction } from '@pagespace/lib/services/sandbox/preview/dev-preview-status';
 import { DEV_PREVIEW_FRAME_SANDBOX, PANE_POLL_MS, REAUTH_DEBOUNCE_MS, buildFrameSrc } from './preview-frame';

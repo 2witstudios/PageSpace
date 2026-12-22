@@ -2,11 +2,11 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, typeInto, unmountAll } from '@/ui/test-support/dom';
-import { fetchWithAuth, patch } from '@/retained/lib/auth/auth-fetch';
+import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
+import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
 import { RolesManager } from './RolesManager';
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
   post: vi.fn(async () => ({})),
   patch: vi.fn(async () => ({})),
@@ -24,8 +24,8 @@ const socket = vi.hoisted(() => {
     },
   };
 });
-vi.mock('@/retained/hooks/useSocket', () => ({ useSocket: () => socket }));
-vi.mock('@/retained/components/members/PermissionsGrid', () => ({
+vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => socket }));
+vi.mock('@/imago/retained/components/members/PermissionsGrid', () => ({
   PermissionsGrid: () => <div data-testid="access-grid">Page access grid</div>,
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import type { TreePage } from '@/retained/hooks/usePageTree';
+import type { TreePage } from '@/imago/retained/hooks/usePageTree';
 import { FilePage } from './file-page';
 
 const state = vi.hoisted(() => ({
@@ -10,8 +10,8 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('next/dynamic', () => ({ default: () => () => <span data-testid="file-view" /> }));
-vi.mock('@/retained/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: state.tree }) }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: (...args: unknown[]) => state.fetch(...args) }));
+vi.mock('@/imago/retained/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: state.tree }) }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: (...args: unknown[]) => state.fetch(...args) }));
 
 const jsonResponse = (body: unknown, ok = true): Response =>
   ({ ok, status: ok ? 200 : 500, json: async () => body }) as unknown as Response;

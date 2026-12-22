@@ -7,7 +7,7 @@
 import type { OrgBillingNotice } from '@pagespace/lib/organizations/status-core';
 import type { OrgPolicies as StoredOrgPolicies } from '@pagespace/lib/organizations/policies-core';
 import type { OrgActivation } from '@pagespace/lib/billing/org-subscription-core';
-import { fetchJSON, fetchWithAuth, post, patch, put, del, ApiRequestError } from '@/retained/lib/auth/auth-fetch';
+import { fetchJSON, fetchWithAuth, post, patch, put, del, ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
 
 export type OrgRole = 'OWNER' | 'ADMIN' | 'MEMBER';
 

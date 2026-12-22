@@ -1,24 +1,24 @@
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import type { UIMessage } from 'ai';
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(async () => ({ ok: true, json: async () => ({}) })) }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(async () => ({ ok: true, json: async () => ({}) })) }));
 const sendMessage = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('@/retained/lib/ai/shared/hooks/useChatSession', () => ({
+vi.mock('@/imago/retained/lib/ai/shared/hooks/useChatSession', () => ({
   useChatSession: () => ({ status: 'ready', error: undefined, sendMessage, regenerate: vi.fn(), clearError: vi.fn(), addToolResult: vi.fn() }),
 }));
-vi.mock('@/retained/hooks/conversationMessagesLoaders', () => ({
+vi.mock('@/imago/retained/hooks/conversationMessagesLoaders', () => ({
   loadGlobalConversationMessages: vi.fn(async () => {}),
   loadOlderGlobalConversationMessages: vi.fn(async () => {}),
 }));
-vi.mock('@/retained/hooks/useConversationSubscription', () => ({ useConversationSubscription: vi.fn() }));
-vi.mock('@/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }) }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/drive-1/agents' }));
+vi.mock('@/imago/retained/hooks/useConversationSubscription', () => ({ useConversationSubscription: vi.fn() }));
+vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }) }));
+vi.mock('@/imago/routing/navigation', () => ({ usePathname: () => '/drive-1/agents' }));
 
-import { useDesktopMcpStore } from '@/lib/native/desktop/desktop-mcp';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
+import { useDesktopMcpStore } from '@/imago/lib/native/desktop/desktop-mcp';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 import { useAssistantSessionChat } from '../useAssistantSessionChat';
 
 const tool = { name: 'read', description: '', serverName: 'files', inputSchema: { type: 'object' as const, properties: {} } };

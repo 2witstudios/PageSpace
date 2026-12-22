@@ -1,19 +1,19 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
-import { Alert, AlertDescription } from '@/retained/components/ui/alert';
+} from '@/imago/retained/components/ui/select';
+import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { MapPin, Pencil, Loader2, AlertCircle, Check } from 'lucide-react';
-import { put } from '@/retained/lib/auth/auth-fetch';
+import { put } from '@/imago/retained/lib/auth/auth-fetch';
 
 export interface BillingAddress {
   line1: string | null;

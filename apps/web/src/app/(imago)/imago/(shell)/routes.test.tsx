@@ -4,13 +4,13 @@ import { beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ReactNode, ReactElement } from 'react';
-import { FileObject } from '@/ui/files/file-object/file-object';
-import { PageObject } from '@/ui/files/page-object/page-object';
+import { FileObject } from '@/imago/ui/files/file-object/file-object';
+import { PageObject } from '@/imago/ui/files/page-object/page-object';
 
 // getViewer() itself is proven against Postgres in
 // lib/auth/get-viewer.integration.test.ts; here it is every route's seam.
 const getViewer = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/auth/get-viewer', () => ({ getViewer }));
+vi.mock('@/imago/lib/auth/get-viewer', () => ({ getViewer }));
 // getHomeDrive() is proven against Postgres with the root page
 // (app/page.integration.test.ts); here the layout only passes its id on.
 const getHomeDrive = vi.hoisted(() => vi.fn());
@@ -94,8 +94,8 @@ beforeAll(async () => {
   await Promise.all([
     import('./layout'),
     import('./[driveId]/layout'),
-    import('@/ui/frame/shell/shell'),
-    import('@/ui/tasks/task-object/task-object'),
+    import('@/imago/ui/frame/shell/shell'),
+    import('@/imago/ui/tasks/task-object/task-object'),
     loadTaskPage(),
     ...routes.map((route) => route.load()),
   ]);
@@ -116,7 +116,7 @@ describe('the (shell) layout', () => {
     const { default: ShellLayout } = await import('./layout');
     const provider = await ShellLayout({ children: 'route' });
     const element = provider.props.children;
-    const { Shell } = await import('@/ui/frame/shell/shell');
+    const { Shell } = await import('@/imago/ui/frame/shell/shell');
 
     assert({
       given: 'a signed-in viewer',
@@ -240,8 +240,8 @@ describe('the stage routes', () => {
 
     assert({
       given: 'the app directory',
-      should: 'put every page except the bare /imago redirect inside (shell), so no navigation leaves the layout',
-      actual: pages.filter(path => path !== 'page.tsx' && !path.startsWith('(shell)/')),
+      should: 'put every page inside (shell), so no navigation leaves the layout, except the bare /imago redirect and the 404 for unclaimed paths',
+      actual: pages.filter(path => path !== 'page.tsx' && path !== '[...missing]/page.tsx' && !path.startsWith('(shell)/')),
       expected: [],
     });
   });
@@ -284,7 +284,7 @@ describe('an open task list or task', () => {
     getViewer.mockResolvedValue(viewer);
     const { default: Page } = await loadTaskPage();
     const element = await Page(props());
-    const { TaskObject } = await import('@/ui/tasks/task-object/task-object');
+    const { TaskObject } = await import('@/imago/ui/tasks/task-object/task-object');
 
     assert({
       given: '/[driveId]/tasks/[pageId] for a signed-in viewer',

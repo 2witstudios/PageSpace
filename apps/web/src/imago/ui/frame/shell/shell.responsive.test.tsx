@@ -6,7 +6,7 @@ import { assert } from 'riteway/vitest';
 import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
 import type { Stage } from '../stage/stage';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { fakeRealtime } from '../../test-support/fake-realtime';
 
 declare global {
@@ -18,11 +18,11 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 // The URL is the shell's only input besides the store. Next's router is the
 // seam: a navigation is a new pathname with the same layout still mounted.
 const navigation = vi.hoisted(() => ({ pathname: '/drive-1' as string | null, search: '', pushed: [] as string[] }));
-vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock('@/retained/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => null }));
-vi.mock('@/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => null }));
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock('@/imago/retained/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => null }));
+vi.mock('@/imago/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => null }));
 
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => navigation.pathname,
   useSearchParams: () => new URLSearchParams(navigation.search),
   // The palette navigates through the router; its own suite proves where.
@@ -30,22 +30,22 @@ vi.mock('next/navigation', () => ({
 }));
 // The avatar menu's theme and text-size switchers need the root layout's providers;
 // their own suites prove them. Here they only have to be in the menu.
-vi.mock('@/ui/components/theme-switcher/theme-switcher', () => ({
+vi.mock('@/imago/ui/components/theme-switcher/theme-switcher', () => ({
   ThemeSwitcher: () => h('div', { role: 'radiogroup', 'aria-label': 'Theme' }),
 }));
-vi.mock('@/ui/components/text-size-switcher/text-size-switcher', () => ({
+vi.mock('@/imago/ui/components/text-size-switcher/text-size-switcher', () => ({
   TextSizeSwitcher: () => h('div', { role: 'group', 'aria-label': 'Text size' }),
 }));
 
 // The drive switcher is apps/web's dialog on the retained stores; its own suite
 // (and the brand chip's) proves it. Here it only has to open from the tile.
-vi.mock('@/retained/components/layout/navbar/DriveSwitcherDialog', () => ({
+vi.mock('@/imago/retained/components/layout/navbar/DriveSwitcherDialog', () => ({
   default: ({ open }: { open: boolean }) => (open ? h('div', { role: 'dialog', 'aria-label': 'Switch drive' }) : null),
 }));
 
 // The messages pane loads through SWR and realtime; its own suite proves it
 // against the real hooks. Here it only shows what the shell handed it.
-vi.mock('@/ui/messages/messages-pane/messages-pane', () => ({
+vi.mock('@/imago/ui/messages/messages-pane/messages-pane', () => ({
   MessagesPane: ({
     driveId,
     selectedPageId,
@@ -65,7 +65,7 @@ vi.mock('@/ui/messages/messages-pane/messages-pane', () => ({
 
 // The tasks pane loads through SWR; its own suite proves it against the real
 // client. Here it only shows what the shell handed it.
-vi.mock('@/ui/tasks/tasks-pane/tasks-pane', () => ({
+vi.mock('@/imago/ui/tasks/tasks-pane/tasks-pane', () => ({
   TasksPane: ({ driveId, selectedPageId }: { driveId: string; selectedPageId: string | null }) =>
     h('div', { 'data-tasks-pane': driveId, 'data-selected': selectedPageId ?? '' }),
   NewTaskListAction: () => h('button', { type: 'button', 'aria-label': 'New task list' }),
@@ -75,8 +75,8 @@ vi.mock('@/ui/tasks/tasks-pane/tasks-pane', () => ({
 // proves it against the real hooks. Here it draws the real list pane (so
 // Close sidebar, and a phone head's Open sidebar and Ask, behave as in the app)
 // around what the shell handed it.
-vi.mock('@/ui/files/files-pane/files-pane', async () => {
-  const { ListPane } = await import('@/ui/frame/list-pane/list-pane');
+vi.mock('@/imago/ui/files/files-pane/files-pane', async () => {
+  const { ListPane } = await import('@/imago/ui/frame/list-pane/list-pane');
   return {
     FilesPane: ({
       driveId,
@@ -106,7 +106,7 @@ vi.mock('@/ui/files/files-pane/files-pane', async () => {
 // it (the head's leading and trailing controls), the context the stage gives
 // it, and how often it mounted.
 const chatMounts = vi.hoisted(() => ({ count: 0 }));
-vi.mock('@/ui/chat/chat-pane/chat-pane', async () => {
+vi.mock('@/imago/ui/chat/chat-pane/chat-pane', async () => {
   const { useState } = await import('react');
   const { chatContextFor } = await import('../stage/stage');
   const { renderPaneHeader } = await import('../pane/pane-header');
@@ -141,7 +141,7 @@ vi.mock('@/ui/chat/chat-pane/chat-pane', async () => {
 
 // The page head loads the page, its trail and classic's share and presence; its own suite
 // proves them. Here it only has to carry the shell's Show sidebar, Ask and Close page.
-vi.mock('@/ui/files/page-head/page-head', async () => {
+vi.mock('@/imago/ui/files/page-head/page-head', async () => {
   const { renderPaneHeader } = await import('../pane/pane-header');
   return {
     PageHead: ({ pageId, leading, trailing }: { pageId: string; leading?: ReactNode; trailing?: ReactNode }) =>
@@ -151,15 +151,15 @@ vi.mock('@/ui/files/page-head/page-head', async () => {
 
 // The phone page head and Back load the page, its trail and the drive's tabs; their own suite proves them.
 // Here the head only has to carry the shell's Open sidebar and Ask.
-vi.mock('@/ui/frame/phone/phone-doc-head', () => ({
+vi.mock('@/imago/ui/frame/phone/phone-doc-head', () => ({
   PhoneDocHead: ({ pageId, leading, ask }: { pageId: string; leading?: ReactNode; ask?: ReactNode }) => h('header', { 'data-phone-head': pageId }, leading, ask),
 }));
 // Ask on a page reads the page's type; its own suite proves the composer rule. Here every page is a document.
-vi.mock('@/ui/frame/phone/phone-ask', async () => {
+vi.mock('@/imago/ui/frame/phone/phone-ask', async () => {
   const actual = await vi.importActual<typeof import('../phone/phone-ask')>('../phone/phone-ask');
   return { ...actual, PhonePageAsk: ({ onPress }: { onPress: () => void }) => h(actual.PhoneAsk, { onPress }) };
 });
-vi.mock('@/ui/frame/phone/phone-chat-back', () => ({
+vi.mock('@/imago/ui/frame/phone/phone-chat-back', () => ({
   PhoneChatBack: ({ onBack }: { onBack: () => void }) => h('button', { type: 'button', 'aria-label': 'Back to Q4 Launch Plan', onClick: onBack }),
 }));
 
@@ -167,7 +167,7 @@ vi.mock('@/ui/frame/phone/phone-chat-back', () => ({
 // chat pane. Here it only has to be in the list slot, with its Close sidebar
 // wired to the store as the real one is.
 const historyMounts = vi.hoisted(() => ({ count: 0 }));
-vi.mock('@/ui/chat/chat-history/chat-history', async () => {
+vi.mock('@/imago/ui/chat/chat-history/chat-history', async () => {
   const { useState } = await import('react');
   const { dispatch, transactions } = await import('../../store/transactions');
   return {
@@ -188,7 +188,7 @@ vi.mock('@/ui/chat/chat-history/chat-history', async () => {
 });
 
 // A drive tool's pane loads its own data; its suites prove it. Here it only has to be in the list slot.
-vi.mock('@/ui/frame/tool-pane/tool-pane', () => ({
+vi.mock('@/imago/ui/frame/tool-pane/tool-pane', () => ({
   ToolPane: ({ tool, driveId, variant, leading, trailing }: { tool: string; driveId: string; variant?: string; leading?: ReactNode; trailing?: ReactNode }) =>
     h('div', { 'data-tool-pane': `${tool}:${driveId}`, 'data-variant': variant }, leading, trailing),
 }));

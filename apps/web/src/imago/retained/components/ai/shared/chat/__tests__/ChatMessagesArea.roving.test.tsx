@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import type { UIMessage } from 'ai';
 import { ChatMessagesArea } from '../ChatMessagesArea';
 
-vi.mock('@/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }) }));
-vi.mock('@/retained/hooks/useSocket', () => ({ useSocket: () => null }));
+vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }) }));
+vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
 
 const messages: UIMessage[] = [
   { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'One' }] },

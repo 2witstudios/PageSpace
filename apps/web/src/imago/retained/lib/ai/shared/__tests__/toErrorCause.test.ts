@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { toErrorCause } from '../toErrorCause';
-import { creditGateErrorResponse } from '../../../../../../../web/src/lib/subscription/credit-gate-response';
+import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
 
 describe('toErrorCause', () => {
   it('given the out_of_credits code (402), should classify as out_of_credits, non-retryable', () => {

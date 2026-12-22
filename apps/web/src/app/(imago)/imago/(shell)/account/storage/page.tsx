@@ -1,5 +1,5 @@
-import { getViewer } from '@/lib/auth/get-viewer';
-import { AccountStorage } from '@/ui/settings/account-storage/account-storage';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
+import { AccountStorage } from '@/imago/ui/settings/account-storage/account-storage';
 
 export default async function Page() {
   const viewer = await getViewer();

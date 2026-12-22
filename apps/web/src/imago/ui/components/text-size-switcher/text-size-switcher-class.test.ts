@@ -33,7 +33,7 @@ describe('text size switcher classes', () => {
   });
 
   test('every class resolves against the theme', async () => {
-    const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../app');
+    const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../../app/(imago)');
     const lists = [
       textSizeSwitcherClass,
       ...(['small', 'default', 'large', 'larger'] as const).flatMap((size) => [

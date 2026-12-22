@@ -2,9 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import { z } from 'zod';
-import { post, del } from '@/retained/lib/auth/auth-fetch';
+import { post, del } from '@/imago/retained/lib/auth/auth-fetch';
 import { toast } from 'sonner';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 const PageLinkSchema = z.object({
   id: z.string(),

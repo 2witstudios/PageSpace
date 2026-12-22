@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('@capacitor/core', () => ({ registerPlugin: () => mocks.plugin }));
 vi.mock('swr', () => ({ mutate: mocks.mutate }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ post: mocks.post, ApiRequestError: mocks.ApiRequestError }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ post: mocks.post, ApiRequestError: mocks.ApiRequestError }));
 
 import {
   drainUnfinished,

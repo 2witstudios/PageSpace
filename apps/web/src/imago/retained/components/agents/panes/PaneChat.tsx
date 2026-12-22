@@ -14,7 +14,7 @@
  */
 
 import { Loader2 } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 import AssistantSessionChat from '../chat/AssistantSessionChat';
 import SessionChat from '../chat/SessionChat';
 import { useResolvedAgent } from '../useResolvedAgent';

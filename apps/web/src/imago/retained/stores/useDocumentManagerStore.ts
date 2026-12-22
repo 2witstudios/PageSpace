@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { DocumentConflict } from '@/retained/lib/documents/conflict-resolution';
+import type { DocumentConflict } from '@/imago/retained/lib/documents/conflict-resolution';
 
 export interface DocumentState {
   id: string;

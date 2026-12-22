@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { ApiClient } from '@/api/client';
+import type { ApiClient } from '@/imago/api/client';
 import { resultsFrom, usersFrom, type PaletteResult, type PaletteUser } from '../palette-search/palette-search';
 
 export type PaletteSearch = {

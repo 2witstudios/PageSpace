@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { SWRInfiniteKeyedMutator } from 'swr/infinite';
 import { toast } from 'sonner';
-import { patch } from '@/retained/lib/auth/auth-fetch';
+import { patch } from '@/imago/retained/lib/auth/auth-fetch';
 import type {
   TaskItem,
   TaskListData,
   TaskLocation,
-} from '@/retained/components/layout/middle-content/page-views/task-list/task-list-types';
+} from '@/imago/retained/components/layout/middle-content/page-views/task-list/task-list-types';
 import {
   applyTaskPatchToPages, invertTaskPatch, revertTaskPatch, type TaskFieldPatch,
 } from './task-cache-core';

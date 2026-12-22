@@ -3,11 +3,11 @@
 import { useMemo, useState } from 'react';
 import useSWR from 'swr';
 import { toast } from 'sonner';
-import { Switch } from '@/retained/components/ui/switch';
-import { Input } from '@/retained/components/ui/input';
-import { Button } from '@/retained/components/ui/button';
-import { fetchWithAuth, patch, put } from '@/retained/lib/auth/auth-fetch';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Button } from '@/imago/retained/components/ui/button';
+import { fetchWithAuth, patch, put } from '@/imago/retained/lib/auth/auth-fetch';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 export interface AgentMessagePreferencesView {
   agentMessagesEnabled: boolean;

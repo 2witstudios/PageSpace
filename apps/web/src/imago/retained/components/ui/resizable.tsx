@@ -1,7 +1,7 @@
 "use client"
 
 import * as ResizablePrimitive from "react-resizable-panels"
-import { cn } from "@/retained/lib/utils"
+import { cn } from "@/imago/retained/lib/utils"
 
 function ResizablePanelGroup({
   className,

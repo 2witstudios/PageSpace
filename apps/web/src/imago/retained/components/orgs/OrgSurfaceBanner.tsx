@@ -1,8 +1,8 @@
 'use client';
 
-import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
-import { useOrg } from '@/retained/hooks/useOrgs';
-import { useSurfaceOrgId } from '@/retained/hooks/useSurfaceOrgId';
+import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
+import { useOrg } from '@/imago/retained/hooks/useOrgs';
+import { useSurfaceOrgId } from '@/imago/retained/hooks/useSurfaceOrgId';
 import { OrgBillingBanner } from './OrgBillingBanner';
 
 /**

@@ -1,24 +1,24 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { positioningService, type Position } from '@/retained/services/positioningService';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { positioningService, type Position } from '@/imago/retained/services/positioningService';
 import {
   evaluateSlashTrigger,
   findSlashTrigger,
   buildCommandInsertion,
   INITIAL_SLASH_MEMORY,
-} from '@/retained/lib/commands/slash-trigger';
+} from '@/imago/retained/lib/commands/slash-trigger';
 import {
   filterAndRankCommands,
   resolveSelectionTarget,
   commandInsertsPlainText,
   isLeadingSlashTrigger,
   type CommandSuggestionItem,
-} from '@/retained/lib/commands/command-picker-core';
-import { resolvePickerKeyAction } from '@/retained/lib/commands/picker-keyboard';
-import { COMMAND_TOKEN_TYPE, type TrackedToken } from '@/retained/lib/tokens/message-tokens';
-import { createClientLogger } from '@/retained/lib/logging/client-logger';
+} from '@/imago/retained/lib/commands/command-picker-core';
+import { resolvePickerKeyAction } from '@/imago/retained/lib/commands/picker-keyboard';
+import { COMMAND_TOKEN_TYPE, type TrackedToken } from '@/imago/retained/lib/tokens/message-tokens';
+import { createClientLogger } from '@/imago/retained/lib/logging/client-logger';
 
 const logger = createClientLogger({ namespace: 'commands', component: 'use-command-suggestion' });
 

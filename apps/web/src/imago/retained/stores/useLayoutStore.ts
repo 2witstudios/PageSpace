@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { SidebarTab } from '@/retained/stores/page-agents';
+import type { SidebarTab } from '@/imago/retained/stores/page-agents';
 
 type TaskListViewMode = 'table' | 'kanban' | 'editor';
 export type TaskListPageFilter = 'all' | 'active' | 'completed';

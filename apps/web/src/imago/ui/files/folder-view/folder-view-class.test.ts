@@ -29,7 +29,7 @@ import {
   folderWhenClass,
 } from './folder-view-class';
 
-const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../app');
+const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../../app/(imago)');
 
 /** The real globals.css compiled with exactly the given candidate classes. */
 const compile = async (classes: readonly string[]): Promise<string> => {

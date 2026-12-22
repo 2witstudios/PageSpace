@@ -12,11 +12,11 @@ const state = vi.hoisted(() => ({
   dispatch: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({ usePathname: () => state.path }));
-vi.mock('@/api/swr-provider', () => ({ useApiClient: () => state.client }));
+vi.mock('@/imago/routing/navigation', () => ({ usePathname: () => state.path }));
+vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => state.client }));
 vi.mock('swr', () => ({ default: () => ({ data: state.streams }) }));
-vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
-vi.mock('@/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab', () => ({
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
+vi.mock('@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab', () => ({
   default: ({ pageId }: { pageId: string }) => <div data-testid="activity">{pageId}</div>,
 }));
 vi.mock('../chat-api/chat-api', () => ({

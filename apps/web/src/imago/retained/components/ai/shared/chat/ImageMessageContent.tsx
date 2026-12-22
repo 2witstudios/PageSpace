@@ -1,13 +1,13 @@
 'use client';
 
 import React, { useState } from 'react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { ImageOff } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
   DialogTitle,
-} from '@/retained/components/ui/dialog';
+} from '@/imago/retained/components/ui/dialog';
 import type { FilePart } from './message-types';
 
 interface ImageMessageContentProps {

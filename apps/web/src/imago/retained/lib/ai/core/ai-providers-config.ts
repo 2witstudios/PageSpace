@@ -28,6 +28,7 @@ export const TIMESTAMP_BUCKET_MS = OPENROUTER_CACHE_TTL_SECONDS * 1000;
  * Sourced from @pagespace/lib so apps (e.g. admin onboarding seed data) that can't
  * import this web module stay in lockstep with the web defaults.
  */
+import { getDeploymentMode } from '@/imago/retained/lib/deployment-mode';
 import { DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL } from '@pagespace/lib/ai/model-defaults';
 export const DEFAULT_PROVIDER = DEFAULT_AI_PROVIDER;
 export const DEFAULT_MODEL = DEFAULT_AI_MODEL;
@@ -666,10 +667,10 @@ export const DYNAMIC_MODEL_PROVIDERS = new Set<string>(['ollama', 'lmstudio']);
  * On-prem: only local providers and Azure OpenAI. Cloud: all providers.
  */
 export function getVisibleProviders(): Partial<typeof AI_PROVIDERS> {
-  // Client-side check uses NEXT_PUBLIC_ prefix; server-side uses DEPLOYMENT_MODE
+  // The browser has the build's mode or the one the layout served; the server, DEPLOYMENT_MODE.
   const mode =
     typeof window !== 'undefined'
-      ? process.env.NEXT_PUBLIC_DEPLOYMENT_MODE
+      ? getDeploymentMode()
       : process.env.DEPLOYMENT_MODE;
 
   if (mode !== 'onprem') return AI_PROVIDERS;

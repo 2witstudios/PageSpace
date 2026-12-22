@@ -13,18 +13,18 @@ const state = vi.hoisted(() => ({
   page: { title: 'Q4 Launch Plan', type: 'DOCUMENT', isPrivate: false, parentId: null } as Record<string, unknown> | undefined,
 }));
 
-vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
 vi.mock('sonner', () => ({ toast: state.toast }));
 vi.mock('swr', () => ({ default: () => ({ data: state.tree }), useSWRConfig: () => ({ mutate: state.mutate }) }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ patch: state.patch, del: state.del }));
-vi.mock('@/retained/stores/useUIStore', () => ({ useUIStore: { getState: () => ({ openQuickCreate: state.openQuickCreate }) } }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ patch: state.patch, del: state.del }));
+vi.mock('@/imago/retained/stores/useUIStore', () => ({ useUIStore: { getState: () => ({ openQuickCreate: state.openQuickCreate }) } }));
 vi.mock('../page-object/page-object', () => ({
   usePage: () => ({ data: state.page }),
   pageKey: (id: string) => `/api/pages/${id}`,
 }));
-vi.mock('@/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Move dialog</p> : null) }));
-vi.mock('@/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Copy dialog</p> : null) }));
-vi.mock('@/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({
+vi.mock('@/imago/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Move dialog</p> : null) }));
+vi.mock('@/imago/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Copy dialog</p> : null) }));
+vi.mock('@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({
   ShareDialog: ({ open, defaultTab }: { open?: boolean; defaultTab?: string }) =>
     open ? <p>{defaultTab === 'share' ? 'Share dialog' : 'Permissions dialog'}</p> : null,
 }));

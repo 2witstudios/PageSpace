@@ -1,4 +1,4 @@
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 
 /**
  * A user message's bubble: right-aligned and as wide as its words, up to 85% of the thread. The

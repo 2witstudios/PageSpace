@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { MouseEvent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, test, vi } from 'vitest';

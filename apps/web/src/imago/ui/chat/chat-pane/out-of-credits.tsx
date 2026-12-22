@@ -5,11 +5,11 @@
 // menu and, wherever a store may sell, the Pro upsell that opens the plan page
 // (Stripe on the web, In-App Purchase in the iOS app with StoreKit).
 
-import { useChatErrorStore } from '@/retained/stores/useChatErrorStore';
-import Link from '@/retained-adapters/link';
-import { BuyCreditsButton } from '@/retained/components/billing/BuyCreditsButton';
-import { useBillingVisibility } from '@/retained/hooks/useBillingVisibility';
-import { monthlyCreditsPhrase } from '@/retained/lib/subscription/credits';
+import { useChatErrorStore } from '@/imago/retained/stores/useChatErrorStore';
+import Link from '@/imago/retained-adapters/link';
+import { BuyCreditsButton } from '@/imago/retained/components/billing/BuyCreditsButton';
+import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
+import { monthlyCreditsPhrase } from '@/imago/retained/lib/subscription/credits';
 
 export const OUT_OF_CREDITS_COPY =
   "You're out of credits. Add credits, or more arrive with your next monthly allowance.";

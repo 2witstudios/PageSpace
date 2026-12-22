@@ -19,7 +19,7 @@
  * `dedupingInterval: 30_000`) can't drift between call sites.
  */
 import useSWR from 'swr';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 export interface SessionRecordSummary {
   driveId: string | null;

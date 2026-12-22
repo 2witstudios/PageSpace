@@ -1,14 +1,14 @@
 'use client';
 
 import { useState, useRef, useMemo, useEffect } from 'react';
-import { cn } from '@/retained/lib/utils';
-import { AgentBadge } from '@/retained/components/shared/AgentBadge';
+import { cn } from '@/imago/retained/lib/utils';
+import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '@/retained/components/ui/popover';
-import { EmojiPickerPopover } from '@/retained/components/ui/emoji-picker';
+} from '@/imago/retained/components/ui/popover';
+import { EmojiPickerPopover } from '@/imago/retained/components/ui/emoji-picker';
 import { Smile } from 'lucide-react';
 
 export interface Reaction {

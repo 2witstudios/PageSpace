@@ -4,7 +4,7 @@ import { mount, unmountAll } from '../../test-support/dom';
 import { SectionScoped } from './section-scoped';
 
 const navigation = vi.hoisted(() => ({ search: '' }));
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useSearchParams: () => new URLSearchParams(navigation.search),
 }));
 

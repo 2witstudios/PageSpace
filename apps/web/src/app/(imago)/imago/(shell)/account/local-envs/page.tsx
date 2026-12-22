@@ -1,6 +1,6 @@
-import { getViewer } from '@/lib/auth/get-viewer';
-import { SettingsScreen } from '@/ui/settings/settings-screen/settings-screen';
-import { AssistantEnvironments } from '@/ui/settings/assistant-environments/assistant-environments';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
+import { SettingsScreen } from '@/imago/ui/settings/settings-screen/settings-screen';
+import { AssistantEnvironments } from '@/imago/ui/settings/assistant-environments/assistant-environments';
 
 /** `?env=<id>` names one computer (the desktop menu's "Edit permissions"): its row is brought into view. */
 export default async function Page({ searchParams }: {

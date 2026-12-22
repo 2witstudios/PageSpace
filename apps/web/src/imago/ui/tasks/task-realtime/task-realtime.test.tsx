@@ -4,8 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import useSWR, { SWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
-import { fakeRealtime } from '@/ui/test-support/fake-realtime';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
+import { fakeRealtime } from '@/imago/ui/test-support/fake-realtime';
 import { list, parent, task } from '../task-model/fixtures';
 import { COALESCE_MS, TaskTreeRealtime, createCoalescer, concernsTree, treeRooms } from './task-realtime';
 

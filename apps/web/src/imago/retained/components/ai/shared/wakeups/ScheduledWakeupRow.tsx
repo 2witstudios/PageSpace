@@ -2,11 +2,11 @@
 
 import React from 'react';
 import { AlarmClock, Eye, Loader2, MoonStar, X } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
-import { Badge } from '@/retained/components/ui/badge';
-import { cn } from '@/retained/lib/utils';
-import { wakeupScheduleText } from '@/retained/lib/wakeups/wakeup-display';
-import type { WakeupListItem } from '@/retained/lib/wakeups/wakeup-shared';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { cn } from '@/imago/retained/lib/utils';
+import { wakeupScheduleText } from '@/imago/retained/lib/wakeups/wakeup-display';
+import type { WakeupListItem } from '@/imago/retained/lib/wakeups/wakeup-shared';
 
 interface ScheduledWakeupRowProps {
   item: WakeupListItem;

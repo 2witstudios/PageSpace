@@ -2,7 +2,7 @@
 
 import React, { memo, useState } from 'react';
 import { Globe, ExternalLink, Link2 } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 
 export interface WebSearchResult {
   title: string;

@@ -4,35 +4,35 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { CONVERSATION_EVENTS } from '@pagespace/lib/realtime/conversation-event-names';
 import type { UIMessage } from 'ai';
 import { useSocket } from './useSocket';
-import { useSocketStore } from '@/retained/stores/useSocketStore';
+import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import { useChannelStreamSocket, type UseChannelStreamSocketOptions } from './useChannelStreamSocket';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 import {
   loadAgentConversationMessages,
   loadGlobalConversationMessages,
   refreshConversationSnapshot,
-} from '@/retained/hooks/conversationMessagesLoaders';
-import { buildConversationCacheHandlers } from '@/retained/hooks/conversationCacheSocketHandlers';
+} from '@/imago/retained/hooks/conversationMessagesLoaders';
+import { buildConversationCacheHandlers } from '@/imago/retained/hooks/conversationCacheSocketHandlers';
 import {
   decideConversationApply,
   type ConversationApplyDecision,
-} from '@/retained/lib/realtime/conversation-apply';
+} from '@/imago/retained/lib/realtime/conversation-apply';
 import {
   healConversationToRev,
   registerConversationWatch,
   syncWatchedConversationRevs,
   unregisterConversationWatch,
-} from '@/retained/lib/realtime/conversation-rev-sync';
+} from '@/imago/retained/lib/realtime/conversation-rev-sync';
 import {
   acquireConversationRoom,
   releaseConversationRoom,
-} from '@/retained/lib/realtime/conversation-room-membership';
-import { shouldRefreshOnReconnect, type ConnectionStatus } from '@/retained/lib/ai/streams/shouldRefreshOnReconnect';
+} from '@/imago/retained/lib/realtime/conversation-room-membership';
+import { shouldRefreshOnReconnect, type ConnectionStatus } from '@/imago/retained/lib/ai/streams/shouldRefreshOnReconnect';
 import type {
   ConversationMessagePayload,
   ConversationMessageDeletedPayload,
   ConversationUndoAppliedPayload,
-} from '@/retained-adapters/ui-contracts';
+} from '@/imago/retained-adapters/ui-contracts';
 
 /**
  * `useConversationSubscription` — a surface's subscription to ONE conversation

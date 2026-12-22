@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { toast } from 'sonner';
-import { usePermissions } from '@/retained/hooks/usePermissions';
+import { usePermissions } from '@/imago/retained/hooks/usePermissions';
 
 /** The sheet stays read-only until the existing permission API grants editing. */
 export const useSheetPermissions = (pageId: string, userId: string | undefined): boolean => {

@@ -22,7 +22,7 @@ const fake = vi.hoisted(() => {
     },
   };
 });
-vi.mock('@/retained/stores/useSocketStore', () => ({
+vi.mock('@/imago/retained/stores/useSocketStore', () => ({
   useSocketStore: (select: (state: { socket: typeof fake.socket }) => unknown) => select({ socket: fake.socket }),
 }));
 vi.mock('swr', () => ({ useSWRConfig: () => ({ mutate: fake.mutate }) }));

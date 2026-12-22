@@ -16,11 +16,11 @@
 // save reloads the document only when the viewer holds nothing unsaved.
 
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/routing/navigation';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ApiError } from '@/api/errors';
-import { useApiClient } from '@/api/swr-provider';
-import { useSocketEvent, useSocketId } from '@/realtime/realtime-provider';
+import { ApiError } from '@/imago/api/errors';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { useSocketEvent, useSocketId } from '@/imago/realtime/realtime-provider';
 import { dispatch, transactions } from '../../store/transactions';
 import { fileHref } from '../create-file/create-file';
 import {

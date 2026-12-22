@@ -11,10 +11,10 @@ const state = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock('@/api/swr-provider', () => ({ useApiClient: () => state.client }));
+vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => state.client }));
 vi.mock('sonner', () => ({ toast: state.toast }));
-vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
-vi.mock('@/retained-adapters/session-selection', () => ({ useRetainedChatSelection: { getState: () => ({ select: state.select }) } }));
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
+vi.mock('@/imago/retained-adapters/session-selection', () => ({ useRetainedChatSelection: { getState: () => ({ select: state.select }) } }));
 vi.mock('../use-chat-data/use-chat-data', () => ({ useAgentConversations: () => ({ revalidate: state.revalidate }) }));
 vi.mock('../../store/transactions', () => ({ dispatch: state.dispatch, transactions: { startNewChat: 'startNewChat' } }));
 

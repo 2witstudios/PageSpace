@@ -15,8 +15,9 @@
 // Paths are root-relative on purpose: fetch() does not add imago's basePath,
 // so `/api/drives` is web's route, not `/imago/api/drives`.
 
-import { basePathRelative, signInLocation, signInOrigin } from '@/lib/auth/sign-in-url';
-import { refreshBrowserSession } from '@/lib/auth/refresh-session';
+import { signInLocation } from '@/imago/lib/auth/sign-in-url';
+import { withoutBasePath } from '@/imago/routing/base-path';
+import { refreshBrowserSession } from '@/imago/lib/auth/refresh-session';
 import {
   ApiError,
   INVALID_RESPONSE,
@@ -37,7 +38,7 @@ export type ApiClientIO = {
   /** A full-page navigation: sign-in is classic's page, outside imago's router. */
   navigate: (url: string) => void;
   /** Where the browser is now; `pathname` includes imago's basePath. */
-  location: () => { origin: string; pathname: string };
+  location: () => { pathname: string };
   /**
    * Mint a new session from the device's stored credentials; true when a new
    * session cookie is now set. Called once per wave of 401s, never twice for
@@ -109,8 +110,8 @@ export function createApiClient(io: ApiClientIO): ApiClient {
   const leaveForSignIn = (): void => {
     if (leaving) return;
     leaving = true;
-    const { origin, pathname } = io.location();
-    io.navigate(signInLocation({ origin: signInOrigin(origin), pathname: basePathRelative(pathname) }));
+    const { pathname } = io.location();
+    io.navigate(signInLocation(withoutBasePath(pathname)));
   };
 
   // One refresh at a time, shared by every request that met a 401 while it
@@ -266,7 +267,7 @@ export function getBrowserApiClient(): ApiClient {
   browserClient ??= createApiClient({
     fetch: (input, init) => window.fetch(input, init),
     navigate: (url) => window.location.assign(url),
-    location: () => ({ origin: window.location.origin, pathname: window.location.pathname }),
+    location: () => ({ pathname: window.location.pathname }),
     refreshSession: refreshBrowserSession,
   });
   return browserClient;

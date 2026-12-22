@@ -1,5 +1,5 @@
 import { format } from 'date-fns';
-import type { SnapshotPageNode } from '@/retained-adapters/ui-contracts';
+import type { SnapshotPageNode } from '@/imago/retained-adapters/ui-contracts';
 
 export function formatSnapshotLabel(backup: {
   label: string | null;

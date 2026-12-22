@@ -1,6 +1,6 @@
 'use client';
 
-import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
+import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
 
 /**
  * [D-OW-33] Is this drive's org lapsed? While it is, the drive may only RESTRICT access: the screens disable what the

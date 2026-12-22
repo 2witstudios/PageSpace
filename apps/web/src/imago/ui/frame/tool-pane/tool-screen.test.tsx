@@ -6,7 +6,7 @@ import { toolScreenHref, useToolScreen } from './tool-screen';
 
 const nav = vi.hoisted(() => ({ pathname: '/d1/calendar', push: vi.fn(), replace: vi.fn() }));
 
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useRouter: () => ({ push: nav.push, replace: nav.replace }),
   usePathname: () => nav.pathname,
 }));

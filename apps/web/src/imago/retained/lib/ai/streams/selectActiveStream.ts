@@ -1,4 +1,4 @@
-import type { PendingStreamsMap } from '@/retained/stores/pendingStreams/applyAddStream';
+import type { PendingStreamsMap } from '@/imago/retained/stores/pendingStreams/applyAddStream';
 
 /**
  * The three facts the stop/streaming machinery needs about a conversation's live stream.

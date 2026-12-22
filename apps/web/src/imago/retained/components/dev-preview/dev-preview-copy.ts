@@ -7,8 +7,8 @@
  */
 
 import type { VariantProps } from 'class-variance-authority';
-import type { badgeVariants } from '@/retained/components/ui/badge';
-import type { DevPreviewStateDTO, DevPreviewStatusDTO } from '@/retained/hooks/dev-preview/useDevPreviewStatus';
+import type { badgeVariants } from '@/imago/retained/components/ui/badge';
+import type { DevPreviewStateDTO, DevPreviewStatusDTO } from '@/imago/retained/hooks/dev-preview/useDevPreviewStatus';
 
 /** The Badge's own variant union — never a hand copy that stops typechecking against it. */
 export type BadgeTone = NonNullable<VariantProps<typeof badgeVariants>['variant']>;

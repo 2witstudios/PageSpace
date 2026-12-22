@@ -2,7 +2,7 @@
 import { createElement } from 'react';
 import { afterEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { AssigneeAvatars, assigneeAvatars, initialsOf } from './TaskAssigneeAvatars';
 import type { TaskAssigneeData } from './task-list-types';
 

@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from '@/retained-adapters/navigation';
+import { useParams } from '@/imago/retained-adapters/navigation';
 import { toast } from 'sonner';
 import { HELD_ASSETS_DESCRIPTION, HELD_ASSETS_MESSAGE, heldAssetCount } from '@pagespace/lib/content-safety/held-assets';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { Button } from '@/retained/components/ui/button';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { Button } from '@/imago/retained/components/ui/button';
 import { PublishSettingsFields, EMPTY_SETTINGS, type PublishSettings } from '../../../content-header/PublishSettingsFields';
-import { usePublishStatusStore } from '@/retained/stores/usePublishStatusStore';
+import { usePublishStatusStore } from '@/imago/retained/stores/usePublishStatusStore';
 
 interface CanvasPublishSettingsSectionProps {
   pageId: string;

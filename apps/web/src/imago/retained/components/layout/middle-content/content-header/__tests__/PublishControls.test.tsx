@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { usePublishStatusStore } from '@/retained/stores/usePublishStatusStore';
+import { usePublishStatusStore } from '@/imago/retained/stores/usePublishStatusStore';
 
 const state = vi.hoisted(() => ({
   status: { published: true, url: 'https://pub.example/plan', available: true, canEdit: true, isStale: true } as Record<string, unknown>,
@@ -10,9 +10,9 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('sonner', () => ({ toast: state.toast }));
-vi.mock('@/retained-adapters/navigation', () => ({ useParams: () => ({ driveId: 'd1' }) }));
+vi.mock('@/imago/retained-adapters/navigation', () => ({ useParams: () => ({ driveId: 'd1' }) }));
 vi.mock('../PublishSettingsFields', () => ({ PublishSettingsFields: () => <p>Fields</p> }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     state.calls.push({ url, method });

@@ -7,7 +7,7 @@
  * Credits are counts, so no line here carries a dollar sign.
  */
 import { isOrgApiErrorCode, type OrgApiErrorCode } from '@pagespace/lib/organizations/api-error-codes';
-import { ApiRequestError } from '@/retained/lib/auth/auth-fetch';
+import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
 
 export const ORG_ERROR_COPY: Record<OrgApiErrorCode, string> = {
   // generic

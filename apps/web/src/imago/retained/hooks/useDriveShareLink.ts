@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { z } from 'zod';
-import { post, del, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { post, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 
 const DriveLinkSchema = z.object({

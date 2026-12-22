@@ -1,10 +1,11 @@
 import 'server-only';
 import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
+// Next's own redirect(): sign-in is outside /imago.
 import { redirect } from 'next/navigation';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor, type AccessActor } from '@pagespace/lib/permissions/access-actor';
-import { PATHNAME_HEADER, SESSION_COOKIE, signInLocation, webAppOrigin } from './sign-in-url';
+import { PATHNAME_HEADER, SESSION_COOKIE, signInLocation } from './sign-in-url';
 
 export type Viewer = {
   userId: string;
@@ -21,8 +22,7 @@ export type Viewer = {
  * reach the database); this validates it. Only a browser session counts: a
  * socket, service, MCP or device token replayed into the cookie is rejected,
  * as are expired and revoked sessions. Cached per request, so every server
- * component can call it without another database round trip. The redirect's
- * origin is configuration (webAppOrigin), never the request's Host header.
+ * component can call it without another database round trip.
  */
 export const getViewer = cache(async (): Promise<Viewer> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
@@ -40,10 +40,5 @@ export const getViewer = cache(async (): Promise<Viewer> => {
   }
 
   const requestHeaders = await headers();
-  redirect(
-    signInLocation({
-      origin: webAppOrigin(),
-      pathname: requestHeaders.get(PATHNAME_HEADER),
-    }),
-  );
+  redirect(signInLocation(requestHeaders.get(PATHNAME_HEADER)));
 });

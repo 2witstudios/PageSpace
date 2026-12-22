@@ -4,8 +4,8 @@
 // session store, a full-page landing. Both sign-out controls (the avatar menu
 // and the account overview) call this, so they cannot drift apart again.
 
-import { getBrowserApiClient } from '@/api/client';
-import { getPlatformStorage, type PlatformStorage } from '@/retained/lib/auth/platform-storage';
+import { getBrowserApiClient } from '@/imago/api/client';
+import { getPlatformStorage, type PlatformStorage } from '@/imago/retained/lib/auth/platform-storage';
 import { signOut, type DeviceSession } from './sign-out';
 import { unregisterPushToken } from './unregister-push';
 

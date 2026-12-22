@@ -4,8 +4,8 @@ import { useEffect } from 'react';
 import useSWR from 'swr';
 import type { DriveWalletView } from '@pagespace/lib/billing/wallet-views';
 import type { WalletAction, WalletViewer } from '@pagespace/lib/permissions/wallet-access';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useSocketStore } from '@/retained/stores/useSocketStore';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import { WALLET_CHANGED_EVENT } from './useConversationSpend';
 
 /** `GET /api/drives/[driveId]/wallet` (Spec SPEND-9, SPEND-10, UI-9): the view this person may see. */

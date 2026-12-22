@@ -1,4 +1,4 @@
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 // @vitest-environment jsdom
 /**
  * useAgentSessionChat Hook Tests — Phase 6.
@@ -19,13 +19,13 @@ import '@/retained/test/setup';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import type { UIMessage } from 'ai';
-import type { AgentInfo } from '@/retained/types/agent';
+import type { AgentInfo } from '@/imago/retained/types/agent';
 
 const { mockFetchWithAuth } = vi.hoisted(() => ({
   mockFetchWithAuth: vi.fn(),
 }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: mockFetchWithAuth,
 }));
 
@@ -42,7 +42,7 @@ const chat = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('@/retained/lib/ai/shared/hooks/useChatSession', () => ({
+vi.mock('@/imago/retained/lib/ai/shared/hooks/useChatSession', () => ({
   useChatSession: vi.fn((config: Record<string, unknown>) => {
     chat.capturedConfigs.push(config);
     return { status: chat.state.status, error: undefined, ...chat.instance };
@@ -54,13 +54,13 @@ const loaders = vi.hoisted(() => ({
   loadOlderAgentConversationMessages: vi.fn(async () => {}),
   refreshConversationSnapshot: vi.fn(async () => {}),
 }));
-vi.mock('@/retained/hooks/conversationMessagesLoaders', () => loaders);
+vi.mock('@/imago/retained/hooks/conversationMessagesLoaders', () => loaders);
 
 const multiplayer = vi.hoisted(() => ({
   calls: [] as Array<{ selectedAgent: { id: string } | null; agentConversationId: string | null }>,
   rejoin: vi.fn(),
 }));
-vi.mock('@/retained/hooks/useAgentChannelMultiplayer', () => ({
+vi.mock('@/imago/retained/hooks/useAgentChannelMultiplayer', () => ({
   useAgentChannelMultiplayer: vi.fn(
     (opts: { selectedAgent: { id: string } | null; agentConversationId: string | null }) => {
       multiplayer.calls.push({
@@ -83,17 +83,17 @@ const activeStream = vi.hoisted(() => ({
     startedAt?: string;
   }>,
 }));
-vi.mock('@/retained/hooks/useActiveStream', () => ({
+vi.mock('@/imago/retained/hooks/useActiveStream', () => ({
   useActiveStream: () => ({ streams: activeStream.remoteStreams }),
   useConversationActiveStream: () => undefined,
   getActiveStreamById: () => undefined,
 }));
 
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => '/dashboard/drive-1/agents',
 }));
 
-vi.mock('@/retained/hooks/useAuth', () => ({
+vi.mock('@/imago/retained/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', name: 'Test User', email: 'test@example.com' } }),
 }));
 
@@ -102,12 +102,12 @@ vi.mock('sonner', () => ({
 }));
 
 const imago = vi.hoisted(() => ({ pageId: null as string | null }));
-vi.mock('@/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoPageId: () => imago.pageId }));
+vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoPageId: () => imago.pageId }));
 
-import { useDesktopMcpStore } from '@/lib/native/desktop/desktop-mcp';
-import { useConversationMessagesStore } from '@/retained/stores/useConversationMessagesStore';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
-import { usePendingStreamsStore } from '@/retained/stores/usePendingStreamsStore';
+import { useDesktopMcpStore } from '@/imago/lib/native/desktop/desktop-mcp';
+import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
+import { usePendingStreamsStore } from '@/imago/retained/stores/usePendingStreamsStore';
 import { useAgentSessionChat } from '../useAgentSessionChat';
 
 function agentFixture(id: string): AgentInfo {

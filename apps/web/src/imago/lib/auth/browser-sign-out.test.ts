@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import type { PlatformStorage, StoredSession } from '@/retained/lib/auth/platform-storage';
+import type { PlatformStorage, StoredSession } from '@/imago/retained/lib/auth/platform-storage';
 import { deviceSessionOf } from './browser-sign-out';
 
 const fakeStorage = (platform: PlatformStorage['platform'], stored: StoredSession | null, log: string[]): PlatformStorage => ({

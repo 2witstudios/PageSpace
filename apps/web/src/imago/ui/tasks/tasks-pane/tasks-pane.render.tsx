@@ -1,5 +1,5 @@
 import { taskHref } from '../task-object/task-route';
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { ReactNode } from 'react';
 import { Icon } from '../../components/icon/icon';
 import { renderIconButton } from '../../components/icon-button/icon-button.render';

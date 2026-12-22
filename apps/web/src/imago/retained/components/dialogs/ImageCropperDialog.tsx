@@ -14,10 +14,10 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
-} from "@/retained/components/ui/dialog";
-import { Button } from "@/retained/components/ui/button";
-import { Label } from "@/retained/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/retained/components/ui/radio-group";
+} from "@/imago/retained/components/ui/dialog";
+import { Button } from "@/imago/retained/components/ui/button";
+import { Label } from "@/imago/retained/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/imago/retained/components/ui/radio-group";
 import { Loader2, Circle, Square } from "lucide-react";
 
 interface ImageCropperDialogProps {

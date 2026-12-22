@@ -8,8 +8,8 @@
 // every new-tab link on the page, here. A plain browser is left alone: a new
 // tab there shares the session.
 
-import { basePathRelative } from '@/lib/auth/sign-in-url';
-import { imagoHref } from '@/retained-adapters/navigation';
+import { withoutBasePath } from '@/imago/routing/base-path';
+import { imagoHref } from '@/imago/retained-adapters/navigation';
 
 /** The parts of a click on a link that decide where it goes. */
 export type LinkClick = {
@@ -69,7 +69,7 @@ export function nativeLinkAction(link: LinkClick, origin: string): NativeLinkAct
     return { kind: 'external', url: url.href };
   }
   const rest = `${url.search}${url.hash}`;
-  const inImago = basePathRelative(url.pathname);
+  const inImago = withoutBasePath(url.pathname);
   if (inImago !== null) return { kind: 'route', path: `${inImago}${rest}` };
   if (isClassicScreen(url.pathname)) return { kind: 'route', path: imagoHref(`${url.pathname}${rest}`) };
   return { kind: 'document', url: url.href };

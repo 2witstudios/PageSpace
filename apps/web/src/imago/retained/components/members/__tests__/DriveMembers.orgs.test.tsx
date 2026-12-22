@@ -1,22 +1,22 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 const del = vi.hoisted(() => vi.fn(async () => ({})));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth, del, post: vi.fn() }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth, del, post: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
-vi.mock('@/retained/hooks/useSocket', () => ({ useSocket: () => null }));
+vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
 // [D-OW-33] each test says whether Northwind is lapsed.
 const orgLapsed = vi.hoisted(() => ({ current: false }));
-vi.mock('@/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: (id: string | null) => (id ? { id, name: 'Northwind Labs', lapsed: orgLapsed.current } : null) }) }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/imago/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: (id: string | null) => (id ? { id, name: 'Northwind Labs', lapsed: orgLapsed.current } : null) }) }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const shareLinkSection = vi.hoisted(() => vi.fn((_props: { driveId: string; lapsed?: boolean }) => null));
 vi.mock('../DriveShareLinkSection', () => ({ DriveShareLinkSection: shareLinkSection }));
 
 import { DriveMembers } from '../DriveMembers';
-import { useDriveStore } from '@/retained/hooks/useDrive';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 
 const person = (userId: string, name: string, extra: Record<string, unknown>) => ({
   id: `dm-${userId}`, userId, role: 'MEMBER', invitedAt: '2026-05-01T00:00:00Z', acceptedAt: '2026-05-02T00:00:00Z',

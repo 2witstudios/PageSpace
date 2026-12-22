@@ -1,13 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 import { toast } from 'sonner';
 import { Check, ChevronDown } from 'lucide-react';
 import { spendChoiceAmount, spendChoiceHint, type SpendChipModel, type SurfaceChoice } from '@pagespace/lib/billing/spend-surface';
-import { Popover, PopoverContent, PopoverTrigger } from '@/retained/components/ui/popover';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
-import { cn } from '@/retained/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { cn } from '@/imago/retained/lib/utils';
 import { SpendSourceIcon } from './SpendSourceIcon';
 
 interface SpendSourcePopoverProps {

@@ -3,12 +3,12 @@
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
 import { HELD_ASSETS_DESCRIPTION, HELD_ASSETS_MESSAGE, heldAssetCount } from '@pagespace/lib/content-safety/held-assets';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import {
   usePublishStatusStore,
   publishStatusFromResponse,
   type PublishSettingsSnapshot,
-} from '@/retained/stores/usePublishStatusStore';
+} from '@/imago/retained/stores/usePublishStatusStore';
 import type { PublishDialogOverrides } from './PublishSettingsDialog';
 
 /** PublishSettingsSnapshot plus a transient "picked an uploaded file"

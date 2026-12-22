@@ -1,20 +1,20 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 const api = vi.hoisted(() => ({ post: vi.fn(), fetch: vi.fn() }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ post: api.post, fetchWithAuth: api.fetch }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ post: api.post, fetchWithAuth: api.fetch }));
 vi.mock('@stripe/react-stripe-js', () => ({ useStripe: () => null, useElements: () => null, PaymentElement: () => <div /> }));
 vi.mock('../PromoCodeInput', () => ({ PromoCodeInput: () => null }));
-vi.mock('@/retained/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({ showBilling: true }) }));
-vi.mock('@/retained/hooks/useCreditBalance', () => ({ useCreditBalance: () => ({ balance: { subscriptionTier: 'pro' } }) }));
-vi.mock('@/retained-adapters/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => '/settings/usage' }));
-vi.mock('@/retained/components/ui/dropdown-menu', () => {
+vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({ showBilling: true }) }));
+vi.mock('@/imago/retained/hooks/useCreditBalance', () => ({ useCreditBalance: () => ({ balance: { subscriptionTier: 'pro' } }) }));
+vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => '/settings/usage' }));
+vi.mock('@/imago/retained/components/ui/dropdown-menu', () => {
   const wrapper = ({ children }: { children: ReactNode }) => <div>{children}</div>;
   return { DropdownMenu: wrapper, DropdownMenuContent: wrapper, DropdownMenuTrigger: wrapper, DropdownMenuItem: wrapper, DropdownMenuLabel: wrapper, DropdownMenuSeparator: () => null };
 });
-import { getPlan } from '@/retained/lib/subscription/plans';
+import { getPlan } from '@/imago/retained/lib/subscription/plans';
 import { UpcomingInvoice } from '../UpcomingInvoice';
 import { InvoiceList } from '../InvoiceList';
 import { EmbeddedCheckoutForm } from '../EmbeddedCheckoutForm';

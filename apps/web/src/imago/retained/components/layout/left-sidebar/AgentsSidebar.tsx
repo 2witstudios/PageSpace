@@ -20,24 +20,24 @@ import {
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 
-import EndSessionDialog from '@/retained/components/agents/EndSessionDialog';
-import { RenameDialog } from '@/retained/components/dialogs/RenameDialog';
-import { useSpawnSession } from '@/retained/components/agents/useSpawnSession';
-import DrivePickerDialog from '@/retained/components/agents/DrivePickerDialog';
-import { Input } from '@/retained/components/ui/input';
-import { cn } from '@/retained/lib/utils';
+import EndSessionDialog from '@/imago/retained/components/agents/EndSessionDialog';
+import { RenameDialog } from '@/imago/retained/components/dialogs/RenameDialog';
+import { useSpawnSession } from '@/imago/retained/components/agents/useSpawnSession';
+import DrivePickerDialog from '@/imago/retained/components/agents/DrivePickerDialog';
+import { Input } from '@/imago/retained/components/ui/input';
+import { cn } from '@/imago/retained/lib/utils';
 import CreateDriveDialog from './CreateDriveDialog';
 import { SidebarLoading, SidebarNotice } from './sidebar-states';
-import { matchesKeyEvent, getEffectiveBinding } from '@/retained/stores/useHotkeyStore';
-import { isEditingActive } from '@/retained/stores/useEditingStore';
-import { useAuth } from '@/retained/hooks/useAuth';
+import { matchesKeyEvent, getEffectiveBinding } from '@/imago/retained/stores/useHotkeyStore';
+import { isEditingActive } from '@/imago/retained/stores/useEditingStore';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
-import { useTouchDevice } from '@/retained/hooks/useTouchDevice';
-import { useDriveStore, type Drive } from '@/retained/hooks/useDrive';
-import { canManageDrive } from '@/retained/hooks/usePermissions';
-import { usePageAgents, type DriveWithAgents } from '@/retained/hooks/page-agents/usePageAgents';
-import { useAgentSurfaceStore } from '@/retained/stores/agents/useAgentSurfaceStore';
-import { useAgentWorkspaceStore } from '@/retained/stores/agent-workspace/useAgentWorkspaceStore';
+import { useTouchDevice } from '@/imago/retained/hooks/useTouchDevice';
+import { useDriveStore, type Drive } from '@/imago/retained/hooks/useDrive';
+import { canManageDrive } from '@/imago/retained/hooks/usePermissions';
+import { usePageAgents, type DriveWithAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
+import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
+import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
 import {
   artifactRowsOf,
   conversationPlacement,
@@ -46,29 +46,29 @@ import {
   lookupTarget,
   paneNodesOf,
   type MemberPlacement,
-} from '@/retained/stores/agent-workspace/workspace-tree-view';
+} from '@/imago/retained/stores/agent-workspace/workspace-tree-view';
 import type { WorkspaceNode } from '@pagespace/lib/agent-workspaces/workspace-node';
 import type { WorkspaceNodeTarget } from '@pagespace/lib/agent-workspaces/workspace-node-wire';
-import { fetchWithAuth, del, patch, post, ApiRequestError } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, del, patch, post, ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
 import {
   isAgentWorkspacesKey,
   isWorkspaceListingKey,
   forgetWorkspaceInCache,
   forgetConversationInCache,
   restoreWorkspaceInCache,
-} from '@/retained/components/agents/panes/workspace-conversations';
-import { decideClosePane } from '@/retained/components/agents/panes/close-pane';
+} from '@/imago/retained/components/agents/panes/workspace-conversations';
+import { decideClosePane } from '@/imago/retained/components/agents/panes/close-pane';
 import { buildSessionGroups, ASSISTANT_GROUP_KEY } from './session-groups';
 import { partitionSessionsByEnv, type EnvGroup } from './env-groups';
 import { RowMenu, type RowMenuItem } from './RowMenu';
 import { DeleteDriveEnvDialog, DriveEnvNameDialog, EnrollmentCodeDialog, RebuildDriveEnvDialog, type DeleteEnvOutcome } from './DriveEnvDialogs';
-import type { LocalEnvEnrollmentIssue } from '@/retained/components/agents/LocalEnvEnrollment';
-import { DevPreviewAffordance } from '@/retained/components/dev-preview/DevPreviewAffordance';
-import { envDevPreviewPath } from '@/retained/hooks/dev-preview/useDevPreviewStatus';
-import { useDriveEnvs } from '@/retained/hooks/drive-envs/useDriveEnvs';
-import { reportDriveEnvWriteFailure, type DriveEnvWriteOutcome } from '@/retained/hooks/drive-envs/drive-env-writes';
+import type { LocalEnvEnrollmentIssue } from '@/imago/retained/components/agents/LocalEnvEnrollment';
+import { DevPreviewAffordance } from '@/imago/retained/components/dev-preview/DevPreviewAffordance';
+import { envDevPreviewPath } from '@/imago/retained/hooks/dev-preview/useDevPreviewStatus';
+import { useDriveEnvs } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
+import { reportDriveEnvWriteFailure, type DriveEnvWriteOutcome } from '@/imago/retained/hooks/drive-envs/drive-env-writes';
 import type { DriveEnvStatus } from '@pagespace/lib/drive-envs/env-contract';
-import { focusDriveId, useFocus, type Focus } from '@/retained/lib/dashboard/focus';
+import { focusDriveId, useFocus, type Focus } from '@/imago/retained/lib/dashboard/focus';
 
 /**
  * The Agents console's left sidebar: **Drive → Session → Pane.**

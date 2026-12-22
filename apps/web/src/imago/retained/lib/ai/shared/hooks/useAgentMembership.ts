@@ -15,7 +15,7 @@
  */
 import { useState } from 'react';
 import useSWR from 'swr';
-import { fetchWithAuth, patch } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
 
 interface AgentMemberRow {
   agentPageId: string;

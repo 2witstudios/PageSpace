@@ -7,21 +7,21 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '@/retained/components/ui/popover';
+} from '@/imago/retained/components/ui/popover';
 import {
   Command,
   CommandEmpty,
   CommandInput,
   CommandItem,
   CommandList,
-} from '@/retained/components/ui/command';
-import { Button } from '@/retained/components/ui/button';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useDebounce } from '@/retained/hooks/useDebounce';
-import { PageTypeIcon } from '@/retained/components/common/PageTypeIcon';
+} from '@/imago/retained/components/ui/command';
+import { Button } from '@/imago/retained/components/ui/button';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useDebounce } from '@/imago/retained/hooks/useDebounce';
+import { PageTypeIcon } from '@/imago/retained/components/common/PageTypeIcon';
 import { PageType } from '@pagespace/lib/utils/enums';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { cn } from '@/retained/lib/utils';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { cn } from '@/imago/retained/lib/utils';
 
 interface PageSearchResult {
   id: string;

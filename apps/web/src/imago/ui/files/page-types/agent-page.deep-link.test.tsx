@@ -2,29 +2,29 @@
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
-import type { TreePage } from '@/retained/hooks/usePageTree';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
+import type { TreePage } from '@/imago/retained/hooks/usePageTree';
 import { AgentPage } from './agent-page';
 
 const nav = vi.hoisted(() => ({ search: '' }));
 
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useSearchParams: () => new URLSearchParams(nav.search),
 }));
 
-vi.mock('@/retained-adapters/retained-chat', async () => {
+vi.mock('@/imago/retained-adapters/retained-chat', async () => {
   const { createElement: h } = await import('react');
   return {
     RetainedChat: (props: { conversationId: string | null }) =>
       h('div', { 'data-testid': 'retained-chat', 'data-conversation': props.conversationId }, h('div', { 'data-message-id': 'm-target' }, 'reply')),
   };
 });
-vi.mock('@/retained-adapters/link', async () => {
+vi.mock('@/imago/retained-adapters/link', async () => {
   const { createElement: h } = await import('react');
   return { default: (props: { href: string; children?: unknown }) => h('a', { href: props.href }, props.children as never) };
 });
-vi.mock('@/retained-adapters/agent-settings', () => ({ AgentSettings: () => null }));
-vi.mock('@/ui/chat/use-chat-data/use-chat-data', () => ({
+vi.mock('@/imago/retained-adapters/agent-settings', () => ({ AgentSettings: () => null }));
+vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({
   useImagoAgents: () => ({ agents: [], error: null, isLoading: false }),
   useAgentConversations: () => ({ conversations: [], revalidate: async () => undefined, isLoading: false }),
 }));

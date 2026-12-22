@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { ReactNode } from 'react';
 import { Checkbox } from '../../components/checkbox/checkbox';
 import { InlineAdd } from '../../components/inline-add/inline-add';

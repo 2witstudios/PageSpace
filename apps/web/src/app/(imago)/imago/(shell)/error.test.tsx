@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
-import { renderErrorState } from '@/ui/frame/edge-state/edge-state.render';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { renderErrorState } from '@/imago/ui/frame/edge-state/edge-state.render';
 import ShellError from './error';
 
 afterEach(unmountAll);

@@ -2,18 +2,18 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
 import InviteMemberPage from './page';
 
 const spies = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), post: vi.fn(), push: vi.fn() }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: spies.fetchWithAuth,
   patch: vi.fn(),
   del: vi.fn(),
   post: spies.post,
 }));
-vi.mock('@/retained-adapters/navigation', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({
   useParams: () => ({ driveId: 'd1' }),
   useRouter: () => ({ push: spies.push }),
 }));
@@ -22,7 +22,7 @@ vi.mock('swr', async (importOriginal) => ({
   useSWRConfig: () => ({ mutate: vi.fn() }),
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('@/retained/components/members/UserSearch', async () => {
+vi.mock('@/imago/retained/components/members/UserSearch', async () => {
   const { createElement } = await import('react');
   return {
     UserSearch: ({ onSelect, onInviteEmail }: { onSelect: (u: { userId: string; displayName: string }) => void; onInviteEmail: (email: string) => void }) =>

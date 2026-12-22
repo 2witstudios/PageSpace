@@ -1,23 +1,23 @@
 'use client';
 
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 import { useEffect, useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { ArrowDownToLine, Folder, Lock, Loader2, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { defaultOrgDriveVisibility, type OrgPolicies } from '@pagespace/lib/organizations/policies-core';
-import { Button } from '@/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/retained/components/ui/card';
-import { Checkbox } from '@/retained/components/ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/retained/components/ui/dialog';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useOrgAdminRead } from '@/retained/hooks/useOrgs';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { OrgBadge } from '@/retained/components/orgs/OrgBadge';
-import { OrgSettingsShell, PausedWhileUnpaid, type OrgSettingsContext } from '@/retained/components/orgs/OrgSettingsShell';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
+import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { OrgBadge } from '@/imago/retained/components/orgs/OrgBadge';
+import { OrgSettingsShell, PausedWhileUnpaid, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
 import {
   changeDriveVisibility,
   isOrgKey,
@@ -27,13 +27,13 @@ import {
   type OrgDriveDirectoryEntry,
   type OrgDriveUsage,
   type OrgTrashedDrive,
-} from '@/retained/lib/orgs/org-api';
-import { post } from '@/retained/lib/auth/auth-fetch';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
-import { visibilityChangeAllowed } from '@/retained/lib/orgs/org-lapse';
-import { driveMembersLabel, movableDrives, VISIBILITY_COPY } from '@/retained/lib/orgs/org-drives';
-import { formatBytes } from '@/retained/lib/utils/utils';
-import { cn } from '@/retained/lib/utils/index';
+} from '@/imago/retained/lib/orgs/org-api';
+import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { visibilityChangeAllowed } from '@/imago/retained/lib/orgs/org-lapse';
+import { driveMembersLabel, movableDrives, VISIBILITY_COPY } from '@/imago/retained/lib/orgs/org-drives';
+import { formatBytes } from '@/imago/retained/lib/utils/utils';
+import { cn } from '@/imago/retained/lib/utils/index';
 
 type Visibility = OrgDriveDirectoryEntry['orgVisibility'];
 const VISIBILITIES = Object.keys(VISIBILITY_COPY) as Visibility[];

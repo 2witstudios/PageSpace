@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import useSWR from 'swr';
-import { useSocketEvent } from '@/realtime/realtime-provider';
+import { useSocketEvent } from '@/imago/realtime/realtime-provider';
 
 /** apps/web's unread-notification count, the bell's badge (CANON: "3" on every board). */
 export const NOTIFICATION_COUNT = '/api/notifications?countOnly=true';

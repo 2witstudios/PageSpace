@@ -3,19 +3,19 @@
 import { useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { formatDistance } from 'date-fns';
-import { EditableTitle } from '@/retained/components/layout/middle-content/content-header/EditableTitle';
-import { EditorToggles } from '@/retained/components/layout/middle-content/content-header/EditorToggles';
-import Toolbar from '@/retained/components/editors/Toolbar';
-import type { DocumentToolbarState } from '@/retained/components/layout/middle-content/page-views/document/DocumentView';
-import { FindBar } from '@/retained/components/find/FindBar';
-import { useFindStore } from '@/retained/stores/useFindStore';
-import { getEffectiveBinding, matchesKeyEvent } from '@/retained/stores/useHotkeyStore';
-import { ToolbarStrip } from '@/ui/frame/toolbar-strip/toolbar-strip';
-import { PhoneToolbarDock } from '@/ui/frame/phone/phone-toolbar-dock';
+import { EditableTitle } from '@/imago/retained/components/layout/middle-content/content-header/EditableTitle';
+import { EditorToggles } from '@/imago/retained/components/layout/middle-content/content-header/EditorToggles';
+import Toolbar from '@/imago/retained/components/editors/Toolbar';
+import type { DocumentToolbarState } from '@/imago/retained/components/layout/middle-content/page-views/document/DocumentView';
+import { FindBar } from '@/imago/retained/components/find/FindBar';
+import { useFindStore } from '@/imago/retained/stores/useFindStore';
+import { getEffectiveBinding, matchesKeyEvent } from '@/imago/retained/stores/useHotkeyStore';
+import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
+import { PhoneToolbarDock } from '@/imago/ui/frame/phone/phone-toolbar-dock';
 import { usePage } from '../page-object/page-object';
 import { SaveStatus, type PageTypeProps } from './shared';
 
-const DocumentView = dynamic(() => import('@/retained/components/layout/middle-content/page-views/document/DocumentView'), { ssr: false });
+const DocumentView = dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/document/DocumentView'), { ssr: false });
 
 /**
  * ⌘F on the document (IMC-9.10): opens the find strip, or refocuses its field when it is already

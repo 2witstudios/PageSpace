@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/routing/navigation';
 import { edgeOf, renderErrorState } from '../../frame/edge-state/edge-state.render';
 import { TASK_NOT_FOUND, renderNotFound } from '../../frame/not-found/not-found.render';
 import { useUiState } from '../../store/store';
@@ -11,7 +11,7 @@ import type { Assignee, Task, TaskListSummary } from '../task-model/task';
 import { locate, locateByPage } from '../task-tree/task-tree';
 import type { TaskNotice } from '../tree-view/tree-view.render';
 import { TaskDescription } from '../task-description/task-description';
-import { TaskAgentTriggersDialog } from '@/retained/components/layout/middle-content/page-views/task-list/TaskAgentTriggersDialog';
+import { TaskAgentTriggersDialog } from '@/imago/retained/components/layout/middle-content/page-views/task-list/TaskAgentTriggersDialog';
 import { localToday } from '../task-meta/task-meta';
 import {
   useAssignable,

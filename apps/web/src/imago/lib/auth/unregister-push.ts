@@ -2,8 +2,8 @@
 // unregisterToken). The token is the one the native push hook recorded in
 // lib/native/push-token once the server accepted it.
 
-import type { ApiClient } from '@/api/client';
-import { registeredPushToken, setRegisteredPushToken } from '@/lib/native/push-token';
+import type { ApiClient } from '@/imago/api/client';
+import { registeredPushToken, setRegisteredPushToken } from '@/imago/lib/native/push-token';
 
 /** apps/web's push-token route (apps/web/src/app/api/notifications/push-tokens/route.ts). */
 export const PUSH_TOKENS_ENDPOINT = '/api/notifications/push-tokens';

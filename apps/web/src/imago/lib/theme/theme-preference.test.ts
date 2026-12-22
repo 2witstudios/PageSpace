@@ -1,6 +1,6 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { syncThemeToCookie } from '../../../../web/src/lib/theme-cookie';
+import { syncThemeToCookie } from '@/lib/theme-cookie';
 import {
   THEME_COOKIE_NAME,
   THEME_PREFERENCES,

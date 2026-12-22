@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { toast } from 'sonner';
 import { create } from 'zustand';
-import type { MCPToolSchema } from '@/retained/lib/ai/shared/chat-types';
-import { useMCPStore } from '@/retained/stores/useMCPStore';
-import type { MCPServerStatusInfo } from '@/retained/types/mcp';
+import type { MCPToolSchema } from '@/imago/retained/lib/ai/shared/chat-types';
+import { useMCPStore } from '@/imago/retained/stores/useMCPStore';
+import type { MCPServerStatusInfo } from '@/imago/retained/types/mcp';
 
 type DesktopMcpState = {
   /** Running in the desktop app, whose main process owns the servers. */

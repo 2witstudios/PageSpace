@@ -1,11 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { cn } from '@/retained/lib/utils';
-import { useSuggestion } from '@/retained/hooks/useSuggestion';
-import { useSuggestionContext } from '@/retained/components/providers/SuggestionProvider';
-import { MentionPickerPortal } from '@/retained/components/mentions/MentionPickerPortal';
-import { useMobileKeyboard } from '@/retained/hooks/useMobileKeyboard';
+import { cn } from '@/imago/retained/lib/utils';
+import { useSuggestion } from '@/imago/retained/hooks/useSuggestion';
+import { useSuggestionContext } from '@/imago/retained/components/providers/SuggestionProvider';
+import { MentionPickerPortal } from '@/imago/retained/components/mentions/MentionPickerPortal';
+import { useMobileKeyboard } from '@/imago/retained/hooks/useMobileKeyboard';
 import { computeEditorPosition, isMobileWidth, type EditorCellRect } from './core/layout';
 import { sheetTriggerPattern } from './core/constants';
 

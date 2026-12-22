@@ -1,20 +1,20 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouteAddress } from "@/ui/frame/drives/use-section-scope";
-import { scopeDriveOf, withDmScope } from "@/ui/frame/drives/section-scope";
-import { stageFor } from "@/ui/frame/stage/stage";
-import { useRouter } from '@/retained-adapters/navigation';
-import { Button } from '@/retained/components/ui/button';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
+import { useRouteAddress } from "@/imago/ui/frame/drives/use-section-scope";
+import { scopeDriveOf, withDmScope } from "@/imago/ui/frame/drives/section-scope";
+import { stageFor } from "@/imago/ui/frame/stage/stage";
+import { useRouter } from '@/imago/retained-adapters/navigation';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
 import { Search, UserPlus } from 'lucide-react';
 import useSWR from 'swr';
 import { toast } from 'sonner';
-import { post, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { DmHead } from '@/ui/messages/dm-head/dm-head';
-import { useDirectThreads } from '@/ui/messages/use-messages/use-messages';
-import { groupPeople, sourceLabelOf, type MessageablePerson } from '@/retained/lib/messages/dm-people';
-import { AgentBadge } from '@/retained/components/shared/AgentBadge';
+import { post, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { DmHead } from '@/imago/ui/messages/dm-head/dm-head';
+import { useDirectThreads } from '@/imago/ui/messages/use-messages/use-messages';
+import { groupPeople, sourceLabelOf, type MessageablePerson } from '@/imago/retained/lib/messages/dm-people';
+import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
 
 const fetcher = async (url: string) => {
   const response = await fetchWithAuth(url);

@@ -1,4 +1,4 @@
-import { Mark, markInitial, type MarkProps } from '@/retained/components/marks/Mark';
+import { Mark, markInitial, type MarkProps } from '@/imago/retained/components/marks/Mark';
 
 export type OrgMarkProps = Omit<MarkProps, 'color' | 'fallbackLabel'>;
 

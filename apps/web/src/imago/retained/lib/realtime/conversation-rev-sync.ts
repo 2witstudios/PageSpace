@@ -1,7 +1,7 @@
 import { browserLoggers } from '@pagespace/lib/logging/logger-browser';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
-import { refreshConversationSnapshot } from '@/retained/hooks/conversationMessagesLoaders';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
+import { refreshConversationSnapshot } from '@/imago/retained/hooks/conversationMessagesLoaders';
 
 /** Structured, like the rest of this layer — `console` bypasses log levels and redaction. */
 const log = browserLoggers.realtime.child({ module: 'conversation-rev-sync' });

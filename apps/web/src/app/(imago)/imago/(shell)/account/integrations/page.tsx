@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import type { ComponentProps } from 'react';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
-import { getViewer } from '@/lib/auth/get-viewer';
-import RetainedPage from '@/retained/app/settings/integrations/page';
-import { renderNotFound } from '@/ui/frame/not-found/not-found.render';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
+import RetainedPage from '@/imago/retained/app/settings/integrations/page';
+import { renderNotFound } from '@/imago/ui/frame/not-found/not-found.render';
 
 /**
  * Integrations are OAuth and external services, so an on-prem build has no such screen: the

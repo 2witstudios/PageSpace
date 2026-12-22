@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { getHomeDrive, listAccessibleDrives } from '@pagespace/lib/services/drive-service';
-import { getViewer } from '@/lib/auth/get-viewer';
-import type { DriveSummary } from '@/ui/frame/drives/drives';
-import { RetainedProvider } from '@/retained-adapters/retained-provider';
-import { Shell } from '@/ui/frame/shell/shell';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
+import type { DriveSummary } from '@/imago/ui/frame/drives/drives';
+import { RetainedProvider } from '@/imago/retained-adapters/retained-provider';
+import { Shell } from '@/imago/ui/frame/shell/shell';
 
 /**
  * Every stage, drive-scoped or user-level, shares this one layout, so moving

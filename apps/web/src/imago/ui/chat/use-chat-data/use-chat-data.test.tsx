@@ -3,12 +3,12 @@ import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { ApiError } from '@/api/errors';
-import { fakeWeb, type FakeRoute } from '@/ui/test-support/fake-web';
-import { setUiState } from '@/ui/store/store';
-import { createInitialState } from '@/ui/store/state';
-import { dispatch, transactions } from '@/ui/store/transactions';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { ApiError } from '@/imago/api/errors';
+import { fakeWeb, type FakeRoute } from '@/imago/ui/test-support/fake-web';
+import { setUiState } from '@/imago/ui/store/store';
+import { createInitialState } from '@/imago/ui/store/state';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { useAgentConversations, useConversationMessages, useImagoAgents } from './use-chat-data';
 import { chatPaths, CONVERSATIONS_PAGE_SIZE } from '../chat-api/chat-api';
 import {

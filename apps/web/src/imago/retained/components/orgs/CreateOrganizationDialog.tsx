@@ -1,22 +1,22 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from '@/retained-adapters/navigation';
-import { useTheme } from '@/retained-adapters/theme';
+import { useRouter } from '@/imago/retained-adapters/navigation';
+import { useTheme } from '@/imago/retained-adapters/theme';
 import { Folder, Home, Info, Loader2 } from 'lucide-react';
 import { orgPlanQuote } from '@pagespace/lib/billing/org-plan-quote';
-import { Button } from '@/retained/components/ui/button';
-import { Checkbox } from '@/retained/components/ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/retained/components/ui/dialog';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
-import { Textarea } from '@/retained/components/ui/textarea';
-import { StripeProvider } from '@/retained/components/billing/StripeProvider';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useMyOrgs } from '@/retained/hooks/useOrgs';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { isBillingEnabled } from '@/retained/lib/deployment-mode';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Textarea } from '@/imago/retained/components/ui/textarea';
+import { StripeProvider } from '@/imago/retained/components/billing/StripeProvider';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useMyOrgs } from '@/imago/retained/hooks/useOrgs';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { isBillingEnabled } from '@/imago/retained/lib/deployment-mode';
 import { toast } from 'sonner';
 import {
   postOrganization,
@@ -25,9 +25,9 @@ import {
   orgKeys,
   startOrgSubscription,
   type OrgDetail,
-} from '@/retained/lib/orgs/org-api';
-import { clearPendingSetup, loadPendingSetup, savePendingSetup } from '@/retained/lib/orgs/pending-setup';
-import { runOrgSetup } from '@/retained/lib/orgs/run-org-setup';
+} from '@/imago/retained/lib/orgs/org-api';
+import { clearPendingSetup, loadPendingSetup, savePendingSetup } from '@/imago/retained/lib/orgs/pending-setup';
+import { runOrgSetup } from '@/imago/retained/lib/orgs/run-org-setup';
 import {
   createOrgPlanNote,
   createOrgSeatCount,
@@ -36,9 +36,9 @@ import {
   nextStepAfterCreate,
   orgReadyForSetup,
   parseInviteEmails,
-} from '@/retained/lib/orgs/create-org-flow';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
-import { isValidOrgSlug, slugFromOrgName } from '@/retained/lib/orgs/org-slug';
+} from '@/imago/retained/lib/orgs/create-org-flow';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { isValidOrgSlug, slugFromOrgName } from '@/imago/retained/lib/orgs/org-slug';
 import { OrgPaymentForm } from './OrgPaymentForm';
 
 const EDITING_ID = 'create-organization';

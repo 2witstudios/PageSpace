@@ -11,7 +11,7 @@ import {
   isSameMonth,
 } from 'date-fns';
 import { Zap } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import {
   CalendarEvent,
   CalendarHandlers,

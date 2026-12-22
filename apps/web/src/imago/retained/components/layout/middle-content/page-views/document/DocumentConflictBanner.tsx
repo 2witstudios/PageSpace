@@ -1,17 +1,17 @@
 "use client";
 
 import React, { useMemo, useState } from 'react';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from '@/retained/components/ui/collapsible';
-import { sanitizeHtmlAllowlist } from '@/retained/components/ai/shared/chat/tool-calls/content-utils';
+} from '@/imago/retained/components/ui/collapsible';
+import { sanitizeHtmlAllowlist } from '@/imago/retained/components/ai/shared/chat/tool-calls/content-utils';
 import type {
   ConflictResolutionChoice,
   DocumentConflict,
-} from '@/retained/lib/documents/conflict-resolution';
+} from '@/imago/retained/lib/documents/conflict-resolution';
 
 interface DocumentConflictBannerProps {
   conflict: DocumentConflict;

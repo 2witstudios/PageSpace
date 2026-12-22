@@ -1,5 +1,5 @@
-import { Badge } from '@/retained/components/ui/badge';
-import { cn } from '@/retained/lib/utils/index';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { cn } from '@/imago/retained/lib/utils/index';
 
 /**
  * The canvas badge tones (b-owner, b-admin, b-guest, b-open, b-restricted, b-private, b-pending,

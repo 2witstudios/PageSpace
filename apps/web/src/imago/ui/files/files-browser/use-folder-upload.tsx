@@ -6,8 +6,8 @@
 
 import { useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { useApiClient } from '@/api/swr-provider';
-import { ApiError } from '@/api/errors';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { ApiError } from '@/imago/api/errors';
 import { uploadFiles } from './files-browser-actions';
 
 export type FileDropHandlers = {

@@ -11,7 +11,7 @@
 
 'use client';
 
-import { ApiRequestError } from '@/retained/lib/auth/auth-fetch';
+import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
 import type { DevPreviewProbedPort } from '@pagespace/lib/services/sandbox/preview/dev-preview-status';
 import { NOTHING_LISTENING } from './dev-preview-copy';
 

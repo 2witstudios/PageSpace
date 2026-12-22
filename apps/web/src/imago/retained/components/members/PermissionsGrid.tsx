@@ -1,12 +1,12 @@
 'use client';
 
 import { useState, useEffect, useRef, forwardRef, useImperativeHandle, useCallback, type ReactNode } from 'react';
-import { Checkbox } from '@/retained/components/ui/checkbox';
-import { Button } from '@/retained/components/ui/button';
+import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { Button } from '@/imago/retained/components/ui/button';
 import { ChevronRight, ChevronDown, HardDrive } from 'lucide-react';
-import { PageTypeIcon } from '@/retained/components/common/PageTypeIcon';
+import { PageTypeIcon } from '@/imago/retained/components/common/PageTypeIcon';
 import { PageType } from '@pagespace/lib/utils/enums';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 export interface PageNode {
   id: string;

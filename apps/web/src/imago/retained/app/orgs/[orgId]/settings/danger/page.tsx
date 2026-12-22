@@ -1,21 +1,21 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from '@/retained-adapters/navigation';
+import { useRouter } from '@/imago/retained-adapters/navigation';
 import { useSWRConfig } from 'swr';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/retained/components/ui/card';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
-import { useOrgAdminRead } from '@/retained/hooks/useOrgs';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { OrgSettingsShell, type OrgSettingsContext } from '@/retained/components/orgs/OrgSettingsShell';
-import { del, post } from '@/retained/lib/auth/auth-fetch';
-import { isOrgKey, orgKeys, type OrgDriveDirectoryEntry, type OrgMember } from '@/retained/lib/orgs/org-api';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { OrgSettingsShell, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
+import { del, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { isOrgKey, orgKeys, type OrgDriveDirectoryEntry, type OrgMember } from '@/imago/retained/lib/orgs/org-api';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
 
 const TRASH = '__trash__';
 

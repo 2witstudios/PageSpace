@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SWRConfig } from 'swr';
 import { toast } from 'sonner';
-import { fetchWithAuth, patch } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
 import { ImageGenerationSetting } from './image-generation-setting';
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(), patch: vi.fn() }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(), patch: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const MODEL = { id: 'google/gemini-flash-image', displayName: 'Gemini Flash Image' };

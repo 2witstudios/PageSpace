@@ -3,15 +3,15 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/retained/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/retained/components/ui/dialog';
-import { Label } from '@/retained/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
-import { Textarea } from '@/retained/components/ui/textarea';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { inviteToOrg } from '@/retained/lib/orgs/org-api';
-import { parseInviteEmails } from '@/retained/lib/orgs/create-org-flow';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { Textarea } from '@/imago/retained/components/ui/textarea';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { inviteToOrg } from '@/imago/retained/lib/orgs/org-api';
+import { parseInviteEmails } from '@/imago/retained/lib/orgs/create-org-flow';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
 
 const EDITING_ID = 'org-invite-members';
 

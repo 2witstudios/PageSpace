@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback } from 'react';
-import { usePathname, useRouter, useSearchParams } from '@/retained-adapters/navigation';
-import { usePermissions } from '@/retained/hooks/usePermissions';
+import { usePathname, useRouter, useSearchParams } from '@/imago/retained-adapters/navigation';
+import { usePermissions } from '@/imago/retained/hooks/usePermissions';
 
 export type CanvasTab = 'view' | 'code' | 'settings';
 

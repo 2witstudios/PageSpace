@@ -17,7 +17,7 @@
  */
 
 import type { UIMessage, UIMessageChunk } from 'ai';
-import { createPartsFolder } from '@/retained/lib/ai/streams/foldChunksToParts';
+import { createPartsFolder } from '@/imago/retained/lib/ai/streams/foldChunksToParts';
 
 type UIMessagePart = UIMessage['parts'][number];
 

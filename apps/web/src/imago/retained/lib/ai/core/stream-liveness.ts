@@ -1,4 +1,4 @@
-import { STREAM_MAX_LIFETIME_MS } from '@/retained/lib/ai/core/stream-horizons';
+import { STREAM_MAX_LIFETIME_MS } from '@/imago/retained/lib/ai/core/stream-horizons';
 
 /**
  * Liveness and takeover decisions for server-owned streams.

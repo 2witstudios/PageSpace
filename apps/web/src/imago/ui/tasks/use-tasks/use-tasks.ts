@@ -12,9 +12,9 @@
 
 import { useCallback, useMemo, useRef } from 'react';
 import useSWR, { useSWRConfig, type KeyedMutator } from 'swr';
-import { useApiClient } from '@/api/swr-provider';
-import { ApiError } from '@/api/errors';
-import type { ApiClient } from '@/api/client';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { ApiError } from '@/imago/api/errors';
+import type { ApiClient } from '@/imago/api/client';
 import type { Assignee, DriveTaskResponse, DriveTasksResponse, DueDateFilter, StatusGroupFilter, TaskList } from '../task-model/task';
 import { assigneesOf, statusesFrom } from '../task-model/from-api';
 import { editedTasks, type DriveTaskEdit } from './drive-task-edit';

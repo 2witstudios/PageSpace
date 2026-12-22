@@ -47,7 +47,6 @@ describe('getViewer() (unit)', () => {
   beforeEach(() => {
     seams.validateSession.mockReset();
     // The origin imago's redirects are built on: configuration, never the request.
-    vi.stubEnv('WEB_APP_URL', 'https://pagespace.ai');
   });
 
   afterEach(() => {
@@ -88,7 +87,7 @@ describe('getViewer() (unit)', () => {
       given: 'a session the service rejects',
       should: 'redirect to the absolute sign-in URL with next= the imago path',
       actual: await redirectTarget(),
-      expected: 'https://pagespace.ai/auth/signin?next=%2Fimago%2Fdrive-1%2Ftasks',
+      expected: '/auth/signin?next=%2Fimago%2Fdrive-1%2Ftasks',
     });
   });
 
@@ -103,7 +102,7 @@ describe('getViewer() (unit)', () => {
         calls: seams.validateSession.mock.calls.length,
       },
       expected: {
-        target: 'https://pagespace.ai/auth/signin?next=%2Fimago%2Fdrive-1%2Ftasks',
+        target: '/auth/signin?next=%2Fimago%2Fdrive-1%2Ftasks',
         calls: 0,
       },
     });
@@ -121,23 +120,9 @@ describe('getViewer() (unit)', () => {
 
     assert({
       given: 'a rejected session on a request whose Host and forwarded headers name another site',
-      should: 'still redirect to sign-in on the configured origin',
+      should: 'redirect to a path, so neither can choose the origin',
       actual: await redirectTarget(),
-      expected: 'https://pagespace.ai/auth/signin?next=%2Fimago%2Fdrive-1%2Ftasks',
-    });
-  });
-
-  test('next dev', async () => {
-    vi.stubEnv('NODE_ENV', 'development');
-    vi.stubEnv('NEXT_PUBLIC_WEB_APP_URL', 'http://localhost:3000');
-    requestWith('session=ps_sess_revoked');
-    seams.validateSession.mockResolvedValue(null);
-
-    assert({
-      given: 'a rejected session under next dev',
-      should: "redirect to apps/web's origin, which serves the sign-in page",
-      actual: await redirectTarget(),
-      expected: 'http://localhost:3000/auth/signin?next=%2Fimago%2Fdrive-1%2Ftasks',
+      expected: '/auth/signin?next=%2Fimago%2Fdrive-1%2Ftasks',
     });
   });
 });

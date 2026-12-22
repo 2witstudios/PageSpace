@@ -4,7 +4,7 @@ import { describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 
 // next/link is the seam that prefetches: here it shows what it was handed.
-vi.mock('next/link', () => ({
+vi.mock('@/imago/routing/link', () => ({
   default: ({ href, prefetch, children, ...rest }: { href: string; prefetch?: boolean; children: ReactNode }) =>
     h('a', { href, 'data-prefetch': String(prefetch), ...rest }, children),
 }));

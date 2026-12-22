@@ -1,15 +1,15 @@
 "use client";
 
 import { useState, useEffect, useRef } from 'react';
-import { Button } from '@/retained/components/ui/button';
-import { cn } from '@/retained/lib/utils';
+import { Button } from '@/imago/retained/components/ui/button';
+import { cn } from '@/imago/retained/lib/utils';
 import {
   eventToBinding,
   formatBindingForDisplay,
   hasModifier,
   resolveEventKey,
-} from '@/retained/lib/hotkeys/binding';
-import { useIsMac } from '@/retained/hooks/useIsMac';
+} from '@/imago/retained/lib/hotkeys/binding';
+import { useIsMac } from '@/imago/retained/hooks/useIsMac';
 
 interface HotkeyInputProps {
   initialValue: string;

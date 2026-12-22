@@ -7,8 +7,8 @@
 // the server answers. Messages pass through untouched so their `parts` reach
 // the renderer as the server built them.
 
-import type { ApiClient } from '@/api/client';
-import { ApiError, INVALID_RESPONSE } from '@/api/errors';
+import type { ApiClient } from '@/imago/api/client';
+import { ApiError, INVALID_RESPONSE } from '@/imago/api/errors';
 import type {
   AgentConversationsResponse,
   BuiltinAgentPointer,

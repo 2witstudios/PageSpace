@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useMemo } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from '@/imago/routing/navigation';
 import { ALL_DRIVES_SCOPE, SCOPE_PARAM, withAllDrives } from '../../frame/drives/section-scope';
 import { stageFor, toolViewSegment } from '../../frame/stage/stage';
 import { toolScreenHref } from '../../frame/tool-pane/tool-screen';

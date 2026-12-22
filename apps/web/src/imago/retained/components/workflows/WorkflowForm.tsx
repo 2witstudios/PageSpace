@@ -8,14 +8,14 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '@/retained/components/ui/dialog';
-import { Badge } from '@/retained/components/ui/badge';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
-import { Switch } from '@/retained/components/ui/switch';
-import { fetchJSON } from '@/retained/lib/auth/auth-fetch';
-import { getHumanReadableCron } from '@/retained/lib/workflows/cron-utils';
+} from '@/imago/retained/components/ui/dialog';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { fetchJSON } from '@/imago/retained/lib/auth/auth-fetch';
+import { getHumanReadableCron } from '@/imago/retained/lib/workflows/cron-utils';
 import { WorkflowStepsEditor, isStepsValid, type WorkflowStep } from './WorkflowStepsEditor';
 
 export type { WorkflowStep } from './WorkflowStepsEditor';

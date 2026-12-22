@@ -1,9 +1,9 @@
 'use client';
 
 import React, { memo, useMemo } from 'react';
-import { usePageNavigation } from '@/retained/hooks/usePageNavigation';
+import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 import { FileText, ExternalLink } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { stripLineNumbers, markdownToHtml, sanitizeHtmlAllowlist } from './content-utils';
 
 interface RichContentRendererProps {

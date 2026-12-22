@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, Suspense } from 'react';
-import { useParams } from '@/retained-adapters/navigation';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { WorkflowDetail } from '@/retained/components/workflows/WorkflowDetail';
+import { useParams } from '@/imago/retained-adapters/navigation';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { WorkflowDetail } from '@/imago/retained/components/workflows/WorkflowDetail';
 
 function WorkflowsContent() {
   const params = useParams();

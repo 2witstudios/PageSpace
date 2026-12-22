@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useConversationMessagesStore } from '@/retained/stores/useConversationMessagesStore';
-import type { ConversationCacheEntry, ConversationLoadStatus } from '@/retained/stores/conversationMessages/seedEmpty';
-import { seedEmpty } from '@/retained/stores/conversationMessages/seedEmpty';
-import { selectRenderedMessages, type RenderedMessage } from '@/retained/lib/ai/streams/selectRenderedMessages';
-import { useActiveStream } from '@/retained/hooks/useActiveStream';
+import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
+import type { ConversationCacheEntry, ConversationLoadStatus } from '@/imago/retained/stores/conversationMessages/seedEmpty';
+import { seedEmpty } from '@/imago/retained/stores/conversationMessages/seedEmpty';
+import { selectRenderedMessages, type RenderedMessage } from '@/imago/retained/lib/ai/streams/selectRenderedMessages';
+import { useActiveStream } from '@/imago/retained/hooks/useActiveStream';
 
 // A single stable reference for "no cache entry yet" — `getEntry()` on the store
 // allocates a fresh `seedEmpty()` (new array refs) on every call for an uncached

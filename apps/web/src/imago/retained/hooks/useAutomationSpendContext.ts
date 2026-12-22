@@ -1,8 +1,8 @@
 'use client';
 
 import { spendChoiceLabel } from '@pagespace/lib/billing/spend-target';
-import type { AutomationSpendContext } from '@/retained/components/wallets/AutomationSpendState';
-import { useDriveStore } from '@/retained/hooks/useDrive';
+import type { AutomationSpendContext } from '@/imago/retained/components/wallets/AutomationSpendState';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { useDriveMemberNames } from './useDriveMemberNames';
 import { useDriveWallet } from './useDriveWallet';
 import { useMyOrganizations } from './useMyOrganizations';

@@ -5,11 +5,11 @@ import { toast } from 'sonner';
 import { AlertTriangle, Gauge } from 'lucide-react';
 import { spendRefusalCopy, refusedCapWindow } from '@pagespace/lib/billing/spend-refusal-copy';
 import type { SurfaceChoice } from '@pagespace/lib/billing/spend-surface';
-import { Button } from '@/retained/components/ui/button';
-import type { AISpendRefusal } from '@/retained/lib/ai/shared/aiErrorCause';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
-import { useConversationSpend } from '@/retained/hooks/useConversationSpend';
-import { useDriveWallet } from '@/retained/hooks/useDriveWallet';
+import { Button } from '@/imago/retained/components/ui/button';
+import type { AISpendRefusal } from '@/imago/retained/lib/ai/shared/aiErrorCause';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
+import { useDriveWallet } from '@/imago/retained/hooks/useDriveWallet';
 import { useSpendSurface } from './SpendSurface';
 
 export interface SpendRefusalCardViewProps {

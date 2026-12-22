@@ -1,5 +1,5 @@
 import { toast } from 'sonner';
-import { ApiRequestError } from '@/retained/lib/auth/auth-fetch';
+import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
 
 /**
  * What a caller should do with the surface it wrote from, after an environment

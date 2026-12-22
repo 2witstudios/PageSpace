@@ -1,21 +1,21 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
-import type { CommandPickerPanelProps } from '@/retained/components/commands/CommandPicker';
+import type { CommandPickerPanelProps } from '@/imago/retained/components/commands/CommandPicker';
 
 vi.mock('./MentionPicker', () => ({
   TAB_TYPES: { all: ['page'], people: [], pages: ['page'], groups: [] },
   MentionPickerPanel: () => <div data-testid="mention-panel" />,
 }));
-vi.mock('@/retained/components/commands/CommandPicker', () => ({
+vi.mock('@/imago/retained/components/commands/CommandPicker', () => ({
   CommandPickerPanel: () => <div data-testid="command-panel" />,
 }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(async () => ({ json: async () => [] })),
 }));
 
 const { MentionPickerPortal } = await import('./MentionPickerPortal');
-const { CommandPickerPortal } = await import('@/retained/components/commands/CommandPickerPortal');
+const { CommandPickerPortal } = await import('@/imago/retained/components/commands/CommandPickerPortal');
 
 /** iOS: the keyboard leaves the layout viewport alone and shrinks only the visual one. */
 const LAYOUT_HEIGHT = 844;

@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Button } from '@/retained/components/ui/button';
-import { Alert, AlertDescription } from '@/retained/components/ui/alert';
-import { Textarea } from '@/retained/components/ui/textarea';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
+import { Textarea } from '@/imago/retained/components/ui/textarea';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,15 +13,15 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
+} from '@/imago/retained/components/ui/alert-dialog';
 import { AlertTriangle, Play, Square, RotateCw, Trash2 } from 'lucide-react';
-import { useMCP } from '@/retained/hooks/useMCP';
-import type { MCPServerStatus } from '@/retained/types/mcp';
+import { useMCP } from '@/imago/retained/hooks/useMCP';
+import type { MCPServerStatus } from '@/imago/retained/types/mcp';
 import {
   SettingsGroup,
   SettingsScreen,
   SettingsSection,
-} from '@/ui/settings/settings-screen/settings-screen';
+} from '@/imago/ui/settings/settings-screen/settings-screen';
 
 const statusLabel: Record<MCPServerStatus, string> = {
   running: 'Running',

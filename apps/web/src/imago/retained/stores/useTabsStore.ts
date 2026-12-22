@@ -16,7 +16,7 @@ import {
   type Tab,
   type CreateTabOptions,
   type TabMetaUpdate,
-} from '@/retained/lib/tabs/tab-navigation';
+} from '@/imago/retained/lib/tabs/tab-navigation';
 
 export type { Tab };
 

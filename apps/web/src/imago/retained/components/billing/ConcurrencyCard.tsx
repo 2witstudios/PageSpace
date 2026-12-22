@@ -1,8 +1,8 @@
 'use client';
 
 import useSWR from 'swr';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 interface ConcurrencyResponse {
   inFlightHolds: { count: number; limit: number };

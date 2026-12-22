@@ -6,13 +6,13 @@
 // Extra storage (50 GB blocks, GET/POST /api/stripe/storage-addon) is sold through Stripe, so it shows where Stripe may sell.
 
 import { useState, type ReactNode } from 'react';
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import useSWR from 'swr';
 import { toast } from 'sonner';
 import { formatDollars } from '@pagespace/lib/billing/money-model';
-import { ApiRequestError, fetchWithAuth, post } from '@/retained/lib/auth/auth-fetch';
-import { useBillingVisibility } from '@/retained/hooks/useBillingVisibility';
-import { StorageAddonDialog, type StorageAddonState } from '@/retained/components/billing/StorageAddonDialog';
+import { ApiRequestError, fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
+import { StorageAddonDialog, type StorageAddonState } from '@/imago/retained/components/billing/StorageAddonDialog';
 import { SettingsGroup, SettingsRow, SettingsScreen, SettingsSection } from '../settings-screen/settings-screen';
 import { bytesLabel, STORAGE_INFO, storageOf, type StorageFile, type StorageType, type StorageView } from './account-storage-model';
 

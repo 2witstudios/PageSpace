@@ -1,6 +1,6 @@
 import type { UIMessage } from 'ai';
-import type { ConversationCacheEntry } from '@/retained/stores/conversationMessages/seedEmpty';
-import type { PendingStream } from '@/retained/stores/usePendingStreamsStore';
+import type { ConversationCacheEntry } from '@/imago/retained/stores/conversationMessages/seedEmpty';
+import type { PendingStream } from '@/imago/retained/stores/usePendingStreamsStore';
 import { synthesizeAssistantMessage } from './synthesizeAssistantMessage';
 import { dedupRemoteStreams } from './dedupRemoteStreams';
 

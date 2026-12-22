@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 /** Author-supplied SEO/appearance overrides for a published page. */
 export interface PublishSettingsSnapshot {

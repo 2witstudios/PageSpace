@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { useSocketStore } from './useSocketStore';
 import type { LegacyNotification } from '@pagespace/lib/notifications/types';
-import { patch, del, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { patch, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 // Use LegacyNotification type for backward compatibility
 type Notification = LegacyNotification & {

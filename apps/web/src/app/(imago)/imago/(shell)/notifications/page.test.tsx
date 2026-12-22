@@ -2,8 +2,8 @@ import { beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 
 const getViewer = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/auth/get-viewer', () => ({ getViewer }));
-vi.mock('@/retained/components/notifications/notifications-page', () => ({ default: function NotificationsPage() { return null; } }));
+vi.mock('@/imago/lib/auth/get-viewer', () => ({ getViewer }));
+vi.mock('@/imago/retained/components/notifications/notifications-page', () => ({ default: function NotificationsPage() { return null; } }));
 
 const { default: Page } = await import('./page');
 

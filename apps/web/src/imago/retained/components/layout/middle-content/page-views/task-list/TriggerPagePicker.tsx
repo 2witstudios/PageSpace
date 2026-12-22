@@ -7,20 +7,20 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '@/retained/components/ui/popover';
+} from '@/imago/retained/components/ui/popover';
 import {
   Command,
   CommandEmpty,
   CommandInput,
   CommandItem,
   CommandList,
-} from '@/retained/components/ui/command';
-import { Button } from '@/retained/components/ui/button';
-import { Badge } from '@/retained/components/ui/badge';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useDebounce } from '@/retained/hooks/useDebounce';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { cn } from '@/retained/lib/utils';
+} from '@/imago/retained/components/ui/command';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useDebounce } from '@/imago/retained/hooks/useDebounce';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { cn } from '@/imago/retained/lib/utils';
 
 interface PageSuggestion {
   id: string;

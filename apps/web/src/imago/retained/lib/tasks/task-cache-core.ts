@@ -12,9 +12,9 @@
  */
 
 import type { TaskItem, TaskListData, TaskPriority, TaskAssigneeData, TaskStatusConfig } from
-  '@/retained/components/layout/middle-content/page-views/task-list/task-list-types';
+  '@/imago/retained/components/layout/middle-content/page-views/task-list/task-list-types';
 import { isCompletedStatus } from
-  '@/retained/components/layout/middle-content/page-views/task-list/task-list-types';
+  '@/imago/retained/components/layout/middle-content/page-views/task-list/task-list-types';
 
 /** The subset of a task row an optimistic write is allowed to touch. */
 export interface TaskFieldPatch {

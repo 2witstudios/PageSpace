@@ -2,7 +2,7 @@
 // (the session cookie on every request, apps/web's errors as ApiError).
 // Access is decided there: these lists are whatever the server answers.
 
-import type { ApiClient } from '@/api/client';
+import type { ApiClient } from '@/imago/api/client';
 import type {
   ChannelThread,
   ConversationsResponse,

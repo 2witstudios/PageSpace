@@ -14,9 +14,8 @@ const fakeBrowser = (
   routes: Record<string, Route>,
   {
     pathname = '/imago/drive-1/files',
-    origin = 'http://localhost:3006',
     refreshSession = async () => false,
-  }: { pathname?: string; origin?: string; refreshSession?: () => Promise<boolean> } = {},
+  }: { pathname?: string; refreshSession?: () => Promise<boolean> } = {},
 ) => {
   const calls: Call[] = [];
   const navigations: string[] = [];
@@ -42,7 +41,7 @@ const fakeBrowser = (
     navigate: (url) => {
       navigations.push(url);
     },
-    location: () => ({ origin, pathname }),
+    location: () => ({ pathname }),
     refreshSession: () => {
       refreshes.push(calls.length);
       return refreshSession();
@@ -490,10 +489,10 @@ describe('apiFetch() 401', () => {
     const error = await rejection(browser.client.apiFetch('/api/drives'));
 
     assert({
-      given: 'a 401 on a signed-in imago path (production and test: same origin)',
+      given: 'a 401 on a signed-in imago path',
       should: "navigate to classic's sign-in with next= the current imago path",
       actual: browser.navigations,
-      expected: ['http://localhost:3006/auth/signin?next=%2Fimago%2Fdrive-1%2Ffiles'],
+      expected: ['/auth/signin?next=%2Fimago%2Fdrive-1%2Ffiles'],
     });
 
     assert({
@@ -501,20 +500,6 @@ describe('apiFetch() 401', () => {
       should: 'still reject, so callers stop',
       actual: errorShape(error),
       expected: { type: 'ApiError', status: 401, code: null, message: 'Authentication required' },
-    });
-  });
-
-  test('next dev', async () => {
-    vi.stubEnv('NODE_ENV', 'development');
-    vi.stubEnv('NEXT_PUBLIC_WEB_APP_URL', 'http://localhost:3000');
-    const browser = fakeBrowser({ '/api/drives': unauthorized }, { pathname: '/imago/drive-1/tasks' });
-    await rejection(browser.client.apiFetch('/api/drives'));
-
-    assert({
-      given: 'a 401 under next dev, where imago does not serve the sign-in page',
-      should: "navigate to apps/web's origin with next= the imago path",
-      actual: browser.navigations,
-      expected: ['http://localhost:3000/auth/signin?next=%2Fimago%2Fdrive-1%2Ftasks'],
     });
   });
 
@@ -529,7 +514,7 @@ describe('apiFetch() 401', () => {
       given: 'a 401 body naming its own redirect or next',
       should: 'ignore it',
       actual: fromBody.navigations,
-      expected: ['http://localhost:3006/auth/signin?next=%2Fimago%2Fdrive-1%2Ffiles'],
+      expected: ['/auth/signin?next=%2Fimago%2Fdrive-1%2Ffiles'],
     });
 
     for (const pathname of ['/imago//evil.com', '/auth/signin', '/imago/%2e%2e/admin']) {
@@ -538,7 +523,7 @@ describe('apiFetch() 401', () => {
       assert({
         given: `the browser path ${pathname}`,
         should: 'fall back to next=/imago',
-        actual: new URL(browser.navigations[0] ?? 'http://x').searchParams.get('next'),
+        actual: new URL(browser.navigations[0] ?? '', 'http://x').searchParams.get('next'),
         expected: '/imago',
       });
     }

@@ -1,12 +1,12 @@
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useAnswerAskUser, type UseAnswerAskUserOptions } from '../useAnswerAskUser';
-import { useAskUserAnsweringStore } from '@/retained/stores/useAskUserAnsweringStore';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
-import { useConversationMessagesStore } from '@/retained/stores/useConversationMessagesStore';
-import type { RenderedMessage } from '@/retained/lib/ai/streams/selectRenderedMessages';
+import { useAskUserAnsweringStore } from '@/imago/retained/stores/useAskUserAnsweringStore';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
+import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
+import type { RenderedMessage } from '@/imago/retained/lib/ai/streams/selectRenderedMessages';
 import type { UIMessage } from 'ai';
 
 const askUserMessage = (messageId: string, toolCallId: string): RenderedMessage => ({

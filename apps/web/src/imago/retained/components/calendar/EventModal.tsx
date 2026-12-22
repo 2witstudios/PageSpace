@@ -12,37 +12,37 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
-} from '@/retained/components/ui/dialog';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
-import { Textarea } from '@/retained/components/ui/textarea';
-import { Switch } from '@/retained/components/ui/switch';
-import { Calendar } from '@/retained/components/ui/calendar';
+} from '@/imago/retained/components/ui/dialog';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Textarea } from '@/imago/retained/components/ui/textarea';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { Calendar } from '@/imago/retained/components/ui/calendar';
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '@/retained/components/ui/popover';
+} from '@/imago/retained/components/ui/popover';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
+} from '@/imago/retained/components/ui/select';
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from '@/retained/components/ui/collapsible';
-import { cn } from '@/retained/lib/utils';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { useEditingSession } from '@/retained/stores/useEditingSession';
-import { useAuthStore } from '@/retained/stores/useAuthStore';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
-import { Badge } from '@/retained/components/ui/badge';
+} from '@/imago/retained/components/ui/collapsible';
+import { cn } from '@/imago/retained/lib/utils';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
+import { useAuthStore } from '@/imago/retained/stores/useAuthStore';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { Badge } from '@/imago/retained/components/ui/badge';
 import {
   Command,
   CommandEmpty,
@@ -50,15 +50,15 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-} from '@/retained/components/ui/command';
-import { AgentBadge } from '@/retained/components/shared/AgentBadge';
+} from '@/imago/retained/components/ui/command';
+import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
 import { AttendeeStatus, CalendarEvent, CalendarEventAttendee, RecurrenceRule, ATTENDEE_STATUS_CONFIG, EVENT_COLORS } from './calendar-types';
-import { TriggerPagePicker } from '@/retained/components/layout/middle-content/page-views/task-list/TriggerPagePicker';
+import { TriggerPagePicker } from '@/imago/retained/components/layout/middle-content/page-views/task-list/TriggerPagePicker';
 import {
   AgentTriggerSection,
   type AgentTriggerValue,
   type AgentTriggerAgent,
-} from '@/retained/components/agent-triggers/AgentTriggerSection';
+} from '@/imago/retained/components/agent-triggers/AgentTriggerSection';
 
 export type AgentTriggerSavePayload = {
   agentPageId: string;

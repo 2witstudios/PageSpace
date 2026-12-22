@@ -4,8 +4,8 @@ import { useSWRConfig, type ScopedMutator } from 'swr';
 import type { Editor } from '@tiptap/react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { blur, click, mount, press, typeInto, unmountAll } from '../../test-support/dom';
 import { fakeRealtime } from '../../test-support/fake-realtime';
 import { fakeWeb, type FakeRoute, type Recorded } from '../../test-support/fake-web';
@@ -18,7 +18,7 @@ import { DOCUMENT_SAVE_DELAY_MS } from '../document-edit/document-saver';
 import { CONFLICT_NOTICE, DRAFT_RESTORED_NOTICE, REFUSED_NOTICE } from '../document-edit/document-notice.render';
 import { CLOSING_SAVE_TIMEOUT_MS, reloadsOn } from './document-view';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => {} }) }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: () => {} }) }));
 
 const { PageObject } = await import('../page-object/page-object');
 const { LegacyDocumentObject: PageView } = await import('../../test-support/legacy-document-object');

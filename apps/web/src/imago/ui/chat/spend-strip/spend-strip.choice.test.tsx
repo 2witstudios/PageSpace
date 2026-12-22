@@ -4,9 +4,9 @@ import { fireEvent, render, screen, waitFor, cleanup } from '@testing-library/re
 import { SpendStrip } from './spend-strip';
 const state = vi.hoisted(() => ({ apiFetch: vi.fn(async () => ({})), mutate: vi.fn() }));
 vi.mock('swr', () => ({ default: () => ({}), useSWRConfig: () => ({ mutate: state.mutate }) }));
-vi.mock('@/api/swr-provider', () => ({ useApiClient: () => ({ apiFetch: state.apiFetch }) }));
-vi.mock('@/realtime/realtime-provider', () => ({ useSocketEvent: () => {} }));
-vi.mock('@/retained/hooks/useConversationSpend', () => ({
+vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => ({ apiFetch: state.apiFetch }) }));
+vi.mock('@/imago/realtime/realtime-provider', () => ({ useSocketEvent: () => {} }));
+vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
   conversationSpendKey: (id: string) => `/api/wallets/conversations/${id}`,
   useConversationSpend: () => ({ spend: null, choose: vi.fn() }),
   useDriveSpend: () => ({ spend: { driveId: 'd1', options: [
@@ -14,8 +14,8 @@ vi.mock('@/retained/hooks/useConversationSpend', () => ({
     { source: 'own_credits', walletId: 'own', label: 'Your credits', remainingCredits: '50', driveName: null, orgName: null },
   ], resolved: { kind: 'spend', source: 'drive_wallet', walletId: 'drive', fallbackApplied: false, fallbackFrom: null } } }),
 }));
-vi.mock('@/retained/components/ui/popover', () => ({ Popover: ({ children }: { children: React.ReactNode }) => <>{children}</>, PopoverTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>, PopoverContent: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock('@/retained/components/wallets/SpendSourcePopover', () => ({ SpendSourceOptionsPanel: ({ onChoose }: { onChoose?: (id: string) => Promise<void> }) => <button onClick={() => void onChoose?.('own')}>Use personal source</button> }));
+vi.mock('@/imago/retained/components/ui/popover', () => ({ Popover: ({ children }: { children: React.ReactNode }) => <>{children}</>, PopoverTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>, PopoverContent: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+vi.mock('@/imago/retained/components/wallets/SpendSourcePopover', () => ({ SpendSourceOptionsPanel: ({ onChoose }: { onChoose?: (id: string) => Promise<void> }) => <button onClick={() => void onChoose?.('own')}>Use personal source</button> }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 test('choosing on an agent draft delegates only the selected wallet to its owning surface', async () => {
   const chooseDraft = vi.fn(async (_walletId: string) => {});

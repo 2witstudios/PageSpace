@@ -13,8 +13,8 @@ import {
 import { isHiddenTool } from './tool-significance';
 import { isIntegrationTool, parseIntegrationToolName } from '@pagespace/lib/integrations/converter/ai-sdk';
 import { getBuiltinProvider } from '@pagespace/lib/integrations/providers/builtin-providers';
-import { ASK_USER_TOOL_NAME } from '@/retained/lib/ai/tools/ask-user-tools';
-import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/retained/lib/ai/tools/env-approval-tools';
+import { ASK_USER_TOOL_NAME } from '@/imago/retained/lib/ai/tools/ask-user-tools';
+import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/imago/retained/lib/ai/tools/env-approval-tools';
 
 // Not imported from image-generation-tools.ts: that module pulls in the DB
 // client and billing services (server-only) and must never reach the client

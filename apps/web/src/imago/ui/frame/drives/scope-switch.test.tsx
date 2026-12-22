@@ -10,7 +10,7 @@ import { scopeDriveOf } from './section-scope';
 import { ScopeSwitch } from './scope-switch';
 
 const push = vi.hoisted(() => vi.fn());
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push }) }));
 
 beforeEach(() => {
   push.mockClear();

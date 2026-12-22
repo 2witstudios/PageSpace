@@ -2,8 +2,8 @@
 
 import React from 'react';
 import { Lock } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/retained/components/ui/tooltip';
+import { cn } from '@/imago/retained/lib/utils';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/imago/retained/components/ui/tooltip';
 
 interface SheetTabBarProps {
   /** The tab being edited — always the first in the document. */

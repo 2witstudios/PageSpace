@@ -1,9 +1,9 @@
 'use client';
 
 import { useImagoPageId } from '../../chat/use-chat-data/use-chat-data';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/routing/navigation';
 import { useCallback, useEffect, useId, useRef } from 'react';
-import { useApiClient } from '@/api/swr-provider';
+import { useApiClient } from '@/imago/api/swr-provider';
 import { chatPlugin } from '../../chat/chat-plugin';
 import { fileIcon } from '../../files/tree-view/tree-view';
 import type { DriveSummary } from '../../frame/drives/drives';

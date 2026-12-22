@@ -1,8 +1,8 @@
 import React, { useMemo, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/retained/components/ui/card';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/retained/components/ui/collapsible';
-import { Badge } from '@/retained/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/imago/retained/components/ui/collapsible';
+import { Badge } from '@/imago/retained/components/ui/badge';
 import { getTaskStatusIcon } from './task-utils';
 import type { Task } from './useAggregatedTasks';
 

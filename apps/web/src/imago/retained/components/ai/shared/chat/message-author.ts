@@ -1,5 +1,5 @@
 import type { UIMessage } from 'ai';
-import { wasComposedHere } from '@/retained/stores/conversationMessages/composedHere';
+import { wasComposedHere } from '@/imago/retained/stores/conversationMessages/composedHere';
 import type { ConversationMessage } from './message-types';
 
 /**

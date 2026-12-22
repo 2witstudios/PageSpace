@@ -2,11 +2,11 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
-import { useSocketStore } from '@/retained/stores/useSocketStore';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 
 const socket = vi.hoisted(() => ({ value: { connected: false } as object | null }));
-vi.mock('@/retained/hooks/useSocket', () => ({ useSocket: () => socket.value }));
+vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => socket.value }));
 vi.mock('./XtermTerminal', () => ({ default: () => <div data-terminal="" /> }));
 
 const { default: Shell, STALLED_AFTER_MS } = await import('./Shell');

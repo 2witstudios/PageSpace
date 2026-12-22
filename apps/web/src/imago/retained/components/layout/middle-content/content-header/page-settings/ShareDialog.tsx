@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { usePageStore } from '@/retained/hooks/usePage';
-import { usePageTree } from '@/retained/hooks/usePageTree';
-import { findNodeAndParent } from '@/retained/lib/tree/tree-utils';
-import { useParams } from '@/retained-adapters/navigation';
-import { usePermissions, getPermissionErrorMessage } from '@/retained/hooks/usePermissions';
+import { usePageStore } from '@/imago/retained/hooks/usePage';
+import { usePageTree } from '@/imago/retained/hooks/usePageTree';
+import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
+import { useParams } from '@/imago/retained-adapters/navigation';
+import { usePermissions, getPermissionErrorMessage } from '@/imago/retained/hooks/usePermissions';
 import {
   Dialog,
   DialogContent,
@@ -13,43 +13,43 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from '@/retained/components/ui/dialog';
+} from '@/imago/retained/components/ui/dialog';
 import {
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-} from '@/retained/components/ui/tabs';
+} from '@/imago/retained/components/ui/tabs';
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
-} from '@/retained/components/ui/tooltip';
+} from '@/imago/retained/components/ui/tooltip';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
-import { Button } from '@/retained/components/ui/button';
+} from '@/imago/retained/components/ui/select';
+import { Button } from '@/imago/retained/components/ui/button';
 import { Users, UserCog, Lock, Share2 } from 'lucide-react';
-import { useMobile } from '@/retained/hooks/useMobile';
-import { Input } from '@/retained/components/ui/input';
-import { Checkbox } from '@/retained/components/ui/checkbox';
-import { Label } from '@/retained/components/ui/label';
-import { Switch } from '@/retained/components/ui/switch';
+import { useMobile } from '@/imago/retained/hooks/useMobile';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Switch } from '@/imago/retained/components/ui/switch';
 import { PermissionsList } from './PermissionsList';
 import { toast } from 'sonner';
-import { Alert, AlertDescription } from '@/retained/components/ui/alert';
-import { post, put, fetchWithAuth, patch } from '@/retained/lib/auth/auth-fetch';
+import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
+import { post, put, fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
 import { PageShareLinkSection } from './PageShareLinkSection';
 import { PageLinkSection } from './PageLinkSection';
 import type { DriveRole } from '@pagespace/lib/services/drive-role-service';
-import type { RoleGrant } from '@/retained-adapters/ui-contracts';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/retained/hooks/useOrgLapsed';
+import type { RoleGrant } from '@/imago/retained-adapters/ui-contracts';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/imago/retained/hooks/useOrgLapsed';
 
 interface ShareDialogProps {
   pageId?: string | null;

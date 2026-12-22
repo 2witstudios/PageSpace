@@ -1,8 +1,8 @@
 'use client';
 
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from '@/imago/routing/navigation';
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
+import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
 import { useUnreadBadges } from '../../messages/use-messages/use-messages';
 import { useUiState } from '../../store/store';
 import type { UiState } from '../../store/state';

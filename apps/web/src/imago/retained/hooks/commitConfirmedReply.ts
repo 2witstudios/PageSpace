@@ -1,5 +1,5 @@
 import type { UIMessage } from 'ai';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 
 /**
  * The ONE finished-reply commit protocol, shared by the socket

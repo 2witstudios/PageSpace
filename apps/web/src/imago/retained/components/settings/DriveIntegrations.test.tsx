@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { DriveIntegrations } from './DriveIntegrations';
 
 const provider = (id: string, slug: string, name: string) => ({ id, slug, name, description: null });
@@ -28,15 +28,15 @@ const GRANTS: Record<string, number> = { c1: 2, c2: 1 };
 
 const spies = vi.hoisted(() => ({ useDriveConnections: vi.fn(), useProviders: vi.fn(), useConnectionGrantCount: vi.fn() }));
 
-vi.mock('@/retained/hooks/useIntegrations', () => ({
+vi.mock('@/imago/retained/hooks/useIntegrations', () => ({
   useDriveConnections: spies.useDriveConnections,
   useProviders: spies.useProviders,
   useConnectionGrantCount: spies.useConnectionGrantCount,
 }));
-vi.mock('@/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { role: 'user' } }) }));
-vi.mock('@/retained/components/integrations/ConnectIntegrationDialog', () => ({ ConnectIntegrationDialog: () => null }));
-vi.mock('@/retained/components/integrations/DisconnectConfirmDialog', () => ({ DisconnectWithAgentCount: () => null }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ del: vi.fn() }));
+vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { role: 'user' } }) }));
+vi.mock('@/imago/retained/components/integrations/ConnectIntegrationDialog', () => ({ ConnectIntegrationDialog: () => null }));
+vi.mock('@/imago/retained/components/integrations/DisconnectConfirmDialog', () => ({ DisconnectWithAgentCount: () => null }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ del: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 afterEach(unmountAll);

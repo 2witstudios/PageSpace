@@ -6,8 +6,8 @@
 import { post } from '../auth/auth-fetch';
 import { shouldFireAnalytics } from '@pagespace/lib/consent';
 import { getDeploymentMode } from '../deployment-mode';
-import { getConsentStateFromCookie, CONSENT_CHANGED_EVENT } from '@/retained/stores/useConsentStore';
-import { isCapacitorApp } from '@/retained/lib/capacitor-bridge';
+import { getConsentStateFromCookie, CONSENT_CHANGED_EVENT } from '@/imago/retained/stores/useConsentStore';
+import { isCapacitorApp } from '@/imago/retained/lib/capacitor-bridge';
 
 /**
  * Single GDPR/ePrivacy gate for all analytics sends: fires only with analytics consent

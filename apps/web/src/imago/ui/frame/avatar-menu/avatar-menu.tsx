@@ -2,12 +2,12 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { signOutOfBrowser } from '@/lib/auth/browser-sign-out';
-import { FeedbackDialog } from '@/retained/components/shared/FeedbackDialog';
+import { signOutOfBrowser } from '@/imago/lib/auth/browser-sign-out';
+import { FeedbackDialog } from '@/imago/retained/components/shared/FeedbackDialog';
 import { ThemeSwitcher } from '../../components/theme-switcher/theme-switcher';
 import { TextSizeSwitcher } from '../../components/text-size-switcher/text-size-switcher';
-import { useCreditBalance } from '@/retained/hooks/useCreditBalance';
-import { useBillingVisibility } from '@/retained/hooks/useBillingVisibility';
+import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
+import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import { useDisclosure } from '../disclosure/use-disclosure';
 import { useVerifyEmail } from '../banners/verify-email-banner';
 import { creditsCardOf } from './avatar-menu-model';

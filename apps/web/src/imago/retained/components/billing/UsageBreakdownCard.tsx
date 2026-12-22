@@ -2,12 +2,12 @@
 
 import { useEffect } from 'react';
 import useSWR from 'swr';
-import { Progress } from '@/retained/components/ui/progress';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { formatWholeCredits } from '@/retained/lib/subscription/credits';
-import { useSocketStore } from '@/retained/stores/useSocketStore';
-import { SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
+import { Progress } from '@/imago/retained/components/ui/progress';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { formatWholeCredits } from '@/imago/retained/lib/subscription/credits';
+import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 interface FeatureRow {
   source: string;

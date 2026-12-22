@@ -3,9 +3,9 @@
 import { useState, type ReactNode } from 'react';
 import { spendRefusalCopy } from '@pagespace/lib/billing/spend-refusal-copy';
 import { composerStripModel } from '@pagespace/lib/billing/spend-surface';
-import { useConversationSpend, useDriveSpend } from '@/retained/hooks/useConversationSpend';
-import { Popover, PopoverContent, PopoverTrigger } from '@/retained/components/ui/popover';
-import { SpendSourceOptionsPanel } from '@/retained/components/wallets/SpendSourcePopover';
+import { useConversationSpend, useDriveSpend } from '@/imago/retained/hooks/useConversationSpend';
+import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
+import { SpendSourceOptionsPanel } from '@/imago/retained/components/wallets/SpendSourcePopover';
 import { renderIcon } from '../../components/icon/icon.render';
 
 /** The strip above the composer (SPEC v3 "spend strip"). */

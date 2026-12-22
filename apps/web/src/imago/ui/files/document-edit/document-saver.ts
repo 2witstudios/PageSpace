@@ -10,7 +10,7 @@
 // One save is out at a time, so an older save never lands after a newer one.
 
 import { isOwnUnconfirmedSave } from '@pagespace/lib/documents/page-save';
-import { ApiError, CSRF_REJECTION_CODES } from '@/api/errors';
+import { ApiError, CSRF_REJECTION_CODES } from '@/imago/api/errors';
 
 /** What one PATCH /api/pages/[pageId] changes. */
 export type DocumentPatch = { readonly content?: string; readonly title?: string };

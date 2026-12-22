@@ -7,9 +7,9 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
-import { cn } from '@/retained/lib/utils';
-import type { TaskStatus, TaskPriority } from '@/retained/components/layout/middle-content/page-views/task-list/task-list-types';
+} from '@/imago/retained/components/ui/select';
+import { cn } from '@/imago/retained/lib/utils';
+import type { TaskStatus, TaskPriority } from '@/imago/retained/components/layout/middle-content/page-views/task-list/task-list-types';
 
 export type DueDateFilter = 'all' | 'overdue' | 'today' | 'this_week' | 'upcoming';
 export type AssigneeFilter = 'mine' | 'all';

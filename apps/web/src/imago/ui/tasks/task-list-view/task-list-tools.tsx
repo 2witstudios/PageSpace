@@ -6,12 +6,12 @@
 // and portals apply, and only for a viewer the server lets use it.
 
 import { useState, type ReactNode } from 'react';
-import { RetainedSurface } from '@/retained-adapters/retained-provider';
-import { StatusConfigManager } from '@/retained/components/layout/middle-content/page-views/task-list/StatusConfigManager';
-import { TaskListWorkflowsDialog } from '@/retained/components/layout/middle-content/page-views/task-list/TaskListWorkflowsDialog';
-import type { TaskStatusConfig } from '@/retained/components/layout/middle-content/page-views/task-list/task-list-types';
-import { canManageDrive } from '@/retained/hooks/usePermissions';
-import { useDriveStore } from '@/retained/hooks/useDrive';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
+import { StatusConfigManager } from '@/imago/retained/components/layout/middle-content/page-views/task-list/StatusConfigManager';
+import { TaskListWorkflowsDialog } from '@/imago/retained/components/layout/middle-content/page-views/task-list/TaskListWorkflowsDialog';
+import type { TaskStatusConfig } from '@/imago/retained/components/layout/middle-content/page-views/task-list/task-list-types';
+import { canManageDrive } from '@/imago/retained/hooks/usePermissions';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { IconButton } from '../../components/icon-button/icon-button';
 import type { TaskStatus } from '../task-model/task';
 

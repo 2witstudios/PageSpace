@@ -1,5 +1,5 @@
-import { getViewer } from '@/lib/auth/get-viewer';
-import { AccountOrganizationsSection } from '@/retained/components/orgs/AccountOrganizationsSection';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
+import { AccountOrganizationsSection } from '@/imago/retained/components/orgs/AccountOrganizationsSection';
 
 export default async function Page() {
   await getViewer();

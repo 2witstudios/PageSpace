@@ -1,16 +1,16 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Button } from '@/retained/components/ui/button';
-import { Badge } from '@/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Badge } from '@/imago/retained/components/ui/badge';
 import { Plus, Trash2, GripVertical, Star, Shield, Users, Eye } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import { SettingsGroup, SettingsScreen } from '@/ui/settings/settings-screen/settings-screen';
+import { cn } from '@/imago/retained/lib/utils';
+import { SettingsGroup, SettingsScreen } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { toast } from 'sonner';
-import { useSocket } from '@/retained/hooks/useSocket';
-import type { DriveEventPayload } from '@/retained-adapters/ui-contracts';
-import { fetchWithAuth, del } from '@/retained/lib/auth/auth-fetch';
-import { getRoleColorClasses } from '@/retained/lib/utils';
+import { useSocket } from '@/imago/retained/hooks/useSocket';
+import type { DriveEventPayload } from '@/imago/retained-adapters/ui-contracts';
+import { fetchWithAuth, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { getRoleColorClasses } from '@/imago/retained/lib/utils';
 import { RoleEditor } from './RoleEditor';
 
 const ROLES_LEDE = 'Bundles of page permissions you can hand to people, agents and apps.';
@@ -23,7 +23,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
+} from '@/imago/retained/components/ui/alert-dialog';
 
 interface Role {
   id: string;

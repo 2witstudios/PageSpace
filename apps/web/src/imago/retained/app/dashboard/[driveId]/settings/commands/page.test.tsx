@@ -1,19 +1,19 @@
 // @vitest-environment jsdom
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
-import { DRIVE_READONLY_NOTICE } from '@/retained/lib/commands/command-form-core';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { DRIVE_READONLY_NOTICE } from '@/imago/retained/lib/commands/command-form-core';
 import DriveCommandsSettingsPage from './page';
 
 const drive = vi.hoisted(() => ({ current: { id: 'd1', name: 'Studio', isOwned: true, role: 'MEMBER' } as Record<string, unknown> }));
 
-vi.mock('@/retained-adapters/navigation', () => ({ useParams: () => ({ driveId: 'd1' }) }));
-vi.mock('@/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' }, isLoading: false }) }));
-vi.mock('@/retained/hooks/useDrive', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({ useParams: () => ({ driveId: 'd1' }) }));
+vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' }, isLoading: false }) }));
+vi.mock('@/imago/retained/hooks/useDrive', () => ({
   useDriveStore: (selector: (state: Record<string, unknown>) => unknown) =>
     selector({ drives: [drive.current], isLoading: false, fetchDrives: () => undefined }),
 }));
-vi.mock('@/retained/components/commands/CommandsSettings', () => ({
+vi.mock('@/imago/retained/components/commands/CommandsSettings', () => ({
   CommandsSettings: () => <div data-testid="commands-list">list</div>,
 }));
 

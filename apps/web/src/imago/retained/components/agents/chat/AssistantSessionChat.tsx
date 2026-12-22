@@ -13,7 +13,7 @@
  * model is being asked.
  */
 import type { PresentationGrid } from '@pagespace/lib/client-safe';
-import { useAssistantSettingsStore } from '@/retained/stores/useAssistantSettingsStore';
+import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
 import { SessionChatView } from './SessionChat';
 import { useAssistantContextRef, useAssistantSessionChat } from './useAssistantSessionChat';
 

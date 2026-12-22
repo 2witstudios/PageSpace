@@ -1,6 +1,6 @@
 import { isMarkColor } from '@pagespace/lib/avatars/avatar-core';
-import { Mark, type MarkProps } from '@/retained/components/marks/Mark';
-import { OrgMark } from '@/retained/components/orgs/OrgMark';
+import { Mark, type MarkProps } from '@/imago/retained/components/marks/Mark';
+import { OrgMark } from '@/imago/retained/components/orgs/OrgMark';
 
 export interface DriveMarkDrive {
   name: string;

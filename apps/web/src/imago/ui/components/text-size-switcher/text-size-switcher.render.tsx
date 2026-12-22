@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { TEXT_SIZES, type TextSize } from '@/lib/text-size/text-size-preference';
+import { TEXT_SIZES, type TextSize } from '@/imago/lib/text-size/text-size-preference';
 import { textSizeOptionClass, textSizeSwitcherClass } from './text-size-switcher-class';
 
 const labels: Readonly<Record<TextSize, string>> = {

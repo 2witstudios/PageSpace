@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import { useState, type ReactNode } from 'react';
 import { useSWRConfig } from 'swr';
-import { useApiClient } from '@/api/swr-provider';
-import { ApiError } from '@/api/errors';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { ApiError } from '@/imago/api/errors';
 import { cn } from '../../cn';
 import { Icon } from '../../components/icon/icon';
 import { Popover } from '../../components/popover/popover';

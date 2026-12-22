@@ -3,11 +3,11 @@
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { spendChipModel } from '@pagespace/lib/billing/spend-surface';
-import { useConversationSpend, useDriveSpend } from '@/retained/hooks/useConversationSpend';
-import { SpendSourcePopover } from '@/retained/components/wallets/SpendSourcePopover';
-import { useSpendContextStore, type SpendContext } from '@/retained/stores/useSpendContextStore';
-import { useRetainedChatSelection } from '@/retained-adapters/session-selection';
-import { RetainedSurface } from '@/retained-adapters/retained-provider';
+import { useConversationSpend, useDriveSpend } from '@/imago/retained/hooks/useConversationSpend';
+import { SpendSourcePopover } from '@/imago/retained/components/wallets/SpendSourcePopover';
+import { useSpendContextStore, type SpendContext } from '@/imago/retained/stores/useSpendContextStore';
+import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 
 /**
  * Who pays, in Imago's head, only when there are several sources (spendChipModel): the choice,

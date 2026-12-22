@@ -33,7 +33,9 @@ import { isElectronShell } from '@/lib/auth/native-shell';
 import { WELL_KNOWN_REWRITES } from '@/lib/well-known/rewrites';
 import { getClientIP } from '@/lib/security/edge-client-ip';
 import { parse as parseCookie, serialize as serializeCookie } from 'cookie';
-import { IMAGO_BASE_PATH, isImagoServed } from '@pagespace/lib/imago/imago-routes';
+import { isImagoServed } from '@pagespace/lib/imago/imago-routes';
+import { withoutBasePath } from '@/imago/routing/base-path';
+import { PATHNAME_HEADER } from '@/imago/lib/auth/sign-in-url';
 import {
   decideDashboardRoute,
   UI_CHOICE_CLASSIC,
@@ -171,14 +173,14 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       return NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } });
     }
 
-    // /imago on a server with no edge in front (Docker Compose): next.config proxies it to
-    // apps/imago, whose own middleware gates the session and sets the CSP. Running ours too
-    // would intersect a second nonce CSP with imago's and break its scripts.
-    if (
-      process.env.IMAGO_PROXY_ORIGIN &&
-      (pathname === IMAGO_BASE_PATH || pathname.startsWith(`${IMAGO_BASE_PATH}/`))
-    ) {
-      return NextResponse.next();
+    // Where this deployment does not serve Imago, /imago does not exist: no sign-in
+    // redirect, no render. Not cached, so turning the flag on takes effect on the next
+    // request. Literal property access: Next exposes only env vars named literally to
+    // the edge, and reading it per request keeps it a runtime flag.
+    const imagoPathname = withoutBasePath(pathname);
+    const imagoServed = isImagoServed({ IMAGO_ENABLED: process.env.IMAGO_ENABLED });
+    if (imagoPathname !== null && !imagoServed) {
+      return new NextResponse(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
     }
 
     // Non-cloud route blocking (defense-in-depth)
@@ -469,7 +471,9 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       // event: this navigation is deliberately accepted, and logging it would
       // fire on every client-side route change of a cookie-less desktop
       // session, drowning out real unauthorized events.
-      if (!isAPIRoute && isElectronShell(req.headers.get('user-agent'))) {
+      // Not /imago: its server components read only the cookie, so with none they
+      // could only send the shell to sign-in themselves.
+      if (!isAPIRoute && imagoPathname === null && isElectronShell(req.headers.get('user-agent'))) {
         const { response } = createSecureResponse(isProduction, req, {
           disableCOEP: shouldDisableCOEP(pathname),
         });
@@ -529,8 +533,7 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       fetchDest: req.headers.get('sec-fetch-dest'),
       userAgent: req.headers.get('user-agent'),
       uiChoice: cookieHeader ? parseCookie(cookieHeader)[UI_CHOICE_COOKIE] ?? null : null,
-      // Literal property access: Next exposes only env vars named literally to the edge.
-      imagoServed: isImagoServed({ IMAGO_ENABLED: process.env.IMAGO_ENABLED }),
+      imagoServed,
     });
     if (dashboardRoute.kind !== 'pass') {
       const redirect = NextResponse.redirect(new URL(dashboardRoute.location, req.url));
@@ -570,6 +573,9 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       disableCOEP: shouldDisableCOEP(pathname),
       skipCSP: isPreviewRoute,
       sameOriginFrameable: isPreviewRoute,
+      // Imago's getViewer() rebuilds the sign-in return path from this; it is always
+      // set here, over anything the client sent.
+      ...(imagoPathname !== null && { forwardHeaders: { [PATHNAME_HEADER]: imagoPathname } }),
     });
 
     return response;
@@ -584,6 +590,20 @@ export const config = {
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },
       ],
+    },
+    // Imago pages skip the gates only for a real router prefetch (RSC: 1 with
+    // next-router-prefetch: 1), which renders no page and so needs no nonce. Any client can
+    // send the prefetch headers the entry above skips on, and a document that skipped
+    // middleware would render past the IMAGO_ENABLED and session gates. An entry runs when
+    // no `missing` header is present, so these two leave out exactly the requests carrying
+    // both; the Imago root layout keeps those behind the flag. `:path*` covers bare /imago.
+    {
+      source: '/imago/:path*',
+      missing: [{ type: 'header', key: 'rsc', value: '1' }],
+    },
+    {
+      source: '/imago/:path*',
+      missing: [{ type: 'header', key: 'next-router-prefetch', value: '1' }],
     },
     // Dev-preview hosts (`<kind>-<id>.preview.<apex>`): EVERY request must reach
     // the middleware so it is rewritten onto the preview route — including

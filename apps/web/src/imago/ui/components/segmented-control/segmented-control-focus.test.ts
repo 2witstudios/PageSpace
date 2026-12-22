@@ -8,9 +8,9 @@ import { afterAll, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { segmentClass } from './segmented-control-class';
 
-const appDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'app');
+const appDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'app', '(imago)');
 
-// An empty base for Tailwind's source scan, so the compiled CSS holds only
+// The stylesheet's own @source lines are dropped and the base is empty, so the compiled CSS holds only
 // the candidates each test passes.
 const emptyBase = mkdtempSync(join(tmpdir(), 'imago-segment-focus-'));
 
@@ -18,7 +18,7 @@ afterAll(() => rmSync(emptyBase, { recursive: true, force: true }));
 
 /** Compiles the real globals.css with exactly the given classes as candidates. */
 const compile = async (classes: string, name: string): Promise<Root> => {
-  const source = `${readFileSync(join(appDir, 'globals.css'), 'utf8')}\n@source inline("${classes}");`;
+  const source = `${readFileSync(join(appDir, 'globals.css'), 'utf8').replace(/^@source .*;$/gm, '')}\n@source inline("${classes}");`;
   const result = await postcss([tailwind({ base: emptyBase }) as postcss.AcceptedPlugin]).process(
     source,
     { from: join(appDir, `globals.segment-focus-${name}.css`) },

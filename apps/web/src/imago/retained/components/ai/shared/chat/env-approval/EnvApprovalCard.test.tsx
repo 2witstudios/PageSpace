@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { UIMessage } from 'ai';
 import { expect, it, vi } from 'vitest';
-import { useAnswerAskUser } from '@/retained/lib/ai/shared/hooks/useAnswerAskUser';
-import { useChatSession } from '@/retained/lib/ai/shared/hooks/useChatSession';
-import { ADMISSION_ENVELOPE_CONTENT_TYPE, STREAM_MODE_DETACHED } from '@/retained/lib/ai/core/detached-stream-mode';
+import { useAnswerAskUser } from '@/imago/retained/lib/ai/shared/hooks/useAnswerAskUser';
+import { useChatSession } from '@/imago/retained/lib/ai/shared/hooks/useChatSession';
+import { ADMISSION_ENVELOPE_CONTENT_TYPE, STREAM_MODE_DETACHED } from '@/imago/retained/lib/ai/core/detached-stream-mode';
 import { AskUserAnswerProvider } from '../ask-user/AskUserAnswerContext';
 import { EnvApprovalCard, RESTORED_UNREACHABLE_NOTICE } from './EnvApprovalCard';
 
@@ -14,8 +14,8 @@ const { fetchWithAuth, openStreamSession } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
   openStreamSession: vi.fn(),
 }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
-vi.mock('@/retained/lib/ai/streams/streamSessionRegistry', () => ({ openStreamSession }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
+vi.mock('@/imago/retained/lib/ai/streams/streamSessionRegistry', () => ({ openStreamSession }));
 
 const approval = {
   type: 'tool-request_env_approval',

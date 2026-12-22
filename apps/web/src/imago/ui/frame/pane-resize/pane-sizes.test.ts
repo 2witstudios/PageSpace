@@ -191,7 +191,7 @@ describe('dockedColumns()', () => {
 
 describe('TOKEN_WIDTHS', () => {
   test('mirrors the theme', () => {
-    const theme = ['frame.css', 'v3.css'].map((file) => readFileSync(join(__dirname, '../../../app/theme', file), 'utf8')).join('\n');
+    const theme = ['frame.css', 'v3.css'].map((file) => readFileSync(join(__dirname, '../../../../app/(imago)/theme', file), 'utf8')).join('\n');
     const token = (name: string) => Number(new RegExp(`--spacing-${name}:\\s*(\\d+)px`).exec(theme)?.[1]);
     assert({
       given: 'the px widths the seams start from',

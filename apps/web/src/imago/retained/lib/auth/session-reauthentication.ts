@@ -1,8 +1,8 @@
 'use client';
 
-import { fetchJSON, post } from '@/retained/lib/auth/auth-fetch';
-import { attemptStepUp, readStepUpTokenFromHash, runWebauthnStepUp, stripStepUpTokenFromHash } from '@/retained/lib/auth/step-up-ceremony';
-import type { OrgSignInDenialCode } from '@/retained/lib/auth/org-sign-in-denial';
+import { fetchJSON, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { attemptStepUp, readStepUpTokenFromHash, runWebauthnStepUp, stripStepUpTokenFromHash } from '@/imago/retained/lib/auth/step-up-ceremony';
+import type { OrgSignInDenialCode } from '@/imago/retained/lib/auth/org-sign-in-denial';
 
 /**
  * Re-running a sign-in ceremony for the CURRENT session (D-OW-45). Reuses the step-up ceremony, bound to this session

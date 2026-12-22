@@ -1,4 +1,4 @@
-import { getEffectiveBinding, matchesKeyEvent } from '@/retained/stores/useHotkeyStore';
+import { getEffectiveBinding, matchesKeyEvent } from '@/imago/retained/stores/useHotkeyStore';
 
 /** The parts of a keydown a hotkey reads. */
 export type HotkeyEvent = Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'isComposing'>;

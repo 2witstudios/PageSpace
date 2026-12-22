@@ -2,7 +2,7 @@
 
 import React, { memo } from 'react';
 import { BellRing, BellOff, Moon, Check } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 
 interface NotifyUserRendererProps {
   title?: string;

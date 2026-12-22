@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { ConnectedAppsList } from './ConnectedAppsList';
 
 const spies = vi.hoisted(() => ({ useOAuthGrants: vi.fn() }));
 
-vi.mock('@/retained/hooks/useOAuthGrants', () => ({ useOAuthGrants: spies.useOAuthGrants }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ del: vi.fn() }));
-vi.mock('@/retained/lib/auth/step-up-ceremony', () => ({
+vi.mock('@/imago/retained/hooks/useOAuthGrants', () => ({ useOAuthGrants: spies.useOAuthGrants }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ del: vi.fn() }));
+vi.mock('@/imago/retained/lib/auth/step-up-ceremony', () => ({
   attemptStepUp: vi.fn(),
   readStepUpTokenFromHash: vi.fn(() => null),
   stripStepUpTokenFromHash: vi.fn(() => ''),

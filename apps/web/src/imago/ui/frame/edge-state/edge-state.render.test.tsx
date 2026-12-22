@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ApiError } from '@/api/errors';
+import { ApiError } from '@/imago/api/errors';
 import { click, mount, unmountAll } from '../../test-support/dom';
 import { ERROR_DETAIL, edgeOf, renderEmptyState, renderErrorState, renderLoadingState } from './edge-state.render';
 

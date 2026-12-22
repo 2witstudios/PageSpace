@@ -16,7 +16,7 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { mutate } from 'swr';
 import { APPLE_PRODUCTS, appleProductIds } from '@pagespace/lib/billing/apple/apple-products';
-import { post, ApiRequestError } from '@/retained/lib/auth/auth-fetch';
+import { post, ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
 import {
   APPLE_BILLING_CHANGED_EVENT,
   PAGESPACE_STORE_PLUGIN,

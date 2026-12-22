@@ -3,9 +3,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { MentionPickerPanel, TAB_TYPES, type TabType } from './MentionPicker';
-import type { MentionSuggestion, MentionType } from '@/retained/types/mentions';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { getVisibleViewport, pickerMaxHeight, type Position } from '@/retained/services/positioningService';
+import type { MentionSuggestion, MentionType } from '@/imago/retained/types/mentions';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { getVisibleViewport, pickerMaxHeight, type Position } from '@/imago/retained/services/positioningService';
 
 export interface MentionPickerPortalProps {
   isOpen: boolean;

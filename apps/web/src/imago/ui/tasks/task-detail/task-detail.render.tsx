@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { AvatarGroup } from '../../components/avatar-group/avatar-group';
 import { Checkbox } from '../../components/checkbox/checkbox';

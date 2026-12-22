@@ -4,8 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '../../test-support/dom';
-import { useNotificationStore } from '@/retained/stores/useNotificationStore';
-import type { StoredNotification } from '@/retained/lib/notifications/notification-groups';
+import { useNotificationStore } from '@/imago/retained/stores/useNotificationStore';
+import type { StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';
 import { NotificationBell } from './notification-bell';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
@@ -13,8 +13,8 @@ const patch = vi.hoisted(() => vi.fn());
 const del = vi.hoisted(() => vi.fn());
 const push = vi.hoisted(() => vi.fn());
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth, patch, del }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth, patch, del }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push }) }));
 
 const note = (id: string, type: string, extra: Partial<StoredNotification> = {}): StoredNotification => ({
   id,

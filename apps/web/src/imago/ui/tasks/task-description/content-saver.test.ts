@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ApiError } from '@/api/errors';
+import { ApiError } from '@/imago/api/errors';
 import { createContentSaver, type SaveResult, type TimerId } from './content-saver';
 
 /** A clock the test turns by hand: schedule() queues, tick() runs what is due. */

@@ -1,20 +1,20 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { useRouter } from '@/retained-adapters/navigation';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useRouter } from '@/imago/retained-adapters/navigation';
 import useSWR from 'swr';
-import { Switch } from '@/retained/components/ui/switch';
-import { Button } from '@/retained/components/ui/button';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { Button } from '@/imago/retained/components/ui/button';
 import { toast } from 'sonner';
 import { User, Pencil, BookOpen, Loader2 } from 'lucide-react';
-import { patch, fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { patch, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import {
   SettingsGroup,
   SettingsRow,
   SettingsScreen,
   SettingsSection,
-} from '@/ui/settings/settings-screen/settings-screen';
+} from '@/imago/ui/settings/settings-screen/settings-screen';
 
 const fetcher = async (url: string) => {
   const response = await fetchWithAuth(url);

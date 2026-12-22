@@ -2,21 +2,21 @@
 
 import { useState } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 import {
   useHotkeyPreferences,
   updateHotkeyPreference,
   deleteHotkeyPreference,
   fetchHotkeyPreferences,
   unusablePreferences,
-} from '@/retained/hooks/useHotkeyPreferences';
-import { HOTKEY_REGISTRY, HOTKEY_CATEGORIES, getHotkeysByCategory, type HotkeyCategory } from '@/retained/lib/hotkeys/registry';
-import { getEffectiveBinding, resolvePlatformBinding, useHotkeyStore } from '@/retained/stores/useHotkeyStore';
-import { HotkeyInput } from '@/retained/components/settings/hotkeys/HotkeyInput';
-import { RESERVED_BINDINGS, formatBindingForDisplay } from '@/retained/lib/hotkeys/binding';
-import { useIsMac } from '@/retained/hooks/useIsMac';
+} from '@/imago/retained/hooks/useHotkeyPreferences';
+import { HOTKEY_REGISTRY, HOTKEY_CATEGORIES, getHotkeysByCategory, type HotkeyCategory } from '@/imago/retained/lib/hotkeys/registry';
+import { getEffectiveBinding, resolvePlatformBinding, useHotkeyStore } from '@/imago/retained/stores/useHotkeyStore';
+import { HotkeyInput } from '@/imago/retained/components/settings/hotkeys/HotkeyInput';
+import { RESERVED_BINDINGS, formatBindingForDisplay } from '@/imago/retained/lib/hotkeys/binding';
+import { useIsMac } from '@/imago/retained/hooks/useIsMac';
 import { toast } from 'sonner';
-import { SettingsGroup, SettingsRow, SettingsScreen, SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
+import { SettingsGroup, SettingsRow, SettingsScreen, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { matchesHotkeyFilter } from './hotkey-filter';
 
 export default function HotkeysSettingsPage() {

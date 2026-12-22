@@ -1,10 +1,10 @@
 'use client';
 
-import { useParams } from 'next/navigation';
+import { useParams } from '@/imago/routing/navigation';
 import { Suspense } from 'react';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { DriveActivityTimeline } from '@/retained/components/activity/DriveActivityTimeline';
-import { useAllDrives } from '@/ui/frame/drives/use-section-scope';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { DriveActivityTimeline } from '@/imago/retained/components/activity/DriveActivityTimeline';
+import { useAllDrives } from '@/imago/ui/frame/drives/use-section-scope';
 
 /** A drive's activity; with Activity switched to All drives, the viewer's own across every drive. */
 function DriveActivityContent() {

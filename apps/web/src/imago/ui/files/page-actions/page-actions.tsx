@@ -1,26 +1,26 @@
 'use client';
 
 import { Fragment, useRef, type MutableRefObject, type ReactNode } from 'react';
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import * as RadixMenu from '@radix-ui/react-dropdown-menu';
 import useSWR, { useSWRConfig } from 'swr';
 import { toast } from 'sonner';
-import { useApiClient } from '@/api/swr-provider';
-import { IMAGO_BASE_PATH } from '@/lib/auth/sign-in-url';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { IMAGO_BASE_PATH } from '@/imago/routing/base-path';
 import { renderIcon } from '../../components/icon/icon.render';
 import { menuCheckClass, popoverContentClass } from '../../components/popover/popover-class';
 import { objectMenuItemClass, objectMenuSeparatorClass } from '../../components/object-menu/object-menu-class';
 import { ObjectMenuTrigger } from '../../components/object-menu/object-menu';
 import { useRowMenuState } from '../../components/object-menu/object-menu-row';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useMultiSelectStore } from '@/retained/stores/useMultiSelectStore';
-import { isNativeApp } from '@/retained/lib/capacitor-bridge';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useMultiSelectStore } from '@/imago/retained/stores/useMultiSelectStore';
+import { isNativeApp } from '@/imago/retained/lib/capacitor-bridge';
 import { isPageTypeValue, type PageTypeValue } from '@pagespace/lib/utils/enums';
 import { FAVORITES, favoritesOf } from '../favorites/favorites';
 import { drivePageHref } from '../recents/recents';
 import { pageKey, usePage } from '../page-object/page-object';
 import { addFavorite, downloadExport, removeFavorite, setHomePage, setPageProtected } from './page-actions-api';
-import { isContentMode } from '@/retained/components/layout/middle-content/content-header/useContentModeConversion';
+import { isContentMode } from '@/imago/retained/components/layout/middle-content/content-header/useContentModeConversion';
 import type { PageToolAction, PageToolsMenu } from '../page-tools/page-tools';
 import {
   exportLabel,

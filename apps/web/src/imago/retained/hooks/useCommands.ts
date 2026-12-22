@@ -1,17 +1,17 @@
 import { useEffect } from 'react';
 import useSWR from 'swr';
-import { fetchWithAuth, post, patch, del } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, post, patch, del } from '@/imago/retained/lib/auth/auth-fetch';
 import { useSocket } from './useSocket';
-import type { DriveEventPayload } from '@/retained-adapters/ui-contracts';
+import type { DriveEventPayload } from '@/imago/retained-adapters/ui-contracts';
 import {
   toggleCommandInList,
   removeCommandFromList,
   type CommandItem,
-} from '@/retained/lib/commands/command-list-core';
+} from '@/imago/retained/lib/commands/command-list-core';
 import type {
   CreateCommandPayload,
   CommandPayloadValues,
-} from '@/retained/lib/commands/command-form-core';
+} from '@/imago/retained/lib/commands/command-form-core';
 
 interface CommandsResponse {
   commands: CommandItem[];

@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { ReactNode } from 'react';
 import { renderIcon } from '../../components/icon/icon.render';
 import { ImagoOrb } from '../../metal/imago-orb/imago-orb';

@@ -2,16 +2,16 @@
 import { act } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { mount, unmountAll } from '../../test-support/dom';
-import { fakeWeb, type FakeRoute } from '@/ui/test-support/fake-web';
+import { fakeWeb, type FakeRoute } from '@/imago/ui/test-support/fake-web';
 import { MembersPane } from './members-pane';
 import { membersPaths } from './members-api';
 
-vi.mock('@/realtime/realtime-provider', () => ({ useSocketEvent: () => undefined }));
+vi.mock('@/imago/realtime/realtime-provider', () => ({ useSocketEvent: () => undefined }));
 
 const nav = vi.hoisted(() => ({ pathname: '/d1/members' }));
-vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname }));
+vi.mock('@/imago/routing/navigation', () => ({ usePathname: () => nav.pathname }));
 
 afterEach(unmountAll);
 

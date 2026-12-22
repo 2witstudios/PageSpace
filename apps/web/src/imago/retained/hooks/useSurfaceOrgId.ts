@@ -1,9 +1,9 @@
 'use client';
 
-import { usePathname } from '@/retained-adapters/navigation';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
-import { orgIdForSurface } from '@/retained/lib/orgs/org-surface';
+import { usePathname } from '@/imago/retained-adapters/navigation';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
+import { orgIdForSurface } from '@/imago/retained/lib/orgs/org-surface';
 
 /** The org the current screen belongs to, when the viewer is a member of it (orgIdForSurface); undefined otherwise. */
 export function useSurfaceOrgId(): string | undefined {

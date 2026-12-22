@@ -7,7 +7,7 @@
 
 import { useCallback, useMemo } from 'react';
 import useSWR from 'swr';
-import { useApiClient } from '@/api/swr-provider';
+import { useApiClient } from '@/imago/api/swr-provider';
 import type { TrashPage } from './trash-model';
 import { withoutPage } from './trash-model';
 import { deleteTrashedPage, fetchDrivePageTitles, fetchTrash, restorePage } from './trash-api';

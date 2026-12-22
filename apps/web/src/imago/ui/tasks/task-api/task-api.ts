@@ -3,7 +3,7 @@
 // apps/web's errors as ApiError (a refused completion is a 422 with code
 // SUBTASKS_INCOMPLETE).
 
-import type { ApiClient } from '@/api/client';
+import type { ApiClient } from '@/imago/api/client';
 import type {
   ActivitiesResponse,
   ActivityResponse,

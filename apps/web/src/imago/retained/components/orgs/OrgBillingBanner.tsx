@@ -1,18 +1,18 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useTheme } from '@/retained-adapters/theme';
+import { useTheme } from '@/imago/retained-adapters/theme';
 import { AlertTriangle, Info, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { OrgBillingNotice } from '@pagespace/lib/organizations/status-core';
-import { Button } from '@/retained/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/retained/components/ui/dialog';
-import { StripeProvider } from '@/retained/components/billing/StripeProvider';
-import { FeedbackDialog } from '@/retained/components/shared/FeedbackDialog';
-import { openOrgBillingPortal, startOrgSubscription } from '@/retained/lib/orgs/org-api';
-import { ORG_ERROR_COPY, orgErrorCode, orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
-import { cn } from '@/retained/lib/utils/index';
-import { documentAllowsPaymentElement, paymentRouteFor } from '@/retained/lib/orgs/payment-routes';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
+import { StripeProvider } from '@/imago/retained/components/billing/StripeProvider';
+import { FeedbackDialog } from '@/imago/retained/components/shared/FeedbackDialog';
+import { openOrgBillingPortal, startOrgSubscription } from '@/imago/retained/lib/orgs/org-api';
+import { ORG_ERROR_COPY, orgErrorCode, orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { cn } from '@/imago/retained/lib/utils/index';
+import { documentAllowsPaymentElement, paymentRouteFor } from '@/imago/retained/lib/orgs/payment-routes';
 import { OrgPaymentForm } from './OrgPaymentForm';
 
 /** Opens the org's Stripe billing portal (it returns to /orgs/[orgId]/settings). */

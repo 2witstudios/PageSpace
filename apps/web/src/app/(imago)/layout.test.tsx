@@ -2,12 +2,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
-import { ThemeProvider, useThemePreference } from '@/lib/theme/theme-provider';
-import { TextSizeProvider, useTextSize } from '@/lib/text-size/text-size-provider';
-import { findElement } from '@/ui/test-support/find-element';
-import { NativeBootstrap } from '@/lib/native/native-bootstrap';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
+import { ThemeProvider, useThemePreference } from '@/imago/lib/theme/theme-provider';
+import { TextSizeProvider, useTextSize } from '@/imago/lib/text-size/text-size-provider';
+import { findElement } from '@/imago/ui/test-support/find-element';
+import { NativeBootstrap } from '@/imago/lib/native/native-bootstrap';
 
 // Request-scoped Next APIs have no request outside a server; the layout's own
 // logic (cookie → data-theme) runs for real against these request stand-ins.
@@ -27,7 +27,7 @@ vi.mock('next/headers', () => ({
   headers: async () => new Headers({ 'x-nonce': 'test-nonce' }),
 }));
 // The native wiring needs the app router, which a static render has not got; its own test covers it.
-vi.mock('@/lib/native/native-bootstrap', () => ({
+vi.mock('@/imago/lib/native/native-bootstrap', () => ({
   NativeBootstrap: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('next/font/google', () => ({
@@ -101,6 +101,29 @@ describe('RootLayout theme', () => {
         await probed(undefined),
       ],
       expected: ['light', 'dark', 'system', 'system'],
+    });
+  });
+});
+
+describe('RootLayout deployment mode', () => {
+  beforeEach(() => {
+    vi.stubEnv('IMAGO_ENABLED', 'true');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test('the server’s runtime mode', async () => {
+    const served = async (mode: string | undefined) => {
+      vi.stubEnv('DEPLOYMENT_MODE', mode);
+      return (await renderHtml(undefined)).match(/<html[^>]*\sdata-deployment-mode="([^"]*)"/)?.[1];
+    };
+
+    assert({
+      given: 'one image run as a tenant, on-prem and with no mode set',
+      should: 'tell the browser which it is, so tenants see no cloud billing (IMX-3.10)',
+      actual: [await served('tenant'), await served('onprem'), await served(undefined)],
+      expected: ['tenant', 'onprem', 'cloud'],
     });
   });
 });
@@ -298,7 +321,7 @@ describe('RootLayout native pre-paint', () => {
   });
 
   test('the first script stamps touch and the iOS app before paint', async () => {
-    const { NATIVE_PREPAINT_SCRIPT } = await import('@/lib/native/native-prepaint');
+    const { NATIVE_PREPAINT_SCRIPT } = await import('@/imago/lib/native/native-prepaint');
     const html = await renderHtml(undefined);
     const firstScript = html.match(/<body[^>]*><script nonce="test-nonce">([\s\S]*?)<\/script>/)?.[1];
 

@@ -1,21 +1,21 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useParams } from '@/retained-adapters/navigation';
-import Link from '@/retained-adapters/link';
+import { useParams } from '@/imago/retained-adapters/navigation';
+import Link from '@/imago/retained-adapters/link';
 import { driveWalletPanels } from '@pagespace/lib/billing/wallet-surface';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useDriveWallet } from '@/retained/hooks/useDriveWallet';
-import { useDriveMemberNames } from '@/retained/hooks/useDriveMemberNames';
-import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
-import { WalletBalanceCard } from '@/retained/components/wallets/drive-wallet/WalletBalanceCard';
-import { WalletRulesCard } from '@/retained/components/wallets/drive-wallet/WalletRulesCard';
-import { WalletCapsCard } from '@/retained/components/wallets/drive-wallet/WalletCapsCard';
-import { WalletSpendCard } from '@/retained/components/wallets/drive-wallet/WalletSpendCard';
-import { CreateWalletCard, DonateCard } from '@/retained/components/wallets/drive-wallet/WalletFundingCards';
-import { SettingsScreen } from '@/ui/settings/settings-screen/settings-screen';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveWallet } from '@/imago/retained/hooks/useDriveWallet';
+import { useDriveMemberNames } from '@/imago/retained/hooks/useDriveMemberNames';
+import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
+import { WalletBalanceCard } from '@/imago/retained/components/wallets/drive-wallet/WalletBalanceCard';
+import { WalletRulesCard } from '@/imago/retained/components/wallets/drive-wallet/WalletRulesCard';
+import { WalletCapsCard } from '@/imago/retained/components/wallets/drive-wallet/WalletCapsCard';
+import { WalletSpendCard } from '@/imago/retained/components/wallets/drive-wallet/WalletSpendCard';
+import { CreateWalletCard, DonateCard } from '@/imago/retained/components/wallets/drive-wallet/WalletFundingCards';
+import { SettingsScreen } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 /**
  * Drive Settings › Wallet (Spec UI-9, SPEND-9, SPEND-10, WAL-3, WAL-4, WAL-7; canvas v9

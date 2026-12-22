@@ -1,6 +1,6 @@
 // Re-export from shared lib (single source of truth for status config)
-import { DEFAULT_STATUS_CONFIG, type TaskStatusGroup } from '@/retained/lib/task-status-config';
-export { DEFAULT_STATUS_CONFIG, type TaskStatusGroup } from '@/retained/lib/task-status-config';
+import { DEFAULT_STATUS_CONFIG, type TaskStatusGroup } from '@/imago/retained/lib/task-status-config';
+export { DEFAULT_STATUS_CONFIG, type TaskStatusGroup } from '@/imago/retained/lib/task-status-config';
 
 // Shared types and config for task list views
 

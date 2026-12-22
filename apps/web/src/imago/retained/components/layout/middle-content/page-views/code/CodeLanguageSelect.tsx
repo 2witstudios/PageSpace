@@ -7,7 +7,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
+} from '@/imago/retained/components/ui/select';
 
 export const CODE_LANGUAGES = [
   { value: 'plaintext', label: 'Plain Text' },

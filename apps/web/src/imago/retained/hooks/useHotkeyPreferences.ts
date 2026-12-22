@@ -1,8 +1,8 @@
 import useSWR from 'swr';
 import { useEffect } from 'react';
-import { useHotkeyStore } from '@/retained/stores/useHotkeyStore';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { isUsableBinding } from '@/retained/lib/hotkeys/binding';
+import { useHotkeyStore } from '@/imago/retained/stores/useHotkeyStore';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { isUsableBinding } from '@/imago/retained/lib/hotkeys/binding';
 
 interface HotkeyPreference {
   hotkeyId: string;

@@ -7,9 +7,9 @@
 // someone else's.
 
 import useSWR from 'swr';
-import type { ApiClient } from '@/api/client';
-import { ApiError, INVALID_RESPONSE } from '@/api/errors';
-import { useApiClient } from '@/api/swr-provider';
+import type { ApiClient } from '@/imago/api/client';
+import { ApiError, INVALID_RESPONSE } from '@/imago/api/errors';
+import { useApiClient } from '@/imago/api/swr-provider';
 import { pageKey } from '../page-object/page-object';
 import type { DocumentPatch } from './document-saver';
 

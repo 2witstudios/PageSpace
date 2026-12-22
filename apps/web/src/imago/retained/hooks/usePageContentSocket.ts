@@ -18,7 +18,7 @@
 
 import { useEffect, useCallback, useRef } from 'react';
 import { useSocket } from './useSocket';
-import { PageEventPayload } from '@/retained-adapters/ui-contracts';
+import { PageEventPayload } from '@/imago/retained-adapters/ui-contracts';
 
 export interface UsePageContentSocketOptions {
   /** Called when content is updated for this page */

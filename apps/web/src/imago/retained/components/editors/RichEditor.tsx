@@ -1,15 +1,15 @@
 "use client";
 
 import { useEditor, useEditorState, EditorContent, Editor } from '@tiptap/react';
-import { clientExtensions } from '@/retained/lib/editor/client-schema';
+import { clientExtensions } from '@/imago/retained/lib/editor/client-schema';
 import { BubbleMenu, FloatingMenu } from '@tiptap/react/menus';
 import React, { useEffect } from 'react';
-import { useRouter } from '@/retained-adapters/navigation';
+import { useRouter } from '@/imago/retained-adapters/navigation';
 import { Bold, Italic, Heading1, Heading2, Heading3, Pilcrow, List, ListOrdered, Quote } from 'lucide-react';
-import { ImagoOrb } from '@/ui/metal/imago-orb/imago-orb';
-import { subscribeToNavigationEvents } from '@/retained/lib/navigation/app-navigation';
-import { dispatch, transactions } from '@/ui/store/transactions';
-import { getUiState } from '@/ui/store/store';
+import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
+import { subscribeToNavigationEvents } from '@/imago/retained/lib/navigation/app-navigation';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
+import { getUiState } from '@/imago/ui/store/store';
 import LinkButton from './LinkButton';
 
 interface RichEditorProps {

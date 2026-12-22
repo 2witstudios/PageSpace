@@ -9,7 +9,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { ThemeProvider } from './theme-provider';
-import { ThemeSwitcher } from '@/ui/components/theme-switcher/theme-switcher';
+import { ThemeSwitcher } from '@/imago/ui/components/theme-switcher/theme-switcher';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;

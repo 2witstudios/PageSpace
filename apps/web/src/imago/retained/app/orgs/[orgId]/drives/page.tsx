@@ -1,22 +1,22 @@
 'use client';
 
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 import { useEffect, useState } from 'react';
-import { useParams } from '@/retained-adapters/navigation';
+import { useParams } from '@/imago/retained-adapters/navigation';
 import { Folder, Loader2, Lock } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/retained/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/retained/components/ui/dialog';
-import { Label } from '@/retained/components/ui/label';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { Textarea } from '@/retained/components/ui/textarea';
-import { OrgBadge } from '@/retained/components/orgs/OrgBadge';
-import { OrgPageContainer, OrgPageHeader } from '@/retained/components/orgs/OrgPageHeader';
-import { useOrg, useOrgDriveDirectory, useOrgRealtime } from '@/retained/hooks/useOrgs';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { requestToJoinDrive, type OrgDriveDirectoryEntry } from '@/retained/lib/orgs/org-api';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
-import { directoryAction, directorySections, VISIBILITY_COPY, type DirectorySection } from '@/retained/lib/orgs/org-drives';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Textarea } from '@/imago/retained/components/ui/textarea';
+import { OrgBadge } from '@/imago/retained/components/orgs/OrgBadge';
+import { OrgPageContainer, OrgPageHeader } from '@/imago/retained/components/orgs/OrgPageHeader';
+import { useOrg, useOrgDriveDirectory, useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { requestToJoinDrive, type OrgDriveDirectoryEntry } from '@/imago/retained/lib/orgs/org-api';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { directoryAction, directorySections, VISIBILITY_COPY, type DirectorySection } from '@/imago/retained/lib/orgs/org-drives';
 
 const SECTION_COPY: Record<DirectorySection['kind'], { title: string; description: (orgName: string) => string }> = {
   mine: { title: 'Your drives', description: () => 'Open drives, and drives you have joined.' },

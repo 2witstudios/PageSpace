@@ -1,4 +1,4 @@
-import type { TextSize } from '@/lib/text-size/text-size-preference';
+import type { TextSize } from '@/imago/lib/text-size/text-size-preference';
 import { optionStates } from '../theme-switcher/theme-switcher-class';
 
 /** The row: the theme switcher's sunken track, spanning the menu. */

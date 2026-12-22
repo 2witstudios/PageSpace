@@ -1,7 +1,7 @@
 // The writes the page "…" menu and the multi-select toolbar make, through imago's API client
 // (the session cookie, the CSRF token). Each one is the route apps/web already answers.
 
-import type { ApiClient } from '@/api/client';
+import type { ApiClient } from '@/imago/api/client';
 import type { ExportFormat } from './page-actions-model';
 
 const segment = encodeURIComponent;

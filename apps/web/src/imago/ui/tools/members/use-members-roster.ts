@@ -1,8 +1,8 @@
 'use client';
 
 import useSWR from 'swr';
-import { useApiClient } from '@/api/swr-provider';
-import { useSocketEvent } from '@/realtime/realtime-provider';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { useSocketEvent } from '@/imago/realtime/realtime-provider';
 import { fetchMembersRoster } from './members-api';
 
 /** The SWR key of the drive's roster counts; the invite form revalidates it after a send. */

@@ -10,13 +10,13 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
-import { Alert, AlertDescription } from '@/retained/components/ui/alert';
+} from '@/imago/retained/components/ui/alert-dialog';
+import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { AlertTriangle } from 'lucide-react';
-import type { Device } from '@/retained/hooks/useDevices';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import type { Device } from '@/imago/retained/hooks/useDevices';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { toast } from 'sonner';
-import { useAuth } from '@/retained/hooks/useAuth';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
 
 interface RevokeDeviceDialogProps {
   device: Device;

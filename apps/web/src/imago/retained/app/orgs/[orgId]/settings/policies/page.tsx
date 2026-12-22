@@ -1,6 +1,6 @@
 'use client';
 
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 import { useEffect, useMemo, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { Info } from 'lucide-react';
@@ -8,23 +8,23 @@ import { toast } from 'sonner';
 import { formatCreditCount } from '@pagespace/lib/billing/money-model';
 import { DEFAULT_SEAT_ALLOWANCE_CENTS } from '@pagespace/lib/billing/wallet-core';
 import type { OrgPolicies, OrgPoliciesPatch } from '@pagespace/lib/organizations/policies-core';
-import { Alert, AlertDescription } from '@/retained/components/ui/alert';
-import { Button } from '@/retained/components/ui/button';
-import { Checkbox } from '@/retained/components/ui/checkbox';
-import { Input } from '@/retained/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
-import { Switch } from '@/retained/components/ui/switch';
-import { useOrgAdminRead } from '@/retained/hooks/useOrgs';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { OrgSettingsShell, PausedWhileUnpaid, type OrgSettingsContext } from '@/retained/components/orgs/OrgSettingsShell';
-import { AI_PROVIDERS } from '@/retained/lib/ai/core/ai-providers-config';
-import { ApiRequestError, fetchJSON } from '@/retained/lib/auth/auth-fetch';
-import { isOrgKey, orgReadKeys, patchOrgPolicies } from '@/retained/lib/orgs/org-api';
-import { orgErrorCode, orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
-import { policyChangeAllowed } from '@/retained/lib/orgs/org-lapse';
-import { allowlistLabel, policyChangeSummary, toggleAllowlist } from '@/retained/lib/orgs/org-policies';
-import { parseCreditsInput } from '@/retained/lib/orgs/org-members';
-import { cn } from '@/retained/lib/utils/index';
+import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { OrgSettingsShell, PausedWhileUnpaid, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
+import { AI_PROVIDERS } from '@/imago/retained/lib/ai/core/ai-providers-config';
+import { ApiRequestError, fetchJSON } from '@/imago/retained/lib/auth/auth-fetch';
+import { isOrgKey, orgReadKeys, patchOrgPolicies } from '@/imago/retained/lib/orgs/org-api';
+import { orgErrorCode, orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { policyChangeAllowed } from '@/imago/retained/lib/orgs/org-lapse';
+import { allowlistLabel, policyChangeSummary, toggleAllowlist } from '@/imago/retained/lib/orgs/org-policies';
+import { parseCreditsInput } from '@/imago/retained/lib/orgs/org-members';
+import { cn } from '@/imago/retained/lib/utils/index';
 
 interface PatchResult {
   suspended?: Record<string, number>;

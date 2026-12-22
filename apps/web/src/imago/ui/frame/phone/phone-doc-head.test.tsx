@@ -2,8 +2,8 @@
 import { act, createElement as h, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { createApiClient } from '@/api/client';
-import { ImagoSWRProvider } from '@/api/swr-provider';
+import { createApiClient } from '@/imago/api/client';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { createInitialState } from '../../store/state';
 import { setUiState } from '../../store/store';
 import { mount, unmountAll } from '../../test-support/dom';
@@ -11,18 +11,18 @@ import { stageFor } from '../stage/stage';
 import { tabsStorageKey } from '../tabs/tabs-model';
 
 const navigation = vi.hoisted(() => ({ pathname: '/d1/files/plan', pushed: [] as string[] }));
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => navigation.pathname,
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: (path: string) => navigation.pushed.push(path) }),
 }));
-vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
-vi.mock('@/retained/components/common/PageViewers', () => ({ PageViewers: () => h('span', { title: 'Dana is here' }, 'DA') }));
-vi.mock('@/retained/hooks/usePagePresence', () => ({ usePagePresence: () => {} }));
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
+vi.mock('@/imago/retained/components/common/PageViewers', () => ({ PageViewers: () => h('span', { title: 'Dana is here' }, 'DA') }));
+vi.mock('@/imago/retained/hooks/usePagePresence', () => ({ usePagePresence: () => {} }));
 const trail = vi.hoisted(() => ({ value: [{ id: 'launch', title: 'Launch' }, { id: 'plan', title: 'Q4 Launch Plan' }] as { id: string; title: string }[] | undefined }));
-vi.mock('@/ui/tasks/use-tasks/use-tasks', () => ({ usePageTrail: () => ({ trail: trail.value }) }));
+vi.mock('@/imago/ui/tasks/use-tasks/use-tasks', () => ({ usePageTrail: () => ({ trail: trail.value }) }));
 const dialogs = vi.hoisted(() => ({ shown: [] as (string | null)[], addChild: 0 }));
-vi.mock('@/ui/files/page-head/page-head-dialogs', () => ({
+vi.mock('@/imago/ui/files/page-head/page-head-dialogs', () => ({
   PageHeadDialogs: ({ dialog }: { dialog: string | null }) => {
     dialogs.shown.push(dialog);
     return null;
@@ -32,10 +32,10 @@ vi.mock('@/ui/files/page-head/page-head-dialogs', () => ({
   },
 }));
 const PAGE_TOOLS = vi.hoisted(() => ({ menu: { tools: 'of the page' } }));
-vi.mock('@/ui/files/page-tools/page-tools', () => ({
+vi.mock('@/imago/ui/files/page-tools/page-tools', () => ({
   usePageTools: () => ({ menu: PAGE_TOOLS.menu, element: h('p', { 'data-page-tools': '' }, 'Page history and Publish settings') }),
 }));
-vi.mock('@/ui/files/page-actions/page-actions', () => ({
+vi.mock('@/imago/ui/files/page-actions/page-actions', () => ({
   PageActionsMenu: ({ trigger, onDialog, tools }: { trigger: ReactNode; onDialog: (dialog: string) => void; tools?: unknown }) =>
     h(
       'span',
@@ -59,7 +59,7 @@ const PAGES: Readonly<Record<string, unknown>> = {
 const client = createApiClient({
   fetch: async (input) => Response.json(PAGES[new URL(input, 'http://x').pathname] ?? {}, { status: 200 }),
   navigate: () => {},
-  location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d1' }),
+  location: () => ({ pathname: '/imago/d1' }),
   refreshSession: async () => false,
 });
 

@@ -2,7 +2,7 @@
 
 import React, { memo } from 'react';
 import { Boxes } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 
 export interface ModelListModel {
   id: string;

@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { TableCell, TableRow } from '@/retained/components/ui/table';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { post, del } from '@/retained/lib/auth/auth-fetch';
-import { useTaskWriter } from '@/retained/lib/tasks/task-write-machinery';
-import { taskWriteErrorMessage } from '@/retained/lib/tasks/task-write-errors';
+import { TableCell, TableRow } from '@/imago/retained/components/ui/table';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { post, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { useTaskWriter } from '@/imago/retained/lib/tasks/task-write-machinery';
+import { taskWriteErrorMessage } from '@/imago/retained/lib/tasks/task-write-errors';
 import {
   appendTaskToPages,
   applySubTaskCountsToPages,
@@ -18,7 +18,7 @@ import {
   blockedByOpenSubTasks,
   blockedStatusTransition,
   subTasksBlockedMessage,
-} from '@/retained/lib/tasks/task-cache-core';
+} from '@/imago/retained/lib/tasks/task-cache-core';
 import {
   type TaskItem,
   type TaskStatusConfig,
@@ -36,7 +36,7 @@ import {
   type TaskNodePath,
 } from './task-tree-core';
 import { useTaskTree } from './task-tree-context';
-import { useEditingSession } from '@/retained/stores/useEditingSession';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
 import { TaskRowCells } from './TaskRowCells';
 import { TaskDocumentRow } from './TaskDocumentRow';
 import { useTaskSubTasks } from './useTaskSubTasks';

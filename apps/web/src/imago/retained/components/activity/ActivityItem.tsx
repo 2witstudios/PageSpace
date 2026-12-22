@@ -3,20 +3,20 @@
 import { useState } from 'react';
 import { formatDistanceToNow, format } from 'date-fns';
 import { Bot, FileText } from 'lucide-react';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
-import { Badge } from '@/retained/components/ui/badge';
-import { Button } from '@/retained/components/ui/button';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
 import { RollbackConfirmDialog } from './RollbackConfirmDialog';
 import { RollbackToPointDialog } from './RollbackToPointDialog';
 import { toast } from 'sonner';
-import { post } from '@/retained/lib/auth/auth-fetch';
+import { post } from '@/imago/retained/lib/auth/auth-fetch';
 import { operationConfig, resourceTypeIcons, defaultOperationConfig } from './constants';
 import { fieldChanges } from './field-changes';
 import { getInitials } from './utils';
-import { AgentBadge } from '@/retained/components/shared/AgentBadge';
-import { getUserFacingModelName } from '@/retained/lib/ai/core/ai-providers-config';
+import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
+import { getUserFacingModelName } from '@/imago/retained/lib/ai/core/ai-providers-config';
 import type { ActivityLog } from './types';
-import type { ActivityActionPreview, ActivityActionResult } from '@/retained/types/activity-actions';
+import type { ActivityActionPreview, ActivityActionResult } from '@/imago/retained/types/activity-actions';
 
 export type RollbackContext = 'page' | 'drive' | 'user_dashboard';
 

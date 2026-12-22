@@ -2,13 +2,13 @@
 import { createElement } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
-import type { TreePage } from '@/retained/hooks/usePageTree';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
+import type { TreePage } from '@/imago/retained/hooks/usePageTree';
 import { TaskListPage } from './task-list-page';
 
 const seen: Record<string, unknown>[] = [];
 
-vi.mock('@/ui/tasks/task-list-view/task-list-view', async () => {
+vi.mock('@/imago/ui/tasks/task-list-view/task-list-view', async () => {
   const { createElement: h } = await import('react');
   return {
     TaskListView: (props: Record<string, unknown>) => {
@@ -18,7 +18,7 @@ vi.mock('@/ui/tasks/task-list-view/task-list-view', async () => {
   };
 });
 
-vi.mock('@/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u-1' } }) }));
+vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u-1' } }) }));
 
 afterEach(() => {
   unmountAll();

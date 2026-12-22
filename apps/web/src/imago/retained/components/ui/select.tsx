@@ -4,7 +4,7 @@ import * as React from "react"
 import * as SelectPrimitive from "@radix-ui/react-select"
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 
-import { cn } from "@/retained/lib/utils/index"
+import { cn } from "@/imago/retained/lib/utils/index"
 
 function Select({
   ...props

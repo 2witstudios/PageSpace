@@ -1,14 +1,14 @@
 'use client';
 
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { ChevronDown, ChevronRight, BookOpen, LayoutList, Kanban } from 'lucide-react';
-import { useDocumentManagerStore, DocumentManagerState } from '@/retained/stores/useDocumentManagerStore';
-import { SaveStatusIndicator } from '@/retained/components/layout/middle-content/content-header/SaveStatusIndicator';
-import { Badge } from '@/retained/components/ui/badge';
-import { Checkbox } from '@/retained/components/ui/checkbox';
+import { useDocumentManagerStore, DocumentManagerState } from '@/imago/retained/stores/useDocumentManagerStore';
+import { SaveStatusIndicator } from '@/imago/retained/components/layout/middle-content/content-header/SaveStatusIndicator';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Checkbox } from '@/imago/retained/components/ui/checkbox';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/retained/components/ui/select';
+} from '@/imago/retained/components/ui/select';
 import { buildStatusConfig, getStatusOrder } from './task-list-types';
 import { useSelfTask } from './useSelfTask';
 import { useTaskTree } from './task-tree-context';

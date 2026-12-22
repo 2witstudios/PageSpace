@@ -10,7 +10,7 @@ import { stageFor } from '../stage/stage';
 import type { DrawerSection } from './phone-drawer-model';
 
 const navigation = vi.hoisted(() => ({ pathname: '/d1/files', search: '' }));
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => navigation.pathname,
   useSearchParams: () => new URLSearchParams(navigation.search),
   useRouter: () => ({ push: () => {} }),
@@ -18,8 +18,8 @@ vi.mock('next/navigation', () => ({
 const counts = vi.hoisted(() => ({ badges: { dms: 2, channels: 3, files: 1, tasks: 0, calendar: 0 } as unknown, notifications: 2 }));
 vi.mock('../../messages/use-messages/use-messages', () => ({ useUnreadBadges: () => ({ badges: counts.badges }) }));
 vi.mock('../rail/notification-count', () => ({ useNotificationCount: () => counts.notifications }));
-vi.mock('@/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: () => null }) }));
-vi.mock('@/retained/components/layout/navbar/DriveSwitcherDialog', () => ({
+vi.mock('@/imago/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: () => null }) }));
+vi.mock('@/imago/retained/components/layout/navbar/DriveSwitcherDialog', () => ({
   default: ({ open }: { open: boolean }) => (open ? h('div', { role: 'dialog', 'aria-label': 'Switch drive' }) : null),
 }));
 // The account menu loads the profile and credits; its own suites prove it. Here it only has to be in the footer.

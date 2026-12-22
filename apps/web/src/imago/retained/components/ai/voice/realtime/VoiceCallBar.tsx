@@ -2,11 +2,11 @@
 
 import { Loader2, Mic, MicOff, PhoneOff } from 'lucide-react';
 
-import { Button } from '@/retained/components/ui/button';
-import { cn } from '@/retained/lib/utils';
-import { useAudioLevel } from '@/retained/hooks/voice/useAudioLevel';
-import { useVoiceSession, useVoiceSessionControls } from '@/retained/contexts/VoiceSessionContext';
-import { describeCall, isCallLive } from '@/retained/lib/ai/realtime/call-chrome';
+import { Button } from '@/imago/retained/components/ui/button';
+import { cn } from '@/imago/retained/lib/utils';
+import { useAudioLevel } from '@/imago/retained/hooks/voice/useAudioLevel';
+import { useVoiceSession, useVoiceSessionControls } from '@/imago/retained/contexts/VoiceSessionContext';
+import { describeCall, isCallLive } from '@/imago/retained/lib/ai/realtime/call-chrome';
 
 export interface VoiceCallBarProps {
   /** The assistant this call is bound to, named the way the surface names it. */

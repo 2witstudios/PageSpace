@@ -4,9 +4,9 @@ import { UserX } from 'lucide-react';
 import { automationSpendCopy } from '@pagespace/lib/billing/spend-surface';
 import { automationSkipCopy } from '@pagespace/lib/billing/spend-refusal-copy';
 import { runSkipReason, type AutomationRunState } from '@pagespace/lib/billing/automation-run-record';
-import { useAutomationSpendContext } from '@/retained/hooks/useAutomationSpendContext';
-import { Badge } from '@/retained/components/ui/badge';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/retained/components/ui/tooltip';
+import { useAutomationSpendContext } from '@/imago/retained/hooks/useAutomationSpendContext';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/imago/retained/components/ui/tooltip';
 
 /** What the automation surfaces know about where a drive's automations spend. */
 export interface AutomationSpendContext {

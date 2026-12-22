@@ -1,14 +1,14 @@
 'use client';
 
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import Link from '@/imago/routing/link';
+import { usePathname } from '@/imago/routing/navigation';
 import type { ReactNode } from 'react';
-import { isOnPrem } from '@/retained/lib/deployment-mode';
-import { useBillingVisibility, type BillingChannel } from '@/retained/hooks/useBillingVisibility';
-import { isNativeApp } from '@/retained/lib/capacitor-bridge';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useMyOrganizations } from '@/retained/hooks/useMyOrganizations';
-import { useOrgRealtime } from '@/retained/hooks/useOrgs';
+import { isOnPrem } from '@/imago/retained/lib/deployment-mode';
+import { useBillingVisibility, type BillingChannel } from '@/imago/retained/hooks/useBillingVisibility';
+import { isNativeApp } from '@/imago/retained/lib/capacitor-bridge';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
+import { useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
 import { ListPane } from '../../frame/list-pane/list-pane';
 import { accountNav, activeNavHref, driveSettingsNav, type NavContext, type NavItem } from './settings-nav';
 import { navGroupLabelClass, navRowClass } from './settings-nav-class';

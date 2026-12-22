@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react';
-import { MentionSuggestion, MentionType } from '@/retained/types/mentions';
-import { suggestionApi, SuggestionApiError } from '@/retained/services/suggestionService';
-import { useSuggestionContext } from '@/retained/components/providers/SuggestionProvider';
+import { MentionSuggestion, MentionType } from '@/imago/retained/types/mentions';
+import { suggestionApi, SuggestionApiError } from '@/imago/retained/services/suggestionService';
+import { useSuggestionContext } from '@/imago/retained/components/providers/SuggestionProvider';
 
 export interface SuggestionState {
   isOpen: boolean;

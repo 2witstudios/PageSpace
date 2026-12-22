@@ -15,8 +15,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ImageOff } from 'lucide-react';
-import { Dialog, DialogContent, DialogTitle } from '@/retained/components/ui/dialog';
-import { cn } from '@/retained/lib/utils';
+import { Dialog, DialogContent, DialogTitle } from '@/imago/retained/components/ui/dialog';
+import { cn } from '@/imago/retained/lib/utils';
 import { MessageAttachment, ZoomableImage } from './MessageAttachment';
 import {
   type MessageAttachmentLike,
@@ -25,7 +25,7 @@ import {
   isImageAttachment,
   getFileId,
   getAttachmentName,
-} from '@/retained/lib/attachment-utils';
+} from '@/imago/retained/lib/attachment-utils';
 
 interface MessageAttachmentsProps {
   message: MessageWithAttachment;

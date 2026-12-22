@@ -2,7 +2,7 @@
 
 import React, { memo } from 'react';
 import { CalendarClock, Check } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { dayKey, formatDayLabel, formatTime } from './calendar-utils';
 
 export interface FreeSlot {

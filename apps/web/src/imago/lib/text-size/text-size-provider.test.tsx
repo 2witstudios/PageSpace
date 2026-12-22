@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { TextSizeProvider, useTextSize } from './text-size-provider';
-import { TextSizeSwitcher } from '@/ui/components/text-size-switcher/text-size-switcher';
+import { TextSizeSwitcher } from '@/imago/ui/components/text-size-switcher/text-size-switcher';
 import type { TextSize } from './text-size-preference';
 
 declare global {

@@ -12,9 +12,9 @@
 
 import { useCallback } from 'react';
 import { getPageTypeConfig, PageType } from '@pagespace/lib/client-safe';
-import type { ApiClient } from '@/api/client';
-import { ApiError } from '@/api/errors';
-import { useApiClient } from '@/api/swr-provider';
+import type { ApiClient } from '@/imago/api/client';
+import { ApiError } from '@/imago/api/errors';
+import { useApiClient } from '@/imago/api/swr-provider';
 import { getUiState } from '../../store/store';
 import { dispatch, transactions } from '../../store/transactions';
 import type { FileNode, PageResponse } from '../file-model/file-node';

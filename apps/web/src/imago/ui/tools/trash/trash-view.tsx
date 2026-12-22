@@ -13,7 +13,7 @@ import { renderEmptyState, renderErrorState, renderLoadingState } from '../../fr
 import { renderButton } from '../../components/button/button.render';
 import { renderIcon } from '../../components/icon/icon.render';
 import { pageTypeIcons } from '../../components/page-type-icon/page-type-icon';
-import { ApiError } from '@/api/errors';
+import { ApiError } from '@/imago/api/errors';
 import { useTrash } from './use-trash';
 import {
   deleteDetail,

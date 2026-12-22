@@ -2,14 +2,14 @@
 import { createElement } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
-import type { TreePage } from '@/retained/hooks/usePageTree';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
+import type { TreePage } from '@/imago/retained/hooks/usePageTree';
 import { ChannelPage } from './channel-page';
 
 const route = vi.hoisted(() => ({ path: '/d1/files/c1' }));
 const access = vi.hoisted(() => ({ webhooks: true }));
 
-vi.mock('next/navigation', () => ({ usePathname: () => route.path }));
+vi.mock('@/imago/routing/navigation', () => ({ usePathname: () => route.path }));
 
 vi.mock('next/dynamic', async () => {
   const { createElement: h } = await import('react');
@@ -19,7 +19,7 @@ vi.mock('next/dynamic', async () => {
   };
 });
 
-vi.mock('@/retained/components/shared/PageWebhooksDialog', async () => {
+vi.mock('@/imago/retained/components/shared/PageWebhooksDialog', async () => {
   const { createElement: h } = await import('react');
   return {
     useCanManagePageWebhooks: () => access.webhooks,

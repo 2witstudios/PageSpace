@@ -1,8 +1,8 @@
 import { describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import type { ApiClient } from '@/api/client';
+import type { ApiClient } from '@/imago/api/client';
 
-vi.mock('@/retained/lib/upload/orchestrator', () => ({ uploadFileToS3: vi.fn() }));
+vi.mock('@/imago/retained/lib/upload/orchestrator', () => ({ uploadFileToS3: vi.fn() }));
 
 const { movePages } = await import('./files-browser-actions');
 

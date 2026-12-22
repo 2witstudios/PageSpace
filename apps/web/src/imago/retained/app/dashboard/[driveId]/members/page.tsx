@@ -1,10 +1,10 @@
 'use client';
 
-import { useParams } from '@/retained-adapters/navigation';
+import { useParams } from '@/imago/retained-adapters/navigation';
 import { useEffect } from 'react';
-import { DriveMembers } from '@/retained/components/members/DriveMembers';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { Skeleton } from '@/retained/components/ui/skeleton';
+import { DriveMembers } from '@/imago/retained/components/members/DriveMembers';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
 
 export default function MembersPage() {
   const params = useParams();

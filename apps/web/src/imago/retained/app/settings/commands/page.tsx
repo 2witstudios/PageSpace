@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter } from '@/retained-adapters/navigation';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { useDriveStore } from '@/retained/hooks/useDrive';
+import { useRouter } from '@/imago/retained-adapters/navigation';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { Loader2 } from 'lucide-react';
-import { CommandsSettings } from '@/retained/components/commands/CommandsSettings';
-import { SettingsScreen } from '@/ui/settings/settings-screen/settings-screen';
+import { CommandsSettings } from '@/imago/retained/components/commands/CommandsSettings';
+import { SettingsScreen } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 /**
  * Your commands (C-Account-Commands): the viewer's personal slash commands, on the account route's

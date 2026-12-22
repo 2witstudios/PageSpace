@@ -7,8 +7,8 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
-import { cn } from '@/retained/lib/utils';
+} from '@/imago/retained/components/ui/dropdown-menu';
+import { cn } from '@/imago/retained/lib/utils';
 import type { SelectionState } from '../core/selection';
 import type { SelectionStats } from '../core/stats';
 import type { GridDensity } from '../core/grid-metrics';

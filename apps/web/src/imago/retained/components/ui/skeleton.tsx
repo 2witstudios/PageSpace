@@ -1,4 +1,4 @@
-import { cn } from "@/retained/lib/utils"
+import { cn } from "@/imago/retained/lib/utils"
 
 function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
   return (

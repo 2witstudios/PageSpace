@@ -1,16 +1,16 @@
 'use client';
 
 import { useState } from 'react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
-import { EmojiPickerPopover } from '@/retained/components/ui/emoji-picker';
-import type { Reaction } from '@/retained/components/shared/MessageReactions';
+} from '@/imago/retained/components/ui/dropdown-menu';
+import { EmojiPickerPopover } from '@/imago/retained/components/ui/emoji-picker';
+import type { Reaction } from '@/imago/retained/components/shared/MessageReactions';
 import {
   MessageSquareReply,
   MoreHorizontal,

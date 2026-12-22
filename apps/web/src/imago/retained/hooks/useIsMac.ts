@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { isMacPlatform } from '@/retained/lib/hotkeys/binding';
+import { isMacPlatform } from '@/imago/retained/lib/hotkeys/binding';
 
 /**
  * Whether the user is on a Mac, detected after mount.

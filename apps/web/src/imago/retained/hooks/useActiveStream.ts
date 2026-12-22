@@ -1,7 +1,7 @@
 import { useShallow } from 'zustand/react/shallow';
-import { usePendingStreamsStore, type PendingStream } from '@/retained/stores/usePendingStreamsStore';
-import { selectChannelRemoteStreams } from '@/retained/lib/ai/streams/selectChannelRemoteStreams';
-import { selectActiveStream, type ActiveStream } from '@/retained/lib/ai/streams/selectActiveStream';
+import { usePendingStreamsStore, type PendingStream } from '@/imago/retained/stores/usePendingStreamsStore';
+import { selectChannelRemoteStreams } from '@/imago/retained/lib/ai/streams/selectChannelRemoteStreams';
+import { selectActiveStream, type ActiveStream } from '@/imago/retained/lib/ai/streams/selectActiveStream';
 
 const EMPTY_STREAMS: PendingStream[] = [];
 

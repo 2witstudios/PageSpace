@@ -3,7 +3,7 @@
 import * as React from "react"
 import * as TabsPrimitive from "@radix-ui/react-tabs"
 
-import { cn } from "@/retained/lib/utils"
+import { cn } from "@/imago/retained/lib/utils"
 
 function Tabs({
   className,

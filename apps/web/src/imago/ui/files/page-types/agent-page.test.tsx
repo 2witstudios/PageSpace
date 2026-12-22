@@ -2,14 +2,14 @@
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
-import { getUiState } from '@/ui/store/store';
-import { dispatch, transactions } from '@/ui/store/transactions';
-import type { TreePage } from '@/retained/hooks/usePageTree';
-import { useSettingsSubnavStore } from '@/ui/files/settings-subnav/settings-subnav-store';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { getUiState } from '@/imago/ui/store/store';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
+import type { TreePage } from '@/imago/retained/hooks/usePageTree';
+import { useSettingsSubnavStore } from '@/imago/ui/files/settings-subnav/settings-subnav-store';
 import { AgentPage, agentCategoryFrom, agentSettingsItems, agentViewFrom } from './agent-page';
 
-vi.mock('@/retained-adapters/retained-chat', async () => {
+vi.mock('@/imago/retained-adapters/retained-chat', async () => {
   const { createElement: h } = await import('react');
   return {
     RetainedChat: (props: { agentId: string | null; conversationId: string | null; isolated?: boolean }) =>
@@ -22,7 +22,7 @@ vi.mock('@/retained-adapters/retained-chat', async () => {
   };
 });
 
-vi.mock('@/retained-adapters/link', async () => {
+vi.mock('@/imago/retained-adapters/link', async () => {
   const { createElement: h } = await import('react');
   return {
     default: (props: { href: string; className?: string; children?: unknown }) =>
@@ -30,7 +30,7 @@ vi.mock('@/retained-adapters/link', async () => {
   };
 });
 
-vi.mock('@/retained-adapters/agent-settings', async () => {
+vi.mock('@/imago/retained-adapters/agent-settings', async () => {
   const { createElement: h } = await import('react');
   return {
     AgentSettings: (props: { pageId: string; category: string; categoryTitle: string }) =>
@@ -38,7 +38,7 @@ vi.mock('@/retained-adapters/agent-settings', async () => {
   };
 });
 
-vi.mock('@/ui/chat/use-chat-data/use-chat-data', () => ({
+vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({
   useImagoAgents: () => ({ agents: [] }),
   useAgentConversations: () => ({
     conversations: [

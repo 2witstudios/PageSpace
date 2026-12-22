@@ -10,11 +10,11 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/retained/components/ui/dropdown-menu';
-import { Button } from '@/retained/components/ui/button';
-import { usePageAgents, type AgentSummary } from '@/retained/hooks/page-agents';
-import { type AgentInfo } from '@/retained/stores/page-agents';
-import { cn } from '@/retained/lib/utils';
+} from '@/imago/retained/components/ui/dropdown-menu';
+import { Button } from '@/imago/retained/components/ui/button';
+import { usePageAgents, type AgentSummary } from '@/imago/retained/hooks/page-agents';
+import { type AgentInfo } from '@/imago/retained/stores/page-agents';
+import { cn } from '@/imago/retained/lib/utils';
 
 /** A minimal, already-scoped agent — for a caller that has its own list rather than a drive to fetch. */
 export interface AISelectorAgentOption {

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Socket } from 'socket.io-client';
-import { getBrowserRealtimeClient } from '@/realtime/realtime-client';
+import { getBrowserRealtimeClient } from '@/imago/realtime/realtime-client';
 
 interface SocketStore {
   socket: Socket | null;

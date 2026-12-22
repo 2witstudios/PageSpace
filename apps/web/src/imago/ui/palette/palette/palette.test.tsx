@@ -2,21 +2,21 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import type { DriveSummary } from '../../frame/drives/drives';
 import { stageFor } from '../../frame/stage/stage';
 import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
 import { click, mount, press, typeInto, unmountAll } from '../../test-support/dom';
 import { fakeWeb, type FakeRoute } from '../../test-support/fake-web';
-import { useHotkeyStore } from '@/retained/stores/useHotkeyStore';
+import { useHotkeyStore } from '@/imago/retained/stores/useHotkeyStore';
 
 /** What the palette asked the server for its search; Imago's id, read for its orb, is not part of it. */
 const searches = (web: ReturnType<typeof fakeWeb>): string[] =>
   web.requests.map((request) => request.url).filter((url) => url !== '/api/user/builtin-agents');
 
 const router = vi.hoisted(() => ({ pushed: [] as string[] }));
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useRouter: () => ({ push: (href: string) => router.pushed.push(href) }),
 }));
 

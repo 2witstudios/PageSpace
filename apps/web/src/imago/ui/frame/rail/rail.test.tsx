@@ -2,9 +2,9 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { createApiClient } from '@/api/client';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
+import { createApiClient } from '@/imago/api/client';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
 import { dispatch, transactions } from '../../store/transactions';
@@ -33,7 +33,7 @@ const countsClient = (badges: Body, notifications: Body = { count: 0 }, status =
       return Response.json(bodyOf(badges), { status });
     },
     navigate: () => {},
-    location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/drive-1' }),
+    location: () => ({ pathname: '/imago/drive-1' }),
     refreshSession: async () => false,
   });
   return { client, requests };

@@ -7,7 +7,7 @@ import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { driveLinkClass, driveMarkFillClass, driveMarkShapeClass, driveRowClass } from './drive-list-class';
 
-const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../app');
+const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../../app/(imago)');
 
 const compile = async (classes: readonly string[]): Promise<string> => {
   const source = `${readFileSync(join(appDir, 'globals.css'), 'utf8')}\n@source inline("${classes.join(' ')}");`;

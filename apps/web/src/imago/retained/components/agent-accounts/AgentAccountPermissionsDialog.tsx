@@ -3,18 +3,18 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Plus, X } from 'lucide-react';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/retained/components/ui/dialog';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
-import { Checkbox } from '@/retained/components/ui/checkbox';
-import { RadioGroup, RadioGroupItem } from '@/retained/components/ui/radio-group';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { del, patch, post } from '@/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { usePageAgents } from '@/retained/hooks/page-agents/usePageAgents';
-import { agentAccountSettingsUrl, refusalOf, sendAccountChange, useAgentAccountSettings, type AgentAccountSettings } from '@/retained/hooks/useAgentAccountSettings';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { RadioGroup, RadioGroupItem } from '@/imago/retained/components/ui/radio-group';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { del, patch, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { usePageAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
+import { agentAccountSettingsUrl, refusalOf, sendAccountChange, useAgentAccountSettings, type AgentAccountSettings } from '@/imago/retained/hooks/useAgentAccountSettings';
 
 /** Canonical origins carry `:443`; people type them without it. */
 const displayOrigin = (origin: string) => origin.replace(/:443$/, '');

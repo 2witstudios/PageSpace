@@ -1,17 +1,17 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { ToolbarStrip } from '@/ui/frame/toolbar-strip/toolbar-strip';
-import PublishControls from '@/retained/components/layout/middle-content/content-header/PublishControls';
-import { useDocumentManagerStore } from '@/retained/stores/useDocumentManagerStore';
+import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
+import PublishControls from '@/imago/retained/components/layout/middle-content/content-header/PublishControls';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
 import {
   CANVAS_TABS,
   useCanvasTab,
   type CanvasTab,
-} from '@/retained/components/layout/middle-content/page-views/canvas/useCanvasTab';
+} from '@/imago/retained/components/layout/middle-content/page-views/canvas/useCanvasTab';
 import type { PageTypeProps } from './shared';
 
-const CanvasPageView = dynamic(() => import('@/retained/components/layout/middle-content/page-views/canvas/CanvasPageView'), { ssr: false });
+const CanvasPageView = dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/canvas/CanvasPageView'), { ssr: false });
 
 const TAB_LABELS: Record<CanvasTab, string> = { view: 'View', code: 'Code', settings: 'Settings' };
 

@@ -1,7 +1,7 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { fakeWeb } from '@/ui/test-support/fake-web';
-import { ApiError, INVALID_RESPONSE } from '@/api/errors';
+import { fakeWeb } from '@/imago/ui/test-support/fake-web';
+import { ApiError, INVALID_RESPONSE } from '@/imago/api/errors';
 import {
   chatPaths,
   CONVERSATIONS_PAGE_SIZE,

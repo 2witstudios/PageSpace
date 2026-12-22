@@ -2,9 +2,9 @@
 
 import React, { useState } from 'react';
 import { Check, X } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/retained/components/ui/popover';
-import { Input } from '@/retained/components/ui/input';
-import { cn } from '@/retained/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
+import { Input } from '@/imago/retained/components/ui/input';
+import { cn } from '@/imago/retained/lib/utils';
 import { NEUTRALS, PALETTE, normalizeHex, readableTextColor, swatchRow } from '@pagespace/lib/sheets/sheet';
 
 interface SheetColorPickerProps {

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useCallback } from 'react';
-import { isCapacitorApp } from '@/retained/lib/capacitor-bridge';
+import { isCapacitorApp } from '@/imago/retained/lib/capacitor-bridge';
 
 export interface UseAppStateRecoveryOptions {
   /**

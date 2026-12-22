@@ -31,9 +31,9 @@ import type { Terminal as XtermTerminalInstance } from '@xterm/xterm';
 // here now, beside the only `Terminal` construction site (a `position:
 // relative` backstop also exists in `globals.css`).
 import '@xterm/xterm/css/xterm.css';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { useXtermTheme } from '@/retained/hooks/useXtermTheme';
-import { getCssVar } from '@/retained/lib/theme/css-color-resolution';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useXtermTheme } from '@/imago/retained/hooks/useXtermTheme';
+import { getCssVar } from '@/imago/retained/lib/theme/css-color-resolution';
 import { toPtyInput } from './pty-input';
 
 const FALLBACK_FONT_FAMILY = "ui-monospace, SFMono-Regular, Menlo, Monaco, 'Courier New', monospace";

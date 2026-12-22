@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { act } from 'react';
-import { click, mount, typeInto, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
 import MCPSettingsView from './MCPSettingsView';
 
 const spies = vi.hoisted(() => ({
@@ -12,7 +12,7 @@ const spies = vi.hoisted(() => ({
   patch: vi.fn(),
 }));
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: spies.fetchWithAuth,
   post: spies.post,
   del: spies.del,

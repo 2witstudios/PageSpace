@@ -2,24 +2,24 @@
 
 import { useEffect } from 'react';
 import useSWR from 'swr';
-import { useRouter, useSearchParams } from '@/retained-adapters/navigation';
-import Link from '@/retained-adapters/link';
-import { Alert, AlertDescription } from '@/retained/components/ui/alert';
+import { useRouter, useSearchParams } from '@/imago/retained-adapters/navigation';
+import Link from '@/imago/retained-adapters/link';
+import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { AlertTriangle } from 'lucide-react';
-import { useBillingVisibility } from '@/retained/hooks/useBillingVisibility';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { CreditBalanceCard } from '@/retained/components/billing/CreditBalanceCard';
-import { UsageBreakdownCard } from '@/retained/components/billing/UsageBreakdownCard';
-import { AgentSessionUsageCard } from '@/retained/components/billing/AgentSessionUsageCard';
-import { EnvironmentUsageCard } from '@/retained/components/billing/EnvironmentUsageCard';
-import { ConcurrencyCard } from '@/retained/components/billing/ConcurrencyCard';
-import { AutomationsCard } from '@/retained/components/billing/AutomationsCard';
+import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { CreditBalanceCard } from '@/imago/retained/components/billing/CreditBalanceCard';
+import { UsageBreakdownCard } from '@/imago/retained/components/billing/UsageBreakdownCard';
+import { AgentSessionUsageCard } from '@/imago/retained/components/billing/AgentSessionUsageCard';
+import { EnvironmentUsageCard } from '@/imago/retained/components/billing/EnvironmentUsageCard';
+import { ConcurrencyCard } from '@/imago/retained/components/billing/ConcurrencyCard';
+import { AutomationsCard } from '@/imago/retained/components/billing/AutomationsCard';
 import {
   SettingsGroup,
   SettingsRow,
   SettingsScreen,
   SettingsSection,
-} from '@/ui/settings/settings-screen/settings-screen';
+} from '@/imago/ui/settings/settings-screen/settings-screen';
 
 interface StorageSummary {
   quota: {

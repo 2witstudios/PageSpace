@@ -1,35 +1,35 @@
 // @vitest-environment jsdom
 import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { mount, unmountAll } from '@/ui/test-support/dom';
-import { pointers } from '@/ui/chat/chat-model/fixtures';
-import { useAssistantSettingsStore } from '@/retained/stores/useAssistantSettingsStore';
-import { useMCPStore } from '@/retained/stores/useMCPStore';
-import { fakeWeb, type FakeRoute } from '@/ui/test-support/fake-web';
-import { createInitialState } from '@/ui/store/state';
-import { getUiState, setUiState, useUiState } from '@/ui/store/store';
-import { dispatch, transactions } from '@/ui/store/transactions';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { pointers } from '@/imago/ui/chat/chat-model/fixtures';
+import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
+import { useMCPStore } from '@/imago/retained/stores/useMCPStore';
+import { fakeWeb, type FakeRoute } from '@/imago/ui/test-support/fake-web';
+import { createInitialState } from '@/imago/ui/store/state';
+import { getUiState, setUiState, useUiState } from '@/imago/ui/store/store';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { useRetainedChatSelection } from './session-selection';
 import { IsolatedChatComposer } from './chat-draft';
 import { ChatAttachmentsProvider } from './chat-attachments';
-import type { SessionChatProps } from '@/retained/components/agents/chat/SessionChat';
-import type { ChatInputProps } from '@/retained/components/ai/chat/input/ChatInput';
+import type { SessionChatProps } from '@/imago/retained/components/agents/chat/SessionChat';
+import type { ChatInputProps } from '@/imago/retained/components/ai/chat/input/ChatInput';
 
 const boundary = vi.hoisted(() => ({ canEdit: true, session: null as SessionChatProps | null }));
 // JOURNEYS-2's first-send readiness reads the drive preview; the suites here test creation
 // mechanics, so hand them a resolved preview (the normal state).
-vi.mock('@/retained/hooks/useConversationSpend', () => ({
+vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
   useConversationSpend: () => ({ spend: null, isPending: false, error: null, isLoading: false, choose: vi.fn(async () => undefined), refresh: vi.fn(async () => undefined) }),
   useDriveSpend: () => ({ spend: { driveId: 'drive-1', options: [], resolved: { kind: 'spend', source: 'drive_wallet', walletId: 'w-1' } }, isPending: false, error: null, isLoading: false, refresh: vi.fn(async () => undefined) }),
 }));
-vi.mock('@/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: boundary.canEdit } }) }));
-vi.mock('@/retained/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesArea: () => <div data-empty-messages="" /> }));
+vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: boundary.canEdit } }) }));
+vi.mock('@/imago/retained/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesArea: () => <div data-empty-messages="" /> }));
 vi.mock('./retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock('@/retained/components/ai/chat/input', () => ({ ChatInput: (props: ChatInputProps) => <><textarea aria-label={props.inputLabel} data-vision={props.hasVision} value={props.value} disabled={props.disabled} onChange={event => props.onChange(event.target.value)} /><button disabled={props.disabled} onClick={props.onSend}>Send</button></> }));
-vi.mock('@/retained/components/agents/chat/SessionChat', () => ({ default: (props: SessionChatProps) => { boundary.session = props; return <div data-conversation={props.conversationId} />; } }));
-vi.mock('@/retained/components/agents/chat/AssistantSessionChat', () => ({ default: () => <div data-global-assistant="" /> }));
-vi.mock('@/ui/chat/spend-strip/spend-strip', () => ({ SpendStrip: (props: { conversationId: string | null; driveId: string | null; onChooseDraftSource?: (walletId: string) => Promise<void> }) => <div data-spend-conversation={props.conversationId ?? 'new'} data-spend-drive={props.driveId ?? 'personal'}><button type="button" data-start-wallet="" disabled={!props.onChooseDraftSource} onClick={() => void props.onChooseDraftSource?.('own')}>Change source</button></div> }));
+vi.mock('@/imago/retained/components/ai/chat/input', () => ({ ChatInput: (props: ChatInputProps) => <><textarea aria-label={props.inputLabel} data-vision={props.hasVision} value={props.value} disabled={props.disabled} onChange={event => props.onChange(event.target.value)} /><button disabled={props.disabled} onClick={props.onSend}>Send</button></> }));
+vi.mock('@/imago/retained/components/agents/chat/SessionChat', () => ({ default: (props: SessionChatProps) => { boundary.session = props; return <div data-conversation={props.conversationId} />; } }));
+vi.mock('@/imago/retained/components/agents/chat/AssistantSessionChat', () => ({ default: () => <div data-global-assistant="" /> }));
+vi.mock('@/imago/ui/chat/spend-strip/spend-strip', () => ({ SpendStrip: (props: { conversationId: string | null; driveId: string | null; onChooseDraftSource?: (walletId: string) => Promise<void> }) => <div data-spend-conversation={props.conversationId ?? 'new'} data-spend-drive={props.driveId ?? 'personal'}><button type="button" data-start-wallet="" disabled={!props.onChooseDraftSource} onClick={() => void props.onChooseDraftSource?.('own')}>Change source</button></div> }));
 const { RetainedChat } = await import('./retained-chat');
 
 beforeEach(() => { setUiState(createInitialState()); useRetainedChatSelection.getState().select(null); boundary.canEdit = true; boundary.session = null; });

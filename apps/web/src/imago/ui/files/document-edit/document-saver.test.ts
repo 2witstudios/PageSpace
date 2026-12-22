@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ApiError } from '@/api/errors';
+import { ApiError } from '@/imago/api/errors';
 import {
   createDocumentSaver,
   type DocumentPatch,

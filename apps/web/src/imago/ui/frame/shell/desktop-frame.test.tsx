@@ -4,7 +4,7 @@ import { hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import '@/ui/test-support/dom';
+import '@/imago/ui/test-support/dom';
 import { isDesktopWindow, useDesktopFrame } from './desktop-frame';
 
 function Marked() {

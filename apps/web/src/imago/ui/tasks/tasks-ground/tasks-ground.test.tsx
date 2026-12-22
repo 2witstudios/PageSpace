@@ -8,7 +8,7 @@ import type { DriveTaskResponse, StatusGroupFilter } from '../task-model/task';
 import type { ActionResult } from '../use-tasks/use-tasks';
 
 const navigation = vi.hoisted(() => ({ search: '', driveId: null as string | null }));
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useSearchParams: () => new URLSearchParams(navigation.search),
 }));
 

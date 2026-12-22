@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { mergeDrafts, shouldPersist } from '@/retained/lib/draft/draft';
+import { mergeDrafts, shouldPersist } from '@/imago/retained/lib/draft/draft';
 import {
   readLocal,
   writeLocal,
@@ -9,7 +9,7 @@ import {
   fetchDraft,
   saveDraft,
   deleteDraft,
-} from '@/retained/lib/draft/draft.io';
+} from '@/imago/retained/lib/draft/draft.io';
 
 const DEBOUNCE_MS = 400;
 

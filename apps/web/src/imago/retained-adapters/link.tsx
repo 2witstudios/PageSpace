@@ -1,6 +1,6 @@
 'use client';
 
-import NextLink from 'next/link';
+import NextLink from '@/imago/routing/link';
 import type { ComponentProps } from 'react';
 import { imagoHref } from './navigation';
 

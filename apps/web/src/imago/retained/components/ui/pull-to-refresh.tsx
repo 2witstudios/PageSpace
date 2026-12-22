@@ -2,10 +2,10 @@
 
 import * as React from 'react';
 import { Loader2 } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import { usePullToRefresh } from '@/retained/hooks/usePullToRefresh';
-import { useMobile } from '@/retained/hooks/useMobile';
-import { useTouchDevice } from '@/retained/hooks/useTouchDevice';
+import { cn } from '@/imago/retained/lib/utils';
+import { usePullToRefresh } from '@/imago/retained/hooks/usePullToRefresh';
+import { useMobile } from '@/imago/retained/hooks/useMobile';
+import { useTouchDevice } from '@/imago/retained/hooks/useTouchDevice';
 
 interface PullToRefreshProps {
   children: React.ReactNode;

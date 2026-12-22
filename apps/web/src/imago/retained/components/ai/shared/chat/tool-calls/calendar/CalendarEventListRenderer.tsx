@@ -1,9 +1,9 @@
 'use client';
 
 import React, { memo, useMemo } from 'react';
-import { useRouter } from '@/retained-adapters/navigation';
+import { useRouter } from '@/imago/retained-adapters/navigation';
 import { CalendarDays, MapPin, Users, Repeat } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import {
   calendarEventHref,
   dayKey,

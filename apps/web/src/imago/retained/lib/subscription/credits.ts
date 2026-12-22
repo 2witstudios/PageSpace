@@ -1,7 +1,7 @@
 /**
  * In-app AI-credit copy — a thin re-export of the ONE money model
  * (`@pagespace/lib/billing/money-model`, MON-1/MON-5) and the credit phrases derived
- * from it (`@pagespace/lib/billing/credit-copy`). Nothing in `apps/imago` may state a
+ * from it (`@pagespace/lib/billing/credit-copy`). Nothing in Imago may state a
  * credit rate, an allowance, or a pack size; import from here or from those modules.
  *
  * NOTE: env overrides in the money model read `process.env`, which is inlined as the

@@ -12,15 +12,15 @@ const state = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock('@/api/swr-provider', () => ({ useApiClient: () => state.client }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: state.push }) }));
+vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => state.client }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: state.push }) }));
 vi.mock('sonner', () => ({ toast: state.toast }));
 vi.mock('swr', () => ({
   default: () => ({ data: state.favorites }),
   useSWRConfig: () => ({ mutate: state.mutate }),
 }));
-vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
-vi.mock('@/retained/components/moderation/UserSafetyMenu', () => ({
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
+vi.mock('@/imago/retained/components/moderation/UserSafetyMenu', () => ({
   UserSafetyDialogs: ({ dialog, displayName, onBlocked }: { dialog: string | null; displayName: string; onBlocked: () => void }) =>
     dialog === null ? null : (
       <div role="dialog" aria-label={`${dialog} ${displayName}`}>

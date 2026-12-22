@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useSocket } from './useSocket';
-import { useSocketStore } from '@/retained/stores/useSocketStore';
-import { useAuthStore } from '@/retained/stores/useAuthStore';
-import { getBrowserSessionId } from '@/retained/lib/ai/core/browser-session-id';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { isOwnStream } from '@/retained/lib/ai/streams/isOwnStream';
-import { isOwnTabEcho } from '@/retained/lib/ai/streams/isOwnTabEcho';
+import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useAuthStore } from '@/imago/retained/stores/useAuthStore';
+import { getBrowserSessionId } from '@/imago/retained/lib/ai/core/browser-session-id';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { isOwnStream } from '@/imago/retained/lib/ai/streams/isOwnStream';
+import { isOwnTabEcho } from '@/imago/retained/lib/ai/streams/isOwnTabEcho';
 import {
   openStreamSession,
   completeStreamSession,
@@ -13,12 +13,12 @@ import {
   reconcileChannelSessions,
   onStreamSessionEnd,
   type StreamSessionEnd,
-} from '@/retained/lib/ai/streams/streamSessionRegistry';
+} from '@/imago/retained/lib/ai/streams/streamSessionRegistry';
 import {
   shouldRefreshOnReconnect,
   type ConnectionStatus,
-} from '@/retained/lib/ai/streams/shouldRefreshOnReconnect';
-import { isValidPartFrame } from '@/retained/lib/ai/streams/isValidPartFrame';
+} from '@/imago/retained/lib/ai/streams/shouldRefreshOnReconnect';
+import { isValidPartFrame } from '@/imago/retained/lib/ai/streams/isValidPartFrame';
 import type {
   AiStreamStartPayload,
   AiStreamCompletePayload,
@@ -31,9 +31,9 @@ import type {
   ChatConversationDeletedPayload,
   ChatGlobalConversationAddedPayload,
   AccessRevokedPayload,
-} from '@/retained-adapters/ui-contracts';
+} from '@/imago/retained-adapters/ui-contracts';
 import type { UIMessage } from 'ai';
-import type { UIMessagePart } from '@/retained/lib/ai/core/stream-channel-registry';
+import type { UIMessagePart } from '@/imago/retained/lib/ai/core/stream-channel-registry';
 
 interface ActiveStreamRow {
   messageId: string;

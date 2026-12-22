@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import React from 'react';
 
-vi.mock('@/retained/stores/useAssistantSettingsStore', () => ({
+vi.mock('@/imago/retained/stores/useAssistantSettingsStore', () => ({
   useAssistantSettingsStore: (selector: (s: unknown) => unknown) =>
     selector({
       webSearchEnabled: false,
@@ -20,7 +20,7 @@ vi.mock('@/retained/stores/useAssistantSettingsStore', () => ({
     }),
 }));
 
-vi.mock('@/retained/hooks/useSpeechRecognition', () => ({
+vi.mock('@/imago/retained/hooks/useSpeechRecognition', () => ({
   useSpeechRecognition: () => ({
     isListening: false,
     isSupported: false,
@@ -30,7 +30,7 @@ vi.mock('@/retained/hooks/useSpeechRecognition', () => ({
   }),
 }));
 
-vi.mock('@/retained/hooks/useMobileKeyboard', () => ({
+vi.mock('@/imago/retained/hooks/useMobileKeyboard', () => ({
   useMobileKeyboard: () => ({ dismiss: vi.fn() }),
 }));
 
@@ -79,7 +79,7 @@ vi.mock('../AttachmentPreviewStrip', () => ({
   AttachmentPreviewStrip: () => null,
 }));
 
-vi.mock('@/retained/components/ui/floating-input', () => ({
+vi.mock('@/imago/retained/components/ui/floating-input', () => ({
   InputFooter: ({ disabled, modelPolicyDriveId }: { disabled: boolean; modelPolicyDriveId?: string | null }) => (
     <div data-testid="input-footer" data-drive={modelPolicyDriveId} data-disabled={String(disabled)} />
   ),

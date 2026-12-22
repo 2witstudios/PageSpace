@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { isNativeApp } from '@/retained/lib/capacitor-bridge';
-import { openExternalUrl } from '@/retained/lib/navigation/app-navigation';
+import { useRouter } from '@/imago/routing/navigation';
+import { isNativeApp } from '@/imago/retained/lib/capacitor-bridge';
+import { openExternalUrl } from '@/imago/retained/lib/navigation/app-navigation';
 import { nativeLinkAction } from './native-links';
 
 /**

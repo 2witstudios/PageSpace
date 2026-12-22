@@ -1,6 +1,6 @@
 import * as React from "react"
 
-import { cn } from "@/retained/lib/utils/index"
+import { cn } from "@/imago/retained/lib/utils/index"
 
 function Input({ className, type, ...props }: React.ComponentProps<"input">) {
   return (

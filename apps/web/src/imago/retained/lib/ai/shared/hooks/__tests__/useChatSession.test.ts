@@ -1,4 +1,4 @@
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 // @vitest-environment jsdom
 // The vendored send shell's own suite — the web suite with imago's paths (CHAT-1 parity). Errors
 // thrown in this jsdom realm are matched on `message`: `toThrow(regex)` reads a cross-realm Error as ''.
@@ -9,15 +9,15 @@ import type { UIMessage } from 'ai';
 const fetchWithAuth = vi.fn();
 const openStreamSession = vi.fn();
 
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
 }));
 
-vi.mock('@/retained/lib/ai/core/browser-session-id', () => ({
+vi.mock('@/imago/retained/lib/ai/core/browser-session-id', () => ({
   getBrowserSessionId: () => 'session-A',
 }));
 
-vi.mock('@/retained/lib/ai/streams/streamSessionRegistry', () => ({
+vi.mock('@/imago/retained/lib/ai/streams/streamSessionRegistry', () => ({
   openStreamSession: (descriptor: unknown) => openStreamSession(descriptor),
 }));
 
@@ -26,10 +26,10 @@ import {
   STREAM_MODE_DETACHED,
   STREAM_MODE_HEADER,
   STREAM_MODE_INLINE,
-} from '@/retained/lib/ai/core/detached-stream-mode';
-import { usePendingStreamsStore } from '@/retained/stores/usePendingStreamsStore';
-import { useConversationMessagesStore } from '@/retained/stores/useConversationMessagesStore';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
+} from '@/imago/retained/lib/ai/core/detached-stream-mode';
+import { usePendingStreamsStore } from '@/imago/retained/stores/usePendingStreamsStore';
+import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 import { useChatSession } from '../useChatSession';
 
 const envelope = (overrides: Record<string, unknown> = {}) =>

@@ -1,5 +1,5 @@
-import { DEFAULT_STATUS_CONFIG, type TaskStatusGroup } from '@/retained/lib/task-status-config';
-import { STATUS_ORDER } from '@/retained/components/layout/middle-content/page-views/task-list/task-list-types';
+import { DEFAULT_STATUS_CONFIG, type TaskStatusGroup } from '@/imago/retained/lib/task-status-config';
+import { STATUS_ORDER } from '@/imago/retained/components/layout/middle-content/page-views/task-list/task-list-types';
 import { withAgentMarker } from '@pagespace/lib/auth/agent/display-name';
 import type { Task, StatusConfigsByTaskList } from './types';
 

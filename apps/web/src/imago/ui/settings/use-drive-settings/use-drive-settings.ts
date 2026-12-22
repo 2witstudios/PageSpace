@@ -7,8 +7,8 @@
 
 import { useCallback } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
-import { useApiClient } from '@/api/swr-provider';
-import { ApiError } from '@/api/errors';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { ApiError } from '@/imago/api/errors';
 import { DRIVES } from '../../frame/drives/drives';
 import type { MarkColor } from '@pagespace/lib/avatars/avatar-core';
 import {

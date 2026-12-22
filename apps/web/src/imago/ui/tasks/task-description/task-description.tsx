@@ -11,7 +11,7 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import { collabExtensions } from '@pagespace/editor/collab-schema';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSWRConfig } from 'swr';
-import { useApiClient } from '@/api/swr-provider';
+import { useApiClient } from '@/imago/api/swr-provider';
 import { savePageContent } from '../task-api/task-api';
 import { usePageContent, usePageEditable } from '../use-tasks/use-tasks';
 import { taskDescriptionClass, taskDetailMessageClass, taskDetailNoticeClass } from '../task-detail/task-detail-class';

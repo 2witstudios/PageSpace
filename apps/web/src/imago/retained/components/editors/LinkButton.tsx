@@ -3,9 +3,9 @@
 import { Editor } from '@tiptap/react';
 import { Link as LinkIcon } from 'lucide-react';
 import React from 'react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/retained/components/ui/popover';
-import { Input } from '@/retained/components/ui/input';
-import { Button } from '@/retained/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Button } from '@/imago/retained/components/ui/button';
 
 interface LinkButtonProps {
   editor: Editor | null;

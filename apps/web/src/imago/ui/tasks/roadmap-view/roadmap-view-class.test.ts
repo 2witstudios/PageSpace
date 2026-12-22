@@ -8,7 +8,7 @@ import { assert } from 'riteway/vitest';
 import type { StatusGroup } from '../task-model/task';
 import * as classes from './roadmap-view-class';
 
-const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../app');
+const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../../app/(imago)');
 const appRoot = join(appDir, '..', '..');
 
 const compile = async (candidates: readonly string[]): Promise<string> => {

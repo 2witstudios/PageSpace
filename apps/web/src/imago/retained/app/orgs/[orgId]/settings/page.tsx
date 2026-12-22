@@ -1,21 +1,21 @@
 'use client';
 
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 import { useState } from 'react';
-import { useParams, useRouter } from '@/retained-adapters/navigation';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { useBillingVisibility } from '@/retained/hooks/useBillingVisibility';
-import { useMyOrgs, useOrg, useOrgHubCounts, useOrgRealtime, useOrgSeats } from '@/retained/hooks/useOrgs';
-import { OrgPageContainer, OrgPageHeader } from '@/retained/components/orgs/OrgPageHeader';
-import { OrgMark } from '@/retained/components/orgs/OrgMark';
-import { OrgBadge, OrgRoleBadge } from '@/retained/components/orgs/OrgBadge';
-import { LeaveOrgDialog } from '@/retained/components/orgs/LeaveOrgDialog';
-import { PendingSetupCard } from '@/retained/components/orgs/PendingSetupCard';
-import { ORG_HUB_ICONS } from '@/retained/components/orgs/org-hub-icons';
-import { SettingsRow } from '@/retained/app/settings/SettingsRow';
-import { orgHubSections, type OrgHubRow } from '@/retained/lib/orgs/org-hub';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
-import { formatOrgShortDate } from '@/retained/lib/orgs/org-format';
+import { useParams, useRouter } from '@/imago/retained-adapters/navigation';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
+import { useMyOrgs, useOrg, useOrgHubCounts, useOrgRealtime, useOrgSeats } from '@/imago/retained/hooks/useOrgs';
+import { OrgPageContainer, OrgPageHeader } from '@/imago/retained/components/orgs/OrgPageHeader';
+import { OrgMark } from '@/imago/retained/components/orgs/OrgMark';
+import { OrgBadge, OrgRoleBadge } from '@/imago/retained/components/orgs/OrgBadge';
+import { LeaveOrgDialog } from '@/imago/retained/components/orgs/LeaveOrgDialog';
+import { PendingSetupCard } from '@/imago/retained/components/orgs/PendingSetupCard';
+import { ORG_HUB_ICONS } from '@/imago/retained/components/orgs/org-hub-icons';
+import { SettingsRow } from '@/imago/retained/app/settings/SettingsRow';
+import { orgHubSections, type OrgHubRow } from '@/imago/retained/lib/orgs/org-hub';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { formatOrgShortDate } from '@/imago/retained/lib/orgs/org-format';
 import { orgRoleAtLeast } from '@pagespace/lib/organizations/org-roles';
 
 function HubRow({ row, index, onAction }: { row: OrgHubRow; index: number; onAction: (action: 'leave') => void }) {

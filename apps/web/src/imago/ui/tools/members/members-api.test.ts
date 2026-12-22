@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { fakeWeb } from '@/ui/test-support/fake-web';
+import { fakeWeb } from '@/imago/ui/test-support/fake-web';
 import { fetchMembersDirectory, fetchMembersRoster, membersPaths } from './members-api';
 
 const D = 'd1';

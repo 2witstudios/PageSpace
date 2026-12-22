@@ -1,30 +1,30 @@
 // @vitest-environment jsdom
 import { act, isValidElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { click, mount, unmountAll } from '@/ui/test-support/dom';
-import { fakeWeb, type FakeRoute } from '@/ui/test-support/fake-web';
-import { createInitialState } from '@/ui/store/state';
-import { setUiState, getUiState } from '@/ui/store/store';
-import { dispatch, transactions } from '@/ui/store/transactions';
-import { useRetainedChatSelection } from '@/retained-adapters/session-selection';
-import { stageFor } from '@/ui/frame/stage/stage';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { fakeWeb, type FakeRoute } from '@/imago/ui/test-support/fake-web';
+import { createInitialState } from '@/imago/ui/store/state';
+import { setUiState, getUiState } from '@/imago/ui/store/store';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
+import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
+import { stageFor } from '@/imago/ui/frame/stage/stage';
 import { pointers, conversationsPage, agentConversation, driveAgentsBody } from '../chat-model/fixtures';
 import { chatPaths } from '../chat-api/chat-api';
 
 // This suite checks the shell/host contract; the retained pipeline and input
 // have their own behavioral suites and real-server browser coverage in 36.
 const host = vi.hoisted(() => ({ props: null as { agentId: string | null; conversationId: string | null; resolving: boolean; name: string; placeholder?: string; aboveComposer?: ReactNode; column?: string } | null }));
-vi.mock('@/retained-adapters/retained-chat', () => ({ RetainedChat: (props: NonNullable<typeof host.props>) => { host.props = props; return <div data-retained-host="" />; } }));
+vi.mock('@/imago/retained-adapters/retained-chat', () => ({ RetainedChat: (props: NonNullable<typeof host.props>) => { host.props = props; return <div data-retained-host="" />; } }));
 // Imago's Model section reuses classic's selector inside a themed retained surface; both have
 // their own suites. Here the section only has to be there while Imago is picked.
-vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock('@/retained/components/ai/chat/input/ProviderModelSelector', () => ({ ProviderModelSelector: () => <div data-model-selector="" /> }));
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</> }));
+vi.mock('@/imago/retained/components/ai/chat/input/ProviderModelSelector', () => ({ ProviderModelSelector: () => <div data-model-selector="" /> }));
 // The drive's tree names an agent's folder in its picker row.
-vi.mock('@/retained/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [{ id: 'f-launch', title: 'Launch', children: [] }] }) }));
+vi.mock('@/imago/retained/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [{ id: 'f-launch', title: 'Launch', children: [] }] }) }));
 const sourceRead = vi.hoisted(() => vi.fn());
-vi.mock('@/retained/hooks/useConversationSpend', () => ({ useConversationSpend: (conversationId: string | null, scope: unknown) => { sourceRead(conversationId, scope); return { spend: { options: [{ source: 'drive_wallet', walletId: 'drive', label: 'Other wallet', remainingCredits: '300' }, { source: 'own_credits', walletId: 'own', label: 'Your credits', remainingCredits: '900' }], resolved: { kind: 'spend', source: 'own_credits', walletId: 'own', fallbackApplied: false, fallbackFrom: null } }, choose: vi.fn(), isPending: false }; }, useDriveSpend: () => ({ spend: null }) }));
-import { useSpendContextStore } from '@/retained/stores/useSpendContextStore';
+vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({ useConversationSpend: (conversationId: string | null, scope: unknown) => { sourceRead(conversationId, scope); return { spend: { options: [{ source: 'drive_wallet', walletId: 'drive', label: 'Other wallet', remainingCredits: '300' }, { source: 'own_credits', walletId: 'own', label: 'Your credits', remainingCredits: '900' }], resolved: { kind: 'spend', source: 'own_credits', walletId: 'own', fallbackApplied: false, fallbackFrom: null } }, choose: vi.fn(), isPending: false }; }, useDriveSpend: () => ({ spend: null }) }));
+import { useSpendContextStore } from '@/imago/retained/stores/useSpendContextStore';
 const { ChatPane } = await import('./chat-pane');
 beforeEach(() => { useSpendContextStore.setState({ entries: [], active: null }); setUiState(createInitialState()); host.props = null; useRetainedChatSelection.getState().select(null); });
 afterEach(unmountAll);

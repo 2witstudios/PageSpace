@@ -2,11 +2,11 @@
 
 import { useMemo } from 'react';
 
-import { useDashboardContext } from '@/retained/hooks/useDashboardContext';
-import { useSidebarAgentStore } from '@/retained/hooks/page-agents';
-import { usePageAgentDashboardStore } from '@/retained/stores/page-agents';
-import { useOptionalGlobalChatConversation } from '@/retained/contexts/GlobalChatContext';
-import { resolveVoiceBinding, type VoiceBinding } from '@/retained/lib/ai/realtime/voice-binding';
+import { useDashboardContext } from '@/imago/retained/hooks/useDashboardContext';
+import { useSidebarAgentStore } from '@/imago/retained/hooks/page-agents';
+import { usePageAgentDashboardStore } from '@/imago/retained/stores/page-agents';
+import { useOptionalGlobalChatConversation } from '@/imago/retained/contexts/GlobalChatContext';
+import { resolveVoiceBinding, type VoiceBinding } from '@/imago/retained/lib/ai/realtime/voice-binding';
 
 /**
  * The conversation the microphone would talk to, right now, on this route.

@@ -1,11 +1,11 @@
 "use client";
 
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
-import { Textarea } from '@/retained/components/ui/textarea';
-import { Switch } from '@/retained/components/ui/switch';
-import { Button } from '@/retained/components/ui/button';
-import { PagePickerPopover } from '@/retained/components/common/PagePickerPopover';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Textarea } from '@/imago/retained/components/ui/textarea';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { Button } from '@/imago/retained/components/ui/button';
+import { PagePickerPopover } from '@/imago/retained/components/common/PagePickerPopover';
 import { PageType } from '@pagespace/lib/utils/enums';
 
 /** Author-supplied SEO overrides for a published page. */

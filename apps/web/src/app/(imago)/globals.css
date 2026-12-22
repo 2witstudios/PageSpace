@@ -1,7 +1,11 @@
-@import 'tailwindcss';
-@source "../../../../packages/lib/src/env-bridge/desktop-pairing-screen.tsx";
-@source "../../../../packages/lib/src/env-bridge/desktop-pairing-code-approval.tsx";
-@import '../../../web/src/styles/scrollbars.css';
+/* source(none): apps/web also holds classic, whose classes have their own
+   stylesheet (../globals.css). Only Imago's own folders are scanned here. */
+@import 'tailwindcss' source(none);
+@source '.';
+@source '../../imago';
+@source "../../../../../packages/lib/src/env-bridge/desktop-pairing-screen.tsx";
+@source "../../../../../packages/lib/src/env-bridge/desktop-pairing-code-approval.tsx";
+@import '../../styles/scrollbars.css';
 @import './theme/reset.css';
 @import './theme/components.css';
 @import './theme/frame.css';
@@ -16,12 +20,14 @@
     --vscode-scrollbarSlider-activeBackground: var(--pagespace-scrollbar-thumb-active);
   }
 }
-@source not '../retained';
+@source not '../../imago/retained';
 
 /* Tests hold deliberately bad class strings (lint probes, negative
    fixtures); they are not markup and must never reach the stylesheet. */
-@source not '../**/*.test.ts';
-@source not '../**/*.test.tsx';
+@source not './**/*.test.ts';
+@source not './**/*.test.tsx';
+@source not '../../imago/**/*.test.ts';
+@source not '../../imago/**/*.test.tsx';
 
 /* Tailwind v4 is configured here and nowhere else (ADR 0007; ported from
    myimago's ADR 0028): no tailwind.config.*, no arbitrary values, no default

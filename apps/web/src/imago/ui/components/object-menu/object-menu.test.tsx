@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '../../test-support/pointer-event';

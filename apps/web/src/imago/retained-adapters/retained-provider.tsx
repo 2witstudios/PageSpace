@@ -1,23 +1,23 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { useThemePreference } from '@/lib/theme/theme-provider';
-import { TooltipProvider } from '@/retained/components/ui/tooltip';
-import { Toaster } from '@/retained/components/ui/sonner';
-import QuickCreatePalette from '@/retained/components/create/QuickCreatePalette';
-import { DerivedStreamingRegistrations } from '@/retained/components/ai/shared/DerivedStreamingRegistrations';
+import { useThemePreference } from '@/imago/lib/theme/theme-provider';
+import { TooltipProvider } from '@/imago/retained/components/ui/tooltip';
+import { Toaster } from '@/imago/retained/components/ui/sonner';
+import QuickCreatePalette from '@/imago/retained/components/create/QuickCreatePalette';
+import { DerivedStreamingRegistrations } from '@/imago/retained/components/ai/shared/DerivedStreamingRegistrations';
 import { StreamingBridge } from './streaming-bridge';
-import { SessionDirectoryListener } from '@/retained/lib/realtime/session-directory-listener';
-import { WorkspaceNodesListener } from '@/retained/lib/realtime/workspace-nodes-listener';
-import { VoiceSessionProvider } from '@/retained/contexts/VoiceSessionContext';
-import { VoiceSessionBridge } from '@/retained/components/ai/voice/realtime';
+import { SessionDirectoryListener } from '@/imago/retained/lib/realtime/session-directory-listener';
+import { WorkspaceNodesListener } from '@/imago/retained/lib/realtime/workspace-nodes-listener';
+import { VoiceSessionProvider } from '@/imago/retained/contexts/VoiceSessionContext';
+import { VoiceSessionBridge } from '@/imago/retained/components/ai/voice/realtime';
 import { ChatAttachmentsProvider } from './chat-attachments';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { useParams } from 'next/navigation';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { DesktopMcpSync } from '@/lib/native/desktop/desktop-mcp';
-import { DesktopNotifications } from '@/lib/native/desktop/desktop-notifications';
-import { useAppleTransactionObserver } from '@/retained/hooks/useAppleTransactionObserver';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useParams } from '@/imago/routing/navigation';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { DesktopMcpSync } from '@/imago/lib/native/desktop/desktop-mcp';
+import { DesktopNotifications } from '@/imago/lib/native/desktop/desktop-notifications';
+import { useAppleTransactionObserver } from '@/imago/retained/hooks/useAppleTransactionObserver';
 
 /** Retained feature providers only: never the classic Layout or global chat. */
 export function RetainedProvider({ children, homeDriveId }: { children: ReactNode; homeDriveId?: string | null }) {

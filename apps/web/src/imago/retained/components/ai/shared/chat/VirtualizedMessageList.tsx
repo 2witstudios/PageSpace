@@ -1,7 +1,7 @@
 import React, { useRef, useCallback, useEffect, useLayoutEffect, useImperativeHandle, forwardRef, memo } from 'react';
 import { useVirtualizer, VirtualItem } from '@tanstack/react-virtual';
 import { UIMessage } from 'ai';
-import { computeScrollAnchorAdjustment } from '@/retained/lib/ai/streams/computeScrollAnchorAdjustment';
+import { computeScrollAnchorAdjustment } from '@/imago/retained/lib/ai/streams/computeScrollAnchorAdjustment';
 
 export interface VirtualizedMessageListRef {
   scrollToIndex: (index: number, options?: { align?: 'start' | 'center' | 'end' | 'auto' }) => void;

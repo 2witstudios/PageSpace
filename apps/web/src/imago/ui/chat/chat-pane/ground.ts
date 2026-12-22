@@ -1,4 +1,4 @@
-import type { Stage } from '@/ui/frame/stage/stage';
+import type { Stage } from '@/imago/ui/frame/stage/stage';
 
 /** What sits above the thread when no object is open: the Files intro or the people you can message. */
 export type Ground = 'files' | 'dm' | null;

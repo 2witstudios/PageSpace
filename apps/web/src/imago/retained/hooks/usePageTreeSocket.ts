@@ -1,8 +1,8 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { usePageTree } from './usePageTree';
 import { useSocket } from './useSocket';
-import { PageEventPayload, PresencePageViewersPayload } from '@/retained-adapters/ui-contracts';
-import { usePresenceStore } from '@/retained/stores/usePresenceStore';
+import { PageEventPayload, PresencePageViewersPayload } from '@/imago/retained-adapters/ui-contracts';
+import { usePresenceStore } from '@/imago/retained/stores/usePresenceStore';
 
 /**
  * Enhanced version of usePageTree that listens for real-time page events

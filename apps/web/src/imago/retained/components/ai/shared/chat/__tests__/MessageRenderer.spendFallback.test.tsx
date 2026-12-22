@@ -6,11 +6,11 @@ import type { UIMessage } from 'ai';
 import { MessageRenderer } from '../MessageRenderer';
 import type { ConversationMessage } from '../message-types';
 
-vi.mock('@/retained/hooks/useAuth', () => ({
+vi.mock('@/imago/retained/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }),
 }));
 
-vi.mock('@/retained/hooks/useSocket', () => ({
+vi.mock('@/imago/retained/hooks/useSocket', () => ({
   useSocket: () => null,
 }));
 
@@ -32,4 +32,4 @@ describe('MessageRenderer — a reply that fell back to another source', () => {
   });
 });
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }), usePathname: () => '/account' }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }), usePathname: () => '/account' }));

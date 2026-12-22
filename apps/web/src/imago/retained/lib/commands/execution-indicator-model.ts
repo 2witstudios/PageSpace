@@ -12,7 +12,7 @@ import {
   COMMAND_SKIP_REASON_TEXT,
   type CommandSkipReason,
   type CommandExecutionData,
-} from '@/retained-adapters/ui-contracts';
+} from '@/imago/retained-adapters/ui-contracts';
 
 export interface ExecutionIndicatorViewModel {
   /** Pill text: "Using /foo" or the full skip notice. */

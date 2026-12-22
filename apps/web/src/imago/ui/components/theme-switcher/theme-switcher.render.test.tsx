@@ -8,7 +8,7 @@ import {
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { preferenceForKey, renderThemeSwitcher } from './theme-switcher.render';
-import type { ThemePreference } from '@/lib/theme/theme-preference';
+import type { ThemePreference } from '@/imago/lib/theme/theme-preference';
 
 type RadioProps = {
   readonly children?: ReactNode;

@@ -380,7 +380,7 @@ describe('isNewTabClick()', () => {
 
 describe('imagoPathOf()', () => {
   test('links inside imago', () => {
-    const origin = 'http://localhost:3006';
+    const origin = 'http://localhost:3000';
     assert({
       given: 'an imago link, the imago root, a classic link and another origin',
       should: 'give the basePath-relative path for imago links only',

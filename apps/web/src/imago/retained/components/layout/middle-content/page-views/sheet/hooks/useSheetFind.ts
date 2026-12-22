@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SheetData } from '@pagespace/lib/sheets/sheet';
-import { useFindStore } from '@/retained/stores/useFindStore';
+import { useFindStore } from '@/imago/retained/stores/useFindStore';
 import { buildFindMatches } from '../core/find';
 import type { DisplayLookup } from '../core/clipboard';
 

@@ -1,12 +1,12 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { stageFor } from '../../frame/stage/stage';
-import { basePathRelative } from '@/lib/auth/sign-in-url';
+import { withoutBasePath } from '@/imago/routing/base-path';
 import { contextRefFor } from './context-ref';
 
-/** The ref for a browser URL, read the way the shell reads it (usePathname is basePath-relative). */
+/** The ref for a browser URL, read the way the shell reads it (usePathname is relative to /imago). */
 const refAt = (url: string) =>
-  contextRefFor(stageFor(basePathRelative(url) ?? '/'));
+  contextRefFor(stageFor(withoutBasePath(url) ?? '/'));
 
 describe('contextRefFor()', () => {
   test('a page in a drive', () => {

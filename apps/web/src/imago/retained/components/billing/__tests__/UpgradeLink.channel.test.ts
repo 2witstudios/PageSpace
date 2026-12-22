@@ -1,8 +1,8 @@
 import { describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 
-vi.mock('@/retained-adapters/link', () => ({ default: () => null }));
-vi.mock('@/retained/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({}) }));
+vi.mock('@/imago/retained-adapters/link', () => ({ default: () => null }));
+vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({}) }));
 
 import { upgradeLinkAllowed } from '../UpgradeLink';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ApiClient } from '@/api/client';
+import type { ApiClient } from '@/imago/api/client';
 import { markChannelRead, markDmRead } from './message-menu-api';
 
 const clientOf = () => ({ apiFetch: vi.fn(async () => ({})) }) as unknown as ApiClient & { apiFetch: ReturnType<typeof vi.fn> };

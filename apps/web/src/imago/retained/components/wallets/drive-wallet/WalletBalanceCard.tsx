@@ -4,14 +4,14 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import type { DriveWalletView, LeadWalletView, OrgAdminWalletView } from '@pagespace/lib/billing/wallet-views';
 import { fundedByCopy, spendMeterPercent, walletPeriodCopy, walletStatusCopy, type DriveWalletPanels } from '@pagespace/lib/billing/wallet-surface';
-import { Progress } from '@/retained/components/ui/progress';
-import { Separator } from '@/retained/components/ui/separator';
-import { Switch } from '@/retained/components/ui/switch';
-import { patch, post } from '@/retained/lib/auth/auth-fetch';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
+import { Progress } from '@/imago/retained/components/ui/progress';
+import { Separator } from '@/imago/retained/components/ui/separator';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { patch, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
 import { CreditAmountField } from './CreditAmountField';
 import { WalletStatusBadge } from './WalletStatusBadge';
-import { SettingsSection } from '@/ui/settings/settings-screen/settings-screen';
+import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 interface WalletBalanceCardProps {
   driveId: string;

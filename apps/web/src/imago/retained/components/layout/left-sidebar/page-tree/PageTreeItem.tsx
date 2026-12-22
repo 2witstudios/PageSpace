@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useState, useCallback, useMemo, CSSProperties, MouseEvent, KeyboardEvent } from "react";
-import Link from "@/retained-adapters/link";
-import { useParams } from "@/retained-adapters/navigation";
-import { useTabsStore } from "@/retained/stores/useTabsStore";
-import { shouldOpenInNewTab } from "@/retained/lib/tabs/tab-navigation-utils";
+import Link from "@/imago/retained-adapters/link";
+import { useParams } from "@/imago/retained-adapters/navigation";
+import { useTabsStore } from "@/imago/retained/stores/useTabsStore";
+import { shouldOpenInNewTab } from "@/imago/retained/lib/tabs/tab-navigation-utils";
 import {
   ChevronRight,
   ExternalLink,
@@ -25,41 +25,41 @@ import {
   ArrowUp,
   ArrowDown,
 } from "lucide-react";
-import { useTouchDevice } from "@/retained/hooks/useTouchDevice";
-import { useCapacitor } from "@/retained/hooks/useCapacitor";
-import { useIsTablet } from "@/retained/hooks/useDeviceTier";
-import { TreePage } from "@/retained/hooks/usePageTree";
-import { PageTypeIcon } from "@/retained/components/common/PageTypeIcon";
+import { useTouchDevice } from "@/imago/retained/hooks/useTouchDevice";
+import { useCapacitor } from "@/imago/retained/hooks/useCapacitor";
+import { useIsTablet } from "@/imago/retained/hooks/useDeviceTier";
+import { TreePage } from "@/imago/retained/hooks/usePageTree";
+import { PageTypeIcon } from "@/imago/retained/components/common/PageTypeIcon";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
-} from "@/retained/components/ui/context-menu";
+} from "@/imago/retained/components/ui/context-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/retained/components/ui/dropdown-menu";
-import { Checkbox } from "@/retained/components/ui/checkbox";
-import { useFavorites } from "@/retained/hooks/useFavorites";
-import { useDriveStore } from "@/retained/hooks/useDrive";
+} from "@/imago/retained/components/ui/dropdown-menu";
+import { Checkbox } from "@/imago/retained/components/ui/checkbox";
+import { useFavorites } from "@/imago/retained/hooks/useFavorites";
+import { useDriveStore } from "@/imago/retained/hooks/useDrive";
 import { toast } from "sonner";
-import { DeletePageDialog } from "@/retained/components/dialogs/DeletePageDialog";
-import { RenameDialog } from "@/retained/components/dialogs/RenameDialog";
-import { MovePageDialog } from "@/retained/components/dialogs/MovePageDialog";
-import { CopyPageDialog } from "@/retained/components/dialogs/CopyPageDialog";
-import { ShareDialog } from "@/retained/components/layout/middle-content/content-header/page-settings/ShareDialog";
-import { patch, del, post } from "@/retained/lib/auth/auth-fetch";
-import { Projection } from "@/retained/lib/tree/sortable-tree";
-import { cn } from "@/retained/lib/utils";
-import { treeKeyAction, treeKeyTarget } from "@/retained/lib/tree/tree-keyboard";
+import { DeletePageDialog } from "@/imago/retained/components/dialogs/DeletePageDialog";
+import { RenameDialog } from "@/imago/retained/components/dialogs/RenameDialog";
+import { MovePageDialog } from "@/imago/retained/components/dialogs/MovePageDialog";
+import { CopyPageDialog } from "@/imago/retained/components/dialogs/CopyPageDialog";
+import { ShareDialog } from "@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog";
+import { patch, del, post } from "@/imago/retained/lib/auth/auth-fetch";
+import { Projection } from "@/imago/retained/lib/tree/sortable-tree";
+import { cn } from "@/imago/retained/lib/utils";
+import { treeKeyAction, treeKeyTarget } from "@/imago/retained/lib/tree/tree-keyboard";
 import { useSortable } from "@dnd-kit/sortable";
-import { useMultiSelectStore, SelectedPageInfo } from "@/retained/stores/useMultiSelectStore";
-import { PageViewersInline } from "@/retained/components/common/PageViewers";
+import { useMultiSelectStore, SelectedPageInfo } from "@/imago/retained/stores/useMultiSelectStore";
+import { PageViewersInline } from "@/imago/retained/components/common/PageViewers";
 
 export type DropPosition = "before" | "after" | "inside" | null;
 

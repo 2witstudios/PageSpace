@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { PasskeyManager } from './PasskeyManager';
 
 const spies = vi.hoisted(() => ({ useSWR: vi.fn() }));
@@ -14,13 +14,13 @@ vi.mock('@simplewebauthn/browser', () => ({
   startRegistration: vi.fn(),
   browserSupportsWebAuthn: () => true,
 }));
-vi.mock('@/retained/hooks/useCSRFToken', () => ({ useCSRFToken: () => ({ csrfToken: 'token' }) }));
-vi.mock('@/retained/lib/desktop-auth', () => ({
+vi.mock('@/imago/retained/hooks/useCSRFToken', () => ({ useCSRFToken: () => ({ csrfToken: 'token' }) }));
+vi.mock('@/imago/retained/lib/desktop-auth', () => ({
   isDesktopPlatform: () => false,
   getDevicePlatformFields: vi.fn(),
 }));
-vi.mock('@/retained/components/auth/passkeyExternal', () => ({ buildPasskeyRegisterExternalUrl: vi.fn() }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/imago/retained/components/auth/passkeyExternal', () => ({ buildPasskeyRegisterExternalUrl: vi.fn() }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 afterEach(unmountAll);

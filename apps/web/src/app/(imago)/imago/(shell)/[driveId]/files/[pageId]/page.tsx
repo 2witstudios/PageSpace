@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { getViewer } from '@/lib/auth/get-viewer';
-import { FileObject } from '@/ui/files/file-object/file-object';
-import { PageObject } from '@/ui/files/page-object/page-object';
-import { PageView } from '@/ui/files/page-view/page-view';
+import { getViewer } from '@/imago/lib/auth/get-viewer';
+import { FileObject } from '@/imago/ui/files/file-object/file-object';
+import { PageObject } from '@/imago/ui/files/page-object/page-object';
+import { PageView } from '@/imago/ui/files/page-view/page-view';
 
 type Props = { readonly params: Promise<{ driveId: string; pageId: string }> };
 

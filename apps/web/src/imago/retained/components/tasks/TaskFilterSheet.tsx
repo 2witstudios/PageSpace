@@ -2,14 +2,14 @@
 
 import { useMemo } from 'react';
 import { Filter } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
   SheetDescription,
-} from '@/retained/components/ui/sheet';
+} from '@/imago/retained/components/ui/sheet';
 import type { StatusConfigsByTaskList } from './types';
 import { aggregateStatuses } from './task-helpers';
 import {

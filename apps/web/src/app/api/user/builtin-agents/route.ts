@@ -27,9 +27,7 @@ export type BuiltinAgentPointer = {
 /**
  * Give Imago to an account that has a Home drive but never got its agent: a
  * session from before the agents shipped, kept alive by a device refresh, which
- * unlike sign-in provisions nothing. Without it Imago has no chat to open. It is
- * done here, not in apps/imago, because recording who created the page needs
- * ENCRYPTION_KEY, which that app is deliberately not given. A trashed agent page
+ * unlike sign-in provisions nothing. Without it Imago has no chat to open. A trashed agent page
  * is left for sign-in to replace, so it can still be restored. Null on failure:
  * the pointers are answered either way.
  */

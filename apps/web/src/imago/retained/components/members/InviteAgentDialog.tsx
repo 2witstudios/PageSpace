@@ -8,14 +8,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/retained/components/ui/dialog';
-import { Button } from '@/retained/components/ui/button';
-import { Label } from '@/retained/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
+} from '@/imago/retained/components/ui/dialog';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { post } from '@/retained/lib/auth/auth-fetch';
-import { usePageAgents } from '@/retained/hooks/page-agents/usePageAgents';
+import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { usePageAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
 
 interface InviteAgentDialogProps {
   driveId: string;

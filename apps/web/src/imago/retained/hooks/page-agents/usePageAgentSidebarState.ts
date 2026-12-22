@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { createId } from '@paralleldrive/cuid2';
 import { toast } from 'sonner';
-import { AgentInfo, isValidAgentInfo } from '@/retained/types/agent';
+import { AgentInfo, isValidAgentInfo } from '@/imago/retained/types/agent';
 import {
   createAgentConversation,
   fetchMostRecentAgentConversation,
@@ -11,9 +11,9 @@ import {
   conversationIdFrom,
   isResolving,
   type ConversationIdentityState,
-} from '@/retained/lib/ai/shared';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
-import { loadAgentConversationMessages } from '@/retained/hooks/conversationMessagesLoaders';
+} from '@/imago/retained/lib/ai/shared';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
+import { loadAgentConversationMessages } from '@/imago/retained/hooks/conversationMessagesLoaders';
 
 /**
  * SidebarAgentInfo is now an alias for the shared AgentInfo type.

@@ -2,7 +2,7 @@
 import { act, useState } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { createApiClient } from '@/api/client';
+import { createApiClient } from '@/imago/api/client';
 import { mount, unmountAll } from '../../test-support/dom';
 import { usePaletteSearch, type PaletteSearch } from './use-palette-search';
 
@@ -24,7 +24,7 @@ const deferredWeb = () => {
         });
       }),
     navigate: () => {},
-    location: () => ({ origin: 'http://localhost:3006', pathname: '/imago/d-1' }),
+    location: () => ({ pathname: '/imago/d-1' }),
     refreshSession: async () => false,
   });
   return { client, sent };

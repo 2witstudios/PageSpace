@@ -3,10 +3,10 @@
 import { useEffect, useId, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { parseCreditInput } from '@pagespace/lib/billing/wallet-surface';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 
 interface CreditAmountFieldProps {
   /** Stable id for the editing session (UI refresh protection). */

@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useSocket } from '@/retained/hooks/useSocket';
-import { useAgentWorkspaceStore, type WorkspaceNodesUpdatedEvent } from '@/retained/stores/agent-workspace/useAgentWorkspaceStore';
+import { useSocket } from '@/imago/retained/hooks/useSocket';
+import { useAgentWorkspaceStore, type WorkspaceNodesUpdatedEvent } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
 
 /**
  * `useWorkspaceNodesListener` — the LAYOUT plane, app-wide.

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
@@ -12,8 +12,8 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
 }));
 
-vi.mock('@/retained-adapters/navigation', () => ({ useRouter: () => ({ push: mocks.push }), usePathname: () => '/dashboard' }));
-vi.mock('@/retained/hooks/useBillingVisibility', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: mocks.push }), usePathname: () => '/dashboard' }));
+vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   useBillingVisibility: () => ({
     channel: mocks.channel,
     showBilling: mocks.channel === 'stripe',
@@ -22,10 +22,10 @@ vi.mock('@/retained/hooks/useBillingVisibility', () => ({
     isReady: true,
   }),
 }));
-vi.mock('@/retained/hooks/useCreditBalance', () => ({ useCreditBalance: () => ({ balance: { subscriptionTier: 'pro' } }) }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ post: mocks.post }));
-vi.mock('@/retained/lib/iap/apple-store', () => ({ purchaseAppleProduct: mocks.purchase }));
-vi.mock('@/retained/hooks/useAppleProducts', () => ({
+vi.mock('@/imago/retained/hooks/useCreditBalance', () => ({ useCreditBalance: () => ({ balance: { subscriptionTier: 'pro' } }) }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ post: mocks.post }));
+vi.mock('@/imago/retained/lib/iap/apple-store', () => ({ purchaseAppleProduct: mocks.purchase }));
+vi.mock('@/imago/retained/hooks/useAppleProducts', () => ({
   useAppleProducts: () => ({
     isLoading: false,
     isError: false,
@@ -39,7 +39,7 @@ vi.mock('@/retained/hooks/useAppleProducts', () => ({
   }),
 }));
 // The menu's contents render inline; an item is a button that fires onSelect.
-vi.mock('@/retained/components/ui/dropdown-menu', () => {
+vi.mock('@/imago/retained/components/ui/dropdown-menu', () => {
   const wrapper = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   const item = ({ children, onSelect, disabled }: { children?: ReactNode; onSelect?: (e: { preventDefault: () => void }) => void; disabled?: boolean }) => (
     <button type="button" disabled={disabled} onClick={() => onSelect?.({ preventDefault: () => undefined })}>{children}</button>

@@ -1,25 +1,25 @@
 'use client';
-import Link from '@/retained-adapters/link';
+import Link from '@/imago/retained-adapters/link';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useParams, useRouter } from '@/retained-adapters/navigation';
-import { Button } from '@/retained/components/ui/button';
-import { Input } from '@/retained/components/ui/input';
-import { Label } from '@/retained/components/ui/label';
-import { Skeleton } from '@/retained/components/ui/skeleton';
-import { Switch } from '@/retained/components/ui/switch';
+import { useParams, useRouter } from '@/imago/retained-adapters/navigation';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/imago/retained/components/ui/input';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Switch } from '@/imago/retained/components/ui/switch';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/retained/components/ui/select';
+} from '@/imago/retained/components/ui/select';
 import { Shield, Loader2, Lock } from 'lucide-react';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { fetchWithAuth, post, patch } from '@/retained/lib/auth/auth-fetch';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { fetchWithAuth, post, patch } from '@/imago/retained/lib/auth/auth-fetch';
 import { toast } from 'sonner';
-import { UpgradeLink } from '@/retained/components/billing/UpgradeLink';
+import { UpgradeLink } from '@/imago/retained/components/billing/UpgradeLink';
 import useSWR from 'swr';
 import { format } from 'date-fns';
 import {
@@ -27,7 +27,7 @@ import {
   SettingsRow,
   SettingsScreen,
   SettingsSection,
-} from '@/ui/settings/settings-screen/settings-screen';
+} from '@/imago/ui/settings/settings-screen/settings-screen';
 
 const PAGE_SIZE = 10;
 

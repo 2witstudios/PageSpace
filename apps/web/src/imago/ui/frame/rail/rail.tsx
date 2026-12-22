@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { isNativeApp } from '@/retained/lib/capacitor-bridge';
+import { isNativeApp } from '@/imago/retained/lib/capacitor-bridge';
 import { ObjectMenu } from '../../components/object-menu/object-menu';
 import { objectMenuLabel } from '../../components/object-menu/object-menu-model';
 import { useObjectMenuGestures } from '../../components/object-menu/use-object-menu';

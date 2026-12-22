@@ -4,11 +4,11 @@
 // account screen grouped as the nav groups them. Each figure is read from an apps/web route; a figure no
 // route answers is left out, never invented.
 
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import { useState } from 'react';
 import useSWR from 'swr';
-import { signOutOfBrowser } from '@/lib/auth/browser-sign-out';
-import { isBillingEnabled } from '@/retained/lib/deployment-mode';
+import { signOutOfBrowser } from '@/imago/lib/auth/browser-sign-out';
+import { isBillingEnabled } from '@/imago/retained/lib/deployment-mode';
 import { Avatar } from '../../components/avatar/avatar';
 import { DRIVES } from '../../frame/drives/drives';
 import { type NavGroup } from '../settings-nav/settings-nav';

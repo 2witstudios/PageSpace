@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { ApiError } from '@/api/errors';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { ApiError } from '@/imago/api/errors';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { PageResolver } from './page-resolver';
 
 const replace = vi.hoisted(() => vi.fn());
 const pageState = vi.hoisted(() => ({ data: undefined as unknown, error: undefined as unknown, mutate: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
-vi.mock('@/ui/files/page-object/page-object', () => ({
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ replace }) }));
+vi.mock('@/imago/ui/files/page-object/page-object', () => ({
   usePage: () => ({ data: pageState.data, error: pageState.error, mutate: pageState.mutate }),
 }));
 

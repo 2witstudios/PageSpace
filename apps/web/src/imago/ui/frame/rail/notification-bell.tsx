@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/retained/components/ui/popover';
-import NotificationDropdown from '@/retained/components/notifications/notification-dropdown';
+import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
+import NotificationDropdown from '@/imago/retained/components/notifications/notification-dropdown';
 import { renderIcon } from '../../components/icon/icon.render';
 import { spineTileClass } from '../rail-button/rail-button-class';
 import { renderRailTooltip, renderSpineCount } from '../rail-button/rail-button.render';

@@ -1,8 +1,8 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { ReactNode } from 'react';
-import { askImagoClass } from '@/ui/frame/empty-middle/empty-middle-class';
-import { notFoundDetailClass, notFoundTitleClass } from '@/ui/frame/not-found/not-found-class';
-import { dispatch, transactions } from '@/ui/store/transactions';
+import { askImagoClass } from '@/imago/ui/frame/empty-middle/empty-middle-class';
+import { notFoundDetailClass, notFoundTitleClass } from '@/imago/ui/frame/not-found/not-found-class';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
 
 export const PAGE_UNAVAILABLE_TITLE = 'This page isn’t available';
 export const PAGE_UNAVAILABLE_DETAIL = 'The link points to a page that was moved to trash, or one you don’t have access to.';

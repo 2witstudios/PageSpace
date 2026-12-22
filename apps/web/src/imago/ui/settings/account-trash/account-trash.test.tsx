@@ -2,7 +2,7 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import type { Drive } from '@pagespace/lib/types';
-import { click, mount, typeInto, unmountAll } from '@/ui/test-support/dom';
+import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
 import { AccountTrashView, type AccountTrashViewProps } from './account-trash';
 
 afterEach(unmountAll);

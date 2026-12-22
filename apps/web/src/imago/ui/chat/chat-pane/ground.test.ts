@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { stageFor } from '@/ui/frame/stage/stage';
+import { stageFor } from '@/imago/ui/frame/stage/stage';
 import { groundFor } from './ground';
 
 const DRIVE = 'abcdefghijklmnopqrstuvwx';

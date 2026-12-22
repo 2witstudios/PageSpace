@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { COMMAND_TOKEN_TYPE } from '@/retained/lib/tokens/message-tokens';
+import { COMMAND_TOKEN_TYPE } from '@/imago/retained/lib/tokens/message-tokens';
 import { MentionHighlightOverlay } from '../MentionHighlightOverlay';
 
 describe('MentionHighlightOverlay', () => {

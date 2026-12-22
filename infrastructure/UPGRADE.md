@@ -13,10 +13,42 @@ emits everything below.
 > It is a provisioning tool for new tenants only. Upgrades are always
 > append-only edits to the existing `.env`.
 
+## 2026-12 — Imago ships in the web image; the `imago` service is gone (IMX-3.2, IMX-3.10)
+
+Web itself now serves `/imago`. The separate `imago` container, its image and port 3006 no
+longer exist, and tenants get Imago from the web image they already run.
+
+- **Tenant stack (`docker-compose.tenant.yml`):** Imago is now **on by default**. Signed-in
+  `/dashboard` page loads, bookmarks included, open the matching Imago screen. Traefik needs no
+  change: its rule already sends every path on the tenant's host to web. Run each command with
+  the tenant's usual `docker compose -f … -p …` options:
+  1. Append `IMAGO_ENABLED=true` to the tenant's `.env`, or `IMAGO_ENABLED=false` to keep that
+     tenant on classic. `/imago` then answers 404 and steps 3 and 5 do not apply.
+  2. Pull and migrate: `docker compose pull && docker compose run --rm migrate`
+  3. Before starting web, give every existing account its Imago agent. It is safe to repeat; see
+     [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
+     The migrate service has no `ENCRYPTION_KEY`, so pass it in from the tenant's `.env`:
+
+     ```bash
+     export ENCRYPTION_KEY="$(grep '^ENCRYPTION_KEY=' .env | cut -d= -f2-)"
+     docker compose run --rm -e ENCRYPTION_KEY migrate bun scripts/backfill-imago-agents.ts --dry-run
+     docker compose run --rm -e ENCRYPTION_KEY migrate bun scripts/backfill-imago-agents.ts
+     ```
+  4. Start: `docker compose up -d --remove-orphans web`, then `docker compose up -d`
+  5. Check it, signed out: `curl -sI https://<slug>.pagespace.ai/imago` redirects to sign-in. A
+     404 means `IMAGO_ENABLED` is not `true`.
+  - To go back, set `IMAGO_ENABLED=false` and run `docker compose up -d web`. No rebuild.
+- **Self-host (root `docker-compose.yml`):** rebuild, and let Compose remove the old container:
+  `docker compose up -d --build --remove-orphans`. `IMAGO_ENABLED` keeps its meaning.
+  - In `.env`, delete `IMAGO_PROXY_ORIGIN` if you set it, and `http://localhost:3006` (or your
+    own `:3006` address) from `ADDITIONAL_ALLOWED_ORIGINS`.
+  - A reverse proxy that sent `/imago` to port 3006 must send it to web (port 3000).
+  - `/imago/api/health` is gone; monitor web's `/api/health`.
+
 ## 2026-12 — Imago is the default UI on self-host (IMX-2.4)
 
 The root `docker-compose.yml` now opens PageSpace in Imago. Web serves it at
-`/imago` on its own address (it proxies to the `imago` service), and signed-in
+`/imago` on its own address, and signed-in
 `/dashboard` page loads, bookmarks included, open the matching Imago screen.
 There are no new migrations, but accounts that last signed in before the Imago
 agents shipped need the agent backfill in step 3.
@@ -25,7 +57,7 @@ agents shipped need the agent backfill in step 3.
   1. Check that `WEB_APP_URL` in `.env` is the address people open, for example
      `https://pagespace.example.com`. Imago builds its sign-in redirects on it.
      Unset, it uses `NEXT_PUBLIC_APP_URL`, then `http://localhost:3000`.
-  2. Build the new images (the proxy and the sign-in look are baked in) and
+  2. Build the new images (the sign-in look is baked in) and
      migrate: `docker compose build && docker compose run --rm migrate`
   3. Before starting them, give every existing account its Imago agent:
 
@@ -36,24 +68,18 @@ agents shipped need the agent backfill in step 3.
 
      It is safe to repeat. `ENCRYPTION_KEY` must be set in `.env`; see
      [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
-  4. Start: `docker compose up -d`
-  5. Check it: `curl -fsS http://localhost:3000/imago/api/health`
+  4. Start: `docker compose up -d --remove-orphans`
+  5. Check it, signed out: `curl -sI http://localhost:3000/imago` redirects to sign-in
   - If your `.env` sets `IMAGO_ENABLED`, `NEXT_PUBLIC_IMAGO_ENABLED` or
     `NEXT_PUBLIC_IMAGO_V3_AUTH`, your value still wins; remove it to get the
     default. `WEB_IMAGO_ENABLED` is no longer read: delete it.
-  - The `imago` service must be running. If you start services by name, add it.
 - **To stay on classic:** set `IMAGO_ENABLED=false` in `.env` and run
   `docker compose up -d --build`. Rebuilding also hides classic's "Try Imago"
   link, unless `.env` sets `NEXT_PUBLIC_IMAGO_ENABLED=true` (delete that line);
   without a rebuild the link stays and does nothing. One person can switch their
   own browser with **Classic PageSpace** in Imago's avatar menu.
 - **Your own reverse proxy:** nothing to add; a catch-all to web covers `/imago`.
-  Port 3006 no longer needs to be reachable, and
-  `ADDITIONAL_ALLOWED_ORIGINS` needs the `:3006` origin only if people open that
-  port directly.
 - **Desktop app:** it follows the server it is connected to, with no update.
-- **Tenant stack (`docker-compose.tenant.yml`):** nothing changes. Tenants stay
-  on classic for now.
 
 ## Personal billing final cutover (0338–0339)
 

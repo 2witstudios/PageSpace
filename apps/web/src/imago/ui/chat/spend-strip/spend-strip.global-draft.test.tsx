@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import type { ReactNode } from 'react';
 const { fetchWithAuth, put } = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), put: vi.fn() }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth, put }));
-vi.mock('@/retained/stores/useSocketStore', () => ({ useSocketStore: (select: (s: { socket: null }) => unknown) => select({ socket: null }) }));
-import { useConversationSpend } from '@/retained/hooks/useConversationSpend';
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth, put }));
+vi.mock('@/imago/retained/stores/useSocketStore', () => ({ useSocketStore: (select: (s: { socket: null }) => unknown) => select({ socket: null }) }));
+import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
 import { SpendStrip } from './spend-strip';
 
 const choices = [

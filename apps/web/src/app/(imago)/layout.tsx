@@ -4,20 +4,21 @@ import { connection } from 'next/server';
 import { notFound } from 'next/navigation';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { getRequestNonce } from '@/lib/request-nonce';
-import { NATIVE_PREPAINT_SCRIPT } from '@/lib/native/native-prepaint';
-import { NativeBootstrap } from '@/lib/native/native-bootstrap';
-import { isImagoEnabled } from '@/lib/imago-enabled';
-import { ImagoSWRProvider } from '@/api/swr-provider';
-import { RealtimeProvider } from '@/realtime/realtime-provider';
+import { NATIVE_PREPAINT_SCRIPT } from '@/imago/lib/native/native-prepaint';
+import { NativeBootstrap } from '@/imago/lib/native/native-bootstrap';
+import { getDeploymentMode } from '@pagespace/lib/deployment-mode';
+import { isImagoServed } from '@pagespace/lib/imago/imago-routes';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import {
   THEME_COOKIE_NAME,
   parseThemePreference,
-} from '@/lib/theme/theme-preference';
-import { ThemeProvider } from '@/lib/theme/theme-provider';
-import { TEXT_SIZE_COOKIE_NAME, parseTextSize } from '@/lib/text-size/text-size-preference';
-import { TextSizeProvider } from '@/lib/text-size/text-size-provider';
+} from '@/imago/lib/theme/theme-preference';
+import { ThemeProvider } from '@/imago/lib/theme/theme-provider';
+import { TEXT_SIZE_COOKIE_NAME, parseTextSize } from '@/imago/lib/text-size/text-size-preference';
+import { TextSizeProvider } from '@/imago/lib/text-size/text-size-provider';
 import './globals.css';
-import '../retained-adapters/retained.generated.css';
+import '@/imago/retained-adapters/retained.generated.css';
 
 // Self-hosted by next/font: served same-origin, so the CSP needs no font host.
 const sans = Geist({
@@ -58,7 +59,7 @@ export default async function RootLayout({
   await connection();
   // Middleware answers 404 while imago is off, but router prefetches skip
   // middleware (see its matcher); this keeps every page behind the flag too.
-  if (!isImagoEnabled()) notFound();
+  if (!isImagoServed()) notFound();
   const nonce = await getRequestNonce();
   // The served HTML carries the viewer's theme: data-theme selects
   // color-scheme in globals.css, so the first paint is already right and no
@@ -75,6 +76,7 @@ export default async function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
+      data-deployment-mode={getDeploymentMode()}
       data-theme={theme}
       data-text-size={textSize}
       className={`${sans.variable} ${mono.variable}`}

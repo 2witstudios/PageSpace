@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { useAgentPaneRequestStore } from '@/retained/stores/agent-workspace/useAgentPaneRequestStore';
+import { useAgentPaneRequestStore } from '@/imago/retained/stores/agent-workspace/useAgentPaneRequestStore';
 
 /**
  * Runs `handler` once per new request for `sessionId` made through the request store

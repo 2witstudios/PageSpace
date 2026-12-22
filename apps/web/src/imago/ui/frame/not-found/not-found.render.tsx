@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { ReactNode } from 'react';
 import { notFoundClass, notFoundDetailClass, notFoundLinkClass, notFoundTitleClass } from './not-found-class';
 

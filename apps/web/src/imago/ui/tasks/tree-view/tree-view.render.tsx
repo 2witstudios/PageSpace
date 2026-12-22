@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cn } from '../../cn';
 import { AvatarGroup } from '../../components/avatar-group/avatar-group';

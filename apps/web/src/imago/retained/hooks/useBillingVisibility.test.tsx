@@ -10,8 +10,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('./useCapacitor', () => ({ useCapacitor: () => mocks.capacitor }));
-vi.mock('@/retained/lib/deployment-mode', () => ({ isBillingEnabled: () => mocks.billingEnabled }));
-vi.mock('@/retained/lib/capacitor-bridge', () => ({ isNativePluginAvailable: (name: string) => mocks.pluginAvailable(name) }));
+vi.mock('@/imago/retained/lib/deployment-mode', () => ({ isBillingEnabled: () => mocks.billingEnabled }));
+vi.mock('@/imago/retained/lib/capacitor-bridge', () => ({ isNativePluginAvailable: (name: string) => mocks.pluginAvailable(name) }));
 
 import { useBillingVisibility } from './useBillingVisibility';
 

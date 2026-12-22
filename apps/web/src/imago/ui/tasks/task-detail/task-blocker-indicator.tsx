@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import { Popover } from '../../components/popover/popover';
 import { isBlocked } from '../task-meta/task-meta';
 import type { Task } from '../task-model/task';

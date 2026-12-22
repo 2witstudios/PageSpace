@@ -3,8 +3,8 @@
  */
 
 // Re-export shared types
-import type { TaskPriority as SharedTaskPriority, TaskAssigneeData, TaskStatusConfig } from '@/retained/components/layout/middle-content/page-views/task-list/task-list-types';
-import type { TaskStatusGroup } from '@/retained/lib/task-status-config';
+import type { TaskPriority as SharedTaskPriority, TaskAssigneeData, TaskStatusConfig } from '@/imago/retained/components/layout/middle-content/page-views/task-list/task-list-types';
+import type { TaskStatusGroup } from '@/imago/retained/lib/task-status-config';
 
 export type TaskStatus = string;
 export type TaskPriority = SharedTaskPriority;

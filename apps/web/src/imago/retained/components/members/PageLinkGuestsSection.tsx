@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
-import { Badge } from '@/retained/components/ui/badge';
-import { Button } from '@/retained/components/ui/button';
-import { del } from '@/retained/lib/auth/auth-fetch';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
+import { del } from '@/imago/retained/lib/auth/auth-fetch';
 
 /** `GET /api/drives/[driveId]/members` guests[] (D-OW-24): a page-link guest and the pages it holds here. */
 export interface PageLinkGuest {

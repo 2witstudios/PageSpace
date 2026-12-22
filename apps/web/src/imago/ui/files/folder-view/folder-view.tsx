@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/routing/navigation';
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { useUiState } from '../../store/store';
 import type { UiState } from '../../store/state';

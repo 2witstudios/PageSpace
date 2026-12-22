@@ -40,7 +40,7 @@ vi.mock('@/hooks/useOrgs', () => ({
 import DriveSwitcherDialog from '@/components/layout/navbar/DriveSwitcherDialog';
 import { AccountOrganizationsSection } from '../AccountOrganizationsSection';
 import { OrgDriveCard } from '@/components/drives/OrgDriveCard';
-import OrgSettingsPage from '@/app/orgs/[orgId]/settings/page';
+import OrgSettingsPage from '@/app/(classic)/orgs/[orgId]/settings/page';
 import { useDriveStore } from '@/hooks/useDrive';
 import { useFavorites } from '@/hooks/useFavorites';
 

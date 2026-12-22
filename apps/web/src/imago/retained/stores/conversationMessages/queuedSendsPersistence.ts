@@ -1,5 +1,5 @@
 import type { UIMessage } from 'ai';
-import { MAX_HELD_QUEUED_SENDS } from '@/retained/stores/conversationMessages/applyQueuedSends';
+import { MAX_HELD_QUEUED_SENDS } from '@/imago/retained/stores/conversationMessages/applyQueuedSends';
 
 /**
  * localStorage persistence for the send queue, keyed by conversationId

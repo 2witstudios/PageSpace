@@ -2,13 +2,13 @@
 
 import { useId, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, SlidersHorizontal } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/retained/components/ui/popover';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
-import { AI_PROVIDERS } from '@/retained/lib/ai/core/ai-providers-config';
-import { useModelSettings } from '@/retained/lib/ai/shared/hooks/useModelSettings';
-import { modelChoiceProvider, type ChatModelChoice } from '@/retained/lib/ai/shared/chat-types';
-import { cn } from '@/retained/lib/utils';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { AI_PROVIDERS } from '@/imago/retained/lib/ai/core/ai-providers-config';
+import { useModelSettings } from '@/imago/retained/lib/ai/shared/hooks/useModelSettings';
+import { modelChoiceProvider, type ChatModelChoice } from '@/imago/retained/lib/ai/shared/chat-types';
+import { cn } from '@/imago/retained/lib/utils';
 
 export interface ProviderModelControlsProps {
   provider?: string | null;

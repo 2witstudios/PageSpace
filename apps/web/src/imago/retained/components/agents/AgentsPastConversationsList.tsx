@@ -3,17 +3,17 @@
 import { isAssistantDefaultUnavailable } from '@pagespace/lib/drive-envs/env-contract';
 
 import { useMemo, useState } from 'react';
-import { useRouter } from '@/retained-adapters/navigation';
+import { useRouter } from '@/imago/retained-adapters/navigation';
 import { formatDistanceToNow } from 'date-fns';
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 
-import { fetchWithAuth, post, ApiRequestError } from '@/retained/lib/auth/auth-fetch';
-import { useAgentSurfaceStore } from '@/retained/stores/agents/useAgentSurfaceStore';
-import { useRetainedChatSelection } from '@/retained-adapters/session-selection';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { cn } from '@/retained/lib/utils';
+import { fetchWithAuth, post, ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
+import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
+import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { cn } from '@/imago/retained/lib/utils';
 import EmptyState from './EmptyState';
 import { resolveNavigationTarget, type ClaimableFallback } from './resolveNavigationTarget';
 import { classifySpawnRefusal, claimConflictWorkspaceId } from './spawn-refusal';
@@ -25,7 +25,7 @@ import { isAgentWorkspacesKey } from './panes/workspace-conversations';
 import type {
   PastConversationDTO,
   PastConversationsResponseDTO,
-} from '@/retained/lib/agent-workspaces/past-conversation-dto';
+} from '@/imago/retained/lib/agent-workspaces/past-conversation-dto';
 
 const PAGE_SIZE = 20;
 

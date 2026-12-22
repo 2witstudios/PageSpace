@@ -3,8 +3,8 @@ import { act, type ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { SWRConfig } from 'swr';
-import { click, mount, unmountAll, typeInto } from '@/ui/test-support/dom';
-import type { MessageablePerson } from '@/retained/lib/messages/dm-people';
+import { click, mount, unmountAll, typeInto } from '@/imago/ui/test-support/dom';
+import type { MessageablePerson } from '@/imago/retained/lib/messages/dm-people';
 
 const push = vi.fn();
 const fetchWithAuth = vi.fn();
@@ -12,15 +12,15 @@ const post = vi.fn();
 const refresh = vi.fn(async () => undefined);
 let threads: readonly { id: string; otherUserId: string | null }[] = [];
 
-vi.mock('@/retained-adapters/navigation', () => ({ useRouter: () => ({ push }) }));
-vi.mock('@/retained-adapters/retained-provider', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({
   RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: (url: string) => fetchWithAuth(url),
   post: (url: string, body: unknown) => post(url, body),
 }));
-vi.mock('@/ui/messages/use-messages/use-messages', () => ({
+vi.mock('@/imago/ui/messages/use-messages/use-messages', () => ({
   useDirectThreads: () => ({ threads, error: undefined, isLoading: false, retry: () => undefined, refresh }),
 }));
 

@@ -2,9 +2,9 @@
 
 import { useEffect } from 'react';
 import useSWR from 'swr';
-import { useSocketStore } from '@/retained/stores/useSocketStore';
-import type { CreditsEventPayload } from '@/retained-adapters/ui-contracts';
-import type { SubscriptionTier } from '@/retained/lib/subscription/plans';
+import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import type { CreditsEventPayload } from '@/imago/retained-adapters/ui-contracts';
+import type { SubscriptionTier } from '@/imago/retained/lib/subscription/plans';
 
 /**
  * Client view of `GET /api/credits`. Mirrors the `CreditBalanceSummary` shape from

@@ -1,8 +1,8 @@
 'use client';
 
 import { FileIcon } from 'lucide-react';
-import { formatBytes } from '@/retained/lib/utils';
-import { TreePage } from '@/retained/hooks/usePageTree';
+import { formatBytes } from '@/imago/retained/lib/utils';
+import { TreePage } from '@/imago/retained/hooks/usePageTree';
 
 interface GenericFileViewerProps {
   page: TreePage;

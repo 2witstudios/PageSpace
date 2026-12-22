@@ -1,5 +1,5 @@
 import { taskHref } from '../task-object/task-route';
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import type { ReactNode } from 'react';
 import { Checkbox } from '../../components/checkbox/checkbox';
 import { renderErrorState } from '../../frame/edge-state/edge-state.render';

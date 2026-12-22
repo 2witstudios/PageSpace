@@ -1,6 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useSocket } from './useSocket';
-import type { ActivityEventPayload } from '@/retained-adapters/ui-contracts';
+import type { ActivityEventPayload } from '@/imago/retained-adapters/ui-contracts';
 
 export type ActivityContext = 'drive' | 'page';
 

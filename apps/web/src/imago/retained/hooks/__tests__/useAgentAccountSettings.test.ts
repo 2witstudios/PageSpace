@@ -9,9 +9,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockAttemptStepUp = vi.hoisted(() => vi.fn());
-vi.mock('@/retained/lib/auth/step-up-ceremony', () => ({ attemptStepUp: mockAttemptStepUp }));
+vi.mock('@/imago/retained/lib/auth/step-up-ceremony', () => ({ attemptStepUp: mockAttemptStepUp }));
 
-import { ApiRequestError } from '@/retained/lib/auth/auth-fetch';
+import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
 import { PENDING_ACCOUNT_CHANGE_KEY, sendAccountChange, takePendingAccountChange } from '../useAgentAccountSettings';
 
 const change = { accountId: 'acct_1', method: 'PATCH' as const, url: '/api/agent-accounts/acct_1', body: { allowedOrigins: ['https://a.example.com'] } };

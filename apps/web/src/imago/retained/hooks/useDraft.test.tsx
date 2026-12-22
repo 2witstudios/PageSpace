@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
 const server = vi.hoisted(() => ({ pending: new Map<string, (value: string | null) => void>() }));
-vi.mock('@/retained/lib/draft/draft.io', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/retained/lib/draft/draft.io')>()),
+vi.mock('@/imago/retained/lib/draft/draft.io', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/imago/retained/lib/draft/draft.io')>()),
   fetchDraft: vi.fn((key: string) => new Promise<string | null>((resolve) => server.pending.set(key, resolve))),
   saveDraft: vi.fn(async () => {}),
   deleteDraft: vi.fn(async () => {}),

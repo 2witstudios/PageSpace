@@ -18,6 +18,8 @@ const graphs = ['lib', 'web', 'other'].map(suite => {
   const command = coverageStep.run!.replace('"${filters[@]}"', '"${filters[@]}" --dry=json');
   const result = JSON.parse(execFileSync('bash', ['-c', command], {
     cwd: root, env: { ...process.env, SUITE: suite }, encoding: 'utf8',
+    // The dry run lists every input file, and apps/web alone has thousands.
+    maxBuffer: 64 * 1024 * 1024,
   })) as { tasks: { taskId: string; task: string; command: string }[] };
   return { suite, tasks: result.tasks };
 });
@@ -42,7 +44,7 @@ describe('CI coverage topology', () => {
   });
 
   test('retains processor and all integration checks once, even when coverage fails', () => {
-    for (const name of ['Run processor tests with coverage (Node 22)', 'Run backfill script tests', 'Run packages/db integration suites', 'Run packages/lib integration suites', 'Run apps/imago integration suites', 'Run Infisical store adapter integration suite', 'Run infrastructure tests', 'Check evidence manifest']) {
+    for (const name of ['Run processor tests with coverage (Node 22)', 'Run backfill script tests', 'Run packages/db integration suites', 'Run packages/lib integration suites', 'Run Imago integration suites', 'Run Infisical store adapter integration suite', 'Run infrastructure tests', 'Check evidence manifest']) {
       const step = unit.steps.find(step => step.name === name)!;
       expect(step.if).toContain("matrix.suite == 'other'");
       expect(step.if).toContain('!cancelled()');

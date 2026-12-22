@@ -1,7 +1,7 @@
 // Edge-safe leaf (no imports): apps/web's middleware imports it, so it must
 // never pull in Node-only code.
 
-/** Where Imago is served on PageSpace's own origin (apps/imago's basePath). */
+/** Where Imago is served on PageSpace's own origin (the route folder apps/web/src/app/(imago)/imago). */
 export const IMAGO_BASE_PATH = '/imago';
 
 /** Classic's signed-in home. */
@@ -133,7 +133,7 @@ function imagoRouteFor(segments: readonly string[]): string | null {
  * The Imago URL for a classic /dashboard URL, with its query string kept, or
  * null when the path is not under /dashboard or Imago has no equivalent screen
  * (then the classic URL is the right one to open). The inverse of Imago's
- * `classicPathname` (apps/imago/src/retained-adapters/navigation.ts).
+ * `classicPathname` (apps/web/src/imago/retained-adapters/navigation.ts).
  *
  * Pure. `search` is the raw query string, with or without its leading `?`.
  * The result always starts with `/imago`, so it can never leave the origin.

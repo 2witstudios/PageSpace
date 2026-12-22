@@ -1,15 +1,15 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { useAiUsage, usePageAiUsage } from '@/retained/hooks/useAiUsage';
-import { Progress } from '@/retained/components/ui/progress';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/retained/components/ui/tooltip';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAiUsage, usePageAiUsage } from '@/imago/retained/hooks/useAiUsage';
+import { Progress } from '@/imago/retained/components/ui/progress';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/imago/retained/components/ui/tooltip';
 import { Activity, DollarSign, Database, AlertCircle } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
-import { useSocketStore } from '@/retained/stores/useSocketStore';
-import type { CreditsEventPayload } from '@/retained-adapters/ui-contracts';
-import { getUserFacingModelName } from '@/retained/lib/ai/core/ai-providers-config';
+import { cn } from '@/imago/retained/lib/utils';
+import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import type { CreditsEventPayload } from '@/imago/retained-adapters/ui-contracts';
+import { getUserFacingModelName } from '@/imago/retained/lib/ai/core/ai-providers-config';
 
 interface AiUsageMonitorProps {
   conversationId?: string | null | undefined;

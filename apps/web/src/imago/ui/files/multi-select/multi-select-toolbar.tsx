@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { useApiClient } from '@/api/swr-provider';
-import { RetainedSurface } from '@/retained-adapters/retained-provider';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,7 +13,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/retained/components/ui/alert-dialog';
+} from '@/imago/retained/components/ui/alert-dialog';
 import { ToolbarStrip } from '../../frame/toolbar-strip/toolbar-strip';
 import { bulkTrash } from '../page-actions/page-actions-api';
 import { selectedCountLabel, trashConfirmBody, trashedToast } from './multi-select-model';

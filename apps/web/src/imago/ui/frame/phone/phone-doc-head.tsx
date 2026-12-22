@@ -9,9 +9,9 @@ import { PageHeadDialogs, openAddChild } from '../../files/page-head/page-head-d
 import { usePageTools } from '../../files/page-tools/page-tools';
 import { driveIdOf, isCollaborative } from '../../files/page-head/page-head-model';
 import { usePageTrail } from '../../tasks/use-tasks/use-tasks';
-import { RetainedSurface } from '@/retained-adapters/retained-provider';
-import { PageViewers } from '@/retained/components/common/PageViewers';
-import { usePagePresence } from '@/retained/hooks/usePagePresence';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
+import { PageViewers } from '@/imago/retained/components/common/PageViewers';
+import { usePagePresence } from '@/imago/retained/hooks/usePagePresence';
 import type { Stage } from '../stage/stage';
 import { pageTabOf } from '../tabs/tab-label';
 import { useOpenTabs } from '../tabs/use-open-tabs';

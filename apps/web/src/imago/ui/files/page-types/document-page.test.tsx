@@ -3,17 +3,17 @@ import type { Editor } from '@tiptap/react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount, press, unmountAll } from '../../test-support/dom';
-import { useDocumentManagerStore } from '@/retained/stores/useDocumentManagerStore';
-import { useDocumentStore } from '@/retained/stores/useDocumentStore';
-import { useFindStore } from '@/retained/stores/useFindStore';
-import { getEffectiveBinding } from '@/retained/stores/useHotkeyStore';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
+import { useDocumentStore } from '@/imago/retained/stores/useDocumentStore';
+import { useFindStore } from '@/imago/retained/stores/useFindStore';
+import { getEffectiveBinding } from '@/imago/retained/stores/useHotkeyStore';
 import { DocumentTitle, FindStrip, FormattingStrip, editedAtOf, editedLabel, useFindShortcut } from './document-page';
 
-vi.mock('@/retained/hooks/useMobile', () => ({ useMobile: () => false }));
-vi.mock('@/retained/hooks/useDisplayPreferences', () => ({
+vi.mock('@/imago/retained/hooks/useMobile', () => ({ useMobile: () => false }));
+vi.mock('@/imago/retained/hooks/useDisplayPreferences', () => ({
   useDisplayPreferences: () => ({ preferences: { showCodeToggle: display.showCodeToggle, showTokenCounts: false, defaultMarkdownMode: false } }),
 }));
-vi.mock('@/retained/components/layout/middle-content/content-header/EditableTitle', () => ({
+vi.mock('@/imago/retained/components/layout/middle-content/content-header/EditableTitle', () => ({
   EditableTitle: ({ variant }: { readonly variant?: string }) => <h1 data-variant={variant}>Q4 Launch Plan</h1>,
 }));
 const display = vi.hoisted(() => ({ showCodeToggle: false }));

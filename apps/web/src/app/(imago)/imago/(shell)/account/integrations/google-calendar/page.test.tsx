@@ -5,8 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 const spies = vi.hoisted(() => ({ isOnPrem: vi.fn(), getViewer: vi.fn() }));
 
 vi.mock('@pagespace/lib/deployment-mode', () => ({ isOnPrem: spies.isOnPrem }));
-vi.mock('@/lib/auth/get-viewer', () => ({ getViewer: spies.getViewer }));
-vi.mock('@/retained/app/settings/integrations/google-calendar/page', () => ({
+vi.mock('@/imago/lib/auth/get-viewer', () => ({ getViewer: spies.getViewer }));
+vi.mock('@/imago/retained/app/settings/integrations/google-calendar/page', () => ({
   default: () => <p>google calendar screen</p>,
 }));
 

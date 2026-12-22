@@ -1,7 +1,7 @@
 /**
  * Whole-list paging of GET /tasks, proven against a real Postgres.
  *
- * Clients that need every task of a list (apps/imago's fetchTaskList, which
+ * Clients that need every task of a list (Imago's fetchTaskList, which
  * feeds its Tree, Focus and Board views) page with plain `limit`/`offset`:
  * `?limit=200&offset=0`, then `offset=<tasks so far>` while `hasMore`. The
  * route later gained opt-in `statusGroup` (Active / Completed tabs) and
@@ -78,7 +78,7 @@ const getTasks = async (pageId: string, query: string): Promise<TasksBody> => {
   return response.json();
 };
 
-/** apps/imago's fetchTaskList, request for request. */
+/** Imago's fetchTaskList, request for request. */
 const loadWholeList = async (pageId: string) => {
   const first = await getTasks(pageId, `limit=${PAGE_SIZE}&offset=0`);
   const bodies = [first];

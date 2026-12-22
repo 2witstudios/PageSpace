@@ -1,6 +1,6 @@
 'use client';
 
-import { useMultiSelectStore } from '@/retained/stores/useMultiSelectStore';
+import { useMultiSelectStore } from '@/imago/retained/stores/useMultiSelectStore';
 import type { FileNode } from '../file-model/file-node';
 
 /** Multi-select on: every row carries a checkbox for its page. */

@@ -1,10 +1,10 @@
 import { useRef, useCallback, useEffect } from 'react';
 import useSWR from 'swr';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { fetchWithAuth, post, patch, del } from '@/retained/lib/auth/auth-fetch';
-import type { Workflow } from '@/retained/components/workflows/types';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { fetchWithAuth, post, patch, del } from '@/imago/retained/lib/auth/auth-fetch';
+import type { Workflow } from '@/imago/retained/components/workflows/types';
 import { useSocket } from './useSocket';
-import type { DriveEventPayload } from '@/retained-adapters/ui-contracts';
+import type { DriveEventPayload } from '@/imago/retained-adapters/ui-contracts';
 
 const fetcher = (url: string) => fetchWithAuth(url).then(res => {
   if (!res.ok) throw new Error('Failed to fetch workflows');

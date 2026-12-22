@@ -5,9 +5,9 @@ import { isAssistantDefaultUnavailable } from '@pagespace/lib/drive-envs/env-con
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { Bot, Boxes, Laptop, Plus, SquareTerminal, Zap } from 'lucide-react';
 import { toast } from 'sonner';
-import { useImagoAgents } from '@/ui/chat/use-chat-data/use-chat-data';
-import { imagoPageIdOf } from '@/ui/chat/chat-agents/chat-agents';
-import { useAuth } from '@/retained/hooks/useAuth';
+import { useImagoAgents } from '@/imago/ui/chat/use-chat-data/use-chat-data';
+import { imagoPageIdOf } from '@/imago/ui/chat/chat-agents/chat-agents';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useSWRConfig } from 'swr';
 
 import {
@@ -17,22 +17,22 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
-} from '@/retained/components/ui/command';
-import { ApiRequestError, post } from '@/retained/lib/auth/auth-fetch';
-import { useAgentSurfaceStore } from '@/retained/stores/agents/useAgentSurfaceStore';
-import { useAgentWorkspaceStore } from '@/retained/stores/agent-workspace/useAgentWorkspaceStore';
-import { useDriveEnvs, driveEnvsKey } from '@/retained/hooks/drive-envs/useDriveEnvs';
-import { reportDriveEnvWriteFailure } from '@/retained/hooks/drive-envs/drive-env-writes';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { canManageDrive } from '@/retained/hooks/usePermissions';
+} from '@/imago/retained/components/ui/command';
+import { ApiRequestError, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
+import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
+import { useDriveEnvs, driveEnvsKey } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
+import { reportDriveEnvWriteFailure } from '@/imago/retained/hooks/drive-envs/drive-env-writes';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { canManageDrive } from '@/imago/retained/hooks/usePermissions';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
-import { useEditingSession } from '@/retained/stores/useEditingSession';
-import type { DriveWithAgents } from '@/retained/hooks/page-agents/usePageAgents';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
+import type { DriveWithAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
 import { MAX_DRIVE_ENV_LABEL_LENGTH, MAX_DRIVE_ENV_NAME_LENGTH, type DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
 import { DEFAULT_ACCESS_LEVEL, type AccessLevel } from '@pagespace/lib/env-bridge/access-level';
 import { AccessLevelChoice } from '@pagespace/lib/env-bridge/access-level-row';
 import { canSelectAssistantEnvironment } from '@pagespace/lib/permissions/local-environment-access';
-import { openComputerSetup } from '@/retained/lib/open-computer-setup';
+import { openComputerSetup } from '@/imago/retained/lib/open-computer-setup';
 import { LocalEnvEnrollmentPanel, type LocalEnvEnrollmentIssue } from './LocalEnvEnrollment';
 
 export type SpawnKind = 'agent' | 'shell' | 'assistant';

@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useUIStore } from '@/retained/stores/useUIStore';
+import { useUIStore } from '@/imago/retained/stores/useUIStore';
 
 /**
  * Hook for managing page tree expansion and scroll state.

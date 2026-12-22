@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useAppStateRecovery } from '@/retained/hooks/useAppStateRecovery';
+import { useAppStateRecovery } from '@/imago/retained/hooks/useAppStateRecovery';
 
 export interface UseResumeBootstrapOptions {
   /** Re-bootstrap this surface's channel(s): a live stream resumes visibly; a finished one is absent, and reload covers it. */

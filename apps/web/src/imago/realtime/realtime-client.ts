@@ -12,8 +12,8 @@
 // fetches a new token through `auth` again.
 
 import { io, type ManagerOptions, type SocketOptions } from 'socket.io-client';
-import { getBrowserApiClient } from '@/api/client';
-import { ApiError } from '@/api/errors';
+import { getBrowserApiClient } from '@/imago/api/client';
+import { ApiError } from '@/imago/api/errors';
 import { fetchSocketToken } from './socket-token';
 
 /** The part of a socket.io Socket imago uses; tests stand a fake in for it. */

@@ -110,7 +110,7 @@ describe('task detail classes', () => {
   });
 
   test('every class resolves against the theme', async () => {
-    const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../app');
+    const appDir = join(dirname(fileURLToPath(import.meta.url)), '../../../../app/(imago)');
     const groups = ['todo', 'in_progress', 'done'] as const;
     const lists = [
       ...Object.values(detail).filter((value): value is string => typeof value === 'string'),

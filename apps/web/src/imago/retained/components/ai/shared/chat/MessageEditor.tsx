@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Button } from '@/retained/components/ui/button';
-import { Textarea } from '@/retained/components/ui/textarea';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Textarea } from '@/imago/retained/components/ui/textarea';
 import { Loader2, Check, X } from 'lucide-react';
 
 interface MessageEditorProps {

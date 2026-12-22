@@ -3,11 +3,11 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/retained/components/ui/button';
-import { orgReadyForSetup } from '@/retained/lib/orgs/create-org-flow';
-import { clearPendingSetup, loadPendingSetup, type PendingOrgSetup } from '@/retained/lib/orgs/pending-setup';
-import { runOrgSetup } from '@/retained/lib/orgs/run-org-setup';
-import { useAuthStore } from '@/retained/stores/useAuthStore';
+import { Button } from '@/imago/retained/components/ui/button';
+import { orgReadyForSetup } from '@/imago/retained/lib/orgs/create-org-flow';
+import { clearPendingSetup, loadPendingSetup, type PendingOrgSetup } from '@/imago/retained/lib/orgs/pending-setup';
+import { runOrgSetup } from '@/imago/retained/lib/orgs/run-org-setup';
+import { useAuthStore } from '@/imago/retained/stores/useAuthStore';
 import type { OrgBillingNotice } from '@pagespace/lib/organizations/status-core';
 
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;

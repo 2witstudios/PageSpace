@@ -21,7 +21,7 @@ import {
   type ChannelInputRef,
   type ChannelInputSendOptions,
   type FileAttachment,
-} from '@/retained/components/layout/middle-content/page-views/channel/ChannelInput';
+} from '@/imago/retained/components/layout/middle-content/page-views/channel/ChannelInput';
 
 export type MessageInputSource = 'channel' | 'dm';
 

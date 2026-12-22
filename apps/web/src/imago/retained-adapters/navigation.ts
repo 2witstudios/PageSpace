@@ -1,9 +1,11 @@
 'use client';
 
 import { useMemo } from 'react';
-import { IMAGO_BASE_PATH, signInOrigin } from '@/lib/auth/sign-in-url';
-import { useRouter as useNextRouter, usePathname as useNextPathname } from 'next/navigation';
-export { useParams, useSearchParams, notFound, redirect, useSelectedLayoutSegment, useSelectedLayoutSegments } from 'next/navigation';
+import { IMAGO_BASE_PATH } from '@/imago/routing/base-path';
+import { useRouter as useNextRouter, usePathname as useNextPathname } from '@/imago/routing/navigation';
+export { useParams, useSearchParams, useSelectedLayoutSegment, useSelectedLayoutSegments } from '@/imago/routing/navigation';
+export { redirect } from '@/imago/routing/redirect';
+export { notFound } from 'next/navigation';
 
 /** The single-screen drive tools, whose screen lives at /<drive>/<tool>/view. The Console opens a session by its query instead. */
 const screenTools = ['calendar', 'workflows', 'activity', 'trash'];
@@ -50,9 +52,9 @@ const isPublicAuth = (href: string): boolean => {
   return path === '/auth' || path.startsWith('/auth/');
 };
 
-/** Public auth belongs to classic, outside Next's Imago basePath. */
+/** Public auth lives outside /imago. */
 export function retainedRouterHref(href: string, origin: string): string {
-  if (isPublicAuth(href)) return new URL(href, process.env.NEXT_PUBLIC_WEB_APP_URL || signInOrigin(origin)).href;
+  if (isPublicAuth(href)) return new URL(href, origin).href;
   return imagoHref(href);
 }
 

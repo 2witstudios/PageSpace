@@ -1,5 +1,5 @@
-import { purgePendingSetups } from '@/retained/lib/orgs/pending-setup';
-import { useOrgReauthStore } from '@/retained/stores/useOrgReauthStore';
+import { purgePendingSetups } from '@/imago/retained/lib/orgs/pending-setup';
+import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
 import { SIGN_IN_PATH } from './sign-in-url';
 
 /**

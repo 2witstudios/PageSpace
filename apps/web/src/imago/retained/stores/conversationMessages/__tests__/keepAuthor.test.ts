@@ -4,9 +4,9 @@ import type { UIMessage } from 'ai';
 import { applyConfirmedMessage } from '../applyConfirmedMessage';
 import { applyRemoteUserMessage } from '../applyRemoteUserMessage';
 import { replayPendingMutations } from '../replayPendingMutations';
-import { isOwnMessage, withRemoteAuthor } from '@/retained/components/ai/shared/chat/message-author';
+import { isOwnMessage, withRemoteAuthor } from '@/imago/retained/components/ai/shared/chat/message-author';
 import { forgetComposedHere, noteComposedHere, wasComposedHere } from '../composedHere';
-import { useConversationMessagesStore } from '@/retained/stores/useConversationMessagesStore';
+import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
 
 type Authored = UIMessage & { userId?: string | null; userName?: string | null; userAccountType?: string | null };
 

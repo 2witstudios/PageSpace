@@ -1,7 +1,7 @@
 // The trash routes apps/web already has, called through imago's API client:
 // the session cookie on every request, the CSRF token on every write.
 
-import type { ApiClient } from '@/api/client';
+import type { ApiClient } from '@/imago/api/client';
 import type { TrashPage } from './trash-model';
 
 const segment = encodeURIComponent;

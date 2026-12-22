@@ -6,7 +6,7 @@ import { TrashPane } from './trash-pane';
 
 const nav = vi.hoisted(() => ({ pathname: '/d1/trash', search: '' }));
 
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => nav.pathname,
   useSearchParams: () => new URLSearchParams(nav.search),

@@ -1,4 +1,4 @@
-import { Alert, AlertDescription } from "@/retained/components/ui/alert";
+import { Alert, AlertDescription } from "@/imago/retained/components/ui/alert";
 import { Info } from "lucide-react";
 
 /** What account deletion does about Sign in with Apple — from GET /api/account/apple-sign-in. */

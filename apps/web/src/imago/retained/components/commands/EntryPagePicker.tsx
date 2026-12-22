@@ -1,13 +1,13 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/retained/components/ui/popover';
-import { Button } from '@/retained/components/ui/button';
-import { MentionPickerPanel } from '@/retained/components/mentions/MentionPicker';
-import type { MentionSuggestion, PageMentionData } from '@/retained/types/mentions';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useDriveStore } from '@/retained/hooks/useDrive';
-import { cn } from '@/retained/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
+import { Button } from '@/imago/retained/components/ui/button';
+import { MentionPickerPanel } from '@/imago/retained/components/mentions/MentionPicker';
+import type { MentionSuggestion, PageMentionData } from '@/imago/retained/types/mentions';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { cn } from '@/imago/retained/lib/utils';
 import { FileText, X, ChevronsUpDown } from 'lucide-react';
 
 export interface EntryPageSelection {

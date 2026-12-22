@@ -1,5 +1,5 @@
 import useSWR from 'swr';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import type { ModelSettings } from '../chat-types';
 
 async function fetchModelSettings(url: string): Promise<ModelSettings> {

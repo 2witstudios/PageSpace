@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useRef, type ButtonHTMLAttributes, type ReactElement, type ReactNode, type Ref } from 'react';
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import * as RadixMenu from '@radix-ui/react-dropdown-menu';
 import { renderIcon } from '../icon/icon.render';
 import { popoverContentClass } from '../popover/popover-class';

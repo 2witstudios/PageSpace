@@ -1,4 +1,4 @@
-import { appendPart as appendPartPure } from '@/retained/lib/ai/streams/appendPart';
+import { appendPart as appendPartPure } from '@/imago/retained/lib/ai/streams/appendPart';
 import type { PendingStream, PendingStreamsMap } from './applyAddStream';
 
 export interface ApplyAppendPartEvent {

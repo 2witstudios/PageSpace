@@ -47,11 +47,11 @@
 
 import { Globe } from 'lucide-react';
 
-import { cn } from '@/retained/lib/utils';
-import { useDevPreviewCapability } from '@/retained/hooks/dev-preview/useDevPreviewCapability';
-import { useDevPreviewStatus } from '@/retained/hooks/dev-preview/useDevPreviewStatus';
-import { useAgentWorkspaceStore } from '@/retained/stores/agent-workspace/useAgentWorkspaceStore';
-import { useAgentSurfaceStore } from '@/retained/stores/agents/useAgentSurfaceStore';
+import { cn } from '@/imago/retained/lib/utils';
+import { useDevPreviewCapability } from '@/imago/retained/hooks/dev-preview/useDevPreviewCapability';
+import { useDevPreviewStatus } from '@/imago/retained/hooks/dev-preview/useDevPreviewStatus';
+import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
+import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
 import { devPreviewAffordanceText, devPreviewAffordanceVerb, shouldShowDevPreviewAffordance } from './dev-preview-copy';
 
 /** The affordance polls slowly: a dev server coming up is a seconds-scale event, and every tick is a control-plane read. */

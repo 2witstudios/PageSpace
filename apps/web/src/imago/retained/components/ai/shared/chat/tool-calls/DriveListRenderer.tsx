@@ -1,9 +1,9 @@
 'use client';
 
 import React, { memo } from 'react';
-import { useRouter } from '@/retained-adapters/navigation';
+import { useRouter } from '@/imago/retained-adapters/navigation';
 import { HardDrive, ExternalLink, Users, Lock } from 'lucide-react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 
 export interface DriveInfo {
   id: string;

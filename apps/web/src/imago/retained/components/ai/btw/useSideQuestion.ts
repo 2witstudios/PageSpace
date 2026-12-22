@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
-import { useStreamingRegistration } from '@/retained/lib/ai/shared';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useStreamingRegistration } from '@/imago/retained/lib/ai/shared';
 
 /**
  * Extract the question from a `/btw question` composer line, or null when the

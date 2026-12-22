@@ -3,15 +3,15 @@ import type { ReactNode } from 'react';
 import { act } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 
-vi.mock('@/retained-adapters/retained-provider', () => ({
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({
   RetainedSurface: ({ children }: { children: ReactNode }) => <div data-retained="">{children}</div>,
 }));
-vi.mock('@/retained/components/layout/left-sidebar/AgentsSidebar', () => ({ default: () => <div data-agents-sidebar="" /> }));
+vi.mock('@/imago/retained/components/layout/left-sidebar/AgentsSidebar', () => ({ default: () => <div data-agents-sidebar="" /> }));
 
 const { ConsolePane } = await import('./console-pane');
-const { useAgentSurfaceStore } = await import('@/retained/stores/agents/useAgentSurfaceStore');
+const { useAgentSurfaceStore } = await import('@/imago/retained/stores/agents/useAgentSurfaceStore');
 const { getUiState } = await import('../../store/store');
 const { dispatch, transactions } = await import('../../store/transactions');
 

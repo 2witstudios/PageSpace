@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { render, screen } from '@testing-library/react';
 import { describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 
 const state = vi.hoisted(() => ({ channel: 'apple' as 'apple' | 'stripe' | 'none' }));
 
-vi.mock('@/retained-adapters/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock('@/retained/hooks/useBillingVisibility', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   useBillingVisibility: () => ({ channel: state.channel, showBilling: state.channel === 'stripe', showPurchases: state.channel !== 'none' }),
 }));
 

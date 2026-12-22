@@ -5,7 +5,7 @@ import {
   type SheetExternalReferenceToken,
 } from '@pagespace/lib/sheets/sheet';
 import { PageType } from '@pagespace/lib/utils/enums';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import type { ExternalSheetState } from '../core/references';
 
 /**

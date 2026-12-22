@@ -11,14 +11,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/retained/components/ui/dialog';
-import { Button } from '@/retained/components/ui/button';
-import { Label } from '@/retained/components/ui/label';
-import { Switch } from '@/retained/components/ui/switch';
-import { fetchWithAuth, put, del } from '@/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/retained/stores/useEditingStore';
-import { useEditingSession } from '@/retained/stores/useEditingSession';
-import { AgentTriggerSection } from '@/retained/components/agent-triggers/AgentTriggerSection';
+} from '@/imago/retained/components/ui/dialog';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Label } from '@/imago/retained/components/ui/label';
+import { Switch } from '@/imago/retained/components/ui/switch';
+import { fetchWithAuth, put, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
+import { AgentTriggerSection } from '@/imago/retained/components/agent-triggers/AgentTriggerSection';
 
 type TriggerType = 'due_date' | 'completion';
 

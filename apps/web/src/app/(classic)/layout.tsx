@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Geist, Geist_Mono } from "next/font/google";
-import "./globals.css";
+import "../globals.css";
 import "@/styles/editor-readonly.css";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { THEME_COOKIE_NAME } from "@/lib/theme-cookie";
@@ -11,6 +11,7 @@ import { DeepLinkHandler } from "@/components/DeepLinkHandler";
 import { TimezoneSync } from "@/components/providers/TimezoneSync";
 import ConsentProvider from "@/components/providers/ConsentProvider";
 import { Toaster } from "@/components/ui/sonner";
+import { getDeploymentMode } from "@pagespace/lib/deployment-mode";
 import { getRequestNonce } from "@/lib/request-nonce";
 import { POINTER_CAPABILITY_SCRIPT } from "@/lib/pointer-capability";
 
@@ -97,6 +98,7 @@ export default async function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
+      data-deployment-mode={getDeploymentMode()}
       className={initialTheme === "dark" ? "dark" : undefined}
     >
       <body

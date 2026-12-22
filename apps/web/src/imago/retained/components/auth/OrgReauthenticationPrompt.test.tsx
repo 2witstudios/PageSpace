@@ -19,16 +19,16 @@ vi.mock('swr', async (importOriginal) => ({
   useSWRConfig: () => ({ mutate: mocks.mutate }),
 }));
 vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
-vi.mock('@/retained/lib/auth/session-reauthentication', () => ({
+vi.mock('@/imago/retained/lib/auth/session-reauthentication', () => ({
   reauthenticateCurrentSession: mocks.reauth,
   completeEmailedReauthentication: mocks.complete,
 }));
-vi.mock('@/retained/hooks/useDrive', () => ({
+vi.mock('@/imago/retained/hooks/useDrive', () => ({
   useDriveStore: (select: (s: { fetchDrives: typeof mocks.fetchDrives }) => unknown) => select({ fetchDrives: mocks.fetchDrives }),
 }));
 
 import { OrgReauthenticationPrompt, orgRequirements } from './OrgReauthenticationPrompt';
-import { useOrgReauthStore } from '@/retained/stores/useOrgReauthStore';
+import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
 
 afterEach(cleanup);
 

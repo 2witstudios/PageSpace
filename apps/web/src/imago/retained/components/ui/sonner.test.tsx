@@ -4,7 +4,7 @@ import { render, screen, act, cleanup, waitFor } from "@testing-library/react"
 import { toast } from "sonner"
 import { Toaster } from "./sonner"
 
-vi.mock("@/retained-adapters/theme", () => ({
+vi.mock("@/imago/retained-adapters/theme", () => ({
   useTheme: () => ({ theme: "light" }),
 }))
 

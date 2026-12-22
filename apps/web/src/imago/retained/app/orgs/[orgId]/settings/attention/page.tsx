@@ -5,12 +5,12 @@ import { useSWRConfig } from 'swr';
 import { Bot, Link2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { OrgPolicies } from '@pagespace/lib/organizations/policies-core';
-import { Avatar, AvatarFallback } from '@/retained/components/ui/avatar';
-import { Button } from '@/retained/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/retained/components/ui/select';
-import { useOrgAdminRead } from '@/retained/hooks/useOrgs';
-import { OrgBadge } from '@/retained/components/orgs/OrgBadge';
-import { OrgSettingsShell, PausedWhileUnpaid, type OrgSettingsContext } from '@/retained/components/orgs/OrgSettingsShell';
+import { Avatar, AvatarFallback } from '@/imago/retained/components/ui/avatar';
+import { Button } from '@/imago/retained/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
+import { OrgBadge } from '@/imago/retained/components/orgs/OrgBadge';
+import { OrgSettingsShell, PausedWhileUnpaid, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
 import {
   decideGuestApproval,
   deleteAutomation,
@@ -22,9 +22,9 @@ import {
   type OrgDriveDirectoryEntry,
   type OrgMember,
   type OwnerLeftAutomation,
-} from '@/retained/lib/orgs/org-api';
-import { guestRequestCopy } from '@/retained/lib/orgs/org-attention';
-import { orgErrorMessage } from '@/retained/lib/orgs/org-error-copy';
+} from '@/imago/retained/lib/orgs/org-api';
+import { guestRequestCopy } from '@/imago/retained/lib/orgs/org-attention';
+import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
 
 const GUEST_POLICY_WORDS: Record<OrgPolicies['guests'], string> = { on: 'On', approve: 'Admins approve', off: 'Off' };
 const KIND_WORDS: Record<OwnerLeftAutomation['kind'], string> = { workflow: 'Workflow', page_webhook: 'Page webhook' };

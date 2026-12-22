@@ -29,7 +29,7 @@ This spec describes the **perfected end state**. Implementation lands in phases;
 
 ### Exposure gating (launch)
 
-- **Given** a user whose `role !== 'admin'` (same check as `apps/web/src/app/settings/page.tsx` `isAdmin`), **should** see no command *authoring or invoking* UI: no picker on `/`, no Commands settings pages, no Commands drive tab. `/` types as a literal character.
+- **Given** a user whose `role !== 'admin'` (same check as `apps/web/src/app/(classic)/settings/page.tsx` `isAdmin`), **should** see no command *authoring or invoking* UI: no picker on `/`, no Commands settings pages, no Commands drive tab. `/` types as a literal character.
 - **Given** a non-admin viewing a message that contains a chip (which will occur whenever a gated-launch admin posts into a shared channel/DM), **should** see the chip rendered normally per §5 — never the raw `/[Label](commandId:command)` serialization. Gating hides authoring/invoking surfaces; it never degrades rendering of already-sent messages.
 - **Given** an admin user, **should** see the full feature.
 - **Given** the gate widens later, **should** require no UX change — gating is a visibility switch only.
@@ -91,7 +91,7 @@ Deltas from mentions: **no tabs**, and **no inner search input on trigger-opened
 
 ### 1.6 Shadow indicator
 
-- **Given** a command that is shadowed for this user in this drive (e.g. a drive `/foo` shadowed by the user's personal `/foo`), **should** render the row dimmed (`opacity-60`, matching the disabled-card treatment in `apps/web/src/app/settings/personalization/page.tsx:152`), with an indicator icon + tooltip: **"Shadowed by your personal command /{trigger}. The personal command runs instead."** (or **"Shadowed by the built-in command /{trigger}…"** as appropriate).
+- **Given** a command that is shadowed for this user in this drive (e.g. a drive `/foo` shadowed by the user's personal `/foo`), **should** render the row dimmed (`opacity-60`, matching the disabled-card treatment in `apps/web/src/app/(classic)/settings/personalization/page.tsx:152`), with an indicator icon + tooltip: **"Shadowed by your personal command /{trigger}. The personal command runs instead."** (or **"Shadowed by the built-in command /{trigger}…"** as appropriate).
 - **Given** a shadowed row is selected anyway, **should** insert the **winning** command's chip (resolution always follows precedence; the picker never lets you bypass it).
 
 ### 1.7 Keyboard navigation
@@ -142,9 +142,9 @@ Mirrors the mention tracker's overlap-removal model (`useMentionTracker.ts` `upd
 
 ## 3. Settings — Personal Commands
 
-**Location:** Settings → **AI Settings** → **Commands** — a new entry in the "AI Settings" section of the settings hub (`apps/web/src/app/settings/page.tsx:82-100`), sibling of Personalization, at route `/settings/commands`. Hub row: icon `SlashSquare` (lucide), title **"Commands"**, description **"Register pages as slash commands for AI"**.
+**Location:** Settings → **AI Settings** → **Commands** — a new entry in the "AI Settings" section of the settings hub (`apps/web/src/app/(classic)/settings/page.tsx:82-100`), sibling of Personalization, at route `/settings/commands`. Hub row: icon `SlashSquare` (lucide), title **"Commands"**, description **"Register pages as slash commands for AI"**.
 
-**Layout conventions** mirror `apps/web/src/app/settings/personalization/page.tsx`: `container max-w-4xl mx-auto py-10 px-10 space-y-8`, ghost "Back to Settings" button, `h1` with icon, `Card` sections, `sonner` toasts, SWR + auth-redirect loading states (`Loader2` spinner page while loading).
+**Layout conventions** mirror `apps/web/src/app/(classic)/settings/personalization/page.tsx`: `container max-w-4xl mx-auto py-10 px-10 space-y-8`, ghost "Back to Settings" button, `h1` with icon, `Card` sections, `sonner` toasts, SWR + auth-redirect loading states (`Loader2` spinner page while loading).
 
 ### 3.1 List
 
@@ -184,7 +184,7 @@ All errors render inline beneath their field in destructive text. Exact copy in 
 
 ## 4. Settings — Drive Commands Tab
 
-**Location:** a new **"Commands"** item in drive settings (`apps/web/src/app/dashboard/[driveId]/settings/`), following the drive settings hub conventions (`SettingsRow` sections, same skeleton/loading patterns as `settings/page.tsx` there). Route: `/dashboard/[driveId]/settings/commands`.
+**Location:** a new **"Commands"** item in drive settings (`apps/web/src/app/(classic)/dashboard/[driveId]/settings/`), following the drive settings hub conventions (`SettingsRow` sections, same skeleton/loading patterns as `settings/page.tsx` there). Route: `/dashboard/[driveId]/settings/commands`.
 
 ### 4.1 Access
 

@@ -2,9 +2,9 @@
 
 import React from 'react';
 import { formatDistanceToNow } from 'date-fns';
-import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
-import { cn } from '@/retained/lib/utils';
-import { AgentBadge } from '@/retained/components/shared/AgentBadge';
+import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { cn } from '@/imago/retained/lib/utils';
+import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
 import { RichText, addHardLineBreaks } from './RichText';
 import type { QuotedMessageSnapshot } from '@pagespace/lib/services/quote-enrichment';
 

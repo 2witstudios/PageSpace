@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 
 export const MIN_SCALE = 0.5;
 export const MAX_SCALE = 3;

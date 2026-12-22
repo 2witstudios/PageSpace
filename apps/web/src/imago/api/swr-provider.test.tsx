@@ -38,7 +38,7 @@ const countingClient = () => {
       return Response.json({ url: input });
     },
     navigate: () => {},
-    location: () => ({ origin: 'http://localhost:3006', pathname: '/imago' }),
+    location: () => ({ pathname: '/imago' }),
     refreshSession: async () => false,
   });
   return { client, requests, count: (url: string) => requests.filter((r) => r === url).length };

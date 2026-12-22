@@ -1,8 +1,8 @@
 // The folder browser's writes, through the same apps/web routes classic's
 // row menu calls: rename and trash a page, and upload files into a folder.
 
-import type { ApiClient } from '@/api/client';
-import { uploadFileToS3 } from '@/retained/lib/upload/orchestrator';
+import type { ApiClient } from '@/imago/api/client';
+import { uploadFileToS3 } from '@/imago/retained/lib/upload/orchestrator';
 
 /** PATCH /api/pages/[pageId] with the new title, as classic's Rename does. */
 export const renamePage = (client: ApiClient, pageId: string, title: string): Promise<unknown> =>

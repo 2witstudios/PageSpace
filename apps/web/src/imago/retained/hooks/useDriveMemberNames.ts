@@ -1,7 +1,7 @@
 'use client';
 
 import useSWR from 'swr';
-import { fetchWithAuth } from '@/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 interface MemberRow {
   userId: string;

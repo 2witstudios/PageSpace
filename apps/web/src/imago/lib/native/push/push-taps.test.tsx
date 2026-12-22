@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { act, cleanup, render } from '@testing-library/react';
 import useSWR, { SWRConfig } from 'swr';
-import { NOTIFICATION_COUNT } from '@/ui/frame/rail/notification-count';
+import { NOTIFICATION_COUNT } from '@/imago/ui/frame/rail/notification-count';
 
 const spies = vi.hoisted(() => ({
   push: vi.fn(),
@@ -12,8 +12,8 @@ const spies = vi.hoisted(() => ({
   fetcher: vi.fn(async (_key: string) => ({ count: 3 })),
 }));
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: spies.push }) }));
-vi.mock('@/retained/stores/useNotificationStore', () => ({
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: spies.push }) }));
+vi.mock('@/imago/retained/stores/useNotificationStore', () => ({
   useNotificationStore: (select: (state: { handleNotificationRead: typeof spies.read }) => unknown) =>
     select({ handleNotificationRead: spies.read }),
 }));

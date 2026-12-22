@@ -1,9 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
-import { MentionSuggestion, MentionType } from '@/retained/types/mentions';
+import { MentionSuggestion, MentionType } from '@/imago/retained/types/mentions';
 import { useSuggestionCore } from './useSuggestionCore';
-import { useSuggestionContext } from '@/retained/components/providers/SuggestionProvider';
-import { positioningService, Position } from '@/retained/services/positioningService';
-import { MentionFormatter, MentionFormatType } from '@/retained/lib/mentions/mentionConfig';
+import { useSuggestionContext } from '@/imago/retained/components/providers/SuggestionProvider';
+import { positioningService, Position } from '@/imago/retained/services/positioningService';
+import { MentionFormatter, MentionFormatType } from '@/imago/retained/lib/mentions/mentionConfig';
 
 export interface UseSuggestionProps {
   inputRef: React.RefObject<HTMLTextAreaElement | HTMLInputElement | null>;

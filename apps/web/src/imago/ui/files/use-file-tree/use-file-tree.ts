@@ -12,9 +12,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { useApiClient } from '@/api/swr-provider';
-import { ApiError } from '@/api/errors';
-import { useDriveRoom, useSocketEvent } from '@/realtime/realtime-provider';
+import { useApiClient } from '@/imago/api/swr-provider';
+import { ApiError } from '@/imago/api/errors';
+import { useDriveRoom, useSocketEvent } from '@/imago/realtime/realtime-provider';
 import { getUiState, useUiState } from '../../store/store';
 import { dispatch, transactions } from '../../store/transactions';
 import { fileNodesFrom } from '../file-model/from-api';

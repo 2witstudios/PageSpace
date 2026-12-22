@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { PageToolsMenu } from '../page-tools/page-tools';
-import { useDriveStore } from '@/retained/hooks/useDrive';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 
 const state = vi.hoisted(() => ({
   client: { apiFetch: vi.fn(), apiStream: vi.fn() },
@@ -11,8 +11,8 @@ const state = vi.hoisted(() => ({
   toast: { loading: vi.fn(() => 'id'), success: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock('@/api/swr-provider', () => ({ useApiClient: () => state.client }));
-vi.mock('@/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
+vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => state.client }));
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
 vi.mock('sonner', () => ({ toast: state.toast }));
 vi.mock('swr', () => ({
   default: (key: string) => ({ data: key === '/api/user/favorites' ? state.favorites : undefined }),

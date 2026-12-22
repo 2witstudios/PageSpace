@@ -1,4 +1,4 @@
-import type { TreePage } from "@/retained/hooks/usePageTree";
+import type { TreePage } from "@/imago/retained/hooks/usePageTree";
 import { findNodeAndParent } from "./tree-utils";
 
 /**

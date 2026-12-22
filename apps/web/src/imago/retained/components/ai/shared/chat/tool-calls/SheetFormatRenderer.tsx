@@ -1,12 +1,12 @@
 'use client';
 
 import React, { memo } from 'react';
-import { usePageNavigation } from '@/retained/hooks/usePageNavigation';
+import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 import { Table2, ExternalLink, Paintbrush } from 'lucide-react';
 import { normalizeHex, regionTheme } from '@pagespace/lib/sheets/sheet';
-import { describeCondition } from '@/retained/components/layout/middle-content/page-views/sheet/core/rule-presets';
-import type { FormatOpInput, RegionInput, RuleInput } from '@/retained-adapters/ui-contracts';
-import { cn } from '@/retained/lib/utils';
+import { describeCondition } from '@/imago/retained/components/layout/middle-content/page-views/sheet/core/rule-presets';
+import type { FormatOpInput, RegionInput, RuleInput } from '@/imago/retained-adapters/ui-contracts';
+import { cn } from '@/imago/retained/lib/utils';
 
 /**
  * SheetFormatRenderer — what `format_sheet` / `set_conditional_format` did.

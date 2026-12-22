@@ -1,6 +1,6 @@
-import '@/retained/test/setup';
-import { getUiState, setUiState } from '@/ui/store/store';
-import { createInitialState } from '@/ui/store/state';
+import '@/imago/retained/test/setup';
+import { getUiState, setUiState } from '@/imago/ui/store/store';
+import { createInitialState } from '@/imago/ui/store/state';
 // @vitest-environment jsdom
 /**
  * SessionChat Component Tests — Phase 6.
@@ -14,9 +14,9 @@ import { createInitialState } from '@/ui/store/state';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { FileUIPart } from 'ai';
-import type { ImageAttachment } from '@/retained/lib/ai/shared/hooks/useImageAttachments';
-import type { AgentInfo } from '@/retained/types/agent';
-import { useAskUserAnswerContext } from '@/retained/components/ai/shared/chat/ask-user/AskUserAnswerContext';
+import type { ImageAttachment } from '@/imago/retained/lib/ai/shared/hooks/useImageAttachments';
+import type { AgentInfo } from '@/imago/retained/types/agent';
+import { useAskUserAnswerContext } from '@/imago/retained/components/ai/shared/chat/ask-user/AskUserAnswerContext';
 
 const chatState = vi.hoisted(() => ({
   current: {} as Record<string, unknown>,
@@ -26,7 +26,7 @@ vi.mock('../useAgentSessionChat', () => ({
   useAgentSessionChat: vi.fn(() => chatState.current),
 }));
 
-vi.mock('@/retained/components/ai/shared/chat/ChatMessagesArea', () => ({
+vi.mock('@/imago/retained/components/ai/shared/chat/ChatMessagesArea', () => ({
   ChatMessagesArea: () => {
     const ctx = useAskUserAnswerContext();
     return <div data-testid="chat-messages-area" data-ask-user-ctx={ctx ? 'present' : 'absent'} />;
@@ -34,25 +34,25 @@ vi.mock('@/retained/components/ai/shared/chat/ChatMessagesArea', () => ({
 }));
 
 const imageState = vi.hoisted(() => ({ attachments: [] as ImageAttachment[], files: [] as FileUIPart[], remove: vi.fn() }));
-vi.mock('@/retained-adapters/chat-attachments', () => ({ useChatAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, restoreFiles: vi.fn(), getFilesForSend: () => imageState.files }) }));
+vi.mock('@/imago/retained-adapters/chat-attachments', () => ({ useChatAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, restoreFiles: vi.fn(), getFilesForSend: () => imageState.files }) }));
 // A pane's draft is classic's useDraft: localStorage here, with the server sync stubbed.
-vi.mock('@/retained/lib/draft/draft.io', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/retained/lib/draft/draft.io')>()),
+vi.mock('@/imago/retained/lib/draft/draft.io', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/imago/retained/lib/draft/draft.io')>()),
   fetchDraft: vi.fn(async () => null),
   saveDraft: vi.fn(async () => {}),
   deleteDraft: vi.fn(async () => {}),
 }));
 // A pane's own attachments (classic's useImageAttachments) read the same fixture, so the composer wiring holds either way.
-vi.mock('@/retained/lib/ai/shared/hooks/useImageAttachments', () => ({ useImageAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, restoreFiles: vi.fn(), getFilesForSend: () => imageState.files }) }));
+vi.mock('@/imago/retained/lib/ai/shared/hooks/useImageAttachments', () => ({ useImageAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, restoreFiles: vi.fn(), getFilesForSend: () => imageState.files }) }));
 const sidebarContent = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
-vi.mock('@/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab', () => ({
+vi.mock('@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab', () => ({
   SidebarMessagesContent: (props: Record<string, unknown>) => {
     sidebarContent.props = props;
     return <div data-testid="sidebar-messages-content" />;
   },
 }));
 
-vi.mock('@/retained/components/ai/chat/input', () => ({
+vi.mock('@/imago/retained/components/ai/chat/input', () => ({
   ChatInput: ({
     value,
     onChange,
@@ -93,7 +93,7 @@ vi.mock('@/retained/components/ai/chat/input', () => ({
   ),
 }));
 
-vi.mock('@/retained/components/ai/shared/chat', () => ({
+vi.mock('@/imago/retained/components/ai/shared/chat', () => ({
   UndoAiChangesDialog: () => null,
 }));
 
@@ -112,18 +112,18 @@ vi.mock('../useAssistantSessionChat', () => ({
 }));
 
 const assistantModel = vi.hoisted(() => ({ pageId: null as string | null, currentModel: 'claude-sonnet-5', loadSettings: vi.fn(async () => {}) }));
-vi.mock('@/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoPageId: () => assistantModel.pageId }));
-vi.mock('@/retained/stores/useAssistantSettingsStore', () => ({
+vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoPageId: () => assistantModel.pageId }));
+vi.mock('@/imago/retained/stores/useAssistantSettingsStore', () => ({
   useAssistantSettingsStore: (selector: (state: unknown) => unknown) => selector(assistantModel),
 }));
 
-vi.mock('@/retained/components/ai/shared/chat/ChatErrorBanner', () => ({
+vi.mock('@/imago/retained/components/ai/shared/chat/ChatErrorBanner', () => ({
   ChatErrorBanner: ({ cause }: { cause: unknown }) =>
     cause ? <div data-testid="chat-error-banner" /> : null,
 }));
 
 import SessionChat from '../SessionChat';
-import { ChatColumnProvider } from '@/retained/components/ai/shared/chat/chat-column';
+import { ChatColumnProvider } from '@/imago/retained/components/ai/shared/chat/chat-column';
 import AssistantSessionChat from '../AssistantSessionChat';
 
 function agentFixture(): AgentInfo {
@@ -197,16 +197,16 @@ function spendResolved() {
 function spendFailed() {
   spendHook.current = { ...spendHook.current, spend: null, isPending: false, error: new Error('503') };
 }
-vi.mock('@/retained/hooks/useConversationSpend', () => ({
+vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
   useConversationSpend: () => spendHook.current,
 }));
-vi.mock('@/retained/components/ai/voice/realtime', async (importOriginal) => ({
+vi.mock('@/imago/retained/components/ai/voice/realtime', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   VoiceCallBarForConversation: () => null,
 }));
 // Imago's own strip, recorded so a test can read what the composer told it.
 const imagoStrip = vi.hoisted(() => ({ props: [] as { hasMessages?: boolean }[] }));
-vi.mock('@/ui/chat/spend-strip/spend-strip', () => ({
+vi.mock('@/imago/ui/chat/spend-strip/spend-strip', () => ({
   SpendStrip: (props: { hasMessages?: boolean }) => {
     imagoStrip.props.push(props);
     return null;
@@ -554,7 +554,8 @@ describe('AssistantSessionChat — command picker scope', () => {
   expect(imageState.remove).not.toHaveBeenCalled();
   handleSend.mockResolvedValue(true);
   fireEvent.click(screen.getByTestId('chat-send'));
-  await waitFor(() => expect(imageState.remove).toHaveBeenCalledExactlyOnceWith('image-1'));
+  await waitFor(() => expect(imageState.remove).toHaveBeenCalledTimes(1));
+  expect(imageState.remove).toHaveBeenCalledWith('image-1');
 });
 
  it('dispatches a newly created draft once and reports acceptance across rerenders', async () => {
@@ -566,7 +567,8 @@ describe('AssistantSessionChat — command picker scope', () => {
   const view = render(<SessionChat {...props} />);
   await waitFor(() => expect(accepted).toHaveBeenCalledWith(true));
   view.rerender(<SessionChat {...props} />);
-  expect(handleSend).toHaveBeenCalledExactlyOnceWith('The first turn', undefined);
+  expect(handleSend).toHaveBeenCalledTimes(1);
+  expect(handleSend).toHaveBeenCalledWith('The first turn', undefined);
 });
 
  it('does not dispatch a prepared draft through a read-only surface', () => {

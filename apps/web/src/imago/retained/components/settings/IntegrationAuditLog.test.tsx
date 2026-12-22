@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/ui/test-support/dom';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { IntegrationAuditLog, auditQuery } from './IntegrationAuditLog';
 
 const spies = vi.hoisted(() => ({ useIntegrationAuditLogs: vi.fn(), useDriveConnections: vi.fn() }));
 
-vi.mock('@/retained/hooks/useIntegrations', () => ({
+vi.mock('@/imago/retained/hooks/useIntegrations', () => ({
   useIntegrationAuditLogs: spies.useIntegrationAuditLogs,
   useDriveConnections: spies.useDriveConnections,
 }));

@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef } from 'react';
-import { useRouter } from '@/retained-adapters/navigation';
-import { useTheme } from '@/retained-adapters/theme';
-import { isDashboardPageLink } from '@/retained/lib/canvas/file-view-links';
+import { useRouter } from '@/imago/retained-adapters/navigation';
+import { useTheme } from '@/imago/retained-adapters/theme';
+import { isDashboardPageLink } from '@/imago/retained/lib/canvas/file-view-links';
 
 interface CanvasFrameProps {
   /** Page whose rendered document the frame navigates to. */

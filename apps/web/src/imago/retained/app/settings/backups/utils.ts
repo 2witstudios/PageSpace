@@ -1,4 +1,4 @@
-import type { DriveBackupWithDriveName } from '@/retained-adapters/ui-contracts';
+import type { DriveBackupWithDriveName } from '@/imago/retained-adapters/ui-contracts';
 
 /** A backup as the backups list returns it, with its dates as ISO strings. */
 export type SerializedBackup = Omit<DriveBackupWithDriveName, 'createdAt' | 'completedAt' | 'failedAt'> & {

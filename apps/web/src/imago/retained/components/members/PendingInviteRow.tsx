@@ -2,8 +2,8 @@
 
 import { Mail, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { Badge } from '@/retained/components/ui/badge';
-import { Button } from '@/retained/components/ui/button';
+import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/imago/retained/components/ui/button';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,8 +14,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
-} from '@/retained/components/ui/alert-dialog';
-import { getRoleColorClasses } from '@/retained/lib/utils';
+} from '@/imago/retained/components/ui/alert-dialog';
+import { getRoleColorClasses } from '@/imago/retained/lib/utils';
 
 export interface PendingInvite {
   id: string;

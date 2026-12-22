@@ -71,7 +71,7 @@ describe('the home-indicator inset with the keyboard up', () => {
   test('retained surfaces drop --safe-bottom-offset while the keyboard is up', async () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
-    const css = readFileSync(join(__dirname, '../../../app/theme/v3.css'), 'utf8');
+    const css = readFileSync(join(__dirname, '../../../../app/(imago)/theme/v3.css'), 'utf8');
     assert({
       given: 'a retained composer (a thread reply) padded by --safe-bottom-offset, with the root marked data-keyboard',
       should: 'zero the offset on every retained surface, which defines its own copy, so no gap stays above the keyboard',
@@ -83,7 +83,7 @@ describe('the home-indicator inset with the keyboard up', () => {
   test('phone-safe-bottom gives way to the keyboard', async () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
-    const css = readFileSync(join(__dirname, '../../../app/theme/v3.css'), 'utf8');
+    const css = readFileSync(join(__dirname, '../../../../app/(imago)/theme/v3.css'), 'utf8');
     const utility = css.slice(css.indexOf('@utility phone-safe-bottom'), css.indexOf('@utility phone-safe-top'));
     assert({
       given: 'the phone-safe-bottom utility, inside a frame the shell marks data-keyboard',

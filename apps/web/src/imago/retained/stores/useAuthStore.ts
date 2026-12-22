@@ -2,8 +2,8 @@
 
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { navigateInApp } from '@/retained/lib/navigation/app-navigator';
-import { buildSigninRoute } from '@/retained/lib/auth/resolve-signin-next';
+import { navigateInApp } from '@/imago/retained/lib/navigation/app-navigator';
+import { buildSigninRoute } from '@/imago/retained/lib/auth/resolve-signin-next';
 import type { SubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 
 interface User {
@@ -166,7 +166,7 @@ export const useAuthStore = create<AuthState>()(
 
         // Clear CSRF token from authFetch
         if (typeof window !== 'undefined') {
-          import('@/retained/lib/auth/auth-fetch').then(({ clearCSRFToken }) => {
+          import('@/imago/retained/lib/auth/auth-fetch').then(({ clearCSRFToken }) => {
             clearCSRFToken();
           });
         }
@@ -317,7 +317,7 @@ export const useAuthStore = create<AuthState>()(
             // Desktop is handled by its own branch below (it reads through
             // Electron IPC and pre-warms the cache differently), so this covers
             // the native shells only.
-            const { getPlatformStorage } = await import('@/retained/lib/auth/platform-storage');
+            const { getPlatformStorage } = await import('@/imago/retained/lib/auth/platform-storage');
             const storage = getPlatformStorage();
             const usesBearerToken = !isDesktop && storage.usesBearer();
 
@@ -330,7 +330,7 @@ export const useAuthStore = create<AuthState>()(
                 const storedSession = await window.electron.auth.getSession();
                 if (storedSession?.deviceToken) {
                   console.log('[AUTH_STORE] No session token, attempting device refresh');
-                  const { refreshAuthSession } = await import('@/retained/lib/auth/auth-fetch');
+                  const { refreshAuthSession } = await import('@/imago/retained/lib/auth/auth-fetch');
                   const refreshResult = await refreshAuthSession();
 
                   if (!refreshResult.success) {
@@ -361,7 +361,7 @@ export const useAuthStore = create<AuthState>()(
                   if (newSessionToken) {
                     headers['Authorization'] = `Bearer ${newSessionToken}`;
                     // Pre-warm auth-fetch cache so subsequent fetchWithAuth calls skip IPC
-                    const { warmSessionCache } = await import('@/retained/lib/auth/auth-fetch');
+                    const { warmSessionCache } = await import('@/imago/retained/lib/auth/auth-fetch');
                     warmSessionCache(newSessionToken);
                   }
                 } else {
@@ -377,7 +377,7 @@ export const useAuthStore = create<AuthState>()(
               } else {
                 headers['Authorization'] = `Bearer ${sessionToken}`;
                 // Pre-warm auth-fetch cache so subsequent fetchWithAuth calls skip IPC
-                const { warmSessionCache } = await import('@/retained/lib/auth/auth-fetch');
+                const { warmSessionCache } = await import('@/imago/retained/lib/auth/auth-fetch');
                 warmSessionCache(sessionToken);
               }
             } else if (usesBearerToken) {
@@ -396,7 +396,7 @@ export const useAuthStore = create<AuthState>()(
               if (sessionToken) {
                 headers['Authorization'] = `Bearer ${sessionToken}`;
                 // Pre-warm auth-fetch cache so subsequent fetchWithAuth calls skip the store
-                const { warmSessionCache } = await import('@/retained/lib/auth/auth-fetch');
+                const { warmSessionCache } = await import('@/imago/retained/lib/auth/auth-fetch');
                 warmSessionCache(sessionToken);
               } else {
                 // No bearer token is NOT the same as "not signed in". Every
@@ -420,7 +420,7 @@ export const useAuthStore = create<AuthState>()(
               const userData = await response.json();
 
               // Clear persisted stores if a different user is now authenticated
-              const { clearStoresIfUserChanged } = await import('@/retained/lib/auth/clear-user-stores');
+              const { clearStoresIfUserChanged } = await import('@/imago/retained/lib/auth/clear-user-stores');
               clearStoresIfUserChanged(userData.id);
 
               const currentUser = get().user;
@@ -466,7 +466,7 @@ export const useAuthStore = create<AuthState>()(
                 console.log('[AUTH_STORE] Desktop token validation failed, attempting token refresh');
 
                 // Use the unified refresh flow - it handles device token, rate limiting, etc.
-                const { refreshAuthSession, clearSessionCache } = await import('@/retained/lib/auth/auth-fetch');
+                const { refreshAuthSession, clearSessionCache } = await import('@/imago/retained/lib/auth/auth-fetch');
                 const refreshResult = await refreshAuthSession();
 
                 if (refreshResult.success) {
@@ -503,7 +503,7 @@ export const useAuthStore = create<AuthState>()(
                 console.log('[AUTH_STORE] Web token validation failed, attempting token refresh');
 
                 try {
-                  const { refreshAuthSession } = await import('@/retained/lib/auth/auth-fetch');
+                  const { refreshAuthSession } = await import('@/imago/retained/lib/auth/auth-fetch');
                   const refreshResult = await refreshAuthSession();
 
                   if (refreshResult.success) {
@@ -744,7 +744,7 @@ export const authStoreHelpers = {
 
     const handleAuthRefreshed = () => {
       // Import editing store dynamically to avoid circular dependencies
-      import('@/retained/stores/useEditingStore').then(({ useEditingStore, getEditingDebugInfo }) => {
+      import('@/imago/retained/stores/useEditingStore').then(({ useEditingStore, getEditingDebugInfo }) => {
         const editingState = useEditingStore.getState();
 
         // Check if document/form editing is active (AI streaming no longer defers auth logging)
@@ -795,7 +795,7 @@ export const authStoreHelpers = {
         }
 
         try {
-          const { clearSessionCache } = await import('@/retained/lib/auth/auth-fetch');
+          const { clearSessionCache } = await import('@/imago/retained/lib/auth/auth-fetch');
           clearSessionCache();
         } catch (error) {
           console.error('[AUTH_STORE] Failed to clear session cache on expiry', error);

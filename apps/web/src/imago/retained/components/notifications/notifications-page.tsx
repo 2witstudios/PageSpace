@@ -1,20 +1,20 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/routing/navigation';
 import { CheckCheck, RefreshCw } from 'lucide-react';
 import { isConnectionRequest } from '@pagespace/lib/notifications/guards';
-import { Button } from '@/retained/components/ui/button';
-import { ScrollArea } from '@/retained/components/ui/scroll-area';
+import { Button } from '@/imago/retained/components/ui/button';
+import { ScrollArea } from '@/imago/retained/components/ui/scroll-area';
 import {
   formatTypeLabel,
   groupForPage,
   isShownNotification,
   notificationHref,
   type StoredNotification,
-} from '@/retained/lib/notifications/notification-groups';
+} from '@/imago/retained/lib/notifications/notification-groups';
 import { isClassicPath } from '@pagespace/lib/notifications/agent-message-path';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { NotificationItem } from './notification-item';
 import { useNotificationFeed } from './use-notification-feed';
 

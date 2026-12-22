@@ -1,12 +1,12 @@
 import type { UIMessage } from 'ai';
-import { getActiveStreamById } from '@/retained/hooks/useActiveStream';
-import { conversationMessagesActions } from '@/retained/hooks/conversationMessagesActions';
-import { commitConfirmedReply } from '@/retained/hooks/commitConfirmedReply';
-import { synthesizeAssistantMessage } from '@/retained/lib/ai/streams/synthesizeAssistantMessage';
-import { shouldReloadOnComountComplete } from '@/retained/lib/ai/streams/shouldReloadOnComountComplete';
-import { cacheHasConsistentFinalMessage } from '@/retained/lib/ai/streams/cacheHasConsistentFinalMessage';
-import type { MessageEditPayload } from '@/retained/lib/ai/streams/applyMessageEdit';
-import { withRemoteAuthor } from '@/retained/components/ai/shared/chat/message-author';
+import { getActiveStreamById } from '@/imago/retained/hooks/useActiveStream';
+import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
+import { commitConfirmedReply } from '@/imago/retained/hooks/commitConfirmedReply';
+import { synthesizeAssistantMessage } from '@/imago/retained/lib/ai/streams/synthesizeAssistantMessage';
+import { shouldReloadOnComountComplete } from '@/imago/retained/lib/ai/streams/shouldReloadOnComountComplete';
+import { cacheHasConsistentFinalMessage } from '@/imago/retained/lib/ai/streams/cacheHasConsistentFinalMessage';
+import type { MessageEditPayload } from '@/imago/retained/lib/ai/streams/applyMessageEdit';
+import { withRemoteAuthor } from '@/imago/retained/components/ai/shared/chat/message-author';
 
 export interface ConversationCacheHandlerDeps {
   /**

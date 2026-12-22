@@ -2,7 +2,7 @@
 import { beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { renderToString } from 'react-dom/server';
-import type { Workflow } from '@/retained/components/workflows/types';
+import type { Workflow } from '@/imago/retained/components/workflows/types';
 import { WorkflowsPane } from './workflows-pane';
 
 type ListState = { data: Workflow[] | undefined; error: unknown; isLoading: boolean };
@@ -10,11 +10,11 @@ type ListState = { data: Workflow[] | undefined; error: unknown; isLoading: bool
 const navigation = { id: null as string | null };
 const list: ListState = { data: undefined, error: undefined, isLoading: false };
 
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/routing/navigation', () => ({
   useSearchParams: () => new URLSearchParams(navigation.id === null ? '' : `id=${navigation.id}`),
 }));
 
-vi.mock('@/retained-adapters/navigation', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 

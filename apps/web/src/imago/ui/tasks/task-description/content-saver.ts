@@ -3,7 +3,7 @@
 // flush while one is in flight waits for its answer, then sends only the
 // latest text, so an older save can never land after a newer one.
 
-import { ApiError } from '@/api/errors';
+import { ApiError } from '@/imago/api/errors';
 
 export type SaveResult = { readonly ok: true } | { readonly ok: false; readonly refusal: string };
 

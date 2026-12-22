@@ -1,16 +1,16 @@
 'use client';
 
 import { useMemo } from 'react';
-import { useAuth } from '@/retained/hooks/useAuth';
-import { usePresenceStore } from '@/retained/stores/usePresenceStore';
-import { Avatar, AvatarImage, AvatarFallback } from '@/retained/components/ui/avatar';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { usePresenceStore } from '@/imago/retained/stores/usePresenceStore';
+import { Avatar, AvatarImage, AvatarFallback } from '@/imago/retained/components/ui/avatar';
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from '@/retained/components/ui/tooltip';
-import { cn } from '@/retained/lib/utils';
-import type { PresenceViewer } from '@/retained-adapters/ui-contracts';
+} from '@/imago/retained/components/ui/tooltip';
+import { cn } from '@/imago/retained/lib/utils';
+import type { PresenceViewer } from '@/imago/retained-adapters/ui-contracts';
 
 function getInitials(name: string): string {
   return name

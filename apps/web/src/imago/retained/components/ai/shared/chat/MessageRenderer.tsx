@@ -1,7 +1,7 @@
 import React from 'react';
-import { cn } from '@/retained/lib/utils';
+import { cn } from '@/imago/retained/lib/utils';
 import { RotateCw } from 'lucide-react';
-import { Button } from '@/retained/components/ui/button';
+import { Button } from '@/imago/retained/components/ui/button';
 import { ToolCallRenderer, ToolRunGroup } from './tool-calls';
 
 import { MessageTextBlock } from './MessageTextBlock';
@@ -9,16 +9,16 @@ import { isOwnMessage } from './message-author';
 import { wholeMessageText } from './message-actions';
 import { DeleteMessageDialog } from './DeleteMessageDialog';
 import { TodoListMessage } from './TodoListMessage';
-import { ErrorBoundary } from '@/retained/components/ai/shared/ErrorBoundary';
+import { ErrorBoundary } from '@/imago/retained/components/ai/shared/ErrorBoundary';
 import { useMessageRendererState } from './useMessageRendererState';
 import type { ConversationMessage } from './message-types';
 import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecutionPart, isSpendFallbackPart, isTurnErrorPart, isToolRunGroupPart } from './message-types';
 import { ImageMessageContent } from './ImageMessageContent';
 import { isSpokenTurn } from './SpokenTurnGlyph';
 import { WakeupTurnCard, isWakeupTurn } from './WakeupTurnCard';
-import { SpendFallbackNotice } from '@/retained/components/messages/SpendFallbackNotice';
-import { TurnErrorNotice } from '@/retained/components/messages/TurnErrorNotice';
-import { CommandExecutionIndicator } from '@/retained/components/messages/CommandExecutionIndicator';
+import { SpendFallbackNotice } from '@/imago/retained/components/messages/SpendFallbackNotice';
+import { TurnErrorNotice } from '@/imago/retained/components/messages/TurnErrorNotice';
+import { CommandExecutionIndicator } from '@/imago/retained/components/messages/CommandExecutionIndicator';
 
 interface MessageRendererProps {
   message: ConversationMessage;

@@ -10,7 +10,7 @@
  * - Capacitor Browser.open() opens Safari View Controller (in-app browser)
  */
 
-import { isCapacitorApp } from '@/retained/lib/capacitor-bridge';
+import { isCapacitorApp } from '@/imago/retained/lib/capacitor-bridge';
 
 /**
  * Check if URL is internal to our app

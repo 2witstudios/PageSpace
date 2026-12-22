@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import '@/retained/test/setup';
+import '@/imago/retained/test/setup';
 import { describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { toolRenderers, type ToolRenderContext } from '../registry';
 import { isCompactLineDiff, type CompactLineDiff } from '../RichDiffRenderer';
 
-vi.mock('@/retained/hooks/usePageNavigation', () => ({
+vi.mock('@/imago/retained/hooks/usePageNavigation', () => ({
   usePageNavigation: () => ({ navigateToPage: vi.fn() }),
 }));
 

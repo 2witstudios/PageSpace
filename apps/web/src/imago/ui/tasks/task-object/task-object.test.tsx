@@ -3,11 +3,11 @@ import { act } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import type { Editor } from '@tiptap/core';
-import { ImagoSWRProvider } from '@/api/swr-provider';
+import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { blur, click, mount, press, typeInto, unmountAll } from '../../test-support/dom';
 import { createInitialState } from '../../store/state';
 import { setUiState } from '../../store/store';
-import { fakeWeb, type FakeRoute, type Recorded } from '@/ui/test-support/fake-web';
+import { fakeWeb, type FakeRoute, type Recorded } from '@/imago/ui/test-support/fake-web';
 import { taskItem, taskListResponse } from '../task-model/fixtures';
 import type { TaskItemResponse } from '../task-model/task';
 import { TaskListView } from '../task-list-view/task-list-view';
@@ -16,10 +16,10 @@ import { TaskObject } from './task-object';
 const push = vi.hoisted(() => vi.fn());
 // The list's Statuses and Workflows are classic's dialogs, covered where they live.
 vi.mock('../task-list-view/task-list-tools', () => ({ TaskListTools: () => null }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }), useSearchParams: () => new URLSearchParams() }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push }), useSearchParams: () => new URLSearchParams() }));
 
 // TaskObject's list branch is a dispatch boundary; the reused list's writes are covered by the live port suite.
-vi.mock('@/ui/files/page-view/page-view', () => ({ PageView: () => <><h2>Launch</h2><ul aria-label="Launch tasks" /></> }));
+vi.mock('@/imago/ui/files/page-view/page-view', () => ({ PageView: () => <><h2>Launch</h2><ul aria-label="Launch tasks" /></> }));
 const DRIVE = 'GET /api/drives/d1/pages?ls=true&recursive=true';
 
 const people: Readonly<Record<string, { readonly type: 'user' | 'agent'; readonly name: string }>> = {

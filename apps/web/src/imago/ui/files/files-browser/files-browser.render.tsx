@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/imago/routing/link';
 import { ImagoOrb } from '../../metal/imago-orb/imago-orb';
 import { Fragment, type DragEvent, type ReactNode } from 'react';
 import { ObjectMenuRow } from '../../components/object-menu/object-menu-row';

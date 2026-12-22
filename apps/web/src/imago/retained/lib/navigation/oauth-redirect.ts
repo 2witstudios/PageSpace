@@ -1,4 +1,4 @@
-import { isCapacitorApp } from '@/retained/lib/capacitor-bridge';
+import { isCapacitorApp } from '@/imago/retained/lib/capacitor-bridge';
 import { openExternalUrl } from './app-navigation';
 
 /**

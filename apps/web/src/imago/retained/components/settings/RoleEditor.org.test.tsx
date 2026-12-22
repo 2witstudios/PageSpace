@@ -2,12 +2,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RoleEditor } from './RoleEditor';
-import { patch } from '@/retained/lib/auth/auth-fetch';
+import { patch } from '@/imago/retained/lib/auth/auth-fetch';
 
-vi.mock('@/retained/hooks/useOrgLapsed', () => ({ useOrgLapsed: () => true, LAPSED_LOOSEN_NOTE: 'Removing access still works.' }));
-vi.mock('@/retained/hooks/useDrive', () => ({ useDriveStore: (select: (state: { drives: { id: string; orgId: string }[] }) => unknown) => select({ drives: [{ id: 'product', orgId: 'northwind' }] }) }));
-vi.mock('@/retained/lib/auth/auth-fetch', () => ({ post: vi.fn(), patch: vi.fn().mockResolvedValue({}) }));
-vi.mock('@/retained/components/members/PermissionsGrid', () => ({ PermissionsGrid: () => null }));
+vi.mock('@/imago/retained/hooks/useOrgLapsed', () => ({ useOrgLapsed: () => true, LAPSED_LOOSEN_NOTE: 'Removing access still works.' }));
+vi.mock('@/imago/retained/hooks/useDrive', () => ({ useDriveStore: (select: (state: { drives: { id: string; orgId: string }[] }) => unknown) => select({ drives: [{ id: 'product', orgId: 'northwind' }] }) }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ post: vi.fn(), patch: vi.fn().mockResolvedValue({}) }));
+vi.mock('@/imago/retained/components/members/PermissionsGrid', () => ({ PermissionsGrid: () => null }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 const role = { id: 'viewer', name: 'Viewer', isDefault: false, permissions: {}, position: 0, driveWidePermissions: { canView: true, canEdit: false, canShare: false } };

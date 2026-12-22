@@ -1,16 +1,16 @@
 'use client';
 
-import { AssistantPreferences } from '@/ui/settings/assistant-preferences/assistant-preferences';
-import { AssistantEnvironments } from '@/ui/settings/assistant-environments/assistant-environments';
-import { ImagoAccounts } from '@/ui/settings/imago-accounts/imago-accounts';
+import { AssistantPreferences } from '@/imago/ui/settings/assistant-preferences/assistant-preferences';
+import { AssistantEnvironments } from '@/imago/ui/settings/assistant-environments/assistant-environments';
+import { ImagoAccounts } from '@/imago/ui/settings/imago-accounts/imago-accounts';
 import { useRef, useState } from 'react';
-import PageAgentSettingsTab, { type PageAgentSettingsTabRef } from '@/retained/components/ai/page-agents/PageAgentSettingsTab';
-import type { AgentSettingsCategory } from '@/retained/components/ai/page-agents/AgentSettingsMenu';
-import { useAgentConfig } from '@/retained/lib/ai/shared/hooks/useAgentConfig';
-import { useProviderSettings } from '@/retained/lib/ai/shared/hooks/useProviderSettings';
-import { usePermissions } from '@/retained/hooks/usePermissions';
-import { Button } from '@/retained/components/ui/button';
-import { AgentScheduledPanel } from '@/retained/components/ai/page-agents/AgentScheduledPanel';
+import PageAgentSettingsTab, { type PageAgentSettingsTabRef } from '@/imago/retained/components/ai/page-agents/PageAgentSettingsTab';
+import type { AgentSettingsCategory } from '@/imago/retained/components/ai/page-agents/AgentSettingsMenu';
+import { useAgentConfig } from '@/imago/retained/lib/ai/shared/hooks/useAgentConfig';
+import { useProviderSettings } from '@/imago/retained/lib/ai/shared/hooks/useProviderSettings';
+import { usePermissions } from '@/imago/retained/hooks/usePermissions';
+import { Button } from '@/imago/retained/components/ui/button';
+import { AgentScheduledPanel } from '@/imago/retained/components/ai/page-agents/AgentScheduledPanel';
 
 /**
  * One category of an agent's settings, under the page's settings sub-nav. The sub-nav picks the

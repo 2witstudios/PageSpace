@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/routing/navigation';
 import { useSWRConfig } from 'swr';
-import { useNotificationStore } from '@/retained/stores/useNotificationStore';
-import { NOTIFICATION_COUNT } from '@/ui/frame/rail/notification-count';
+import { useNotificationStore } from '@/imago/retained/stores/useNotificationStore';
+import { NOTIFICATION_COUNT } from '@/imago/ui/frame/rail/notification-count';
 import { resolvePushDestination } from './push-destination';
 
 /** What usePushNotifications re-dispatches from the native pushNotificationActionPerformed. */

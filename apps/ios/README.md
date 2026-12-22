@@ -106,7 +106,7 @@ authenticates with a bearer token read from the Keychain (`platform-storage/ios-
 Now `apps/web/src/lib/auth/magic-link-platform-fields.ts` reports the shell and this device's id
 (the same id native Google / Apple sign-in use), the send route binds the link to it, and the
 adapter mints `https://pagespace.ai/auth/magic-link/<token>` instead — a claimed path, so the tap
-opens the app. `apps/web/src/app/auth/magic-link/[token]/page.tsx` then redeems the token with a
+opens the app. `apps/web/src/app/(classic)/auth/magic-link/[token]/page.tsx` then redeems the token with a
 same-origin `POST /api/auth/magic-link/verify`: the response's `Set-Cookie` lands in the WebView's
 own jar, and because the page presents the bound `deviceId`, the route also returns
 `sessionToken` / `csrfToken` / `deviceToken`, which the page writes to the Keychain — the same

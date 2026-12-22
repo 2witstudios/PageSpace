@@ -1,4 +1,4 @@
-import { keyboardInset, type VisualViewportBox } from '@/ui/frame/phone/phone-toolbar-dock-model';
+import { keyboardInset, type VisualViewportBox } from '@/imago/ui/frame/phone/phone-toolbar-dock-model';
 
 /** Whether an on-screen keyboard is up, and how far it covers the foot of the layout viewport. */
 export type KeyboardState = { readonly open: boolean; readonly height: number };

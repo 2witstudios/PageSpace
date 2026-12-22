@@ -4,8 +4,8 @@ import type { ReactNode } from 'react';
 import { useRouteAddress } from '../../frame/drives/use-section-scope';
 import { scopeDriveOf, withDmScope } from '../../frame/drives/section-scope';
 import { stageFor } from '../../frame/stage/stage';
-import { useRouter } from 'next/navigation';
-import { UserSafetyMenu } from '@/retained/components/moderation/UserSafetyMenu';
+import { useRouter } from '@/imago/routing/navigation';
+import { UserSafetyMenu } from '@/imago/retained/components/moderation/UserSafetyMenu';
 import { useDirectThreads } from '../use-messages/use-messages';
 import { DmHead } from './dm-head';
 

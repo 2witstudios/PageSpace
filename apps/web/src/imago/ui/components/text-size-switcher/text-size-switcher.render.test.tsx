@@ -3,7 +3,7 @@ import { Children, isValidElement, type ReactNode } from 'react';
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { renderTextSizeSwitcher } from './text-size-switcher.render';
-import type { TextSize } from '@/lib/text-size/text-size-preference';
+import type { TextSize } from '@/imago/lib/text-size/text-size-preference';
 
 type ButtonProps = { readonly children?: ReactNode; readonly type?: string; readonly onClick?: () => void };
 
