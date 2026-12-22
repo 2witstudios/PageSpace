@@ -1,0 +1,1 @@
+- **PageSpace is becoming one app, with Imago as its interface.** ADR 0013 records the decision: Imago becomes the default for everyone, on web, desktop, mobile, tenant and on-prem, then moves into the main web app while the classic interface is retired. Old links will keep working through permanent redirects, and assistant history moves with you.
