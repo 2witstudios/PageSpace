@@ -66,8 +66,8 @@ const ORG_SETTINGS_PAGES: ReadonlySet<string> = new Set([
 /**
  * `c` names a conversation. On the Agents console (/dashboard/agents and
  * /dashboard/<drive>/agents) Imago opens it too; anywhere else it is a Global
- * Assistant conversation, which Imago does not have (agentMessagePath), so the link drops it
- * and the message it points at. IMX-5.3 moves those conversations into Imago.
+ * Assistant conversation. Imago opens those only inside a Console session, which a link cannot
+ * name, so the link drops it and the message it points at. IMX-5.3 moves them to Imago's own chat.
  */
 const CONVERSATION_PARAM = 'c';
 const GLOBAL_CONVERSATION_PARAMS: readonly string[] = [CONVERSATION_PARAM, 'messageId'];

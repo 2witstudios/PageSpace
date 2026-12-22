@@ -159,7 +159,7 @@ describe('imagoPathForClassic', () => {
     expect(imagoPathForClassic('/dashboard', 'welcome=true')).toBe('/imago?welcome=true');
   });
 
-  // Imago has no Global Assistant (its history moves in IMX-5.3), and there `c` means something else.
+  // Imago opens a Global Assistant chat only in a Console session (until IMX-5.3), and there `c` means something else.
   it.each([
     ['/dashboard', '?c=conv1&messageId=m1', '/imago'],
     ['/dashboard', '?c=conv1&welcome=true', '/imago?welcome=true'],
