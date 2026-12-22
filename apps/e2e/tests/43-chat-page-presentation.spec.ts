@@ -114,7 +114,8 @@ test('Imago keeps an All drives tab across phone, reload and browser history', a
     await page.reload();
     await hydrated(page);
     await expect(tab).toHaveCount(1, { timeout: TURN });
-    const tabLink = tab.getByRole('link', { name: 'Presentation notes', exact: true });
+    // The tab is the link itself (IMX-6.6: a tab holds nothing interactive).
+    const tabLink = tab;
     await expect(tabLink).toHaveAttribute('href', targetPath);
     await tabLink.click();
     await expect(page).toHaveURL((url) => url.pathname + url.search === targetPath);

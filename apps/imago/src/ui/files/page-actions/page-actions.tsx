@@ -32,19 +32,19 @@ import {
   type PageActionSurface,
 } from './page-actions-model';
 
-const DropdownMenuItem = RadixMenu.Item;
-const DropdownMenuSub = RadixMenu.Sub;
-const DropdownMenuRadioGroup = RadixMenu.RadioGroup;
+const MenuItem = RadixMenu.Item;
+const MenuSub = RadixMenu.Sub;
+const MenuRadioGroup = RadixMenu.RadioGroup;
 
 /** A plain entry; `destructive` takes the danger ink. */
 const itemClass = objectMenuItemClass(false);
 const dangerClass = objectMenuItemClass(true);
 
-function DropdownMenuSeparator() {
+function MenuSeparator() {
   return <RadixMenu.Separator className={objectMenuSeparatorClass} />;
 }
 
-function DropdownMenuSubTrigger({ children }: { readonly children: ReactNode }) {
+function MenuSubTrigger({ children }: { readonly children: ReactNode }) {
   return (
     <RadixMenu.SubTrigger className={itemClass}>
       <span className="min-w-0 flex-1 truncate">{children}</span>
@@ -53,7 +53,7 @@ function DropdownMenuSubTrigger({ children }: { readonly children: ReactNode }) 
   );
 }
 
-function DropdownMenuSubContent({ children, 'aria-label': label }: { readonly children: ReactNode; readonly 'aria-label': string }) {
+function MenuSubContent({ children, 'aria-label': label }: { readonly children: ReactNode; readonly 'aria-label': string }) {
   return (
     <RadixMenu.Portal>
       <RadixMenu.SubContent aria-label={label} sideOffset={4} collisionPadding={8} className={popoverContentClass('menu')}>
@@ -63,7 +63,7 @@ function DropdownMenuSubContent({ children, 'aria-label': label }: { readonly ch
   );
 }
 
-function DropdownMenuRadioItem({ value, disabled, children }: { readonly value: string; readonly disabled: boolean; readonly children: ReactNode }) {
+function MenuRadioItem({ value, disabled, children }: { readonly value: string; readonly disabled: boolean; readonly children: ReactNode }) {
   return (
     <RadixMenu.RadioItem value={value} disabled={disabled} className={itemClass}>
       <span className="min-w-0 flex-1 truncate">{children}</span>
@@ -298,54 +298,54 @@ function OpenPageActions({
   const renderItem = (item: PageActionItem): ReactNode => {
     if (item.kind === 'open-new-tab') {
       return (
-        <DropdownMenuItem key={item.kind} asChild className={itemClass}>
+        <MenuItem key={item.kind} asChild className={itemClass}>
           <Link href={drivePageHref(driveId, pageId)} target="_blank" rel="noopener">
             {item.label}
           </Link>
-        </DropdownMenuItem>
+        </MenuItem>
       );
     }
     if (item.kind === 'export') {
       return (
-        <DropdownMenuSub key={item.kind}>
-          <DropdownMenuSubTrigger>{item.label}</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent aria-label="Export">
+        <MenuSub key={item.kind}>
+          <MenuSubTrigger>{item.label}</MenuSubTrigger>
+          <MenuSubContent aria-label="Export">
             {item.formats.map((format) => (
-              <DropdownMenuItem key={format} className={itemClass} onSelect={() => void exportPage(format)}>
+              <MenuItem key={format} className={itemClass} onSelect={() => void exportPage(format)}>
                 {exportLabel(format)}
-              </DropdownMenuItem>
+              </MenuItem>
             ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
+          </MenuSubContent>
+        </MenuSub>
       );
     }
     if (item.kind === 'published') {
       return (
-        <DropdownMenuSub key={item.kind}>
-          <DropdownMenuSubTrigger>{item.label}</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent aria-label={item.label}>
+        <MenuSub key={item.kind}>
+          <MenuSubTrigger>{item.label}</MenuSubTrigger>
+          <MenuSubContent aria-label={item.label}>
             {item.groups.map((group, index) => (
               <Fragment key={index}>
-                {index === 0 ? null : <DropdownMenuSeparator />}
+                {index === 0 ? null : <MenuSeparator />}
                 {group.map((published) => {
                   switch (published.kind) {
                     case 'open-published':
                       return (
-                        <DropdownMenuItem key={published.kind} asChild className={itemClass}>
+                        <MenuItem key={published.kind} asChild className={itemClass}>
                           <a href={published.url} target="_blank" rel="noreferrer">
                             {published.label}
                           </a>
-                        </DropdownMenuItem>
+                        </MenuItem>
                       );
                     case 'publish-settings':
                       return (
-                        <DropdownMenuItem key={published.kind} className={itemClass} onSelect={later(tool({ kind: 'publish-settings' }))}>
+                        <MenuItem key={published.kind} className={itemClass} onSelect={later(tool({ kind: 'publish-settings' }))}>
                           {published.label}
-                        </DropdownMenuItem>
+                        </MenuItem>
                       );
                     default:
                       return (
-                        <DropdownMenuItem
+                        <MenuItem
                           key={published.kind}
                           data-variant={published.kind === 'unpublish' ? 'destructive' : 'default'}
                           className={published.kind === 'unpublish' ? dangerClass : itemClass}
@@ -353,22 +353,22 @@ function OpenPageActions({
                           onSelect={tool({ kind: published.kind })}
                         >
                           {published.label}
-                        </DropdownMenuItem>
+                        </MenuItem>
                       );
                   }
                 })}
               </Fragment>
             ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
+          </MenuSubContent>
+        </MenuSub>
       );
     }
     if (item.kind === 'format') {
       return (
-        <DropdownMenuSub key={item.kind}>
-          <DropdownMenuSubTrigger>{item.label}</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent aria-label={item.label}>
-            <DropdownMenuRadioGroup
+        <MenuSub key={item.kind}>
+          <MenuSubTrigger>{item.label}</MenuSubTrigger>
+          <MenuSubContent aria-label={item.label}>
+            <MenuRadioGroup
               value={tools?.contentMode}
               onValueChange={(mode) => {
                 // Converting asks to confirm first, so it waits for the menu to close too.
@@ -376,24 +376,24 @@ function OpenPageActions({
               }}
             >
               {item.choices.map((choice) => (
-                <DropdownMenuRadioItem key={choice.mode} value={choice.mode} disabled={tools?.converting === true}>
+                <MenuRadioItem key={choice.mode} value={choice.mode} disabled={tools?.converting === true}>
                   {choice.label}
-                </DropdownMenuRadioItem>
+                </MenuRadioItem>
               ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
+            </MenuRadioGroup>
+          </MenuSubContent>
+        </MenuSub>
       );
     }
     return (
-      <DropdownMenuItem
+      <MenuItem
         key={`${item.kind}-${item.label}`}
         className={item.kind === 'dialog' && item.dialog === 'trash' ? dangerClass : itemClass}
         disabled={item.kind === 'publish' && tools?.publishing === true}
         onSelect={actionOf(item)}
       >
         {item.label}
-      </DropdownMenuItem>
+      </MenuItem>
     );
   };
 
@@ -418,7 +418,7 @@ function OpenPageActions({
     >
       {groups.map((group, index) => (
         <Fragment key={index}>
-          {index === 0 ? null : <DropdownMenuSeparator />}
+          {index === 0 ? null : <MenuSeparator />}
           {group.map(renderItem)}
         </Fragment>
       ))}

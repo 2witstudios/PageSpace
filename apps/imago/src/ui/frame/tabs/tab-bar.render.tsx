@@ -50,11 +50,6 @@ export function renderTab(props: TabRenderProps): ReactNode {
         draggable={false}
         className={tabLinkClass}
         onClick={(event) => !event.defaultPrevented && onOpen()}
-        onKeyDown={(event) => {
-          if (event.key !== ' ') return;
-          event.preventDefault();
-          event.currentTarget.click();
-        }}
       >
         <span className={hue ?? 'text-ink-muted'} aria-hidden="true">
           {renderPageIcon({ icon, size: 14, imago })}
@@ -67,8 +62,7 @@ export function renderTab(props: TabRenderProps): ReactNode {
           tabIndex={-1}
           aria-hidden="true"
           className={tabCloseClass(selected)}
-          aria-label={`Close ${title}`}
-          title="Close tab"
+          title={`Close ${title}`}
           onClick={onClose}
         >
           {renderIcon({ name: 'close', size: 10 })}
@@ -80,6 +74,8 @@ export function renderTab(props: TabRenderProps): ReactNode {
 }
 
 export type TabBarRenderProps = {
+  /** The trough, where the reorder's live region is placed (outside the tablist). */
+  readonly ref?: Ref<HTMLDivElement>;
   readonly tabs: ReactNode;
   /** Arrow keys, Home and End move between the tabs; Delete closes one (IMX-6.6). */
   readonly onTabsKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
@@ -97,7 +93,7 @@ export type TabBarRenderProps = {
  */
 export function renderTabBar(props: TabBarRenderProps): ReactNode {
   return (
-    <div data-desktop-drag="" className={tabBarClass}>
+    <div ref={props.ref} data-desktop-drag="" className={tabBarClass}>
       <div className="flex items-center gap-1 pr-2">
         <button type="button" className={tabControlClass} aria-label="Back" title="Back" disabled={!props.canBack} onClick={props.onBack}>
           {renderIcon({ name: 'chevronLeft', size: 15 })}
@@ -106,7 +102,14 @@ export function renderTabBar(props: TabBarRenderProps): ReactNode {
           {renderIcon({ name: 'chevronRight', size: 15 })}
         </button>
       </div>
-      <div role="tablist" aria-label="Open pages" aria-orientation="horizontal" className={tabListClass} onKeyDown={props.onTabsKeyDown}>
+      <div
+        role="tablist"
+        aria-label="Open pages"
+        aria-orientation="horizontal"
+        data-desktop-drag=""
+        className={tabListClass}
+        onKeyDown={props.onTabsKeyDown}
+      >
         {props.tabs}
       </div>
       <button type="button" className={`${tabControlClass} ml-1`} aria-label="New tab" title="New tab" onClick={props.onNew}>

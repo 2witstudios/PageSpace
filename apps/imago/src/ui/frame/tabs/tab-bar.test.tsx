@@ -130,7 +130,7 @@ describe('TabBar (IMC-1.5)', () => {
     await settle(() => {
       if (tabs(root).length !== 3) throw new Error('tabs not loaded');
     });
-    act(() => root.querySelector<HTMLButtonElement>('[aria-label="Close Q4 Launch Plan"]')?.click());
+    act(() => root.querySelector<HTMLButtonElement>('[title="Close Q4 Launch Plan"]')?.click());
     assert({
       given: 'Close Q4 Launch Plan on the active tab',
       should: 'drop it and open Pricing Model',
@@ -145,7 +145,7 @@ describe('TabBar (IMC-1.5)', () => {
     await settle(() => {
       if (tabs(root).length !== 1) throw new Error('tab not loaded');
     });
-    act(() => root.querySelector<HTMLButtonElement>('[aria-label="Close Q4 Launch Plan"]')?.click());
+    act(() => root.querySelector<HTMLButtonElement>('[title="Close Q4 Launch Plan"]')?.click());
     assert({
       given: 'the only tab closed',
       should: 'leave no tab and go to the Files section, where Imago is the ground',
@@ -209,7 +209,7 @@ describe('TabBar (IMC-1.5)', () => {
     await settle(() => {
       if (!titles(root).includes('Pricing Model')) throw new Error('tabs not loaded');
     });
-    act(() => root.querySelector<HTMLButtonElement>('[aria-label="Close Q4 Launch Plan"]')?.click());
+    act(() => root.querySelector<HTMLButtonElement>('[title="Close Q4 Launch Plan"]')?.click());
     assert({
       given: 'the active tab closed while the viewer is on its page',
       should: 'make its neighbour active and go to it',
@@ -355,7 +355,7 @@ describe('TabBar tab menu, keys and pins (IMX-6.6)', () => {
         pill(pinned as Element)?.getAttribute('data-tab-path'),
         pinned?.getAttribute('aria-label'),
         pinned?.textContent,
-        root.querySelector('[aria-label="Close #launch-ops"]'),
+        root.querySelector('[title="Close #launch-ops"]'),
         getUiState().resources.openTabs.map((tab) => tab.pinned === true),
       ],
       expected: ['/d1/messages/ops', '#launch-ops', '', null, [true, false, false]],
@@ -409,5 +409,60 @@ describe('TabBar tab menu, keys and pins (IMX-6.6)', () => {
       actual: [titles(root), navigation.pushed],
       expected: [['Q4 Launch Plan', '#launch-ops'], []],
     });
+  });
+});
+
+describe('TabBar reorder by keyboard and touch, and the desktop drag region (IMX-6.6 review)', () => {
+  const keydown = (target: Element | undefined, init: KeyboardEventInit) =>
+    act(() => {
+      target?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+    });
+
+  test('the tablist itself is a desktop drag region, as the whole trough is', async () => {
+    const root = render();
+    await settle(() => expect(tabs(root).length).toBe(3));
+    assert({
+      given: 'the tab bar in the desktop app',
+      should: 'mark the tablist as a drag region (Electron drags only the marked element)',
+      actual: root.querySelector('[role="tablist"]')?.hasAttribute('data-desktop-drag'),
+      expected: true,
+    });
+  });
+
+  test('the × is named by its title only, as it is hidden from assistive technology', async () => {
+    const root = render();
+    await settle(() => expect(tabs(root).length).toBe(3));
+    const close = root.querySelector('[title="Close Q4 Launch Plan"]');
+    assert({
+      given: "a tab's ×",
+      should: 'carry no aria-label next to aria-hidden',
+      actual: [close?.getAttribute('aria-hidden'), close?.hasAttribute('aria-label')],
+      expected: ['true', false],
+    });
+  });
+
+  test('Space picks a tab up for a keyboard reorder, announced inside the tab bar, and arrows then move it, not focus', async () => {
+    const root = render();
+    await settle(() => expect(titles(root)).toEqual(['Q4 Launch Plan', 'Pricing Model', '#launch-ops']));
+    const first = tabs(root)[0] as HTMLElement;
+    act(() => first.focus());
+    keydown(first, { key: ' ', code: 'Space' });
+    // The live region holds only the latest line: the pickup, at once replaced by where it is over.
+    await settle(() => expect(root.querySelector('[id^="DndLiveRegion"]')?.textContent).toMatch(/^(Picked up tab 1 of 3|Tab is over position 1 of 3)\.$/));
+    keydown(first, { key: 'ArrowRight', code: 'ArrowRight' });
+    assert({
+      given: 'a picked-up tab and ArrowRight',
+      should: 'keep focus on the tab being moved, with no navigation',
+      actual: [document.activeElement === first, navigation.pushed],
+      expected: [true, []],
+    });
+    keydown(first, { key: 'Escape', code: 'Escape' });
+  });
+
+  test('Shift+F10 still opens the menu with the keyboard sensor on the pill', async () => {
+    const root = render();
+    await settle(() => expect(tabs(root).length).toBe(3));
+    keydown(tabs(root)[0], { key: 'F10', shiftKey: true });
+    await settle(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
   });
 });

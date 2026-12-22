@@ -1,8 +1,18 @@
 'use client';
 
-import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { DndContext, MouseSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type SyntheticEvent } from 'react';
+import {
+  DndContext,
+  KeyboardSensor,
+  MouseSensor,
+  TouchSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type Announcements,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { ObjectMenu } from '../../components/object-menu/object-menu';
 import { objectMenuLabel, type ObjectMenuGroups } from '../../components/object-menu/object-menu-model';
@@ -57,9 +67,31 @@ const runOf = (item: TabMenuItem, id: string, actions: TabActions): (() => void)
   }
 };
 
+/** Only events that start in the pill itself: React bubbles the menu's portalled keys here too. */
+const fromPill = (event: SyntheticEvent): boolean =>
+  event.target instanceof Node && event.currentTarget instanceof Node && event.currentTarget.contains(event.target);
+
 /**
- * One pill: draggable to reorder (a mouse drag; a tap still opens it), and its menu from
- * right-click, long-press on touch, Shift+F10 and the menu key, anchored at the pill.
+ * The pill's handlers: the menu's gestures, then dnd-kit's for the same event, so the keyboard
+ * sensor's onKeyDown does not replace Shift+F10 and the touch sensor does not replace long-press.
+ */
+const withDrag = (gestures: Record<string, (event: never) => void>, listeners: ReturnType<typeof useSortable>['listeners']) => {
+  const merged: Record<string, (event: SyntheticEvent) => void> = { ...(gestures as Record<string, (event: SyntheticEvent) => void>) };
+  for (const [name, drag] of Object.entries(listeners ?? {})) {
+    const own = merged[name];
+    merged[name] = (event) => {
+      own?.(event);
+      if (!event.defaultPrevented && fromPill(event)) (drag as (event: SyntheticEvent) => void)(event);
+    };
+  }
+  return merged;
+};
+
+/**
+ * One pill: draggable to reorder (a mouse drag of 6px; on touch, a hold of 250ms then a move,
+ * which cancels the 500ms long-press menu; on a keyboard, Space picks it up, arrows move it, Space
+ * drops it and Escape cancels), and its menu from right-click, long-press, Shift+F10 and the menu
+ * key, anchored at the pill.
  */
 function TabPill({ look, ...props }: TabItemProps & { readonly look: TabLook }) {
   const { id, index, count, pinned, actions } = props;
@@ -80,8 +112,7 @@ function TabPill({ look, ...props }: TabItemProps & { readonly look: TabLook }) 
     row: {
       ref: setNodeRef,
       style: { transform: CSS.Translate.toString(transform), transition, zIndex: isDragging ? 1 : undefined },
-      ...menu.gestures,
-      ...listeners,
+      ...withDrag(menu.gestures, listeners),
     },
     menu: (
       <ObjectMenu
@@ -117,10 +148,12 @@ function TabItem(props: TabItemProps) {
 const tabsIn = (list: HTMLElement): HTMLElement[] => [...list.querySelectorAll<HTMLElement>('[role="tab"]')];
 
 /**
- * The tablist's keys (IMX-6.6): arrows, Home and End move focus between the tabs (Enter or Space
- * opens one), Delete closes the focused tab and focus moves to its neighbour.
+ * The tablist's keys (IMX-6.6): arrows, Home and End move focus between the tabs (Enter opens
+ * one), Delete closes the focused tab and focus moves to its neighbour. While a tab is picked up
+ * for a keyboard reorder the arrows are the drag's, so they leave focus alone.
  */
-const tabsKeyDown = (open: OpenTabs) => (event: ReactKeyboardEvent<HTMLDivElement>) => {
+const tabsKeyDown = (open: OpenTabs, dragging: boolean) => (event: ReactKeyboardEvent<HTMLDivElement>) => {
+  if (dragging) return;
   const list = event.currentTarget;
   const tabs = tabsIn(list);
   const pill = event.target instanceof Element ? event.target.closest('[data-tab-path]') : null;
@@ -203,15 +236,44 @@ export function TabBar({ stage, driveKey, homeHref }: TabBarProps) {
   const back = onTab ? stepTab(active, 'back') : active;
   const forward = onTab ? stepTab(active, 'forward') : null;
 
-  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }));
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    // Shorter than the 500ms long-press: a held finger that then moves drags (and the move cancels
+    // the menu); one held still gets the menu.
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+    // Space only: Enter keeps opening the tab.
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] },
+    }),
+  );
+  const [dragging, setDragging] = useState(false);
+  const [trough, setTrough] = useState<HTMLDivElement | null>(null);
   const noneSelected = !open.tabs.some((tab) => open.isCurrent(tab));
+  const positionOf = (id: string | number): string => `${open.tabs.findIndex((tab) => tab.id === id) + 1} of ${open.tabs.length}`;
+  const announcements: Announcements = {
+    onDragStart: ({ active: picked }) => `Picked up tab ${positionOf(picked.id)}.`,
+    onDragOver: ({ over }) => (over === null ? undefined : `Tab is over position ${positionOf(over.id)}.`),
+    onDragEnd: ({ over }) => (over === null ? 'Tab dropped.' : `Tab dropped at position ${positionOf(over.id)}.`),
+    onDragCancel: () => 'Reorder cancelled.',
+  };
   const onDragEnd = ({ active: dragged, over }: DragEndEvent) => {
+    setDragging(false);
     if (over !== null && dragged.id !== over.id) open.move(String(dragged.id), String(over.id));
   };
 
   return renderTabBar({
     tabs: (
-      <DndContext id="imago-tab-bar" sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+      <DndContext
+        id="imago-tab-bar"
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        // The live region sits in the trough, beside the tablist, never in it.
+        accessibility={{ container: trough ?? undefined, announcements }}
+        onDragStart={() => setDragging(true)}
+        onDragCancel={() => setDragging(false)}
+        onDragEnd={onDragEnd}
+      >
         <SortableContext items={open.tabs.map((tab) => tab.id)} strategy={horizontalListSortingStrategy}>
           {open.tabs.map((tab, index) => (
             <TabItem
@@ -230,7 +292,8 @@ export function TabBar({ stage, driveKey, homeHref }: TabBarProps) {
         </SortableContext>
       </DndContext>
     ),
-    onTabsKeyDown: tabsKeyDown(open),
+    ref: setTrough,
+    onTabsKeyDown: tabsKeyDown(open, dragging),
     canBack: back !== null,
     canForward: forward !== null,
     onBack: () => {

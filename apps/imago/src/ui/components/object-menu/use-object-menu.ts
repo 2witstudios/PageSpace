@@ -26,7 +26,17 @@ const isEditable = (target: EventTarget): boolean =>
   (target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
 
 /**
- * The gestures that open a row's menu besides its ⋯. A long-press is a touch held still for
+ * An event that started in the row's own DOM. React bubbles events from portalled children (the
+ * dialogs a row's menu opens) up the component tree, so a right-click or long-press inside one
+ * would otherwise reach the row.
+ */
+const fromRow = (event: { readonly target: EventTarget; readonly currentTarget: EventTarget }): boolean =>
+  event.target instanceof Node && event.currentTarget instanceof Node && event.currentTarget.contains(event.target);
+
+/**
+ * The gestures that open a row's menu besides its ⋯. Only events that start in the row itself
+ * count: one from a dialog the row portals out keeps its own behaviour (the browser's menu in a
+ * text field). A long-press is a touch held still for
  * LONG_PRESS_MS; the click its release would make is swallowed, so the row does not also open.
  */
 export function useObjectMenuGestures(openMenu: () => void): ObjectMenuGestures {
@@ -43,18 +53,19 @@ export function useObjectMenuGestures(openMenu: () => void): ObjectMenuGestures 
 
   return {
     onContextMenu: (event) => {
+      if (!fromRow(event)) return;
       event.preventDefault();
       cancel();
       openMenu();
     },
     onKeyDown: (event) => {
-      if (!isMenuKey(event) || isEditable(event.target)) return;
+      if (!fromRow(event) || !isMenuKey(event) || isEditable(event.target)) return;
       event.preventDefault();
       openMenu();
     },
     onPointerDown: (event) => {
       pressed.current = false;
-      if (event.pointerType !== 'touch') return;
+      if (event.pointerType !== 'touch' || !fromRow(event)) return;
       cancel();
       start.current = { x: event.clientX, y: event.clientY };
       timer.current = setTimeout(() => {
@@ -66,10 +77,18 @@ export function useObjectMenuGestures(openMenu: () => void): ObjectMenuGestures 
     onPointerMove: (event) => {
       if (start.current !== null && movedBeyondSlop(start.current, { x: event.clientX, y: event.clientY })) cancel();
     },
-    onPointerUp: cancel,
+    onPointerUp: () => {
+      cancel();
+      // A released long-press often sends no click (iOS without a callout, Android after its own
+      // contextmenu): forget it once the click that may follow has had its turn.
+      if (pressed.current) setTimeout(() => {
+        pressed.current = false;
+      }, 0);
+    },
     onPointerCancel: cancel,
     onClickCapture: (event) => {
-      if (!pressed.current) return;
+      // A keyboard click (Enter on the link) has no pointer behind it, so it is never a long-press.
+      if (!pressed.current || event.detail === 0) return;
       pressed.current = false;
       event.preventDefault();
       event.stopPropagation();

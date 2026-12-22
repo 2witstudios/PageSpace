@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '../../test-support/pointer-event';
+import { createPortal } from 'react-dom';
 import { ObjectMenu } from './object-menu';
 import { ObjectMenuRow } from './object-menu-row';
 import type { ObjectMenuGroups } from './object-menu-model';
@@ -84,7 +85,7 @@ describe('ObjectMenu', () => {
     });
     expect(menu()).not.toBeNull();
     fireEvent.pointerUp(row, { pointerType: 'touch' });
-    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 });
     row.dispatchEvent(click);
     expect(click.defaultPrevented).toBe(true);
   });
@@ -142,5 +143,59 @@ describe('ObjectMenu', () => {
     render(<ObjectMenu label="Actions for Plan" groups={groupsOf()} />);
     fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for Plan' }), { key: 'Enter' });
     expect(menu()).not.toBeNull();
+  });
+
+  it('ignores gestures that start in a dialog the row portals out (review: major)', () => {
+    vi.useFakeTimers();
+    render(
+      <ObjectMenuRow as="li">
+        <Link href="/d1/files/plan">Plan</Link>
+        <ObjectMenu label="Actions for Plan" groups={groupsOf()} />
+        {createPortal(<input aria-label="Name" />, document.body)}
+      </ObjectMenuRow>,
+    );
+    const field = screen.getByRole('textbox', { name: 'Name' });
+    const right = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    act(() => {
+      field.dispatchEvent(right);
+    });
+    expect(right.defaultPrevented).toBe(false);
+    fireEvent.pointerDown(field, { pointerType: 'touch', clientX: 5, clientY: 5 });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(menu()).toBeNull();
+  });
+
+  it('ignores Shift+F10 from a dialog the row portals out', () => {
+    render(
+      <ObjectMenuRow as="li">
+        <Link href="/d1/files/plan">Plan</Link>
+        <ObjectMenu label="Actions for Plan" groups={groupsOf()} />
+        {createPortal(<button type="button">Save</button>, document.body)}
+      </ObjectMenuRow>,
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Save' }), { key: 'F10', shiftKey: true });
+    expect(menu()).toBeNull();
+  });
+
+  it('lets a keyboard click through after a long-press, and forgets the press once released (review: minor)', () => {
+    vi.useFakeTimers();
+    renderRow();
+    const row = link();
+    fireEvent.pointerDown(row, { pointerType: 'touch', clientX: 5, clientY: 5 });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    fireEvent.pointerUp(row, { pointerType: 'touch' });
+    const keyboardClick = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 });
+    row.dispatchEvent(keyboardClick);
+    expect(keyboardClick.defaultPrevented).toBe(false);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    const laterTap = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 });
+    row.dispatchEvent(laterTap);
+    expect(laterTap.defaultPrevented).toBe(false);
   });
 });
