@@ -24,6 +24,11 @@ interface FavoritesState {
   getFavoriteId: (itemId: string, itemType: 'page' | 'drive') => string | undefined;
 }
 
+/** The read under way: whoever asks meanwhile waits for its answer. */
+let reading: Promise<void> = Promise.resolve();
+/** Counts the favorites added and removed on the server. */
+let changes = 0;
+
 export const useFavorites = create<FavoritesState>()(
   persist(
     (set, get) => ({
@@ -33,37 +38,46 @@ export const useFavorites = create<FavoritesState>()(
       isLoading: false,
       isSynced: false,
 
-      fetchFavorites: async () => {
-        const state = get();
-        if (state.isLoading) return;
+      fetchFavorites: () => {
+        if (get().isLoading) return reading;
 
         const sameSession = sessionGuard();
-        set({ isLoading: true });
-        try {
-          const response = await fetchWithAuth('/api/user/favorites');
-          if (!response.ok) {
-            throw new Error(`Failed to fetch favorites: ${response.status}`);
-          }
-          const data = await response.json() as { favorites: FavoriteItem[] };
-          if (!sameSession()) return;
-          const favorites = data.favorites || [];
+        const read = async () => {
+          try {
+            let favorites: FavoriteItem[];
+            let changesBefore: number;
+            do {
+              changesBefore = changes;
+              const response = await fetchWithAuth('/api/user/favorites');
+              if (!response.ok) {
+                throw new Error(`Failed to fetch favorites: ${response.status}`);
+              }
+              const data = await response.json() as { favorites: FavoriteItem[] };
+              if (!sameSession()) return;
+              favorites = data.favorites || [];
+              // An answer from before a change would undo it on screen.
+            } while (changesBefore !== changes);
 
-          const pageIds = new Set<string>();
-          const driveIds = new Set<string>();
+            const pageIds = new Set<string>();
+            const driveIds = new Set<string>();
 
-          for (const fav of favorites) {
-            if (fav.itemType === 'page' && fav.page) {
-              pageIds.add(fav.page.id);
-            } else if (fav.itemType === 'drive' && fav.drive) {
-              driveIds.add(fav.drive.id);
+            for (const fav of favorites) {
+              if (fav.itemType === 'page' && fav.page) {
+                pageIds.add(fav.page.id);
+              } else if (fav.itemType === 'drive' && fav.drive) {
+                driveIds.add(fav.drive.id);
+              }
             }
-          }
 
-          set({ favorites, pageIds, driveIds, isSynced: true, isLoading: false });
-        } catch (error) {
-          console.error('Error fetching favorites:', error);
-          if (sameSession()) set({ isLoading: false, isSynced: false });
-        }
+            set({ favorites, pageIds, driveIds, isSynced: true, isLoading: false });
+          } catch (error) {
+            console.error('Error fetching favorites:', error);
+            if (sameSession()) set({ isLoading: false, isSynced: false });
+          }
+        };
+        set({ isLoading: true });
+        reading = read();
+        return reading;
       },
 
       addFavorite: async (id: string, itemType: 'page' | 'drive' = 'page') => {
@@ -81,6 +95,7 @@ export const useFavorites = create<FavoritesState>()(
 
         try {
           await post('/api/user/favorites', { itemType, itemId: id });
+          changes += 1;
           // Refetch to get the full favorite object with ID and reconcile with server
           await get().fetchFavorites();
         } catch (error) {
@@ -154,6 +169,9 @@ export const useFavorites = create<FavoritesState>()(
 
         try {
           await del(`/api/user/favorites/${removeId}`);
+          changes += 1;
+          // A read that answered meanwhile may have put it back.
+          if (sameSession() && get().favorites.some((f) => f.id === removeId)) await get().fetchFavorites();
         } catch (error) {
           // Rollback on error
           if (sameSession()) set({ favorites: prevFavorites, pageIds: prevPageIds, driveIds: prevDriveIds });
@@ -185,6 +203,9 @@ export const useFavorites = create<FavoritesState>()(
 
         try {
           await del(`/api/user/favorites/${favoriteId}`);
+          changes += 1;
+          // A read that answered meanwhile may have put it back.
+          if (sameSession() && get().favorites.some((f) => f.id === favoriteId)) await get().fetchFavorites();
         } catch (error) {
           // Rollback using functional set
           if (sameSession()) set(state => {

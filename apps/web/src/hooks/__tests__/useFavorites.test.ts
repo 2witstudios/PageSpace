@@ -5,6 +5,7 @@
 
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { useFavorites } from '../useFavorites';
+import { useFavorites as useRetainedFavorites } from '@/imago/retained/hooks/useFavorites';
 import type { FavoriteItem } from '@/app/api/user/favorites/route';
 
 // Mock auth-fetch
@@ -342,5 +343,61 @@ describe('useFavorites', () => {
       await useFavorites.getState().addFavorite('drive-1', 'drive');
       expect(useFavorites.getState().isFavorite('drive-1', 'drive')).toBe(true);
     });
+  });
+});
+
+describe.each([['classic', useFavorites], ['Imago', useRetainedFavorites]])('%s favorites changed while a read is under way', (_name, store) => {
+  const kept = createMockFavorite();
+  const added = createMockFavorite({ id: 'fav-2', page: { id: 'page-2', title: 'Second', type: 'DOCUMENT', driveId: 'drive-1', driveName: 'Test Drive' } });
+  const answer = (favorites: FavoriteItem[]) => ({ ok: true, json: async () => ({ favorites }) }) as never;
+  const slowRead = () => {
+    let finish!: (favorites: FavoriteItem[]) => void;
+    vi.mocked(fetchWithAuth).mockReturnValueOnce(new Promise((resolve) => { finish = (favorites) => resolve(answer(favorites)); }) as never);
+    return { reading: store.getState().fetchFavorites(), finish };
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    store.setState({ favorites: [kept], pageIds: new Set(['page-123']), driveIds: new Set(), isLoading: false, isSynced: true });
+  });
+
+  it('should keep an added favorite when the older answer arrives, and read once more', async () => {
+    const { reading, finish } = slowRead();
+    vi.mocked(post).mockResolvedValue({} as never);
+    vi.mocked(fetchWithAuth).mockResolvedValue(answer([kept, added]));
+    const adding = store.getState().addFavorite('page-2');
+    await vi.waitFor(() => expect(post).toHaveBeenCalled());
+    await Promise.resolve();
+    finish([kept]);
+    await Promise.all([reading, adding]);
+    expect(store.getState().isFavorite('page-2')).toBe(true);
+    expect(store.getState()).toMatchObject({ favorites: [kept, added], isLoading: false });
+    expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['removeFavorite', () => store.getState().removeFavorite('page-123')],
+    ['removeFavoriteById', () => store.getState().removeFavoriteById('fav-1')],
+  ])('should not bring back a favorite removed with %s, whether the older answer arrives before or after the removal is saved', async (_how, remove) => {
+    for (const first of ['answer', 'removal']) {
+      store.setState({ favorites: [kept], pageIds: new Set(['page-123']) });
+      const { reading, finish } = slowRead();
+      let saved!: () => void;
+      vi.mocked(del).mockReturnValueOnce(new Promise<never>((resolve) => { saved = () => resolve(undefined as never); }));
+      vi.mocked(fetchWithAuth).mockResolvedValue(answer([]));
+      const removing = remove();
+      if (first === 'answer') { finish([kept]); await reading; saved(); await removing; }
+      else { saved(); await removing; finish([kept]); await reading; }
+      expect(store.getState().favorites).toEqual([]);
+      expect(store.getState().isFavorite('page-123')).toBe(false);
+    }
+  });
+
+  it('should answer everyone who asks during a read with that one read', async () => {
+    const { reading, finish } = slowRead();
+    const second = store.getState().fetchFavorites();
+    finish([kept]);
+    await Promise.all([reading, second]);
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
   });
 });

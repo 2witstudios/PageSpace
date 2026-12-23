@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { noticePerson, runSessionEnd, sessionGuard } from '@/lib/auth/session-end';
+import { noticePerson, rememberPerson, runSessionEnd, sessionGuard } from '@/lib/auth/session-end';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { navigateInApp } from '@/lib/navigation/app-navigator';
 import { signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
@@ -177,18 +177,23 @@ export const useAuthStore = create<AuthState>()(
           });
         }
 
-        set({
-          user: null,
-          isAuthenticated: false,
-          sessionStartTime: null,
-          lastActivity: null,
-          refreshTimeoutId: null,
-          isRefreshing: false,
-          csrfToken: null,
-          // A session load still under way answers for the session that just ended; the next sign-in needs its own.
-          isLoading: false,
-          _authPromise: null,
-        });
+        try {
+          set({
+            user: null,
+            isAuthenticated: false,
+            sessionStartTime: null,
+            lastActivity: null,
+            refreshTimeoutId: null,
+            isRefreshing: false,
+            csrfToken: null,
+            // A session load still under way answers for the session that just ended; the next sign-in needs its own.
+            isLoading: false,
+            _authPromise: null,
+          });
+        } catch (error) {
+          // Storage can be full or blocked. The state itself is set by then, and the rest of the reset must still run.
+          console.error('Failed to store the ended session', error);
+        }
         runSessionEnd(state.user?.id ?? null);
       },
 
@@ -309,6 +314,7 @@ export const useAuthStore = create<AuthState>()(
 
           // Web: Clear user state to force re-login (web has more stable connectivity)
           console.log('[AUTH_STORE] Circuit breaker active - clearing user state');
+          rememberPerson(get().user?.id ?? null);
           set({
             user: null,
             isAuthenticated: false,
@@ -367,6 +373,7 @@ export const useAuthStore = create<AuthState>()(
                     } else {
                       // Transient failure - don't logout, just report not authenticated
                       console.log('[AUTH_STORE] Device refresh failed (transient) - will retry later');
+                      rememberPerson(get().user?.id ?? null);
                       set({
                         user: null,
                         isAuthenticated: false,
