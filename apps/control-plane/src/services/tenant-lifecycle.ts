@@ -48,6 +48,7 @@ const SAFE_OUTPUT = [
   /user \w+: FAILED — .*/g, // the backfill names users by id and errors by class only
   /Follow docs\/[\w-]+\.md and set BILLING_CUTOVER_OFFLINE=true/g,
   /ENCRYPTION_KEY does not reach the migrate service[^\n]*/g,
+  /^did not complete: .*$/gm, // the shell executor's own, when the command could not start
 ]
 
 function describeMigrateOutput(output: string): string {
