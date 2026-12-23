@@ -102,10 +102,11 @@ export function createTenantRepository(db: TenantDb) {
       return db.select().from(tenants).where(STALE_PROVISION)
     },
 
-    /** Changes nothing if the tenant is no longer stale. */
-    async failStaleProvision(id: string): Promise<void> {
-      await db.update(tenants).set({ status: 'failed', updatedAt: sql`now()` })
-        .where(and(eq(tenants.id, id), STALE_PROVISION))
+    /** False, with nothing changed, if the tenant is no longer stale. */
+    async failStaleProvision(id: string): Promise<boolean> {
+      const marked = await db.update(tenants).set({ status: 'failed', updatedAt: sql`now()` })
+        .where(and(eq(tenants.id, id), STALE_PROVISION)).returning({ id: tenants.id })
+      return marked.length > 0
     },
 
     async updateHealthStatus(id: string, healthStatus: string) {

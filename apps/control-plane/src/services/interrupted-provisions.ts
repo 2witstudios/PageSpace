@@ -5,7 +5,7 @@ export type InterruptedProvisionsDeps = {
   repo: {
     refreshProvisions(slugs: string[]): Promise<void>
     findStaleProvisions(): Promise<Array<{ id: string; slug: string; stripeSubscriptionId: string | null }>>
-    failStaleProvision(id: string): Promise<void>
+    failStaleProvision(id: string): Promise<boolean>
     recordEvent(tenantId: string, eventType: string, metadata?: unknown): Promise<void>
   }
   provisioningEngine: { provisioningSlugs(): string[] }
@@ -32,7 +32,7 @@ export async function sweepInterruptedProvisions(
       alertOperators('Provisioning a tenant was cut off, most likely by a restart of the control plane', details)
       // After the alert: once it is marked failed, no later round finds it. Alerting twice is harmless,
       // since both land in the same Sentry issue.
-      await repo.failStaleProvision(id)
+      if (!(await repo.failStaleProvision(id))) continue
       try {
         await repo.recordEvent(id, 'provisioning_failed', { step: 'interrupted' })
       } catch (error) {

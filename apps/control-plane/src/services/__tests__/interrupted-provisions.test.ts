@@ -5,7 +5,7 @@ function makeDeps() {
   return {
     repo: {
       refreshProvisions: vi.fn().mockResolvedValue(undefined),
-      failStaleProvision: vi.fn().mockResolvedValue(undefined),
+      failStaleProvision: vi.fn().mockResolvedValue(true),
       findStaleProvisions: vi.fn().mockResolvedValue([
         { id: 't1', slug: 'paid', stripeSubscriptionId: 'sub_1' },
         { id: 't2', slug: 'by-hand', stripeSubscriptionId: null },
@@ -51,6 +51,15 @@ describe('sweepInterruptedProvisions', () => {
     await sweepInterruptedProvisions(deps)
 
     expect(deps.alertOperators).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ slug: 'paid' }))
+  })
+
+  test('given a tenant is no longer stale when it is marked, should not record a failure for it', async () => {
+    const deps = makeDeps()
+    deps.repo.failStaleProvision.mockResolvedValueOnce(false)
+
+    await sweepInterruptedProvisions(deps)
+
+    expect(deps.repo.recordEvent.mock.calls.map(([id]) => id)).toEqual(['t2'])
   })
 
   test('given one event cannot be recorded, should still alert about the next tenant', async () => {

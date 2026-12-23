@@ -391,13 +391,17 @@ describe('createTenantRepository', () => {
       const repo = createTenantRepository(db as never)
 
       expect(await repo.findStaleProvisions()).toEqual([stale])
-      await repo.failStaleProvision('test-id-123')
+      expect(await repo.failStaleProvision('test-id-123')).toBe(true)
 
       expect((db._chain.set as ReturnType<typeof vi.fn>).mock.calls[0][0]).toMatchObject({ status: 'failed' })
       const [find, fail] = (db._chain.where as ReturnType<typeof vi.fn>).mock.calls.map(([where]) => query(where))
       expect(find.params).toEqual(['provisioning'])
       expect(fail.params).toEqual(['test-id-123', 'provisioning'])
       for (const { sql } of [find, fail]) expect(sql).toContain("\"updated_at\" < now() - interval '2 minutes'")
+    })
+
+    test('given a tenant that is no longer stale, should say that nothing was marked', async () => {
+      expect(await createTenantRepository(createMockDb([]) as never).failStaleProvision('test-id-123')).toBe(false)
     })
   })
 })
