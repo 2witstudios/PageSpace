@@ -29,7 +29,7 @@ export const paneRowLinkClass =
 export function PaneGroup({ label, children, stateKey }: { readonly label: string; readonly children: ReactNode; readonly stateKey?: string }) {
   const [open, setOpen] = useSidebarControl(stateKey, true);
   return (
-    <div className="flex flex-col gap-px">
+    <div role="group" aria-label={label} className="flex flex-col gap-px">
       <button type="button" className={paneGroupLabelClass} aria-expanded={open} onClick={() => setOpen(!open)}>
         {label}
       </button>
