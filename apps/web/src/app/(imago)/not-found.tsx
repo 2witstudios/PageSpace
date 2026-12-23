@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { PushTapHandler } from '@/imago/lib/native/push/push-taps';
 import Link from '@/imago/routing/link';
 import { renderButton } from '@/imago/ui/components/button/button.render';
 import {
@@ -16,6 +17,8 @@ const REPORT_URL = 'https://github.com/2witstudios/PageSpace/issues';
 export default function NotFoundPage(): ReactNode {
   return (
     <main className="h-dvh">
+      {/* The shell has its own; here a tapped notification would otherwise open nothing. */}
+      <PushTapHandler />
       <div className={notFoundClass} data-not-found="">
         <h1 className={notFoundTitleClass}>Page not found</h1>
         <p className={notFoundDetailClass}>The page you are looking for does not exist, or has been moved.</p>

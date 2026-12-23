@@ -473,6 +473,11 @@ describe('takedown database edge — real Postgres', () => {
       expect(resolved).toMatchObject({ targetType: 'page', targetId: filePageId, page: { id: filePageId }, drive: { id: driveId }, contentHash: HASH });
     });
 
+    it.each(['dashboard/DRIVE/PAGE', 'imago/DRIVE/files/PAGE', 'd/DRIVE/files/PAGE'])('resolves a page’s address in the app: /%s', async (address) => {
+      const path = address.replace('DRIVE', driveId).replace('PAGE', filePageId);
+      expect(await resolveTakedownTarget(`https://pagespace.ai/${path}`)).toMatchObject({ targetType: 'page', targetId: filePageId, drive: { id: driveId } });
+    });
+
     it('resolves a published URL with no matching page to its drive', async () => {
       const resolved = await resolveTakedownTarget(`https://${SITE}.pagespace.site/no/such/page`);
       expect(resolved).toMatchObject({ targetType: 'drive', targetId: driveId, page: null, contentHash: null });

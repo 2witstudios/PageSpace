@@ -73,10 +73,10 @@ function readLabel(element: HTMLElement): string | null {
   return text ? text : null;
 }
 
-/** `/dashboard/{driveId}/{pageId}`, the only href shape `renderHTML` produces, or the page's address today. */
+/** `/dashboard/{driveId}/{pageId}`, the only href shape `renderHTML` produces, or an address the page has had since. */
 function readDriveIdFromHref(element: HTMLElement): string | null {
   const href = element.getAttribute('href');
-  const match = href?.match(/^\/(?:dashboard\/([^/]+)|d\/([^/]+)\/files)\/[^/]+$/);
+  const match = href?.match(/^\/(?:dashboard\/([^/]+)|(?:d|imago)\/([^/]+)\/(?:files|messages|tasks))\/[^/]+$/);
   return match?.[1] ?? match?.[2] ?? null;
 }
 

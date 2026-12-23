@@ -5,7 +5,7 @@ describe('authHomePath', () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it.each([['true'], [undefined]])(
-    'given the v3 look is %s, should land on /d for the middleware to forward',
+    'given the v3 look is %s, should land on /d',
     (v3) => {
       vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', v3);
       expect(authHomePath()).toBe('/d');

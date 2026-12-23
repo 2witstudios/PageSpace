@@ -7,7 +7,6 @@
  */
 
 import { z } from 'zod';
-import { PAGE_ADDRESS_SOURCE } from '../links/page-address';
 import type { ContentBlockCategory, ContentReportCategory } from '@pagespace/db/schema/content-safety';
 
 export const REPORT_CATEGORIES = ['csam', 'illegal_other', 'malware', 'copyright', 'harassment', 'other'] as const satisfies readonly ContentReportCategory[];
@@ -54,8 +53,7 @@ export type ClassifiedReportUrl = {
 // ordinary page name (`/docs/api`); a crafted `/x/api/avatar/<id>/` is stopped by the intake instead, which only
 // accepts a target that belongs to the site's own drive, and a user or avatar never does.
 const APP_PATH = /^\/+(?:dashboard|api)(?:\/|$)/i;
-// Only a whole page address: `/d/…` may be one of the site's own pages.
-const APP_PAGE_PATH = new RegExp(`^\\/*${PAGE_ADDRESS_SOURCE}`);
+// `/d/…` and `/imago/…` are not refused: a site can publish pages there, and those must stay reportable.
 const STORAGE_KEY_PATH = /(?:^|\/)(?:files|chat-attachments)\/[0-9a-f]{64}(?:\/|$)/i;
 // `cache/<hash>` is only ours under the root `/assets/cache/`.
 const BARE_CACHE_PATH = /(?:^|\/)cache\/[0-9a-f]{64}(?:\/|$)/i;
@@ -83,7 +81,7 @@ export function classifyReportUrl(raw: string, publishHost: string): ClassifiedR
   const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
   if (!host || host.startsWith('[') || IPV4.test(host) || !host.includes('.')) return null;
   const path = parsed.pathname;
-  if (APP_PATH.test(path) || APP_PAGE_PATH.test(path) || STORAGE_KEY_PATH.test(path)) return null;
+  if (APP_PATH.test(path) || STORAGE_KEY_PATH.test(path)) return null;
   if (BARE_CACHE_PATH.test(path) && !ASSET_CACHE_PATH.test(path)) return null;
 
   const base = publishHost.toLowerCase();

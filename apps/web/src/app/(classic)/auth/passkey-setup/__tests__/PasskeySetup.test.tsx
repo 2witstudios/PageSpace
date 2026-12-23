@@ -40,7 +40,7 @@ describe('PasskeySetupPage — skip destination', () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it('given Imago is enabled, should show the v3 copy and send "Skip for now" to /d for the middleware to forward', async () => {
+  it('given Imago is enabled, should show the v3 copy and send "Skip for now" to /d', async () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     render(<PasskeySetupPage />);
 

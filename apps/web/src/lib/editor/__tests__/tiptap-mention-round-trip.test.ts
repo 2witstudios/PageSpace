@@ -228,8 +228,8 @@ describe('pageMention HTML round trip', () => {
   });
 
   describe('driveId recovery from the href', () => {
-    it('reads the driveId out of the page’s address today', () => {
-      const html = `<p><a class="mention" data-mention-type="page" data-page-id="${PAGE}" href="/d/${DRIVE}/files/${PAGE}">@My Page</a></p>`;
+    it.each(['d/DRIVE/files', 'd/DRIVE/messages', 'd/DRIVE/tasks', 'imago/DRIVE/files'])('reads the driveId out of an address the page has had since: /%s', (address) => {
+      const html = `<p><a class="mention" data-mention-type="page" data-page-id="${PAGE}" href="/${address.replace('DRIVE', DRIVE)}/${PAGE}">@My Page</a></p>`;
       expect(parseMention(html)?.driveId).toBe(DRIVE);
     });
 

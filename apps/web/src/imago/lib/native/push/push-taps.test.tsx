@@ -10,8 +10,18 @@ const spies = vi.hoisted(() => ({
   read: vi.fn(async (_id: string) => undefined),
   assign: vi.fn(),
   fetcher: vi.fn(async (_key: string) => ({ count: 3 })),
+  native: new Map<string, (action: unknown) => void>(),
 }));
 
+vi.mock('@/hooks/useCapacitor', () => ({ useCapacitor: () => ({ isReady: true, capabilities: { push: true } }) }));
+vi.mock('@capacitor/push-notifications', () => ({
+  PushNotifications: {
+    addListener: async (event: string, handler: (action: unknown) => void) => {
+      spies.native.set(event, handler);
+      return { remove: () => spies.native.delete(event) };
+    },
+  },
+}));
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: spies.push }) }));
 vi.mock('@/imago/retained/stores/useNotificationStore', () => ({
   useNotificationStore: (select: (state: { handleNotificationRead: typeof spies.read }) => unknown) =>
@@ -75,6 +85,21 @@ describe('PushTapHandler', () => {
       should: 'refetch the unread count the bell and the app badge show',
       actual: countFetches() > before,
       expected: true,
+    });
+  });
+
+  test('a tap reported by the phone', async () => {
+    await vi.waitUntil(() => spies.native.has('pushNotificationActionPerformed'));
+    await act(async () => {
+      spies.native.get('pushNotificationActionPerformed')?.({ actionId: 'tap', notification: { id: 'n', data: { type: 'NEW_DIRECT_MESSAGE', conversationId: 'c1' } } });
+    });
+    const opened = spies.push.mock.calls.slice();
+    cleanup();
+    assert({
+      given: 'the native tap event, with nothing else mounted to listen for it',
+      should: 'open its screen, and stop listening when it unmounts',
+      actual: [opened, spies.native.size],
+      expected: [[['/dm/c1']], 0],
     });
   });
 
