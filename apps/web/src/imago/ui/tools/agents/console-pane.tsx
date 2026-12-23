@@ -2,18 +2,22 @@
 
 import { useEffect, type ReactNode } from 'react';
 import { renderToolPane, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
+import { uncoverStage } from '@/imago/retained-adapters/open-in-imago-chat';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
+import AgentsPastConversationsList from '@/imago/retained/components/agents/AgentsPastConversationsList';
 import AgentsSidebar from '@/imago/retained/components/layout/left-sidebar/AgentsSidebar';
 import { ALL_DRIVES } from '@/imago/retained/lib/dashboard/focus';
+import { parseAgentSelection } from '@/imago/retained/lib/agents/agent-selection';
+import { useSearchParams } from '@/imago/routing/navigation';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
-import { dispatch, transactions } from '../../store/transactions';
 
 /**
  * The Console's pane (C-Drive-Agents): classic's Agents sidebar reused as it is. The drive's
  * environments and its own-sandbox sessions sit side by side, each session expanding to its
  * conversations, page panes and shells. Every row opens into the session's pane grid; nothing
  * here navigates away, so live shells and streaming chats survive every click. On Home, the
- * dashboard, it lists every drive's sessions, as classic's All drives focus does.
+ * dashboard, it lists every drive's sessions, as classic's All drives focus does. While no
+ * session is open, the viewer's past conversations follow the sessions (IMX-4.6).
  */
 export function ConsolePane({ driveId, scope: scopeSwitch = null, allDrives = false, ...chrome }: ToolPaneProps & { readonly allDrives?: boolean }): ReactNode {
   // A pick here writes its URL from the store's drive scope. The route's AgentsSurface sets it
@@ -21,6 +25,8 @@ export function ConsolePane({ driveId, scope: scopeSwitch = null, allDrives = fa
   // Listing every drive, a pick has no drive of its own to write: it goes to this Console's route,
   // wherever the pane is shown (the phone drawer can show it over any page).
   const scope = allDrives ? null : driveId;
+  // As the shell reads it: the open session rides the query (consoleStage).
+  const sessionOpen = parseAgentSelection(useSearchParams()?.toString() ?? '').sessionId !== null;
   useEffect(() => {
     useAgentSurfaceStore.setState({ driveId: scope, consolePath: `/${encodeURIComponent(driveId)}/agents` });
     return () => useAgentSurfaceStore.setState({ consolePath: null });
@@ -33,8 +39,7 @@ export function ConsolePane({ driveId, scope: scopeSwitch = null, allDrives = fa
     () =>
       useAgentSurfaceStore.subscribe((state, previous) => {
         if (state.driveId !== previous.driveId || state.consolePath !== previous.consolePath) return;
-        dispatch(transactions.closePaneSheet, undefined);
-        dispatch(transactions.closePhoneDrawer, undefined);
+        uncoverStage();
       }),
     [],
   );
@@ -46,6 +51,8 @@ export function ConsolePane({ driveId, scope: scopeSwitch = null, allDrives = fa
     children: (
       <RetainedSurface className="bg-transparent">
         <AgentsSidebar focus={allDrives ? ALL_DRIVES : undefined} />
+        {/* Keyed by scope: a cursor names a position in one scope's ordering. */}
+        {sessionOpen ? null : <AgentsPastConversationsList key={scope ?? 'all'} driveId={scope ?? undefined} />}
       </RetainedSurface>
     ),
   });

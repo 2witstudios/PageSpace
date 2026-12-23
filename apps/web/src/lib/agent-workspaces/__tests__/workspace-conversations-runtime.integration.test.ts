@@ -33,6 +33,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { factories } from '@pagespace/db/test/factories';
 import { listAllConversationsPaginated } from '../workspace-conversations-runtime';
+import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
 import { decodeCursor } from '@/lib/conversations/conversation-recency';
 import { requireDb } from '@pagespace/db/test/require-db';
 
@@ -102,6 +103,50 @@ describe('listAllConversationsPaginated — hasActiveMessage against a real Post
     expect(row).toBeDefined();
     expect(row?.agentPageId).toBe(agentPage.id);
     expect(row?.pageTitle).toBe('My Agent');
+  });
+
+  it('returns the last activity as an instant, not a zone-less string a browser reads as local time (IMX-4.6)', async () => {
+    if (!dbAvailable) return;
+
+    const owner = await factories.createUser();
+    const id = createId();
+    const at = new Date('2026-07-28T12:00:00.123Z');
+    await db.insert(conversations).values({ id, userId: owner.id, type: 'global', title: null, isActive: true, lastMessageAt: at });
+    await insertPageMessage({ conversationId: id, role: 'user', content: 'hi', createdAt: at });
+
+    const all = await listAllConversationsPaginated({ ownerId: owner.id });
+    const paged = await globalConversationRepository.listConversationsPaginated(owner.id);
+    const plain = await globalConversationRepository.listConversations(owner.id);
+
+    expect([all.conversations[0], paged.conversations[0], plain[0]].map((row) => row.lastMessageAt)).toEqual([at, at, at]);
+  });
+
+  it('adds the owner\'s Global Assistant threads to a drive listing only when asked, and never another person\'s (IMX-4.6)', async () => {
+    if (!dbAvailable) return;
+
+    const owner = await factories.createUser();
+    const other = await factories.createUser();
+    const drive = await factories.createDrive(owner.id);
+    const elsewhere = await factories.createDrive(owner.id);
+    const here = await factories.createPage(drive.id, { type: 'AI_CHAT', title: 'Here' });
+    const there = await factories.createPage(elsewhere.id, { type: 'AI_CHAT', title: 'There' });
+    const seed = async (userId: string, type: string, contextId: string | null) => {
+      const id = createId();
+      await db.insert(conversations).values({ id, userId, type, contextId, title: null, isActive: true });
+      await insertPageMessage({ conversationId: id, role: 'user', content: 'hi' });
+      return id;
+    };
+    const inDrive = await seed(owner.id, 'page', here.id);
+    await seed(owner.id, 'page', there.id);
+    const assistant = await seed(owner.id, 'global', null);
+    await seed(other.id, 'global', null);
+    const listed = async (includeAssistant?: boolean) =>
+      (await listAllConversationsPaginated({ ownerId: owner.id, driveId: drive.id, includeAssistant })).conversations
+        .map((c) => c.conversationId)
+        .sort();
+
+    expect(await listed()).toEqual([inDrive]);
+    expect(await listed(true)).toEqual([inDrive, assistant].sort());
   });
 
   it('still excludes a type: "page" conversation with NO messages in either table', async () => {

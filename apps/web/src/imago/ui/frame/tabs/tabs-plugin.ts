@@ -3,6 +3,7 @@ import { stageFor } from '../stage/stage';
 import type { UiSlice, UiState } from '../../store/state';
 import {
   activeTabOf,
+  isWayIn,
   navigateTabs,
   openTabInBackground,
   opensTab,
@@ -69,6 +70,7 @@ export const tabsPlugin = {
   resources: (): TabsResources => ({ openTabs: [], activeTab: null, newTabPending: false, pendingCrossScopeTab: null, tabsKey: null }),
   transactions: {
     syncTabs: (state: UiState, { key, stored, path, id, pop, direction = null }: SyncTabs): UiState => {
+      if (isWayIn(path)) return state;
       const { resources } = state;
       const loaded = resources.tabsKey === key;
       const base: TabStrip = loaded ? stripOf(state) : restoreActive(parseTabs(stored), path);
