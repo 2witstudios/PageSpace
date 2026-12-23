@@ -31,12 +31,12 @@ vi.mock('@/imago/retained/components/agents/EndSessionDialog', () => ({
     return null;
   },
 }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ del: (...args: unknown[]) => fixtures.del(...args) }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ del: (...args: unknown[]) => fixtures.del(...args) }));
 vi.mock('sonner', () => ({ toast: fixtures.toast }));
 vi.mock('@/imago/retained/hooks/drive-envs/useDriveEnvs', () => ({
   useDriveEnvs: (driveId: string | null) => { fixtures.envDrive = driveId; return { envs: [{ id: 'e1', name: 'studio-web', substrate: 'sprite' }], isLoading: false, error: null, mutate: vi.fn() }; },
 }));
-vi.mock('@/imago/retained/components/agents/useSessionRecord', () => ({
+vi.mock('@/components/agents/useSessionRecord', () => ({
   useSessionRecord: () => ({ data: fixtures.record }),
 }));
 vi.mock('./agents-data', () => ({

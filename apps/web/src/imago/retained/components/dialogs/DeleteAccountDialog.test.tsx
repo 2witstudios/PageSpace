@@ -4,12 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { SWRConfig } from "swr"
 
 const mocks = vi.hoisted(() => ({ billingProvider: null as string | null, appStoreRenews: false, statusOk: true }))
-vi.mock("@/imago/retained/lib/auth/auth-fetch", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/imago/retained/lib/auth/auth-fetch")>()),
+vi.mock("@/lib/auth/auth-fetch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/auth/auth-fetch")>()),
   fetchWithAuth: vi.fn(async () => ({ ok: mocks.statusOk, status: mocks.statusOk ? 200 : 500, json: async () => ({ billingProvider: mocks.billingProvider, appStoreRenews: mocks.appStoreRenews }) })),
 }))
 
-import { ApiRequestError, fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch"
+import { ApiRequestError, fetchWithAuth } from "@/lib/auth/auth-fetch"
 import { DeleteAccountDialog, ownedOrganizationsFrom } from "./DeleteAccountDialog"
 
 afterEach(() => {

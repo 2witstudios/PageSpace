@@ -3,8 +3,8 @@
 import { useEffect } from 'react';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useRouter } from '@/imago/retained-adapters/navigation';
-import { useDisplayPreferences } from '@/imago/retained/hooks/useDisplayPreferences';
-import { Switch } from '@/imago/retained/components/ui/switch';
+import { useDisplayPreferences } from '@/hooks/useDisplayPreferences';
+import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { useThemePreference } from '@/imago/lib/theme/theme-provider';

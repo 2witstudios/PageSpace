@@ -4,10 +4,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams } from '@/imago/retained-adapters/navigation';
 import { toast } from 'sonner';
 import { HELD_ASSETS_DESCRIPTION, HELD_ASSETS_MESSAGE, heldAssetCount } from '@pagespace/lib/content-safety/held-assets';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { Button } from '@/imago/retained/components/ui/button';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { Button } from '@/components/ui/button';
 import { PublishSettingsFields, EMPTY_SETTINGS, type PublishSettings } from '../../../content-header/PublishSettingsFields';
-import { usePublishStatusStore } from '@/imago/retained/stores/usePublishStatusStore';
+import { usePublishStatusStore } from '@/stores/usePublishStatusStore';
 
 interface CanvasPublishSettingsSectionProps {
   pageId: string;

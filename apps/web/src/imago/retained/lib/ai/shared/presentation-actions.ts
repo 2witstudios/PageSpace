@@ -1,4 +1,4 @@
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { createPresentationReceiver, pagePresentationPath, shouldRefreshPlacedPaneSnapshot, type PagePreview, type PresentationGrid } from '@pagespace/lib/client-safe';
 import { recoverCompletedReplyParts } from '@/imago/retained/hooks/conversationMessagesLoaders';
 import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';

@@ -4,8 +4,8 @@ import { useMemo, useState } from 'react';
 import { useRouter } from '@/imago/routing/navigation';
 import { CheckCheck, RefreshCw } from 'lucide-react';
 import { isConnectionRequest } from '@pagespace/lib/notifications/guards';
-import { Button } from '@/imago/retained/components/ui/button';
-import { ScrollArea } from '@/imago/retained/components/ui/scroll-area';
+import { Button } from '@/components/ui/button';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   formatTypeLabel,
   groupForPage,
@@ -13,7 +13,7 @@ import {
   notificationHref,
   type StoredNotification,
 } from '@/imago/retained/lib/notifications/notification-groups';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { NotificationItem } from './notification-item';
 import { useNotificationFeed } from './use-notification-feed';
 

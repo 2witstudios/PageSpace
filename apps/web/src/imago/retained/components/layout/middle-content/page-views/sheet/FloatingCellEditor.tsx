@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { useSuggestion } from '@/imago/retained/hooks/useSuggestion';
 import { useSuggestionContext } from '@/imago/retained/components/providers/SuggestionProvider';
 import { MentionPickerPortal } from '@/imago/retained/components/mentions/MentionPickerPortal';
 import { useMobileKeyboard } from '@/imago/retained/hooks/useMobileKeyboard';
-import { computeEditorPosition, isMobileWidth, type EditorCellRect } from './core/layout';
-import { sheetTriggerPattern } from './core/constants';
+import { computeEditorPosition, isMobileWidth, type EditorCellRect } from '@/components/layout/middle-content/page-views/sheet/core/layout';
+import { sheetTriggerPattern } from '@/components/layout/middle-content/page-views/sheet/core/constants';
 
 interface FloatingCellEditorProps {
   value: string;

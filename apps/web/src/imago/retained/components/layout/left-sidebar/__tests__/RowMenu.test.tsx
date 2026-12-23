@@ -12,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { Bot, Trash2 } from 'lucide-react';
 
 const mockUseTouchDevice = vi.fn(() => false);
-vi.mock('@/imago/retained/hooks/useTouchDevice', () => ({ useTouchDevice: () => mockUseTouchDevice() }));
+vi.mock('@/hooks/useTouchDevice', () => ({ useTouchDevice: () => mockUseTouchDevice() }));
 
 import { RowMenu, type RowMenuItem } from '../RowMenu';
 

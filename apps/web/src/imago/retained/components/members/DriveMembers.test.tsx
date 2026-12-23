@@ -7,7 +7,7 @@ import { DriveMembers } from './DriveMembers';
 
 const spies = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), patch: vi.fn(), del: vi.fn(), post: vi.fn() }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: spies.fetchWithAuth,
   patch: spies.patch,
   del: spies.del,
@@ -20,7 +20,7 @@ vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
 vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/imago/retained/components/members/InviteAgentDialog', () => ({ InviteAgentDialog: () => null }));
-vi.mock('@/imago/retained/hooks/useDriveShareLink', () => ({
+vi.mock('@/hooks/useDriveShareLink', () => ({
   useDriveShareLink: () => ({
     links: [],
     customRoles: [],

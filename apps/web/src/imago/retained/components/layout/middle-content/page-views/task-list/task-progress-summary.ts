@@ -1,4 +1,4 @@
-import { isCompletedStatus, type TaskItem, type TaskStatusConfig } from './task-list-types';
+import { isCompletedStatus, type TaskItem, type TaskStatusConfig } from '@/components/layout/middle-content/page-views/task-list/task-list-types';
 
 /** The counts behind a task list's progress line: "4 of 12 done · 2 on agents · 1 overdue". */
 export interface TaskProgressSummary {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { toErrorCause } from '../toErrorCause';
+import { toErrorCause } from '@/lib/ai/shared/toErrorCause';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
 
 describe('toErrorCause', () => {

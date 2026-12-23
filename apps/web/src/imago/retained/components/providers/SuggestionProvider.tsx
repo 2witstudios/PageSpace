@@ -1,5 +1,5 @@
 import { createContext, useContext, useState } from 'react';
-import { MentionSuggestion } from '@/imago/retained/types/mentions';
+import { MentionSuggestion } from '@/types/mentions';
 import { Position } from '@/imago/retained/services/positioningService';
 
 export interface SuggestionContextProps {

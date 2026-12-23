@@ -4,12 +4,12 @@ import { useState } from 'react';
 import useSWR from 'swr';
 import { toast } from 'sonner';
 import { Bot, Copy } from 'lucide-react';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
-import { Badge } from '@/imago/retained/components/ui/badge';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Badge } from '@/components/ui/badge';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,7 +19,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
+} from '@/components/ui/alert-dialog';
 import {
   Dialog,
   DialogContent,

@@ -42,11 +42,11 @@ vi.mock('@/imago/retained/components/ai/chat/input/ProviderModelSelector', () =>
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/imago/retained-adapters/agent-settings', () => ({ AgentSettings: () => null }));
 vi.mock('@/imago/ui/chat/chips-row/chips-row', () => ({ ChipsRow: () => null }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: async () => Response.json({}),
 }));
 vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
-vi.mock('@/imago/retained/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
+vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
 vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
   useConversationSpend: () => ({ spend: { options: [] }, isPending: false }),
   useDriveSpend: () => ({ spend: { options: [] } }),
@@ -56,7 +56,7 @@ vi.mock('@/imago/ui/chat/spend-strip/spend-strip', () => ({
     ? <button type="button" onClick={() => void onChooseDraftSource('wallet')}>Choose draft source</button>
     : null,
 }));
-vi.mock('@/imago/retained/lib/ai/shared/utils/image-resize', () => ({
+vi.mock('@/lib/ai/shared/utils/image-resize', () => ({
   MAX_IMAGES_PER_MESSAGE: 5,
   resizeImageForVision: async () => ({ dataUrl: 'data:image/png;base64,AA==', mediaType: 'image/png' }),
 }));

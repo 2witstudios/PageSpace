@@ -31,10 +31,10 @@ import type { Terminal as XtermTerminalInstance } from '@xterm/xterm';
 // here now, beside the only `Terminal` construction site (a `position:
 // relative` backstop also exists in `globals.css`).
 import '@xterm/xterm/css/xterm.css';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { useXtermTheme } from '@/imago/retained/hooks/useXtermTheme';
-import { getCssVar } from '@/imago/retained/lib/theme/css-color-resolution';
-import { toPtyInput } from './pty-input';
+import { getCssVar } from '@/lib/theme/css-color-resolution';
+import { toPtyInput } from '@/components/agents/shell/pty-input';
 
 const FALLBACK_FONT_FAMILY = "ui-monospace, SFMono-Regular, Menlo, Monaco, 'Courier New', monospace";
 

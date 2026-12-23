@@ -2,7 +2,7 @@
 import '@/imago/retained/test/setup';
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MemberListRenderer } from '../MemberListRenderer';
+import { MemberListRenderer } from '@/components/ai/shared/chat/tool-calls/MemberListRenderer';
 
 // Agent Signup Phase 2b: list_drive_members labels an agent's self-chosen name
 // for the model; the card shows that label and must not derive "[A" initials.

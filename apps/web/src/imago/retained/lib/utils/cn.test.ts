@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { cn } from './utils';
+import { cn } from '@/lib/utils/utils';
 
 describe('cn() with imago type tokens', () => {
   test('text-chat is a font size, not a colour', () => {

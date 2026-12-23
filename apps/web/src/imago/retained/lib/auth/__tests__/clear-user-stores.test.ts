@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, test, beforeEach, vi } from 'vitest';
-import { clearStoresIfUserChanged, removeKeysWithPrefixes } from '../clear-user-stores';
+import { clearStoresIfUserChanged, removeKeysWithPrefixes } from '@/lib/auth/clear-user-stores';
 
 const LAST_USER_KEY = 'ps-last-user-id';
 

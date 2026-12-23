@@ -9,10 +9,10 @@ import { usePageContentSocket } from '@/imago/retained/hooks/usePageContentSocke
 import type { PageEventPayload } from '@/imago/retained-adapters/ui-contracts';
 import { toast } from 'sonner';
 import { usePermissions } from '@/imago/retained/hooks/usePermissions';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
-import { usePageTree } from '@/imago/retained/hooks/usePageTree';
-import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { useEditingStore } from '@/stores/useEditingStore';
+import { usePageTree } from '@/hooks/usePageTree';
+import { findNodeAndParent } from '@/lib/tree/tree-utils';
 import { useParams } from '@/imago/retained-adapters/navigation';
 import { CodeLanguageSelect } from './CodeLanguageSelect';
 

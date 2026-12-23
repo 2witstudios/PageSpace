@@ -2,9 +2,9 @@
 
 import { toast } from 'sonner';
 import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
-import { post } from '@/imago/retained/lib/auth/auth-fetch';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { CreditAmountField } from './CreditAmountField';
+import { post } from '@/lib/auth/auth-fetch';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
+import { CreditAmountField } from '@/components/wallets/drive-wallet/CreditAmountField';
 
 /**
  * Create the drive's wallet (Spec UI-9, WAL-2): for org admins on an org drive (from the pool) and

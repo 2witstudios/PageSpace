@@ -4,17 +4,17 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { useRouter, useSearchParams } from '@/imago/retained-adapters/navigation';
 import { useSWRConfig } from 'swr';
 import { useTheme } from '@/imago/retained-adapters/theme';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { XCircle, Loader2 } from 'lucide-react';
-import { fetchWithAuth, post, getCachedCSRFToken } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, post, getCachedCSRFToken } from '@/lib/auth/auth-fetch';
 import { StripeProvider } from '@/imago/retained/components/billing/StripeProvider';
 import { EmbeddedCheckoutForm } from '@/imago/retained/components/billing/EmbeddedCheckoutForm';
 import { PlanChangeConfirmation } from '@/imago/retained/components/billing/PlanChangeConfirmation';
 import { BillingGuard } from '@/imago/retained/components/billing/BillingGuard';
 import { ApplePlanPanel } from '@/imago/retained/components/billing/ApplePlanPanel';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
-import { PromoCodeInput, type AppliedPromo } from '@/imago/retained/components/billing/PromoCodeInput';
+import { PromoCodeInput, type AppliedPromo } from '@/components/billing/PromoCodeInput';
 import Link from '@/imago/retained-adapters/link';
 import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
 import { getPlan, getTierFromPriceId, withCreditOverrides, type SubscriptionTier, type PlanDefinition } from '@/imago/retained/lib/subscription/plans';
@@ -23,7 +23,7 @@ import {
   MANAGED_IN_APP_STORE_DETAIL,
   MANAGED_IN_APP_STORE_TITLE,
   type BillingProvider,
-} from '@/imago/retained/lib/iap/apple-store-core';
+} from '@/lib/iap/apple-store-core';
 import {
   CREDIT_PACK_LIST,
   centsFromCredits,

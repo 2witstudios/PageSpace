@@ -3,9 +3,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter, useSearchParams } from '@/imago/retained-adapters/navigation';
 import Link from '@/imago/retained-adapters/link';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
-import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import {
   CheckCircle,
   XCircle,
@@ -14,7 +14,7 @@ import {
   AlertTriangle,
   ExternalLink,
 } from 'lucide-react';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { InvoiceList, type Invoice } from '@/imago/retained/components/billing/InvoiceList';
 import { UpcomingInvoice } from '@/imago/retained/components/billing/UpcomingInvoice';
 import { BillingAddressForm, type BillingAddress } from '@/imago/retained/components/billing/BillingAddressForm';
@@ -22,7 +22,7 @@ import { BillingGuard } from '@/imago/retained/components/billing/BillingGuard';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import { getPlan, getPlanFromPriceId, type SubscriptionTier } from '@/imago/retained/lib/subscription/plans';
 import { includedCreditsPhraseForCents, MONTHLY_CREDIT_CENTS, topUpRatePhrase } from '@/imago/retained/lib/subscription/credits';
-import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { post } from '@/lib/auth/auth-fetch';
 import {
   SettingsGroup,
   SettingsRow,

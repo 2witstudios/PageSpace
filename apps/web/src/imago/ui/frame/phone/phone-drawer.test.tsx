@@ -18,7 +18,7 @@ vi.mock('@/imago/routing/navigation', () => ({
 const counts = vi.hoisted(() => ({ badges: { dms: 2, channels: 3, files: 1, tasks: 0, calendar: 0 } as unknown, notifications: 2 }));
 vi.mock('../../messages/use-messages/use-messages', () => ({ useUnreadBadges: () => ({ badges: counts.badges }) }));
 vi.mock('../rail/notification-count', () => ({ useNotificationCount: () => counts.notifications }));
-vi.mock('@/imago/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: () => null }) }));
+vi.mock('@/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: () => null }) }));
 vi.mock('@/imago/retained/components/layout/navbar/DriveSwitcherDialog', () => ({
   default: ({ open }: { open: boolean }) => (open ? h('div', { role: 'dialog', 'aria-label': 'Switch drive' }) : null),
 }));

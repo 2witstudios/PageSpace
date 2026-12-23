@@ -3,7 +3,7 @@
 import useSWR from 'swr';
 import { DesktopPairingScreen } from '@pagespace/lib/env-bridge/desktop-pairing-screen';
 import type { Drive } from '@pagespace/lib/types';
-import { fetchJSON, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchJSON, post } from '@/lib/auth/auth-fetch';
 
 const pairingRequest = (body: Record<string, string>, signal: AbortSignal) =>
   post('/api/env-bridge/desktop-pairing', body, { signal });

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
 import { StatusConfigManager } from './StatusConfigManager';
-import type { TaskStatusConfig } from './task-list-types';
+import type { TaskStatusConfig } from '@/components/layout/middle-content/page-views/task-list/task-list-types';
 
 const spies = vi.hoisted(() => ({
   post: vi.fn(),
@@ -14,7 +14,7 @@ const spies = vi.hoisted(() => ({
   onConfigsChanged: vi.fn(),
 }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   post: spies.post,
   put: spies.put,
   del: spies.del,

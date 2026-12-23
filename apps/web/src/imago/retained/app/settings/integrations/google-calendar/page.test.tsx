@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import GoogleCalendarSettingsPage from './page';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 
 vi.mock('@/imago/retained-adapters/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
@@ -12,11 +12,11 @@ vi.mock('@/imago/retained-adapters/navigation', () => ({
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
 }));
 
-vi.mock('@/imago/retained/lib/navigation/oauth-redirect', () => ({
+vi.mock('@/lib/navigation/oauth-redirect', () => ({
   startThirdPartyOAuth: vi.fn(),
 }));
 

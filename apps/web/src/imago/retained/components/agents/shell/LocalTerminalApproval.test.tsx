@@ -5,7 +5,7 @@ import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 
 const seams = vi.hoisted(() => ({ fetch: vi.fn() }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: seams.fetch }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: seams.fetch }));
 
 const { default: LocalTerminalApproval } = await import('./LocalTerminalApproval');
 

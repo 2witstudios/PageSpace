@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import type { TaskItem, TaskStatusConfig } from './task-list-types';
+import type { TaskItem, TaskStatusConfig } from '@/components/layout/middle-content/page-views/task-list/task-list-types';
 import { formatTaskProgress, summarizeTaskProgress } from './task-progress-summary';
 
 const configs: TaskStatusConfig[] = [

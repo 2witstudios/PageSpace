@@ -7,7 +7,12 @@ describe('skillSupportedByTools', () => {
   });
 
   it('given an agent with unrestricted tools, should be supported', () => {
-    expect(skillSupportedByTools({ requiredTools: ['read_sheet'] }, [])).toBe(true);
+    expect(skillSupportedByTools({ requiredTools: ['read_sheet'] }, null)).toBe(true);
+  });
+
+  it('given an agent with no tools, should support only a skill that needs none', () => {
+    expect(skillSupportedByTools({ requiredTools: ['read_sheet'] }, [])).toBe(false);
+    expect(skillSupportedByTools({}, [])).toBe(true);
   });
 
   it('given an agent lacking every required tool, should not be supported', () => {
@@ -49,5 +54,9 @@ describe('unavailableSkills', () => {
 
   it('given no limit and only available pins, should list nothing', () => {
     expect(unavailableSkills(available, null, ['a'])).toEqual([]);
+  });
+
+  it('given a saved name dropped from the form, should still list it, once and in place', () => {
+    expect(unavailableSkills(available, ['a', 'old'], [], ['a', 'gone', 'old'])).toEqual(['gone', 'old']);
   });
 });

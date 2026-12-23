@@ -57,7 +57,7 @@ function SelectContent({
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   return (
-    <SelectPrimitive.Portal>
+    <SelectPrimitive.Portal container={typeof document === "undefined" ? undefined : document.getElementById("retained-portals") ?? undefined}>
       <SelectPrimitive.Content
         data-slot="select-content"
         className={cn(

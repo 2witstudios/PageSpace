@@ -17,9 +17,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Boxes, Laptop, Pencil } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useDriveEnvs } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
@@ -28,9 +28,9 @@ import type { DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
 import type { AccessLevel } from '@pagespace/lib/env-bridge/access-level';
 import type { AgentException } from '@pagespace/lib/env-bridge/agent-exceptions';
 import { AccessLevelControl, AgentExceptionsControl } from '@pagespace/lib/env-bridge/access-level-row';
-import { patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { patch } from '@/lib/auth/auth-fetch';
 import { EnvironmentEditor } from './EnvironmentEditor';
-import { loadDriveAgents, reportRowMessage, statusAndLevel } from './access-level-controls';
+import { loadDriveAgents, reportRowMessage, statusAndLevel } from '@/components/settings/access-level-controls';
 
 interface EnvironmentsManagerProps {
   driveId: string;

@@ -4,7 +4,7 @@ import { assert } from 'riteway/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import BillingPage from './page';
-import { fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, post } from '@/lib/auth/auth-fetch';
 
 const state = vi.hoisted(() => ({ billingHidden: false }));
 
@@ -22,7 +22,7 @@ vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   }),
 }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),

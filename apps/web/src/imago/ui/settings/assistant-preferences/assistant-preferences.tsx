@@ -3,8 +3,8 @@
 import { useEffect } from 'react';
 import { ProviderModelSelector } from '@/imago/retained/components/ai/chat/input/ProviderModelSelector';
 import { ImageGenerationSetting } from './image-generation-setting';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
+import { Switch } from '@/components/ui/switch';
+import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
 import { SettingsGroup, SettingsRow, SettingsSection } from '../settings-screen/settings-screen';
 
 export function AssistantModelDefaults() {

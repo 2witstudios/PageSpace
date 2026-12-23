@@ -1,10 +1,10 @@
 'use client';
 
 import useSWR from 'swr';
-import type { Drive } from '@/imago/retained/hooks/useDrive';
-import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
-import { driveJoinRequestsKey, orgFetcher, type DriveJoinRequestView } from '@/imago/retained/lib/orgs/org-api';
-import { mayAnswerJoinRequests } from '@/imago/retained/lib/orgs/org-drives';
+import type { Drive } from '@/hooks/useDrive';
+import { useMyOrganizations } from '@/hooks/useMyOrganizations';
+import { driveJoinRequestsKey, orgFetcher, type DriveJoinRequestView } from '@/lib/orgs/org-api';
+import { mayAnswerJoinRequests } from '@/lib/orgs/org-drives';
 
 /** What the read needs of a drive: the drive list and the org's Drives directory both have it. */
 export type JoinRequestDrive = Pick<Drive, 'id' | 'orgId' | 'orgVisibility' | 'isOwned'>;

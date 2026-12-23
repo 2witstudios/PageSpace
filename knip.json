@@ -25,8 +25,7 @@
         "src/lib/agent-auth/auth-md.ts",
         "src/lib/agent-auth/pow/pow.worker.ts",
         "scripts/*.{ts,mjs}",
-        "src/imago/retained-adapters/retained.source.css",
-        "src/imago/retained/styles/tiptap.css"
+        "src/imago/retained-adapters/retained.source.css"
       ],
       "project": [
         "src/**/*.{ts,tsx}",

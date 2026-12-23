@@ -37,7 +37,7 @@ vi.mock('@/imago/retained/hooks/usePermissions', () => ({
   usePermissions: () => ({ permissions: { canEdit: form.canEdit } }),
 }));
 
-vi.mock('@/imago/retained/lib/ai/shared/hooks/useAgentConfig', () => ({
+vi.mock('@/lib/ai/shared/hooks/useAgentConfig', () => ({
   useAgentConfig: () => ({ config: { systemPrompt: '', enabledTools: [] }, setConfig: () => undefined, revalidate: () => undefined }),
 }));
 

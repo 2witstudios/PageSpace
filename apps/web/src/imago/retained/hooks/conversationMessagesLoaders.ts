@@ -1,4 +1,4 @@
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import type { UIMessage } from 'ai';
 import { fetchAgentConversationMessages } from '@/imago/retained/lib/ai/shared/agent-conversations';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';

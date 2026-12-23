@@ -8,7 +8,7 @@ import useSWR, { useSWRConfig } from 'swr';
 import type { OrgChangedPayload, WalletChangedPayload } from '@pagespace/lib/realtime/org-wallet-events';
 import { orgRoleAtLeast } from '@pagespace/lib/organizations/org-roles';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import {
   orgFetcher,
   orgKeys,
@@ -20,10 +20,10 @@ import {
   type OrgRole,
   type OrgSeats,
   type OrgSummary,
-} from '@/imago/retained/lib/orgs/org-api';
-import { orgChangeRefreshes, walletChangeRefreshes } from '@/imago/retained/lib/orgs/org-realtime';
-import { useMyOrganizations } from './useMyOrganizations';
-import type { OrgHubCounts } from '@/imago/retained/lib/orgs/org-hub';
+} from '@/lib/orgs/org-api';
+import { orgChangeRefreshes, walletChangeRefreshes } from '@/lib/orgs/org-realtime';
+import { useMyOrganizations } from '@/hooks/useMyOrganizations';
+import type { OrgHubCounts } from '@/lib/orgs/org-hub';
 
 const SWR_OPTIONS = { revalidateOnFocus: false, isPaused: () => useEditingStore.getState().isAnyEditing() };
 

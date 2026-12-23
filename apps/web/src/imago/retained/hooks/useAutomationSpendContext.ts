@@ -2,10 +2,10 @@
 
 import { spendChoiceLabel } from '@pagespace/lib/billing/spend-target';
 import type { AutomationSpendContext } from '@/imago/retained/components/wallets/AutomationSpendState';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { useDriveMemberNames } from './useDriveMemberNames';
+import { useDriveStore } from '@/hooks/useDrive';
+import { useDriveMemberNames } from '@/hooks/useDriveMemberNames';
 import { useDriveWallet } from './useDriveWallet';
-import { useMyOrganizations } from './useMyOrganizations';
+import { useMyOrganizations } from '@/hooks/useMyOrganizations';
 
 /**
  * What the workflow and trigger surfaces of one drive need to say whom an automation spends as

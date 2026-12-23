@@ -6,7 +6,7 @@ import { mount, unmountAll } from '../../test-support/dom';
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => router }));
 const openExternalUrl = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('@/imago/retained/lib/navigation/app-navigation', () => ({ openExternalUrl }));
+vi.mock('@/lib/navigation/app-navigation', () => ({ openExternalUrl }));
 
 const { useNativeLinks } = await import('./use-native-links');
 

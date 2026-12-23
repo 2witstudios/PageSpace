@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import PublishControls from '@/imago/retained/components/layout/middle-content/content-header/PublishControls';
-import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
+import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import {
   CANVAS_TABS,
   useCanvasTab,

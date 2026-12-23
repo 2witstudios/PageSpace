@@ -3,14 +3,14 @@
 import React, { memo, useMemo } from 'react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { CalendarDays, MapPin, Users, Repeat } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import {
   calendarEventHref,
   dayKey,
   eventColorDot,
   formatDayLabel,
   formatTime,
-} from './calendar-utils';
+} from '@/components/ai/shared/chat/tool-calls/calendar/calendar-utils';
 import type { CalendarEventData } from './CalendarEventRenderer';
 
 interface CalendarEventListRendererProps {

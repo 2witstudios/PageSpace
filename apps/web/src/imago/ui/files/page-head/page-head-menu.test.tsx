@@ -2,8 +2,8 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { usePublishStatusStore } from '@/imago/retained/stores/usePublishStatusStore';
-import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
+import { usePublishStatusStore } from '@/stores/usePublishStatusStore';
+import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 
 type PublishBody = { published: boolean; url?: string; available: boolean; canEdit: boolean; isStale?: boolean };
 
@@ -36,7 +36,7 @@ vi.mock('@/imago/retained/components/layout/middle-content/content-header/page-s
 vi.mock('./page-head-dialogs', () => ({ PageHeadDialogs: () => null, openAddChild: vi.fn() }));
 vi.mock('@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab', () => ({ default: () => <p>Activity for the page</p> }));
 vi.mock('@/imago/retained/components/layout/middle-content/content-header/PublishSettingsFields', () => ({ PublishSettingsFields: () => <p>Fields</p> }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     state.calls.push({ url, method, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });

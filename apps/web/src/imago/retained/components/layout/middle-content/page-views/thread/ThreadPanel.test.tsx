@@ -11,7 +11,7 @@ const spies = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
 }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: spies.fetchWithAuth,
   post: vi.fn(),
   patch: vi.fn(),

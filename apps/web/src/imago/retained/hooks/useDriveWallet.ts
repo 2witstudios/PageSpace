@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import useSWR from 'swr';
 import type { DriveWalletView } from '@pagespace/lib/billing/wallet-views';
 import type { WalletAction, WalletViewer } from '@pagespace/lib/permissions/wallet-access';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import { WALLET_CHANGED_EVENT } from './useConversationSpend';
 

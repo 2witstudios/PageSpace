@@ -3,9 +3,9 @@
 import type { ReactNode } from 'react';
 import { Download, Eye, RotateCcw, Loader2 } from 'lucide-react';
 import { format, formatDistanceToNow } from 'date-fns';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/imago/retained/components/ui/tooltip';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { sourceLabel, statusVariant, type SerializedBackup } from './utils';
 
 type RowActionProps = {

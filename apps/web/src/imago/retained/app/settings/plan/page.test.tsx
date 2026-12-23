@@ -8,7 +8,7 @@ configure({ asyncUtilTimeout: 5000 });
 import { SWRConfig } from 'swr';
 import type { ReactNode } from 'react';
 import PlanPage from './page';
-import { fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, post } from '@/lib/auth/auth-fetch';
 
 const state = vi.hoisted(() => ({
   tier: 'pro' as 'free' | 'pro',
@@ -45,7 +45,7 @@ vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   },
 }));
 
-vi.mock('@/imago/retained/hooks/useAppleProducts', () => ({
+vi.mock('@/hooks/useAppleProducts', () => ({
   useAppleProducts: () => ({
     isLoading: false,
     isError: false,
@@ -61,7 +61,7 @@ vi.mock('@/imago/retained/hooks/useAppleProducts', () => ({
   }),
 }));
 
-vi.mock('@/imago/retained/lib/iap/apple-store', () => ({
+vi.mock('@/lib/iap/apple-store', () => ({
   purchaseAppleProduct: apple.purchase,
   restoreApplePurchases: apple.restore,
   manageAppleSubscriptions: apple.manage,
@@ -83,7 +83,7 @@ vi.mock('@/imago/retained/hooks/useCreditBalance', () => ({
   }),
 }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
   post: vi.fn(),
   getCachedCSRFToken: vi.fn(),

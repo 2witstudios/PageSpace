@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { EnvironmentsManager } from '@/imago/retained/components/settings/EnvironmentsManager';
-import { Button } from '@/imago/retained/components/ui/button';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { Button } from '@/components/ui/button';
+import { useDriveStore } from '@/hooks/useDrive';
 import { computerSetupUrl } from '@/imago/retained/lib/open-computer-setup';
 import { renderEmptyState, renderErrorState, renderLoadingState } from '../../frame/edge-state/edge-state.render';
 

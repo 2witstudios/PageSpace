@@ -1,16 +1,16 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '@/imago/retained/components/ui/popover';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { Badge } from '@/imago/retained/components/ui/badge';
+} from '@/components/ui/popover';
+import { Switch } from '@/components/ui/switch';
+import { Badge } from '@/components/ui/badge';
 import { Wrench, Globe, Pencil, PencilOff, GitBranch, Server, ChevronDown, ChevronRight, Image as ImageIcon, Lock } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 
 export interface ToolsPopoverProps {
   /** Whether web search is enabled */

@@ -27,7 +27,7 @@ vi.mock('@capacitor/push-notifications', () => ({
   },
 }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ post: mockPost, del: mockDel }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ post: mockPost, del: mockDel }));
 
 vi.mock('@/imago/retained/lib/analytics', () => ({
   getOrCreateDeviceId: () => 'device-abc',
@@ -70,7 +70,7 @@ const WEB_STATE: MockCapacitorState = {
 
 let mockCapacitorState: MockCapacitorState = ANDROID_STATE;
 
-vi.mock('@/imago/retained/hooks/useCapacitor', () => ({
+vi.mock('@/hooks/useCapacitor', () => ({
   useCapacitor: () => mockCapacitorState,
 }));
 

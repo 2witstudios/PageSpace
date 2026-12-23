@@ -4,17 +4,17 @@ import React, { useEffect, useId, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Plus, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
-import { RadioGroup, RadioGroupItem } from '@/imago/retained/components/ui/radio-group';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { del, patch, post } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { del, patch, post } from '@/lib/auth/auth-fetch';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { usePageAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
-import { agentAccountSettingsUrl, refusalOf, sendAccountChange, useAgentAccountSettings, type AgentAccountSettings } from '@/imago/retained/hooks/useAgentAccountSettings';
+import { agentAccountSettingsUrl, refusalOf, sendAccountChange, useAgentAccountSettings, type AgentAccountSettings } from '@/hooks/useAgentAccountSettings';
 
 /** Canonical origins carry `:443`; people type them without it. */
 const displayOrigin = (origin: string) => origin.replace(/:443$/, '');

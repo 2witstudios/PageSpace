@@ -1,8 +1,8 @@
 import React, { useCallback, memo } from 'react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { ScrollArea } from '@/imago/retained/components/ui/scroll-area';
+import { Button } from '@/components/ui/button';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { Plus, Trash2, MessageSquare, Clock, Hash } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { formatDistanceToNow } from 'date-fns';
 import { VirtualizedConversationList } from '@/imago/retained/components/ai/shared/chat';
 import { ConversationShareToggle } from './ConversationShareToggle';
