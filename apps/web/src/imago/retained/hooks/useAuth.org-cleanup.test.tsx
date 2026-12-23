@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { useAuth } from './useAuth';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
+import { arrivedAtSignin, signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), endSession: vi.fn(), reset: vi.fn() }));
 vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: mocks.push, replace: vi.fn() }) }));
@@ -33,5 +34,18 @@ describe('organization privacy on retained logout', () => {
     expect(useOrgReauthStore.getState().denials).toEqual([]);
     expect(mocks.endSession).toHaveBeenCalled();
     expect(mocks.push).toHaveBeenCalledWith('/auth/signin');
+  });
+});
+
+describe('the screen open while someone logs out', () => {
+  it('asks for sign-in without a way back to itself, until the form is up', async () => {
+    window.history.replaceState(null, '', '/account/display');
+    const asked: string[] = [];
+    mocks.endSession.mockImplementation(() => asked.push(signinRouteFromHere()));
+    const { result } = renderHook(useAuth);
+    await act(() => result.current.actions.logout());
+    arrivedAtSignin();
+    asked.push(signinRouteFromHere());
+    expect(asked).toEqual(['/auth/signin', '/auth/signin?next=%2Faccount%2Fdisplay']);
   });
 });

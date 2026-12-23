@@ -695,6 +695,11 @@ describe('Security Headers', () => {
       expect(isPublicPageRoute('/report/anything')).toBe(false);
     });
 
+    it("isPublicPageRoute lets a signed-out browser fetch the file that removes the service worker", () => {
+      expect(isPublicPageRoute('/sw.js')).toBe(true);
+      expect(isPublicPageRoute('/sw.js/anything')).toBe(false);
+    });
+
     it('shouldDisableCOEP returns true for auth and Stripe routes', () => {
       expect(shouldDisableCOEP('/auth/signin')).toBe(true);
       expect(shouldDisableCOEP('/auth')).toBe(true);

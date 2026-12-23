@@ -66,8 +66,8 @@ async function seedLiveWorld(): Promise<LiveWorld> {
 }
 
 async function openWindow(browser: Parameters<typeof authedContext>[0], user: SeededUser, baseURL: string): Promise<Page> {
-  // Service workers blocked for the same reason as 18-sidebar-directory-live: a fetch through
-  // `/sw.js` is a second, uncontrolled cache between the app and the assertion.
+  // Service workers blocked for the same reason as 18-sidebar-directory-live: a worker
+  // would be a second, uncontrolled cache between the app and the assertion.
   const context = await authedContext(browser, user.sessionToken, baseURL, { serviceWorkers: 'block' });
   openContexts.push(context);
   const page = await context.newPage();

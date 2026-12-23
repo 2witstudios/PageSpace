@@ -1,0 +1,1 @@
+- **Always fresh pages and data.** The browser app no longer keeps its own offline storage: it always loads your pages and data from PageSpace. Storage from earlier versions is removed on your next visit.

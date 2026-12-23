@@ -32,7 +32,7 @@ export default async function ShellLayout({ children }: Readonly<{ children: Rea
     <ImagoSWRProvider>
       <RealtimeProvider>
         {/* The native app's push and app badge (classic's layouts). The root layout opens tapped links. */}
-        <NativeBootstrap>
+        <NativeBootstrap accountId={viewer.userId}>
           <RetainedProvider homeDriveId={home?.id ?? null}>
             <Shell homeDriveId={home?.id ?? null} initialDrives={initialDrives}>{children}</Shell>
           </RetainedProvider>

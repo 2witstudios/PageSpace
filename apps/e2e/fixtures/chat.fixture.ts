@@ -39,9 +39,9 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  *
  * `options` is merged into `newContext` for the rare spec that needs a context-level
  * capability the cookie shape has nothing to do with — today only
- * `18-sidebar-directory-live.spec.ts`'s `serviceWorkers: 'block'`, which it needs because the
- * app registers `/sw.js` and Playwright's request interception cannot see a fetch that goes
- * through a Service Worker. Keep it for capabilities, not for auth: `baseURL` and the cookies
+ * `18-sidebar-directory-live.spec.ts`'s `serviceWorkers: 'block'`, which guards its
+ * request interception: Playwright cannot see a fetch that goes through a service worker. The
+ * app registers none today. Keep it for capabilities, not for auth: `baseURL` and the cookies
  * below are the contract this helper exists to own, and are applied after the spread so a
  * caller cannot accidentally break them.
  */

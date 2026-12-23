@@ -1443,6 +1443,7 @@ body.keyboard-open {
 @source "../../lib/auth/auth-fetch.ts";
 @source "../../lib/auth/clear-user-stores-core.ts";
 @source "../../lib/auth/clear-user-stores.ts";
+@source "../../lib/auth/desktop-return.ts";
 @source "../../lib/auth/desktop-shell.ts";
 @source "../../lib/auth/invite-error.ts";
 @source "../../lib/auth/org-sign-in-denial.ts";

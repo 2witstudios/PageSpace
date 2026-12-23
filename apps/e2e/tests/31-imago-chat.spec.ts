@@ -1,6 +1,6 @@
 import { factories } from '@pagespace/db/test/factories';
 import { DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL } from '@pagespace/lib/ai/model-defaults';
-import { test, expect, type BrowserContext, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import {
   addressIs,
   deleteUsers,
@@ -11,6 +11,7 @@ import {
   imagoHomePath,
   imagoPath,
   imagoUser,
+  shell,
   signIn,
   type ImagoUser,
 } from '../fixtures/imago.fixture';
@@ -505,4 +506,69 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await turnEnded(page);
   await expect(composer(page)).toHaveValue('A draft for after the reply');
   await readSamePassage();
+});
+
+test('on a phone the chat runs to the bottom edge, and its composer alone clears the home indicator', async ({
+  browser, baseURL,
+}, testInfo) => {
+  // An iPhone's screen, home indicator included (viewport-fit=cover draws under it).
+  const screen = { width: 393, height: 852 };
+  const indicator = 34;
+  const page = await signedIn(browser, baseURL, imagoPath(user.homeDriveId));
+  await page.setViewportSize(screen);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: indicator } });
+  await expect(shell(page)).toHaveAttribute('data-tier', 'phone');
+  await ready(page);
+
+  /**
+   * How far above the screen's bottom the composer card sits, and how far above it the nearest
+   * clipping ancestor ends. A clip above the edge cuts the card's shadow and the thread in a line.
+   */
+  const foot = (box: Locator) => box.evaluate((field) => {
+    const card = field.closest('.rounded-2xl');
+    if (card === null) throw new Error('No composer card');
+    const bottoms: number[] = [];
+    for (let node = card.parentElement; node !== null; node = node.parentElement) {
+      if (getComputedStyle(node).overflowY === 'visible') continue;
+      // Overflow clips at the padding box; a padded ancestor clips below its own padding.
+      bottoms.push(node.getBoundingClientRect().bottom);
+    }
+    return {
+      gap: Math.round(window.innerHeight - card.getBoundingClientRect().bottom),
+      clip: Math.round(window.innerHeight - Math.min(...bottoms)),
+    };
+  });
+  const clear = { gap: indicator, clip: 0 };
+  const proof = async (name: string) => {
+    await testInfo.attach(name, { body: await page.screenshot(), contentType: 'image/png' });
+  };
+
+  await expect.poll(() => foot(composer(page)), 'a new chat').toEqual(clear);
+  await proof('new chat');
+
+  await ask(page, 'What ships in October?');
+  await turnEnded(page);
+  await expect.poll(() => foot(composer(page)), 'an open thread').toEqual(clear);
+  await proof('thread');
+
+  // History takes the chat's place, with no composer to clear the indicator: the pane does.
+  await chat(page).getByRole('button', { name: 'Chat history', exact: true }).click();
+  await expect(composer(page)).toBeHidden();
+  await expect(chat(page)).toHaveCSS('padding-bottom', `${indicator}px`);
+  await chat(page).getByRole('button', { name: 'Chat history', exact: true }).click();
+  await expect.poll(() => foot(composer(page)), 'the thread again').toEqual(clear);
+
+  // An agent page hosts the same chat inside the page body.
+  const agent = await factories.createPage(user.homeDriveId, { type: 'AI_CHAT', title: 'Launch agent' });
+  await page.goto(imagoPath(user.homeDriveId, `files/${agent.id}`));
+  await hydrated(page);
+  const agentComposer = page.getByLabel('Message Launch agent', { exact: true });
+  await expect(agentComposer).toBeEditable({ timeout: TURN_MS });
+  await expect.poll(() => foot(agentComposer), 'an agent page').toEqual(clear);
+  await proof('agent page');
+
+  // Without a home indicator the composer keeps its 12px.
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0 } });
+  await expect.poll(() => foot(agentComposer), 'no home indicator').toEqual({ gap: 12, clip: 0 });
 });
