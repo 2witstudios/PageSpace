@@ -42,6 +42,9 @@ type ProvisionRequest = {
   tier: string
 }
 
+// The tenant cannot be deleted until its cleanup ends, so a Docker that stops answering must not hold it
+const CLEANUP_TIMEOUT_MS = 5 * 60_000
+
 export function createProvisioningEngine(deps: ProvisioningDeps) {
   const {
     repo, executor, fs, seeder, pollHealth,
@@ -167,7 +170,10 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
             // `down` can succeed while Docker is still creating a container that the failed `up` asked
             // for, which then stays behind. So look again, and take down what appeared since.
             for (let attempt = 1; ; attempt++) {
-              const cleanup = await executor.exec(`${composeCmd} down --volumes`, { cwd: basePath })
+              const cleanup = await executor.exec(`${composeCmd} down --volumes`, {
+                cwd: basePath,
+                timeout: CLEANUP_TIMEOUT_MS,
+              })
               if (cleanup.exitCode !== 0) {
                 throw new Error(`exit ${cleanup.exitCode}: ${cleanup.stderr}`)
               }

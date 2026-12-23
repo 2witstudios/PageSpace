@@ -45,7 +45,9 @@ export function createShellExecutor(): ShellExecutor {
           const entry: HistoryEntry = { command, exitCode }
           if (Object.keys(options).length > 0) entry.options = options
           history.push(entry)
-          resolve({ stdout, stderr, exitCode })
+          // Killed at its time limit, a command leaves no exit code and often no output to say why
+          const timedOut = error?.killed === true && error.code == null
+          resolve({ stdout, stderr: timedOut ? `${stderr}timed out after ${options.timeout} ms` : stderr, exitCode })
         })
       })
     },

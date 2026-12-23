@@ -349,6 +349,34 @@ describe('ProvisioningEngine', () => {
       expect(order).toEqual(['cleanup', 'failed'])
     })
 
+    test('given Docker stops answering during the cleanup, should give up and still mark the tenant failed', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const deps = makeDeps()
+      ;(deps.pollHealth as ReturnType<typeof vi.fn>).mockResolvedValue({ healthy: false })
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>).mockImplementation(async (cmd: string, options) => {
+        if (cmd.includes('down --volumes')) {
+          // Without a limit the real command would never return
+          expect(options.timeout).toBeGreaterThan(0)
+          return { stdout: '', stderr: 'timed out', exitCode: 1 }
+        }
+        return cmd.startsWith('docker ps') ? NO_STACK : { stdout: REALISTIC_ENV, stderr: '', exitCode: 0 }
+      })
+
+      await expect(
+        createProvisioningEngine(deps).provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
+      ).rejects.toThrow()
+
+      const exec = (deps.executor.exec as ReturnType<typeof vi.fn>).mock.calls
+      for (const [, options] of exec.filter(([cmd]) => cmd.startsWith('docker ps'))) {
+        expect(options.timeout).toBeGreaterThan(0)
+      }
+      expect(deps.repo.recordEvent).toHaveBeenCalledWith(expect.anything(), 'provisioning_cleanup_failed', {
+        error: 'exit 1: timed out',
+      })
+      expect(deps.repo.updateTenantStatus).toHaveBeenLastCalledWith(expect.anything(), 'failed')
+      log.mockRestore()
+    })
+
     test('given the cleanup exits non-zero, should record and log it and keep the provisioning error', async () => {
       const log = vi.spyOn(console, 'error').mockImplementation(() => {})
       const deps = makeDeps()
