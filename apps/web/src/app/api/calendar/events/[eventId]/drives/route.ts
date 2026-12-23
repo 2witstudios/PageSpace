@@ -12,7 +12,7 @@ import {
   unshareEventFromDrive,
   listEventDrives,
 } from '@pagespace/lib/services/calendar-event-drive-service';
-import { actorFromAuth } from '@/lib/auth/request-actor';
+import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -57,7 +57,7 @@ export async function GET(
 
     const canAccess = event.createdById === auth.userId || await isUserMemberOfAnyEventDrive(actorFromAuth(auth), event);
     if (!canAccess) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      return deniedResponse(actorFromAuth(auth), event.driveId, NextResponse.json({ error: 'Forbidden' }, { status: 403 }));
     }
 
     const [drives, openDriveIds] = await Promise.all([

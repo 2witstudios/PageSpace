@@ -847,7 +847,9 @@ export async function reorderTaskPeers(
 
   const { targetIndex, index, unmoved } = await resolveVisibleSlot(peers.map(p => p.id), task.pageId, position, readViewable);
   const current = peers.find(p => p.id === task.pageId);
-  if (unmoved && current) return { index, position: current.position };
+  // Tasks that share a position are listed in another order than here, so there the move is written.
+  const tied = peers.some(p => p.id !== current?.id && p.position === current?.position);
+  if (unmoved && current && !tied) return { index, position: current.position };
   const plan = computeTaskMovePosition({
     peers: peers.map(p => ({ id: p.id, position: p.position })),
     movedId: task.pageId,

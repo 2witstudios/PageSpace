@@ -31,6 +31,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { taskItems, taskLists, taskStatusConfigs } from '@pagespace/db/schema/tasks';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { GET } from '@/app/api/pages/[pageId]/tasks/route';
 import { useTaskSubTasks } from '../useTaskSubTasks';
 
 // The hook's only outbound edge. Pointing it at the route handler (rather than at a
@@ -38,13 +39,12 @@ import { useTaskSubTasks } from '../useTaskSubTasks';
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
 
-// The route's auth/permission edge is not what this suite is testing; the DB is.
-vi.mock('@/lib/auth', () => ({
-  authenticateRequestWithOptions: vi.fn(async () => ({ userId: currentUserId })),
-  isAuthError: vi.fn(() => false),
-  checkMCPPageScope: vi.fn(async () => null),
-  canPrincipalViewPage: vi.fn(async () => true),
-  canPrincipalEditPage: vi.fn(async () => true),
+// Only the sign-in is faked: the owner's page permissions come from the database.
+vi.mock('@/lib/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth')>()),
+  authenticateRequestWithOptions: vi.fn(async () => ({
+    userId: currentUserId, role: 'user', tokenVersion: 0, adminRoleVersion: 0, tokenType: 'session', sessionId: 'session',
+  })),
 }));
 vi.mock('@/lib/websocket', () => ({
   broadcastTaskEvent: vi.fn(),
@@ -89,7 +89,6 @@ describe('useTaskSubTasks against the real route and database', () => {
     if (!dbAvailable) return;
 
     // The real handler, addressed exactly as the hook addresses it.
-    const { GET } = await import('@/app/api/pages/[pageId]/tasks/route');
     fetchWithAuth.mockImplementation(async (url: string) => {
       const full = new URL(url, 'http://localhost');
       const pageId = full.pathname.split('/')[3];

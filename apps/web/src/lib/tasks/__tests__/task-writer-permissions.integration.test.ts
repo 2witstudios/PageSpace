@@ -116,6 +116,21 @@ describe('a position', () => {
     expect(await titlesInOrder()).toEqual(['Hidden 1', 'A', 'Hidden 2', 'B', 'C']);
   });
 
+  it.each(Object.entries(MOVERS))('%s should move a task off a position it shares', async (_name, move) => {
+    // The list breaks a tie by task id, so give the later page the earlier task id
+    const tied = (await Promise.all(['Tied 1', 'Tied 2'].map((title) => factories.createPage(driveId, { title, type: 'TASK_LIST', parentId: listId, position: -1 }))))
+      .sort((x, y) => (x.id < y.id ? -1 : 1));
+    const taskIds = [`z${tied[0].id}`, `a${tied[1].id}`];
+    await db.insert(taskItems).values(tied.map((page, i) => ({ id: taskIds[i], userId: owner.id, pageId: page.id })));
+
+    await move(taskIds[0], 0);
+
+    const [first] = await db.select({ id: pages.id }).from(pages).where(eq(pages.parentId, listId)).orderBy(asc(pages.position)).limit(1);
+    const [moved, other] = await Promise.all(tied.map((page) => db.query.pages.findFirst({ where: eq(pages.id, page.id), columns: { position: true } })));
+    expect(first.id).toBe(tied[0].id);
+    expect(moved!.position).toBeLessThan(other!.position);
+  });
+
   const ADDERS: Record<string, (position: number) => Promise<unknown>> = {
     'POST': async (position) =>
       expect((await addTask(await requestAs(member, 'POST', { title: 'New', position }), { params: Promise.resolve({ pageId: listId }) })).status).toBe(201),
