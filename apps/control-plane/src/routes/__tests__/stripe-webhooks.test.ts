@@ -20,7 +20,6 @@ function makeMocks() {
       getRecentEvents: vi.fn().mockResolvedValue([]),
     },
     provisioningEngine: {
-      requireReady: vi.fn(),
       provision: vi.fn().mockResolvedValue({ tenantId: 'new-id' }),
     },
     lifecycle: {

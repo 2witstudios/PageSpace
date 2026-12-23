@@ -329,7 +329,7 @@ export const serverEnvSchema = z
     if (data.NODE_ENV === 'production' && !isOnPrem() && !data.SENTRY_DSN) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: 'SENTRY_DSN is required in production (cloud/tenant) so crashes reach Sentry — onprem deployments are exempt; a tenant stack sets it from TENANT_SENTRY_DSN in .env',
+        message: 'SENTRY_DSN is required in production (cloud/tenant) so crashes reach Sentry — onprem deployments are exempt',
         path: ['SENTRY_DSN'],
       });
     }
@@ -391,7 +391,7 @@ export const isEnvValid = (): boolean => {
 export const requireSentryDsn = (serviceName: string): void => {
   if (process.env.NODE_ENV === 'production' && !isOnPrem() && !process.env.SENTRY_DSN) {
     throw new Error(
-      `SENTRY_DSN is required in production for ${serviceName} so crashes reach Sentry (onprem deployments are exempt; a tenant stack sets it from TENANT_SENTRY_DSN in .env).`
+      `SENTRY_DSN is required in production for ${serviceName} so crashes reach Sentry (onprem deployments are exempt).`
     );
   }
 };

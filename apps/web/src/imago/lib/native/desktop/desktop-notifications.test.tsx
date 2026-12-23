@@ -98,9 +98,9 @@ describe('DesktopNotifications (IMX-2.1)', () => {
     await act(async () => agent?.onclick?.());
     assert({
       given: 'a connection request, then a Global Assistant message',
-      should: 'open Connections, then Imago’s home, never leaving Imago',
+      should: 'open Connections, then that conversation, never leaving Imago',
       actual: [spies.push.mock.calls, spies.assign.mock.calls],
-      expected: [[['/account/connections'], ['/']], []],
+      expected: [[['/account/connections'], ['/c/c9']], []],
     });
   });
 

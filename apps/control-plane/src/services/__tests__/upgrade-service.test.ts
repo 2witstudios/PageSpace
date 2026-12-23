@@ -32,8 +32,6 @@ function makeDeps(overrides: Partial<UpgradeDeps> = {}): UpgradeDeps {
   return {
     repo: makeMockRepo(),
     executor: makeMockExecutor(),
-    fs: { readFile: vi.fn().mockResolvedValue('TENANT_SENTRY_DSN=https://tenant.test/1\n') },
-    env: {},
     pollHealth: makeMockHealthPoller(),
     composePath: '/opt/infrastructure/docker-compose.tenant.yml',
     basePath: '/data/tenants',
@@ -43,30 +41,6 @@ function makeDeps(overrides: Partial<UpgradeDeps> = {}): UpgradeDeps {
 
 describe('UpgradeService', () => {
   describe('upgradeAll', () => {
-    test("given a tenant with no TENANT_SENTRY_DSN, should fail that tenant by name before running anything, whatever the control plane's SENTRY_DSN is", async () => {
-      const deps = makeDeps({
-        fs: { readFile: vi.fn().mockResolvedValue('POSTGRES_DB=pagespace\nTENANT_SENTRY_DSN=\n') },
-        env: { SENTRY_DSN: 'https://control-plane.test/1' },
-      })
-
-      const result = await createUpgradeService(deps).upgradeAll({ imageTag: 'v2.0.0' })
-
-      expect(deps.fs.readFile).toHaveBeenCalledWith('/data/tenants/acme/.env')
-      expect(deps.executor.exec).not.toHaveBeenCalled()
-      expect(result.failed).toEqual([expect.objectContaining({ slug: 'acme', error: expect.stringContaining('TENANT_SENTRY_DSN') })])
-    })
-
-    test('given it only in the control plane environment, which Compose reads too, should upgrade', async () => {
-      const deps = makeDeps({
-        fs: { readFile: vi.fn().mockResolvedValue('POSTGRES_DB=pagespace\n') },
-        env: { TENANT_SENTRY_DSN: 'https://tenant.test/1' },
-      })
-
-      const result = await createUpgradeService(deps).upgradeAll({ imageTag: 'v2.0.0' })
-
-      expect(result.failed).toEqual([])
-    })
-
     test('given 3 tenants and successful upgrades, should call docker compose for each in sequence', async () => {
       const deps = makeDeps()
       ;(deps.repo.listActiveTenants as ReturnType<typeof vi.fn>).mockResolvedValue([

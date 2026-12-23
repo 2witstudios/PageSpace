@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { requireTenantSentryDsn } from '../../services/tenant-sentry-dsn'
+import { UpgradeError } from '../../services/tenant-lifecycle'
 import { createApp } from '../../app'
 
 const API_KEY = 'test-api-key-secret'
@@ -51,7 +51,6 @@ function makeMocks() {
       getRecentEvents: vi.fn().mockResolvedValue([]),
     },
     provisioningEngine: {
-      requireReady: vi.fn(),
       provision: vi.fn(),
     },
     lifecycle: {
@@ -84,24 +83,6 @@ describe('tenant routes', () => {
   // POST /api/tenants — validate + fire provision
   // ──────────────────────────────────────────────
   describe('POST /api/tenants', () => {
-    it('given the control plane cannot provision, should answer 503 with the reason instead of 202', async () => {
-      const mocks = makeMocks()
-      mocks.repo.getTenantBySlug.mockResolvedValue(null)
-      mocks.provisioningEngine.requireReady.mockImplementation(() => requireTenantSentryDsn({}))
-      const { app } = buildApp(mocks)
-
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/tenants',
-        headers: authHeaders(),
-        payload: { slug: 'acme-corp', name: 'Acme Corp', ownerEmail: 'admin@acme.com', tier: 'pro' },
-      })
-
-      expect(response.statusCode).toBe(503)
-      expect(response.json().error).toContain('TENANT_SENTRY_DSN')
-      expect(mocks.provisioningEngine.provision).not.toHaveBeenCalled()
-    })
-
     it('given valid input, should return 202 and trigger async provisioning', async () => {
       const mocks = makeMocks()
       mocks.repo.getTenantBySlug.mockResolvedValue(null)
@@ -469,22 +450,6 @@ describe('tenant routes', () => {
   // POST /api/tenants/:slug/upgrade
   // ──────────────────────────────────────────────
   describe('POST /api/tenants/:slug/upgrade', () => {
-    it('given a tenant with no TENANT_SENTRY_DSN, should answer 503 with the reason', async () => {
-      const mocks = makeMocks()
-      mocks.lifecycle.upgrade.mockImplementation(async () => requireTenantSentryDsn({}))
-      const { app } = buildApp(mocks)
-
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/tenants/acme-corp/upgrade',
-        headers: authHeaders(),
-        payload: { imageTag: 'v2.0.0' },
-      })
-
-      expect(response.statusCode).toBe(503)
-      expect(response.json().error).toContain('TENANT_SENTRY_DSN')
-    })
-
     it('given valid imageTag, should upgrade and return 200', async () => {
       const mocks = makeMocks()
       const tenant = makeTenant({ status: 'active' })
@@ -532,6 +497,27 @@ describe('tenant routes', () => {
       })
 
       expect(response.statusCode).toBe(404)
+    })
+
+    it('given a failed migration, should return 500 with the step and none of the command output', async () => {
+      const mocks = makeMocks()
+      mocks.lifecycle.upgrade.mockRejectedValue(
+        new UpgradeError('migrate', new Error('relation "secret_table" already exists'), true)
+      )
+
+      const { app } = buildApp(mocks)
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/tenants/acme-corp/upgrade',
+        headers: authHeaders(),
+        payload: { imageTag: 'v2.0.0' },
+      })
+
+      expect(response.statusCode).toBe(500)
+      expect(response.json().error).toBe(
+        'Upgrade stopped at migrate. No service was recreated, so what was running still is.'
+      )
     })
   })
 

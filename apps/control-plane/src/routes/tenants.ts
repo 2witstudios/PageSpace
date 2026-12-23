@@ -1,6 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { validateSlug, validateEmail, validateTier } from '../validation/tenant-validation'
-import { TenantConfigError } from '../services/tenant-sentry-dsn'
+import { UpgradeError } from '../services/tenant-lifecycle'
 import { canTransition, type TenantStatus } from '../validation/status-transitions'
 
 const VALID_STATUSES: ReadonlySet<string> = new Set<string>([
@@ -8,8 +8,6 @@ const VALID_STATUSES: ReadonlySet<string> = new Set<string>([
 ])
 
 type ProvisioningEngine = {
-  /** Throws if this control plane cannot provision any tenant. */
-  requireReady(): void
   provision(request: { slug: string; name?: string; ownerEmail: string; tier: string }): Promise<unknown>
 }
 
@@ -33,8 +31,9 @@ export type TenantRouteDeps = {
 }
 
 function classifyError(error: Error): { status: number; error: string } {
+  // First: its message holds command output, which can contain any of the phrases below
+  if (error instanceof UpgradeError) return { status: 500, error: error.publicMessage }
   const msg = error.message
-  if (error instanceof TenantConfigError) return { status: 503, error: msg }
   if (msg.includes('Invalid slug')) return { status: 400, error: msg }
   if (msg.includes('not found')) return { status: 404, error: msg }
   if (msg.includes('Cannot transition') || msg.includes('conflict') || msg.includes('already exists')) {
@@ -45,13 +44,8 @@ function classifyError(error: Error): { status: number; error: string } {
 
 function handleRouteError(error: unknown, request: FastifyRequest, reply: FastifyReply) {
   const classified = classifyError(error as Error)
-  if (classified.status >= 500) {
-    const slug =
-      (request.params as { slug?: string } | undefined)?.slug ?? (request.body as { slug?: string } | undefined)?.slug
-    request.log.error(
-      { err: error, slug },
-      classified.status === 500 ? 'unhandled route error' : 'tenant Sentry DSN missing'
-    )
+  if (classified.status === 500) {
+    request.log.error({ err: error }, 'unhandled route error')
   }
   return reply.status(classified.status).send({ error: classified.error })
 }
@@ -89,13 +83,6 @@ export async function tenantRoutes(app: FastifyInstance, deps: TenantRouteDeps) 
     const existing = await repo.getTenantBySlug(slug)
     if (existing) {
       return reply.status(409).send({ error: `Tenant slug "${slug}" already exists` })
-    }
-
-    // provision() is not awaited, so a refusal has to be answered here
-    try {
-      provisioningEngine.requireReady()
-    } catch (error) {
-      return handleRouteError(error, request, reply)
     }
 
     // Fire-and-forget: engine owns tenant creation + provisioning

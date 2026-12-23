@@ -4,8 +4,7 @@ Operator-facing notes for upgrading **existing** tenant/self-host deployments.
 Each section lists the manual steps a live deployment needs before pulling the
 new compose stack. Fresh deployments provisioned with
 `scripts/generate-tenant-env.sh` need none of this — the generator already
-emits everything below. The one exception is `TENANT_SENTRY_DSN`: the generator
-copies it from its own environment, so set it there or fill it in afterwards.
+emits everything below.
 
 > ⚠️ **NEVER re-run `generate-tenant-env.sh` on a live deployment.** It
 > regenerates ALL secrets — including `ENCRYPTION_KEY`, which makes every
@@ -14,6 +13,32 @@ copies it from its own environment, so set it there or fill it in afterwards.
 > It is a provisioning tool for new tenants only. Upgrades are always
 > append-only edits to the existing `.env`.
 
+## Upgrading a tenant stack with one command
+
+`tenant-stack.sh upgrade <slug> --image-tag <tag>` and the control plane's
+`POST /api/tenants/<slug>/upgrade` do the same thing: pull the images, run the
+migrations, then recreate the processor, web, realtime and cron.
+
+- **If a migration fails, no service is recreated.** What was running keeps
+  running. Migrations before the failed one stay applied. Fix the cause and run
+  the same command again. The control plane records an `upgrade_failed` event
+  naming the step and error code (`GET /api/tenants/<slug>`). It leaves out the rest,
+  which can hold personal data; run the `migrate` service by hand to see it.
+- **It refuses a stack that still has migration `0256` pending,** because `0256`
+  deletes the old session layout. Follow "Minimum upgrade path"
+  (`0255` → `0256`) below, by hand.
+- **Afterwards, set `IMAGE_TAG=<tag>` in the tenant's `.env`.** The tag you pass
+  is used once. A later `docker compose up` or `tenant-stack.sh up` reads `.env`,
+  and an older tag there would start old code on the migrated database.
+- It leaves the database containers as they are, even if the new compose file
+  changes them. The next `up` applies that.
+- **If migration `0411` stops on missing Home drives,** the upgrade creates them
+  and migrates again by itself; see
+  [Every agent session has a drive](#2026-12--every-agent-session-has-a-drive-imx-50-migration-0411).
+- Neither runs the other manual steps below. Do those first, starting with the
+  new `docker-compose.tenant.yml`. Where a release has a step between migrating
+  and starting web, upgrade by hand.
+
 ## 2026-12 — Imago ships in the web image; the `imago` service is gone (IMX-3.2, IMX-3.10)
 
 Web itself now serves `/imago`. The separate `imago` container, its image and port 3006 no
@@ -21,25 +46,12 @@ longer exist, and tenants get Imago from the web image they already run.
 
 - **Tenant stack (`docker-compose.tenant.yml`):** Imago is now **on by default**. Signed-in
   `/dashboard` page loads, bookmarks included, open the matching Imago screen. Traefik needs no
-  change: its rule already sends every path on the tenant's host to web. **Do not upgrade a
-  tenant to a build that has this section but not `TENANT_SENTRY_DSN` in
-  `docker-compose.tenant.yml`:** it would report its errors to the control plane's Sentry
-  project.
-
-  **For this release, do not use the control plane's upgrade endpoint
-  (`POST /api/tenants/:slug/upgrade`) or `tenant-stack.sh upgrade`.** Neither runs the database
-  migrations, so they would start the new web, realtime and processor on the old schema. Upgrade
-  each tenant by hand with the steps below, running each command with the tenant's usual
-  `docker compose -f … -p …` options:
+  change: its rule already sends every path on the tenant's host to web. Run each command with
+  the tenant's usual `docker compose -f … -p …` options:
   1. Append `IMAGO_ENABLED=true` to the tenant's `.env`, or `IMAGO_ENABLED=false` to keep that
      tenant on classic. `/imago` then answers 404 and steps 3 and 5 do not apply.
-     Set `TENANT_SENTRY_DSN=<the tenants' Sentry DSN>` there too. Without it web, realtime and the
-     processor do not start, so `tenant-stack.sh up` and `upgrade` and the control plane's
-     provisioning and upgrades refuse to begin. Backups, `ps`, `logs` and `down` still work. The
-     control plane needs it in its own environment to create new tenants; its own `SENTRY_DSN` is
-     never used for them. It covers errors from web's server, realtime and the processor only.
-     Browser errors go to the Sentry project built into the published web image
-     (`NEXT_PUBLIC_SENTRY_DSN`), for every tenant.
+     Append `SENTRY_DSN=<your Sentry DSN>` too if it is missing: web, realtime and the processor
+     do not start for a tenant without it.
   2. Update `docker-compose.tenant.yml` to this release, then pull and migrate:
      `docker compose pull && docker compose run --rm migrate`. If the migration stops with
      `agent_workspaces drive backfill (0411)`, run step 3 (also on a tenant staying on classic),
@@ -95,6 +107,9 @@ TENANT="docker compose -p ps-<slug> -f docker-compose.tenant.yml --env-file /dat
 $TENANT run --rm migrate bun scripts/backfill-imago-agents.ts
 $TENANT run --rm migrate
 ```
+
+`tenant-stack.sh upgrade` and the control plane's upgrade do both steps for you.
+They refuse to run the script if `ENCRYPTION_KEY` does not reach it.
 
 The migrations before `0411` are already applied at that point, so the script
 runs against the schema it expects. If you are also upgrading past IMX-2.4

@@ -84,7 +84,7 @@ async function start(PORT: number, DATABASE_URL: string) {
   })
 
   const lifecycle = createTenantLifecycle({
-    repo, executor, fs: fsAdapter, pollHealth,
+    repo, executor, pollHealth,
     composePath, basePath,
   })
 

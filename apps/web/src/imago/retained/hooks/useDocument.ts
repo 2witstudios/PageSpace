@@ -5,6 +5,7 @@ import { isOlderContentRevision, useDocumentManagerStore, DocumentState } from '
 import { useDirtyStore } from '@/imago/retained/stores/useDirtyStore';
 import { toast } from 'sonner';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { signalAccess } from '@/imago/lib/access-signals';
 import { useSocket } from './useSocket';
 import {
   canScheduleSave,
@@ -97,6 +98,7 @@ export const useDocumentSaving = (pageId: string) => {
       // Whether the server has definitely answered about this save. Until it
       // has, a failure leaves open that the text was stored all the same.
       let outcomeKnown = false;
+      let refusalReported = false;
       const contentMode = options?.contentMode ?? useDocumentManagerStore.getState().documents.get(pageId)?.contentMode ?? 'html';
 
       try {
@@ -193,6 +195,11 @@ export const useDocumentSaving = (pageId: string) => {
             return false;
           }
           const errorData = await response.json().catch(() => ({ error: 'Save failed' }));
+          // The page or the right to edit it is gone: the shell finds out which, and gives the text back.
+          // A refusal with a code asks for something else (an organization's sign-in).
+          refusalReported = (response.status === 403 || response.status === 404)
+            && errorData.code === undefined
+            && signalAccess({ kind: 'save-refused', pageId });
           throw new Error(errorData.error || 'Save failed');
         }
 
@@ -222,7 +229,7 @@ export const useDocumentSaving = (pageId: string) => {
         return true;
       } catch (error) {
         console.error('Save failed:', error);
-        toast.error('Failed to save document');
+        if (!refusalReported) toast.error('Failed to save document');
         if (!outcomeKnown) {
           useDocumentManagerStore.getState().updateDocument(pageId, { unconfirmedContent: content, unconfirmedContentMode: contentMode });
         }

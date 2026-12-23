@@ -129,11 +129,11 @@ function TabPill({ look, ...props }: TabItemProps & { readonly look: TabLook }) 
 
 /** A page tab's title and type come from the page API, sharing the page view's cache. */
 function PageTab({ pageId, ...props }: TabItemProps & { readonly pageId: string }) {
-  const { data } = useSWR<unknown>(pageKey(pageId));
+  const { data, error } = useSWR<unknown>(pageKey(pageId));
   const page = pageTabOf(data);
   const imago = useImagoPageId() === pageId;
   const look = page === null ? { icon: 'page' as const, hue: null } : pageTypeIcons[page.type];
-  return <TabPill {...props} look={{ title: page?.title ?? 'Loading…', icon: look.icon, hue: look.hue, imago }} />;
+  return <TabPill {...props} look={{ title: page?.title ?? (error === undefined ? 'Loading…' : 'Page not found'), icon: look.icon, hue: look.hue, imago }} />;
 }
 
 function TabItem(props: TabItemProps) {

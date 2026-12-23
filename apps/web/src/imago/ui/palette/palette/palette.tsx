@@ -1,5 +1,6 @@
 'use client';
 
+import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import { useImagoPageId } from '../../chat/use-chat-data/use-chat-data';
 import { useRouter } from '@/imago/routing/navigation';
 import { useCallback, useEffect, useId, useRef } from 'react';
@@ -115,7 +116,10 @@ export function CommandPalette({ stage, homeDriveId, drives, delayMs }: CommandP
     const result = search.results[index];
     if (result === undefined) return;
     const { href, agent } = destinationFor(result);
-    if (agent !== null) dispatch(chatPlugin.transactions.selectAgent, agent);
+    if (agent !== null) {
+      useRetainedChatSelection.getState().select(null);
+      dispatch(chatPlugin.transactions.selectAgent, agent);
+    }
     close();
     router.push(withAllDrives(href, allDrivesScope));
   };

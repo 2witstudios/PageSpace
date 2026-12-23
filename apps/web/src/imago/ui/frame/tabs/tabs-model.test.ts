@@ -25,6 +25,15 @@ const pricing = newTab('b', '/d1/files/pricing');
 const ops = newTab('c', '/d1/messages/ops');
 
 describe('opensTab() (IMC-1.5)', () => {
+  test('a conversation link (IMX-4.6)', () => {
+    assert({
+      given: 'a link that is only a way in',
+      should: 'open no tab, so ⌘-click leaves it to the browser and no tab holds it',
+      actual: ['/c/conv-1', '/c/conv-1?drive=d1'].map(opensTab),
+      expected: [false, false],
+    });
+  });
+
   test('pages, settings and account screens open a tab', () => {
     assert({
       given: 'a page, a channel, a drive tool’s screen, the Console, drive settings and an account screen',

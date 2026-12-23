@@ -23,6 +23,7 @@ import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import LocalTerminalApproval, { type LocalTerminalApprovalState } from './LocalTerminalApproval';
 import XtermTerminal from './XtermTerminal';
 
 export const STALLED_AFTER_MS = 8000;
@@ -54,6 +55,8 @@ export interface ShellProps {
 export default function Shell({ shellId, name, initialInput, onInitialInputSent, onReady, onError }: ShellProps) {
   const socket = useSocket();
   const stalled = useConnectionStalled();
+  // A terminal on the owner's own computer waiting for their approval (M2); null otherwise.
+  const [approval, setApproval] = useState<LocalTerminalApprovalState | null>(null);
 
   if (!socket) {
     return (
@@ -68,26 +71,31 @@ export default function Shell({ shellId, name, initialInput, onInitialInputSent,
   }
 
   return (
-    <div className="relative h-full min-h-0">
-      <XtermTerminal
-        socket={socket}
-        shellId={shellId}
-        initialInput={initialInput}
-        onInitialInputSent={onInitialInputSent}
-        onReady={onReady}
-        onError={onError}
-        ariaLabel={name ? `Shell ${name}` : undefined}
-      />
-      {stalled && (
-        <div
-          role="status"
-          data-testid="shell-stalled"
-          className="absolute inset-x-0 top-0 flex items-center gap-2 bg-background/90 px-3 py-2 text-xs text-muted-foreground"
-        >
-          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-          Can&apos;t reach the realtime server. Retrying…
-        </div>
-      )}
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Keyed by the challenge: a new question must never inherit the state left by the last one. */}
+      {approval && <LocalTerminalApproval key={`${approval.envId}:${approval.challengeId}`} approval={approval} />}
+      <div className="relative min-h-0 flex-1">
+        <XtermTerminal
+          socket={socket}
+          shellId={shellId}
+          initialInput={initialInput}
+          onInitialInputSent={onInitialInputSent}
+          onReady={onReady}
+          onError={onError}
+          onApproval={setApproval}
+          ariaLabel={name ? `Shell ${name}` : undefined}
+        />
+        {stalled && (
+          <div
+            role="status"
+            data-testid="shell-stalled"
+            className="absolute inset-x-0 top-0 flex items-center gap-2 bg-background/90 px-3 py-2 text-xs text-muted-foreground"
+          >
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            Can&apos;t reach the realtime server. Retrying…
+          </div>
+        )}
+      </div>
     </div>
   );
 }
