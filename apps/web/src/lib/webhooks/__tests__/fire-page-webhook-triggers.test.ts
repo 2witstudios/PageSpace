@@ -41,13 +41,20 @@ vi.mock('@pagespace/lib/security/distributed-rate-limit', () => ({
 }));
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
-  loggers: { api: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) } },
+  loggers: { api: { child: vi.fn(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() })) } },
 }));
 
 import { claimTriggerFired, setTriggerError } from '../page-webhook-trigger-queries';
 import { executePageWebhookTrigger } from '../page-webhook-trigger-executor';
 import { checkDistributedRateLimit } from '@pagespace/lib/security/distributed-rate-limit';
 import { firePageWebhookTriggers } from '../fire-page-webhook-triggers';
+import { loggers } from '@pagespace/lib/logging/logger-config';
+
+/** Everything these modules logged. Taken at import: beforeEach clears the calls, not the loggers. */
+const childLoggers = vi.mocked(loggers.api.child).mock.results.map((made) => made.value as Record<'warn' | 'error', ReturnType<typeof vi.fn>>);
+const logged = () => JSON.stringify(childLoggers.flatMap(({ warn, error }) => [...warn.mock.calls, ...error.mock.calls]));
+/** As drizzle words a failed query: the values it bound follow the marker. */
+const failedQuery = () => new Error('Failed query: update "t" set "x" = $1\nparams: bound-secret');
 
 const mockClaim = claimTriggerFired as unknown as ReturnType<typeof vi.fn>;
 const mockSetError = setTriggerError as unknown as ReturnType<typeof vi.fn>;
@@ -102,6 +109,17 @@ describe('firePageWebhookTriggers', () => {
 
     expect(mockSetError).toHaveBeenCalledWith('t1', 'exploded');
     expect(mockClaim).toHaveBeenCalledWith('t2');
+  });
+
+  it('keeps the values of a failed query out of the logs and the stored error', async () => {
+    mockWorkflowRows.error = failedQuery();
+    mockExecute.mockRejectedValueOnce(failedQuery());
+
+    await firePageWebhookTriggers([aTrigger('t1')], envelope);
+
+    expect(mockSetError).toHaveBeenCalledWith('t1', expect.stringContaining('Failed query: update'));
+    expect(logged()).toContain('batch workflow lookup failed');
+    expect(logged() + JSON.stringify(mockSetError.mock.calls)).not.toContain('bound-secret');
   });
 
   it('skips a trigger that is rate limited and records rate_limited without executing', async () => {

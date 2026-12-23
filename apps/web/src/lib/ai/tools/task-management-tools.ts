@@ -22,6 +22,8 @@ import { compareByPagePosition } from '@/services/api/task-ordering';
 import { checkSubTasksComplete, toToolFailure } from '@/lib/tasks/completion-guard';
 import { decryptTaskUserRelations } from '@/lib/tasks/decrypt-task-relations';
 import { isStartAfterDue, parseTaskDateInput, START_AFTER_DUE_ERROR } from '@/lib/tasks/task-dates';
+import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import type { DeferredWorkflowTrigger } from '@pagespace/lib/monitoring/activity-logger';
 import {
   normalizeTaskAgentTriggerInput,
@@ -35,6 +37,8 @@ import {
   broadcastTaskUpdated,
 } from './task-helpers';
 import { modelContextName } from '../core/model-context-name';
+
+const logger = loggers.ai.child({ module: 'task-management-tools' });
 
 const STATUS_GROUP_DEFAULT_COLORS: Record<string, string> = {
   todo: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
@@ -379,8 +383,8 @@ Agent Triggers:
           message: `Updated task "${resultTitle}"`,
         });
       } catch (error) {
-        console.error('Error in update_task:', error);
-        throw new Error(`Failed to update task: ${error instanceof Error ? error.message : String(error)}`);
+        logger.error('Error in update_task', errorLogFields(error));
+        throw new Error(`Failed to update task: ${errorLogFields(error).error}`);
       }
     },
   }),
@@ -437,8 +441,8 @@ Agent Triggers:
       try {
         return await createTask(ctx, userId, params);
       } catch (error) {
-        console.error('Error in create_task:', error);
-        throw new Error(`Failed to create task: ${error instanceof Error ? error.message : String(error)}`);
+        logger.error('Error in create_task', errorLogFields(error));
+        throw new Error(`Failed to create task: ${errorLogFields(error).error}`);
       }
     },
   }),
@@ -466,8 +470,8 @@ This permanently removes the task row and moves its linked page to the trash. Re
         const { existingTask, taskList } = await resolveTaskForUpdate(ctx, userId, taskId);
         return await deleteTask(ctx, userId, existingTask, taskList, 'Task deleted via delete_task');
       } catch (error) {
-        console.error('Error in delete_task:', error);
-        throw new Error(`Failed to delete task: ${error instanceof Error ? error.message : String(error)}`);
+        logger.error('Error in delete_task', errorLogFields(error));
+        throw new Error(`Failed to delete task: ${errorLogFields(error).error}`);
       }
     },
   }),
@@ -518,8 +522,8 @@ The position is clamped to the valid range. Returns the refreshed task list refl
           message: `Reordered task "${resultTitle}" to position ${clamped.index}`,
         });
       } catch (error) {
-        console.error('Error in reorder_task:', error);
-        throw new Error(`Failed to reorder task: ${error instanceof Error ? error.message : String(error)}`);
+        logger.error('Error in reorder_task', errorLogFields(error));
+        throw new Error(`Failed to reorder task: ${errorLogFields(error).error}`);
       }
     },
   }),
@@ -719,8 +723,8 @@ This helps agents understand their responsibilities and coordinate work with oth
           message: `Found ${filteredTasks.length} task(s) assigned to agent "${agent.title}"`,
         };
       } catch (error) {
-        console.error('Error in get_assigned_tasks:', error);
-        throw new Error(`Failed to get assigned tasks: ${error instanceof Error ? error.message : String(error)}`);
+        logger.error('Error in get_assigned_tasks', errorLogFields(error));
+        throw new Error(`Failed to get assigned tasks: ${errorLogFields(error).error}`);
       }
     },
   }),

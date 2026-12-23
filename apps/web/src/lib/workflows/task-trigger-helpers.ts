@@ -6,7 +6,8 @@ import { taskTriggers } from '@pagespace/db/schema/task-triggers';
 import { executeWorkflow, type WorkflowExecutionInput } from './workflow-executor';
 import { creditAdmission } from './workflow-credit-gate';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { validateAgentTrigger, type AgentTriggerPayload } from './agent-trigger-shared';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
+import { AgentTriggerInputError, validateAgentTrigger, type AgentTriggerPayload } from './agent-trigger-shared';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 
 export interface AgentTriggerInput extends AgentTriggerPayload {
@@ -80,7 +81,7 @@ export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflo
   const triggerType = agentTrigger.triggerType;
 
   if (triggerType === 'due_date' && !dueDate) {
-    throw new Error('Due date is required for due_date triggers');
+    throw new AgentTriggerInputError('Due date is required for due_date triggers');
   }
 
   await validateAgentTrigger(database, {
@@ -190,8 +191,7 @@ export async function syncTaskDueDateTrigger(taskId: string, newDueDate: Date | 
       );
     }
   } catch (err) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
-    logger.error('Failed to sync task due date trigger', { taskItemId: taskId, error: errorMsg });
+    logger.error('Failed to sync task due date trigger', { taskItemId: taskId, ...errorLogFields(err) });
   }
 }
 
@@ -212,8 +212,7 @@ export async function cancelTaskDueDateTrigger(taskId: string, reason: string): 
       ),
     );
   } catch (err) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
-    logger.error('Failed to cancel task due date trigger', { taskItemId: taskId, error: errorMsg });
+    logger.error('Failed to cancel task due date trigger', { taskItemId: taskId, ...errorLogFields(err) });
   }
 }
 
@@ -324,7 +323,7 @@ export async function fireCompletionTrigger(taskId: string): Promise<void> {
       } catch (dbErr) {
         logger.error('Failed to update task_trigger after execution', {
           triggerId: completionTrigger.id,
-          error: dbErr instanceof Error ? dbErr.message : String(dbErr),
+          ...errorLogFields(dbErr),
         });
       }
 
@@ -336,12 +335,12 @@ export async function fireCompletionTrigger(taskId: string): Promise<void> {
         durationMs: result.durationMs,
       });
     }).catch(async (err) => {
-      const errorMsg = err instanceof Error ? err.message : String(err);
+      const errorMsg = errorLogFields(err).error;
       logger.error('Completion trigger execution failed', {
         triggerId: completionTrigger.id,
         workflowId: workflow.id,
         taskItemId: taskId,
-        error: errorMsg,
+        ...errorLogFields(err),
       });
       try {
         await db.update(taskTriggers).set({
@@ -351,13 +350,12 @@ export async function fireCompletionTrigger(taskId: string): Promise<void> {
       } catch (dbErr) {
         logger.error('Failed to update task_trigger error status', {
           triggerId: completionTrigger.id,
-          error: dbErr instanceof Error ? dbErr.message : String(dbErr),
+          ...errorLogFields(dbErr),
         });
       }
     });
   } catch (err) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
-    logger.error('Failed to fire completion trigger', { taskItemId: taskId, error: errorMsg });
+    logger.error('Failed to fire completion trigger', { taskItemId: taskId, ...errorLogFields(err) });
   }
 }
 
@@ -386,7 +384,6 @@ export async function disableTaskTriggers(taskId: string, reason: string): Promi
     const workflowIds = triggerRows.map(r => r.workflowId);
     await db.delete(workflows).where(inArray(workflows.id, workflowIds));
   } catch (err) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
-    logger.error('Failed to disable task triggers', { taskItemId: taskId, reason, error: errorMsg });
+    logger.error('Failed to disable task triggers', { taskItemId: taskId, reason, ...errorLogFields(err) });
   }
 }

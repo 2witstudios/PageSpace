@@ -8,6 +8,7 @@ import { workflows } from '@pagespace/db/schema/workflows';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { desc } from '@pagespace/db/operators';
 import { upsertCalendarTriggerWorkflowInTx, validateCalendarAgentTrigger } from '@/lib/workflows/calendar-trigger-helpers';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -612,8 +613,8 @@ export async function POST(request: Request) {
         });
         agentPageId = validated.agentPageId;
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Invalid agent trigger';
-        return NextResponse.json({ error: message }, { status: 400 });
+        if (!(err instanceof AgentTriggerInputError)) throw err;
+        return NextResponse.json({ error: err.message }, { status: 400 });
       }
 
       const canViewAgent = await canPrincipalViewPage(auth, agentPageId);
