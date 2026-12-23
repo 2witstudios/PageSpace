@@ -29,7 +29,7 @@ import { UndoAiChangesDialog } from '@/imago/retained/components/ai/shared/chat'
 import { AskUserAnswerProvider } from '@/imago/retained/components/ai/shared/chat/ask-user/AskUserAnswerContext';
 import { ChatErrorBanner } from '@/imago/retained/components/ai/shared/chat/ChatErrorBanner';
 import { ChatMessagesArea } from '@/imago/retained/components/ai/shared/chat/ChatMessagesArea';
-import { useChatColumnClass } from '@/imago/retained/components/ai/shared/chat/chat-column';
+import { composerFootClass, useChatColumnClass } from '@/imago/retained/components/ai/shared/chat/chat-column';
 import { cn } from '@/lib/utils';
 import { VoiceCallBarForConversation } from '@/imago/retained/components/ai/voice/realtime';
 import { ImagoVoiceCallToggle } from './ImagoVoiceCallToggle';
@@ -144,7 +144,8 @@ function useElementHeight(ref: React.RefObject<HTMLElement | null>, enabled: boo
     const sync = () => setHeight(element.offsetHeight);
     sync();
     const observer = new ResizeObserver(sync);
-    observer.observe(element);
+    // The border box: the composer's foot padding changes with the keyboard, its content does not.
+    observer.observe(element, { box: 'border-box' });
     return () => observer.disconnect();
   }, [ref, enabled]);
   return height;
@@ -367,7 +368,7 @@ export function SessionChatView({
           </Conversation>
         )}
         {floats && (
-          <div ref={composerRef} data-testid="session-chat-composer" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-background from-50% to-transparent px-3 pt-6 pb-3">
+          <div ref={composerRef} data-testid="session-chat-composer" data-clears-home-indicator="" className={cn('pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-background from-50% to-transparent px-3 pt-6', composerFootClass)}>
             <div className={cn('pointer-events-auto space-y-1.5', column)}>{composer}</div>
           </div>
         )}

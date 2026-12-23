@@ -16,3 +16,11 @@ const ChatColumnContext = createContext('');
 export const ChatColumnProvider = ChatColumnContext.Provider;
 
 export const useChatColumnClass = (): string => useContext(ChatColumnContext);
+
+/**
+ * The space under a chat's floating composer. On a phone the chat runs to the bottom edge and the
+ * composer, not the pane around it, clears the home indicator: resting on the inset where there is
+ * one, 12px above the edge or the on-screen keyboard where there is not. Its element also carries
+ * `data-clears-home-indicator`, so the pane drops its own inset (phone-safe-bottom).
+ */
+export const composerFootClass = 'pb-3 phone:pb-[max(0.75rem,var(--safe-bottom-offset,0px))]';

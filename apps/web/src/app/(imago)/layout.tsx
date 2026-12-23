@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { cookies } from 'next/headers';
 import { connection } from 'next/server';
 import { Geist, Geist_Mono } from 'next/font/google';
+import { REMOVE_SERVICE_WORKER_SCRIPT } from '@/lib/remove-service-worker';
 import { getRequestNonce } from '@/lib/request-nonce';
 import { NATIVE_PREPAINT_SCRIPT } from '@/imago/lib/native/native-prepaint';
 import { getDeploymentMode } from '@pagespace/lib/deployment-mode';
@@ -80,6 +81,7 @@ export default async function RootLayout({
             from (pointer: coarse)), and capacitor-ios in the iOS app. Classic does the same from
             its root layout; it carries the request nonce, as the nonce CSP requires. */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: NATIVE_PREPAINT_SCRIPT }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: REMOVE_SERVICE_WORKER_SCRIPT }} />
         {/* Set webpack nonce for dynamically loaded chunks (next/dynamic) */}
         <script
           nonce={nonce}

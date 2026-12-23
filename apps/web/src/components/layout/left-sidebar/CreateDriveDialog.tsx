@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { post } from '@/lib/auth/auth-fetch';
+import { sessionGuard } from '@/lib/auth/session-end';
 import { Drive } from '@pagespace/lib/types';
 import {
   Dialog,
@@ -58,9 +59,11 @@ export default function CreateDriveDialog({ isOpen, setIsOpen, contextOrgId }: C
     e.preventDefault();
     if (!driveName.trim() || isSubmitting) return;
     setIsSubmitting(true);
+    const sameSession = sessionGuard();
     try {
       const body = owner === PERSONAL ? { name: driveName } : { name: driveName, orgId: owner };
       const newDrive = await post<Drive>("/api/drives", body);
+      if (!sameSession()) return;
       // Add the drive with correct ownership flag
       addDrive(newDrive);
       setCurrentDrive(newDrive.id);

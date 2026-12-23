@@ -341,14 +341,14 @@ async function openConsole(
   const displayed = await createSession(request, user, 'displayed session');
   const target = await createSession(request, user, 'target session');
 
-  // `serviceWorkers: 'block'` is REQUIRED, not tidiness. The app registers
-  // `/sw.js` (`app/layout.tsx`), and Playwright's request interception cannot
-  // see a fetch that goes through a Service Worker — so with one installed,
+  // `serviceWorkers: 'block'` is a guard. The app registers no service worker
+  // today, but it did, and Playwright's request interception cannot see a
+  // fetch that goes through a Service Worker — so with one installed,
   // `blockSessionListingFetches` silently intercepts NOTHING: zero attempts
   // counted, every refetch sailing through, and the spec passing off the very
   // request it claims to have ruled out. That is not hypothetical; it is what
-  // this spec did until the severed-seam run refused to fail. Blocking the
-  // worker also removes it as a second, uncontrolled cache between the app and
+  // this spec did until the severed-seam run refused to fail. Blocking
+  // workers also rules out a second, uncontrolled cache between the app and
   // the assertion, which is worth having regardless.
   const context = await authedContext(browser, user.sessionToken, baseURL, {
     serviceWorkers: 'block',

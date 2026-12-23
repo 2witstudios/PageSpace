@@ -216,6 +216,12 @@
    indicator, so the inset would only be a gap between the composer and the keyboard. */
 @utility phone-safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  /* A chat whose composer floats clears the inset itself (data-clears-home-indicator): padding here
+     too would end the chat's clipping scroller above the inset, cutting the composer's shadow and
+     the thread off in a hard line. A chat hidden behind History does not count. */
+  &:has([data-clears-home-indicator]:not([hidden] *)) {
+    padding-bottom: 0;
+  }
   :where([data-keyboard]) & {
     padding-bottom: 0;
   }

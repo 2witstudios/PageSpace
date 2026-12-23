@@ -123,7 +123,7 @@ vi.mock('@/imago/retained/components/ai/shared/chat/ChatErrorBanner', () => ({
 }));
 
 import SessionChat from '../SessionChat';
-import { ChatColumnProvider } from '@/imago/retained/components/ai/shared/chat/chat-column';
+import { ChatColumnProvider, composerFootClass } from '@/imago/retained/components/ai/shared/chat/chat-column';
 import AssistantSessionChat from '../AssistantSessionChat';
 
 function agentFixture(): AgentInfo {
@@ -330,6 +330,17 @@ describe('SessionChat', () => {
       ruled: screen.getByTestId('chat-input').closest('.border-t') !== null,
       cleared: sidebarContent.props?.contentClassName === 'pb-[calc(var(--composer-clear)+0.75rem)]',
     }).toEqual({ inComposer: true, overlays: true, overThread: true, ruled: false, cleared: true });
+  });
+
+  // Imago's phone frame drops its own home-indicator inset around a composer that carries this mark
+  // (phone-safe-bottom), so only a composer that pads itself by the inset may carry it.
+  it('has only the floating composer clear the home indicator', () => {
+    const marked = () => [...document.querySelectorAll('[data-clears-home-indicator]')].map((node) => node.className.includes(composerFootClass));
+    const { unmount } = render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />);
+    const floating = marked();
+    unmount();
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="console" />);
+    expect([floating, marked()]).toEqual([[true], []]);
   });
 
   it('keeps a console chat’s composer docked under the thread', () => {

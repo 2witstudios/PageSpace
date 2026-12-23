@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { onPersonChange } from '@/lib/auth/session-end';
 
 export interface UIState {
   // Tree state (PERSISTED)
@@ -74,3 +75,5 @@ export const useUIStore = create<UIState>()(
     }
   )
 );
+
+onPersonChange(() => useUIStore.setState({ treeExpanded: new Set(), treeScrollPosition: 0 }));

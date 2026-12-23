@@ -1,6 +1,6 @@
 import Image from 'next/image';
 // Bundled rather than linked from /public: middleware sends signed-out requests for /public
-// images to sign-in, and /_next/static is exempt (and cached by the service worker for /offline).
+// images to sign-in, and /_next/static is exempt.
 import brandMark from '../../../public/android-chrome-192x192.png';
 
 /** The PageSpace app icon, the same file the marketing site's header shows. */

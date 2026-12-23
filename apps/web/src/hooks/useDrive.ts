@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { Drive } from '@pagespace/lib/types';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { onPersonChange, onSessionEnd, sessionGuard } from '@/lib/auth/session-end';
 export type { Drive };
 
 interface DriveState {
@@ -61,13 +62,15 @@ export const useDriveStore = create<DriveState>()(
         }
         
         const read = ++reads;
+        const sameSession = sessionGuard();
         set({ isLoading: true, withTrash: includeTrash });
         try {
           const drives = await readDrives(includeTrash);
+          if (!sameSession()) return;
           set(isNewest(read) ? { drives, isLoading: false, lastFetched: now } : { isLoading: false });
         } catch (error) {
           console.error(error);
-          set({ isLoading: false });
+          if (sameSession()) set({ isLoading: false });
         }
       },
       refreshDrives: async () => {
@@ -76,9 +79,10 @@ export const useDriveStore = create<DriveState>()(
         if (lastFetched === 0 && !isLoading) return;
         const now = Date.now();
         const read = ++reads;
+        const sameSession = sessionGuard();
         try {
           const drives = await readDrives(withTrash);
-          if (isNewest(read)) set({ drives, lastFetched: now });
+          if (sameSession() && isNewest(read)) set({ drives, lastFetched: now });
         } catch (error) {
           console.error(error);
         }
@@ -108,3 +112,12 @@ export const useDriveStore = create<DriveState>()(
     }
   )
 );
+
+onSessionEnd(() => useDriveStore.getState().reset());
+onPersonChange(() => {
+  const { withTrash, currentDriveId, reset, fetchDrives, setCurrentDrive } = useDriveStore.getState();
+  reset();
+  // The current drive follows the address, which has not changed.
+  setCurrentDrive(currentDriveId);
+  void fetchDrives(withTrash, true);
+});

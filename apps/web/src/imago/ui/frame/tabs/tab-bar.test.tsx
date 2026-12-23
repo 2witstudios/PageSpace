@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { createApiClient } from '@/imago/api/client';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { runPersonChange } from '@/lib/auth/session-end';
 import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
 import { mount, unmountAll } from '../../test-support/dom';
@@ -54,6 +55,18 @@ beforeEach(() => {
 afterEach(unmountAll);
 
 describe('TabBar (IMC-1.5)', () => {
+  test('a different person signing in while the page stays open', async () => {
+    const root = render();
+    await settle(() => expect(tabs(root)).toHaveLength(3));
+    act(runPersonChange);
+    assert({
+      given: 'three open tabs and an address that did not change',
+      should: 'leave one tab, for that address, and make it the active one',
+      actual: getUiState().resources.openTabs.map((tab) => ({ path: tab.path, active: tab.id === getUiState().resources.activeTab })),
+      expected: [{ path: '/d1/files/plan', active: true }],
+    });
+  });
+
   test('a tab on a page the viewer can no longer open', async () => {
     window.localStorage.setItem(tabsStorageKey('d1'), JSON.stringify([{ path: '/d1/files/plan' }, { path: '/d1/files/gone' }]));
     const refusing = createApiClient({
