@@ -6,7 +6,7 @@ import EmailVerified from '../page';
 describe('EmailVerified page', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it('given Imago is enabled, should show the v3 status card and send "Go to Dashboard" to /d, which middleware forwards to Imago', () => {
+  it('given Imago is enabled, should show the v3 status card and send "Go to Dashboard" to /d', () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     render(<EmailVerified />);
 

@@ -11,6 +11,7 @@ import { findElement } from '@/imago/ui/test-support/find-element';
 const request = vi.hoisted(() => ({ cookie: undefined as string | undefined, textSize: undefined as string | undefined }));
 
 vi.mock('server-only', () => ({}));
+vi.mock('@/imago/lib/native/deep-links/deep-link-handler', () => ({ DeepLinkHandler: () => <i data-opens-tapped-links="" /> }));
 vi.mock('next/server', () => ({ connection: async () => undefined }));
 vi.mock('next/headers', () => ({
   cookies: async () => ({
@@ -254,6 +255,17 @@ describe('RootLayout native pre-paint', () => {
       should: 'open <body> with the nonce-carrying pre-paint script (data-pointer, capacitor-ios), as classic’s root layout does',
       actual: firstScript,
       expected: NATIVE_PREPAINT_SCRIPT,
+    });
+  });
+});
+
+describe('RootLayout: links tapped in the native app', () => {
+  test('any page, the not-found page included', async () => {
+    assert({
+      given: 'a page outside the signed-in shell',
+      should: 'mount the handler that opens a tapped link, once',
+      actual: (await renderHtml(undefined)).split('data-opens-tapped-links').length - 1,
+      expected: 1,
     });
   });
 });

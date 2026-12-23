@@ -60,7 +60,7 @@ describe('PasskeySetupPage — skip destination', () => {
     expect(mockReplace).toHaveBeenCalledWith('/d');
   });
 
-  it('given WebAuthn is unsupported, should show the notice and a "Continue" to /d (forwarded to Imago) with the v3 look', async () => {
+  it('given WebAuthn is unsupported, should show the notice and a "Continue" to /d with the v3 look', async () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     mockSupported.mockReturnValue(false);
     render(<PasskeySetupPage />);

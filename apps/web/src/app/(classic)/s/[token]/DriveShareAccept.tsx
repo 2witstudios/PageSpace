@@ -64,8 +64,7 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
           if (!controller.signal.aborted) setError(data.message ?? 'Your request is waiting for approval.');
           return;
         }
-        // Classic's path, loaded as a full page: middleware forwards it to Imago where this
-        // deployment serves Imago.
+        // A full page load: Imago has its own root layout (see landSignedIn).
         landSignedIn(`/d/${data.driveId}`, { router, history: 'push' });
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;

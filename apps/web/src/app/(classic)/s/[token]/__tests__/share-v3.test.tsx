@@ -91,7 +91,7 @@ describe('share links, Imago enabled (v3)', () => {
       expect(screen.getByText(/Joining/)).toHaveTextContent('Joining Studio…');
     });
 
-    it('Given a successful accept, should navigate to the classic drive path, which middleware forwards to Imago', async () => {
+    it('Given a successful accept, should open the drive', async () => {
       vi.mocked(useAuth).mockReturnValue({ isAuthenticated: true, isLoading: false } as ReturnType<typeof useAuth>);
       vi.mocked(useCSRFToken).mockReturnValue({ ...csrfBase, csrfToken: 'csrf-tok' });
       vi.spyOn(global, 'fetch').mockResolvedValue({
@@ -126,7 +126,7 @@ describe('share links, Imago enabled (v3)', () => {
       expect(screen.getByText(/Opening/)).toHaveTextContent('Opening Q4 Launch Plan…');
     });
 
-    it('Given a successful accept, should navigate to the classic page path, which middleware forwards to Imago', async () => {
+    it('Given a successful accept, should open the page', async () => {
       vi.mocked(useAuth).mockReturnValue({ isAuthenticated: true, isLoading: false } as ReturnType<typeof useAuth>);
       vi.mocked(useCSRFToken).mockReturnValue({ ...csrfBase, csrfToken: 'csrf-tok' });
       vi.spyOn(global, 'fetch').mockResolvedValue({

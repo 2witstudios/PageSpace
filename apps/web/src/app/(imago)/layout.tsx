@@ -11,6 +11,7 @@ import {
 } from '@/imago/lib/theme/theme-preference';
 import { ThemeProvider } from '@/imago/lib/theme/theme-provider';
 import { TEXT_SIZE_COOKIE_NAME, parseTextSize } from '@/imago/lib/text-size/text-size-preference';
+import { DeepLinkHandler } from '@/imago/lib/native/deep-links/deep-link-handler';
 import { TextSizeProvider } from '@/imago/lib/text-size/text-size-provider';
 import './globals.css';
 import '@/imago/retained-adapters/retained.generated.css';
@@ -86,7 +87,7 @@ export default async function RootLayout({
             __html: `__webpack_nonce__ = ${JSON.stringify(nonce)};`,
           }}
         />
-        {/* Appearance only: everything that needs a signed-in viewer (the API client, the
+        {/* Appearance, and links tapped in the native app: everything that needs a signed-in viewer (the API client, the
             realtime socket) is mounted by the (shell) layout, because the not-found page
             below this layout answers signed-out visitors too. The theme provider starts from
             the same cookie as data-theme, so the switcher hydrates on the theme the page was
@@ -94,6 +95,8 @@ export default async function RootLayout({
         <ThemeProvider initialPreference={theme}>
           <TextSizeProvider initialSize={textSize}>{children}</TextSizeProvider>
         </ThemeProvider>
+        {/* Needs no viewer, and the not-found page has to open a tapped link too. */}
+        <DeepLinkHandler />
       </body>
     </html>
   );
