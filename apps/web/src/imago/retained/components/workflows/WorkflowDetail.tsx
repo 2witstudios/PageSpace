@@ -2,8 +2,8 @@
 
 import { useAutomationSpendContext } from '@/imago/retained/hooks/useAutomationSpendContext';
 import { AutomationSpendLine, type AutomationSpendContext } from '@/imago/retained/components/wallets/AutomationSpendState';
-import { runSkipReason } from '@pagespace/lib/billing/automation-run-record';
-import { automationSkipCopy } from '@pagespace/lib/billing/spend-refusal-copy';
+import { runDeniedReason, runSkipReason } from '@pagespace/lib/billing/automation-run-record';
+import { automationDeniedCopy, automationSkipCopy } from '@pagespace/lib/billing/spend-refusal-copy';
 import { useState, type ReactNode } from 'react';
 import Link from '@/imago/routing/link';
 import { useSearchParams } from '@/imago/routing/navigation';
@@ -49,14 +49,15 @@ type LastRunProps = { readonly lastRun: WorkflowLastRun; readonly creatorName: s
 function LastRunCard({ lastRun, creatorName, spendContext, now }: LastRunProps) {
   const startedAt = new Date(lastRun.startedAt);
   const reason = runSkipReason(lastRun.error);
-  const detail = reason ? null : lastRun.error;
+  const denied = runDeniedReason(lastRun.error);
+  const detail = reason || denied ? null : lastRun.error;
   return (
     <section aria-label="Last run" className={cardClass}>
       <div className={cardLabelClass}>Last run</div>
       <div className="font-medium">
         {reason
           ? automationSkipCopy({ reason, walletLabel: spendContext?.walletLabel ?? null, creatorName, orgName: spendContext?.orgName ?? null })
-          : lastRunLabel(lastRun)}
+          : denied ? automationDeniedCopy(denied) : lastRunLabel(lastRun)}
       </div>
       {detail ? <p className="mt-1 break-words text-sm text-muted-foreground">{detail}</p> : null}
       <div className="mt-1 text-xs text-muted-foreground">

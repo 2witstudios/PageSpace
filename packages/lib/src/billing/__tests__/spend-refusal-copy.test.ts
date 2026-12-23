@@ -3,6 +3,7 @@ import {
   REFUSAL_REASONS,
   SKIP_REASONS,
   spendRefusalCopy,
+  automationDeniedCopy,
   automationSkipCopy,
   refusedCapWindow,
   type RefusedSource,
@@ -87,6 +88,13 @@ describe('automationSkipCopy: why a run was skipped', () => {
       .toBe("Skipped: Priya Nair reached their cap on Product wallet.");
     expect(automationSkipCopy({ reason: 'unknown_reason', walletLabel: null, creatorName: null, orgName: null }))
       .toBe('Skipped: no source could pay for this run.');
+  });
+});
+
+describe('automationDeniedCopy', () => {
+  it('SPEND-6 (partial) says why without naming whose credits they were, which the run does not record', () => {
+    expect(automationDeniedCopy('out_of_credits')).toBe("Skipped: there weren't enough credits left to pay for it.");
+    expect(automationDeniedCopy('daily_cap_exceeded')).toBe('Skipped: the daily AI usage limit was reached.');
   });
 });
 

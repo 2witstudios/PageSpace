@@ -28,6 +28,8 @@ const fetcher = async (url: string): Promise<MembersResponse> => {
 export function useDriveMemberNames(driveId: string | null): Record<string, string> {
   const { data } = useSWR<MembersResponse>(driveId ? `/api/drives/${encodeURIComponent(driveId)}/members` : null, fetcher, {
     revalidateOnFocus: false,
+    // Names are a nicety: a member who may not read the list is not asked again and again.
+    shouldRetryOnError: false,
   });
   return useMemo(() => {
     const names: Record<string, string> = {};

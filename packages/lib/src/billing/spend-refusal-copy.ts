@@ -14,6 +14,7 @@
  *
  * PURE: no IO, no clock (the caller passes `now`, read in UTC like every wallet period).
  */
+import type { DeniedReason } from './automation-run-record';
 import { formatCreditCount } from './money-model';
 import type { CapWindow, RefusalReason, SkipReason, SpendSourceKind } from './wallet-core';
 
@@ -193,3 +194,14 @@ export function automationSkipCopy(input: SkipCopyInput): string {
       : 'no source could pay for this run.';
   return `Skipped: ${why}`;
 }
+
+const DENIED_COPY: Record<DeniedReason, string> = {
+  out_of_credits: "there weren't enough credits left to pay for it.",
+  requires_funding: "there weren't enough credits left to pay for it.",
+  daily_cap_exceeded: 'the daily AI usage limit was reached.',
+  too_many_in_flight: 'too many AI runs were already in progress.',
+  needs_init: "the credits that pay for it weren't set up yet.",
+};
+
+/** One line for a run refused without a named source. The run doesn't record whose credits fell short, so neither does this. */
+export const automationDeniedCopy = (reason: DeniedReason): string => `Skipped: ${DENIED_COPY[reason]}`;
