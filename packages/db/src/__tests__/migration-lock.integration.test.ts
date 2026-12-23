@@ -28,7 +28,7 @@ const migration = (n: number, statement: string) => ({
 const MIGRATIONS = [
   migration(1, 'CREATE TABLE imx324.applied (n int)'),
   migration(2, 'INSERT INTO imx324.applied VALUES (2)'),
-  // The same SQL and hash as the one before, as 0138 has: both must run
+  // The same SQL and hash as the one before, as 0009 has: both must run
   migration(2, 'INSERT INTO imx324.applied VALUES (2)'),
   migration(3, 'INSERT INTO imx324.applied VALUES (3)'),
 ];
@@ -96,6 +96,19 @@ describe.skipIf(!url)('two migration runs at the same time', () => {
     const seen = await Promise.all([a, b].map((pool) => withMigrationLock(pool, () => {}, lockTimeout)));
 
     expect(seen).toEqual(['0', '0']);
+  });
+
+  it('should make Postgres notice a client machine that vanished', async () => {
+    const pool = new Pool({ connectionString: url, max: 1 });
+    pools.push(pool);
+    const names = ['tcp_keepalives_idle', 'tcp_keepalives_interval', 'tcp_keepalives_count', 'client_connection_check_interval'];
+
+    const { rows } = await withMigrationLock(pool, () => {}, (client) =>
+      client.query('SELECT name, setting FROM pg_settings WHERE name = ANY($1)', [names]));
+
+    expect(Object.fromEntries(rows.map((r) => [r.name, r.setting]))).toEqual({
+      tcp_keepalives_idle: '30', tcp_keepalives_interval: '10', tcp_keepalives_count: '3', client_connection_check_interval: '10000',
+    });
   });
 
   it('should let the waiting run take over when the process of the other one is killed', async () => {

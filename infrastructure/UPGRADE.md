@@ -28,7 +28,7 @@ migrations, then recreate the processor, web, realtime and cron.
 - **Two migration runs on one database take turns.** The second waits for the first, says so in its
   output, and then finds the migrations applied. After 10 minutes it gives up with
   `Gave up waiting for the migration lock "pagespace-migrations"`, and that step changes nothing. A run that
-  is killed frees the lock, at the latest when the statement it was running ends. Both runs need a
+  is killed frees the lock within seconds, and one whose machine vanished within about a minute. Both runs need a
   `migrate` image from this release or later.
 - **Do not run `tenant-stack.sh upgrade` beside a control plane upgrade with another tag.** The control
   plane answers 409 to a second upgrade of its own, but cannot see the script. The migrations take
