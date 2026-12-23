@@ -2,6 +2,8 @@
 
 import type { ReactNode } from 'react';
 import { usePathname } from '@/imago/routing/navigation';
+import { useDriveJoinRequests } from '@/imago/retained/components/members/useDriveJoinRequests';
+import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { renderToolPane, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
 import { membersVariantFor } from './members-variant';
 import { renderInvitePaneBody, renderMembersPaneBody, renderProfilePaneBody } from './members-pane.render';
@@ -18,6 +20,8 @@ export function MembersPane({ driveId, ...chrome }: ToolPaneProps): ReactNode {
   const variant = membersVariantFor(usePathname());
   const overview = variant.kind === 'overview';
   const roster = useMembersRoster(driveId, overview);
+  const drive = useDriveStore((state) => state.drives.find((each) => each.id === driveId));
+  const { requests, error: requestsError } = useDriveJoinRequests(overview ? drive : undefined);
   const directory = useMembersDirectory(driveId, !overview);
 
   if (variant.kind === 'overview') {
@@ -27,7 +31,7 @@ export function MembersPane({ driveId, ...chrome }: ToolPaneProps): ReactNode {
       label: 'Member groups',
       children: renderMembersPaneBody({
         driveId,
-        groups: roster.roster === undefined && roster.error === undefined ? undefined : memberGroups(roster.roster),
+        groups: roster.roster === undefined && roster.error === undefined ? undefined : memberGroups(roster.roster, requestsError === undefined ? requests.length : null),
         error: roster.error !== undefined,
         retry: roster.retry,
       }),
