@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "capture": "npx playwright test scripts/capture.spec.ts",
+    "capture:orb": "NO_SERVER=1 npx playwright test scripts/capture-orb.spec.ts",
     "capture:og": "npx playwright test scripts/capture-og.spec.ts"
   },
   "dependencies": {
