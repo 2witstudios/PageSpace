@@ -8,6 +8,7 @@ vi.mock('@/components/sections/landing/HeroBackdrop', () => ({ HeroBackdrop: () 
 
 import { APP_STORE_URL } from '@/lib/app-store';
 import { pageMetadata } from '@/lib/metadata';
+import { callRows, type ImagoToolCall } from '../imago/ImagoWindow';
 import { SiteFooter } from '../SiteFooter';
 import { HeroSection } from '../sections/HeroSection';
 import { HomeschoolAITutorSection, HomeschoolHeroSection } from '../sections/HomeschoolSections';
@@ -32,7 +33,7 @@ describe('product pictures show Imago', () => {
   it('keeps the hero to one heading, with the demo parts HeroDemo plays', () => {
     const html = renderToStaticMarkup(<HeroSection />);
     expect(count(html, /<h[1-6]/g)).toBe(1);
-    expect(count(html, /data-demo-part="tool"/g)).toBe(4);
+    expect(count(html, /data-demo-part="tool"/g)).toBe(3);
     for (const part of ['prompt', 'reply', 'tasks-count']) {
       expect(count(html, new RegExp(`data-demo-part="${part}"`, 'g'))).toBe(1);
     }
@@ -47,6 +48,30 @@ it('homeschool: the document shows what Imago says it added', () => {
 it('the Imago drawing does not need light-dark(), which older Safari lacks', () => {
   const css = readFileSync(path.resolve(__dirname, '../imago/imago-window.css'), 'utf8');
   expect(css).not.toMatch(/: [^;]*light-dark\(/);
+});
+
+describe("Imago's orb is the app's own, not a drawing of it", () => {
+  const css = readFileSync(path.resolve(__dirname, '../imago/imago-window.css'), 'utf8');
+
+  it('uses captured frames that exist, under the one marketing prefix the proxy routes', () => {
+    const files = [...css.matchAll(/url\("(\/_marketing\/orb\/[^"]+)"\)/g)].map((m) => m[1]);
+    expect(files).toHaveLength(6);
+    for (const file of files) expect(existsSync(path.resolve(__dirname, '../../../public', `.${file}`))).toBe(true);
+  });
+});
+
+describe('tool calls read as the app words them', () => {
+  it('folds back-to-back reads and creates, but never an edit or a task', () => {
+    const titles = (calls: ImagoToolCall[]) => callRows(calls).map((row) => row.title);
+    expect(titles([{ tool: 'read', target: 'Spec' }, { tool: 'read', target: 'Brief' }, { tool: 'create', target: 'Plan' }])).toEqual([
+      'Ran 3 commands (Read ×2, Create ×1)',
+    ]);
+    expect(titles([{ tool: 'read', target: 'Spec' }, { tool: 'replace', target: 'Plan' }, { tool: 'createTask', target: 'Brief support' }])).toEqual([
+      'Read: "Spec"',
+      'Replace: "Plan"',
+      'Created task: "Brief support"',
+    ]);
+  });
 });
 
 describe('the iPhone app', () => {

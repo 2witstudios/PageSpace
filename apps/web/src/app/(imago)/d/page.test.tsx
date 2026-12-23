@@ -16,9 +16,9 @@ vi.mock('next/headers', () => ({ headers: async () => request.headers }));
 
 const { default: ImagoIndex } = await import('./page');
 
-const destination = async (): Promise<string | { thrown: unknown }> => {
+const destination = async (query: Record<string, string | string[]> = {}): Promise<string | { thrown: unknown }> => {
   try {
-    await ImagoIndex();
+    await ImagoIndex({ searchParams: Promise.resolve(query) });
   } catch (error) {
     return isRedirectError(error) ? getURLFromRedirectError(error) : { thrown: error };
   }
@@ -48,6 +48,21 @@ describe('imago index page', () => {
       should: 'redirect relative to imago, never to the Host',
       actual: await destination(),
       expected: '/d/home-new?scope=all',
+    });
+  });
+
+  test('an invite that failed during sign-in', async () => {
+    getHomeDrive.mockResolvedValue({ id: 'home-1', kind: 'HOME', ownerId: 'user-1' });
+
+    assert({
+      given: 'a known reason, an unknown one, and one given twice',
+      should: 'take only the known reason along',
+      actual: [
+        await destination({ inviteError: 'TOKEN_EXPIRED' }),
+        await destination({ inviteError: 'made up' }),
+        await destination({ inviteError: ['TOKEN_EXPIRED', 'EMAIL_MISMATCH'] }),
+      ],
+      expected: ['/d/home-1?scope=all&inviteError=TOKEN_EXPIRED', '/d/home-1?scope=all', '/d/home-1?scope=all'],
     });
   });
 
@@ -94,7 +109,7 @@ describe('imago index page', () => {
     getViewer.mockRejectedValue(redirect);
     let thrown: unknown;
     try {
-      await ImagoIndex();
+      await ImagoIndex({ searchParams: Promise.resolve({}) });
     } catch (error) {
       thrown = error;
     }

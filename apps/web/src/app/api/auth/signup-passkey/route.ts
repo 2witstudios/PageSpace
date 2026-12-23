@@ -25,6 +25,7 @@ import {
 } from '@/lib/auth/native-invite-acceptance';
 import { autoJoinVerifiedDomainAfterSignIn } from '@/lib/orgs/domain-auto-join';
 import { ceremonyAuthentication } from '@pagespace/lib/auth/authentication-evidence';
+import { withInviteError } from '@/lib/auth/invite-error';
 
 const verifySchema = z.object({
   email: z.email(),
@@ -353,7 +354,7 @@ export async function POST(req: Request) {
     } else if (inviteAcceptedDriveId) {
       redirectUrl = `/d/${inviteAcceptedDriveId}?welcome=true`;
     } else if (inviteAcceptError) {
-      redirectUrl = `/d?welcome=true&inviteError=${inviteAcceptError}`;
+      redirectUrl = withInviteError('/d?welcome=true', inviteAcceptError);
     } else {
       const dashboardPath = provisionedDrive
         ? `/d/${provisionedDrive.driveId}`

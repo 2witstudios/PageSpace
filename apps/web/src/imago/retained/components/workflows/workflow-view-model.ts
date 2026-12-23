@@ -1,4 +1,4 @@
-import { runDeniedReason, runSkipReason } from '@pagespace/lib/billing/automation-run-record';
+import { runRefusedReason } from '@pagespace/lib/billing/automation-run-record';
 import { getHumanReadableCron } from '@/lib/workflows/cron-utils';
 import type { Workflow, WorkflowLastRun } from './types';
 import type { WorkflowStep } from './WorkflowStepsEditor';
@@ -10,12 +10,13 @@ const LAST_RUN_LABELS: Readonly<Record<WorkflowLastRun['status'], string>> = {
   success: 'Success',
   error: 'Failed',
   running: 'Running',
-  cancelled: 'Cancelled',
+  // Only a run that was refused or passed over before it started is stored as cancelled.
+  cancelled: 'Skipped',
 };
 
 /** The run was refused before it started because nothing could pay for it (SPEND-6). */
 const wasSkipped = (lastRun: WorkflowLastRun | null): boolean =>
-  runSkipReason(lastRun?.error) !== null || runDeniedReason(lastRun?.error) !== null;
+  runRefusedReason(lastRun?.error) !== null;
 
 /**
  * The badge text for a workflow's latest run; a workflow that never ran says so, and a run its

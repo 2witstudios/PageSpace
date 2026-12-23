@@ -6,7 +6,7 @@ import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { pageWebhooks } from '@pagespace/db/schema/page-webhooks';
 import { encryptField } from '@pagespace/lib/encryption/field-crypto';
-import { WEBHOOK_USERNAME_MAX_LENGTH } from '@pagespace/lib/services/page-webhook-core';
+import { WEBHOOK_USERNAME_MAX_LENGTH, webhookFireErrorText } from '@pagespace/lib/services/page-webhook-core';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { authenticateRequestWithOptions, isAuthError, canManagePageWebhooks } from '@/lib/auth';
@@ -24,7 +24,7 @@ const createSchema = z.object({
 /** Strip the encrypted secret from every response — it is returned in plaintext exactly once, at creation. */
 function toPublicWebhook(row: typeof pageWebhooks.$inferSelect) {
   const { webhookSecretEncrypted: _webhookSecretEncrypted, ...publicRow } = row;
-  return publicRow;
+  return { ...publicRow, lastFireError: webhookFireErrorText(row.lastFireError) };
 }
 
 // GET /api/pages/[pageId]/webhooks — list a page's incoming webhooks

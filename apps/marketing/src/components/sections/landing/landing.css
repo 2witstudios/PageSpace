@@ -7,6 +7,9 @@
  * the app's globals.css and already flip in dark mode.
  */
 
+/* The hero window's width as a length, so a browser can divide it: tan(atan2(a, b)) is a / b. */
+@property --hero-w { syntax: "<length>"; inherits: true; initial-value: 0px; }
+
 .lp {
   --r-md: calc(var(--radius) - 2px);
   --r-lg: var(--radius);
@@ -61,7 +64,9 @@
   --shadow-lg: 0 10px 15px -3px rgb(0 0 0/.4), 0 4px 6px -4px rgb(0 0 0/.4);
   --hero-glow: radial-gradient(ellipse 62% 50% at 50% -6%, rgba(59, 130, 246, 0.12), rgba(0, 0, 0, 0));
   --hero-edge: #010305;
-  --hero-scrim: linear-gradient(90deg, rgba(1, 3, 5, 0.72) 0%, rgba(1, 3, 5, 0.35) 38%, rgba(1, 3, 5, 0) 62%);
+  /* Holds across the text column, which reaches a third of the width: small stars
+     are as bright as the text. */
+  --hero-scrim: linear-gradient(90deg, rgba(1, 3, 5, 0.74) 0%, rgba(1, 3, 5, 0.68) 33%, rgba(1, 3, 5, 0) 62%);
   --hero-ink: #fff;
   --hero-ink-sub: rgba(255, 255, 255, 0.88);
   --hero-ink-quiet: rgba(255, 255, 255, 0.8);
@@ -96,7 +101,7 @@
   & .hero-bg-light { position: absolute; inset: 0; z-index: 0; opacity: 1; }
   & .hero::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
     background: var(--hero-scrim), var(--hero-glow); }
-  & .hero-in { position: relative; z-index: 2; max-width: 1280px; margin: 0 auto; padding: 0 32px; }
+  & .hero-in { position: relative; z-index: 2; max-width: 1280px; margin: 0 auto; padding: 0 24px; }
   & h1.hero-h { font-family: var(--font-display); font-optical-sizing: auto; font-size: var(--t-display); font-weight: 500; letter-spacing: -0.02em; line-height: 0.98; text-wrap: balance; margin: 0 0 14px; }
   /* The subline is our claim, so it outranks everything below the fold line:
      foreground, not muted, and one step above the testimonial quotes. */
@@ -190,25 +195,33 @@
     & .cta-primary:hover { --cta-lift: 0px; }
   }
 
-  /* The product, drawn by components/imago; this only sizes and lifts it. */
-  & .appwin { width: 100%; height: 547px; }
-  /* the shadow sits on the box that clips, so clipping cannot cut it off */
-  & .appwin-outer { min-width: 0; border-radius: 16px; box-shadow: 0 0 0 1px color-mix(in oklab, var(--border), transparent 40%), var(--shadow-elevated); }
-  & .appwin-inner { transform-origin: top left; }
-  & .hero-window { position: relative; min-width: 0; --phone-overlap: 90px; }
+  /* The product, drawn by components/imago; this only sizes, lifts and scales it.
+     --win-w and --win-h are the window's own size, --phone-* the iPhone's place in
+     it, all in the app's pixels. --fit is the scale, worked out here rather than in
+     script, so the server's HTML is already the finished picture. */
+  & .hero-window { position: relative; isolation: isolate; min-width: 0; container-type: inline-size;
+    --win-w: 1100; --win-h: 760; --phone-x: 428; --phone-y: 440;
+    --phone-w: 296; --phone-h: 604; --phone-hang: calc(var(--phone-y) + var(--phone-h) - var(--win-h)); }
+  & .appwin { width: 100%; height: calc(var(--win-h) * 1px); border-radius: calc(16px / var(--fit)); }
+  & .appwin-outer { --hero-w: 100cqw; --fit: tan(atan2(var(--hero-w), calc(var(--win-w) * 1px))); min-width: 0; min-height: 0; aspect-ratio: var(--win-w) / var(--win-h); border-radius: 16px; box-shadow: 0 0 0 1px color-mix(in oklab, var(--border), transparent 40%), var(--shadow-elevated); }
+  & .appwin-inner { position: relative; width: calc(var(--win-w) * 1px); transform: scale(var(--fit)); transform-origin: top left; }
 
-  /* The iPhone stands in front of the window's bottom-right corner and hangs
-     below it. It overlaps the composer only: the thread keeps clear of it. */
-  & .hero-window .appwin .imw-thread { padding-bottom: 54px; }
-  & .hero-app { min-height: calc(388px - var(--phone-overlap)); padding: 18px 222px 0 0; }
-  /* its own ground: the backdrop runs from white to near-black behind it */
-  & .hero-app > div { width: fit-content; padding: 14px 18px 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); }
-  & .hero-app p { margin: 0 0 12px; font-size: var(--t-body); font-weight: 500; color: var(--foreground); }
-  & .hero-phone { position: absolute; right: 14px; bottom: 0; z-index: 2; width: 190px; aspect-ratio: 1470 / 3000; filter: drop-shadow(0 18px 28px rgb(0 0 0 / 0.35)); }
-  & .hero-phone-screen { position: absolute; overflow: hidden; border-radius: 24px; }
-  /* 1320/1470 of 190px, over the 272px the screen is laid out at */
-  & .hero-phone-screen > .imw { transform: scale(0.6273); transform-origin: top left; }
+  /* The iPhone stands in front of the window's lower edge, on the document's empty
+     foot and up against Imago's column: the corner itself is the composer's. What
+     hangs below the window makes the row the App Store line sits in. */
+  & .hero-phone { position: absolute; left: calc(var(--phone-x) * 1px); top: calc(var(--phone-y) * 1px); z-index: 2; width: calc(var(--phone-w) * 1px); height: calc(var(--phone-h) * 1px); }
+  /* A shadow of the phone's outline: a drop-shadow filter would repaint all of it on every frame of the entrance. */
+  & .hero-phone::before { content: ""; position: absolute; inset: 4px 6px; border-radius: 44px; box-shadow: 0 26px 60px rgb(0 0 0 / 0.4); }
+  & .hero-phone-screen { position: absolute; overflow: hidden; border-radius: 37px; }
+  /* 1320/1470 of the phone's width, over the 402px its screen is laid out at */
+  & .hero-phone-screen > .imw { transform: scale(calc(var(--phone-w) * 1320 / 1470 / 402)); transform-origin: top left; }
   & .hero-phone-bezel { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* A card tucked behind the phone, level with its foot, so the line and the badge
+     read as the phone's. It needs its own ground: the backdrop runs from white to
+     near-black behind it. */
+  & .hero-app { --phone-right: calc((var(--phone-x) + var(--phone-w)) / var(--win-w) * 100cqw); position: relative; z-index: -1; display: flex; align-items: flex-end; min-height: calc(var(--phone-hang) / var(--win-w) * 100cqw); padding: 20px 0 10px calc(var(--phone-right) - 60px); }
+  & .hero-app > div { flex: 1; line-height: 0; padding: 14px 16px 14px 80px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); box-shadow: var(--shadow-elevated); }
+  & .hero-app p { margin: 0 0 10px; font-size: var(--t-body); font-weight: 500; line-height: 1.4; color: var(--foreground); text-wrap: balance; }
 
   /* for people who knew the old interface; everyone else can pass it by */
   & .hero-new { margin: 14px 0 0; font-size: var(--t-small); color: var(--hero-ink-quiet); }
@@ -444,27 +457,18 @@
    full-width window (a 13" laptop at 900-1100 would otherwise get a window
    scaled under 0.5). */
 @media (min-width: 1100px) {
-  .lp .hero-in { display: grid; grid-template-columns: minmax(320px, 440px) minmax(0, 1fr); align-items: center; gap: 44px; }
+  .lp .hero-in { display: grid; grid-template-columns: clamp(320px, 26.5vw, 440px) minmax(0, 1fr); align-items: center; gap: clamp(28px, 2.6vw, 56px); max-width: 1680px; }
   .lp .hero-cap { max-width: none; margin-bottom: 0; }
   /* Five-word headline in a 440px column: cap the size so "The workspace" holds one line (3 lines, not 4). */
-  .lp h1.hero-h { font-size: clamp(44px, 4.6vw, 64px); }
-  .lp .appwin { height: 595px; }
-  .lp .hero-window { --phone-overlap: 56px; }
-  /* The window is laid out at 960x595 and scaled to fit between its column's
-     left edge and the viewport (16px gutter) instead of bleeding off the right.
-     Its left edge sits 32 (container padding) + 440 (caption column) + 44 (gap)
-     = 516px from the container's left edge, and the 1280px container is
-     centred, so the room to the viewport edge is 100vw - 532px up to 1280px
-     and 50vw + 108px beyond. Reserve exactly that box in CSS so the server
-     HTML is already the final size (no CLS); ScaledAppWindow only adds the
-     matching transform. */
-  .lp .hero-window { width: min(960px, calc(100vw - 532px)); }
-  .lp .appwin-outer { aspect-ratio: 960 / 595; overflow: hidden; }
-  .lp .appwin-inner { width: 960px; }
+  .lp h1.hero-h { font-size: clamp(44px, 3.9vw, 64px); }
+  /* 1280x800 is the narrowest desktop that docks Imago beside a page. The box is
+     reserved here so the server HTML is already the final size (no CLS). */
+  .lp .hero-window { --win-w: 1280; --win-h: 800; --phone-x: 604; --phone-y: 424; }
 }
-@media (min-width: 1280px) {
-  .lp .hero-window { --phone-overlap: 112px; }
-  .lp .hero-window { width: min(960px, calc(50vw + 108px)); }
+/* The window is at its smallest here: hang the phone lower, so the App Store card
+   still fits between the window and the phone's foot. */
+@media (min-width: 1100px) and (max-width: 1279.98px) {
+  .lp .hero-window { --phone-y: 470; }
 }
 
 @media (min-width: 820px) {
@@ -475,26 +479,27 @@
   .lp .tlist { grid-template-columns: 1fr 1fr; }
 }
 
-/* Stacked under the copy, the window is laid out at 760x547 and scaled where
-   the column is narrower than that. Reserve the scaled box (32px of padding a
-   side) so the server HTML already has the final height. */
-@media (min-width: 641px) and (max-width: 823px) {
-  .lp .appwin-outer { aspect-ratio: 760 / 547; overflow: hidden; }
-  .lp .appwin-inner { width: 760px; }
+/* Stacked, the text runs past the picture's plain left side and over the nebula, so
+   it gets a wash of its own that fades out before the window. */
+@media (max-width: 1099.98px) {
+  .lp .hero-cap { position: relative; isolation: isolate; }
+  .lp .hero-cap::before { content: ""; position: absolute; inset: -32px -40px -24px -80px; z-index: -1; background: var(--hero-edge); opacity: 0.74; filter: blur(28px); }
+}
+/* A tablet's window is laid out narrower still, so its text stays readable. The
+   app itself would lay the chat over the page at these widths. */
+@media (max-width: 899.98px) {
+  .lp .hero-window { --win-w: 960; --phone-x: 288; --phone-y: 500; }
 }
 
 /* A phone gets Imago's phone layout at its own size, not a shrunken desktop. */
-@media (max-width: 640px) {
-  .lp .appwin { height: 470px; border-radius: 28px; }
-  .lp .appwin-outer { border-radius: 28px; }
-  .lp .hero-window .appwin .imw-thread { padding-bottom: 14px; }
+@media (max-width: 700px) {
+  .lp .appwin { height: 540px; border-radius: 28px; }
+  .lp .appwin-outer { aspect-ratio: auto; border-radius: 28px; }
+  .lp .appwin-inner { width: auto; transform: none; }
   .lp .hero-phone { display: none; }
-  .lp .hero-app { min-height: 0; padding-right: 0; }
+  .lp .hero-app { min-height: 0; padding: 16px 0 0; }
+  .lp .hero-app > div { padding: 16px; }
 }
-
-/* HeroDemo is a behaviour wrapper, never a box — display:contents keeps the
-   window's layout exactly as it was before it was wrapped. */
-.lp .hero-demo { display: contents; }
 
 @media (max-width: 600px) {
   .lp .hero-in { padding: 0 16px; }
@@ -597,14 +602,12 @@
 .lp .hero-cta { animation-delay: 760ms; }
 
 .lp .appwin-outer,
-.lp .hero-app,
-.lp .hero-phone {
+.lp .hero-app {
   animation: lp-land 1150ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   animation-delay: 900ms;
 }
-/* the phone lands just after the window it stands in front of */
-.lp .hero-app,
-.lp .hero-phone { animation-delay: 1150ms; }
+/* the App Store card lands just after the window and the phone, which arrive as one */
+.lp .hero-app { animation-delay: 1150ms; }
 
 @media (prefers-reduced-motion: reduce) {
   /* Every resting state is already the finished state, so dropping the
@@ -617,8 +620,7 @@
   .lp .hero-sub,
   .lp .hero-cta,
   .lp .appwin-outer,
-  .lp .hero-app,
-  .lp .hero-phone {
+  .lp .hero-app {
     animation: none;
   }
 }

@@ -57,9 +57,13 @@ export function runDeniedReason(error: string | null | undefined): DeniedReason 
   return isDeniedReason(recorded) ? recorded : null;
 }
 
+/** Why a run was refused before it started, whichever way it was recorded, or null when it wasn't. */
+export const runRefusedReason = (error: string | null | undefined): RefusalReason | SkipReason | DeniedReason | null =>
+  runSkipReason(error) ?? runDeniedReason(error);
+
 export type AutomationRunState =
   | { kind: 'owner_left' }
-  | { kind: 'skipped'; reason: RefusalReason | SkipReason }
+  | { kind: 'skipped'; reason: RefusalReason | SkipReason | DeniedReason }
   | { kind: 'normal' };
 
 /**
@@ -68,6 +72,6 @@ export type AutomationRunState =
  */
 export function automationRunState(input: { ownerLeftAt: string | Date | null | undefined; lastRunStatus: string | null; lastRunError: string | null }): AutomationRunState {
   if (input.ownerLeftAt) return { kind: 'owner_left' };
-  const reason = runSkipReason(input.lastRunError);
+  const reason = runRefusedReason(input.lastRunError);
   return reason ? { kind: 'skipped', reason } : { kind: 'normal' };
 }

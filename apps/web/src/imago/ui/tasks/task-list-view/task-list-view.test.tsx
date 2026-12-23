@@ -202,6 +202,55 @@ describe('TaskListView', () => {
     });
   });
 
+  test('closing a parent while its new subtask is being saved', async () => {
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let created = false;
+    const { web, container } = await open('u-1', routes({
+      [PAGE_P]: () =>
+        Response.json(taskListResponse([
+          taskItem('a', { title: 'Draft copy' }),
+          ...(created ? [taskItem('b', { title: 'Proofread', position: 1 })] : []),
+        ])),
+      'POST /api/pages/page-p/tasks': async () => {
+        await held;
+        created = true;
+        return Response.json(taskItem('b', { title: 'Proofread' }), { status: 201 });
+      },
+    }));
+    const toggle = () => container.querySelector('[aria-label="Toggle Plan launch"]') as HTMLButtonElement;
+    click(toggle());
+    click([...container.querySelectorAll<HTMLButtonElement>('li[data-task="p"] > ul > li:last-child button')].find(
+      (button) => button.textContent === 'Add subtask',
+    ) as HTMLButtonElement);
+    const field = container.querySelector('input[aria-label="Add subtask"]') as HTMLInputElement;
+    typeInto(field, 'Proofread');
+    press(field, 'Enter');
+    await settle(() => {
+      if (web.writes().length === 0) throw new Error('not sent');
+    });
+    click(toggle());
+    const closed = toggle().getAttribute('aria-expanded');
+    answer();
+    // The list is read again once the save is answered: wait for that, then for React.
+    await settle(() => {
+      if (web.count(PAGE_P) < 2) throw new Error('not read again');
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    const after = toggle().getAttribute('aria-expanded');
+    click(toggle());
+    assert({
+      given: 'a parent closed before the server answered for its new subtask',
+      should: 'stay closed, and show the subtask when opened again',
+      actual: { closed, after, subtasks: [...container.querySelectorAll('li[data-task="p"] li[data-task]')].map((li) => li.getAttribute('data-task')) },
+      expected: { closed: 'false', after: 'false', subtasks: ['a', 'b'] },
+    });
+  });
+
   test('adding a first subtask from a leaf row', async () => {
     let created = false;
     const { web, container } = await open('u-1', routes({

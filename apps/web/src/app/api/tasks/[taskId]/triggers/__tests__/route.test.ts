@@ -161,6 +161,31 @@ describe('Task triggers API', () => {
       expect(body.triggers).toHaveLength(1);
       expect(body.triggers[0].id).toBe('trg-1');
     });
+
+    it('says in a sentence that a trigger failed, and keeps the reasons the dialog reads', async () => {
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId } as never);
+      vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({ id: taskId, page: { parentId: pageId }, dueDate: null, metadata: null } as never);
+      vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: taskListId } as never);
+      vi.mocked(db.query.pages.findFirst).mockResolvedValue({ id: pageId, driveId, isTrashed: false } as never);
+      vi.mocked(canPrincipalEditPage).mockResolvedValue(true);
+      const stored = [
+        'step 1 (read_page): Page "Salaries 2027" not found',
+        'Disabled by user',
+        'AI credit gate denied: source_refused (drive_wallet_empty)',
+        null,
+      ];
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn(() => ({
+          innerJoin: vi.fn(() => ({ where: vi.fn().mockResolvedValue(stored.map((lastFireError, i) => ({ id: `trg-${i}`, lastFireError }))) })),
+        })),
+      } as never);
+
+      const body = await (await GET(mkRequest('GET'), { params: mkParams() })).json();
+      expect(body.triggers.map((row: { lastFireError: string | null }) => row.lastFireError)).toEqual([
+        "Step 1 of this workflow didn't finish.",
+        ...stored.slice(1),
+      ]);
+    });
   });
 
   describe('PUT /api/tasks/[taskId]/triggers', () => {

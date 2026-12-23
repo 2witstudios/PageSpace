@@ -116,7 +116,7 @@ export interface PageEventPayload {
   pageId: string;
   parentId?: string | null;
   operation: PageOperation;
-  title?: string;
+  title?: string; // Not sent: broadcastPageEvent drops it
   type?: string;
   isPrivate?: boolean;
   socketId?: string; // Socket ID of the user who triggered this event (to prevent self-refetch)
