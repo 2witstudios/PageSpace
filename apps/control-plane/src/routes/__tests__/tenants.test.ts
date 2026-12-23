@@ -55,6 +55,7 @@ function makeMocks() {
       provision: vi.fn(),
     },
     lifecycle: {
+      isBusy: vi.fn().mockReturnValue(false),
       suspend: vi.fn(),
       resume: vi.fn(),
       upgrade: vi.fn(),
@@ -548,6 +549,23 @@ describe('tenant routes', () => {
   // DELETE /api/tenants/:slug — async destruction
   // ──────────────────────────────────────────────
   describe('DELETE /api/tenants/:slug', () => {
+    it('given another operation is running, should return 409 and not destroy', async () => {
+      const mocks = makeMocks()
+      mocks.repo.getTenantBySlug.mockResolvedValue(makeTenant({ status: 'active' }))
+      mocks.lifecycle.isBusy.mockReturnValue(true)
+
+      const { app } = buildApp(mocks)
+
+      const response = await app.inject({
+        method: 'DELETE',
+        url: '/api/tenants/acme-corp',
+        headers: authHeaders(),
+      })
+
+      expect(response.statusCode).toBe(409)
+      expect(mocks.lifecycle.destroy).not.toHaveBeenCalled()
+    })
+
     it('given an active tenant, should validate, fire-and-forget destroy, return 202', async () => {
       const mocks = makeMocks()
       mocks.repo.getTenantBySlug.mockResolvedValue(makeTenant({ status: 'active' }))

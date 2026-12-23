@@ -253,6 +253,8 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
   }
 
   return {
+    /** For callers that do not wait for an operation and have to answer now. */
+    isBusy: (slug: string) => busy.has(slug),
     suspend: (slug: string) => exclusively(slug, () => operations.suspend(slug)),
     resume: (slug: string) => exclusively(slug, () => operations.resume(slug)),
     upgrade: (slug: string, imageTag: string) => exclusively(slug, () => operations.upgrade(slug, imageTag)),

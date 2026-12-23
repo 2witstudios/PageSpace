@@ -13,6 +13,7 @@ type ProvisioningEngine = {
 }
 
 type Lifecycle = {
+  isBusy(slug: string): boolean
   suspend(slug: string): Promise<void>
   resume(slug: string): Promise<void>
   upgrade(slug: string, imageTag: string): Promise<void>
@@ -191,6 +192,11 @@ export async function tenantRoutes(app: FastifyInstance, deps: TenantRouteDeps) 
       return reply.status(409).send({
         error: `Cannot transition from ${tenant.status} to destroying`,
       })
+    }
+
+    // destroy() refuses this too, but it is not awaited, so the caller has to be told here
+    if (lifecycle.isBusy(slug)) {
+      return reply.status(409).send({ error: `Tenant "${slug}" conflict: another operation on it is still running` })
     }
 
     // Fire-and-forget: destroy runs backup + teardown in background

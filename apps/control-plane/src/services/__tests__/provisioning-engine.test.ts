@@ -330,6 +330,25 @@ describe('ProvisioningEngine', () => {
       log.mockRestore()
     })
 
+    test('given a failed provision, should mark it failed only after the cleanup, so it cannot be deleted meanwhile', async () => {
+      const deps = makeDeps()
+      const order: string[] = []
+      ;(deps.pollHealth as ReturnType<typeof vi.fn>).mockResolvedValue({ healthy: false })
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>).mockImplementation(async (cmd: string) => {
+        if (cmd.includes('down --volumes')) order.push('cleanup')
+        return cmd.startsWith('docker ps') ? NO_STACK : { stdout: REALISTIC_ENV, stderr: '', exitCode: 0 }
+      })
+      ;(deps.repo.updateTenantStatus as ReturnType<typeof vi.fn>).mockImplementation(async (_id, status) => {
+        order.push(status)
+      })
+
+      await expect(
+        createProvisioningEngine(deps).provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
+      ).rejects.toThrow()
+
+      expect(order).toEqual(['cleanup', 'failed'])
+    })
+
     test('given the cleanup exits non-zero, should record and log it and keep the provisioning error', async () => {
       const log = vi.spyOn(console, 'error').mockImplementation(() => {})
       const deps = makeDeps()
@@ -351,7 +370,7 @@ describe('ProvisioningEngine', () => {
       log.mockRestore()
     })
 
-    test('given the cleanup throws and cannot be recorded, should log both and keep the provisioning error', async () => {
+    test('given the cleanup throws and cannot be recorded, should log each and keep the provisioning error', async () => {
       const log = vi.spyOn(console, 'error').mockImplementation(() => {})
       const deps = makeDeps()
       ;(deps.executor.exec as ReturnType<typeof vi.fn>)
@@ -366,7 +385,9 @@ describe('ProvisioningEngine', () => {
         engine.provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
       ).rejects.toThrow('compose error')
 
-      expect(log).toHaveBeenCalledTimes(2)
+      // the failed provision, the cleanup itself, and the cleanup's own record
+      expect(log).toHaveBeenCalledTimes(3)
+      expect(deps.repo.updateTenantStatus).toHaveBeenLastCalledWith(expect.anything(), 'failed')
       log.mockRestore()
     })
 

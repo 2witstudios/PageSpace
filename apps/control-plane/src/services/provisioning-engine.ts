@@ -157,10 +157,9 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
         const message = (error as Error).message
 
         try {
-          await repo.updateTenantStatus(tenant.id, 'failed')
           await repo.recordEvent(tenant.id, 'provisioning_failed', { step, error: message })
-        } catch {
-          // Best-effort status update
+        } catch (recordError) {
+          console.error(`Could not record the failed provision of tenant "${request.slug}":`, recordError)
         }
 
         if (needsCleanup) {
@@ -190,6 +189,13 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
               console.error(`Could not record the failed cleanup of tenant "${request.slug}":`, recordError)
             }
           }
+        }
+
+        // Last, because a failed tenant can be deleted, and that must not run beside the cleanup
+        try {
+          await repo.updateTenantStatus(tenant.id, 'failed')
+        } catch (statusError) {
+          console.error(`Could not mark tenant "${request.slug}" as failed:`, statusError)
         }
 
         throw error

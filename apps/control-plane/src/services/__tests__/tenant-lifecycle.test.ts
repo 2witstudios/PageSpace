@@ -595,8 +595,10 @@ describe('TenantLifecycle', () => {
       const lifecycle = createTenantLifecycle(deps)
 
       const upgrade = lifecycle.upgrade('acme', 'v1.2.3')
+      expect(lifecycle.isBusy('acme')).toBe(true)
       await expect(lifecycle.destroy('acme')).rejects.toThrow('conflict')
       await upgrade
+      expect(lifecycle.isBusy('acme')).toBe(false)
     })
 
     test('given a suspended tenant, should be destroyable', async () => {
