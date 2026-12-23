@@ -28,9 +28,10 @@ vi.mock('@pagespace/db/db', () => ({
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn(),
   desc: vi.fn(),
+  asc: vi.fn(),
 }));
 vi.mock('@pagespace/db/schema/page-views', () => ({
-  userPageViews: { userId: 'userId', viewedAt: 'viewedAt' },
+  userPageViews: { userId: 'userId', pageId: 'pageId', viewedAt: 'viewedAt' },
 }));
 
 vi.mock('@pagespace/lib/client-safe', () => ({
@@ -96,32 +97,45 @@ describe('GET /api/user/recents audit', () => {
   });
 });
 
+/** Who may see what is proven against Postgres in route.integration.test.ts; here, how it is asked. */
 describe('GET /api/user/recents access', () => {
-  const view = (id: string, minute: number) => ({
-    viewedAt: new Date(Date.UTC(2026, 11, 1, 10, minute)),
-    pageId: id,
+  const view = (id: string) => ({
+    viewedAt: new Date(Date.UTC(2026, 11, 1)),
     page: { id, title: `Page ${id}`, type: 'DOCUMENT', driveId: 'drive-1', isTrashed: false, drive: { id: 'drive-1', name: 'Launch', isTrashed: false } },
   });
-  const rights = (canView: boolean) => ({ canView, canEdit: false, canShare: false, canDelete: false });
-  const recentIds = async (query = '') => {
-    const response = await GET(new Request(`http://localhost/api/user/recents${query}`));
+  const recentIds = async (views: ReturnType<typeof view>[], lost: string[]) => {
+    vi.mocked(db.query.userPageViews.findMany).mockImplementation((async ({ offset, limit }: { offset: number; limit: number }) => views.slice(offset, offset + limit)) as never);
+    vi.mocked(getBatchPagePermissions).mockImplementation(async (_, ids) =>
+      new Map(ids.map((id) => [id, { canView: !lost.includes(id), canEdit: false, canShare: false, canDelete: false }])));
+    const response = await GET(new Request('http://localhost/api/user/recents?limit=2'));
     return ((await response.json()) as { recents: { id: string }[] }).recents.map((recent) => recent.id);
   };
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockAuth();
-    vi.mocked(db.query.userPageViews.findMany).mockResolvedValue([view('kept', 3), view('lost', 2), view('older', 1)] as never);
-    vi.mocked(getBatchPagePermissions).mockResolvedValue(new Map([['kept', rights(true)], ['lost', rights(false)], ['older', rights(true)]]));
   });
 
-  it('given a page the viewer can no longer see, should leave it out and fill its place', async () => {
-    expect(await recentIds('?limit=2')).toEqual(['kept', 'older']);
-    expect(getBatchPagePermissions).toHaveBeenCalledWith({ kind: 'user', userId: mockUserId }, ['kept', 'lost', 'older']);
+  it('given enough pages in the first read, should ask about access once for all of them', async () => {
+    expect(await recentIds(['a', 'b', 'c'].map(view), ['a'])).toEqual(['b', 'c']);
+    expect(vi.mocked(getBatchPagePermissions).mock.calls).toEqual([[{ kind: 'user', userId: mockUserId }, ['a', 'b', 'c']]]);
+  });
+
+  it('given a first read full of lost pages, should read on, still asking in batches', async () => {
+    const lost = Array.from({ length: 30 }, (_, i) => `lost-${i}`);
+    expect(await recentIds([...lost, 'old', 'older', 'oldest'].map(view), lost)).toEqual(['old', 'older']);
+    expect(getBatchPagePermissions).toHaveBeenCalledTimes(2);
+  });
+
+  it('given nothing but lost pages, should stop reading at the bound', async () => {
+    const lost = Array.from({ length: 6000 }, (_, i) => `lost-${i}`);
+    expect(await recentIds(lost.map(view), lost)).toEqual([]);
+    expect(vi.mocked(getBatchPagePermissions).mock.calls.length).toBeLessThan(30);
   });
 
   it('given a page with no answer about access, should leave it out', async () => {
-    vi.mocked(getBatchPagePermissions).mockResolvedValue(new Map([['kept', rights(true)]]));
-    expect(await recentIds()).toEqual(['kept']);
+    const asked = recentIds([view('a')], []);
+    vi.mocked(getBatchPagePermissions).mockResolvedValue(new Map());
+    expect(await asked).toEqual([]);
   });
 });
