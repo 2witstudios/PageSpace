@@ -52,10 +52,22 @@ const removeFromStorage = (keys: readonly string[], prefixes: readonly string[] 
   }
 };
 
-export function runSessionEnd(): void {
+/** `restoredUserId` is who the auth store held, as for `noticePerson`: what stays open is theirs, so they are remembered. */
+export function runSessionEnd(restoredUserId: string | null): void {
   turn += 1;
   runAll(sessionResets);
   removeFromStorage(LIST_KEYS);
+  // On the server this module is shared by every request.
+  if (typeof window === 'undefined') return;
+  shownUserId ??= restoredUserId;
+  if (!shownUserId) return;
+  try {
+    // Stored too, as signing in again loads the page anew. When another browser tab stored someone else since, this
+    // also clears what is stored for them: once their id is replaced, the next sign-in could not tell it isn't theirs.
+    clearStoresIfUserChanged(shownUserId);
+  } catch {
+    // Storage can be blocked or full; then this page still knows until it is reloaded.
+  }
 }
 
 export function runPersonChange(): void {

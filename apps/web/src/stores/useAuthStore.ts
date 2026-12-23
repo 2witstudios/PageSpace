@@ -189,7 +189,7 @@ export const useAuthStore = create<AuthState>()(
           isLoading: false,
           _authPromise: null,
         });
-        runSessionEnd();
+        runSessionEnd(state.user?.id ?? null);
       },
 
       recordFailedAuth: () => {
@@ -279,7 +279,7 @@ export const useAuthStore = create<AuthState>()(
         );
         if (recentAttempts.length >= AUTH_LOOP_THRESHOLD) {
           console.error('[AUTH_STORE] Auth loop detected! 5+ auth attempts in 10 seconds - breaking loop');
-          runSessionEnd();
+          runSessionEnd(get().user?.id ?? null);
           set({
             user: null,
             isAuthenticated: false,
@@ -357,7 +357,7 @@ export const useAuthStore = create<AuthState>()(
                     // Device token invalid or refresh failed
                     if (refreshResult.shouldLogout) {
                       console.log('[AUTH_STORE] Device token invalid - user must login');
-                      runSessionEnd();
+                      runSessionEnd(get().user?.id ?? null);
                       set({
                         user: null,
                         isAuthenticated: false,
@@ -389,7 +389,7 @@ export const useAuthStore = create<AuthState>()(
                 } else {
                   // No device token either - not logged in
                   console.log('[AUTH_STORE] No session or device token - user not logged in');
-                  runSessionEnd();
+                  runSessionEnd(get().user?.id ?? null);
                   set({
                     user: null,
                     isAuthenticated: false,
@@ -512,7 +512,7 @@ export const useAuthStore = create<AuthState>()(
                 }
 
                 console.log('[AUTH_STORE] Authentication token invalid, user must re-authenticate');
-                runSessionEnd();
+                runSessionEnd(get().user?.id ?? null);
                 // Set permanent failure flag to break rehydration loop
                 set({
                   user: null,
@@ -550,7 +550,7 @@ export const useAuthStore = create<AuthState>()(
                   // Definitive failure - matches desktop behavior (line 434-441)
                   // CRITICAL: authFailedPermanently survives page reload and breaks the loop
                   console.log('[AUTH_STORE] Web auth recovery failed - user must login');
-                  runSessionEnd();
+                  runSessionEnd(get().user?.id ?? null);
                   set({
                     user: null,
                     isAuthenticated: false,
@@ -571,7 +571,7 @@ export const useAuthStore = create<AuthState>()(
               }
 
               // Unauthorized - clear user and record failure
-              runSessionEnd();
+              runSessionEnd(get().user?.id ?? null);
               set({
                 user: null,
                 isAuthenticated: false,
