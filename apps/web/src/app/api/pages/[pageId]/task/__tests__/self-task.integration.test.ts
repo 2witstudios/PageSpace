@@ -40,6 +40,8 @@ vi.mock('@/lib/auth', () => ({
   canPrincipalViewPage: vi.fn(async (_auth: unknown, pageId: string) =>
     canView && !deniedPageIds.has(pageId)),
   canPrincipalEditPage: vi.fn(async () => true),
+  getPrincipalBatchPagePermissions: vi.fn(async (_auth: unknown, pageIds: string[]) =>
+    new Map(pageIds.map((id) => [id, { canView: canView && !deniedPageIds.has(id) }]))),
 }));
 
 let dbAvailable = false;

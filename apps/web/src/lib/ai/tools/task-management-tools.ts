@@ -7,7 +7,7 @@ import { taskLists, taskItems, taskStatusConfigs } from '@pagespace/db/schema/ta
 import { seedInheritedTaskStatusConfigs } from '@/services/api/task-sync-service';
 import type { ToolExecutionContext } from '../core/types';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
-import { canActorAccessDrive, canActorViewPage, getActorAccessiblePagesInDrive } from './actor-permissions';
+import { canActorViewPage, viewableByActor } from './actor-permissions';
 import { canActorEditPage } from './actor-permissions';
 import { PageType } from '@pagespace/lib/utils/enums';
 import {
@@ -371,6 +371,7 @@ Agent Triggers:
         });
 
         return await buildTaskListResponse({
+          context: context as ToolExecutionContext,
           action: 'updated',
           parentPageId: taskList.pageId!,
           taskListId: taskList.id,
@@ -511,6 +512,7 @@ The position is clamped to the valid range. Returns the refreshed task list refl
           title: resultTitle,
         });
         return await buildTaskListResponse({
+          context: context as ToolExecutionContext,
           action: 'updated',
           parentPageId: taskList.pageId!,
           taskListId: taskList.id,
@@ -641,27 +643,16 @@ This helps agents understand their responsibilities and coordinate work with oth
         const taskListPageInfoMap = new Map(taskListPagesInfo.map(p => [p.id, p]));
         const taskListByPageId = new Map(taskListsInfo.map(tl => [tl.pageId, tl]));
 
-        // Get the unique drive IDs of the tasks asked for
-        const taskDriveIds = [...new Set(
-          taskListPageIds
-            .map(id => taskListPageInfoMap.get(id)?.driveId)
-            .filter((id): id is string => !!id && (!driveId || id === driveId))
-        )];
-
-        // The pages the actor can view, one listing per drive. The drive check also refuses a scoped key whose owner left.
-        const accessiblePages = await Promise.all(
-          taskDriveIds.map(async (taskDriveId) =>
-            (await canActorAccessDrive(context as ToolExecutionContext, taskDriveId))
-              ? getActorAccessiblePagesInDrive(context as ToolExecutionContext, taskDriveId)
-              : []
-          )
+        const tasksAskedFor = tasks.filter(task =>
+          task.page?.parentId && (!driveId || taskListPageInfoMap.get(task.page.parentId)?.driveId === driveId));
+        const viewablePageIds = await viewableByActor(context as ToolExecutionContext)(
+          [...new Set(tasksAskedFor.flatMap(task => [task.page!.id, task.page!.parentId!]))],
         );
-        const accessiblePageIds = new Set(accessiblePages.flat().map(p => p.id));
 
         // Keep tasks whose page and list the actor can view, as GET /api/tasks does
-        const matchingTasks = tasks.filter(task => {
+        const matchingTasks = tasksAskedFor.filter(task => {
           if (!task.page?.parentId || task.page.isTrashed) return false;
-          return accessiblePageIds.has(task.page.id) && accessiblePageIds.has(task.page.parentId);
+          return viewablePageIds.has(task.page.id) && viewablePageIds.has(task.page.parentId);
         });
 
         // Decrypt after filtering — none of the filters read PII, so skip crypto work for dropped rows

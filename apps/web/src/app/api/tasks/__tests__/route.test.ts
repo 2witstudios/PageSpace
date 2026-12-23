@@ -258,7 +258,7 @@ interface SelectFixtures {
 const mockDbSelect = (fixtures: SelectFixtures) => {
   vi.mocked(db.select).mockImplementation(((selection?: Record<string, unknown>) => {
     const rows =
-      selection && 'completed' in selection ? (fixtures.subTaskRows ?? []) :
+      selection && 'completedAt' in selection ? (fixtures.subTaskRows ?? []) :
       selection && 'total' in selection ? (fixtures.countRows ?? []) :
       selection && 'color' in selection ? (fixtures.fullConfigs ?? []) :
       selection && 'slug' in selection ? (fixtures.slimConfigs ?? []) :
@@ -468,7 +468,7 @@ describe('GET /api/tasks', () => {
   });
 
   describe('sub-task counts', () => {
-    it('enriches each task with direct sub-task totals from one grouped query', async () => {
+    it('enriches each task with direct sub-task totals from one query', async () => {
       vi.mocked(db.query.pages.findMany).mockResolvedValue([
         createPageFixture({ id: 'page_tasklist', driveId: 'drive_1', title: 'My Task List' }),
       ]);
@@ -478,7 +478,7 @@ describe('GET /api/tasks', () => {
       ]);
       mockDbSelect({
         listPages: [{ id: 'page_tasklist', driveId: 'drive_1', title: 'My Task List' }],
-        subTaskRows: [{ parentId: 'page_task_1', total: 3, completed: 1 }],
+        subTaskRows: [new Date(), null, null].map((completedAt, i) => ({ pageId: `sub_${i}`, parentId: 'page_task_1', completedAt })),
       });
 
       const response = await GET(new Request('https://example.com/api/tasks?context=user'));
@@ -491,7 +491,7 @@ describe('GET /api/tasks', () => {
 
       // Batched: exactly one sub-task select, scoped to this page's task pages.
       const subTaskSelects = vi.mocked(db.select).mock.calls.filter(
-        ([selection]) => !!selection && 'completed' in (selection as Record<string, unknown>),
+        ([selection]) => !!selection && 'completedAt' in (selection as Record<string, unknown>),
       );
       expect(subTaskSelects).toHaveLength(1);
       expect(inArray).toHaveBeenCalledWith(pages.parentId, ['page_task_1', 'page_task_2']);
@@ -501,7 +501,7 @@ describe('GET /api/tasks', () => {
       const response = await GET(new Request('https://example.com/api/tasks?context=user'));
       expect(response.status).toBe(200);
       const subTaskSelects = vi.mocked(db.select).mock.calls.filter(
-        ([selection]) => !!selection && 'completed' in (selection as Record<string, unknown>),
+        ([selection]) => !!selection && 'completedAt' in (selection as Record<string, unknown>),
       );
       expect(subTaskSelects).toHaveLength(0);
     });

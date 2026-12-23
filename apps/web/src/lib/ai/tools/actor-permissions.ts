@@ -1,4 +1,5 @@
 import type { ToolExecutionContext } from '../core/types';
+import type { ReadViewablePages } from '@/lib/auth/viewable-pages';
 import {
   getUserAccessLevel,
   getUserDriveAccess,
@@ -24,7 +25,7 @@ import { checkDriveAccess } from '@pagespace/lib/services/drive-member-service';
 import { checkActorDriveAuthentication, checkActorResourceAuthentication, dropWithheldDerivedPages } from '@pagespace/lib/permissions/actor-authentication';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { db } from '@pagespace/db/db';
-import { eq } from '@pagespace/db/operators';
+import { eq, inArray } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { resolveUserAssistantIdentity } from '../core/user-assistant-identity';
@@ -609,6 +610,17 @@ export async function getActorAccessiblePagesInDrive(
       };
     });
 }
+
+/** Which pages the actor can view, with one listing for each of their drives. */
+export const viewableByActor = (context: ToolExecutionContext): ReadViewablePages => async (pageIds) => {
+  if (pageIds.length === 0) return new Set();
+  const rows = await db.selectDistinct({ driveId: pages.driveId }).from(pages).where(inArray(pages.id, pageIds));
+  const listed = await Promise.all(rows.map(async ({ driveId }) =>
+    // The drive check also refuses a scoped key whose owner left the drive
+    (await canActorAccessDrive(context, driveId)) ? getActorAccessiblePagesInDrive(context, driveId) : []));
+  const accessible = new Set(listed.flat().map((page) => page.id));
+  return new Set(pageIds.filter((id) => accessible.has(id)));
+};
 
 /**
  * Drive-level ceiling for tools that authorize via primitives other than the

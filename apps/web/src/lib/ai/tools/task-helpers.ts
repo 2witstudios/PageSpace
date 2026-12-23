@@ -5,7 +5,7 @@ import { pages } from '@pagespace/db/schema/core'
 import { taskLists, taskItems, taskStatusConfigs, taskAssignees } from '@pagespace/db/schema/tasks';
 import type { ToolExecutionContext } from '../core/types';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
-import { canActorEditPage } from './actor-permissions';
+import { canActorEditPage, viewableByActor } from './actor-permissions';
 import {
   seedInheritedTaskStatusConfigs,
   resolveSeedStatus,
@@ -19,6 +19,8 @@ import { applyPageMutation, PageRevisionMismatchError } from '@/services/api/pag
 import { reorderTaskListChildPages } from '@/services/api/task-reorder-service';
 import { compareByPagePosition, computeTaskMovePosition } from '@/services/api/task-ordering';
 import { computeReorderPlan } from '@pagespace/lib/services/reorder';
+import { hideAgentTitles } from '@/lib/tasks/hide-agent-titles';
+import type { ReadViewablePages } from '@/lib/auth/viewable-pages';
 import { decryptTaskUserRelations } from '@/lib/tasks/decrypt-task-relations';
 import { isStartAfterDue, parseTaskDateInput, START_AFTER_DUE_ERROR } from '@/lib/tasks/task-dates';
 import { modelContextName } from '../core/model-context-name';
@@ -183,7 +185,8 @@ export async function syncTaskAssignees(
   }
 }
 
-export async function fetchEnrichedTasks(parentPageId: string) {
+/** The tasks in a list whose pages the reader can open. */
+export async function fetchEnrichedTasks(parentPageId: string, readViewable: ReadViewablePages) {
   // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
   const tasks = await db.query.taskItems.findMany({
     where: inArray(taskItems.pageId, db.select({ id: pages.id }).from(pages).where(and(
@@ -206,7 +209,9 @@ export async function fetchEnrichedTasks(parentPageId: string) {
   // Ordered in JS, not SQL: the ordering rail is pages.position on the joined page,
   // and a relational findMany cannot order by a joined table's column. Same order the
   // GET tasks route serves, so AI tools and the UI never disagree (#2143).
-  const decrypted = await decryptTaskUserRelations(tasks);
+  const viewable = await readViewable(tasks.flatMap((task) => (task.pageId ? [task.pageId] : [])));
+  const visible = tasks.filter((task) => task.pageId && viewable.has(task.pageId));
+  const decrypted = await hideAgentTitles(await decryptTaskUserRelations(visible), readViewable);
   return decrypted.sort((a, b) => compareByPagePosition(a, b));
 }
 
@@ -294,10 +299,11 @@ type TaskResponseTask = Pick<
 
 /**
  * Build the shared create/update/reorder response: the acted-on task, the
- * refreshed task list (with driveId), and every task in the list. Callers pass
+ * refreshed task list (with driveId), and every task in it the actor can open. Callers pass
  * the parent TASK_LIST page id used to scope the list query.
  */
 export async function buildTaskListResponse(params: {
+  context: ToolExecutionContext;
   action: 'created' | 'updated';
   parentPageId: string;
   taskListId: string;
@@ -305,10 +311,10 @@ export async function buildTaskListResponse(params: {
   resultTitle: string;
   message: string;
 }) {
-  const { action, parentPageId, taskListId, resultTask, resultTitle, message } = params;
+  const { context, action, parentPageId, taskListId, resultTask, resultTitle, message } = params;
 
   // Get all tasks for response with assignee relations
-  const allTasks = await fetchEnrichedTasks(parentPageId);
+  const allTasks = await fetchEnrichedTasks(parentPageId, viewableByActor(context));
 
   // Refresh task list with page info for driveId
   const refreshedTaskList = await db.query.taskLists.findFirst({
@@ -639,6 +645,7 @@ export async function createTask(
   });
 
   return buildTaskListResponse({
+    context,
     action: 'created',
     parentPageId: pageId,
     taskListId: taskList.id,
@@ -757,7 +764,7 @@ export async function deleteTask(
   // Return the refreshed task list + remaining tasks so client UIs
   // (e.g. useAggregatedTasks → TasksDropdown) can drop the deleted
   // task immediately instead of waiting for a subsequent tool call.
-  const remainingTasks = await fetchEnrichedTasks(taskList.pageId!);
+  const remainingTasks = await fetchEnrichedTasks(taskList.pageId!, viewableByActor(context));
   const refreshedTaskList = await db.query.taskLists.findFirst({
     where: eq(taskLists.id, taskListId),
   });

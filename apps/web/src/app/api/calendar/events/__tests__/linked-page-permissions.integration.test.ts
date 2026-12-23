@@ -1,0 +1,96 @@
+/** Calendar readers against a real Postgres: an event names its page and drive only to a viewer who can open them. */
+import { NextRequest } from 'next/server';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { db } from '@pagespace/db/db';
+import { inArray } from '@pagespace/db/operators';
+import { users } from '@pagespace/db/schema/auth';
+import { calendarEvents, eventAttendees } from '@pagespace/db/schema/calendar';
+import { factories } from '@pagespace/db/test/factories';
+import { sessionService } from '@pagespace/lib/auth/session-service';
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
+import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
+import type { ToolExecutionContext } from '@/lib/ai/core/types';
+import { ensureTestDb } from '@/test/ensure-test-db';
+import { GET as getEvent } from '../[eventId]/route';
+import { GET as listEvents } from '../route';
+
+const START = '2027-01-10T00:00:00.000Z';
+const END = '2027-01-12T00:00:00.000Z';
+
+const seeded: string[] = [];
+let owner: { id: string };
+let member: { id: string };
+let invitee: { id: string };
+let driveId: string;
+let eventId: string;
+
+beforeAll(ensureTestDb);
+afterAll(async () => {
+  if (seeded.length > 0) await db.delete(users).where(inArray(users.id, seeded));
+});
+beforeEach(async () => {
+  [owner, member, invitee] = [await factories.createUser(), await factories.createUser(), await factories.createUser()];
+  seeded.push(owner.id, member.id, invitee.id);
+  driveId = (await factories.createDrive(owner.id, { name: 'Drive name' })).id;
+  await factories.createDriveMember(driveId, member.id, { role: 'MEMBER', acceptedAt: new Date() });
+  const page = await factories.createPage(driveId, { title: 'Private page', isPrivate: true });
+  const [event] = await db.insert(calendarEvents).values({
+    driveId, createdById: owner.id, pageId: page.id, title: 'Event', visibility: 'DRIVE', timezone: 'UTC',
+    startAt: new Date('2027-01-11T09:00:00.000Z'), endAt: new Date('2027-01-11T10:00:00.000Z'), updatedAt: new Date(),
+  }).returning();
+  eventId = event.id;
+  // Invited to the event, but not in the drive
+  await db.insert(eventAttendees).values({ eventId, userId: invitee.id });
+});
+
+const requestAs = async (viewer: { id: string }, path: string) => {
+  const token = await sessionService.createSession({ userId: viewer.id, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
+  return new NextRequest(`http://localhost${path}`, { headers: { cookie: `${COOKIE_CONFIG.session.name}=${token}` } });
+};
+const toolOptions = (viewer: { id: string }) => ({
+  toolCallId: 'c',
+  messages: [],
+  experimental_context: { userId: viewer.id, accessActor: credentialActor(viewer.id, null) } as ToolExecutionContext,
+});
+
+/** Each reader's answer as text, so no field can carry a name unseen. */
+const list = (query: string) => async (viewer: { id: string }) =>
+  (await listEvents(await requestAs(viewer, `/api/calendar/events?startDate=${START}&endDate=${END}&${query}`))).text();
+const listTool = (input: { context: 'user' } | { context: 'drive' }) => async (viewer: { id: string }) =>
+  JSON.stringify(await pageSpaceTools.list_calendar_events.execute!(
+    { startDate: START, endDate: END, includePersonal: true, ...input, ...(input.context === 'drive' ? { driveId } : {}) }, toolOptions(viewer)));
+
+const READERS: Record<string, { read: (viewer: { id: string }) => Promise<string>; namesDrive: boolean }> = {
+  'GET /api/calendar/events for a drive': { read: (viewer) => list(`context=drive&driveId=${driveId}`)(viewer), namesDrive: false },
+  'GET /api/calendar/events for the user': { read: list('context=user'), namesDrive: true },
+  'GET /api/calendar/events/[eventId]': {
+    read: async (viewer) => (await getEvent(await requestAs(viewer, `/api/calendar/events/${eventId}`), { params: Promise.resolve({ eventId }) })).text(),
+    namesDrive: true,
+  },
+  'list_calendar_events for a drive': { read: listTool({ context: 'drive' }), namesDrive: false },
+  'list_calendar_events for the user': { read: listTool({ context: 'user' }), namesDrive: true },
+  'get_calendar_event': {
+    read: async (viewer) => JSON.stringify(await pageSpaceTools.get_calendar_event.execute!({ eventId }, toolOptions(viewer))),
+    namesDrive: true,
+  },
+};
+
+describe.each(Object.entries(READERS))('%s', (_name, { read, namesDrive }) => {
+  it('should show a member the event without the page they cannot open', async () => {
+    const answer = await read(member);
+    expect(answer).toContain('"title":"Event"');
+    expect(answer).not.toContain('Private page');
+  });
+
+  it('should show the drive owner the page', async () => {
+    expect(await read(owner)).toContain('Private page');
+  });
+
+  it.runIf(namesDrive)('should name the drive to a member, and not to an attendee outside it', async () => {
+    expect(await read(member)).toContain('Drive name');
+    const answer = await read(invitee);
+    expect(answer).toContain('"title":"Event"');
+    expect(answer).not.toContain('Drive name');
+  });
+});

@@ -12,6 +12,8 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, checkMCPCreateScope, isPrincipalDriveMember, getPrincipalDriveIds, canPrincipalViewPage, isScopedMCPAuth } from '@/lib/auth';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
+import { hideEventLinks } from '@/lib/calendar/hide-event-links';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import { pushEventToGoogle } from '@/lib/integrations/google-calendar/push-service';
 import { parseDatetimeInTimezone } from '@/lib/ai/core/timestamp-utils';
@@ -358,8 +360,9 @@ export async function GET(request: Request) {
 
       // Annotate events with agent trigger presence
       const triggeredIds = await getTriggeredEventIds(events.map(e => e.id));
+      const shownEvents = await hideEventLinks(events, viewableByPrincipal(auth));
       const annotatedEvents = expandRecurringEvents(
-        events.map(e => ({ ...e, hasAgentTrigger: triggeredIds.has(e.id) })),
+        shownEvents.map(e => ({ ...e, hasAgentTrigger: triggeredIds.has(e.id) })),
         params.startDate,
         params.endDate,
       );
@@ -496,8 +499,13 @@ export async function GET(request: Request) {
 
     // Annotate events with agent trigger presence
     const triggeredIds = await getTriggeredEventIds(visibleEvents.map(e => e.id));
+    const shownEvents = await hideEventLinks(
+      visibleEvents,
+      viewableByPrincipal(auth),
+      await getPrincipalDriveIds(auth, { includeUnlisted: true }),
+    );
     const annotatedEvents = expandRecurringEvents(
-      visibleEvents.map(e => ({ ...e, hasAgentTrigger: triggeredIds.has(e.id) })),
+      shownEvents.map(e => ({ ...e, hasAgentTrigger: triggeredIds.has(e.id) })),
       params.startDate,
       params.endDate,
     );
@@ -753,7 +761,9 @@ export async function POST(request: Request) {
 
     auditRequest(request, { eventType: 'data.write', userId: auth.userId, resourceType: 'event', resourceId: event.id, details: { driveId: data.driveId } });
 
-    return NextResponse.json(completeEvent, { status: 201 });
+    const [shownEvent] = completeEvent ? await hideEventLinks([completeEvent], viewableByPrincipal(auth)) : [];
+
+    return NextResponse.json(shownEvent, { status: 201 });
   } catch (error) {
     loggers.api.error('Error creating calendar event:', error as Error);
     return NextResponse.json(

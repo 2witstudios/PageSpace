@@ -14,6 +14,8 @@ import { getActorInfo, logPageActivity } from '@pagespace/lib/monitoring/activit
 import { createTaskAssignedNotification } from '@pagespace/lib/notifications/notifications';
 import { computeHasContent } from './task-utils';
 import { parseTaskDateInput, isStartAfterDue, START_AFTER_DUE_ERROR } from '@/lib/tasks/task-dates';
+import { hideAgentTitles } from '@/lib/tasks/hide-agent-titles';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 import { getSubTaskCountsByPageId } from '@/lib/tasks/subtask-counts';
 import { backfillMissingTaskItems, seedInheritedTaskStatusConfigs, resolveSeedStatus, resolveSeedCompletedAt } from '@/services/api/task-sync-service';
 import { compareByPagePosition, computeTaskMovePosition } from '@/services/api/task-ordering';
@@ -127,7 +129,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
       eq(pages.type, 'TASK_LIST'),
       eq(pages.isTrashed, false),
     ));
-  const childPageIds = childPages.map(p => p.id);
+  const allChildPageIds = childPages.map(p => p.id);
+  // Opening the list opens no task in it: each task page is checked itself
+  const readViewable = viewableByPrincipal(auth);
+  const viewableChildIds = await readViewable(allChildPageIds);
+  const childPageIds = allChildPageIds.filter(id => viewableChildIds.has(id));
   const includeRelationships = req.headers.get('x-pagespace-task-relationships') === '1';
   const placements = includeRelationships
     ? await readTaskPlacements(auth, pageId, { status, statusGroup, perStatus, assigneeId, search, sortOrder, limit, offset })
@@ -146,13 +152,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
     hasMore: false,
   });
 
+  // Self-heal: any TASK_LIST child missing its task_items row (created or moved via a
+  // path that skipped the sync) gets backfilled here so it always shows up as a task.
+  if (allChildPageIds.length > 0) await backfillMissingTaskItems(db, { parentId: pageId, childPageIds: allChildPageIds, userId });
+
   if (childPageIds.length === 0 && placements.length === 0) {
     return emptyTasksResponse();
   }
-
-  // Self-heal: any TASK_LIST child missing its task_items row (created or moved via a
-  // path that skipped the sync) gets backfilled here so it always shows up as a task.
-  if (childPageIds.length > 0) await backfillMissingTaskItems(db, { parentId: pageId, childPageIds, userId });
 
   // Phase 1: a lightweight join resolves the ordered (by pages.position, the single
   // ordering rail — #2143), filtered, bounded set of task ids — this is what keeps
@@ -310,7 +316,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
     },
   });
 
-  const tasks = await decryptTaskUserRelations(await query);
+  const tasks = await hideAgentTitles(await decryptTaskUserRelations(await query), readViewable);
 
   // Phase 2's `inArray` hydration does not preserve phase 1's order, so re-apply it
   // here against the same rail and the same id tiebreaker.
@@ -338,6 +344,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
   // Batch-count sub-tasks (total + completed) for each task's linked page via pages.parentId
   const subTaskCountsByPageId = await getSubTaskCountsByPageId(
     tasks.map(t => t.pageId).filter((id): id is string => !!id),
+    readViewable,
   );
   const [placementHomes, blockers, otherPlacements] = includeRelationships ? await Promise.all([
     readPlacementHomes(auth, placements.filter(({ taskId }) => boundedTaskIds.includes(taskId))),
@@ -694,7 +701,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
       },
     },
   });
-  const taskWithRelations = await decryptTaskUserRelationsOne(fetchedTask);
+  const decryptedTask = await decryptTaskUserRelationsOne(fetchedTask);
+  const [taskWithRelations] = decryptedTask ? await hideAgentTitles([decryptedTask], viewableByPrincipal(auth)) : [];
 
   const createdTitle = result.page.title;
 

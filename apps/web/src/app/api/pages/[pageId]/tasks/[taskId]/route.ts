@@ -18,6 +18,8 @@ import { reorderTaskPeers } from '@/lib/ai/tools/task-helpers';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { isNaiveISODatetime } from '@/lib/ai/core/timestamp-utils';
 import { parseTaskDateInput, isStartAfterDue, START_AFTER_DUE_ERROR } from '@/lib/tasks/task-dates';
+import { hideAgentTitles } from '@/lib/tasks/hide-agent-titles';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 import { decryptTaskUserRelationsOne } from '@/lib/tasks/decrypt-task-relations';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -474,7 +476,7 @@ export async function PATCH(
     return NextResponse.json({ error: 'Task not found after update' }, { status: 404 });
   }
 
-  const taskWithRelations = await decryptTaskUserRelationsOne(fetchedTask);
+  const [taskWithRelations] = await hideAgentTitles([await decryptTaskUserRelationsOne(fetchedTask)], viewableByPrincipal(auth));
 
   const responseTitle = taskWithRelations.page?.title ?? '';
 

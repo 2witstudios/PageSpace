@@ -18,6 +18,8 @@ import {
   getPrincipalBatchPagePermissions,
 } from '@/lib/auth';
 import { decryptTaskUserRelations } from '@/lib/tasks/decrypt-task-relations';
+import { hideAgentTitles } from '@/lib/tasks/hide-agent-titles';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 import { getSubTaskCountsByPageId } from '@/lib/tasks/subtask-counts';
 import { optionalAbsoluteInstant, exclusiveEndBound } from '@/lib/validation/date-params';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
@@ -420,7 +422,8 @@ export async function GET(request: Request) {
       offset: params.offset,
     });
 
-    const decryptedTasks = await decryptTaskUserRelations(tasks);
+    const readViewable = viewableByPrincipal(auth);
+    const decryptedTasks = await hideAgentTitles(await decryptTaskUserRelations(tasks), readViewable);
 
     // Enrichment data (list page info + status configs) covers only the task
     // lists represented in this page of results, keyed by the task list PAGE ID.
@@ -474,10 +477,10 @@ export async function GET(request: Request) {
     }
     const serializedStatusConfigsByTaskList = Object.fromEntries(taskListStatusMap);
 
-    // Direct, untrashed sub-task counts for this page of results — one grouped
-    // query, shared with GET /api/pages/[pageId]/tasks.
+    // Direct, untrashed sub-task counts for this page of results, shared with GET /api/pages/[pageId]/tasks.
     const subTaskCountsByPageId = await getSubTaskCountsByPageId(
       decryptedTasks.map(task => task.pageId).filter((id): id is string => !!id),
+      readViewable,
     );
 
     // Enrich tasks with drive, task list page info, and status metadata

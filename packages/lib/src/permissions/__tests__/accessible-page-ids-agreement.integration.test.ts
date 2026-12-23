@@ -113,6 +113,14 @@ describe('accessible_page_ids_for_user and the drive listings agree with getUser
         },
       },
       {
+        label: 'member, role grant overridden by explicit deny',
+        setup: async (u) => {
+          await factories.createDriveMember(drive.id, u, { customRoleId: await role({ [open.id]: ON, [privatePage.id]: ON }, ON) });
+          await factories.createPagePermission(open.id, u, { canView: false });
+          await factories.createPagePermission(privatePage.id, u, { canView: false });
+        },
+      },
+      {
         label: 'member, expired explicit deny',
         setup: async (u) => {
           await factories.createDriveMember(drive.id, u);

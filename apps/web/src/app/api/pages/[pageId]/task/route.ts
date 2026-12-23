@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db';
-import { eq, and, asc, count, isNotNull } from '@pagespace/db/operators';
+import { eq, asc } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { taskLists, taskItems, taskStatusConfigs } from '@pagespace/db/schema/tasks';
 import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope } from '@/lib/auth';
 import { canPrincipalViewPage } from '@/lib/auth';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
+import { getSubTaskCountsByPageId } from '@/lib/tasks/subtask-counts';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -113,20 +115,7 @@ export async function GET(
 
   // This page's own children, so the header honours the same sub-task
   // completion guard the rows do instead of discovering it via a 422.
-  const [totals] = await db
-    .select({ total: count() })
-    .from(taskItems)
-    .innerJoin(pages, eq(pages.id, taskItems.pageId))
-    .where(and(eq(pages.parentId, pageId), eq(pages.isTrashed, false)));
-  const [completed] = await db
-    .select({ total: count() })
-    .from(taskItems)
-    .innerJoin(pages, eq(pages.id, taskItems.pageId))
-    .where(and(
-      eq(pages.parentId, pageId),
-      eq(pages.isTrashed, false),
-      isNotNull(taskItems.completedAt),
-    ));
+  const subTasks = (await getSubTaskCountsByPageId([pageId], viewableByPrincipal(auth))).get(pageId);
 
   auditRequest(req, {
     eventType: 'data.read',
@@ -146,8 +135,8 @@ export async function GET(
       completedAt: taskItem.completedAt,
       dueDate: taskItem.dueDate,
       updatedAt: taskItem.updatedAt,
-      subTaskCount: Number(totals?.total ?? 0),
-      subTaskCompletedCount: Number(completed?.total ?? 0),
+      subTaskCount: subTasks?.total ?? 0,
+      subTaskCompletedCount: subTasks?.completed ?? 0,
     },
   });
 }

@@ -1,0 +1,1 @@
+- **Task lists and calendar events follow page permissions.** A task list, its sub-task counts and an agent's task tools include only tasks you can open. A calendar event names its linked page or drive only if you can open it.
