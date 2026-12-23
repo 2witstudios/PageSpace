@@ -797,14 +797,16 @@ describe('TaskObject: who may edit the description', () => {
 });
 
 describe('TaskObject: what the id names', () => {
-  const mountId = (pageId: string, routes: Record<string, FakeRoute>) => {
+  const mountWeb = (pageId: string, routes: Record<string, FakeRoute>) => {
     const web = taskWeb(routes);
-    return mount(
+    const container = mount(
       <ImagoSWRProvider client={web.client}>
         <TaskObject driveId="d1" pageId={pageId} viewerId="u-1" live={false} />
       </ImagoSWRProvider>,
     );
+    return { web, container };
   };
+  const mountId = (pageId: string, routes: Record<string, FakeRoute>) => mountWeb(pageId, routes).container;
 
   test('a list', async () => {
     const container = mountId('l1', server());
@@ -872,7 +874,7 @@ describe('TaskObject: what the id names', () => {
   });
 
   test('a task gone from its list', async () => {
-    const container = mountId('page-p', {
+    const { web, container } = mountWeb('page-p', {
       ...server(),
       'GET /api/pages/l1/tasks?limit=200&offset=0': () => Response.json(taskListResponse([])),
     });
@@ -881,9 +883,9 @@ describe('TaskObject: what the id names', () => {
     });
     assert({
       given: 'a task page its list no longer holds',
-      should: 'draw the not-found object',
-      actual: notFound(container),
-      expected: ['Task not found', '/d1/tasks', 'Back to Tasks'],
+      should: 'draw the not-found object and record no view',
+      actual: [...notFound(container), web.count(VIEW)],
+      expected: ['Task not found', '/d1/tasks', 'Back to Tasks', 0],
     });
   });
 

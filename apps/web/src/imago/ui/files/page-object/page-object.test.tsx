@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
@@ -77,6 +77,90 @@ describe('PageObject', () => {
       should: 'record one view, read Recents again and clear that page’s dot alone',
       actual: [web.writes().map(({ method, url }) => `${method} ${url}`), dots],
       expected: [[VIEW], [[true, false]]],
+    });
+  });
+
+  describe('a tree still being read when the view is recorded (IMX-3.20)', () => {
+    const TREE = '/api/drives/d1/pages';
+    type Row = { readonly id: string; readonly hasChanges: boolean };
+
+    /** A server whose tree answers what it knew when asked, `held` until released. */
+    const slowTree = () => {
+      let viewed = false;
+      let recents = 0;
+      let release = (): void => {};
+      const state = { ids: ['p1'], hold: false };
+      const web = fakeWeb({
+        [PAGE]: page(),
+        [VIEW]: () => { viewed = true; return Response.json({ success: true }); },
+        [`GET ${RECENTS}`]: () => { recents += 1; return Response.json({ recents: [] }); },
+        [`GET ${TREE}`]: async () => {
+          const rows: Row[] = state.ids.map((id) => ({ id, hasChanges: id === 'p1' && !viewed }));
+          if (state.hold) {
+            state.hold = false;
+            await new Promise<void>((resolve) => { release = resolve; });
+          }
+          return Response.json(rows);
+        },
+      });
+      return { web, state, release: () => release(), recents: () => recents };
+    };
+
+    const mountTree = (web: ReturnType<typeof fakeWeb>) => {
+      const seen: { rows?: Row[]; reread?: () => void; open?: () => void } = {};
+      const App = ({ opened }: { readonly opened: boolean }) => {
+        const [open, setOpen] = useState(opened);
+        useSWR(RECENTS);
+        const { data, mutate } = useSWR<Row[]>(TREE);
+        seen.rows = data;
+        seen.reread = () => void mutate();
+        seen.open = () => setOpen(true);
+        return open ? <PageObject driveId="d1" pageId="p1"><p>the page</p></PageObject> : null;
+      };
+      return { seen, show: (opened: boolean) => mount(<ImagoSWRProvider client={web.client}><App opened={opened} /></ImagoSWRProvider>) };
+    };
+
+    const viewRecorded = (server: ReturnType<typeof slowTree>) => settle(() => {
+      if (server.recents() < 2) throw new Error('view not recorded');
+    });
+    const quiet = () => act(() => new Promise<void>((resolve) => { setTimeout(resolve, 30); }));
+
+    test('its first read', async () => {
+      const server = slowTree();
+      server.state.hold = true;
+      const { seen, show: showTree } = mountTree(server.web);
+      showTree(true);
+      await viewRecorded(server);
+      server.release();
+      await quiet();
+      assert({
+        given: 'a changed page opened on a reload, its view recorded before the slow tree arrives',
+        should: 'show the tree without that page’s dot',
+        actual: seen.rows,
+        expected: [{ id: 'p1', hasChanges: false }],
+      });
+    });
+
+    test('a read again after someone adds a page', async () => {
+      const server = slowTree();
+      const { seen, show: showTree } = mountTree(server.web);
+      showTree(false);
+      await settle(() => {
+        if (seen.rows === undefined) throw new Error('no tree');
+      });
+      server.state.ids = ['p1', 'new'];
+      server.state.hold = true;
+      act(() => seen.reread?.());
+      act(() => seen.open?.());
+      await viewRecorded(server);
+      server.release();
+      await quiet();
+      assert({
+        given: 'a page opened while the tree is being read again for a new page',
+        should: 'show the new page and clear the opened one’s dot',
+        actual: seen.rows,
+        expected: [{ id: 'p1', hasChanges: false }, { id: 'new', hasChanges: false }],
+      });
     });
   });
 

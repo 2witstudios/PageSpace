@@ -4,12 +4,10 @@ import { useEffect } from 'react';
 import { useSWRConfig } from 'swr';
 import { useApiClient } from '@/imago/api/swr-provider';
 import type { TreePage } from '@/imago/retained/hooks/usePageTree';
+import { driveTreeKey } from '../page-head/page-head-dialogs-model';
 import { RECENTS } from '../recents/recents';
 
 export const pageViewPath = (pageId: string): string => `/api/pages/${encodeURIComponent(pageId)}/view`;
-
-/** The tree the Files pane draws, as retained usePageTree keys it. */
-const treeKey = (driveId: string): string => `/api/drives/${encodeURIComponent(driveId)}/pages`;
 
 /** The tree with one page's changed dot cleared; the same tree when it has none. */
 export const withoutChangedDot = (pages: TreePage[], pageId: string): TreePage[] => {
@@ -40,10 +38,17 @@ export function RecordPageView({ driveId, pageId }: { readonly driveId: string; 
         return;
       }
       void mutate(RECENTS);
-      // A tree still on its way must not be touched: SWR would drop its answer.
-      const key = treeKey(driveId);
-      if (cache.get(key)?.data === undefined) return;
-      void mutate<TreePage[]>(key, (pages) => pages && withoutChangedDot(pages, pageId), { revalidate: false });
+      // A tree being read may have worked out its dots before this view, and editing it now would
+      // make SWR drop the answer, so it is read again instead.
+      const key = driveTreeKey(driveId);
+      const tree = cache.get(key);
+      if (tree?.data === undefined || tree.isValidating) {
+        void mutate(key);
+        return;
+      }
+      const pages = tree.data as TreePage[];
+      const cleared = withoutChangedDot(pages, pageId);
+      if (cleared !== pages) void mutate(key, cleared, { revalidate: false });
     })();
   }, [cache, client, driveId, mutate, pageId]);
   return null;

@@ -7,7 +7,6 @@ import type { ReactNode } from 'react';
 import { edgeOf, renderErrorState } from '../../frame/edge-state/edge-state.render';
 import { TaskDetail, renderTaskNotFound } from '../task-detail/task-detail';
 import { renderTaskDetailMessage } from '../task-detail/task-detail.render';
-import { RecordPageView } from '../../files/page-view/record-page-view';
 import { PageView } from '@/imago/ui/files/page-view/page-view';
 import { PageObject } from '@/imago/ui/files/page-object/page-object';
 import { TaskTreeRealtime } from '../task-realtime/task-realtime';
@@ -60,7 +59,6 @@ export function TaskObject({ driveId, pageId, live = true }: TaskObjectProps): R
     case 'task':
       return (
         <>
-          <RecordPageView driveId={driveId} pageId={pageId} />
           {live ? <LiveTree holder={route.list} /> : null}
           <TaskDetail
             driveId={driveId}
