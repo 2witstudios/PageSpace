@@ -7,6 +7,7 @@ const desktop = vi.hoisted(() => ({ is: true }));
 vi.mock('@/lib/desktop-auth', () => ({ isDesktopPlatform: () => desktop.is }));
 
 import { rememberDesktopReturn, takeDesktopReturn } from '@/lib/auth/desktop-return';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { ReturnAfterSignIn } from './return-after-sign-in';
 
 const load = vi.fn();
@@ -27,6 +28,34 @@ describe('ReturnAfterSignIn', () => {
     render(<ReturnAfterSignIn accountId="ana" load={load} />);
     render(<ReturnAfterSignIn accountId="ana" load={load} />);
     assert({ given: 'two signed-in loads', should: 'go to that screen once', actual: visits(), expected: ['/d/drive/files/page'] });
+  });
+
+  test('the Coder app, which starts at the Agents console', () => {
+    window.history.replaceState(null, '', '/account/agents');
+    rememberDesktopReturn('/d/drive/files/page');
+    render(<ReturnAfterSignIn accountId="ana" load={load} />);
+    assert({ given: 'its start address', should: 'go to the screen', actual: visits(), expected: ['/d/drive/files/page'] });
+  });
+
+  test('a screen opened by hand in the meantime', () => {
+    window.history.replaceState(null, '', '/d/drive/settings');
+    rememberDesktopReturn('/d/drive/files/page');
+    render(<ReturnAfterSignIn accountId="ana" load={load} />);
+    window.history.replaceState(null, '', '/d/home');
+    render(<ReturnAfterSignIn accountId="ana" load={load} />);
+    assert({ given: 'another screen, then Home', should: 'stay, and forget the saved one', actual: visits(), expected: [] });
+  });
+
+  test('the old session ended for good', () => {
+    useAuthStore.setState({ authFailedPermanently: true });
+    rememberDesktopReturn('/account/display');
+    render(<ReturnAfterSignIn accountId="ana" load={load} />);
+    assert({
+      given: 'a screen that asks to sign in while that is remembered',
+      should: 'forget it before going there',
+      actual: [visits(), useAuthStore.getState().authFailedPermanently],
+      expected: [['/account/display'], false],
+    });
   });
 
   test('the sign-in already ended on that screen', () => {

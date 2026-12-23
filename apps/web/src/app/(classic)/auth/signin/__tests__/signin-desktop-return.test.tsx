@@ -48,6 +48,16 @@ describe('sign-in page in the desktop app', () => {
     expect(kept).toBe(SCREEN);
   });
 
+  it('counts it from a link to sign-up too', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+    const { unmount } = render(<SignInPage />);
+    now.mockReturnValue(DESKTOP_RETURN_TTL_MS * 10);
+    unmount();
+    const kept = takeDesktopReturn('ana');
+    now.mockRestore();
+    expect(kept).toBe(SCREEN);
+  });
+
   it('forgets an earlier screen when the session is recovered', () => {
     rememberDesktopReturn('/d/earlier/files');
     state.recovering = true;

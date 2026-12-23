@@ -17,6 +17,9 @@ const sessionStorageOrNull = (): ReturnStorage | null => {
   }
 };
 
+/** The start address, old or new, whatever its query. */
+const isHome = (next: string): boolean => [IMAGO_HOME_PATH, '/dashboard'].includes(next.split(/[?#]/, 1)[0]);
+
 /**
  * The desktop app signs in through the system browser, and when the sign-in is handed back it
  * opens its start address, whatever screen was asked for. Sign-in leaves that screen here, in the
@@ -29,7 +32,7 @@ export function rememberDesktopReturn(
   now: number = Date.now(),
 ): void {
   try {
-    if (!next || next === IMAGO_HOME_PATH) storage?.removeItem(DESKTOP_RETURN_KEY);
+    if (!next || isHome(next)) storage?.removeItem(DESKTOP_RETURN_KEY);
     // No fragment: it can hold a step-up grant, which must not linger in storage.
     else storage?.setItem(DESKTOP_RETURN_KEY, JSON.stringify({ next: next.split('#', 1)[0], at: now }));
   } catch {

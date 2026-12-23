@@ -106,3 +106,7 @@ export function buildSigninRoute(currentPath: string | null | undefined): string
 
   return next ? `${SIGNIN_PATH}?next=${encodeURIComponent(next)}` : SIGNIN_PATH;
 }
+
+/** `buildSigninRoute` from the screen the browser is on. For leaving because the session is gone, not for signing out. */
+export const signinRouteFromHere = (): string =>
+  buildSigninRoute(`${window.location.pathname}${window.location.search}`);

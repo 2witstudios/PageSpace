@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { post, fetchWithAuth, refreshAuthSession, clearSessionCache } from '@/lib/auth/auth-fetch';
-import { buildSigninRoute } from '@/lib/auth/resolve-signin-next';
+import { signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
 
 interface TokenRefreshOptions {
   refreshBeforeExpiryMs?: number; // How long before expiry to refresh (default: 2 minutes)
@@ -60,7 +60,7 @@ export function useTokenRefresh(options: TokenRefreshOptions = {}) {
       }
       // The auth:expired listener already left for sign-in with this screen in `next`. A plain
       // address here would drop it, so build the same one, from this screen or from sign-in's own.
-      router.push(buildSigninRoute(`${window.location.pathname}${window.location.search}`));
+      router.push(signinRouteFromHere());
     }
   };
 

@@ -16,6 +16,7 @@ import {
 } from '@/components/auth';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useAuthCSRF } from '@/hooks/useAuthCSRF';
+import { useDesktopReturn } from '@/hooks/useDesktopReturn';
 import { useOAuthSignIn } from '@/hooks/useOAuthSignIn';
 import type { InviteContextData } from '@/lib/auth/invite-resolver';
 import { AgentBadge } from '@/components/shared/AgentBadge';
@@ -56,6 +57,7 @@ export function SignUpClient({ inviteToken, inviteContext, returnUrl }: SignUpCl
     ...(inviteToken && { inviteToken }),
     ...(returnUrl && { returnUrl }),
   });
+  useDesktopReturn(returnUrl, false);
 
   const isAnyLoading = isGoogleLoading || isAppleLoading || passkeyLoading;
 

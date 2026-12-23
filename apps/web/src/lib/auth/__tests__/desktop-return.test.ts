@@ -22,7 +22,7 @@ describe('desktop return address', () => {
     expect(takeDesktopReturn(ANA)).toBe('/account/security');
   });
 
-  it.each([undefined, '/d'])('forgets an earlier screen when sign-in was asked for %s', (next) => {
+  it.each([undefined, '/d', '/d?auth=success', '/dashboard'])('forgets an earlier screen when sign-in was asked for %s', (next) => {
     rememberDesktopReturn('/d/drive/files');
     rememberDesktopReturn(next);
     expect(takeDesktopReturn(ANA)).toBeNull();

@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { navigateInApp } from '@/lib/navigation/app-navigator';
-import { buildSigninRoute } from '@/lib/auth/resolve-signin-next';
+import { signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
 import type { SubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 
 interface User {
@@ -817,7 +817,7 @@ export const authStoreHelpers = {
       // Deliberately NOT window.location: a hard navigation to /auth/signin is cancelled
       // and punted to Safari by the iOS shell's navigation policy, blanking the WebView on
       // session expiry (see lib/navigation/app-navigator.ts).
-      navigateInApp(buildSigninRoute(`${window.location.pathname}${window.location.search}`));
+      navigateInApp(signinRouteFromHere());
     };
 
     const handleAuthCleared = () => {
