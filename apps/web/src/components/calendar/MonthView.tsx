@@ -74,7 +74,7 @@ export function MonthView({ currentDate, events, tasks, handlers, driveColorMap,
 
   return (
     // The weekday row scrolls with the weeks, so a scrollbar narrows both and their columns stay aligned
-    <div data-calendar-scroller className="flex flex-col h-full overflow-auto">
+    <div data-calendar-scroller className="isolate flex flex-col h-full overflow-auto">
       {/* Weekday headers */}
       <div className="sticky top-0 z-10 shrink-0 bg-background">
         <div className="grid grid-cols-7 border-b bg-muted/30">
@@ -90,8 +90,8 @@ export function MonthView({ currentDate, events, tasks, handlers, driveColorMap,
         </div>
       </div>
 
-      {/* Calendar grid */}
-      <div className="flex-1 flex flex-col">
+      {/* Calendar grid: the scroll margin keeps a focused day or event clear of the weekday row */}
+      <div className="flex-1 flex flex-col [&_button]:scroll-mt-10">
         {weeks.map((week, weekIndex) => (
           <div key={weekIndex} className="flex-1 min-h-24 grid grid-cols-7 border-b last:border-b-0">
             {week.map((day) => {

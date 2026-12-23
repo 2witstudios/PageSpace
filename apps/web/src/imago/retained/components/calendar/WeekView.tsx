@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 import {
   startOfWeek,
   endOfWeek,
@@ -39,8 +39,6 @@ const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const HOUR_HEIGHT = 48; // pixels per hour
 
 export function WeekView({ currentDate, events, tasks, handlers, driveColorMap, context = 'drive', weekStartsOn = 0 }: WeekViewProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-
   // Calculate the days of the current week
   const weekDays = useMemo(() => {
     const weekStart = startOfWeek(currentDate, { weekStartsOn });
@@ -93,9 +91,10 @@ export function WeekView({ currentDate, events, tasks, handlers, driveColorMap, 
   };
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
+    // Isolated, so the layers in here never rise above an event popover beside it
+    <div className="isolate flex flex-col h-full overflow-hidden">
       {/* The header scrolls with the grid, so a scrollbar narrows both and their columns stay aligned */}
-      <div ref={containerRef} data-calendar-scroller className="flex flex-1 min-h-0 flex-col overflow-auto">
+      <div data-calendar-scroller className="flex flex-1 min-h-0 flex-col overflow-auto">
         {/* Header with day names: above the current time indicator (z-20) */}
         <div className="flex shrink-0 border-b bg-background sticky top-0 z-30">
           {/* Time gutter spacer */}
@@ -162,8 +161,8 @@ export function WeekView({ currentDate, events, tasks, handlers, driveColorMap, 
           })}
         </div>
 
-        {/* Time grid */}
-        <div className="flex flex-1">
+        {/* Time grid: the scroll margin keeps a focused event clear of the headings at their tallest */}
+        <div className="flex flex-1 [&_button]:scroll-mt-40">
           {/* Time gutter */}
           <div className="w-16 shrink-0 border-r sticky left-0 bg-background z-10">
             {HOURS.map((hour) => (

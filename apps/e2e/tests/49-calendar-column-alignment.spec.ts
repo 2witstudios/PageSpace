@@ -22,21 +22,19 @@ test.use({
 test.setTimeout(90_000);
 
 const LONG_NAME = 'Christmas Day with everybody at the lake house until the last train home';
+const TIMED_NAME = 'Early train';
 const userIds: string[] = [];
 test.afterEach(() => deleteUsers(userIds.splice(0)));
 
-/** Someone whose Home drive has the long all-day event on `day`. */
+/** Someone whose Home drive has the long all-day event on `day`, and a timed one that morning. */
 const personWithEvent = async (day: string): Promise<ImagoUser> => {
   const user = await imagoUser('Calendar reader');
   userIds.push(user.id);
-  await db.insert(calendarEvents).values({
-    driveId: user.homeDriveId,
-    createdById: user.id,
-    title: LONG_NAME,
-    startAt: new Date(`${day}T00:00:00.000Z`),
-    endAt: new Date(`${day}T23:59:59.000Z`),
-    allDay: true,
-  });
+  const owned = { driveId: user.homeDriveId, createdById: user.id };
+  await db.insert(calendarEvents).values([
+    { ...owned, title: LONG_NAME, startAt: new Date(`${day}T00:00:00.000Z`), endAt: new Date(`${day}T23:59:59.000Z`), allDay: true },
+    { ...owned, title: TIMED_NAME, startAt: new Date(`${day}T06:00:00.000Z`), endAt: new Date(`${day}T07:00:00.000Z`) },
+  ]);
   return user;
 };
 
@@ -73,6 +71,23 @@ const expectAligned = async (page: Page): Promise<void> => {
   expect((await heading.boundingBox())?.y, 'the headings stay put as the grid scrolls').toBe(top);
 };
 
+/** An event scrolled behind the headings comes out from under them when it takes focus. */
+const expectFocusClearOfHeadings = async (page: Page): Promise<void> => {
+  const event = page.locator('[data-calendar-column]').getByRole('button', { name: TIMED_NAME });
+  const below = await event.evaluate((button: HTMLElement) => {
+    const scroller = button.closest('[data-calendar-scroller]')!;
+    const headings = Array.from(scroller.querySelectorAll('[data-calendar-heading]'));
+    const distance = () =>
+      button.getBoundingClientRect().top - Math.max(...headings.map((heading) => heading.getBoundingClientRect().bottom));
+    scroller.scrollTop += button.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const hidden = distance();
+    button.focus();
+    return { hidden, focused: distance() };
+  });
+  expect(below.hidden, 'the event starts behind the headings').toBeLessThan(0);
+  expect(below.focused, 'the focused event is below the headings').toBeGreaterThanOrEqual(0);
+};
+
 // The month draws the event in its first week too, so that nothing has to be scrolled to.
 for (const [view, day] of [['week', '2026-12-25'], ['month', '2026-12-02']] as const) {
   test(`Imago's ${view} view keeps each day heading over its column (IMX-4.22)`, async ({ page }) => {
@@ -81,6 +96,13 @@ for (const [view, day] of [['week', '2026-12-25'], ['month', '2026-12-02']] as c
     await page.goto(`${imagoPath(user.homeDriveId, 'calendar/view')}?view=${view}&date=${day}`);
     await hydrated(page);
     await expectAligned(page);
+    await expectFocusClearOfHeadings(page);
+
+    // The event's popover opens over the headings, so its Close button takes the click.
+    await page.getByRole('button', { name: LONG_NAME }).click();
+    const popover = page.getByRole('dialog', { name: LONG_NAME });
+    await popover.getByRole('button', { name: 'Close event' }).click();
+    await expect(popover).toBeHidden();
   });
 }
 
@@ -91,4 +113,5 @@ test("classic's week view keeps each day heading over its column (IMX-4.22)", as
   await page.goto(`${CLASSIC_ORIGIN}/dashboard/${user.homeDriveId}/calendar`);
   await page.getByRole('button', { name: 'Week view', exact: true }).click();
   await expectAligned(page);
+  await expectFocusClearOfHeadings(page);
 });
