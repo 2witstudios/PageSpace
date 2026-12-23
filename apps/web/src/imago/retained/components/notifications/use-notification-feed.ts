@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useCallback } from 'react';
+import { toast } from 'sonner';
 import { useSWRConfig } from 'swr';
 import { isConnectionRequest } from '@pagespace/lib/notifications/guards';
 import { patch } from '@/lib/auth/auth-fetch';
@@ -21,7 +22,6 @@ export function useNotificationFeed() {
   const notifications = useNotificationStore((state) => state.notifications);
   const isLoading = useNotificationStore((state) => state.isLoading);
   const fetchNotifications = useNotificationStore((state) => state.fetchNotifications);
-  const handleNotificationRead = useNotificationStore((state) => state.handleNotificationRead);
   const handleMarkAllAsRead = useNotificationStore((state) => state.handleMarkAllAsRead);
   const handleDeleteNotification = useNotificationStore((state) => state.handleDeleteNotification);
   const updateNotification = useNotificationStore((state) => state.updateNotification);
@@ -41,11 +41,6 @@ export function useNotificationFeed() {
     };
   }, [connectionStatus, fetchNotifications, initializeSocketListeners, cleanupSocketListeners]);
 
-  const markRead = async (id: string) => {
-    await handleNotificationRead(id);
-    revalidateCount();
-  };
-
   const markAll = async () => {
     await handleMarkAllAsRead();
     revalidateCount();
@@ -53,6 +48,10 @@ export function useNotificationFeed() {
 
   const dismiss = async (id: string) => {
     await handleDeleteNotification(id);
+    // The store logs a failed delete and keeps the row.
+    if (useNotificationStore.getState().notifications.some((notification) => notification.id === id)) {
+      toast.error('Failed to dismiss the notification. Please try again.');
+    }
     revalidateCount();
   };
 
@@ -72,6 +71,7 @@ export function useNotificationFeed() {
       revalidateCount();
     } catch (error) {
       console.error(`Error ${action === 'accept' ? 'accepting' : 'declining'} connection:`, error);
+      toast.error(`Failed to ${action === 'accept' ? 'accept' : 'decline'} connection request. Please try again.`);
     }
   };
 
@@ -83,7 +83,6 @@ export function useNotificationFeed() {
   return {
     notifications,
     isLoading,
-    markRead,
     markAll,
     dismiss,
     respond,

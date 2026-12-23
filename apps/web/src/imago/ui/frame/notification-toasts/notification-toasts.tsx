@@ -2,10 +2,10 @@
 
 import { toast } from 'sonner';
 import { NotificationToast } from '@/components/notifications/NotificationToast';
-import { destinationOf, useOpenNotification } from '@/imago/lib/notifications/open-notification';
+import { useOpenNotification } from '@/imago/lib/notifications/open-notification';
 import { useSocketEvent } from '@/imago/realtime/realtime-provider';
 import { useToastPreferences } from '@/imago/retained/hooks/useToastPreferences';
-import { isShownNotification, type StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';
+import { notificationDestination, type StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';
 import { usePathname } from '@/imago/routing/navigation';
 import { isToastEligible } from '@/lib/notifications/toast-eligible-types';
 import { stageFor } from '../stage/stage';
@@ -40,8 +40,8 @@ export function NotificationToasts() {
   // The socket, not the store: Imago fills the store only while the bell or its page is open.
   useSocketEvent('notification:new', (notification: StoredNotification) => {
     // Silent until the saved level is known, so someone who chose "off" never sees one.
-    if (!isSaved || !isToastEligible(notification.type, level) || !isShownNotification(notification)) return;
-    const destination = destinationOf(notification);
+    if (!isSaved || !isToastEligible(notification.type, level)) return;
+    const destination = notificationDestination(notification);
     if (destination?.kind === 'route' && isOnScreen(destination.href, pathname ?? '/')) return;
 
     toast.custom(

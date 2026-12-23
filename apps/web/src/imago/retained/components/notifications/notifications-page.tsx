@@ -1,17 +1,14 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useRouter } from '@/imago/routing/navigation';
 import { CheckCheck, RefreshCw } from 'lucide-react';
 import { isConnectionRequest } from '@pagespace/lib/notifications/guards';
+import { useOpenNotification } from '@/imago/lib/notifications/open-notification';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   formatTypeLabel,
   groupForPage,
-  isShownNotification,
-  notificationHref,
-  type StoredNotification,
 } from '@/imago/retained/lib/notifications/notification-groups';
 import { cn } from '@/lib/utils';
 import { NotificationItem } from './notification-item';
@@ -34,29 +31,21 @@ const emptyCopy = (filter: Filter, type: string | null): string => {
 /**
  * The full notifications page (C-Notifications), ported from apps/web's app/notifications/page.tsx
  * onto classic's retained primitives: All / Unread, Mark all as read, Refresh, a type filter, the
- * grouped rows, and Accept / Decline on connection requests. Rows whose types the board hides
- * (wallet cap, skipped automation) are left out here as in the popover.
+ * grouped rows, and Accept / Decline on connection requests.
  */
 export default function NotificationsPage() {
-  const router = useRouter();
+  const open = useOpenNotification();
   const feed = useNotificationFeed();
   const [filter, setFilter] = useState<Filter>('all');
   const [type, setType] = useState<string | null>(null);
 
-  const shown = useMemo(() => feed.notifications.filter(isShownNotification), [feed.notifications]);
+  const shown = feed.notifications;
   const unread = shown.filter((notification) => !notification.isRead).length;
   const types = useMemo(() => [...new Set(shown.map((notification) => notification.type))], [shown]);
   const visible = shown.filter(
     (notification) => (filter === 'all' || !notification.isRead) && (type === null || notification.type === type),
   );
   const groups = groupForPage(visible);
-
-  const open = (notification: StoredNotification) => {
-    if (!notification.isRead) void feed.markRead(notification.id);
-    const href = notificationHref(notification);
-    if (href === null) return;
-    router.push(href);
-  };
 
   return (
     <div className="flex h-full min-h-0 flex-col">

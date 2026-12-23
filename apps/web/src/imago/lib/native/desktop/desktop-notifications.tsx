@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { useSocketEvent } from '@/imago/realtime/realtime-provider';
 import { useToastPreferences } from '@/imago/retained/hooks/useToastPreferences';
 import { isDesktopPlatform } from '@/lib/desktop-auth';
-import { isShownNotification, type StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';
+import type { StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';
 import { isToastEligible } from '@/lib/notifications/toast-eligible-types';
 import { useOpenNotification } from '@/imago/lib/notifications/open-notification';
 
@@ -15,7 +15,7 @@ function DesktopNotificationListener() {
   // The socket, not the store: Imago fills the store only while the bell or its page is open.
   useSocketEvent('notification:new', (notification: StoredNotification) => {
     // Silent until the saved level is known, so someone who chose "off" never sees one.
-    if (!isSaved || !isToastEligible(notification.type, level) || !isShownNotification(notification)) return;
+    if (!isSaved || !isToastEligible(notification.type, level)) return;
     if (document.hasFocus()) return;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
 

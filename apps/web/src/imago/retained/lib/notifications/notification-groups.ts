@@ -1,17 +1,8 @@
 import type { LegacyNotification } from '@pagespace/lib/notifications/types';
-import { agentMessageImagoPath } from '@pagespace/lib/notifications/agent-message-path';
+import { screenFor, type PushDestination } from '@/imago/lib/native/push/push-destination';
 
 /** A notification as the store keeps it: the API's row plus its rendered copy. */
 export type StoredNotification = LegacyNotification & { title: string; message: string };
-
-/**
- * Types the board hides until PR #2871 lands (the orgs and wallets branch): the wallet-cap and
- * skipped-automation rows. They stay out of the popover, the page and its type chips.
- */
-export const HIDDEN_NOTIFICATION_TYPES: ReadonlySet<string> = new Set(['WALLET_CAP_ALERT', 'AUTOMATION_SKIPPED']);
-
-export const isShownNotification = (notification: StoredNotification): boolean =>
-  !HIDDEN_NOTIFICATION_TYPES.has(notification.type);
 
 /** "CONNECTION_REQUEST" → "connection request", as the filter chips read. */
 export const formatTypeLabel = (type: string): string => type.replace(/_/g, ' ').toLowerCase();
@@ -79,22 +70,6 @@ export const groupForPage = (
   return Object.entries(groups).filter(([, items]) => items.length > 0);
 };
 
-/**
- * Where a row opens, in imago's own routes (basePath-relative). Classic's /dashboard paths do not
- * exist here. Null when the row names nothing to open.
- */
-export const notificationHref = (notification: StoredNotification): string | null => {
-  const { metadata, pageId, driveId, drive } = notification;
-  if (notification.type === 'NEW_DIRECT_MESSAGE' && typeof metadata?.conversationId === 'string') {
-    return `/dm/${encodeURIComponent(metadata.conversationId)}`;
-  }
-  // SLP-2.1: an agent's own message opens its page on that conversation, at the message.
-  if (notification.type === 'AGENT_MESSAGE' && metadata) {
-    return agentMessageImagoPath(metadata);
-  }
-  if ((notification.type === 'MENTION' || notification.type === 'TASK_ASSIGNED') && pageId) {
-    return `/p/${encodeURIComponent(pageId)}`;
-  }
-  const hereDrive = driveId ?? drive?.id ?? null;
-  return hereDrive ? `/${encodeURIComponent(hereDrive)}` : null;
-};
+/** Where a row opens, or null when it names nothing to open. */
+export const notificationDestination = ({ metadata, pageId, driveId, drive, type }: StoredNotification): PushDestination | null =>
+  screenFor({ ...metadata, ...(pageId && { pageId }), ...((driveId ?? drive?.id) && { driveId: driveId ?? drive?.id }), type });

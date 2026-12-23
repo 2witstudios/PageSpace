@@ -908,7 +908,18 @@ test.describe('signed in', () => {
       });
       const open = sample();
       close.click();
-      for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
+      // Hold the exit halfway: on a slow machine it can end before a few frames have passed.
+      let exit: Animation[] = [];
+      for (let frame = 0; frame < 60 && exit.length === 0; frame++) {
+        await Promise.resolve();
+        exit = slot.getAnimations().filter((animation) => animation instanceof CSSTransition);
+        if (exit.length === 0) await new Promise(requestAnimationFrame);
+      }
+      if (exit.length === 0) throw new Error('The exit never started');
+      for (const animation of exit) {
+        animation.pause();
+        animation.currentTime = Number(animation.effect!.getComputedTiming().duration) / 2;
+      }
       const closing = sample();
       const ask = [...document.querySelectorAll<HTMLButtonElement>('[data-slot="empty"] button')]
         .find((button) => button.textContent?.trim() === 'Ask Imago');

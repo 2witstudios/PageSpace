@@ -5,6 +5,7 @@ import { useRouter } from '@/imago/routing/navigation';
 import { useSWRConfig } from 'swr';
 import { useNotificationStore } from '@/imago/retained/stores/useNotificationStore';
 import { NOTIFICATION_COUNT } from '@/imago/ui/frame/rail/notification-count';
+import { openDestination } from './open-destination';
 import { resolvePushDestination } from './push-destination';
 
 /** What usePushNotifications re-dispatches from the native pushNotificationActionPerformed. */
@@ -28,9 +29,7 @@ export function PushTapHandler() {
         void markRead(notificationId).then(() => mutate(NOTIFICATION_COUNT));
       }
       const destination = resolvePushDestination(data);
-      if (destination === null) return;
-      if (destination.kind === 'route') router.push(destination.href);
-      else window.location.assign(destination.href);
+      if (destination !== null) openDestination(destination, router);
     };
     window.addEventListener('push:action', onAction);
     return () => window.removeEventListener('push:action', onAction);

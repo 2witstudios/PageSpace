@@ -62,6 +62,12 @@ describe('NotificationToasts (IMX-4.13)', () => {
     });
   });
 
+  test('clicking a wallet alert', async () => {
+    await arrive({ ...mention, type: 'WALLET_CAP_ALERT', pageId: null, metadata: { walletId: 'w1' } });
+    fireEvent.click(await screen.findByTestId('notification-toast-select'));
+    assert({ given: 'a click on a spending-cap card', should: 'open that wallet, as the bell does', actual: spies.push.mock.calls, expected: [['/d1/settings/wallet']] });
+  });
+
   test('dismissing the card', async () => {
     await arrive(mention);
     fireEvent.click(await screen.findByRole('button', { name: 'Dismiss notification' }));
@@ -81,7 +87,6 @@ describe('NotificationToasts (IMX-4.13)', () => {
     ['the saved setting is not known yet', mention, () => { spies.preference = { level: 'all', isSaved: false }; }],
     ['the page is already open', mention, () => { spies.pathname = '/d1/files/p1'; }],
     ['the conversation is already open', message, () => { spies.pathname = '/dm/c1'; }],
-    ['the type is kept out of the bell', { ...mention, type: 'WALLET_CAP_ALERT' }, () => undefined],
   ])('silent when %s', async (given, notification, arrange) => {
     arrange();
     await arrive(notification);
