@@ -1,0 +1,119 @@
+/**
+ * /api/user/favorites against a real Postgres, with real sessions, CSRF tokens and the real
+ * permission rules (IMX-3.32): favorites hold only what the viewer can open.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { db } from '@pagespace/db/db';
+import { and, eq, inArray } from '@pagespace/db/operators';
+import { users } from '@pagespace/db/schema/auth';
+import { favorites, pages } from '@pagespace/db/schema/core';
+import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
+import { factories } from '@pagespace/db/test/factories';
+import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
+import { sessionService } from '@pagespace/lib/auth/session-service';
+import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
+import { ensureTestDb } from '@/test/ensure-test-db';
+import { GET, POST } from '../route';
+
+const APP_ORIGIN = 'http://localhost:3000';
+const URL = `${APP_ORIGIN}/api/user/favorites`;
+type Person = { id: string; headers: Record<string, string> };
+
+const seeded: string[] = [];
+let member: Person;
+let outsider: Person;
+let driveId: string;
+
+const person = async (): Promise<Person> => {
+  const user = await factories.createUser();
+  seeded.push(user.id);
+  const token = await sessionService.createSession({ userId: user.id, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
+  const claims = await sessionService.validateSession(token);
+  if (!claims) throw new Error('no session');
+  return {
+    id: user.id,
+    headers: {
+      cookie: `${COOKIE_CONFIG.session.name}=${token}`,
+      origin: APP_ORIGIN,
+      'content-type': 'application/json',
+      'x-csrf-token': generateCSRFToken(claims.sessionId),
+    },
+  };
+};
+
+beforeAll(async () => {
+  process.env.WEB_APP_URL = APP_ORIGIN;
+  await ensureTestDb();
+});
+afterAll(async () => {
+  if (seeded.length > 0) await db.delete(users).where(inArray(users.id, seeded));
+});
+beforeEach(async () => {
+  const owner = await factories.createUser();
+  seeded.push(owner.id);
+  member = await person();
+  outsider = await person();
+  driveId = (await factories.createDrive(owner.id, { name: 'Launch' })).id;
+  await factories.createDriveMember(driveId, member.id, { role: 'MEMBER', acceptedAt: new Date() });
+});
+
+const page = (title: string, isPrivate = false) => factories.createPage(driveId, { title, type: 'DOCUMENT', isPrivate });
+const add = async (who: Person, itemType: 'page' | 'drive', itemId: string) => {
+  const response = await POST(new Request(URL, { method: 'POST', headers: who.headers, body: JSON.stringify({ itemType, itemId }) }));
+  return { status: response.status, body: (await response.json()) as { error?: string } };
+};
+const listed = async (who: Person) => {
+  const response = await GET(new Request(URL, { headers: who.headers }));
+  expect(response.status).toBe(200);
+  const body = (await response.json()) as { favorites: { page?: { title: string }; drive?: { name: string } }[] };
+  return body.favorites.map((favorite) => favorite.page?.title ?? favorite.drive?.name);
+};
+const leaveDrive = () =>
+  db.delete(driveMembers).where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, member.id)));
+
+describe('/api/user/favorites — real Postgres', () => {
+  it('given a page and a drive the viewer can open, should add and list both', async () => {
+    const plan = await page('Plan');
+    expect([(await add(member, 'page', plan.id)).status, (await add(member, 'drive', driveId)).status]).toEqual([201, 201]);
+    expect(await listed(member)).toEqual(['Plan', 'Launch']);
+    expect((await add(member, 'page', plan.id)).status).toBe(409);
+  });
+
+  it('given an item the viewer cannot open, should answer as for one that does not exist, and add nothing', async () => {
+    const plan = await page('Plan');
+    const hidden = await page('Hidden', true);
+    expect(await add(outsider, 'page', plan.id)).toEqual(await add(outsider, 'page', 'no-such-page'));
+    expect(await add(outsider, 'drive', driveId)).toEqual(await add(outsider, 'drive', 'no-such-drive'));
+    expect((await add(member, 'page', hidden.id)).status).toBe(404);
+    expect(await db.select().from(favorites).where(inArray(favorites.userId, [member.id, outsider.id]))).toEqual([]);
+  });
+
+  it('given a favorite page whose access was removed, should leave it out, renamed or not', async () => {
+    const plan = await page('Plan', true);
+    await factories.createPagePermission(plan.id, member.id);
+    await add(member, 'page', plan.id);
+    await db.delete(pagePermissions).where(eq(pagePermissions.pageId, plan.id));
+    await db.update(pages).set({ title: 'Renamed' }).where(eq(pages.id, plan.id));
+    expect(await listed(member)).toEqual([]);
+    expect((await add(member, 'page', plan.id)).status).toBe(404);
+  });
+
+  it('given a drive the viewer left, should leave out the drive and its pages, and list them again on return', async () => {
+    await add(member, 'page', (await page('Plan')).id);
+    await add(member, 'drive', driveId);
+    await leaveDrive();
+    expect(await listed(member)).toEqual([]);
+    await factories.createDriveMember(driveId, member.id, { role: 'MEMBER', acceptedAt: new Date() });
+    expect(await listed(member)).toEqual(['Plan', 'Launch']);
+  });
+
+  it('given a page still shared after the viewer left its drive, should keep that page and the drive', async () => {
+    const shared = await page('Shared');
+    await factories.createPagePermission(shared.id, member.id);
+    await add(member, 'page', shared.id);
+    await add(member, 'page', (await page('Plan')).id);
+    await add(member, 'drive', driveId);
+    await leaveDrive();
+    expect(await listed(member)).toEqual(['Shared', 'Launch']);
+  });
+});

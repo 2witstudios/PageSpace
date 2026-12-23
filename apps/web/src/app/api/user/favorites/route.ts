@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { actorFromAuth } from '@/lib/auth/request-actor';
 import { db } from '@pagespace/db/db'
 import { eq, and, desc, asc } from '@pagespace/db/operators'
-import { favorites, pages, drives } from '@pagespace/db/schema/core';
+import { favorites } from '@pagespace/db/schema/core';
+import { getBatchPagePermissions, getDriveIdsForUser, getUserDriveAccess } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 
@@ -65,13 +67,17 @@ export async function GET(req: Request) {
       },
     });
 
+    const actor = actorFromAuth(auth);
+    const [pagePermissions, driveIds] = await Promise.all([
+      getBatchPagePermissions(actor, userFavorites.flatMap(fav => (fav.page ? [fav.page.id] : []))),
+      getDriveIdsForUser(actor, { includeUnlisted: true }),
+    ]);
+    const openDrives = new Set(driveIds);
+
     const items: FavoriteItem[] = userFavorites
-      .filter(fav => {
-        // Filter out favorites where the referenced item no longer exists
-        if (fav.itemType === 'page' && !fav.page) return false;
-        if (fav.itemType === 'drive' && !fav.drive) return false;
-        return true;
-      })
+      .filter(fav => fav.itemType === 'page'
+        ? fav.page && pagePermissions.get(fav.page.id)?.canView
+        : fav.drive && openDrives.has(fav.drive.id))
       .map(fav => ({
         id: fav.id,
         itemType: fav.itemType,
@@ -126,6 +132,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'itemType must be "page" or "drive"' }, { status: 400 });
     }
 
+    // One answer for no access and for no such item.
+    const actor = actorFromAuth(auth);
+    const canOpen = itemType === 'page'
+      ? (await getBatchPagePermissions(actor, [itemId])).get(itemId)?.canView
+      : await getUserDriveAccess(actor, itemId);
+    if (!canOpen) {
+      return NextResponse.json({ error: itemType === 'page' ? 'Page not found' : 'Drive not found' }, { status: 404 });
+    }
+
     // Check if already favorited
     const existing = await db.query.favorites.findFirst({
       where: and(
@@ -145,25 +160,6 @@ export async function POST(req: Request) {
       columns: { position: true },
     });
     const nextPosition = (maxPositionResult?.position ?? -1) + 1;
-
-    // Verify the item exists
-    if (itemType === 'page') {
-      const page = await db.query.pages.findFirst({
-        where: eq(pages.id, itemId),
-        columns: { id: true },
-      });
-      if (!page) {
-        return NextResponse.json({ error: 'Page not found' }, { status: 404 });
-      }
-    } else {
-      const drive = await db.query.drives.findFirst({
-        where: eq(drives.id, itemId),
-        columns: { id: true },
-      });
-      if (!drive) {
-        return NextResponse.json({ error: 'Drive not found' }, { status: 404 });
-      }
-    }
 
     const [newFavorite] = await db
       .insert(favorites)
