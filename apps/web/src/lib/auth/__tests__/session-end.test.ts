@@ -384,6 +384,24 @@ describe('when a different person signs in to the same page', () => {
     expect(localStorage.getItem('imago:tabs:d1')).toBeNull();
   });
 
+  it.each(['the same page', 'the page loaded anew'])('should start clean for the first person too, when another browser tab stored someone else before the session ended, on %s', async (where) => {
+    const freshPage = async () => {
+      vi.resetModules();
+      return (await import('@/stores/useAuthStore')).useAuthStore;
+    };
+    let store = await freshPage();
+    store.setState({ user: { id: 'u1', name: 'First', email: null }, isAuthenticated: true });
+    localStorage.setItem('ps-last-user-id', 'u2');
+    localStorage.setItem('imago:tabs:d2', 'the second person');
+    localStorage.setItem('tabs-storage', 'the second person');
+    store.getState().endSession();
+    if (where === 'the page loaded anew') store = await freshPage();
+    store.getState().setUser({ id: 'u1', name: 'First', email: null });
+    expect(localStorage.getItem('imago:tabs:d2')).toBeNull();
+    expect(localStorage.getItem('tabs-storage') ?? '').not.toContain('the second person');
+    expect(localStorage.getItem('ps-last-user-id')).toBe('u1');
+  });
+
   it('should reset the stores a new page restored, and keep the open tabs', async () => {
     localStorage.setItem('auth-storage', JSON.stringify({ state: { user: { id: 'u1', name: 'First' }, isAuthenticated: true }, version: 0 }));
     localStorage.setItem('drive-storage', 'Plans');

@@ -563,6 +563,7 @@ describe('useSigninRecovery', () => {
     } finally {
       vi.useRealTimers();
     }
+    expect(endSession).toHaveBeenCalledTimes(1);
   });
 
   it('completes recovery under React StrictMode (does not get stuck on loading)', async () => {

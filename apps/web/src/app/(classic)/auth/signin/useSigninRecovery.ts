@@ -142,7 +142,8 @@ export function useSigninRecovery(
       if (cancelled) return;
       cancelled = true;
       navigationCookieRequest.abort();
-      // Nobody is signed in: reset the client now, not at the next sign-in. Open tabs are kept.
+      // The form is shown when there is no session, or none could be confirmed in time. Either way the client
+      // is reset now, not at the next sign-in. Open tabs are kept.
       useAuthStore.getState().endSession();
       setRecovering(false);
     };

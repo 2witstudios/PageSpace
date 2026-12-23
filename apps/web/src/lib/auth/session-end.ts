@@ -2,7 +2,7 @@
  * One place for what the client forgets when a session ends or a different person signs in. A store that
  * keeps a person's data registers its reset here, and nothing else has to know the list.
  */
-import { clearStoresIfUserChanged, LAST_USER_KEY, removeKeysWithPrefixes } from './clear-user-stores';
+import { clearStoresIfUserChanged, removeKeysWithPrefixes } from './clear-user-stores';
 
 /** Persisted lists that name things. Removed by key too: a store this page never loaded has no reset to run. */
 const LIST_KEYS = ['drive-storage', 'favorites-storage', 'pagespace:sidebar:selectedAgentData'] as const;
@@ -62,8 +62,9 @@ export function runSessionEnd(restoredUserId: string | null): void {
   shownUserId ??= restoredUserId;
   if (!shownUserId) return;
   try {
-    // Stored too: signing in again loads the page anew, and another browser tab may have stored someone else since.
-    window.localStorage.setItem(LAST_USER_KEY, shownUserId);
+    // Stored too, as signing in again loads the page anew. When another browser tab stored someone else since, this
+    // also clears what is stored for them: once their id is replaced, the next sign-in could not tell it isn't theirs.
+    clearStoresIfUserChanged(shownUserId);
   } catch {
     // Storage can be blocked or full; then this page still knows until it is reloaded.
   }
