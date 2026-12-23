@@ -6,7 +6,7 @@ import { useSWRConfig } from 'swr';
 import { useTheme } from '@/imago/retained-adapters/theme';
 import { Button } from '@/imago/retained/components/ui/button';
 import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
-import { XCircle, Loader2, X } from 'lucide-react';
+import { XCircle, Loader2 } from 'lucide-react';
 import { fetchWithAuth, post, getCachedCSRFToken } from '@/imago/retained/lib/auth/auth-fetch';
 import { StripeProvider } from '@/imago/retained/components/billing/StripeProvider';
 import { EmbeddedCheckoutForm } from '@/imago/retained/components/billing/EmbeddedCheckoutForm';
@@ -489,7 +489,7 @@ function PlanPageContent() {
             disabled={checkoutPlan !== null}
             onClick={() => { setPendingPromo(null); setPromoFromAddress(false); }}
           >
-            <X className="size-4" aria-hidden />
+            <XCircle className="size-4" aria-hidden />
           </Button>
         </div>
       ) : (
