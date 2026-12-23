@@ -74,13 +74,13 @@ export const isSpendSkip = (error: string | null | undefined): boolean => runRef
  * A trigger's last run, when it was skipped for spend or a departed creator (SPEND-6): why, in the
  * one skip copy, instead of the raw run error. Renders nothing for any other error.
  */
-export function AutomationSkipNote({ error, driveId, creatorId = null, className }: { error: string | null | undefined; driveId: string | null; creatorId?: string | null; className?: string }) {
+export function AutomationSkipNote({ error, driveId, creatorId = null }: { error: string | null | undefined; driveId: string | null; creatorId?: string | null }) {
   const context = useAutomationSpendContext(driveId);
   const reason = runRefusedReason(error);
   if (!context || !reason) return null;
   const name = creatorId ? context.creatorNames[creatorId] ?? null : null;
   return (
-    <p data-testid="automation-skip-note" className={className ?? 'text-xs text-muted-foreground'}>
+    <p data-testid="automation-skip-note" className="text-xs text-muted-foreground">
       {automationSkipCopy({ reason, walletLabel: context.walletLabel, creatorName: name, orgName: context.orgName })}
     </p>
   );
