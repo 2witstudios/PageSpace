@@ -40,7 +40,7 @@ const browserFor = async (browser: Browser, baseURL: string): Promise<Page> => {
   return page;
 };
 
-/** The owner's browser, and the two ways they take access away. */
+/** The owner's browser, and the ways they take access away. */
 const asOwner = async (browser: Browser, baseURL: string) => {
   const page = await browserFor(browser, baseURL);
   await signIn(page, owner, imagoPath(owner.homeDriveId, 'files'));
@@ -58,6 +58,7 @@ const asOwner = async (browser: Browser, baseURL: string) => {
   };
   return {
     removeMember: () => remove(`/api/drives/${driveId}/members/${member.id}`),
+    trashDrive: () => remove(`/api/drives/${driveId}`),
     revokePage: (pageId: string) => remove(`/api/pages/${pageId}/permissions`, { userId: member.id }),
   };
 };
@@ -123,6 +124,20 @@ test('removed from the open drive: told, moved out, and the unsaved text can be 
   await page.getByRole('button', { name: 'Copy text', exact: true }).click();
   await says(page, 'Text copied');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Ship it. On Friday.');
+  await watched.neverReloaded();
+});
+
+test('the open drive moved to the trash: told it is gone, and moved out', async ({ browser, baseURL }) => {
+  await addDriveMember(driveId, member.id);
+  const host = await asOwner(browser, baseURL!);
+  const watched = await asMember(browser, baseURL!, planPath(), [plan.id]);
+  const { page } = watched;
+
+  await host.trashDrive();
+
+  await says(page, '“Launch” is no longer available');
+  await page.waitForURL((url) => !url.pathname.includes(driveId), { timeout: LIVE });
+  await expect(page.getByText('Ship it.')).toHaveCount(0);
   await watched.neverReloaded();
 });
 

@@ -79,6 +79,16 @@ const isRefusal = (error: unknown): error is ApiError =>
 const homeAddress = (homeDriveId: string | null): string =>
   homeDriveId === null ? '/' : withAllDrives(`/${encodeURIComponent(homeDriveId)}`, true);
 
+/** Refused to the viewer, or gone for everyone: deleted, or in the trash. */
+type Loss = 'refused' | 'unavailable';
+
+const lossOf = (refusal: ApiError): Loss => (refusal.status === 404 ? 'unavailable' : 'refused');
+
+const lossMessage = (name: string | null, loss: Loss, kind: 'drive' | 'page'): string =>
+  loss === 'unavailable'
+    ? `${quoted(name, `This ${kind}`)} is no longer available`
+    : `You no longer have access to ${quoted(name, `this ${kind}`)}`;
+
 /** Says that a page's text was not saved, and stays until it is dismissed or the text is copied. */
 const sayUnsaved = (pageId: string, name: string | null, text: string | null, why?: string) => {
   const id = `unsaved:${pageId}`;
@@ -186,10 +196,9 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
     discardDocument(pageId);
   };
 
-  const loseDrive = (driveId: string) => {
+  const loseDrive = (driveId: string, name: string | null, loss: Loss) => {
     markLost(driveId);
-    const name = quoted(textOf(entryOf(loaded(DRIVES), driveId), 'name'), 'this drive');
-    toast.error(`You no longer have access to ${name}`, { id: `access-revoked:${driveId}` });
+    toast.error(lossMessage(name, loss, 'drive'), { id: `access-revoked:${driveId}` });
     for (const pageId of new Set([...latest.current.openPageIds, ...unsavedPageIds()])) {
       if (driveOf(pageId) === driveId) releaseDocument(pageId);
     }
@@ -215,29 +224,34 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
   /**
    * Asks which drives the viewer has, handles each of `driveIds` that is gone, and returns those.
    * The list also leaves out a drive whose organization wants a new sign-in, without saying so;
-   * only the drive's own answer tells that from a loss.
+   * only the drive's own answer tells that from a loss. A drive in the trash still answers.
    */
   const checkDrives = async (driveIds: readonly string[]): Promise<readonly string[]> => {
+    // Read first: a deleted drive also has the list read again, which can drop its name meanwhile.
+    const before = loaded(DRIVES);
     const drives = await client.apiFetch<unknown>(DRIVES).catch(() => undefined);
     if (!Array.isArray(drives)) return [];
     const missing = driveIds.filter((id) => entryOf(drives, id) === undefined);
-    const refused = await Promise.all(
-      missing.map((id) => client.apiFetch(driveKey(id)).then(() => false, isRefusal)),
-    );
-    const gone = missing.filter((_, index) => refused[index]);
-    for (const id of gone) if (!isHandled(id, entryOf(loaded(DRIVES), id))) loseDrive(id);
+    const losses = new Map<string, Loss>();
+    await Promise.all(missing.map(async (id) => {
+      try {
+        const drive = await client.apiFetch<unknown>(driveKey(id));
+        if (isRecord(drive) && drive.isTrashed === true) losses.set(id, 'unavailable');
+      } catch (error) {
+        if (isRefusal(error)) losses.set(id, lossOf(error));
+      }
+    }));
     // One that is missing but not gone stays listed, so the shell keeps showing it.
-    if (gone.length === missing.length) void mutate(DRIVES, drives, { revalidate: false });
-    return gone;
+    const held = missing.filter((id) => !losses.has(id)).map((id) => entryOf(before, id)).filter((entry) => entry !== undefined);
+    for (const [id, loss] of losses) if (!isHandled(id, entryOf(loaded(DRIVES), id))) loseDrive(id, textOf(entryOf(before, id), 'name'), loss);
+    void mutate(DRIVES, [...drives, ...held], { revalidate: false });
+    return [...losses.keys()];
   };
 
-  const losePage = (pageId: string, driveId: string | null, status: number) => {
+  const losePage = (pageId: string, driveId: string | null, loss: Loss) => {
     markLost(pageId);
     const name = textOf(loaded(pageKey(pageId)), 'title');
-    toast.error(
-      status === 404 ? `${name === null ? 'This page' : quoted(name, '')} is no longer available` : `You no longer have access to ${quoted(name, 'this page')}`,
-      { id: `access-revoked:${pageId}` },
-    );
+    toast.error(lossMessage(name, loss, 'page'), { id: `access-revoked:${pageId}` });
     releaseDocument(pageId);
     const { stage: open, homeDriveId: home } = latest.current;
     if (open.object?.kind === 'page' && open.object.pageId === pageId) router.replace(sectionPath(open, home));
@@ -258,7 +272,7 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
         if (!isRefusal(error)) return;
         // The page may have been all the viewer had of its drive, or the drive may be what went.
         const gone = driveId === null ? [] : await checkDrives([driveId]);
-        if (gone.length === 0) losePage(pageId, driveId, error.status);
+        if (gone.length === 0) losePage(pageId, driveId, lossOf(error));
         return;
       } finally {
         if (refusedSaves.current.delete(pageId)) {

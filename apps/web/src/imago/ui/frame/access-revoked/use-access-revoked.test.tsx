@@ -44,7 +44,7 @@ const DIARY = { id: 'page-9', title: 'Diary', type: 'DOCUMENT', driveId: 'home-1
 const PAGES = [PLAN, NOTES, DIARY];
 
 /** The server: what the viewer has now. Every question the hook asks is answered from here. */
-const server = { drives: [HOME, LAUNCH], pages: PAGES, failure: null as Error | null, driveFailure: null as Error | null, asked: [] as string[] };
+const server = { drives: [HOME, LAUNCH], pages: PAGES, failure: null as Error | null, driveFailure: null as Error | null, trashed: [] as object[], asked: [] as string[] };
 
 const answer = async (path: string): Promise<unknown> => {
   server.asked.push(path);
@@ -52,7 +52,7 @@ const answer = async (path: string): Promise<unknown> => {
   if (path === '/api/drives') return server.drives;
   const [, , , id, sub] = path.split('/');
   if (path.startsWith('/api/drives/') && sub === undefined) {
-    const drive = server.drives.find((entry) => entry.id === id);
+    const drive = [...server.drives, ...server.trashed].find((entry) => 'id' in entry && entry.id === id);
     if (drive === undefined) throw server.driveFailure ?? new ApiError({ status: 403, code: null, message: 'Access denied' });
     return drive;
   }
@@ -79,8 +79,11 @@ const open = async (pathname: string, views: readonly string[] = ['page-1']) => 
   const stage = stageFor(pathname);
   const lists = ['/api/drives', '/api/drives/drive-1/pages', '/api/user/favorites'];
   const seen: Record<string, unknown> = {};
+  let refresh = async (): Promise<unknown> => undefined;
   const View = ({ path }: { path: string }): ReactElement | null => {
-    seen[path] = useSWR<unknown>(path).data;
+    const read = useSWR<unknown>(path);
+    seen[path] = read.data;
+    if (path === '/api/drives') refresh = () => read.mutate();
     return null;
   };
   const Probe = () => {
@@ -106,7 +109,8 @@ const open = async (pathname: string, views: readonly string[] = ['page-1']) => 
     await settle();
   };
   const rooms = () => realtime.live().flatMap((socket) => socket.emitted).map(([event, id]) => `${String(event)} ${String(id)}`);
-  return { revoke, realtime, rooms, reads, shown: (path: string) => seen[path] };
+  const refreshDrives = () => act(async () => void (await refresh()));
+  return { revoke, realtime, rooms, reads, refreshDrives, shown: (path: string) => seen[path] };
 };
 
 const type = (pageId: string, content: string) => {
@@ -130,7 +134,7 @@ const LOST_PLAN = 'You no longer have access to “Plan”';
 beforeEach(() => {
   vi.clearAllMocks();
   seams.apiFetch.mockImplementation(answer);
-  Object.assign(server, { drives: [HOME, LAUNCH], pages: PAGES, failure: null, driveFailure: null, asked: [] });
+  Object.assign(server, { drives: [HOME, LAUNCH], pages: PAGES, failure: null, driveFailure: null, trashed: [], asked: [] });
   useDocumentManagerStore.getState().clearAllDocuments();
   setUiState(createInitialState());
   useRetainedChatSelection.getState().select(null);
@@ -296,6 +300,63 @@ describe('useAccessRevoked()', () => {
       should: 'not take it for lost access: the page, its unsaved text and the place stay',
       actual: [messages(), places(), view.shown('/api/pages/page-1'), useDocumentManagerStore.getState().documents.get('page-1')?.isDirty],
       expected: [[], [], PLAN, true],
+    });
+  });
+
+  test('a drive moved to the trash', async () => {
+    const view = await open('/drive-1/files/page-1');
+    // The list drops it, but asked for by name it still answers, and so do its pages.
+    server.drives = [HOME];
+    server.trashed = [{ ...LAUNCH, isTrashed: true }];
+    await view.revoke(removed('drive:drive-1', { driveId: 'drive-1' }));
+    assert({
+      given: 'the open drive trashed by someone else',
+      should: 'say it is no longer available and go to the Home drive',
+      actual: [messages(), places(), view.shown('/api/drives')],
+      expected: [['“Launch” is no longer available'], [HOME_ADDRESS], [HOME]],
+    });
+  });
+
+  test('a drive whose list was read again during the check', async () => {
+    const view = await open('/drive-1/files/page-1');
+    server.drives = [HOME];
+    server.trashed = [{ ...LAUNCH, isTrashed: true }];
+    let answerDrive = (): void => {};
+    seams.apiFetch.mockImplementation((path: string) =>
+      path === '/api/drives/drive-1' ? new Promise((resolve) => { answerDrive = () => resolve(answer(path)); }) : answer(path));
+    await view.revoke(removed('drive:drive-1', { driveId: 'drive-1' }));
+    await view.refreshDrives();
+    const unlisted = view.shown('/api/drives');
+    answerDrive();
+    await settle();
+    assert({
+      given: 'the refetch dropping the drive before the check ends',
+      should: 'still name it',
+      actual: [unlisted, messages()],
+      expected: [[HOME], ['“Launch” is no longer available']],
+    });
+  });
+
+  test('one drive lost and another waiting for a sign-in', async () => {
+    const DOCS = { id: 'drive-2', name: 'Docs', kind: 'STANDARD' };
+    const SPEC = { id: 'page-3', title: 'Spec', type: 'DOCUMENT', driveId: 'drive-2' };
+    server.drives = [HOME, LAUNCH, DOCS];
+    server.pages = [...PAGES, SPEC];
+    const view = await open('/home-1/files', ['page-1', 'page-3']);
+    takeDrive('drive-1');
+    server.drives = [HOME];
+    seams.apiFetch.mockImplementation(async (path: string) => {
+      if (path === '/api/drives/drive-2') throw new ApiError({ status: 403, code: 'org_reauthentication_required', message: 'Sign in' });
+      return answer(path);
+    });
+    view.realtime.emit('disconnect', 'transport close');
+    view.realtime.emit('connect');
+    await settle();
+    assert({
+      given: 'both missing from the list when the connection returns',
+      should: 'report and unlist only the lost one',
+      actual: [messages(), view.shown('/api/drives')],
+      expected: [[LOST_LAUNCH], [HOME, DOCS]],
     });
   });
 
