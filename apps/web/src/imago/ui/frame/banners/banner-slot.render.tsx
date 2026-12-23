@@ -3,7 +3,7 @@ import { cn } from '../../cn';
 import type { Banner, BannerTone } from './banner-registry';
 
 /** The 36px strip above the tab bar: the control height token, a hairline under it, no shadow. On a phone it grows to fit the whole message. */
-const bannerClass = 'flex h-control flex-none items-center gap-3 overflow-hidden border-b px-4 text-xs phone:h-auto phone:min-h-control phone:py-2';
+const bannerClass = 'flex h-control flex-none items-center gap-3 overflow-hidden border-b px-4 text-xs phone:h-auto phone:min-h-control phone:py-1';
 
 const toneClass: Readonly<Record<BannerTone, string>> = {
   warning: 'border-status-warning/30 bg-status-warning/10 text-status-warning-ink',
@@ -13,7 +13,7 @@ const toneClass: Readonly<Record<BannerTone, string>> = {
 
 /** A banner's inline action, as a text button. */
 export const bannerActionClass =
-  'flex-none cursor-pointer rounded-md px-2 py-1 font-medium text-ink hover:bg-surface-overlay phone:min-h-11 phone:px-3';
+  'flex-none cursor-pointer rounded-md px-2 py-1 font-medium text-ink hover:bg-surface-overlay phone:min-h-phone-hit phone:px-3';
 
 /** The slot's markup for the banner it shows, or nothing when no banner applies. */
 export function renderBannerSlot(banner: Banner | null): ReactNode {
