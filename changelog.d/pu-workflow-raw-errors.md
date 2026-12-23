@@ -1,0 +1,3 @@
+- **A refused manual run no longer blames the wrong person.** If you press Run on a workflow and reach your own cap, its last run no longer says the workflow's creator reached theirs.
+- **Clearer reasons when an automation doesn't run.** A workflow stopped by an organization's model policy, or by an OpenRouter key that can't be used, now says so. Skipped runs give their reason in a sentence, and the workflow list says "Skipped" instead of "Cancelled".
+- **Webhook and trigger failures are in plain words.** "Last delivery failed" now says what went wrong in a sentence, and triggers no longer return raw error text.

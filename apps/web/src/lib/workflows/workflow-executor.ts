@@ -37,6 +37,7 @@ import { workflowRunSteps } from '@pagespace/db/schema/workflow-run-steps'
 import type { WorkflowStep, WorkflowToolStep } from '@pagespace/db/schema/workflows'
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { redactDbError } from '@pagespace/lib/logging/db-error-redaction';
 import { MAX_WORKFLOW_STEPS, hasAiStep, resolveSteps } from './core/step-plan';
 import { resolveStepArgs } from './core/resolve-step-args';
 import { applyImplicitStepArgs } from './core/implicit-step-args';
@@ -47,7 +48,7 @@ import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
 import { agentsAutonomousDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import { readWorkflowOwnership } from '@pagespace/lib/organizations/automation-ownership';
-import { claimedRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { AUTOMATION_UNRESERVED_ERROR, claimedRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 import { type AccessActor, automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import type { GateReason } from '@pagespace/lib/billing/credit-core';
 import {
@@ -319,7 +320,7 @@ export async function executeWorkflow(
       })) {
         // SPEND-6, fail closed: with no reserved drive wallet this run's usage would settle
         // on the recorded person's personal root (consumeCredits' fallback). Skip instead.
-        result = { success: false, skipped: true, durationMs: Date.now() - startTime, error: 'AI credit gate denied: no drive wallet reserved for this automation' };
+        result = { success: false, skipped: true, durationMs: Date.now() - startTime, error: AUTOMATION_UNRESERVED_ERROR };
       } else {
         // SPEND-10: a run no person is present for is listed as this workflow on the drive's spend.
         const automationRef = automationRefFor(creditSpend.spend, input.workflowId);
@@ -1154,7 +1155,7 @@ async function runExecution(
 
     loggers.api.error('Workflow execution failed', {
       workflowId: input.workflowId,
-      error: errorMessage,
+      ...redactDbError(error),
       durationMs,
     });
 

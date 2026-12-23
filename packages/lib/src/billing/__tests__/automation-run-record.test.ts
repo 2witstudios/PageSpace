@@ -47,6 +47,11 @@ describe('automationRunState: what a workflow or trigger row shows', () => {
       .toEqual({ kind: 'skipped', reason: 'source_cap_reached' });
   });
 
+  it('SPEND-6 (partial) a run refused without a named source shows as skipped too', () => {
+    expect(automationRunState({ ownerLeftAt: null, lastRunStatus: 'cancelled', lastRunError: 'AI credit gate denied: out_of_credits' }))
+      .toEqual({ kind: 'skipped', reason: 'out_of_credits' });
+  });
+
   it('SPEND-6 (partial) any other run is its plain status', () => {
     expect(automationRunState({ ownerLeftAt: null, lastRunStatus: 'error', lastRunError: 'Model timed out' })).toEqual({ kind: 'normal' });
     expect(automationRunState({ ownerLeftAt: null, lastRunStatus: null, lastRunError: null })).toEqual({ kind: 'normal' });

@@ -1106,6 +1106,18 @@ describe('executeWorkflow', () => {
     expect(Object.keys(calls[0][1] as object)).toEqual(['runId']);
   });
 
+  test('logs a run that threw without the message, which can hold a query and its values', async () => {
+    setupSelectChain([mockAgent], [mockDrive]);
+    vi.mocked(generateText).mockRejectedValueOnce(new Error('Failed query: select 1 params: Salaries 2027'));
+
+    const result = await executeWorkflow(createInputFixture());
+
+    expect(result.error).toContain('Salaries 2027');
+    const calls = vi.mocked(loggers.api.error).mock.calls;
+    expect(calls.map(([message]) => message)).toContain('Workflow execution failed');
+    expect(JSON.stringify(calls)).not.toContain('Salaries 2027');
+  });
+
   test('surfaces a finalizeError on the result when the end-of-run UPDATE fails', async () => {
     setupSelectChain([mockAgent], [mockDrive]);
     // Simulate a transient DB failure on the finalize UPDATE.

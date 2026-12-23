@@ -233,6 +233,7 @@ describe('GET /api/workflows', () => {
       {
         workflow: { id: 'wf_1', name: 'Daily Report', driveId: mockDriveId },
         lastRunStatus: 'success',
+        lastRunSource: 'manual',
         lastRunStartedAt: startedAt,
         lastRunEndedAt: endedAt,
         lastRunError: null,
@@ -265,6 +266,7 @@ describe('GET /api/workflows', () => {
       driveId: mockDriveId,
       lastRun: {
         status: 'success',
+        pressedByHand: true,
         startedAt: startedAt.toISOString(),
         endedAt: endedAt.toISOString(),
         error: null,

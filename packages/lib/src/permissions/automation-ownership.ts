@@ -49,7 +49,19 @@ export function automationRunOwner(automation: AutomationOwnership): AutomationR
 export const AUTOMATION_OWNER_CHANGED_ERROR =
   'Automation skipped: owner_changed (it was reassigned after this run was scheduled; its next run is the new owner\'s)';
 
-export type ClaimedRunOwner = AutomationRunOwner | { runs: false; reason: 'owner_changed'; error: string };
+/** The run error when a run that needs a model has no drive wallet reserved for it (SPEND-6, fail closed). */
+export const AUTOMATION_UNRESERVED_ERROR = 'AI credit gate denied: no drive wallet reserved for this automation';
+
+export type AutomationSkipCode = typeof AUTOMATION_OWNER_LEFT_CODE | 'owner_changed' | 'wallet_unreserved';
+
+/** Every internal text a skipped run can store. A new one belongs here, so that whoever shows it must word it. */
+export const AUTOMATION_SKIP_ERRORS: Record<AutomationSkipCode, string> = {
+  owner_left: AUTOMATION_OWNER_LEFT_ERROR,
+  owner_changed: AUTOMATION_OWNER_CHANGED_ERROR,
+  wallet_unreserved: AUTOMATION_UNRESERVED_ERROR,
+};
+
+export type ClaimedRunOwner = AutomationRunOwner | { runs: false; reason: Extract<AutomationSkipCode, 'owner_changed'>; error: string };
 
 /**
  * The owner a CLAIMED run may proceed as (review #2831 P2-2): the workflow's owner read fresh at claim time

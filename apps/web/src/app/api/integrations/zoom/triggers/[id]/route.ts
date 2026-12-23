@@ -8,6 +8,7 @@ import { isOnPrem } from '@pagespace/lib/deployment-mode';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { publicTrigger } from '@/lib/workflows/run-error-text';
 
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
 
@@ -66,7 +67,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       resourceId: id,
       details: { operation: 'toggle', isEnabled: validation.data.isEnabled },
     });
-    return NextResponse.json({ trigger });
+    return NextResponse.json({ trigger: publicTrigger(trigger) });
   } catch (error) {
     loggers.api.error('Error updating Zoom webhook trigger', error as Error);
     return NextResponse.json({ error: 'Failed to update trigger' }, { status: 500 });

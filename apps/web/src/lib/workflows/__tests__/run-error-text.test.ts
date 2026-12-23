@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { MODEL_ENTITLEMENT_MESSAGES } from '@/lib/ai/core/model-entitlement';
+import { BYOK_UNAVAILABLE_MESSAGE } from '@/lib/ai/core/byok-responses';
+import { AGENTS_AUTONOMOUS_REFUSED, modelDecision } from '@pagespace/lib/organizations/org-action-decisions';
+import { DEFAULT_ORG_POLICIES } from '@pagespace/lib/organizations/policies-core';
+import { AUTOMATION_SKIP_ERRORS } from '@pagespace/lib/permissions/automation-ownership';
 import { runErrorText } from '../run-error-text';
 
 const FAILED = "This run didn't finish because something went wrong.";
+const SKIPPED = 'This run was skipped.';
 
 describe('runErrorText', () => {
   it('should replace provider, database and other raw text of a failed run', () => {
@@ -42,8 +47,34 @@ describe('runErrorText', () => {
     expect(runErrorText('error', 'AI credit gate denied: source_refused (/etc/secret)')).toBe(FAILED);
   });
 
-  it('should keep the text of a skipped run, which is always written here', () => {
-    expect(runErrorText('cancelled', 'Agents may not run on their own in this organization.')).toBe('Agents may not run on their own in this organization.');
+  it("should say that an organization's policy stopped the model, or that a personal key can't be used", () => {
+    for (const policies of [{ ...DEFAULT_ORG_POLICIES, providerAllowlist: [] }, { ...DEFAULT_ORG_POLICIES, modelAllowlist: [] }]) {
+      const decision = modelDecision(policies, { provider: 'p', modelId: 'm' });
+      if (decision.ok) throw new Error('the policy should refuse');
+      expect(runErrorText('error', `AI provider error: ${decision.message}`)).toBe(decision.message);
+      expect(runErrorText('error', `step 2 (ai): AI provider error: ${decision.message}`)).toBe(`Step 2 didn't finish. ${decision.message}`);
+    }
+    expect(runErrorText('error', `AI provider error: ${BYOK_UNAVAILABLE_MESSAGE}`)).toBe("Its creator's own OpenRouter key is switched on, but it can't be used right now.");
+  });
+
+  it('should have its own sentence for every internal text a skipped run stores, so a new one needs one too', () => {
+    const sentences = Object.values(AUTOMATION_SKIP_ERRORS).map((stored) => runErrorText('cancelled', stored));
+    expect(new Set(sentences).size).toBe(sentences.length);
+    for (const sentence of sentences) {
+      expect(sentence).not.toBe(SKIPPED);
+      expect(sentence).toMatch(/^[A-Z].*\.$/);
+      expect(sentence).not.toMatch(/[a-z]_[a-z]|credit gate|Automation skipped/);
+    }
+  });
+
+  it("should keep the policy sentence of a run agents may not start, and never show a skipped run's unknown text", () => {
+    expect(runErrorText('cancelled', AGENTS_AUTONOMOUS_REFUSED)).toBe(AGENTS_AUTONOMOUS_REFUSED);
+    expect(runErrorText('cancelled', 'Automation skipped: brand_new_code (someone added this)')).toBe(SKIPPED);
+  });
+
+  it('should keep why a task trigger was turned off, which stores no status', () => {
+    expect(runErrorText('error', 'Disabled by user')).toBe('Disabled by user');
+    expect(runErrorText('error', 'Task completed before due date')).toBe('Task completed before due date');
   });
 
   it('should have nothing to say about a run with no error', () => {

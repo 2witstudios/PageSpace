@@ -33,7 +33,7 @@ describe('lastRunLabel() and lastRunTone()', () => {
         'Success', 'success',
         'Failed', 'danger',
         'Running', 'running',
-        'Cancelled', 'neutral',
+        'Skipped', 'neutral',
       ],
     });
   });

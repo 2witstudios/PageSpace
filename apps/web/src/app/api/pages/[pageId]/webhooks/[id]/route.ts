@@ -3,7 +3,7 @@ import { z } from 'zod/v4';
 import { db } from '@pagespace/db/db';
 import { and, eq } from '@pagespace/db/operators';
 import { pageWebhooks } from '@pagespace/db/schema/page-webhooks';
-import { WEBHOOK_USERNAME_MAX_LENGTH } from '@pagespace/lib/services/page-webhook-core';
+import { WEBHOOK_USERNAME_MAX_LENGTH, webhookFireErrorText } from '@pagespace/lib/services/page-webhook-core';
 import { AUTOMATION_OWNER_LEFT_CODE, AUTOMATION_OWNER_LEFT_ERROR } from '@pagespace/lib/permissions/automation-ownership';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -19,7 +19,7 @@ const patchSchema = z.object({
 
 function toPublicWebhook(row: typeof pageWebhooks.$inferSelect) {
   const { webhookSecretEncrypted: _webhookSecretEncrypted, ...publicRow } = row;
-  return publicRow;
+  return { ...publicRow, lastFireError: webhookFireErrorText(row.lastFireError) };
 }
 
 async function findOwnedWebhook(pageId: string, id: string) {
