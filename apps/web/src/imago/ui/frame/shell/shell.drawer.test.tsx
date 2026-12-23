@@ -24,7 +24,7 @@ vi.mock('@/imago/ui/components/theme-switcher/theme-switcher', () => ({ ThemeSwi
 vi.mock('@/imago/ui/components/text-size-switcher/text-size-switcher', () => ({ TextSizeSwitcher: () => null }));
 vi.mock('@/imago/retained/components/layout/navbar/DriveSwitcherDialog', () => ({ default: () => null }));
 // The drive list the panes read: both drives, page creation allowed.
-vi.mock('@/imago/retained/hooks/useDrive', () => {
+vi.mock('@/hooks/useDrive', () => {
   const state = { drives: [{ id: 'home-1', name: 'Home' }, { id: 'drive-1', name: 'Alpha' }], fetchDrives: async () => {} };
   return { useDriveStore: <T,>(selector: (value: typeof state) => T): T => selector(state) };
 });

@@ -4,10 +4,10 @@ import { useCallback, useMemo } from "react";
 import { useRouter } from "@/imago/routing/navigation";
 
 import { groupPickerDrives, type PickerGroup } from "@pagespace/lib/organizations/drive-picker-groups";
-import { useDriveStore, type Drive } from "@/imago/retained/hooks/useDrive";
-import { useMyOrganizations } from "@/imago/retained/hooks/useMyOrganizations";
+import { useDriveStore, type Drive } from "@/hooks/useDrive";
+import { useMyOrganizations } from "@/hooks/useMyOrganizations";
 import { useFavorites } from "@/imago/retained/hooks/useFavorites";
-import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch";
+import { fetchWithAuth } from "@/lib/auth/auth-fetch";
 import { switchScopeHref } from "@/imago/ui/frame/drives/drives";
 import { useHomeDriveId } from "@/imago/ui/frame/drives/home-drive-context";
 import { useRouteAddress } from "@/imago/ui/frame/drives/use-section-scope";

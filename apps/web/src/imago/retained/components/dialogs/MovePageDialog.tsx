@@ -9,21 +9,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/imago/retained/components/ui/dialog";
-import { Button } from "@/imago/retained/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/imago/retained/components/ui/select";
-import { Label } from "@/imago/retained/components/ui/label";
+} from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
 import { Loader2, FolderInput, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
-import { useDriveStore, Drive } from "@/imago/retained/hooks/useDrive";
-import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch";
-import { SelectedPageInfo } from "@/imago/retained/stores/useMultiSelectStore";
-import { cn } from "@/imago/retained/lib/utils";
+import { useDriveStore, Drive } from "@/hooks/useDrive";
+import { fetchWithAuth } from "@/lib/auth/auth-fetch";
+import { SelectedPageInfo } from "@/stores/useMultiSelectStore";
+import { cn } from "@/lib/utils";
 
 interface TreeNode {
   id: string;

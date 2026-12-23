@@ -1,4 +1,4 @@
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 
 /** A GET against the web API through the shared authenticated fetch; a non-OK status throws. */
 export async function fetchCalendarJson<T>(url: string): Promise<T> {

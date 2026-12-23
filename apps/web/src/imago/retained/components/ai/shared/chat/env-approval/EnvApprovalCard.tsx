@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { cn } from '@/imago/retained/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 import { useAskUserAnswerContext } from '../ask-user/AskUserAnswerContext';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { describeSensitiveWrite, type SensitiveWriteReason } from '@pagespace/lib/env-bridge/classify-write';
 import { describeAlwaysAskCommand, type AlwaysAskCommandReason } from '@pagespace/lib/env-bridge/always-ask';
 import { ACCESS_LEVEL_LABELS, type AccessLevel } from '@pagespace/lib/env-bridge/access-level';

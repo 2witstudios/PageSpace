@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { ImageOff, Loader2 } from 'lucide-react';
 import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 

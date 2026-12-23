@@ -1,15 +1,15 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/imago/retained/components/ui/select';
+} from '@/components/ui/select';
 import {
   Table,
   TableBody,
@@ -17,9 +17,9 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@/imago/retained/components/ui/table';
+} from '@/components/ui/table';
 import { ChevronLeft, ChevronRight, AlertCircle } from 'lucide-react';
-import { useIntegrationAuditLogs, useDriveConnections } from '@/imago/retained/hooks/useIntegrations';
+import { useIntegrationAuditLogs, useDriveConnections } from '@/hooks/useIntegrations';
 import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 interface IntegrationAuditLogProps {

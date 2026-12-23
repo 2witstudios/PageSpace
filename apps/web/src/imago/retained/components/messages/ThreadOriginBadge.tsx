@@ -1,7 +1,7 @@
 'use client';
 
 import { MessageSquareReply } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 
 interface ThreadOriginBadgeProps {
   onOpenThread?: () => void;

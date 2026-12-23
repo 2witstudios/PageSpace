@@ -2,8 +2,8 @@
 
 import { useEffect } from 'react';
 import { useRouter } from '@/imago/routing/navigation';
-import { isNativeApp } from '@/imago/retained/lib/capacitor-bridge';
-import { openExternalUrl } from '@/imago/retained/lib/navigation/app-navigation';
+import { isNativeApp } from '@/lib/capacitor-bridge';
+import { openExternalUrl } from '@/lib/navigation/app-navigation';
 import { nativeLinkAction } from './native-links';
 
 /**

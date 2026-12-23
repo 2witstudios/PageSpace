@@ -3,21 +3,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useRouter, useSearchParams } from '@/imago/retained-adapters/navigation';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Label } from '@/imago/retained/components/ui/label';
+import { useDriveStore } from '@/hooks/useDrive';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/imago/retained/components/ui/select';
+} from '@/components/ui/select';
 import { toast } from 'sonner';
 import { Loader2, Plus } from 'lucide-react';
 import useSWR from 'swr';
-import { fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, post } from '@/lib/auth/auth-fetch';
 import { SettingsGroup, SettingsScreen, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { BackupRow } from './BackupRow';
 import { BackupRestorePreview } from './BackupRestorePreview';

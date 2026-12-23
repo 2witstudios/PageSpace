@@ -13,8 +13,8 @@ import {
   CheckCircle,
   ExternalLink,
 } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
-import { calendarEventHref, eventColorDot, formatEventRange, rsvpColor } from './calendar-utils';
+import { cn } from '@/lib/utils';
+import { calendarEventHref, eventColorDot, formatEventRange, rsvpColor } from '@/components/ai/shared/chat/tool-calls/calendar/calendar-utils';
 
 export interface CalendarEventAttendee {
   userId?: string;

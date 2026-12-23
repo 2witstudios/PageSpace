@@ -1,5 +1,5 @@
 import { useEffect, useCallback, useRef } from 'react';
-import { usePageTree } from './usePageTree';
+import { usePageTree } from '@/hooks/usePageTree';
 import { useSocket } from './useSocket';
 import { PageEventPayload, PresencePageViewersPayload } from '@/imago/retained-adapters/ui-contracts';
 import { usePresenceStore } from '@/imago/retained/stores/usePresenceStore';

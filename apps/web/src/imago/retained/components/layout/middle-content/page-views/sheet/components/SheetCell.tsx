@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 
 /**
  * Handlers are grouped into one object with a stable identity so a cell's props

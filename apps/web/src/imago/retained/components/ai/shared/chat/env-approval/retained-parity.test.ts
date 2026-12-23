@@ -4,8 +4,8 @@
  * one. The copy is deliberate (IMG-20.1, `docs/imago/reuse-inventory.md`,
  * "Approval card parity"), so this guard is what keeps the two equal:
  *
- * - the card is classic's file, rewritten only as every copied file was (the `@/` → `@/imago/retained/` prefix and its three
- *   Next adapters);
+ * - the card is classic's file, rewritten only as every copied file was (its three Next adapters, and
+ *   `@/` → `@/imago/retained/` for each module that still has a copy);
  * - the wire contract is not copied at all: both `env-approval-tools.ts`
  *   re-export `@pagespace/lib/env-bridge/approval-wire`, and this checks the
  *   retained one hands out exactly those objects and declares none of its own.
@@ -13,7 +13,7 @@
  * A failure here means: make the same change in the other copy (or, for a
  * schema, in `approval-wire.ts`), not loosen this test.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as wire from '@pagespace/lib/env-bridge/approval-wire';
@@ -23,9 +23,12 @@ const repoRoot = path.resolve(__dirname, '../../../../../../../../../..');
 const read = (relative: string) => readFileSync(path.join(repoRoot, relative), 'utf8');
 
 /**
- * What copying a classic file into retained/ changed: every `@/` becomes `@/imago/retained/`, and the
- * three Next modules a retained surface may not import directly go through its adapters.
+ * What copying a classic file into retained/ changed: a module that still has a retained copy is
+ * imported from there (the others are folded into their originals, IMX-3), and the three Next modules
+ * a retained surface may not import directly go through its adapters.
  */
+const hasCopy = (module: string): boolean =>
+  ['.ts', '.tsx', '/index.ts', '/index.tsx'].some((end) => existsSync(path.join(repoRoot, `apps/web/src/imago/retained/${module}${end}`)));
 const PORT_ADAPTERS: ReadonlyArray<readonly [string, string]> = [
   ['next/navigation', '@/imago/retained-adapters/navigation'],
   ['next/link', '@/imago/retained-adapters/link'],
@@ -34,7 +37,7 @@ const PORT_ADAPTERS: ReadonlyArray<readonly [string, string]> = [
 const asRetained = (classic: string) =>
   PORT_ADAPTERS.reduce(
     (content, [from, to]) => content.replaceAll(`from '${from}'`, `from '${to}'`).replaceAll(`from "${from}"`, `from "${to}"`),
-    classic.replaceAll('@/', '@/imago/retained/'),
+    classic.replace(/@\/([\w./-]+)/g, (own, module: string) => (hasCopy(module) ? `@/imago/retained/${module}` : own)),
   );
 
 describe('the retained approval card', () => {

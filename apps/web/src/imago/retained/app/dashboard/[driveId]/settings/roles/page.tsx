@@ -2,10 +2,10 @@
 
 import { useEffect } from 'react';
 import { useParams, useRouter } from '@/imago/retained-adapters/navigation';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Shield } from 'lucide-react';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { RolesManager } from '@/imago/retained/components/settings/RolesManager';
 
 export default function RolesSettingsPage() {

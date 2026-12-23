@@ -21,12 +21,12 @@ vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.to
 vi.mock('@/imago/retained/lib/auth/session-reauthentication', () => ({
   reauthenticateCurrentSession: mocks.reauth,
 }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({
+vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: (select: (s: { fetchDrives: typeof mocks.fetchDrives }) => unknown) => select({ fetchDrives: mocks.fetchDrives }),
 }));
 
 import { OrgReauthenticationPrompt, orgRequirements } from './OrgReauthenticationPrompt';
-import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
+import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 
 afterEach(cleanup);
 

@@ -7,7 +7,7 @@ import {
 import React from 'react';
 import TableMenu from './TableMenu';
 import LinkButton from './LinkButton';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 interface ToolbarProps {
   editor: Editor | null;

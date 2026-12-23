@@ -3,11 +3,11 @@ import { act, StrictMode } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
-import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
+import { ApiRequestError } from '@/lib/auth/auth-fetch';
 
 const post = vi.hoisted(() => vi.fn());
-vi.mock('@/imago/retained/lib/auth/auth-fetch', async (original) => ({
-  ...(await original<typeof import('@/imago/retained/lib/auth/auth-fetch')>()),
+vi.mock('@/lib/auth/auth-fetch', async (original) => ({
+  ...(await original<typeof import('@/lib/auth/auth-fetch')>()),
   post,
 }));
 const router = vi.hoisted(() => ({ replace: vi.fn() }));

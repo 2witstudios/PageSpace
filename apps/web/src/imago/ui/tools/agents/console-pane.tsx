@@ -7,7 +7,7 @@ import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import AgentsPastConversationsList from '@/imago/retained/components/agents/AgentsPastConversationsList';
 import AgentsSidebar from '@/imago/retained/components/layout/left-sidebar/AgentsSidebar';
 import { ALL_DRIVES } from '@/imago/retained/lib/dashboard/focus';
-import { parseAgentSelection } from '@/imago/retained/lib/agents/agent-selection';
+import { parseAgentSelection } from '@/lib/agents/agent-selection';
 import { useSearchParams } from '@/imago/routing/navigation';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
 

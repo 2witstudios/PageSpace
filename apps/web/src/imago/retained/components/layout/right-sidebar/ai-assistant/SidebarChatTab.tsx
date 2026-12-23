@@ -1,41 +1,41 @@
 import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import type { UIMessage } from 'ai';
 import { usePathname } from '@/imago/retained-adapters/navigation';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { ChatInput, type ChatInputRef } from '@/imago/retained/components/ai/chat/input';
 import { useSideQuestion, parseSideQuestionInput } from '@/imago/retained/components/ai/btw/useSideQuestion';
 import { SideQuestionCard } from '@/imago/retained/components/ai/btw/SideQuestionCard';
-import { useImageAttachments } from '@/imago/retained/lib/ai/shared/hooks/useImageAttachments';
+import { useImageAttachments } from '@/lib/ai/shared/hooks/useImageAttachments';
 import { hasVisionCapability } from '@/imago/retained/lib/ai/core/vision-models';
 import { Loader2, Plus } from 'lucide-react';
 import { CompactMessageRenderer, AISelector, AiUsageMonitor, TasksDropdown, PlanChip } from '@/imago/retained/components/ai/shared';
 import { UndoAiChangesDialog, VirtualizedMessageList } from '@/imago/retained/components/ai/shared/chat';
 import { useChatColumnClass } from '@/imago/retained/components/ai/shared/chat/chat-column';
 import { useRovingMessageFocus } from '@/imago/retained/components/ai/shared/chat/useRovingMessageFocus';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import {
   Conversation,
   ConversationContent,
   ConversationScrollButton,
   useConversationScrollRef
 } from '@/imago/retained/components/ai/ui/conversation';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { useRouteAddress } from '@/imago/ui/frame/drives/use-section-scope';
-import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
+import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
 import { useGlobalChatConversation } from '@/imago/retained/contexts/GlobalChatContext';
 import { usePageAgentSidebarState, type SidebarAgentInfo } from '@/imago/retained/hooks/page-agents';
 import { useDualModeChat } from '@/imago/retained/hooks/useDualModeChat';
-import { type PendingStream } from '@/imago/retained/stores/usePendingStreamsStore';
+import { type PendingStream } from '@/stores/usePendingStreamsStore';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
-import { dedupRemoteStreams } from '@/imago/retained/lib/ai/streams/dedupRemoteStreams';
-import { synthesizeAssistantMessage } from '@/imago/retained/lib/ai/streams/synthesizeAssistantMessage';
+import { dedupRemoteStreams } from '@/lib/ai/streams/dedupRemoteStreams';
+import { synthesizeAssistantMessage } from '@/lib/ai/streams/synthesizeAssistantMessage';
 import { useAgentChannelMultiplayer } from '@/imago/retained/hooks/useAgentChannelMultiplayer';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { toast } from 'sonner';
 import { LocationContext } from '@/imago/retained/lib/ai/shared';
-import { resolveLocationContext } from '@/imago/retained/lib/ai/shared/resolveLocationContext';
+import { resolveLocationContext } from '@/lib/ai/shared/resolveLocationContext';
 import { buildContextRef, type ContextRef } from '@/imago/retained/lib/ai/shared/buildContextRef';
-import { useConversationActiveStream, useActiveStream } from '@/imago/retained/hooks/useActiveStream';
+import { useConversationActiveStream, useActiveStream } from '@/hooks/useActiveStream';
 import { useRenderedMessages, useConversationLoadState, useConversationOlderPageState } from '@/imago/retained/hooks/useRenderedMessages';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 import { getOutboundMessages } from '@/imago/retained/hooks/outboundMessages';
@@ -45,22 +45,22 @@ import {
   loadOlderGlobalConversationMessages,
   loadOlderAgentConversationMessages,
 } from '@/imago/retained/hooks/conversationMessagesLoaders';
-import { buildUserMessage } from '@/imago/retained/lib/ai/streams/buildUserMessage';
+import { buildUserMessage } from '@/lib/ai/streams/buildUserMessage';
 import { rollbackOptimisticSendOnFailure } from '@/imago/retained/lib/ai/streams/rollbackOptimisticSendOnFailure';
-import { restoreDraftOnBodyTooLarge } from '@/imago/retained/lib/ai/shared/restoreDraftOnBodyTooLarge';
+import { restoreDraftOnBodyTooLarge } from '@/lib/ai/shared/restoreDraftOnBodyTooLarge';
 import { createId } from '@paralleldrive/cuid2';
 import { useStopStream } from '@/imago/retained/hooks/useStopStream';
 import { useSendHandoff, useCacheMessageActions, useResumeBootstrap, useAnswerAskUser, useChatErrorCause, useQueuedSends, buildGlobalChatRequestBody } from '@/imago/retained/lib/ai/shared';
 import { AskUserAnswerProvider } from '@/imago/retained/components/ai/shared/chat/ask-user/AskUserAnswerContext';
 import { useMobileKeyboard } from '@/imago/retained/hooks/useMobileKeyboard';
 import { VoiceCallBarForConversation } from '@/imago/retained/components/ai/voice/realtime';
-import { useVoiceRebindStore } from '@/imago/retained/stores/useVoiceRebindStore';
-import { useDisplayPreferences } from '@/imago/retained/hooks/useDisplayPreferences';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useVoiceRebindStore } from '@/stores/useVoiceRebindStore';
+import { useDisplayPreferences } from '@/hooks/useDisplayPreferences';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { ChatErrorBanner } from '@/imago/retained/components/ai/shared/chat/ChatErrorBanner';
-import { selectMessagesAreaMode } from '@/imago/retained/lib/ai/streams/selectMessagesAreaMode';
-import { canResumeRecovery } from '@/imago/retained/lib/ai/streams/canResumeRecovery';
-import { commandDriveIdFor } from '@/imago/retained/lib/commands/command-scope';
+import { selectMessagesAreaMode } from '@/lib/ai/streams/selectMessagesAreaMode';
+import { canResumeRecovery } from '@/lib/ai/streams/canResumeRecovery';
+import { commandDriveIdFor } from '@/lib/commands/command-scope';
 
 // Threshold for enabling virtualization in sidebar (lower than main chat due to compact items)
 const SIDEBAR_VIRTUALIZATION_THRESHOLD = 30;

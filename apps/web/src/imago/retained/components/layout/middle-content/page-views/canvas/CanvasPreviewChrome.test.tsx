@@ -6,7 +6,7 @@ import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { CanvasFormTargetFooter, CanvasPreviewHeader } from './CanvasPreviewChrome';
 
 const responses = vi.hoisted(() => ({ byUrl: new Map<string, unknown>() }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: async (url: string) => {
     const body = responses.byUrl.get(url);
     return { ok: body !== undefined, json: async () => body };

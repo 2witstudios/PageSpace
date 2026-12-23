@@ -36,7 +36,7 @@ vi.mock('@/imago/retained/components/dialogs/DeletePageDialog', () => ({ DeleteP
 vi.mock('@/imago/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: () => null }));
 vi.mock('@/imago/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: () => null }));
 const uploads = vi.hoisted(() => ({ sent: [] as string[] }));
-vi.mock('@/imago/retained/lib/upload/orchestrator', () => ({
+vi.mock('@/lib/upload/orchestrator', () => ({
   uploadFileToS3: async (file: File) => {
     uploads.sent.push(file.name);
   },

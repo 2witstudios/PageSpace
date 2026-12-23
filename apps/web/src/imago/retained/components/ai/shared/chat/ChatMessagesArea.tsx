@@ -15,14 +15,14 @@
 
 import React, { forwardRef, useImperativeHandle, useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { UIMessage } from 'ai';
-import { SkeletonMessageBubble } from '@/imago/retained/components/ui/skeleton';
+import { SkeletonMessageBubble } from '@/components/ui/skeleton';
 import { Loader2 } from 'lucide-react';
 import { MessageRenderer } from './MessageRenderer';
-import { synthesizeAssistantMessage } from '@/imago/retained/lib/ai/streams/synthesizeAssistantMessage';
-import { selectMessagesAreaMode } from '@/imago/retained/lib/ai/streams/selectMessagesAreaMode';
+import { synthesizeAssistantMessage } from '@/lib/ai/streams/synthesizeAssistantMessage';
+import { selectMessagesAreaMode } from '@/lib/ai/streams/selectMessagesAreaMode';
 import { StreamingIndicator } from './StreamingIndicator';
 import { UndoAiChangesDialog } from './UndoAiChangesDialog';
-import { VirtualizedMessageList, VirtualizedMessageListRef } from './VirtualizedMessageList';
+import { VirtualizedMessageList, VirtualizedMessageListRef } from '@/components/ai/shared/chat/VirtualizedMessageList';
 import {
   Conversation,
   ConversationContent,
@@ -30,12 +30,12 @@ import {
   useConversationScrollRef
 } from '@/imago/retained/components/ai/ui/conversation';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
-import { useChatPullToRefresh } from '@/imago/retained/hooks/useChatPullToRefresh';
-import { cn } from '@/imago/retained/lib/utils';
+import { useChatPullToRefresh } from '@/hooks/useChatPullToRefresh';
+import { cn } from '@/lib/utils';
 import { useChatColumnClass } from './chat-column';
 import { useRovingMessageFocus } from './useRovingMessageFocus';
-import type { PendingStream } from '@/imago/retained/stores/usePendingStreamsStore';
-import { REVEAL_MESSAGE_EVENT } from '@/imago/retained/hooks/useScrollToMessage';
+import type { PendingStream } from '@/stores/usePendingStreamsStore';
+import { REVEAL_MESSAGE_EVENT } from '@/hooks/useScrollToMessage';
 
 // Threshold for enabling virtualization - below this count, regular rendering is fine
 const VIRTUALIZATION_THRESHOLD = 50;

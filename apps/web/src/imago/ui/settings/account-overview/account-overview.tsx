@@ -8,7 +8,7 @@ import Link from '@/imago/routing/link';
 import { useState } from 'react';
 import useSWR from 'swr';
 import { signOutOfBrowser } from '@/imago/lib/auth/browser-sign-out';
-import { isBillingEnabled } from '@/imago/retained/lib/deployment-mode';
+import { isBillingEnabled } from '@/lib/deployment-mode';
 import { Avatar } from '../../components/avatar/avatar';
 import { DRIVES } from '../../frame/drives/drives';
 import { type NavGroup } from '../settings-nav/settings-nav';

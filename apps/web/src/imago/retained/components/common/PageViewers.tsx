@@ -3,13 +3,13 @@
 import { useMemo } from 'react';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { usePresenceStore } from '@/imago/retained/stores/usePresenceStore';
-import { Avatar, AvatarImage, AvatarFallback } from '@/imago/retained/components/ui/avatar';
+import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from '@/imago/retained/components/ui/tooltip';
-import { cn } from '@/imago/retained/lib/utils';
+} from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 import type { PresenceViewer } from '@/imago/retained-adapters/ui-contracts';
 
 function getInitials(name: string): string {

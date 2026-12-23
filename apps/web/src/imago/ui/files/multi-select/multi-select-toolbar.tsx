@@ -13,7 +13,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
+} from '@/components/ui/alert-dialog';
 import { ToolbarStrip } from '../../frame/toolbar-strip/toolbar-strip';
 import { bulkTrash } from '../page-actions/page-actions-api';
 import { selectedCountLabel, trashConfirmBody, trashedToast } from './multi-select-model';

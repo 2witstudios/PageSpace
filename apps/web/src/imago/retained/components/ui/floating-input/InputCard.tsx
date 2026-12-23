@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 
 export interface InputCardProps {
   /** Content to render inside the card */

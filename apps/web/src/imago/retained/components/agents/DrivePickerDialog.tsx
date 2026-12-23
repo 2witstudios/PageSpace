@@ -10,7 +10,7 @@ import {
   CommandItem,
   CommandList,
 } from '@/imago/retained/components/ui/command';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 
 /**
  * Picks a drive to create something in — the step "New session" and "New

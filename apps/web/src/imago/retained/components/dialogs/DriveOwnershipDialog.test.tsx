@@ -5,7 +5,7 @@ import { DriveOwnershipDialog } from "./DriveOwnershipDialog"
 
 const mocks = vi.hoisted(() => ({ post: vi.fn(), toast: { success: vi.fn(), error: vi.fn() } }))
 
-vi.mock("@/imago/retained/lib/auth/auth-fetch", () => ({ post: mocks.post }))
+vi.mock("@/lib/auth/auth-fetch", () => ({ post: mocks.post }))
 vi.mock("sonner", () => ({ toast: mocks.toast }))
 
 const drives = [

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCapacitor } from './useCapacitor';
+import { useCapacitor } from '@/hooks/useCapacitor';
 import { useMobileKeyboard } from './useMobileKeyboard';
 
 /**

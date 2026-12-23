@@ -7,7 +7,7 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
 } from '@/imago/retained/components/ui/context-menu';
-import type { CopyMode, PasteMode } from '../core/clipboard';
+import type { CopyMode, PasteMode } from '@/components/layout/middle-content/page-views/sheet/core/clipboard';
 
 interface SheetContextMenuProps {
   /** Whether a paste is possible (internal copy present or clipboard readable). */

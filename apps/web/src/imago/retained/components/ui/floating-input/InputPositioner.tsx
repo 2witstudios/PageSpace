@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { useMobileKeyboard } from '@/imago/retained/hooks/useMobileKeyboard';
 
 export type InputPosition = 'centered' | 'docked';

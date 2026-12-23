@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react"
-import type { SelectedPageInfo } from "@/imago/retained/stores/useMultiSelectStore"
+import type { SelectedPageInfo } from "@/stores/useMultiSelectStore"
 
 const h = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
@@ -9,8 +9,8 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("sonner", () => ({ toast: h.toast }))
-vi.mock("@/imago/retained/lib/auth/auth-fetch", () => ({ fetchWithAuth: h.fetchWithAuth }))
-vi.mock("@/imago/retained/hooks/useDrive", () => {
+vi.mock("@/lib/auth/auth-fetch", () => ({ fetchWithAuth: h.fetchWithAuth }))
+vi.mock("@/hooks/useDrive", () => {
   const state = {
     drives: [{ id: "d1", name: "Studio", isOwned: true, role: "OWNER" }],
     fetchDrives: () => undefined,

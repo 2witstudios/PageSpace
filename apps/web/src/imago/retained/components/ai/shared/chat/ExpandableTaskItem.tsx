@@ -2,23 +2,23 @@
 
 import React, { useState } from 'react';
 import { ChevronDown, CalendarDays } from 'lucide-react';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from '@/imago/retained/components/ui/collapsible';
-import { cn } from '@/imago/retained/lib/utils';
+} from '@/components/ui/collapsible';
+import { cn } from '@/lib/utils';
 import Link from '@/imago/retained-adapters/link';
-import { patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { patch } from '@/lib/auth/auth-fetch';
 import { toast } from 'sonner';
-import { formatDueDate, getTaskStatusIcon } from './task-utils';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { formatDueDate, getTaskStatusIcon } from '@/components/ai/shared/chat/task-utils';
+import { useDriveStore } from '@/hooks/useDrive';
 import { AssigneeSelect } from '@/imago/retained/components/layout/middle-content/page-views/task-list/AssigneeSelect';
 import { DueDatePicker } from '@/imago/retained/components/layout/middle-content/page-views/task-list/DueDatePicker';
-import { PrioritySelect } from '@/imago/retained/components/layout/middle-content/page-views/task-list/PrioritySelect';
-import type { Task } from './useAggregatedTasks';
+import { PrioritySelect } from '@/components/layout/middle-content/page-views/task-list/PrioritySelect';
+import type { Task } from '@/components/ai/shared/chat/useAggregatedTasks';
 
 interface ExpandableTaskItemProps {
   task: Task;

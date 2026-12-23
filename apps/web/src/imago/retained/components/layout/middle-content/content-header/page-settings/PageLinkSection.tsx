@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { imagoBrowserPath } from '@/imago/retained-adapters/navigation';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Copy } from 'lucide-react';
 import { toast } from 'sonner';
 

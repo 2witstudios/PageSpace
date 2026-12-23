@@ -8,7 +8,7 @@ vi.mock('@/imago/retained/hooks/useWorkflows', () => ({ useWorkflows: () => ({ w
 vi.mock('@/imago/retained/components/workflows/WorkflowList', () => ({ WorkflowList: ({ spendContext }: { spendContext?: { walletLabel: string } }) => <div data-testid="workflows">{spendContext?.walletLabel}</div> }));
 vi.mock('@/imago/retained/components/workflows/WorkflowForm', () => ({ WorkflowForm: () => null }));
 vi.mock('@/imago/retained/components/workflows/WorkflowStepsEditor', () => ({ synthesizeSteps: vi.fn() }));
-vi.mock('@/imago/retained/components/workflows/DeleteWorkflowDialog', () => ({ DeleteWorkflowDialog: () => null }));
+vi.mock('@/components/workflows/DeleteWorkflowDialog', () => ({ DeleteWorkflowDialog: () => null }));
 import { TaskListWorkflowsDialog } from './TaskListWorkflowsDialog';
 it('the task automation list names its actual drive wallet', () => {
   render(<TaskListWorkflowsDialog open onOpenChange={vi.fn()} driveId="d-org" pageId="p1" taskListTitle="Tasks" />);

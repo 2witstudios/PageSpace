@@ -2,8 +2,8 @@
 
 import { dollarsFromCents } from '@/imago/retained/lib/subscription/credits';
 
-import { Button } from '@/imago/retained/components/ui/button';
-import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { FileText, Loader2 } from 'lucide-react';
 
 export interface Invoice {

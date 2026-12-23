@@ -3,14 +3,14 @@
 import { useState } from 'react';
 import { stripeReturnPath } from '@pagespace/lib/billing/stripe-return';
 import { useStripe, useElements, PaymentElement } from '@stripe/react-stripe-js';
-import { MarketingLink } from '@/imago/retained/components/ui/MarketingLink';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
-import { Badge } from '@/imago/retained/components/ui/badge';
+import { MarketingLink } from '@/components/ui/MarketingLink';
+import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Loader2, AlertCircle, Tag } from 'lucide-react';
 import type { PlanDefinition } from '@/imago/retained/lib/subscription/plans';
-import { PromoCodeInput, type AppliedPromo } from './PromoCodeInput';
-import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { PromoCodeInput, type AppliedPromo } from '@/components/billing/PromoCodeInput';
+import { post } from '@/lib/auth/auth-fetch';
 import { centsFromDollars, dollarsFromCents } from '@/imago/retained/lib/subscription/credits';
 
 interface ApplyPromoResponse {

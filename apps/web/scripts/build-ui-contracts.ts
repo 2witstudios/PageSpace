@@ -27,7 +27,7 @@ const output = [
   '/** Generated UI declarations from classic sources by build-ui-contracts.ts. */',
   "import type { PageType } from '@pagespace/lib/utils/enums';",
   "import type { ConversationAccessRow } from '@pagespace/lib/permissions/conversation-access';",
-  "import type { ActivityActionPreview } from '@/imago/retained/types/activity-actions';",
+  "import type { ActivityActionPreview } from '@/types/activity-actions';",
 ];
 for (const [path, names] of Object.entries(declarations)) {
   const source = await readFile(new URL(`../src/${path}`, import.meta.url), 'utf8');

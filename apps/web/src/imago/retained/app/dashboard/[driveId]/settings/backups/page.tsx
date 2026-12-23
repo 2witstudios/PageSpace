@@ -3,21 +3,21 @@ import Link from '@/imago/retained-adapters/link';
 
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from '@/imago/retained-adapters/navigation';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { Switch } from '@/imago/retained/components/ui/switch';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/imago/retained/components/ui/select';
+} from '@/components/ui/select';
 import { Shield, Loader2, Lock } from 'lucide-react';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { fetchWithAuth, post, patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { useDriveStore } from '@/hooks/useDrive';
+import { fetchWithAuth, post, patch } from '@/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 import { UpgradeLink } from '@/imago/retained/components/billing/UpgradeLink';
 import useSWR from 'swr';

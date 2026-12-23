@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import { renderIconButton } from '@/imago/ui/components/icon-button/icon-button.render';
-import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { SheetToolsControls } from '@/imago/retained/components/layout/middle-content/page-views/sheet/SheetView';
 import { SaveStatus, type PageTypeProps } from './shared';
 

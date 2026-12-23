@@ -1,5 +1,5 @@
-import type { TreePage } from "@/imago/retained/hooks/usePageTree";
-import { findNodeAndParent } from "./tree-utils";
+import type { TreePage } from "@/hooks/usePageTree";
+import { findNodeAndParent } from "@/lib/tree/tree-utils";
 
 /**
  * The position a page takes when it is inserted at `insertAt` among `siblings` (its new siblings,

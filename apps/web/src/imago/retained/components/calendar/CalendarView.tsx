@@ -5,29 +5,29 @@ import { useRouter, useSearchParams } from '@/imago/retained-adapters/navigation
 import { format, addMonths, subMonths, addWeeks, subWeeks, addDays, subDays } from 'date-fns';
 import { Bot, ChevronLeft, ChevronRight, Plus, Calendar as CalendarIcon, List, LayoutGrid, Clock, PanelLeft, User } from 'lucide-react';
 import useSWR from 'swr';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { FocusTrigger } from '@/imago/retained/components/shared/FocusTrigger';
-import { Toggle } from '@/imago/retained/components/ui/toggle';
+import { Toggle } from '@/components/ui/toggle';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/imago/retained/components/ui/select';
-import { cn } from '@/imago/retained/lib/utils';
-import { useDeviceTier } from '@/imago/retained/hooks/useDeviceTier';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+} from '@/components/ui/select';
+import { cn } from '@/lib/utils';
+import { useDeviceTier } from '@/hooks/useDeviceTier';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { useDriveStore } from '@/hooks/useDrive';
 import { useCalendarFilterStore } from '@/imago/retained/stores/useCalendarFilterStore';
 import { useCalendarData } from './useCalendarData';
-import { MonthView } from './MonthView';
+import { MonthView } from '@/components/calendar/MonthView';
 import { WeekView } from './WeekView';
-import { DayView } from './DayView';
+import { DayView } from '@/components/calendar/DayView';
 import { AgendaView } from './AgendaView';
 import { MobileCalendarView } from './MobileCalendarView';
 import { EventModal } from './EventModal';
-import { CalendarSidebar } from './CalendarSidebar';
+import { CalendarSidebar } from '@/components/calendar/CalendarSidebar';
 import {
   AttendeeStatus,
   CalendarViewMode,
@@ -36,8 +36,8 @@ import {
   EventColorConfig,
   RecurrenceRule,
   getDriveCalendarColor,
-} from './calendar-types';
-import { useAuthStore } from '@/imago/retained/stores/useAuthStore';
+} from '@/components/calendar/calendar-types';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { EventPopover } from '@/imago/ui/tools/calendar/event-popover';
 import { defaultNewEventRange } from '@/imago/ui/tools/calendar/calendar-state';
 import { WEEK_STARTS_ON } from '@/imago/ui/tools/calendar/calendar-state';

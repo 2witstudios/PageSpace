@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { useFavorites } from '@/imago/retained/hooks/useFavorites';
 import { click, mount, typeInto, unmountAll } from '../../test-support/dom';
 import { BrandChip } from './brand-chip';
@@ -27,7 +27,7 @@ vi.mock('@/imago/routing/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => {
+vi.mock('@/lib/auth/auth-fetch', () => {
   const json = (body: unknown) => Promise.resolve(Response.json(body));
   return {
     fetchWithAuth: (url: string, init?: { method?: string }) => {

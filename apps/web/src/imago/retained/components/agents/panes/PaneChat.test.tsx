@@ -7,7 +7,7 @@ import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 const resolved = vi.hoisted(() => ({
   current: { agent: null as { id: string } | null, isLoading: false, error: undefined as Error | undefined, retry: () => {} },
 }));
-vi.mock('../useResolvedAgent', () => ({ useResolvedAgent: () => resolved.current }));
+vi.mock('@/components/agents/useResolvedAgent', () => ({ useResolvedAgent: () => resolved.current }));
 vi.mock('../chat/SessionChat', () => ({ default: () => <div data-chat="" /> }));
 vi.mock('../chat/AssistantSessionChat', () => ({ default: () => <div data-assistant="" /> }));
 

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import UsagePage from './page';
-import { patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { patch } from '@/lib/auth/auth-fetch';
 
 const state = vi.hoisted(() => ({ billingHidden: false, query: '' }));
 
@@ -50,7 +50,7 @@ vi.mock('@/imago/retained/components/billing/UpgradeTierButton', () => ({
   UpgradeTierButton: () => null,
 }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
   patch: vi.fn(),
 }));
