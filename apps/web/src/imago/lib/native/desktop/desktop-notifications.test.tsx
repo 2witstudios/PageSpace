@@ -14,6 +14,8 @@ const spies = vi.hoisted(() => ({
   preference: { level: 'all', isSaved: true },
   stored: [] as { id: string; isRead: boolean }[],
 }));
+const dismissed = vi.hoisted(() => vi.fn());
+vi.mock('sonner', () => ({ toast: { dismiss: dismissed } }));
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: spies.push }) }));
 vi.mock('@/imago/retained/hooks/useToastPreferences', () => ({ useToastPreferences: () => spies.preference }));
 vi.mock('@/imago/retained/stores/useNotificationStore', () => {
@@ -80,6 +82,12 @@ describe('DesktopNotifications (IMX-2.1)', () => {
       actual: [spies.read.mock.calls, spies.push.mock.calls, spies.assign.mock.calls.length],
       expected: [[['n1']], [['/p/p1']], 0],
     });
+  });
+
+  test('clicking it while its card shows', async () => {
+    const [banner] = await arrive(mention);
+    await act(async () => banner?.onclick?.());
+    assert({ given: 'a click on the banner', should: 'close the in-app card for the same notification', actual: dismissed.mock.calls, expected: [['n1']] });
   });
 
   test('clicking one already read in the bell', async () => {

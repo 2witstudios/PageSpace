@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from 'sonner';
 import { useSocketEvent } from '@/imago/realtime/realtime-provider';
 import { useToastPreferences } from '@/imago/retained/hooks/useToastPreferences';
 import { isDesktopPlatform } from '@/lib/desktop-auth';
@@ -22,6 +23,8 @@ function DesktopNotificationListener() {
     banner.onclick = () => {
       window.focus();
       banner.close();
+      // The in-app card for the same notification has nothing left to say.
+      toast.dismiss(notification.id);
       open(notification);
     };
   });
