@@ -384,16 +384,20 @@ describe('createTenantRepository', () => {
       expect(db.update).not.toHaveBeenCalled()
     })
 
-    test('given provisions nobody refreshes, should fail only provisioning tenants that are old enough', async () => {
-      const stale = makeTenant({ status: 'failed' })
+    test('given provisions nobody refreshes, should find and fail only provisioning tenants that are old enough', async () => {
+      const stale = makeTenant()
       const db = createMockDb([stale])
 
-      expect(await createTenantRepository(db as never).failStaleProvisions()).toEqual([stale])
+      const repo = createTenantRepository(db as never)
+
+      expect(await repo.findStaleProvisions()).toEqual([stale])
+      await repo.failStaleProvision('test-id-123')
 
       expect((db._chain.set as ReturnType<typeof vi.fn>).mock.calls[0][0]).toMatchObject({ status: 'failed' })
-      const { sql, params } = query((db._chain.where as ReturnType<typeof vi.fn>).mock.calls[0][0])
-      expect(params).toEqual(['provisioning'])
-      expect(sql).toContain("\"updated_at\" < now() - interval '2 minutes'")
+      const [find, fail] = (db._chain.where as ReturnType<typeof vi.fn>).mock.calls.map(([where]) => query(where))
+      expect(find.params).toEqual(['provisioning'])
+      expect(fail.params).toEqual(['test-id-123', 'provisioning'])
+      for (const { sql } of [find, fail]) expect(sql).toContain("\"updated_at\" < now() - interval '2 minutes'")
     })
   })
 })

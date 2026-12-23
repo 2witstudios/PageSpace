@@ -27,6 +27,9 @@ export interface TenantDb {
   delete: (...args: unknown[]) => any
 }
 
+// On the database's clock, which every control plane shares
+const STALE_PROVISION = and(eq(tenants.status, 'provisioning'), lt(tenants.updatedAt, sql`now() - interval '2 minutes'`))
+
 export function createTenantRepository(db: TenantDb) {
   return {
     async createTenant(input: CreateTenantInput) {
@@ -94,14 +97,15 @@ export function createTenantRepository(db: TenantDb) {
         .where(and(inArray(tenants.slug, slugs), eq(tenants.status, 'provisioning')))
     },
 
-    /**
-     * Marks tenants failed that nobody has refreshed for a while, and returns them. One statement on the
-     * database's clock, so two control planes never both get the same tenant.
-     */
-    async failStaleProvisions(): Promise<Array<{ id: string; slug: string; stripeSubscriptionId: string | null }>> {
-      return db.update(tenants).set({ status: 'failed', updatedAt: sql`now()` })
-        .where(and(eq(tenants.status, 'provisioning'), lt(tenants.updatedAt, sql`now() - interval '2 minutes'`)))
-        .returning()
+    /** Tenants that nobody has refreshed for a while. */
+    async findStaleProvisions(): Promise<Array<{ id: string; slug: string; stripeSubscriptionId: string | null }>> {
+      return db.select().from(tenants).where(STALE_PROVISION)
+    },
+
+    /** Changes nothing if the tenant is no longer stale. */
+    async failStaleProvision(id: string): Promise<void> {
+      await db.update(tenants).set({ status: 'failed', updatedAt: sql`now()` })
+        .where(and(eq(tenants.id, id), STALE_PROVISION))
     },
 
     async updateHealthStatus(id: string, healthStatus: string) {

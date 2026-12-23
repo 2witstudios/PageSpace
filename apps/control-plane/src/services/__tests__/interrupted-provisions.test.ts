@@ -5,7 +5,8 @@ function makeDeps() {
   return {
     repo: {
       refreshProvisions: vi.fn().mockResolvedValue(undefined),
-      failStaleProvisions: vi.fn().mockResolvedValue([
+      failStaleProvision: vi.fn().mockResolvedValue(undefined),
+      findStaleProvisions: vi.fn().mockResolvedValue([
         { id: 't1', slug: 'paid', stripeSubscriptionId: 'sub_1' },
         { id: 't2', slug: 'by-hand', stripeSubscriptionId: null },
       ]),
@@ -27,7 +28,7 @@ describe('sweepInterruptedProvisions', () => {
 
     expect(deps.repo.refreshProvisions).toHaveBeenCalledWith(['running-here'])
     expect(deps.repo.refreshProvisions.mock.invocationCallOrder[0])
-      .toBeLessThan(deps.repo.failStaleProvisions.mock.invocationCallOrder[0])
+      .toBeLessThan(deps.repo.findStaleProvisions.mock.invocationCallOrder[0])
     expect(deps.alertOperators).toHaveBeenCalledTimes(2)
     expect(deps.alertOperators).toHaveBeenCalledWith(expect.any(String), {
       slug: 'paid', tenantId: 't1', stripeSubscriptionId: 'sub_1',
@@ -40,7 +41,16 @@ describe('sweepInterruptedProvisions', () => {
 
     await sweepInterruptedProvisions(deps)
 
-    expect(deps.repo.failStaleProvisions).not.toHaveBeenCalled()
+    expect(deps.repo.findStaleProvisions).not.toHaveBeenCalled()
+  })
+
+  test('given a tenant cannot be marked failed, should have alerted already', async () => {
+    const deps = makeDeps()
+    deps.repo.failStaleProvision.mockRejectedValue(new Error('connection reset'))
+
+    await sweepInterruptedProvisions(deps)
+
+    expect(deps.alertOperators).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ slug: 'paid' }))
   })
 
   test('given one event cannot be recorded, should still alert about the next tenant', async () => {

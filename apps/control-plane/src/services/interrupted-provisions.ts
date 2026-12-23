@@ -4,7 +4,8 @@ import { describeError } from './describe-error'
 export type InterruptedProvisionsDeps = {
   repo: {
     refreshProvisions(slugs: string[]): Promise<void>
-    failStaleProvisions(): Promise<Array<{ id: string; slug: string; stripeSubscriptionId: string | null }>>
+    findStaleProvisions(): Promise<Array<{ id: string; slug: string; stripeSubscriptionId: string | null }>>
+    failStaleProvision(id: string): Promise<void>
     recordEvent(tenantId: string, eventType: string, metadata?: unknown): Promise<void>
   }
   provisioningEngine: { provisioningSlugs(): string[] }
@@ -25,10 +26,13 @@ export async function sweepInterruptedProvisions(
   try {
     await repo.refreshProvisions(provisioningEngine.provisioningSlugs())
 
-    for (const { id, slug, stripeSubscriptionId } of await repo.failStaleProvisions()) {
+    for (const { id, slug, stripeSubscriptionId } of await repo.findStaleProvisions()) {
       const details = { slug, tenantId: id, stripeSubscriptionId: stripeSubscriptionId ?? undefined }
       console.error('Provisioning was cut off, nobody is working on it:', details)
       alertOperators('Provisioning a tenant was cut off, most likely by a restart of the control plane', details)
+      // After the alert: once it is marked failed, no later round finds it. Alerting twice is harmless,
+      // since both land in the same Sentry issue.
+      await repo.failStaleProvision(id)
       try {
         await repo.recordEvent(id, 'provisioning_failed', { step: 'interrupted' })
       } catch (error) {
