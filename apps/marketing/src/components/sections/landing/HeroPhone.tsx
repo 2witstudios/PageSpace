@@ -38,7 +38,7 @@ export function HeroPhone() {
           placeholder="Ask anything…"
         />
       </div>
-      <Image src={src} alt="" width={width} height={height} sizes="(min-width: 1440px) 230px, 190px" className="hero-phone-bezel" />
+      <Image src={src} alt="" width={width} height={height} sizes="(min-width: 1440px) 230px, (min-width: 1100px) 190px, 270px" className="hero-phone-bezel" />
     </div>
   );
 }

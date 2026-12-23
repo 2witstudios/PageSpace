@@ -64,7 +64,9 @@
   --shadow-lg: 0 10px 15px -3px rgb(0 0 0/.4), 0 4px 6px -4px rgb(0 0 0/.4);
   --hero-glow: radial-gradient(ellipse 62% 50% at 50% -6%, rgba(59, 130, 246, 0.12), rgba(0, 0, 0, 0));
   --hero-edge: #010305;
-  --hero-scrim: linear-gradient(90deg, rgba(1, 3, 5, 0.72) 0%, rgba(1, 3, 5, 0.35) 38%, rgba(1, 3, 5, 0) 62%);
+  /* Holds across the text column, which reaches a third of the width: small stars
+     are as bright as the text. */
+  --hero-scrim: linear-gradient(90deg, rgba(1, 3, 5, 0.74) 0%, rgba(1, 3, 5, 0.68) 33%, rgba(1, 3, 5, 0) 62%);
   --hero-ink: #fff;
   --hero-ink-sub: rgba(255, 255, 255, 0.88);
   --hero-ink-quiet: rgba(255, 255, 255, 0.8);
@@ -477,6 +479,12 @@
   .lp .tlist { grid-template-columns: 1fr 1fr; }
 }
 
+/* Stacked, the text runs past the picture's plain left side and over the nebula, so
+   it gets a wash of its own that fades out before the window. */
+@media (max-width: 1099.98px) {
+  .lp .hero-cap { position: relative; isolation: isolate; }
+  .lp .hero-cap::before { content: ""; position: absolute; inset: -32px -40px -24px -80px; z-index: -1; background: var(--hero-edge); opacity: 0.74; filter: blur(28px); }
+}
 /* A tablet's window is laid out narrower still, so its text stays readable. The
    app itself would lay the chat over the page at these widths. */
 @media (max-width: 899.98px) {

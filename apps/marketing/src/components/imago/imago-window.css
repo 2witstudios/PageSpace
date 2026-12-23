@@ -279,10 +279,11 @@
   .imw .imw-chat .imw-drive-menu { display: flex; }
 }
 
-/* A page-wide window, zoomed out so the list, the page and the chat each get the
-   width the app gives them. */
+/* A page-wide window, drawn at 80% so the list, the page and the chat each get the
+   width the app gives them. Not `zoom`: Safari's container queries ignore it. The
+   margin takes back the height the transform leaves; the parent must be a flow-root. */
 @media (min-width: 768px) {
-  .imw.imw-zoomed { height: 900px; border-radius: 20px; zoom: 0.8; }
+  .imw.imw-zoomed { width: 125%; height: 900px; margin-bottom: -180px; border-radius: 20px; transform: scale(0.8); transform-origin: top left; }
 }
 
 /* A chat on its own, outside the window */

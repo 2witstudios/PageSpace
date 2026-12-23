@@ -70,7 +70,7 @@ export function HomeschoolHeroSection() {
 
 function HomeschoolAppPreview() {
   return (
-    <div className="mx-auto mt-16 max-w-6xl rounded-2xl shadow-2xl md:mt-24">
+    <div className="mx-auto mt-16 flow-root max-w-6xl rounded-2xl shadow-2xl md:mt-24">
       <ImagoWindow
         className="imw-zoomed"
         label="A week’s lesson plan open in PageSpace, with the family’s pages on the left and a chat with Imago on the right, which has added books and copywork to the plan."
