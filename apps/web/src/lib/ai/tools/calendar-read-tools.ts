@@ -2,7 +2,7 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import { db } from '@pagespace/db/db'
 import { decryptField } from '@pagespace/lib/encryption/field-crypto'
-import { eq, and, or, gte, lte, inArray, isNull, isNotNull, desc, sql } from '@pagespace/db/operators'
+import { eq, and, or, gte, lte, inArray, isNull, isNotNull, desc } from '@pagespace/db/operators'
 import { calendarEvents, calendarEventDrives, eventAttendees } from '@pagespace/db/schema/calendar'
 import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
@@ -96,7 +96,7 @@ async function formatEventForResponse(event: {
   }>;
   page?: { id: string; title: string; type: string } | null;
   drive?: { id: string; name: string; slug: string } | null;
-}, timezone?: string, triggerInfo?: { status: string; triggerId: string } | null) {
+}, timezone?: string, triggerInfo?: TriggerInfo | null) {
   const displayTz = timezone ?? event.timezone;
   // Decrypt PII at the edge (GDPR #965) so creator/attendee names are plaintext
   // (legacy plaintext passes through unchanged).
@@ -161,48 +161,61 @@ async function formatEventForResponse(event: {
   };
 }
 
+type TriggerInfo = { status: string; triggerId: string };
+type TriggerRow = { id: string; day: string; latestRunStatus: string | null; latestRunAt: Date | null };
+
+/** A repeating event has at most one occurrence, and so one trigger, per UTC day; its exceptions are kept the same way. */
+const utcDay = (date: Date) => date.toISOString().slice(0, 10);
+
+/** The latest run among these triggers, or pending when none has run. */
+function latestTriggerInfo(rows: TriggerRow[]): TriggerInfo | undefined {
+  if (rows.length === 0) return undefined;
+  const latest = rows.reduce((best, row) => ((row.latestRunAt?.getTime() ?? 0) > (best.latestRunAt?.getTime() ?? 0) ? row : best));
+  return { status: latest.latestRunStatus ?? 'pending', triggerId: latest.id };
+}
+
 /**
- * Batch-fetch trigger info for events that have isTrigger metadata.
- * Returns a map from eventId -> trigger info. Per-fire status now lives on
- * workflow_runs, so we LEFT JOIN the most recent run (by sourceTable +
- * sourceId) and project its status. Triggers with no run yet report
- * status='pending'.
+ * Batch-fetch the triggers of events that have isTrigger metadata, with each
+ * trigger's most recent run (per-fire status lives on workflow_runs, by
+ * sourceTable + sourceId). A repeating event has one trigger per occurrence:
+ * `forEvent` reports across all of them, `forOccurrence` only the listed day's.
  */
-async function fetchTriggerInfoForEvents(
-  events: Array<{ id: string; metadata?: unknown }>
-): Promise<Map<string, { status: string; triggerId: string }>> {
-  const triggerEventIds = events
-    .filter(e => {
-      const meta = e.metadata as CalendarTriggerMetadata | null;
-      return meta?.isTrigger === true;
-    })
-    .map(e => e.id);
+async function fetchTriggerInfoForEvents(events: Array<{ id: string; metadata?: unknown }>) {
+  const triggerEventIds = [...new Set(events
+    .filter(e => (e.metadata as CalendarTriggerMetadata | null)?.isTrigger === true)
+    .map(e => e.id))];
 
-  if (triggerEventIds.length === 0) return new Map();
+  const byEvent = new Map<string, TriggerRow[]>();
+  if (triggerEventIds.length > 0) {
+    const triggers = await db
+      .selectDistinctOn([calendarTriggers.id], {
+        id: calendarTriggers.id,
+        calendarEventId: calendarTriggers.calendarEventId,
+        triggerAt: calendarTriggers.triggerAt,
+        occurrenceDate: calendarTriggers.occurrenceDate,
+        latestRunStatus: workflowRuns.status,
+        latestRunAt: workflowRuns.startedAt,
+      })
+      .from(calendarTriggers)
+      .leftJoin(workflowRuns, and(eq(workflowRuns.sourceTable, 'calendarTriggers'), eq(workflowRuns.sourceId, calendarTriggers.id)))
+      .where(inArray(calendarTriggers.calendarEventId, triggerEventIds))
+      .orderBy(calendarTriggers.id, desc(workflowRuns.startedAt));
 
-  const triggers = await db
-    .select({
-      id: calendarTriggers.id,
-      calendarEventId: calendarTriggers.calendarEventId,
-      // Nested: Drizzle drops table names from columns held directly in a single-table select, and
-      // the run would then be compared with its own id.
-      latestRunStatus: sql<string | null>`${sql`(
-        SELECT ${workflowRuns.status}
-        FROM ${workflowRuns}
-        WHERE ${workflowRuns.sourceTable} = 'calendarTriggers'
-          AND ${workflowRuns.sourceId} = ${calendarTriggers.id}
-        ORDER BY ${workflowRuns.startedAt} DESC
-        LIMIT 1
-      )`}`,
-    })
-    .from(calendarTriggers)
-    .where(inArray(calendarTriggers.calendarEventId, triggerEventIds));
-
-  const map = new Map<string, { status: string; triggerId: string }>();
-  for (const t of triggers) {
-    map.set(t.calendarEventId, { status: t.latestRunStatus ?? 'pending', triggerId: t.id });
+    for (const t of triggers) {
+      // A trigger made while the event did not repeat carries the epoch instead of an occurrence.
+      const day = utcDay(t.occurrenceDate.getTime() === 0 ? t.triggerAt : t.occurrenceDate);
+      const rows = byEvent.get(t.calendarEventId) ?? [];
+      rows.push({ id: t.id, day, latestRunStatus: t.latestRunStatus, latestRunAt: t.latestRunAt });
+      byEvent.set(t.calendarEventId, rows);
+    }
   }
-  return map;
+
+  const forEvent = (event: { id: string }) => latestTriggerInfo(byEvent.get(event.id) ?? []);
+  const forOccurrence = (event: { id: string; startAt: Date; recurrenceRule: unknown }) =>
+    event.recurrenceRule
+      ? latestTriggerInfo((byEvent.get(event.id) ?? []).filter((row) => row.day === utcDay(event.startAt)))
+      : forEvent(event);
+  return { forEvent, forOccurrence };
 }
 
 export const calendarReadTools = {
@@ -378,8 +391,8 @@ export const calendarReadTools = {
 
           const userTz = (ctx as ToolExecutionContext)?.timezone;
           const expandedEvents = expandRecurringEvents(readableEvents, parsedStartDate, parsedEndDate);
-          const triggerMap = await fetchTriggerInfoForEvents(expandedEvents);
-          const formattedEvents = await Promise.all(expandedEvents.map((e) => formatEventForResponse(e, userTz, triggerMap.get(e.id))));
+          const triggerInfo = await fetchTriggerInfoForEvents(expandedEvents);
+          const formattedEvents = await Promise.all(expandedEvents.map((e) => formatEventForResponse(e, userTz, triggerInfo.forOccurrence(e))));
 
           return {
             success: true,
@@ -512,8 +525,8 @@ export const calendarReadTools = {
         const expandedScopedEvents = expandRecurringEvents(scopedEvents, parsedStartDate, parsedEndDate);
 
         const userTzForList = (ctx as ToolExecutionContext)?.timezone;
-        const triggerMapAll = await fetchTriggerInfoForEvents(expandedScopedEvents);
-        const formattedEvents = await Promise.all(expandedScopedEvents.map((e) => formatEventForResponse(e, userTzForList, triggerMapAll.get(e.id))));
+        const triggerInfo = await fetchTriggerInfoForEvents(expandedScopedEvents);
+        const formattedEvents = await Promise.all(expandedScopedEvents.map((e) => formatEventForResponse(e, userTzForList, triggerInfo.forOccurrence(e))));
 
         return {
           success: true,
@@ -609,8 +622,8 @@ export const calendarReadTools = {
           };
         }
 
-        const triggerMapSingle = await fetchTriggerInfoForEvents([event]);
-        const formatted = await formatEventForResponse(event as Parameters<typeof formatEventForResponse>[0], (ctx as ToolExecutionContext)?.timezone, triggerMapSingle.get(event.id));
+        const triggerInfo = await fetchTriggerInfoForEvents([event]);
+        const formatted = await formatEventForResponse(event as Parameters<typeof formatEventForResponse>[0], (ctx as ToolExecutionContext)?.timezone, triggerInfo.forEvent(event));
 
         // Calculate RSVP summary if attendees included
         let rsvpSummary: Record<string, number> | undefined;
