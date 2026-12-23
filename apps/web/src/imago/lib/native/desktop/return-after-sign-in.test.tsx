@@ -80,6 +80,20 @@ describe('ReturnAfterSignIn', () => {
     assert({ given: 'the screen itself', should: 'stay', actual: visits(), expected: [] });
   });
 
+  test('Coder, whose session ended on the console it starts at', () => {
+    window.history.replaceState(null, '', imagoAddress(homeSectionPath('home', 'agents', { auth: 'success' })));
+    rememberDesktopReturn('/d/home/agents?scope=all');
+    render(<ReturnAfterSignIn accountId="ana" load={load} />);
+    assert({ given: 'the screen itself, with the mark sign-in adds', should: 'stay', actual: visits(), expected: [] });
+  });
+
+  test('another view of the screen the sign-in ended on', () => {
+    window.history.replaceState(null, '', '/d/home/agents?auth=success&scope=all');
+    rememberDesktopReturn('/d/home/agents?workspace=w1&scope=all');
+    render(<ReturnAfterSignIn accountId="ana" load={load} />);
+    assert({ given: 'a session open in the console', should: 'go to it', actual: visits(), expected: ['/d/home/agents?workspace=w1&scope=all'] });
+  });
+
   test('someone else signed in', () => {
     rememberDesktopReturn('/d/drive/files/page');
     render(<ReturnAfterSignIn accountId="ben" load={load} />);

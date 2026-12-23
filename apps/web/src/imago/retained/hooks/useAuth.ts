@@ -71,6 +71,8 @@ export function useAuth(): {
 
   // Logout function
   const logout = useCallback(async () => {
+    // First: from here on the session can end on screen at any moment.
+    leaveWithoutReturn();
     try {
       // SECURITY (M9): send the device context so the server can revoke the
       // long-lived (90-day) device token, not just the session. Otherwise
@@ -95,8 +97,6 @@ export function useAuth(): {
     } catch (error) {
       console.error('Logout error:', error);
     } finally {
-      // Before the session is cleared: on desktop that alone ends it on screen.
-      leaveWithoutReturn();
       if (typeof window !== 'undefined' && window.electron?.isDesktop) {
         try {
           await window.electron.auth.clearAuth();
