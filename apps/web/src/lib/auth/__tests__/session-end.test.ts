@@ -218,13 +218,15 @@ describe('when a session ends', () => {
     const first = useAuthStore.getState().loadSession(true);
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     endSession();
+    // The session's end stores who was here, which earlier tests decide.
+    localStorage.removeItem('ps-last-user-id');
     expect(useAuthStore.getState().isLoading).toBe(false);
     const second = useAuthStore.getState().loadSession();
     last.answer({ id: 'u1', name: 'First' });
     await first;
     expect(useAuthStore.getState()).toMatchObject({ user: null, isAuthenticated: false, isLoading: true });
     // The dropped load named nobody.
-    expect(localStorage.getItem('ps-last-user-id')).not.toBe('u1');
+    expect(localStorage.getItem('ps-last-user-id')).toBeNull();
     next.answer({ id: 'u2', name: 'Second' });
     await second;
     expect(useAuthStore.getState()).toMatchObject({ user: { id: 'u2' }, isAuthenticated: true, isLoading: false });

@@ -144,12 +144,21 @@ export function useSigninRecovery(
       navigationCookieRequest.abort();
       // The form is shown when there is no session, or none could be confirmed in time. Either way the client
       // is reset now, not at the next sign-in. Open tabs are kept.
-      useAuthStore.getState().endSession();
       setRecovering(false);
+      try {
+        useAuthStore.getState().endSession();
+      } catch (error) {
+        // Storage can be full or blocked. The form must work without the reset.
+        console.error('Failed to reset the client on the sign-in page', error);
+      }
     };
     const failsafeTimer = setTimeout(showForm, RECOVERY_FAILSAFE_TIMEOUT_MS);
 
     const run = async () => {
+      // Another browser tab may have signed in since this page loaded. Take its state, so that an older one is
+      // neither acted on below nor stored over it by the reset. Absent when storage is blocked.
+      await useAuthStore.persist?.rehydrate();
+      if (cancelled) return;
       const storage = getPlatformStorage();
       const destination = nextPath ?? DEFAULT_NEXT;
       const isDesktop = storage.platform === 'desktop';

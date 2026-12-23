@@ -49,8 +49,9 @@ vi.mock('@/lib/auth/platform-storage', () => ({
 
 let authFailedPermanently = false;
 const endSession = vi.fn();
+const rehydrate = vi.fn();
 vi.mock('@/stores/useAuthStore', () => ({
-  useAuthStore: { getState: () => ({ authFailedPermanently, endSession }) },
+  useAuthStore: { getState: () => ({ authFailedPermanently, endSession }), persist: { rehydrate: () => rehydrate() } },
 }));
 
 // check-me result via fetchWithAuth('/api/auth/me').
@@ -73,6 +74,7 @@ beforeEach(() => {
   refreshAuthSession.mockReset();
   getStoredSession.mockReset();
   endSession.mockReset();
+  rehydrate.mockReset();
   getStoredSession.mockResolvedValue(null); // default: no device token
   storagePlatform = 'web';
   authFailedPermanently = false;
@@ -524,6 +526,23 @@ describe('useSigninRecovery', () => {
 
     await waitFor(() => expect(result.current.recovering).toBe(false));
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('shows the form when the reset fails, as it does when storage is full', async () => {
+    mockMe(false);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    endSession.mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    const { result } = renderHook(() => useSigninRecovery('/d', true));
+    await waitFor(() => expect(result.current.recovering).toBe(false));
+  });
+
+  it('goes by what another browser tab stored since: a sign-in there ends a permanent failure here', async () => {
+    authFailedPermanently = true;
+    rehydrate.mockImplementation(() => { authFailedPermanently = false; });
+    mockMe(true);
+    renderHook(() => useSigninRecovery('/d', true));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/d'));
+    expect(endSession).not.toHaveBeenCalled();
   });
 
   it('runs recovery only once even if the component re-renders while ready stays true', async () => {
