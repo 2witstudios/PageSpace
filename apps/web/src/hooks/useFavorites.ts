@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { post, del, fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { onSessionEnd, sessionGuard } from '@/lib/auth/session-end';
 import type { FavoriteItem } from '@/app/api/user/favorites/route';
 
 interface FavoritesState {
@@ -36,6 +37,7 @@ export const useFavorites = create<FavoritesState>()(
         const state = get();
         if (state.isLoading) return;
 
+        const sameSession = sessionGuard();
         set({ isLoading: true });
         try {
           const response = await fetchWithAuth('/api/user/favorites');
@@ -43,6 +45,7 @@ export const useFavorites = create<FavoritesState>()(
             throw new Error(`Failed to fetch favorites: ${response.status}`);
           }
           const data = await response.json() as { favorites: FavoriteItem[] };
+          if (!sameSession()) return;
           const favorites = data.favorites || [];
 
           const pageIds = new Set<string>();
@@ -59,11 +62,12 @@ export const useFavorites = create<FavoritesState>()(
           set({ favorites, pageIds, driveIds, isSynced: true, isLoading: false });
         } catch (error) {
           console.error('Error fetching favorites:', error);
-          set({ isLoading: false, isSynced: false });
+          if (sameSession()) set({ isLoading: false, isSynced: false });
         }
       },
 
       addFavorite: async (id: string, itemType: 'page' | 'drive' = 'page') => {
+        const sameSession = sessionGuard();
         // Snapshot the lookup Sets so we can roll back if the server can't be reached
         const prevPageIds = new Set(get().pageIds);
         const prevDriveIds = new Set(get().driveIds);
@@ -80,6 +84,7 @@ export const useFavorites = create<FavoritesState>()(
           // Refetch to get the full favorite object with ID and reconcile with server
           await get().fetchFavorites();
         } catch (error) {
+          if (!sameSession()) throw error;
           // The POST can fail with 409 ("already favorited") when this device's
           // cache was stale. Reconcile with the server: if the item ends up
           // favorited, treat it as success; otherwise surface the error.
@@ -93,12 +98,13 @@ export const useFavorites = create<FavoritesState>()(
             throw error;
           }
           // Couldn't reach the server to confirm — roll back the optimistic update
-          set({ pageIds: prevPageIds, driveIds: prevDriveIds });
+          if (sameSession()) set({ pageIds: prevPageIds, driveIds: prevDriveIds });
           throw error;
         }
       },
 
       removeFavorite: async (id: string, itemType: 'page' | 'drive' = 'page') => {
+        const sameSession = sessionGuard();
         const matches = (f: FavoriteItem) =>
           (itemType === 'page' && f.page?.id === id) ||
           (itemType === 'drive' && f.drive?.id === id);
@@ -149,12 +155,13 @@ export const useFavorites = create<FavoritesState>()(
           await del(`/api/user/favorites/${removeId}`);
         } catch (error) {
           // Rollback on error
-          set({ favorites: prevFavorites, pageIds: prevPageIds, driveIds: prevDriveIds });
+          if (sameSession()) set({ favorites: prevFavorites, pageIds: prevPageIds, driveIds: prevDriveIds });
           throw error;
         }
       },
 
       removeFavoriteById: async (favoriteId: string) => {
+        const sameSession = sessionGuard();
         const favorite = get().favorites.find(f => f.id === favoriteId);
 
         if (!favorite) return;
@@ -179,7 +186,7 @@ export const useFavorites = create<FavoritesState>()(
           await del(`/api/user/favorites/${favoriteId}`);
         } catch (error) {
           // Rollback using functional set
-          set(state => {
+          if (sameSession()) set(state => {
             const restoredFavorites = [...state.favorites, favorite];
             const restoredPageIds = new Set(state.pageIds);
             const restoredDriveIds = new Set(state.driveIds);
@@ -250,6 +257,8 @@ export const useFavorites = create<FavoritesState>()(
     }
   )
 );
+
+onSessionEnd(() => useFavorites.setState({ favorites: [], pageIds: new Set(), driveIds: new Set(), isLoading: false, isSynced: false }));
 
 /**
  * Keeps the favorites store in sync with the server.

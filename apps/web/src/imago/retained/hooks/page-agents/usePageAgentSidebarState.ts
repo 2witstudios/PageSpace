@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { create } from 'zustand';
+import { onSessionEnd } from '@/lib/auth/session-end';
 import { persist } from 'zustand/middleware';
 import { createId } from '@paralleldrive/cuid2';
 import { toast } from 'sonner';
@@ -172,6 +173,8 @@ export const useSidebarAgentStore = create<SidebarAgentStoreState>()(
     }
   )
 );
+
+onSessionEnd(() => useSidebarAgentStore.getState().selectAgent(null));
 
 // ============================================
 // Hook Interface (for backward compatibility)

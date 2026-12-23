@@ -1,0 +1,1 @@
+- **Signing out resets the app fully.** Your drive list, favorites and selected agent load fresh at the next sign-in.

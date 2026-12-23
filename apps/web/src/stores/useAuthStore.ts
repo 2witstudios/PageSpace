@@ -1,6 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
+import { runSessionEnd, sessionGuard } from '@/lib/auth/session-end';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { navigateInApp } from '@/lib/navigation/app-navigator';
 import { buildSigninRoute } from '@/lib/auth/resolve-signin-next';
@@ -183,7 +184,11 @@ export const useAuthStore = create<AuthState>()(
           refreshTimeoutId: null,
           isRefreshing: false,
           csrfToken: null,
+          // A session load still under way answers for the session that just ended; the next sign-in needs its own.
+          isLoading: false,
+          _authPromise: null,
         });
+        runSessionEnd();
       },
 
       recordFailedAuth: () => {
@@ -311,6 +316,7 @@ export const useAuthStore = create<AuthState>()(
         }
 
         // Create and publish promise before async work starts to avoid races.
+        const sameSession = sessionGuard();
         const authPromise = Promise.resolve().then(async () => {
           try {
             const isDesktop = typeof window !== 'undefined' && window.electron?.isDesktop;
@@ -425,6 +431,7 @@ export const useAuthStore = create<AuthState>()(
 
               // Clear persisted stores if a different user is now authenticated
               const { clearStoresIfUserChanged } = await import('@/lib/auth/clear-user-stores');
+              if (!sameSession()) return;
               clearStoresIfUserChanged(userData.id);
 
               const currentUser = get().user;
