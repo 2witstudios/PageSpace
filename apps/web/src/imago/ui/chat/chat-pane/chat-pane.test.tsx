@@ -8,6 +8,7 @@ import { createInitialState } from '@/imago/ui/store/state';
 import { setUiState, getUiState } from '@/imago/ui/store/store';
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
+import { openInImagoChat } from '@/imago/retained-adapters/open-in-imago-chat';
 import { stageFor } from '@/imago/ui/frame/stage/stage';
 import { pointers, conversationsPage, agentConversation, driveAgentsBody } from '../chat-model/fixtures';
 import { chatPaths } from '../chat-api/chat-api';
@@ -157,6 +158,21 @@ describe('History and New chat in the head', () => {
     expect(useRetainedChatSelection.getState().selection).toBeNull();
     expect(getUiState().resources).toMatchObject({ chatNew: true, chatConversationId: null, chatView: 'thread' });
     expect(host.props?.conversationId).toBeNull();
+  });
+
+  it('opens a conversation from History over one shown without a session (IMX-4.6)', async () => {
+    dispatch(transactions.toggleChatHistory, undefined);
+    openInImagoChat({ sessionId: null, conversationId: 'past', agentId: null, driveId: null, isReadOnly: false });
+    const { container } = show(); await settle();
+    expect(container.querySelector('[data-retained-host]')?.parentElement?.hidden).toBe(false);
+    click(container.querySelector<HTMLButtonElement>('button[aria-label="Chat history"]')!);
+    await settle();
+    const row = container.querySelector<HTMLButtonElement>('ul[role="list"] li > button')!;
+    expect(row.className).not.toContain('bg-accent-soft');
+    click(row);
+    await settle();
+    expect(useRetainedChatSelection.getState().selection).toBeNull();
+    expect(host.props?.conversationId).toBe('c1');
   });
 
   it('puts the open chat\'s ⋯ in the head, and none on a new chat (IMX-6.5)', async () => {

@@ -2209,6 +2209,9 @@
     .basis-\[calc\(100\%-3rem\)\] {
       flex-basis: calc(100% - 3rem);
     }
+    .basis-full {
+      flex-basis: 100%;
+    }
     .caption-bottom {
       caption-side: bottom;
     }

@@ -27,7 +27,7 @@ describe('decideDashboardRoute', () => {
 
   it.each([
     ['a path with no screen of its own', '/dashboard/drive1/settings/unknown', '', '/imago/drive1/settings'],
-    ['a Global Assistant conversation', '/dashboard', '?c=conv1', '/imago'],
+    ['a Global Assistant conversation', '/dashboard', '?c=conv1', '/imago/c/conv1'],
     ['a leftover Classic link', '/dashboard', '?ui=classic', '/imago?ui=classic'],
   ])('given %s, should still leave classic', (_name, pathname, search, location) => {
     expect(decideDashboardRoute(request({ pathname, search }))).toEqual({ kind: 'redirect', location });

@@ -10,10 +10,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from '@/imago/retained/components/ui/label';
 import { Skeleton } from '@/imago/retained/components/ui/skeleton';
 import { Textarea } from '@/imago/retained/components/ui/textarea';
+import { DriveJoinRequests } from '@/imago/retained/components/members/DriveJoinRequests';
 import { OrgBadge } from '@/imago/retained/components/orgs/OrgBadge';
 import { OrgPageContainer, OrgPageHeader } from '@/imago/retained/components/orgs/OrgPageHeader';
 import { useOrg, useOrgDriveDirectory, useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
 import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { orgRoleAtLeast } from '@pagespace/lib/organizations/org-roles';
 import { requestToJoinDrive, type OrgDriveDirectoryEntry } from '@/imago/retained/lib/orgs/org-api';
 import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
 import { directoryAction, directorySections, VISIBILITY_COPY, type DirectorySection } from '@/imago/retained/lib/orgs/org-drives';
@@ -168,6 +170,17 @@ export default function OrgDrivesDirectoryPage() {
   return (
     <OrgPageContainer>
       <OrgPageHeader backHref={`/orgs/${orgId}/settings`} backLabel={`Back to ${orgName}`} title="Drives" description={`Drives in ${orgName} you can open or ask to join.`} />
+      {/* A Restricted drive an admin has not joined is missing from their drives, so its Members
+          screen does not open for them: they answer its requests here (IMX-3.18). */}
+      {orgRoleAtLeast(org.viewer.role, 'ADMIN')
+        ? directory.data?.drives.filter((drive) => drive.orgVisibility === 'RESTRICTED').map((drive) => (
+            <DriveJoinRequests
+              key={drive.id}
+              drive={{ id: drive.id, name: drive.name, orgId, orgVisibility: drive.orgVisibility, isOwned: drive.lead.id === org.viewer.userId }}
+              viewerId={org.viewer.userId}
+            />
+          ))
+        : null}
       {directory.data ? (
         <DirectoryList orgName={orgName} drives={directory.data.drives} onAsk={setAsking} />
       ) : directory.error ? (

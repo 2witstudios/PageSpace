@@ -1,3 +1,5 @@
+import { imagoConversationPath } from '../imago/imago-routes';
+
 /**
  * Where an AGENT_MESSAGE opens (SLP-2.1) in the web app: the agent's conversation at the message.
  * One builder for every surface — the bell, the toast, the desktop notification, a push tap and
@@ -25,15 +27,15 @@ export function agentMessagePath(metadata: Record<string, unknown>): string {
 
 /**
  * The same place from the Imago app: `/p/<agent>` (basePath-relative) with the conversation and
- * message. A Global Assistant conversation has no Imago screen, so it opens Imago's home, the
- * same answer imagoPathForClassic gives its web link.
+ * message. A Global Assistant conversation opens at `/c/<conversation>`, the same answer
+ * imagoPathForClassic gives its web link; with no usable id, Imago's home.
  */
 export function agentMessageImagoPath(metadata: Record<string, unknown>): string {
   const str = (value: unknown): string | null => (typeof value === 'string' && value.length > 0 ? value : null);
   const agentPageId = str(metadata.agentPageId);
-  if (!agentPageId) return '/';
-  const query = new URLSearchParams();
   const conversationId = str(metadata.conversationId);
+  if (!agentPageId) return imagoConversationPath(conversationId) ?? '/';
+  const query = new URLSearchParams();
   const messageId = str(metadata.messageId);
   if (conversationId) query.set('conversationId', conversationId);
   if (messageId) query.set('messageId', messageId);

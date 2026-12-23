@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { useRouter } from '@/imago/routing/navigation';
+import { RecordPageView } from '../../files/page-view/record-page-view';
 import { edgeOf, renderErrorState } from '../../frame/edge-state/edge-state.render';
 import { TASK_NOT_FOUND, renderNotFound } from '../../frame/not-found/not-found.render';
 import { useUiState } from '../../store/store';
@@ -136,7 +137,8 @@ export function TaskDetail({ holder, pageId, hrefFor, driveId }: TaskDetailProps
 /**
  * The open task's own data: its triggers (the Automations section, hidden for
  * a viewer who may not edit) and its page's activity. Both load beside the
- * tree, so the fields show first.
+ * tree, so the fields show first. Drawn only once the task is found, so this is
+ * also where its view is recorded.
  */
 function OpenTask({
   driveId,
@@ -167,6 +169,7 @@ function OpenTask({
       : renderTaskAutomations({ rows: automationRows(triggers.triggers, agents), open: () => setDialogOpen(true) });
   return (
     <>
+      <RecordPageView driveId={driveId} pageId={pageId} />
       {renderTaskDetail({
         ...renderProps,
         automations,

@@ -81,7 +81,7 @@ export function classicPathname(pathname: string | null): string {
   if (pathname.startsWith('/account/') && globalSection === 'trash') return '/dashboard/trash';
   if (pathname === '/account' || pathname.startsWith('/account/')) return pathname.replace('/account', '/settings');
   if (pathname === '/dm' || pathname.startsWith('/dm/')) return pathname.replace('/dm', '/dashboard/dms');
-  if (pathname.startsWith('/p/')) return pathname;
+  if (pathname.startsWith('/p/') || pathname.startsWith('/c/')) return pathname;
   const [drive, section, ...rest] = pathname.split('/').filter(Boolean);
   if (!drive) return '/dashboard';
   // A page drops `files`, as classic wrote it; the folder browser keeps it, or `browse` would read as a page.

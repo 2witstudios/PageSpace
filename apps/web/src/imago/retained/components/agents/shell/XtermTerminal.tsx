@@ -60,9 +60,14 @@ interface XtermTerminalProps {
   onInitialInputSent?(): void;
   onReady?(): void;
   onError?(message: string): void;
+  /** A terminal on the owner's own computer is waiting for their approval (M2); `null` once answered. */
+  onApproval?(approval: { challengeId: string; envId: string; expiresAt: number } | null): void;
 }
 
-export default function XtermTerminal({ socket, shellId, initialInput, onInitialInputSent, onReady, onError, ariaLabel }: XtermTerminalProps) {
+export default function XtermTerminal({ socket, shellId, initialInput, onInitialInputSent, onReady, onError, onApproval, ariaLabel }: XtermTerminalProps) {
+  // Read at event time (like onReady/onError) so a new closure never re-mounts the PTY.
+  const onApprovalRef = useRef(onApproval);
+  onApprovalRef.current = onApproval;
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<XtermTerminalInstance | null>(null);
   // Read at ready-time, not captured in the connect effect's deps — same reason
@@ -270,7 +275,12 @@ export default function XtermTerminal({ socket, shellId, initialInput, onInitial
           // to unmount (teardown's own endEditing is now redundant, and stays
           // as a no-op safety net — the store deletes-if-present).
           useEditingStore.getState().endEditing(shellId);
+          onApprovalRef.current?.(null);
           terminal.writeln(`\r\n\x1b[90mProcess exited with code ${payload.exitCode}\x1b[0m`);
+        };
+        const handleApproval = (payload: { approval: { challengeId: string; envId: string; expiresAt: number } | null; connectionId?: string }) => {
+          if (!isMine(payload)) return;
+          onApprovalRef.current?.(payload.approval);
         };
         const handleError = (payload: { message: string; connectionId?: string; recoverable?: boolean }) => {
           if (!isMine(payload)) return;
@@ -286,6 +296,7 @@ export default function XtermTerminal({ socket, shellId, initialInput, onInitial
           }
           dead = true;
           useEditingStore.getState().endEditing(shellId);
+          onApprovalRef.current?.(null);
           terminal.writeln(`\r\n\x1b[31mError: ${payload.message}\x1b[0m`);
           onError?.(payload.message);
         };
@@ -329,6 +340,9 @@ export default function XtermTerminal({ socket, shellId, initialInput, onInitial
             outputSeen = false;
             clearTimeout(promptTimer);
             promptTimer = undefined;
+            // Its approval question may have been answered meanwhile, and a reattach only
+            // speaks of one that is still open: drop it, and let the server ask again.
+            onApprovalRef.current?.(null);
           }
           // `connect` also fires for the INITIAL connection when this shell
           // mounted while the socket was still down — that first bind is not a
@@ -351,6 +365,7 @@ export default function XtermTerminal({ socket, shellId, initialInput, onInitial
         socket.on('shell:ready', handleReady);
         socket.on('shell:closed', handleClosed);
         socket.on('shell:error', handleError);
+        socket.on('shell:approval', handleApproval);
         socket.on('connect', handleSocketConnect);
         socket.on('disconnect', handleSocketDisconnect);
 
@@ -381,6 +396,8 @@ export default function XtermTerminal({ socket, shellId, initialInput, onInitial
           socket.off('shell:ready', handleReady);
           socket.off('shell:closed', handleClosed);
           socket.off('shell:error', handleError);
+          socket.off('shell:approval', handleApproval);
+          onApprovalRef.current?.(null);
           socket.off('connect', handleSocketConnect);
           socket.off('disconnect', handleSocketDisconnect);
           // Tell the server THIS shell is gone (not the whole socket) — with
