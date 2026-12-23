@@ -14,6 +14,7 @@ import {
 } from '@/lib/workflows/calendar-trigger-helpers';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { runErrorText } from '@/lib/workflows/run-error-text';
 
 const SESSION_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const SESSION_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -122,7 +123,7 @@ export async function GET(request: Request, context: { params: Promise<{ eventId
     trigger: {
       ...row,
       lastFiredAt: latestRun?.endedAt ?? null,
-      lastFireError: latestRun?.error ?? null,
+      lastFireError: latestRun ? runErrorText(latestRun.status, latestRun.error) : null,
       lastRunStatus: latestRun?.status ?? null,
     },
   });

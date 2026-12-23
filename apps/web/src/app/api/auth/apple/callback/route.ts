@@ -32,6 +32,7 @@ import {
 } from '@/lib/auth/native-invite-acceptance';
 import { autoJoinVerifiedDomainAfterSignIn } from '@/lib/orgs/domain-auto-join';
 import { ceremonyAuthentication } from '@pagespace/lib/auth/authentication-evidence';
+import { withInviteError } from '@/lib/auth/invite-error';
 
 // Apple sends name info as JSON in the 'user' field (only on first authorization)
 const appleUserSchema = z.object({
@@ -477,8 +478,7 @@ export async function POST(req: Request) {
     } else if (oauthInviteResult.invitedDriveId) {
       returnUrl = `/d/${oauthInviteResult.invitedDriveId}?invited=1`;
     } else if (oauthInviteResult.inviteError) {
-      const sep = returnUrl.includes('?') ? '&' : '?';
-      returnUrl = `${returnUrl}${sep}inviteError=${oauthInviteResult.inviteError}`;
+      returnUrl = withInviteError(returnUrl, oauthInviteResult.inviteError);
     }
 
     const redirectUrl = new URL(returnUrl, baseUrl);

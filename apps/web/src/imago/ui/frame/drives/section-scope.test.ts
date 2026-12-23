@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { stageFor } from '../stage/stage';
 import { sectionPath, imagoPathOf, newTab, opensTab, rewindTab, visitInTab } from '../tabs/tabs-model';
-import { scopeDriveOf, withAllDrives, withDmScope } from './section-scope';
+import { addressWithSearch, scopeDriveOf, withAllDrives, withDmScope } from './section-scope';
 
 describe('URL browsing scope', () => {
   test.each(['/alpha/messages/channel-a', '/beta/messages/channel-b', '/beta/files/report', '/beta/tasks/assigned-task'])(
@@ -17,6 +17,10 @@ describe('URL browsing scope', () => {
       expect(imagoPathOf(`https://example.com/d${href}`, 'https://example.com')).toBe(href);
     },
   );
+
+  test('a tab never saves why an invite failed, so its Back does not return to the message', () => {
+    expect(addressWithSearch('/home', 'scope=all&inviteError=TOKEN_EXPIRED')).toBe('/home?scope=all');
+  });
 
   test('Back restores the full scoped address, including when the same object had a drive-scoped visit', () => {
     const canonical = '/alpha/messages/channel-a';

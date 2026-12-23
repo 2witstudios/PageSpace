@@ -89,6 +89,7 @@ export async function GET(request: Request) {
     .select({
       workflow: workflows,
       lastRunStatus: sql<string | null>`"latest_run"."status"`,
+      lastRunSource: sql<string | null>`"latest_run"."sourceTable"`,
       lastRunStartedAt: sql<Date | null>`"latest_run"."startedAt"`,
       lastRunEndedAt: sql<Date | null>`"latest_run"."endedAt"`,
       lastRunError: sql<string | null>`"latest_run"."error"`,
@@ -98,6 +99,7 @@ export async function GET(request: Request) {
     .leftJoin(
       sql`LATERAL (
         SELECT ${workflowRuns.status} AS "status",
+               ${workflowRuns.sourceTable} AS "sourceTable",
                ${workflowRuns.startedAt} AS "startedAt",
                ${workflowRuns.endedAt} AS "endedAt",
                ${workflowRuns.error} AS "error",
@@ -116,11 +118,12 @@ export async function GET(request: Request) {
     ))
     .orderBy(workflows.createdAt);
 
-  const results = rows.map(({ workflow, lastRunStatus, lastRunStartedAt, lastRunEndedAt, lastRunError, lastRunDurationMs }) => ({
+  const results = rows.map(({ workflow, lastRunStatus, lastRunSource, lastRunStartedAt, lastRunEndedAt, lastRunError, lastRunDurationMs }) => ({
     ...workflow,
     lastRun: lastRunStatus
       ? {
           status: lastRunStatus,
+          pressedByHand: lastRunSource === 'manual',
           startedAt: lastRunStartedAt,
           endedAt: lastRunEndedAt,
           error: runErrorText(lastRunStatus, lastRunError),

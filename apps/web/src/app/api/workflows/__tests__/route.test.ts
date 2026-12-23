@@ -233,6 +233,16 @@ describe('GET /api/workflows', () => {
       {
         workflow: { id: 'wf_1', name: 'Daily Report', driveId: mockDriveId },
         lastRunStatus: 'success',
+        lastRunSource: 'manual',
+        lastRunStartedAt: startedAt,
+        lastRunEndedAt: endedAt,
+        lastRunError: null,
+        lastRunDurationMs: 5000,
+      },
+      {
+        workflow: { id: 'wf_3', name: 'On schedule', driveId: mockDriveId },
+        lastRunStatus: 'success',
+        lastRunSource: 'cron',
         lastRunStartedAt: startedAt,
         lastRunEndedAt: endedAt,
         lastRunError: null,
@@ -258,13 +268,14 @@ describe('GET /api/workflows', () => {
 
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body).toHaveLength(2);
+    expect(body).toHaveLength(3);
     expect(body[0]).toEqual({
       id: 'wf_1',
       name: 'Daily Report',
       driveId: mockDriveId,
       lastRun: {
         status: 'success',
+        pressedByHand: true,
         startedAt: startedAt.toISOString(),
         endedAt: endedAt.toISOString(),
         error: null,
@@ -272,7 +283,8 @@ describe('GET /api/workflows', () => {
       },
     });
     // Workflow with no runs surfaces lastRun: null rather than a sentinel row.
-    expect(body[1].lastRun).toBeNull();
+    expect(body[2].lastRun).toBeNull();
+    expect(body[1].lastRun.pressedByHand).toBe(false);
   });
 
   it('should filter out backing workflows (cronExpression IS NOT NULL guard)', async () => {

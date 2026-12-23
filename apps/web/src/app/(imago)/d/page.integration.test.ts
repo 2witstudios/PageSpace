@@ -52,7 +52,7 @@ const destination = async (session?: string): Promise<string | { thrown: unknown
     ...(session === undefined ? {} : { cookie: `session=${session}` }),
   });
   try {
-    await ImagoIndex();
+    await ImagoIndex({ searchParams: Promise.resolve({}) });
   } catch (error) {
     return isRedirectError(error) ? getURLFromRedirectError(error) : { thrown: error };
   }

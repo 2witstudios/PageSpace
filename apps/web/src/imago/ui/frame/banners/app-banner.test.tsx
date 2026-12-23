@@ -13,7 +13,7 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
-vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => router }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => router, useSearchParams: () => new URLSearchParams() }));
 
 const setOnline = (online: boolean) =>
   Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => online });

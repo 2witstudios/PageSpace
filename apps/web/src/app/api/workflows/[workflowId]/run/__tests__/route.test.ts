@@ -224,7 +224,9 @@ describe('POST /api/workflows/[workflowId]/run', () => {
     const response = await POST(new Request('https://example.com/api/workflows/wf_1/run', { method: 'POST' }), createContext('wf_1'));
 
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ code: 'owner_left' });
+    const body = await response.json();
+    expect(body).toMatchObject({ code: 'owner_left' });
+    expect(body.error).toBe('Its creator is no longer here. An Owner or Admin must reassign or delete it before it can run again.');
     expect(executeWorkflow).not.toHaveBeenCalled();
     expect(mockCreditAdmission).not.toHaveBeenCalled();
   });

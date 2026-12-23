@@ -893,7 +893,7 @@ describe('POST /api/auth/google/one-tap', () => {
       expect(body.redirectTo).toBe('/d/drive-from-invite?invited=1');
     });
 
-    it('keeps original redirectTo and surfaces inviteError when pipe rejects', async () => {
+    it('lands on the original redirectTo with the reason when pipe rejects', async () => {
       vi.mocked(consumeAnyInviteIfPresent).mockResolvedValueOnce({
         kind: null,
         invitedDriveId: null,
@@ -908,7 +908,7 @@ describe('POST /api/auth/google/one-tap', () => {
 
       expect(body.invitedDriveId).toBeNull();
       expect(body.inviteError).toBe('EMAIL_MISMATCH');
-      expect(body.redirectTo).toBe('/d');
+      expect(body.redirectTo).toBe('/d?inviteError=EMAIL_MISMATCH');
     });
 
     it('returns invitedDriveId: null when no inviteToken provided', async () => {

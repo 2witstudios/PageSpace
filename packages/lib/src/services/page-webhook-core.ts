@@ -29,9 +29,31 @@ export const WEBHOOK_HANDLER_PAGE_TYPES = [PageType.CHANNEL] as const;
 
 export type WebhookHandlerPageType = (typeof WEBHOOK_HANDLER_PAGE_TYPES)[number];
 
+/** What a sender got wrong. Our own words, which also answer the sender. */
+export type WebhookPayloadError = `${'payload' | 'content' | 'username'} ${string}`;
+
+const FIRE_ERROR_TEXT = {
+  rate_limited: 'Too many deliveries arrived at once.',
+  channel_not_found: "The channel it posts to isn't there any more.",
+  'no action configured': 'It has no workflow to start.',
+} as const;
+
+export type WebhookFireCode = keyof typeof FIRE_ERROR_TEXT;
+export const WEBHOOK_FIRE_CODES = Object.keys(FIRE_ERROR_TEXT) as WebhookFireCode[];
+
+const isFireCode = (error: string): error is WebhookFireCode => Object.prototype.hasOwnProperty.call(FIRE_ERROR_TEXT, error);
+const PAYLOAD_ERROR = /^(payload|content|username) (is|must) /;
+
+/** What people are shown of a webhook's stored lastFireError: a sentence for each code, and never a text we didn't write. */
+export function webhookFireErrorText(error: string | null): string | null {
+  if (error === null) return null;
+  if (isFireCode(error)) return FIRE_ERROR_TEXT[error];
+  return PAYLOAD_ERROR.test(error) ? `The data sent wasn't accepted: ${error}.` : 'Something went wrong.';
+}
+
 export type WebhookEnvelopeValidation =
   | { ok: true; envelope: Record<string, unknown> }
-  | { ok: false; error: string };
+  | { ok: false; error: WebhookPayloadError };
 
 /**
  * Validate the universal delivery envelope: any JSON object (the route has
@@ -65,7 +87,7 @@ export const WEBHOOK_USERNAME_MAX_LENGTH = 80;
 
 export type ChannelWebhookPayloadValidation =
   | { ok: true; content: string; username?: string }
-  | { ok: false; error: string };
+  | { ok: false; error: WebhookPayloadError };
 
 /**
  * The CHANNEL handler's payload schema (mirrors Discord's incoming-webhook
