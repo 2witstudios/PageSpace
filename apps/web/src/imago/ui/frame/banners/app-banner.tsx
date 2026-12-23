@@ -28,8 +28,7 @@ export function AppBanner() {
         tone: 'warning',
         message: (
           <>
-            <strong className="font-semibold">You’re offline.</strong> Check your internet connection and try again. Some
-            features may be available from cache.
+            <strong className="font-semibold">You’re offline.</strong> Check your internet connection and try again.
           </>
         ),
         actions: (
