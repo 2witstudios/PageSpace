@@ -1,2 +1,2 @@
-- Imago asks people with an unverified email to verify it, in the strip above the tabs and in the account menu. It never did before, although the notice was built.
+- People with an unverified email will now be asked to verify it in Imago, in a strip above the tabs and in the account menu. Servers that cannot send email do not ask.
 - Imago tells an AI agent account that it has no AI credits until someone claims it, with a link to its claim link. A claimed agent's account menu says whom its credits are billed to, and no longer offers to buy credits.

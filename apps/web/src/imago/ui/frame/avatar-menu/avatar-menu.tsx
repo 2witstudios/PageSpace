@@ -20,8 +20,11 @@ export type Profile = {
   readonly name: string | null;
   readonly email: string | null;
   readonly image: string | null;
-  /** null until the profile loads, when the route did not say, and for an AI agent: it has no inbox to verify. */
-  readonly emailVerified: boolean | null;
+  /**
+   * A person's email is unverified and the server can send them the email that verifies it. False
+   * until the profile loads, for an AI agent (it has no inbox), and where no email can be sent.
+   */
+  readonly mustVerifyEmail: boolean;
   /** Set for an AI agent account: whether a human has claimed it, and so pays for its AI usage. */
   readonly agent: { readonly claimed: boolean } | null;
 };
@@ -32,12 +35,13 @@ export type Profile = {
  * loads from another origin.
  */
 export const profileFrom = (body: unknown): Profile => {
-  if (typeof body !== 'object' || body === null) return { name: null, email: null, image: null, emailVerified: null, agent: null };
-  const { name, email, image, emailVerified, accountType, agent } = body as {
+  if (typeof body !== 'object' || body === null) return { name: null, email: null, image: null, mustVerifyEmail: false, agent: null };
+  const { name, email, image, emailVerified, canSendVerificationEmail, accountType, agent } = body as {
     readonly name?: unknown;
     readonly email?: unknown;
     readonly image?: unknown;
     readonly emailVerified?: unknown;
+    readonly canSendVerificationEmail?: unknown;
     readonly accountType?: unknown;
     readonly agent?: { readonly ownerUserId?: unknown } | null;
   };
@@ -47,7 +51,7 @@ export const profileFrom = (body: unknown): Profile => {
     email: typeof email === 'string' && email.trim() !== '' ? email : null,
     image: typeof image === 'string' && image.startsWith('/') && !image.startsWith('//') ? image : null,
     // The route sends when the email was verified, or null while it is not.
-    emailVerified: isAgent || emailVerified === undefined ? null : emailVerified !== null,
+    mustVerifyEmail: !isAgent && emailVerified === null && canSendVerificationEmail === true,
     agent: isAgent ? { claimed: typeof agent?.ownerUserId === 'string' } : null,
   };
 };
@@ -92,7 +96,7 @@ export function AvatarMenu({ active = false, drawer = false }: { readonly active
         canBuyCredits: showPurchases,
         stripeBilling: showBilling,
         onFeedback: () => setFeedbackOpen(true),
-        verifyEmail: profile.emailVerified === false ? { onVerify: () => { setOpen(false); void resend(); } } : null,
+        verifyEmail: profile.mustVerifyEmail ? { onVerify: () => { setOpen(false); void resend(); } } : null,
         detailsRef: ref,
         active,
         drawer,

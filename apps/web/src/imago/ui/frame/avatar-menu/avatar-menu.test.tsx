@@ -57,7 +57,7 @@ const CREDITS_BODY = {
 
 const web = (verified: boolean, credits: Record<string, unknown> = CREDITS_BODY) =>
   fakeWeb({
-    [`GET ${ME}`]: () => Response.json({ id: 'user-1', name: 'Ada Lovelace', email: 'ada@example.com', image: '/api/avatar/user-1.png', emailVerified: verified ? '2026-01-02T03:04:05.000Z' : null }),
+    [`GET ${ME}`]: () => Response.json({ id: 'user-1', name: 'Ada Lovelace', email: 'ada@example.com', image: '/api/avatar/user-1.png', emailVerified: verified ? '2026-01-02T03:04:05.000Z' : null, canSendVerificationEmail: true }),
     'GET /api/credits': () => Response.json(credits),
   });
 
@@ -102,7 +102,7 @@ describe('AvatarMenu', () => {
 
   test('Verify Email resends the verification mail and closes the menu', async () => {
     const fake = fakeWeb({
-      [`GET ${ME}`]: () => Response.json({ id: 'user-1', name: 'Ada Lovelace', email: 'ada@example.com', emailVerified: null }),
+      [`GET ${ME}`]: () => Response.json({ id: 'user-1', name: 'Ada Lovelace', email: 'ada@example.com', emailVerified: null, canSendVerificationEmail: true }),
       'GET /api/credits': () => Response.json(CREDITS_BODY),
       'POST /api/auth/resend-verification': () => Response.json({ message: 'sent' }),
     });
@@ -221,31 +221,29 @@ describe('profileFrom()', () => {
   test('what /api/auth/me says', () => {
     assert({
       given: 'a name, an email and a same-origin picture; an off-site picture; a blank name; and no body',
-      should: 'keep only a non-empty name, the email, a same-origin path and whether the email is verified',
+      should: 'keep only a non-empty name, the email and a same-origin path',
       actual: [
-        profileFrom({ name: 'Ada', email: 'ada@x.io', image: '/a.png', emailVerified: null }),
-        profileFrom({ emailVerified: '2026-01-02T03:04:05.000Z' }).emailVerified,
+        profileFrom({ name: 'Ada', email: 'ada@x.io', image: '/a.png' }),
         profileFrom({ name: 'Ada', image: 'https://evil.example/a.png' }),
         profileFrom({ name: ' ', image: '//evil.example/a.png' }),
         profileFrom(undefined),
       ],
       expected: [
-        { name: 'Ada', email: 'ada@x.io', image: '/a.png', emailVerified: false, agent: null },
-        true,
-        { name: 'Ada', email: null, image: null, emailVerified: null, agent: null },
-        { name: null, email: null, image: null, emailVerified: null, agent: null },
-        { name: null, email: null, image: null, emailVerified: null, agent: null },
+        { name: 'Ada', email: 'ada@x.io', image: '/a.png', mustVerifyEmail: false, agent: null },
+        { name: 'Ada', email: null, image: null, mustVerifyEmail: false, agent: null },
+        { name: null, email: null, image: null, mustVerifyEmail: false, agent: null },
+        { name: null, email: null, image: null, mustVerifyEmail: false, agent: null },
       ],
     });
   });
 
   test('an AI agent', () => {
-    const agent = (ownerUserId: string | null) => profileFrom({ accountType: 'agent', emailVerified: null, agent: { ownerUserId } });
+    const agent = (ownerUserId: string | null) => profileFrom({ accountType: 'agent', emailVerified: null, canSendVerificationEmail: true, agent: { ownerUserId } });
     assert({
       given: 'an unclaimed and a claimed agent, neither with a verified email',
-      should: 'say which is claimed, and call neither unverified: an agent has no inbox',
-      actual: [agent(null), agent('owner-1')].map(({ agent: status, emailVerified }) => [status, emailVerified]),
-      expected: [[{ claimed: false }, null], [{ claimed: true }, null]],
+      should: 'say which is claimed, and ask neither to verify: an agent has no inbox',
+      actual: [agent(null), agent('owner-1')].map(({ agent: status, mustVerifyEmail }) => [status, mustVerifyEmail]),
+      expected: [[{ claimed: false }, false], [{ claimed: true }, false]],
     });
   });
 });

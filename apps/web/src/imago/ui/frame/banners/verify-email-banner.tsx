@@ -38,8 +38,8 @@ export const resetVerifyEmailSent = (): void => {
 
 /**
  * The viewer's verification state and the resend action, shared by the shell's banner slot and
- * the account menu. An unknown profile is not treated as unverified, nor is an AI
- * agent's, which has no inbox.
+ * the account menu. `unverified` is false while the profile is unknown, for an AI
+ * agent, and where the server cannot send the email.
  */
 export function useVerifyEmail() {
   const client = useApiClient();
@@ -62,7 +62,7 @@ export function useVerifyEmail() {
     }
   };
 
-  return { email: profile.email, unverified: profile.emailVerified === false, sent, sending, resend };
+  return { email: profile.email, unverified: profile.mustVerifyEmail, sent, sending, resend };
 }
 
 /** The verify-email banner for the shell's slot: null once verified or while the profile is unknown. */

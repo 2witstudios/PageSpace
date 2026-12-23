@@ -14,7 +14,7 @@ const settle = (check: () => void): Promise<void> => act(() => vi.waitFor(check,
 
 /** The banner the shell shows for one /api/auth/me body, as the route sends it. */
 const bannerFor = async (profile: Record<string, unknown>) => {
-  const fake = fakeWeb({ 'GET /api/auth/me': () => Response.json({ id: 'u', name: 'Ada', email: 'ada@example.com', image: null, ...profile }) });
+  const fake = fakeWeb({ 'GET /api/auth/me': () => Response.json({ id: 'u', name: 'Ada', email: 'ada@example.com', image: null, canSendVerificationEmail: true, ...profile }) });
   const container = mount(<ImagoSWRProvider client={fake.client}><AppBanner /></ImagoSWRProvider>);
   await settle(() => {
     if (fake.count('GET /api/auth/me') === 0) throw new Error('not requested');
