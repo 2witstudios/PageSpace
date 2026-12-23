@@ -161,7 +161,8 @@ test('losing one open document: told, returned to the list, which no longer name
   const watched = await asMember(browser, baseURL!, planPath(), [plan.id]);
   const { page } = watched;
   const list = page.locator('[data-slot="list"]');
-  await expect(list.getByText('Plan', { exact: true })).toBeVisible();
+  // Among the drive's pages, and in Recents now that it is open.
+  await expect(list.getByText('Plan', { exact: true })).toHaveCount(2);
 
   await host.revokePage(plan.id);
 
