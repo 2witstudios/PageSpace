@@ -1,8 +1,9 @@
 import { db } from '@pagespace/db/db';
-import { eq, and, desc, count, sql } from '@pagespace/db/operators';
+import { eq, and, desc, count, notInArray, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { notifications } from '@pagespace/db/schema/notifications';
+import { taskItems } from '@pagespace/db/schema/tasks';
 import { createId } from '@paralleldrive/cuid2';
 import { sendNotificationEmail } from '../services/notification-email-service';
 import { createSignedBroadcastHeaders } from '../auth/broadcast-auth';
@@ -10,6 +11,10 @@ import { sendPushNotification, type PushNotificationPayload } from './push-notif
 import { decryptUserRow } from '../auth/user-repository';
 import { decryptField } from '../encryption/field-crypto';
 import { withAgentMarker } from '../auth/agent/display-name';
+import { getClosedNoticeIds } from './closed-notices';
+import { getUsersWhoCanViewPage } from '../permissions/permissions';
+
+export { getClosedNoticeIds };
 
 // Export types and guards
 export * from './types';
@@ -53,6 +58,12 @@ async function broadcastNotification(userId: string, notification: unknown) {
   } catch (error) {
     console.error('Failed to broadcast notification:', error);
   }
+}
+
+/** Whether `userId` can open every page, so a mention or assignment names none they cannot open. */
+async function canOpenPages(userId: string, pageIds: string[]): Promise<boolean> {
+  const viewers = await Promise.all(pageIds.map((pageId) => getUsersWhoCanViewPage(pageId, [userId])));
+  return viewers.every((ids) => ids.has(userId));
 }
 
 interface CreateNotificationParams {
@@ -99,7 +110,9 @@ export async function createNotification(params: CreateNotificationParams) {
   return notification[0];
 }
 
-export async function getUserNotifications(userId: string, limit = 50) {
+/** The latest notifications, without `hiddenIds`: by default those for a page `userId` cannot open now. */
+export async function getUserNotifications(userId: string, limit = 50, hiddenIds?: string[]) {
+  const closedIds = hiddenIds ?? await getClosedNoticeIds(userId);
   const userNotifications = await db
     .select({
       notification: notifications,
@@ -121,7 +134,7 @@ export async function getUserNotifications(userId: string, limit = 50) {
     .from(notifications)
     .leftJoin(users, eq(notifications.triggeredByUserId, users.id))
     .leftJoin(drives, eq(notifications.driveId, drives.id))
-    .where(eq(notifications.userId, userId))
+    .where(and(eq(notifications.userId, userId), notInArray(notifications.id, closedIds)))
     .orderBy(desc(notifications.createdAt))
     .limit(limit);
 
@@ -135,14 +148,17 @@ export async function getUserNotifications(userId: string, limit = 50) {
   })));
 }
 
-export async function getUnreadNotificationCount(userId: string) {
+/** Counts what `getUserNotifications` lists, so a badge never counts a notification its reader cannot see. */
+export async function getUnreadNotificationCount(userId: string, hiddenIds?: string[]) {
+  const closedIds = hiddenIds ?? await getClosedNoticeIds(userId, { unreadOnly: true });
   const result = await db
     .select({ count: count() })
     .from(notifications)
     .where(
       and(
         eq(notifications.userId, userId),
-        eq(notifications.isRead, false)
+        eq(notifications.isRead, false),
+        notInArray(notifications.id, closedIds)
       )
     );
 
@@ -174,6 +190,7 @@ export async function markNotificationAsRead(notificationId: string, userId: str
   return updated[0];
 }
 
+/** Includes notifications the list leaves out, so none comes back unread. */
 export async function markAllNotificationsAsRead(userId: string) {
   await db
     .update(notifications)
@@ -518,7 +535,7 @@ export async function createOrUpdateMessageNotification(
 }
 
 /**
- * Creates a notification when a user is @mentioned in a page
+ * Creates a notification when a user is @mentioned in a page they can open
  */
 export async function createMentionNotification(
   targetUserId: string,
@@ -528,6 +545,7 @@ export async function createMentionNotification(
 ) {
   // Don't notify users who mention themselves
   if (targetUserId === triggeredByUserId) return null;
+  if (!(await canOpenPages(targetUserId, [pageId]))) return null;
 
   const page = await db.query.pages.findFirst({
     where: eq(pages.id, pageId),
@@ -572,7 +590,8 @@ export async function createMentionNotification(
 }
 
 /**
- * Creates a notification when a user is assigned to a task
+ * Creates a notification when a user is assigned to a task, if they can open the task and its list.
+ * Otherwise the task is in none of their task views either.
  */
 export async function createTaskAssignedNotification(
   targetUserId: string,
@@ -583,6 +602,9 @@ export async function createTaskAssignedNotification(
 ) {
   // Don't notify users who assign tasks to themselves
   if (targetUserId === triggeredByUserId) return null;
+
+  const task = await db.query.taskItems.findFirst({ where: eq(taskItems.id, taskId), columns: { pageId: true } });
+  if (!task?.pageId || !(await canOpenPages(targetUserId, [task.pageId, taskListPageId]))) return null;
 
   const taskListPage = await db.query.pages.findFirst({
     where: eq(pages.id, taskListPageId),

@@ -10,7 +10,7 @@ import type { SessionAuthResult, MCPAuthResult } from '@/lib/auth';
 // Verifies that scoped MCP tokens act as their OWN drive member (app RBAC):
 // drive universe = the token's memberships, drive access = the token's role,
 // task-list visibility = the token's per-page view permission. Session auth
-// passes through to user-level checks unchanged.
+// gets the user's own view permission, page by page, in the same way.
 // ============================================================================
 
 // Mock dependencies
@@ -43,7 +43,7 @@ vi.mock('@pagespace/db/operators', () => ({
   or: vi.fn(),
   isNull: vi.fn(),
   not: vi.fn(),
-  sql: vi.fn(),
+  sql: Object.assign(vi.fn(), { param: vi.fn((value: unknown) => value) }),
 }));
 vi.mock('@pagespace/db/schema/core', () => ({
   pages: { id: 'id', driveId: 'driveId', type: 'type', isTrashed: 'isTrashed', title: 'title' },
@@ -310,20 +310,24 @@ describe('GET /api/tasks - MCP drive scope + app-member RBAC enforcement', () =>
       expect(permCalls[0][1]).toContain('chunk2_only');
     });
 
-    it('does not run per-page filtering for session auth', async () => {
+    it('filters task lists for session auth too', async () => {
       const auth = mockWebAuth(mockUserId);
       vi.mocked(authenticateRequestWithOptions).mockResolvedValue(auth);
       vi.mocked(getPrincipalDriveIds).mockResolvedValue([driveA]);
       vi.mocked(db.query.pages.findMany).mockResolvedValue([
         { id: 'list_visible', driveId: driveA, title: 'Visible' },
+        { id: 'list_hidden', driveId: driveA, title: 'Hidden' },
       ] as any);
+      vi.mocked(getPrincipalBatchPagePermissions).mockResolvedValue(new Map([['list_visible', { ...FULL_PERMS }]]));
       vi.mocked(db.query.taskLists.findMany).mockResolvedValue([] as any);
       vi.mocked(db.query.taskItems.findMany).mockResolvedValue([] as any);
 
       const request = createRequest({ context: 'user' });
       await GET(request);
 
-      expect(getPrincipalBatchPagePermissions).not.toHaveBeenCalled();
+      expect(vi.mocked(getPrincipalBatchPagePermissions).mock.calls).toEqual([[auth, ['list_visible', 'list_hidden']]]);
+      const queried = vi.mocked(inArray).mock.calls.map(([, values]) => values);
+      expect(queried).toContainEqual(['list_visible']);
     });
   });
 });

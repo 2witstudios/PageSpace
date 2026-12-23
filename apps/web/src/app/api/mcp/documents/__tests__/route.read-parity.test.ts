@@ -35,6 +35,8 @@ vi.mock('@/lib/auth', () => ({
     canShare: false,
     canDelete: false,
   }),
+  getPrincipalBatchPagePermissions: vi.fn(async (_auth: unknown, pageIds: string[]) =>
+    new Map(pageIds.map((id) => [id, { canView: true }]))),
 }));
 
 vi.mock('@pagespace/lib/sheets/sheet', () => ({
@@ -415,7 +417,7 @@ describe('MCP Documents API — read parity (#1762)', () => {
       ]);
       mockSerializeTaskItem.mockImplementation((t: { id: string; pageId: string }) => ({ id: t.id, pageId: t.pageId }));
       mockSelectFrom.mockReturnValue({
-        from: () => makeFromResult([], [{ parentId: 'task_page_1', total: 3 }]),
+        from: () => makeFromResult(['a', 'b', 'c'].map((pageId) => ({ pageId, parentId: 'task_page_1', completedAt: null }))),
       });
 
       const { POST } = await import('../route');
