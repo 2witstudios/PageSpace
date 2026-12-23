@@ -1,0 +1,1 @@
+- **Approve terminals on your own computer in Imago.** When a terminal on your computer needs your approval to open, Imago now shows **Approve** and **Deny** above it. Before, the terminal waited and Imago gave you no way to answer.
