@@ -120,73 +120,20 @@ export default async function RootLayout({
             __html: `__webpack_nonce__ = ${JSON.stringify(nonce)};`,
           }}
         />
-        {/* Register the service worker, which keeps the app's icons (skip in Electron — persistent
-            profile + cache-first strategy causes stale chunks after web deploys) */}
+        {/* Delete what earlier versions' service worker stored. The app registers none now, and
+            public/sw.js removes one that is still installed; this is for a browser that has not
+            fetched that file yet. */}
         <script
           nonce={nonce}
           dangerouslySetInnerHTML={{
             __html: `
-              (function() {
-                if (!('serviceWorker' in navigator)) {
-                  return;
-                }
-
-                async function unregisterServiceWorkersForDesktop() {
-                  try {
-                    const registrations = await navigator.serviceWorker.getRegistrations();
-                    await Promise.all(
-                      registrations.map(function(registration) {
-                        return registration.unregister();
-                      })
-                    );
-
-                    if ('caches' in window) {
-                      const cacheNames = await caches.keys();
-                      var pagespaceCaches = cacheNames.filter(function(name) {
-                        return name.startsWith('pagespace-');
-                      });
-                      await Promise.all(
-                        pagespaceCaches.map(function(name) {
-                          return caches.delete(name);
-                        })
-                      );
-                    }
-                  } catch (err) {
-                    console.log('Desktop mode: failed to clean service workers:', err);
-                  }
-                }
-
-                // The worker does this too (sw.js, whose cache name this keeps). Here for a browser
-                // that still runs an earlier one, which stored more than public files.
-                async function deleteOldCaches() {
-                  if (!('caches' in window)) return;
-                  const names = await caches.keys();
-                  await Promise.all(names.map(function(name) {
-                    return name.startsWith('pagespace-') && name !== 'pagespace-static-v4' ? caches.delete(name) : null;
+              if ('caches' in window) {
+                caches.keys().then(function(names) {
+                  return Promise.all(names.map(function(name) {
+                    return name.startsWith('pagespace-') ? caches.delete(name) : false;
                   }));
-                }
-
-                function setupServiceWorker() {
-                  var isDesktop = !!(window.electron && window.electron.isDesktop);
-
-                  if (isDesktop) {
-                    unregisterServiceWorkersForDesktop();
-                    return;
-                  }
-
-                  deleteOldCaches().catch(function() {});
-                  navigator.serviceWorker.register('/sw.js').catch(function(err) {
-                    console.log('ServiceWorker registration failed:', err);
-                  });
-                }
-
-                if (document.readyState === 'complete') {
-                  setupServiceWorker();
-                  return;
-                }
-
-                window.addEventListener('load', setupServiceWorker, { once: true });
-              })();
+                }).catch(function() {});
+              }
             `,
           }}
         />

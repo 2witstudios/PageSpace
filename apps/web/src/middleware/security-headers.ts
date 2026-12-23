@@ -323,10 +323,9 @@ export const isPublicPageRoute = (pathname: string): boolean =>
   // Reporting illegal or abusive content must not require an account: the person
   // who finds it on a published site usually has none.
   pathname === '/report' ||
-  // The service worker's own files. A browser won't follow a redirect for them, so behind the
-  // session gate a signed-out browser would keep running the worker it already has.
-  pathname === '/sw.js' ||
-  pathname === '/sw-router.js';
+  // Removes the service worker of earlier versions. A browser won't follow a redirect for it, so
+  // behind the session gate a signed-out browser would keep the worker it has.
+  pathname === '/sw.js';
 
 // Published Canvas pages live on *.pagespace.site and are served from object
 // storage, never by this app. If such a request reaches us (proxy misroute /

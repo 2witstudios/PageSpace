@@ -695,9 +695,8 @@ describe('Security Headers', () => {
       expect(isPublicPageRoute('/report/anything')).toBe(false);
     });
 
-    it("isPublicPageRoute lets a signed-out browser update the service worker", () => {
+    it("isPublicPageRoute lets a signed-out browser fetch the file that removes the service worker", () => {
       expect(isPublicPageRoute('/sw.js')).toBe(true);
-      expect(isPublicPageRoute('/sw-router.js')).toBe(true);
       expect(isPublicPageRoute('/sw.js/anything')).toBe(false);
     });
 

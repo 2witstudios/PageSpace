@@ -1,1 +1,1 @@
-- **Leaner offline storage.** The browser app now stores only PageSpace's own icons and app manifest, and always loads your pages and data fresh. Storage from earlier versions is removed on your next visit.
+- **Always fresh pages and data.** The browser app no longer keeps its own offline storage: it always loads your pages and data from PageSpace. Storage from earlier versions is removed on your next visit.
