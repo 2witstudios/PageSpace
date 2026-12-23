@@ -101,10 +101,9 @@ export function TreeView({ list, actions, expandedIds, toggleExpanded, expand, t
       void actions.toggleComplete(taskId).then(report(taskId));
     },
     addTask: (listPageId, at, title) => {
-      void actions.create(listPageId, { title }).then((result) => {
-        report(at)(result);
-        if (result.ok && at !== list.pageId) expand(at);
-      });
+      // Now, not once it is saved: by then the person may have closed it again.
+      if (at !== list.pageId) expand(at);
+      void actions.create(listPageId, { title }).then(report(at));
     },
     taskHref,
     rowMenu,
