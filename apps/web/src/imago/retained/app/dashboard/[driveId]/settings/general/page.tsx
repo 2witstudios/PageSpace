@@ -86,9 +86,11 @@ export default function GeneralSettingsPage() {
   // A Home drive cannot be renamed: its guard's words stand where the field would be.
   const renameRefusal = drive ? homeDriveActionError(drive, 'rename') : null;
 
+  // Keyed on the name, not the drive: a refresh of the list must not undo a name typed but not saved.
+  const savedName = drive?.name;
   useEffect(() => {
-    if (drive && !useEditingStore.getState().isAnyEditing()) setName(drive.name);
-  }, [drive]);
+    if (savedName !== undefined && !useEditingStore.getState().isAnyEditing()) setName(savedName);
+  }, [driveId, savedName]);
 
   const { data: membersData } = useSWR<MembersResponse>(
     drive ? `/api/drives/${driveId}/members` : null,

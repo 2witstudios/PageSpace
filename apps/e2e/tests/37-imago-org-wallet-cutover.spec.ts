@@ -7,6 +7,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { createAgentPage, getBalance, getLedger, setBalance } from '../support/db';
 import { addressIs, freshBrowser, hydrated, imagoPath, imagoUser, signIn, imagoAccountPath, imagoOrgPath, type ImagoUser } from '../fixtures/imago.fixture';
+import { mockCallCount } from '../support/http';
 import { browserGet } from '../fixtures/browser-api.fixture';
 import { orgName, seedOrg, seedOrgDrive, seedOrgDriveWallet } from '../fixtures/org.fixture';
 
@@ -116,17 +117,23 @@ test('SPEND-1 (partial) SPEND-3 (partial) UI-8 (partial) a native org agent choo
   expect(await getLedger(w.user.id, 'usage')).toEqual([]);
   await expect(chat.locator('header').getByTestId('spend-source-chip')).toHaveAttribute('aria-label', /^Spending from Your credits:/);
   await expect(composerStrip).toContainText('Your credits');
+  // Choosing a payer makes the conversation but not a history entry: that takes a first message.
+  const listed = async () => (JSON.parse((await browserGet(page, `/api/ai/page-agents/${agentId}/conversations`)).body) as { conversations: { id: string }[] }).conversations.map(row => row.id);
+  expect(await listed()).not.toContain(body.conversationId);
   const [orgBefore] = await db.select().from(wallets).where(eq(wallets.id, w.walletId));
   const input = chat.getByLabel('Message Native org source proof', { exact: true });
-  await input.fill('Summarize the launch plan'); await input.press('Enter');
+  await input.fill('Summarize the launch plan');
+  await expect(chat.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
+  await input.press('Enter');
   await expect(chat.locator('[data-role="assistant"]').first()).toBeVisible({ timeout: 60_000 });
   await expect.poll(async () => (await getLedger(w.user.id, 'usage')).length, { timeout: 15_000 }).toBe(1);
   const [charge] = await getLedger(w.user.id, 'usage'); expect(charge.walletId).toBe(own!.id); expect(charge.appliedCents).toBeLessThan(0);
   const [orgAfter] = await db.select().from(wallets).where(eq(wallets.id, w.walletId));
   expect(orgAfter).toEqual(orgBefore);
+  expect(await listed()).toContain(body.conversationId);
 });
 
-test('JOURNEYS-2 native failed previews pause Enter without charging and recover only after the source resolves', async ({ browser, baseURL }) => {
+test('JOURNEYS-2 native failed previews pause Enter without charging and recover only after the source resolves', async ({ browser, baseURL, request }) => {
   const w = await world();
   const agentId = await createAgentPage(w.driveId, w.user.id);
   await db.update(pages).set({ title: 'Native preview refusal' }).where(eq(pages.id, agentId));
@@ -142,13 +149,18 @@ test('JOURNEYS-2 native failed previews pause Enter without charging and recover
   await expect(chat.getByText('Who pays could not be checked — sending is paused until the source is shown.')).toBeVisible();
   const input = chat.getByLabel('Message Native preview refusal', { exact: true });
   const before = await getLedger(w.user.id, 'usage');
+  const callsBefore = await mockCallCount(request);
   await input.fill('Keep this unsent');
+  await expect(chat.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
   await input.press('Enter');
+  await expect(input).toHaveValue('Keep this unsent');
   expect(await getLedger(w.user.id, 'usage')).toEqual(before);
+  expect(await mockCallCount(request), 'no model call while the payer is unknown').toBe(callsBefore);
   failPreview = false;
   await chat.getByRole('button', { name: 'Retry check', exact: true }).click();
   await expect(chat.getByRole('status', { name: 'Spending from', exact: true })).toContainText('Product wallet');
   await input.fill('Summarize the launch plan');
+  await expect(chat.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
   await input.press('Enter');
   const prior = new Set(before.map(row => row.id));
   await expect.poll(async () => (await getLedger(w.user.id, 'usage')).filter(row => !prior.has(row.id)).map(row => row.walletId), { timeout: 30_000 }).toEqual([w.walletId]);

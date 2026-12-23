@@ -9,7 +9,14 @@ interface DriveState {
   currentDriveId: string | null;
   isLoading: boolean;
   lastFetched: number;
+  /** Whether the list was last asked for with its trashed drives, so a refresh asks for the same one. */
+  withTrash: boolean;
   fetchDrives: (includeTrash?: boolean, forceRefresh?: boolean) => Promise<void>;
+  /**
+   * Reads a loaded list again without isLoading, which screens answer by replacing themselves with
+   * a skeleton, losing whatever was typed in them. Does nothing before a first load.
+   */
+  refreshDrives: () => Promise<void>;
   addDrive: (drive: Drive) => void;
   removeDrive: (driveId: string) => void;
   updateDrive: (driveId: string, updates: Partial<Drive>) => void;
@@ -19,6 +26,23 @@ interface DriveState {
 
 const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 
+async function readDrives(includeTrash: boolean): Promise<Drive[]> {
+  const response = await fetchWithAuth(includeTrash ? '/api/drives?includeTrash=true' : '/api/drives');
+  if (!response.ok) {
+    throw new Error('Failed to fetch drives');
+  }
+  return response.json();
+}
+
+/** Reads can answer out of order: an answer older than the one shown is dropped. */
+let reads = 0;
+let shown = 0;
+const isNewest = (read: number): boolean => {
+  if (read < shown) return false;
+  shown = read;
+  return true;
+};
+
 export const useDriveStore = create<DriveState>()(
   persist(
     (set, get) => ({
@@ -26,6 +50,7 @@ export const useDriveStore = create<DriveState>()(
       currentDriveId: null,
       isLoading: false,
       lastFetched: 0,
+      withTrash: false,
       fetchDrives: async (includeTrash = false, forceRefresh = false) => {
         const state = get();
         const now = Date.now();
@@ -35,18 +60,27 @@ export const useDriveStore = create<DriveState>()(
           return;
         }
         
-        set({ isLoading: true });
+        const read = ++reads;
+        set({ isLoading: true, withTrash: includeTrash });
         try {
-          const url = includeTrash ? '/api/drives?includeTrash=true' : '/api/drives';
-          const response = await fetchWithAuth(url);
-          if (!response.ok) {
-            throw new Error('Failed to fetch drives');
-          }
-          const drives = await response.json();
-          set({ drives, isLoading: false, lastFetched: now });
+          const drives = await readDrives(includeTrash);
+          set(isNewest(read) ? { drives, isLoading: false, lastFetched: now } : { isLoading: false });
         } catch (error) {
           console.error(error);
           set({ isLoading: false });
+        }
+      },
+      refreshDrives: async () => {
+        const { lastFetched, isLoading, withTrash } = get();
+        // A first load still under way may have been answered before the change this refresh is for.
+        if (lastFetched === 0 && !isLoading) return;
+        const now = Date.now();
+        const read = ++reads;
+        try {
+          const drives = await readDrives(withTrash);
+          if (isNewest(read)) set({ drives, lastFetched: now });
+        } catch (error) {
+          console.error(error);
         }
       },
       addDrive: (drive: Drive) => set((state) => ({
@@ -62,7 +96,7 @@ export const useDriveStore = create<DriveState>()(
         lastFetched: Date.now()
       })),
       setCurrentDrive: (driveId: string | null) => set({ currentDriveId: driveId }),
-      reset: () => set({ drives: [], lastFetched: 0, currentDriveId: null, isLoading: false }),
+      reset: () => set({ drives: [], lastFetched: 0, currentDriveId: null, isLoading: false, withTrash: false }),
     }),
     {
       name: 'drive-storage',

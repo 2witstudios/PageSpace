@@ -1,21 +1,36 @@
-import { test, expect, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { db } from '@pagespace/db/db';
 import { eq, inArray, or } from '@pagespace/db/operators';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
+import { pages } from '@pagespace/db/schema/core';
 import { organizations } from '@pagespace/db/schema/organizations';
 import { workflows } from '@pagespace/db/schema/workflows';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { conversations, messages as chatMessages } from '@pagespace/db/schema/conversations';
 import { createAgentPage, getBalance, getLedger, getHolds, seedUser, type SeededUser } from '../support/db';
 import { mockCallCount, resetMock } from '../support/http';
-import { authedContext, gotoChatPage, sendChatMessage } from '../fixtures/chat.fixture';
-import { DESKTOP_VIEWPORT, captureOrgEvidence, orgName, seedOrg, seedOrgDrive, seedOrgDriveWallet, type SeededOrg } from '../fixtures/org.fixture';
+import { authedContext, sendChatMessage } from '../fixtures/chat.fixture';
+import { hydrated, imagoAccountPath, imagoPath } from '../fixtures/imago.fixture';
+import {
+  DESKTOP_VIEWPORT,
+  captureOrgEvidence,
+  openDriveAgent,
+  orgName,
+  seedOrg,
+  seedOrgDrive,
+  seedOrgDriveWallet,
+  sendToDriveAgent,
+  visit,
+  type SeededOrg,
+} from '../fixtures/org.fixture';
 
 /**
  * UI-8 in the browser (canvas page 2): the spending-from chip and its popover, the composer strip,
  * and the refusal card, for a member of a paid org working in an org drive with a drive wallet.
+ * They belong to the org drive's own agents: Imago's agent spends from its person's Home drive
+ * wherever it is opened (37-imago-org-wallet-cutover.spec.ts), so each journey chooses one.
  *
  * Focused scenarios retain their partial titles. The full journey below executes
  * every scenario together; canvas fidelity also needs review against the live canvas.
@@ -62,6 +77,21 @@ async function openAs(browser: Parameters<typeof authedContext>[0], user: Seeded
   return page;
 }
 
+const AGENT = 'Product helper';
+
+/** An agent of the Product drive that `user` may talk to. */
+async function seedAgent(w: SpendWorld, user: SeededUser): Promise<string> {
+  const agentId = await createAgentPage(w.productId, user.userId);
+  await db.update(pages).set({ title: AGENT }).where(eq(pages.id, agentId));
+  return agentId;
+}
+
+/** Who pays, above the composer: the strip names the source; it reads as refused when it can't pay. */
+const spendingFrom = (chat: Locator) => chat.getByRole('status', { name: 'Spending from', exact: true });
+const sourceRefused = (chat: Locator) => chat.getByRole('status', { name: 'Credit source refused', exact: true });
+const spendChip = (chat: Locator) => chat.locator('header').getByTestId('spend-source-chip');
+const replies = (chat: Locator) => chat.locator('[data-testid="chat-message"][data-role="assistant"]');
+
 /** All payer legs and billing writes a refusal must leave untouched, including the org pool. */
 async function financialState(w: SpendWorld) {
   const payerWallets = await db.select().from(wallets).where(or(eq(wallets.orgId, w.org.orgId), eq(wallets.userId, w.marcus.userId))).orderBy(wallets.id);
@@ -86,8 +116,10 @@ async function expectPersonalCharge(w: SpendWorld, before: Awaited<ReturnType<ty
   expect(usage[0].appliedCents).toBeLessThan(0);
   const after = await financialState(w);
   expect(after.wallets.filter((wallet) => wallet.orgId === w.org.orgId)).toEqual(before.wallets.filter((wallet) => wallet.orgId === w.org.orgId));
-  expect(after.usage.length).toBeGreaterThan(0);
-  expect(after.usage.every((row) => row.walletId === personal!.id)).toBe(true);
+  const priorUsageIds = new Set(before.usage.map((row) => row.id));
+  const newUsage = after.usage.filter((row) => !priorUsageIds.has(row.id));
+  expect(newUsage.length).toBeGreaterThan(0);
+  expect(newUsage.every((row) => row.walletId === personal!.id)).toBe(true);
   expect(await getHolds(w.marcus.userId)).toEqual([]);
 }
 
@@ -99,11 +131,11 @@ interface SpendJourneyContext {
 
 async function chipAndPopoverJourney({ browser, baseURL }: Pick<SpendJourneyContext, 'browser' | 'baseURL'>) {
   const w = await seedSpendWorld();
+  await seedAgent(w, w.marcus);
   const page = await openAs(browser, w.marcus, baseURL!);
-  const pulseResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/pulse/generate' && response.request().method() === 'POST');
-  await page.goto(`/dashboard/${w.productId}`);
+  const chat = await openDriveAgent(page, w.productId, AGENT);
 
-  const chip = page.locator('header').getByTestId('spend-source-chip');
+  const chip = spendChip(chat);
   await expect(chip).toBeVisible({ timeout: 30_000 });
   await expect(chip).toHaveAttribute('aria-label', /^Spending from Product wallet: ([\d,]+ credits|No cap)$/);
   // One token: a count, never the wallet's name (the name is in the popover and the label).
@@ -121,35 +153,28 @@ async function chipAndPopoverJourney({ browser, baseURL }: Pick<SpendJourneyCont
   await page.keyboard.press('Escape');
   await expect(popover).toHaveCount(0);
   await captureOrgEvidence(page, 'spend-chip-canvas-overview');
-  // Finish background generation before the next isolated journey.
-  expect((await pulseResponse).ok()).toBe(true);
-  await expect.poll(async () => {
-    const state = await financialState(w);
-    return { pulse: state.usage.filter(row => row.source === 'pulse').length, ledger: state.ledger.filter(row => row.entryType === 'usage').length, holds: state.holds.length };
-  }).toEqual({ pulse: 1, ledger: 1, holds: 0 });
 }
 
 async function pausedRefusalAndSwitchJourney({ browser, baseURL, request }: SpendJourneyContext) {
   const w = await seedSpendWorld();
-  const pageId = await createAgentPage(w.productId, w.marcus.userId);
+  await seedAgent(w, w.marcus);
   const page = await openAs(browser, w.marcus, baseURL!);
-  await gotoChatPage(page, w.productId, pageId);
-  const chat = page.getByTestId('session-chat');
+  let chat = await openDriveAgent(page, w.productId, AGENT);
 
-  const strip = chat.getByTestId('composer-spend-strip');
+  const strip = spendingFrom(chat);
   await expect(strip).toBeVisible({ timeout: 30_000 });
   await expect(strip).toContainText(/Spending from Product wallet · ([\d,]+ credits left|No cap)/);
-  await expect(strip.getByRole('button', { name: 'Change' })).toBeVisible();
+  await expect(strip.getByRole('button', { name: 'Change', exact: true })).toBeVisible();
 
   // The Owner pauses the wallet (WAL-7). Stored directly: this spec is about what the member sees.
   await db.update(wallets).set({ status: 'paused' }).where(eq(wallets.id, w.walletId));
-  await page.reload();
-  await expect(strip).toContainText('Product wallet: paused · choose another source', { timeout: 30_000 });
+  chat = await openDriveAgent(page, w.productId, AGENT);
+  await expect(sourceRefused(chat)).toContainText('Product wallet · paused · choose another source', { timeout: 30_000 });
 
   // A send is refused by name, charged nothing, and the card offers the other sources.
   const before = await financialState(w);
   const callsBefore = await mockCallCount(request);
-  await sendChatMessage(chat, 'Summarize the launch plan');
+  await sendToDriveAgent(chat, AGENT, 'Summarize the launch plan');
   const card = chat.getByTestId('spend-refusal-card');
   await expect(card).toBeVisible({ timeout: 30_000 });
   await expect(card).toContainText('Product wallet is paused');
@@ -164,62 +189,60 @@ async function pausedRefusalAndSwitchJourney({ browser, baseURL, request }: Spen
   // Choosing a source switches THIS conversation; the person sends again and it goes through.
   await ownCredits.click();
   await expect(page.getByText('This conversation now spends from Your credits. Send your message again.')).toBeVisible();
-  await sendChatMessage(chat, 'Summarize the launch plan');
-  await expect(chat.locator('[data-testid="chat-message"][data-role="assistant"]').first()).toBeVisible({ timeout: 60_000 });
+  await sendToDriveAgent(chat, AGENT, 'Summarize the launch plan');
+  await expect(replies(chat).first()).toBeVisible({ timeout: 60_000 });
   await expect(card).toHaveCount(0);
   expect(await mockCallCount(request)).toBe(callsBefore + 1);
   await expectPersonalCharge(w, before);
 }
 
+/**
+ * The Global Assistant has no drive of its own, so in an org drive's Console it can spend from
+ * several wallets. Its conversation is saved when the session starts; nothing is sent or charged,
+ * and it is in nobody's history, until the first message.
+ */
 async function freshGlobalChoiceJourney({ browser, baseURL, request }: SpendJourneyContext) {
   const w = await seedSpendWorld();
   const page = await openAs(browser, w.marcus, baseURL!);
-  const pulseResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/pulse/generate' && response.request().method() === 'POST');
-  await page.goto(`/dashboard/${w.productId}`);
-  const globalChat = page.getByTestId('global-assistant-view');
-  await expect(globalChat).toBeVisible();
+  await visit(page, imagoPath(w.productId, 'agents'));
+  await page.getByRole('region', { name: 'Console: sessions', exact: true }).getByRole('button', { name: 'New session', exact: true }).click();
+  await page.getByRole('option', { name: 'Global Assistant', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Session name', exact: true }).press('Enter');
+  const globalChat = page.getByTestId('session-panes').getByTestId('session-chat');
+  await expect(globalChat).toBeVisible({ timeout: 30_000 });
   const strip = globalChat.getByTestId('composer-spend-strip');
   await expect(strip).toContainText('Spending from Product wallet', { timeout: 30_000 });
-  const draftId = await globalChat.evaluate((node) => node.closest('[data-spend-surface]')?.getAttribute('data-spend-surface'));
-  expect(draftId).toBeTruthy();
-  expect(await db.select().from(conversations).where(eq(conversations.id, draftId!))).toEqual([]);
-  // The global dashboard generates a personal Pulse before any chat send.
-  // Wait for its asynchronous billing too, so the choice has its own baseline.
-  expect((await pulseResponse).ok()).toBe(true);
-  await expect.poll(async () => {
-    const state = await financialState(w);
-    return { pulse: state.usage.filter(row => row.source === 'pulse').length, ledger: state.ledger.filter(row => row.entryType === 'usage').length, holds: state.holds.length };
-  }).toEqual({ pulse: 1, ledger: 1, holds: 0 });
-  expect(await mockCallCount(request)).toBe(1);
+  const drafts = await db.select().from(conversations).where(eq(conversations.userId, w.marcus.userId));
+  expect(drafts).toHaveLength(1);
+  const draftId = drafts[0].id;
+  expect(drafts[0]).toMatchObject({ type: 'global', chosenWalletId: null });
   const before = await financialState(w);
   const callsBefore = await mockCallCount(request);
-  const callsUrl = `${process.env.E2E_MOCK_OPENROUTER_URL ?? 'http://127.0.0.1:4998'}/__calls`;
-  expect(await (await request.get(callsUrl)).json()).toMatchObject({ requests: [{ stream: false, messageCount: 2 }] });
 
-  await strip.getByRole('button', { name: 'Change' }).click();
-  const choices = page.getByRole('dialog').filter({ hasText: 'Your credits' });
+  await strip.getByRole('button', { name: 'Change', exact: true }).click();
+  const choices = page.getByRole('radiogroup', { name: 'Spending source', exact: true });
   await choices.getByRole('radio', { name: /^Your credits/ }).click();
   await expect(strip).toContainText('Spending from Your credits');
-  await expect(page.locator('header').getByTestId('spend-source-chip')).toHaveAttribute('aria-label', /^Spending from Your credits:/);
+  await expect(choices).toHaveCount(0);
   const personal = await getBalance(w.marcus.userId);
-  const [draft] = await db.select().from(conversations).where(eq(conversations.id, draftId!));
+  const [draft] = await db.select().from(conversations).where(eq(conversations.id, draftId));
   expect(draft).toMatchObject({ userId: w.marcus.userId, type: 'global', chosenWalletId: personal!.id });
-  expect(await db.select({ id: chatMessages.id }).from(chatMessages).where(eq(chatMessages.conversationId, draftId!))).toEqual([]);
-  const hiddenHistory = await page.request.get('/api/ai/global');
-  expect(hiddenHistory.ok()).toBe(true);
-  expect(((await hiddenHistory.json()) as { id: string }[]).some((row) => row.id === draftId)).toBe(false);
+  expect(await db.select({ id: chatMessages.id }).from(chatMessages).where(eq(chatMessages.conversationId, draftId))).toEqual([]);
+  const inHistory = async () => {
+    const history = await page.request.get('/api/ai/global');
+    expect(history.ok()).toBe(true);
+    return ((await history.json()) as { id: string }[]).some((row) => row.id === draftId);
+  };
+  expect(await inHistory()).toBe(false);
   expect(await mockCallCount(request)).toBe(callsBefore);
   expect(await financialState(w)).toEqual(before);
-  await expect(choices).toHaveCount(0);
   await captureOrgEvidence(page, 'fresh-global-draft-own-choice');
 
   await sendChatMessage(globalChat, 'Summarize the launch plan');
-  await expect(globalChat.locator('[data-testid="chat-message"][data-role="assistant"]').first()).toBeVisible({ timeout: 60_000 });
+  await expect(replies(globalChat).first()).toBeVisible({ timeout: 60_000 });
   expect(await mockCallCount(request)).toBe(callsBefore + 1);
-  expect(await (await request.get(callsUrl)).json()).toMatchObject({ requests: [{ stream: false }, { stream: true }] });
   await expectPersonalCharge(w, before);
-  const visibleHistory = await page.request.get('/api/ai/global');
-  expect(((await visibleHistory.json()) as { id: string }[]).some((row) => row.id === draftId)).toBe(true);
+  expect(await inHistory()).toBe(true);
   await captureOrgEvidence(page, 'fresh-global-draft-first-reply');
 }
 
@@ -231,19 +254,18 @@ async function personalFallbackJourney({ browser, baseURL, request }: SpendJourn
     ...(unavailableSource === 'empty' ? { monthlyAllowanceCents: 0 } : {}),
     fallbackRule: 'own_credits',
   }).where(eq(wallets.id, w.walletId));
-  const pageId = await createAgentPage(w.productId, w.marcus.userId);
+  await seedAgent(w, w.marcus);
   const page = await openAs(browser, w.marcus, baseURL!);
-  await gotoChatPage(page, w.productId, pageId);
-  const chat = page.getByTestId('session-chat');
-  await expect(chat.getByTestId('composer-spend-strip')).toContainText('Spending from Your credits');
-  await expect(chat.getByTestId('composer-spend-strip')).toContainText('Product wallet cannot cover this');
-  await expect(page.locator('header').getByTestId('spend-source-chip')).toHaveAttribute('aria-label', /^Spending from Your credits:/);
+  const chat = await openDriveAgent(page, w.productId, AGENT);
+  await expect(spendingFrom(chat)).toContainText('Spending from Your credits');
+  await expect(spendingFrom(chat)).toContainText('Product wallet cannot cover this');
+  await expect(spendChip(chat)).toHaveAttribute('aria-label', /^Spending from Your credits:/);
   const before = await financialState(w);
-  await sendChatMessage(chat, 'Summarize the launch plan');
+  await sendToDriveAgent(chat, AGENT, 'Summarize the launch plan');
   const fallbackNotice = chat.getByRole('status').filter({ hasText: "Used your own credits because Product wallet couldn't cover this." });
   await expect(fallbackNotice).toBeVisible({ timeout: 60_000 });
   await expect(fallbackNotice.getByRole('button', { name: 'Change' })).toBeVisible();
-  await expect(chat.locator('[data-testid="chat-message"][data-role="assistant"]').first()).toBeVisible();
+  await expect(replies(chat).first()).toBeVisible();
   expect(await mockCallCount(request)).toBe(1);
   await expectPersonalCharge(w, before);
   await captureOrgEvidence(page, `spend-fallback-${unavailableSource}`);
@@ -258,22 +280,30 @@ async function automationStatesJourney({ browser, baseURL }: Pick<SpendJourneyCo
   ]).returning({ id: workflows.id });
   await db.insert(workflowRuns).values({ workflowId: scheduled.id, sourceTable: 'cron', status: 'cancelled', error: 'AI credit gate denied: source_refused (drive_wallet_empty)', endedAt: new Date() });
   const page = await openAs(browser, w.jono, baseURL!);
-  await page.goto(`/dashboard/${w.productId}/workflows`);
-  const scheduledRow = page.getByRole('row').filter({ hasText: 'Weekly digest' });
-  await expect(scheduledRow.getByTestId('automation-spends-as')).toContainText('Created by Jono');
-  await scheduledRow.getByText('As Jono', { exact: true }).hover();
+  await visit(page, imagoPath(w.productId, 'workflows/view'));
+  const list = page.getByRole('region', { name: 'Workflows', exact: true }).first();
+  const scheduledRow = list.getByRole('link', { name: /^Weekly digest/ });
+  await expect(scheduledRow).toContainText('Skipped');
+  await scheduledRow.click();
+  const screen = page.locator('[data-slot="object"]');
+  await expect(screen.getByRole('heading', { name: 'Weekly digest' })).toBeVisible();
+  await expect(screen.getByTestId('automation-spends-as')).toContainText('Created by Jono');
+  await screen.getByText('As Jono', { exact: true }).hover();
   const spendDetail = page.getByRole('tooltip');
   await expect(spendDetail).toContainText('Each scheduled run spends only Product wallet, as Jono under their caps');
   await expect(spendDetail).toContainText("never falls back to anyone's own credits");
   await expect(spendDetail).toContainText('A channel mention or a manual Run counts against whoever triggered it.');
-  await expect(scheduledRow.getByTestId('automation-skipped')).toHaveAttribute('aria-label', 'Skipped: Product wallet was empty.');
-  const departedRow = page.getByRole('row').filter({ hasText: 'Departed creator digest' });
-  await expect(departedRow.getByTestId('automation-owner-left')).toContainText('Disabled until an org Owner or Admin reassigns or deletes it.');
-  await expect(departedRow.getByRole('switch')).toBeDisabled();
-  await expect(departedRow.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
-  await expect(departedRow.getByRole('button', { name: 'Run workflow' })).toBeDisabled();
-  expect((await db.select().from(workflowRuns).where(eq(workflowRuns.workflowId, departed.id)))).toEqual([]);
+  await expect(screen.getByRole('region', { name: 'Last run', exact: true })).toContainText('Skipped: Product wallet was empty.');
   await captureOrgEvidence(page, 'workflow-spend-states');
+  await list.getByRole('link', { name: /^Departed creator digest/ }).click();
+  await expect(screen.getByRole('heading', { name: 'Departed creator digest' })).toBeVisible();
+  await expect(screen.getByTestId('automation-owner-left')).toContainText('Disabled until an org Owner or Admin reassigns or deletes it.');
+  const enabled = screen.getByRole('switch', { name: 'Enabled' });
+  await expect(enabled).toBeDisabled();
+  await expect(enabled).toHaveAttribute('aria-checked', 'false');
+  await expect(screen.getByRole('button', { name: 'Run workflow' })).toBeDisabled();
+  expect((await db.select().from(workflowRuns).where(eq(workflowRuns.workflowId, departed.id)))).toEqual([]);
+  await captureOrgEvidence(page, 'workflow-departed-owner');
 }
 
 test.describe('UI-8 (partial) the spend surfaces for a member in an org drive', () => {
@@ -322,94 +352,69 @@ test('UI-8 Spending-from chip and popover, composer strip, refusal card, automat
   await isolatedStep('Automation creator, wallet, skipped run and departed owner', () => automationStatesJourney(context));
 });
 
-test('JOURNEYS-1 the visible absolute global switch survives reload and charges personal credits on an org conversation', async ({ browser, baseURL, request }) => {
+test('JOURNEYS-1 the visible absolute global switch survives reload and charges personal credits on an org conversation', async ({ browser, baseURL }) => {
   const w = await seedSpendWorld();
-  const pageId = await createAgentPage(w.productId, w.marcus.userId);
+  await seedAgent(w, w.marcus);
   const page = await openAs(browser, w.marcus, baseURL!);
-  await page.goto('/settings/usage/wallets');
+  await visit(page, imagoAccountPath('wallets'));
   const absolute = page.getByRole('switch', { name: 'Always my own credits, globally', exact: true });
   await expect(absolute).toBeEnabled();
   await absolute.click();
   await expect(absolute).toBeChecked();
   await page.reload();
+  await hydrated(page);
   await expect(absolute).toBeChecked();
-  await gotoChatPage(page, w.productId, pageId);
-  const chat = page.getByTestId('session-chat');
-  await expect(chat.getByTestId('composer-spend-strip')).toContainText('Your credits');
+  const chat = await openDriveAgent(page, w.productId, AGENT);
+  await expect(spendChip(chat)).toHaveAttribute('aria-label', /^Spending from Your credits:/);
   const before = await financialState(w);
-  await resetMock(request);
-  await sendChatMessage(chat, 'Summarize the launch plan');
+  await sendToDriveAgent(chat, AGENT, 'Summarize the launch plan');
   await expectPersonalCharge(w, before);
 });
 
-test('JOURNEYS-2 failed source previews pause Send and Enter without charging; retry shows the source before sending', async ({ browser, baseURL, request }) => {
+/**
+ * Two windows on one conversation the drive wallet has already paid a turn of: Imago gives a new
+ * chat no row until it is sent to, so there is nothing for two windows to share before that.
+ */
+async function twoWindowsOnOneConversation({ browser, baseURL }: Pick<SpendJourneyContext, 'browser' | 'baseURL'>) {
   const w = await seedSpendWorld();
-  const pageId = await createAgentPage(w.productId, w.marcus.userId);
-  const page = await openAs(browser, w.marcus, baseURL!, true);
-  let failPreview = true;
-  let refusedPreviews = 0;
-  await page.route('**/api/wallets/**', async route => {
-    if (failPreview && route.request().method() === 'GET') {
-      refusedPreviews += 1;
-      await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Preview unavailable"}' });
-    } else await route.continue();
-  });
-  await gotoChatPage(page, w.productId, pageId);
-  const chat = page.getByTestId('session-chat');
-  await expect(chat.getByTestId('composer-spend-strip-error')).toBeVisible();
-  expect(refusedPreviews).toBeGreaterThan(0);
-  const before = await financialState(w);
-  const callsBefore = await mockCallCount(request);
-  await chat.getByTestId('chat-textarea').fill('Do not send while the source is unresolved');
-  await expect(chat.getByTestId('chat-send')).toBeDisabled();
-  await chat.getByTestId('chat-textarea').press('Enter');
-  expect(await financialState(w)).toEqual(before);
-  expect(await mockCallCount(request)).toBe(callsBefore);
-  failPreview = false;
-  await chat.getByTestId('composer-spend-retry').click();
-  await expect(chat.getByTestId('composer-spend-strip')).toContainText('Product wallet');
-  await sendChatMessage(chat, 'Summarize the launch plan');
-  const prior = new Set(before.ledger.map(row => row.id));
-  await expect.poll(async () => (await getLedger(w.marcus.userId, 'usage')).filter(row => !prior.has(row.id)).map(row => row.walletId)).toEqual([w.walletId]);
-});
-
-test('JOURNEYS-3 two independent windows show the persisted source change before the second window charges it', async ({ browser, baseURL, request }) => {
-  const w = await seedSpendWorld();
-  const pageId = await createAgentPage(w.productId, w.marcus.userId);
+  const agentId = await seedAgent(w, w.marcus);
   const first = await openAs(browser, w.marcus, baseURL!);
-  const previewRead = first.waitForResponse(response => response.request().method() === 'GET' && response.ok() && new URL(response.url()).pathname.startsWith('/api/wallets/conversations/') && !new URL(response.url()).searchParams.has('driveId'));
-  await gotoChatPage(first, w.productId, pageId);
-  const { conversationId } = await (await previewRead).json() as { conversationId: string };
-  const firstChat = first.getByTestId('session-chat');
-  await expect(firstChat.getByTestId('composer-spend-strip')).toContainText('Product wallet');
-  const second = await openAs(browser, w.marcus, baseURL!);
-  await second.goto(`/dashboard/${w.productId}/${pageId}?conversationId=${encodeURIComponent(conversationId)}`);
-  const secondChat = second.getByTestId('session-chat');
-  await expect(secondChat.getByTestId('composer-spend-strip')).toContainText('Product wallet');
-  await firstChat.getByTestId('composer-spend-strip').getByRole('button', { name: 'Change', exact: true }).click();
-  await first.getByRole('radiogroup', { name: 'Spending source', exact: true }).getByRole('radio', { name: /^Your credits/ }).click();
-  await expect(firstChat.getByTestId('composer-spend-strip')).toContainText('Your credits');
+  const firstChat = await openDriveAgent(first, w.productId, AGENT);
+  await expect(spendingFrom(firstChat)).toContainText('Product wallet');
+  await sendToDriveAgent(firstChat, AGENT, 'Start the launch plan');
+  await expect(replies(firstChat)).toHaveCount(1, { timeout: 60_000 });
+  await expect.poll(async () => (await getLedger(w.marcus.userId, 'usage')).map((row) => row.walletId), { timeout: 15_000 }).toEqual([w.walletId]);
+  await expect.poll(async () => (await getHolds(w.marcus.userId)).length).toBe(0);
+  const rows = await db.select({ id: conversations.id }).from(conversations).where(eq(conversations.contextId, agentId));
+  expect(rows).toHaveLength(1);
+
+  const second = await openAs(browser, w.marcus, baseURL!, true);
+  const secondChat = await openDriveAgent(second, w.productId, AGENT);
+  await expect(secondChat.getByText('Start the launch plan', { exact: true })).toBeVisible();
+  await expect(spendChip(secondChat)).toHaveAttribute('aria-label', /^Spending from Product wallet:/);
+  /** The first window moves the conversation to the person's own credits, from its chip. */
+  const switchToOwnCredits = async () => {
+    await spendChip(firstChat).click();
+    await first.getByRole('radiogroup', { name: 'Spending source', exact: true }).getByRole('radio', { name: /^Your credits/ }).click();
+    await expect(spendChip(firstChat)).toHaveAttribute('aria-label', /^Spending from Your credits:/);
+  };
+  return { w, conversationId: rows[0].id, second, secondChat, switchToOwnCredits };
+}
+
+test('JOURNEYS-3 two independent windows show the persisted source change before the second window charges it', async ({ browser, baseURL }) => {
+  const { w, conversationId, secondChat, switchToOwnCredits } = await twoWindowsOnOneConversation({ browser, baseURL });
+  await switchToOwnCredits();
   // No reload or focus-based refetch: the preference announcement must reach this window.
-  await expect(secondChat.getByTestId('composer-spend-strip')).toContainText('Your credits', { timeout: 15_000 });
+  await expect(spendChip(secondChat)).toHaveAttribute('aria-label', /^Spending from Your credits:/, { timeout: 15_000 });
   const before = await financialState(w);
-  await resetMock(request);
-  await sendChatMessage(secondChat, 'Summarize the launch plan');
+  const sent = secondChat.page().waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/ai/chat');
+  await sendToDriveAgent(secondChat, AGENT, 'Summarize the launch plan');
+  expect((await sent).postDataJSON()).toMatchObject({ conversationId });
   await expectPersonalCharge(w, before);
 });
 
 test('JOURNEYS-2 JOURNEYS-3 a failed cross-window refresh withholds the cached payer and blocks sending until retry', async ({ browser, baseURL, request }) => {
-  const w = await seedSpendWorld();
-  const pageId = await createAgentPage(w.productId, w.marcus.userId);
-  const first = await openAs(browser, w.marcus, baseURL!);
-  const previewRead = first.waitForResponse(response => response.request().method() === 'GET' && response.ok() && new URL(response.url()).pathname.startsWith('/api/wallets/conversations/') && !new URL(response.url()).searchParams.has('driveId'));
-  await gotoChatPage(first, w.productId, pageId);
-  const { conversationId } = await (await previewRead).json() as { conversationId: string };
-  const firstChat = first.getByTestId('session-chat');
-  await expect(firstChat.getByTestId('composer-spend-strip')).toContainText('Product wallet');
-  const second = await openAs(browser, w.marcus, baseURL!, true);
-  await second.goto(`/dashboard/${w.productId}/${pageId}?conversationId=${encodeURIComponent(conversationId)}`);
-  const secondChat = second.getByTestId('session-chat');
-  await expect(secondChat.getByTestId('composer-spend-strip')).toContainText('Product wallet');
+  const { w, second, secondChat, switchToOwnCredits } = await twoWindowsOnOneConversation({ browser, baseURL });
   let failPreview = true;
   let refusedPreviews = 0;
   await second.route('**/api/wallets/**', async route => {
@@ -418,30 +423,25 @@ test('JOURNEYS-2 JOURNEYS-3 a failed cross-window refresh withholds the cached p
       await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Preview unavailable"}' });
     } else await route.continue();
   });
-  await firstChat.getByTestId('composer-spend-strip').getByRole('button', { name: 'Change', exact: true }).click();
-  await first.getByRole('radiogroup', { name: 'Spending source', exact: true }).getByRole('radio', { name: /^Your credits/ }).click();
-  await expect(firstChat.getByTestId('composer-spend-strip')).toContainText('Your credits');
-  await expect(secondChat.getByTestId('composer-spend-strip-error')).toBeVisible({ timeout: 15_000 });
+  await switchToOwnCredits();
+  await expect(secondChat.getByRole('status', { name: 'Credit source could not be checked', exact: true })).toBeVisible({ timeout: 15_000 });
   expect(refusedPreviews).toBeGreaterThan(0);
-  await expect(secondChat.getByTestId('composer-spend-strip')).toHaveCount(0);
+  await expect(spendingFrom(secondChat)).toHaveCount(0);
+  await expect(spendChip(secondChat)).toHaveCount(0);
   const before = await financialState(w);
   const callsBefore = await mockCallCount(request);
-  const textarea = secondChat.getByTestId('chat-textarea');
-  await textarea.fill('Do not charge an undisclosed replacement payer');
-  await expect(second.locator('header').getByTestId('spend-source-chip')).toHaveCount(0);
-  await expect(secondChat.getByTestId('chat-send')).toBeDisabled();
-  await textarea.press('Enter');
-  await expect(textarea).toHaveValue('Do not charge an undisclosed replacement payer');
-  expect(await financialState(w)).toEqual(before);
-  expect(await mockCallCount(request)).toBe(callsBefore);
-  await textarea.fill('/btw Do not bypass an unresolved payer');
-  await textarea.press('Enter');
-  await expect(textarea).toHaveValue('/btw Do not bypass an unresolved payer');
-  expect(await financialState(w)).toEqual(before);
-  expect(await mockCallCount(request)).toBe(callsBefore);
+  const input = secondChat.getByLabel(`Message ${AGENT}`, { exact: true });
+  for (const unsent of ['Do not charge an undisclosed replacement payer', '/btw Do not bypass an unresolved payer']) {
+    await input.fill(unsent);
+    await expect(secondChat.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
+    await input.press('Enter');
+    await expect(input).toHaveValue(unsent);
+    expect(await financialState(w)).toEqual(before);
+    expect(await mockCallCount(request)).toBe(callsBefore);
+  }
   failPreview = false;
-  await secondChat.getByTestId('composer-spend-retry').click();
-  await expect(secondChat.getByTestId('composer-spend-strip')).toContainText('Your credits');
-  await sendChatMessage(secondChat, 'Summarize the launch plan');
+  await secondChat.getByRole('button', { name: 'Retry check', exact: true }).click();
+  await expect(spendChip(secondChat)).toHaveAttribute('aria-label', /^Spending from Your credits:/);
+  await sendToDriveAgent(secondChat, AGENT, 'Summarize the launch plan');
   await expectPersonalCharge(w, before);
 });
