@@ -1,4 +1,4 @@
-/** Notifications against a real Postgres: none names a page or drive its reader cannot open. */
+/** Against a real Postgres: a mention or assignment names only pages its reader can open, and the list names only drives they can open now. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
@@ -9,8 +9,10 @@ import { taskItems } from '@pagespace/db/schema/tasks';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { createMentionNotification, createNotification, createTaskAssignedNotification } from '@pagespace/lib/notifications/notifications';
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { ensureTestDb } from '@/test/ensure-test-db';
+import { pageService } from '@/services/api';
 import { applyPageMutation } from '@/services/api/page-mutation-service';
 import { GET } from '../route';
 
@@ -72,6 +74,18 @@ describe('a mention', () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(await messages()).toEqual([expect.stringContaining('Open page')]);
   });
+
+  it.each([{ from: false, to: true, notified: 0 }, { from: true, to: false, notified: 1 }])(
+    'should judge the page as saved when its privacy goes from $from to $to in the same save', async ({ from, to, notified }) => {
+      const page = await factories.createPage(driveId, { title: 'Page', isPrivate: from, content: '' });
+
+      const saved = await pageService.updatePage(page.id, credentialActor(owner.id, null), { isPrivate: to, content: `Hey @[Member](${member.id}:user)` });
+
+      expect(saved.success).toBe(true);
+      // Sent after the save answers
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(await messages()).toHaveLength(notified);
+    });
 });
 
 describe('a task assignment', () => {
@@ -94,15 +108,16 @@ describe('a task assignment', () => {
 
 describe('GET /api/notifications', () => {
   it('should name a drive only while the reader can open it', async () => {
-    await createNotification({ userId: member.id, type: 'DRIVE_JOINED', title: 'Joined drive', message: 'Joined', driveId });
+    await createNotification({ userId: member.id, type: 'DRIVE_JOINED', title: 'Joined drive', message: 'Joined', driveId, metadata: { driveName: 'Drive name', driveSlug: 'drive-slug', role: 'MEMBER' } });
     const read = async () => {
       const token = await sessionService.createSession({ userId: member.id, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
       const response = await GET(new Request('http://localhost/api/notifications', { headers: { cookie: `${COOKIE_CONFIG.session.name}=${token}` } }));
-      return ((await response.json()) as { notifications: { drive: { name: string } | null }[] }).notifications.map((n) => n.drive?.name ?? null);
+      return ((await response.json()) as { notifications: { drive: { name: string } | null; metadata: unknown }[] }).notifications
+        .map((n) => ({ drive: n.drive?.name ?? null, metadata: n.metadata }));
     };
 
-    expect(await read()).toEqual(['Drive name']);
+    expect(await read()).toEqual([{ drive: 'Drive name', metadata: { driveName: 'Drive name', driveSlug: 'drive-slug', role: 'MEMBER' } }]);
     await db.delete(driveMembers).where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, member.id)));
-    expect(await read()).toEqual([null]);
+    expect(await read()).toEqual([{ drive: null, metadata: { role: 'MEMBER' } }]);
   });
 });

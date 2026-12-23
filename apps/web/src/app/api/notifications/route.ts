@@ -35,10 +35,11 @@ export async function GET(req: Request) {
     ]);
     // A notification outlives its reader's access: name only the drives they can open now
     const openDrives = new Set(driveIds);
-    const notifications = stored.map((notification) => ({
-      ...notification,
-      drive: notification.drive && openDrives.has(notification.drive.id) ? notification.drive : null,
-    }));
+    const notifications = stored.map((notification) => {
+      if (!notification.drive || openDrives.has(notification.drive.id)) return notification;
+      const { driveName: _name, driveSlug: _slug, ...metadata } = (notification.metadata ?? {}) as Record<string, unknown>;
+      return { ...notification, drive: null, metadata };
+    });
 
     auditRequest(req, { eventType: 'data.read', userId, resourceType: 'notification', resourceId: 'self' });
 

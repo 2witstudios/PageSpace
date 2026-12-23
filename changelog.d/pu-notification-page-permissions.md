@@ -1,1 +1,1 @@
-- **Notifications follow page permissions.** You are notified of a mention or a task assignment only if you can open the page. A notification names its drive only while you can open it.
+- **Notifications follow page permissions.** You are notified of a mention or a task assignment only if you can open the page at that moment. The drive beside a notification shows only while you can open it.

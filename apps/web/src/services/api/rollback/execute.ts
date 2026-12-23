@@ -314,7 +314,7 @@ export async function executeRollback(
       logOptions.contentSize = pageMutationMeta.contentSizeAfter ?? undefined;
     }
 
-    const deferredWorkflowTrigger = await deps.logRollbackActivity(
+    const fireWorkflows = await deps.logRollbackActivity(
       userId,
       activityId,
       {
@@ -334,16 +334,18 @@ export async function executeRollback(
       resourceId: activity.resourceId,
     });
 
-    // Send notifications for newly mentioned users after all operations complete (fire-and-forget)
     const mentionsResult = pageMutationMeta?.mentionsResult;
-    if (mentionsResult && mentionsResult.mentionedByUserId && mentionsResult.newlyMentionedUserIds.length > 0) {
+    const deferredWorkflowTrigger = () => {
+      fireWorkflows?.();
+      // Whether to notify depends on who can open the page as committed (fire-and-forget)
+      if (!mentionsResult?.mentionedByUserId) return;
       for (const targetUserId of mentionsResult.newlyMentionedUserIds) {
         deps.createMentionNotification(targetUserId, mentionsResult.sourcePageId, mentionsResult.mentionedByUserId)
           .catch((error: unknown) => {
             deps.logger.error('Failed to send mention notification:', error as Error);
           });
       }
-    }
+    };
 
     return {
       success: true,

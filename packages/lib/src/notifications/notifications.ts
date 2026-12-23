@@ -57,7 +57,7 @@ async function broadcastNotification(userId: string, notification: unknown) {
   }
 }
 
-/** Whether `userId` can open every page: a notification never names a page its reader cannot open. */
+/** Whether `userId` can open every page, so a mention or assignment names none they cannot open. */
 async function canOpenPages(userId: string, pageIds: string[]): Promise<boolean> {
   const viewers = await Promise.all(pageIds.map((pageId) => getUsersWhoCanViewPage(pageId, [userId])));
   return viewers.every((ids) => ids.has(userId));

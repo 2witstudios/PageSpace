@@ -12,6 +12,7 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { getActorInfo, logPageActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { createTaskAssignedNotification } from '@pagespace/lib/notifications/notifications';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { computeHasContent } from './task-utils';
 import { parseTaskDateInput, isStartAfterDue, START_AFTER_DUE_ERROR } from '@/lib/tasks/task-dates';
 import { resolveVisibleSlot } from '@/lib/tasks/visible-slot';
@@ -720,7 +721,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
       createdTitle,
       pageId,
       userId
-    );
+    ).catch((error: unknown) => loggers.api.error('Failed to send task assignment notification:', error as Error));
   }
 
   // Broadcast events

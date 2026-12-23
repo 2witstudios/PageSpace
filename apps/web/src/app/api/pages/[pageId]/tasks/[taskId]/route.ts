@@ -11,6 +11,7 @@ import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { applyPageMutation, PageRevisionMismatchError } from '@/services/api/page-mutation-service';
 import type { DeferredWorkflowTrigger } from '@pagespace/lib/monitoring/activity-logger';
 import { createTaskAssignedNotification } from '@pagespace/lib/notifications/notifications';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 
 import { syncTaskDueDateTrigger, cancelTaskDueDateTrigger, fireCompletionTrigger, disableTaskTriggers, createTaskTriggerWorkflow, type TaskTriggerWorkflowResult } from '@/lib/workflows/task-trigger-helpers';
 import { checkSubTasksComplete, SUBTASKS_INCOMPLETE_STATUS } from '@/lib/tasks/completion-guard';
@@ -489,7 +490,7 @@ export async function PATCH(
       responseTitle,
       pageId,
       userId
-    );
+    ).catch((error: unknown) => loggers.api.error('Failed to send task assignment notification:', error as Error));
   }
 
   // Send notifications for newly added user assignees (multi-assignee path)
@@ -505,7 +506,7 @@ export async function PATCH(
         responseTitle,
         pageId,
         userId
-      );
+      ).catch((error: unknown) => loggers.api.error('Failed to send task assignment notification:', error as Error));
     }
   }
 
