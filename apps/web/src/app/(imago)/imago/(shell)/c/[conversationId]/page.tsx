@@ -5,6 +5,7 @@ import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { getViewer } from '@/imago/lib/auth/get-viewer';
 import { findOwnConversation } from '@/imago/lib/own-conversation';
 import { redirect } from '@/imago/routing/redirect';
+import { LoadInFull } from '@/imago/ui/tools/agents/load-in-full';
 import { OpenConversation } from '@/imago/ui/tools/agents/open-conversation';
 
 type Props = {
@@ -26,10 +27,10 @@ export default async function ConversationLink({ params, searchParams }: Props):
   if (conversation === null) redirect(otherwise);
   const home = await getHomeDrive(viewer.userId);
   if (home === null) {
-    // No Home yet: give it here, as /imago does, then ask again, so the shell around this page,
-    // which was drawn without a Home, has it too.
+    // No Home yet: give it here, as /imago does, then load the address again in full. The shell
+    // around this page was drawn without a Home, and a redirect followed inside Imago keeps it.
     await provisionHomeDriveIfNeeded(viewer.userId);
-    redirect(`/c/${encodeURIComponent(conversationId)}${otherwise === '/' ? '' : `?drive=${drive}`}`);
+    return <LoadInFull address={`/c/${encodeURIComponent(conversationId)}${otherwise === '/' ? '' : `?drive=${drive}`}`} />;
   }
   return (
     <OpenConversation

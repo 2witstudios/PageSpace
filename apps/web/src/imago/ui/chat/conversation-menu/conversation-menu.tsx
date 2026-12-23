@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
@@ -50,6 +50,9 @@ export function useConversationMenu({
   const { revalidate } = useAgentConversations(agentId);
   const [target, setTarget] = useState<Target | null>(null);
   const close = () => setTarget(null);
+  // Read after a delete is answered: the viewer may have picked another chat meanwhile.
+  const active = useRef(activeId);
+  active.current = activeId;
 
   const rename = async (conversation: MenuConversation, title: string) => {
     close();
@@ -72,7 +75,7 @@ export function useConversationMenu({
       // deleting that one takes it away.
       const { selection, select } = useRetainedChatSelection.getState();
       if (selection?.conversationId === conversation.id) select(null);
-      if (conversation.id === activeId) dispatch(transactions.startNewChat, undefined);
+      if (conversation.id === active.current) dispatch(transactions.startNewChat, undefined);
       await revalidate();
       toast.success('Chat deleted.');
     } catch {

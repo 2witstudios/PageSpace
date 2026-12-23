@@ -34,9 +34,10 @@ function Harness({ activeId = 'c2', agentId = 'imago' }: { readonly activeId?: s
 }
 
 const choose = async (item: string, props: Parameters<typeof Harness>[0] = {}) => {
-  render(<Harness {...props} />);
+  const view = render(<Harness {...props} />);
   fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for Launch plan' }), { key: 'Enter' });
   fireEvent.click(screen.getByRole('menuitem', { name: item }));
+  return view;
 };
 
 afterEach(() => {
@@ -77,6 +78,17 @@ describe('useConversationMenu() (IMX-6.5)', () => {
     await choose('Delete', { activeId: 'c1' });
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(state.dispatch).toHaveBeenCalledWith('startNewChat', undefined));
+  });
+
+  it('leaves alone a chat picked while the delete was still running', async () => {
+    let answer = (_: object) => {};
+    state.client.apiFetch.mockReturnValueOnce(new Promise<object>((resolve) => { answer = resolve; }));
+    const view = await choose('Delete', { activeId: 'c1' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    view.rerender(<Harness activeId="c3" />);
+    answer({});
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith('Chat deleted.'));
+    expect(state.dispatch).not.toHaveBeenCalled();
   });
 
   it('keeps a conversation from the Console on screen when the chat under it is deleted', async () => {
