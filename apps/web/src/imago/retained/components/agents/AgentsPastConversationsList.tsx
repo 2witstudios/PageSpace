@@ -7,16 +7,16 @@ import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { buildAgentSelectionUrl, type AgentSelection } from '@/imago/retained/lib/agents/agent-selection';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { buildAgentSelectionUrl, type AgentSelection } from '@/lib/agents/agent-selection';
 import { agentSelectionAddress } from '@/imago/retained/stores/agents/agent-selection-address';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { stillHere } from '@/imago/retained-adapters/still-here';
 import { claimPastConversation } from './claim-past-conversation';
 import { openWithoutSession } from './open-without-session';
-import { resolveNavigationTarget } from './resolveNavigationTarget';
-import { isAgentWorkspacesKey } from './panes/workspace-conversations';
+import { resolveNavigationTarget } from '@/components/agents/resolveNavigationTarget';
+import { isAgentWorkspacesKey } from '@/components/agents/panes/workspace-conversations';
 // The row/response shapes come from the ONE shared declaration of this
 // endpoint's wire contract. This file used to keep its own `PastConversationDTO`
 // copy, which said `sessionId` where the server says `workspaceId` — see
@@ -24,7 +24,7 @@ import { isAgentWorkspacesKey } from './panes/workspace-conversations';
 import type {
   PastConversationDTO,
   PastConversationsResponseDTO,
-} from '@/imago/retained/lib/agent-workspaces/past-conversation-dto';
+} from '@/lib/agent-workspaces/past-conversation-dto';
 
 const PAGE_SIZE = 20;
 

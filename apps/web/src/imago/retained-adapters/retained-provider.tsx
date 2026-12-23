@@ -2,17 +2,17 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { useThemePreference } from '@/imago/lib/theme/theme-provider';
-import { TooltipProvider } from '@/imago/retained/components/ui/tooltip';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/imago/retained/components/ui/sonner';
 import QuickCreatePalette from '@/imago/retained/components/create/QuickCreatePalette';
 import { DerivedStreamingRegistrations } from '@/imago/retained/components/ai/shared/DerivedStreamingRegistrations';
 import { StreamingBridge } from './streaming-bridge';
 import { SessionDirectoryListener } from '@/imago/retained/lib/realtime/session-directory-listener';
 import { WorkspaceNodesListener } from '@/imago/retained/lib/realtime/workspace-nodes-listener';
-import { VoiceSessionProvider } from '@/imago/retained/contexts/VoiceSessionContext';
+import { VoiceSessionProvider } from '@/contexts/VoiceSessionContext';
 import { VoiceSessionBridge } from '@/imago/retained/components/ai/voice/realtime';
 import { ChatAttachmentsProvider } from './chat-attachments';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { useParams } from '@/imago/routing/navigation';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { DesktopMcpSync } from '@/imago/lib/native/desktop/desktop-mcp';

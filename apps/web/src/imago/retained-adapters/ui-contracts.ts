@@ -7,7 +7,7 @@ import { PALETTE, MAX_DECIMALS, MIN_FONT_SIZE, MAX_FONT_SIZE, MAX_ADDRESSABLE_RO
 /** Generated UI declarations from classic sources by build-ui-contracts.ts. */
 import type { PageType } from '@pagespace/lib/utils/enums';
 import type { ConversationAccessRow } from '@pagespace/lib/permissions/conversation-access';
-import type { ActivityActionPreview } from '@/imago/retained/types/activity-actions';
+import type { ActivityActionPreview } from '@/types/activity-actions';
 // lib/websocket/conversation-events.ts#ConversationEventScope
 export type ConversationEventScope =
   | { kind: 'page'; pageId: string }

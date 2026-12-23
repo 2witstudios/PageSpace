@@ -2,8 +2,8 @@
 
 import React from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import { cn } from '@/imago/retained/lib/utils';
-import type { AIErrorCause } from '@/imago/retained/lib/ai/shared/aiErrorCause';
+import { cn } from '@/lib/utils';
+import type { AIErrorCause } from '@/lib/ai/shared/aiErrorCause';
 import { BuyCreditsButton } from '@/imago/retained/components/billing/BuyCreditsButton';
 import { SpendRefusalCard } from '@/imago/retained/components/wallets/SpendRefusalCard';
 

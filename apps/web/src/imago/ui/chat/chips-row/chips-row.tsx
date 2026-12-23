@@ -3,8 +3,8 @@
 import { AiUsageMonitor } from '@/imago/retained/components/ai/shared/AiUsageMonitor';
 import { PlanChip } from '@/imago/retained/components/ai/shared/PlanChip';
 import { TasksDropdown } from '@/imago/retained/components/ai/shared/TasksDropdown';
-import { PendingWakeupsChip } from '@/imago/retained/components/ai/shared/wakeups/PendingWakeupsChip';
-import { useDisplayPreferences } from '@/imago/retained/hooks/useDisplayPreferences';
+import { PendingWakeupsChip } from '@/components/ai/shared/wakeups/PendingWakeupsChip';
+import { useDisplayPreferences } from '@/hooks/useDisplayPreferences';
 import { useRenderedMessages } from '@/imago/retained/hooks/useRenderedMessages';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 

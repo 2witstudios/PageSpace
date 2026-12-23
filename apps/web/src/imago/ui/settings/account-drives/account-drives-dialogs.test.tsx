@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('sonner', () => ({ toast: mocks.toast }));
 vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock('@/imago/retained/components/layout/left-sidebar/CreateDriveDialog', () => ({ default: () => null }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ del: mocks.del, patch: mocks.patch }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ del: mocks.del, patch: mocks.patch }));
 vi.mock('@/imago/retained/hooks/useFavorites', () => ({
   useFavorites: () => ({
     isFavorite: () => false,
@@ -29,7 +29,7 @@ vi.mock('@/imago/retained/hooks/useFavorites', () => ({
   }),
   useFavoritesSync: () => undefined,
 }));
-vi.mock('@/imago/retained/hooks/useDrive', () => {
+vi.mock('@/hooks/useDrive', () => {
   const state = {
     get drives() {
       return mocks.drives;

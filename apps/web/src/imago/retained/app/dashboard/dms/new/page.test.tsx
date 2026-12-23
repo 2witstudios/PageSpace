@@ -16,7 +16,7 @@ vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ pus
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({
   RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: (url: string) => fetchWithAuth(url),
   post: (url: string, body: unknown) => post(url, body),
 }));

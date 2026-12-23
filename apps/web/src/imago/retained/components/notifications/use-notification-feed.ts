@@ -3,7 +3,7 @@
 import { useEffect, useCallback } from 'react';
 import { useSWRConfig } from 'swr';
 import { isConnectionRequest } from '@pagespace/lib/notifications/guards';
-import { patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { patch } from '@/lib/auth/auth-fetch';
 import { useNotificationStore } from '@/imago/retained/stores/useNotificationStore';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import type { StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';

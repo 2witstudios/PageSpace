@@ -1,7 +1,7 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { groupTasksByStatus } from './task-groups';
-import type { TaskStatusConfig } from './task-list-types';
+import type { TaskStatusConfig } from '@/components/layout/middle-content/page-views/task-list/task-list-types';
 
 const status = (slug: string, name: string, group: TaskStatusConfig['group'], position: number): TaskStatusConfig => ({
   id: slug,

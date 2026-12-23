@@ -1,0 +1,1 @@
+- Changes you make in an agent's settings while a save is still running are kept as unsaved changes. Before, they were lost without a message when the save finished.

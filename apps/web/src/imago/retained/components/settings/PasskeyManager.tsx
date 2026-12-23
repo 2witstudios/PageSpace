@@ -3,8 +3,8 @@
 import { useState, useCallback, useEffect } from 'react';
 import { startRegistration, browserSupportsWebAuthn } from '@simplewebauthn/browser';
 import useSWR, { useSWRConfig } from 'swr';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,7 +14,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
+} from '@/components/ui/alert-dialog';
 import {
   Dialog,
   DialogContent,
@@ -25,9 +25,9 @@ import {
 } from '@/imago/retained/components/ui/dialog';
 import { toast } from 'sonner';
 import { Fingerprint, Shield, Loader2, AlertCircle } from 'lucide-react';
-import { useCSRFToken } from '@/imago/retained/hooks/useCSRFToken';
-import { isDesktopPlatform, getDevicePlatformFields } from '@/imago/retained/lib/desktop-auth';
-import { buildPasskeyRegisterExternalUrl } from '@/imago/retained/components/auth/passkeyExternal';
+import { useCSRFToken } from '@/hooks/useCSRFToken';
+import { isDesktopPlatform, getDevicePlatformFields } from '@/lib/desktop-auth';
+import { buildPasskeyRegisterExternalUrl } from '@/components/auth/passkeyExternal';
 
 interface Passkey {
   id: string;
@@ -39,7 +39,7 @@ interface Passkey {
 }
 
 // Import fetchWithAuth for consistent auth handling across the app
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 
 const fetcher = async (url: string) => {
   const res = await fetchWithAuth(url);

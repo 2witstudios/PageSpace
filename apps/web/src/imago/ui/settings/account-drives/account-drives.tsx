@@ -8,9 +8,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { toast } from 'sonner';
-import { useDriveStore, type Drive } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore, type Drive } from '@/hooks/useDrive';
 import { useFavorites, useFavoritesSync } from '@/imago/retained/hooks/useFavorites';
-import { patch, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { patch, del } from '@/lib/auth/auth-fetch';
 import { driveFocus, focusSectionHref } from '@/imago/retained/lib/dashboard/focus';
 import CreateDriveDialog from '@/imago/retained/components/layout/left-sidebar/CreateDriveDialog';
 import { RenameDialog } from '@/imago/retained/components/dialogs/RenameDialog';

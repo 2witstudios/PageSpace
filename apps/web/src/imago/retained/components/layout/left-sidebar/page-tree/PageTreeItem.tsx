@@ -3,8 +3,8 @@
 import React, { useState, useCallback, useMemo, CSSProperties, MouseEvent, KeyboardEvent } from "react";
 import Link from "@/imago/retained-adapters/link";
 import { useParams } from "@/imago/retained-adapters/navigation";
-import { useTabsStore } from "@/imago/retained/stores/useTabsStore";
-import { shouldOpenInNewTab } from "@/imago/retained/lib/tabs/tab-navigation-utils";
+import { useTabsStore } from "@/stores/useTabsStore";
+import { shouldOpenInNewTab } from "@/lib/tabs/tab-navigation-utils";
 import {
   ChevronRight,
   ExternalLink,
@@ -25,10 +25,10 @@ import {
   ArrowUp,
   ArrowDown,
 } from "lucide-react";
-import { useTouchDevice } from "@/imago/retained/hooks/useTouchDevice";
-import { useCapacitor } from "@/imago/retained/hooks/useCapacitor";
-import { useIsTablet } from "@/imago/retained/hooks/useDeviceTier";
-import { TreePage } from "@/imago/retained/hooks/usePageTree";
+import { useTouchDevice } from "@/hooks/useTouchDevice";
+import { useCapacitor } from "@/hooks/useCapacitor";
+import { useIsTablet } from "@/hooks/useDeviceTier";
+import { TreePage } from "@/hooks/usePageTree";
 import { PageTypeIcon } from "@/imago/retained/components/common/PageTypeIcon";
 import {
   ContextMenu,
@@ -44,21 +44,21 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/imago/retained/components/ui/dropdown-menu";
-import { Checkbox } from "@/imago/retained/components/ui/checkbox";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useFavorites } from "@/imago/retained/hooks/useFavorites";
-import { useDriveStore } from "@/imago/retained/hooks/useDrive";
+import { useDriveStore } from "@/hooks/useDrive";
 import { toast } from "sonner";
 import { DeletePageDialog } from "@/imago/retained/components/dialogs/DeletePageDialog";
 import { RenameDialog } from "@/imago/retained/components/dialogs/RenameDialog";
 import { MovePageDialog } from "@/imago/retained/components/dialogs/MovePageDialog";
 import { CopyPageDialog } from "@/imago/retained/components/dialogs/CopyPageDialog";
 import { ShareDialog } from "@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog";
-import { patch, del, post } from "@/imago/retained/lib/auth/auth-fetch";
-import { Projection } from "@/imago/retained/lib/tree/sortable-tree";
-import { cn } from "@/imago/retained/lib/utils";
-import { treeKeyAction, treeKeyTarget } from "@/imago/retained/lib/tree/tree-keyboard";
+import { patch, del, post } from "@/lib/auth/auth-fetch";
+import { Projection } from "@/lib/tree/sortable-tree";
+import { cn } from "@/lib/utils";
+import { treeKeyAction, treeKeyTarget } from "@/lib/tree/tree-keyboard";
 import { useSortable } from "@dnd-kit/sortable";
-import { useMultiSelectStore, SelectedPageInfo } from "@/imago/retained/stores/useMultiSelectStore";
+import { useMultiSelectStore, SelectedPageInfo } from "@/stores/useMultiSelectStore";
 import { PageViewersInline } from "@/imago/retained/components/common/PageViewers";
 
 export type DropPosition = "before" | "after" | "inside" | null;

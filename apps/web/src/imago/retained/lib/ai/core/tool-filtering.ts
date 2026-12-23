@@ -5,7 +5,7 @@
  * toggles that filter out specific tools based on user settings.
  */
 
-import { isAgentAccountsConfigured } from '@/imago/retained/lib/agent-accounts/agent-accounts-config';
+import { isAgentAccountsConfigured } from '@/lib/agent-accounts/agent-accounts-config';
 import { SANDBOX_CORE_TOOL_NAMES, SANDBOX_GIT_TOOL_NAMES } from '@/imago/retained-adapters/tool-metadata';
 import { BROWSER_MUTATING_TOOL_NAMES, BROWSER_TOOL_NAMES } from '@pagespace/browser-worker/browser-tool-name';
 import { parseIntegrationToolName } from '@pagespace/lib/integrations/converter/ai-sdk';

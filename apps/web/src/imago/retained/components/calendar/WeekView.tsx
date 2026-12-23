@@ -12,7 +12,7 @@ import {
   setMinutes,
 } from 'date-fns';
 import { Zap } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import {
   CalendarEvent,
   CalendarHandlers,
@@ -22,7 +22,7 @@ import {
   isToday,
   resolveEventColor,
   TASK_OVERLAY_STYLE,
-} from './calendar-types';
+} from '@/components/calendar/calendar-types';
 
 interface WeekViewProps {
   currentDate: Date;

@@ -2,24 +2,24 @@
 
 import { useState, useEffect, useMemo, type ReactNode } from 'react';
 import { useParams, useRouter } from '@/imago/retained-adapters/navigation';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Shield, Globe, Trash2, Plus, RefreshCw, CheckCircle2, XCircle, Lock, Loader2, Star, Copy } from 'lucide-react';
-import { useDriveStore, type Drive } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore, type Drive } from '@/hooks/useDrive';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { toast } from 'sonner';
-import { fetchWithAuth, del, patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, del, patch } from '@/lib/auth/auth-fetch';
 import useSWR from 'swr';
 import { normalizeHostname, validateCustomDomain, buildDnsInstructions } from '@pagespace/lib/validators/custom-domain';
 import { selectPrimaryActiveDomain, isEligibleForPrimaryHost } from '@pagespace/lib/canvas/primary-host';
 import { PagePickerPopover } from '@/imago/retained/components/common/PagePickerPopover';
 import { UpgradeLink } from '@/imago/retained/components/billing/UpgradeLink';
 import { PageType } from '@pagespace/lib/utils/enums';
-import { isBillingEnabled } from '@/imago/retained/lib/deployment-mode';
+import { isBillingEnabled } from '@/lib/deployment-mode';
 import { SettingsScreen, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import {
   domainCountLabel,

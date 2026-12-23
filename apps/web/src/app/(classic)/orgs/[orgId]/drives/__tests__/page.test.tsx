@@ -65,14 +65,15 @@ describe('the org Drives directory for a plain Member (D-OW-25)', () => {
     expect(mocks.useOrgRealtime).toHaveBeenCalledWith('org_nw');
   });
 
-  it('DRV-6 (partial) asking to join sends the request with the note, then the directory refreshes to Requested', async () => {
+  it('DRV-6 (partial) asking to join sends the request with the note, then the directory shows Requested', async () => {
     render(<OrgDrivesDirectoryPage />);
     await userEvent.click(screen.getByRole('button', { name: 'Ask to join' }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText('Note (optional)'), 'Quarter close');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Send request' }));
     await waitFor(() => expect(mocks.requestToJoinDrive).toHaveBeenCalledWith('d_ask', 'Quarter close'));
-    expect(mocks.mutate).toHaveBeenCalled();
+    const shown = mocks.mutate.mock.calls[0][0]({ drives: mocks.drives }) as { drives: OrgDriveDirectoryEntry[] };
+    expect(shown.drives.filter((d) => d.joinRequest === 'pending').map((d) => d.id)).toEqual(['d_ask', 'd_pending']);
     expect(mocks.toastSuccess).toHaveBeenCalledWith('Request sent to Priya');
   });
 

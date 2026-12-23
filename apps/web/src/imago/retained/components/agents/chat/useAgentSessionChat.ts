@@ -25,7 +25,7 @@ import { useCallback, useEffect, useMemo } from 'react';
 import type { UIMessage, FileUIPart } from 'ai';
 import { toast } from 'sonner';
 import { createId } from '@paralleldrive/cuid2';
-import type { AgentInfo } from '@/imago/retained/types/agent';
+import type { AgentInfo } from '@/types/agent';
 import {
   useChatSession,
   useCacheMessageActions,
@@ -38,9 +38,9 @@ import {
 import type { UseAnswerAskUserResult } from '@/imago/retained/lib/ai/shared/hooks/useAnswerAskUser';
 import { buildContextRef } from '@/imago/retained/lib/ai/shared/buildContextRef';
 import { buildSessionChatRequestBody } from '@/imago/retained/lib/agents/build-session-chat-request';
-import { buildUserMessage } from '@/imago/retained/lib/ai/streams/buildUserMessage';
+import { buildUserMessage } from '@/lib/ai/streams/buildUserMessage';
 import { rollbackOptimisticSendOnFailure } from '@/imago/retained/lib/ai/streams/rollbackOptimisticSendOnFailure';
-import { restoreDraftOnBodyTooLarge } from '@/imago/retained/lib/ai/shared/restoreDraftOnBodyTooLarge';
+import { restoreDraftOnBodyTooLarge } from '@/lib/ai/shared/restoreDraftOnBodyTooLarge';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 import { getOutboundMessages } from '@/imago/retained/hooks/outboundMessages';
 import {
@@ -54,14 +54,14 @@ import {
 } from '@/imago/retained/hooks/useRenderedMessages';
 import type { ConversationLoadStatus } from '@/imago/retained/stores/conversationMessages/seedEmpty';
 import { useAgentChannelMultiplayer } from '@/imago/retained/hooks/useAgentChannelMultiplayer';
-import { useActiveStream, useConversationActiveStream } from '@/imago/retained/hooks/useActiveStream';
+import { useActiveStream, useConversationActiveStream } from '@/hooks/useActiveStream';
 import { useStopStream } from '@/imago/retained/hooks/useStopStream';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useDesktopMcp, type McpComposerProps } from '@/imago/lib/native/desktop/desktop-mcp';
 import { useImagoPageId } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { useRouteAddress } from '@/imago/ui/frame/drives/use-section-scope';
-import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
-import type { PendingStream } from '@/imago/retained/stores/usePendingStreamsStore';
+import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
+import type { PendingStream } from '@/stores/usePendingStreamsStore';
 
 export interface UseAgentSessionChatOptions {
   /** The fixed agent this session belongs to — never selectable here. */

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import type { UIMessage } from 'ai';
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(async () => ({ ok: true, json: async () => ({}) })) }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(async () => ({ ok: true, json: async () => ({}) })) }));
 const sendMessage = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@/imago/retained/lib/ai/shared/hooks/useChatSession', () => ({
   useChatSession: () => ({ status: 'ready', error: undefined, sendMessage, regenerate: vi.fn(), clearError: vi.fn(), addToolResult: vi.fn() }),

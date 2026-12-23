@@ -3,7 +3,7 @@
 import React, { memo } from 'react';
 import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 import { Search, ExternalLink, FileText, Hash } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { PageTypeIcon } from '@/imago/retained/components/common/PageTypeIcon';
 import { PageType } from '@pagespace/lib/utils/enums';
 

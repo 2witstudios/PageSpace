@@ -22,7 +22,7 @@ import {
   columnKeyFromIndex,
   type SheetData,
 } from '@pagespace/lib/sheets/sheet';
-import type { EditorCellRect } from './layout';
+import type { EditorCellRect } from '@/components/layout/middle-content/page-views/sheet/core/layout';
 
 /** Fallback column width in px when the sheet defines none. */
 export const DEFAULT_COLUMN_WIDTH = 112;

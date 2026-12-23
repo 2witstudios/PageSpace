@@ -17,8 +17,8 @@
  */
 import { useState } from 'react';
 import { ShieldAlert } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { Button } from '@/components/ui/button';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 
 export interface LocalTerminalApprovalState {
   challengeId: string;

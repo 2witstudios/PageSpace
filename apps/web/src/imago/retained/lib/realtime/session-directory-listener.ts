@@ -8,7 +8,7 @@ import {
   forgetConversationInCache,
   revalidateWorkspaceListings,
   touchConversationInCache,
-} from '@/imago/retained/components/agents/panes/workspace-conversations';
+} from '@/components/agents/panes/workspace-conversations';
 import type { ConversationDirectoryPayload } from '@/imago/retained-adapters/ui-contracts';
 
 /**

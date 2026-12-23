@@ -8,9 +8,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/imago/retained/components/ui/dropdown-menu';
-import { cn } from '@/imago/retained/lib/utils';
-import type { SelectionState } from '../core/selection';
-import type { SelectionStats } from '../core/stats';
+import { cn } from '@/lib/utils';
+import type { SelectionState } from '@/components/layout/middle-content/page-views/sheet/core/selection';
+import type { SelectionStats } from '@/components/layout/middle-content/page-views/sheet/core/stats';
 import type { GridDensity } from '../core/grid-metrics';
 
 const DENSITY_LABELS: Record<GridDensity, string> = {

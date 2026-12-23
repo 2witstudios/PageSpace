@@ -9,15 +9,15 @@ import type { UIMessage } from 'ai';
 const fetchWithAuth = vi.fn();
 const openStreamSession = vi.fn();
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
 }));
 
-vi.mock('@/imago/retained/lib/ai/core/browser-session-id', () => ({
+vi.mock('@/lib/ai/core/browser-session-id', () => ({
   getBrowserSessionId: () => 'session-A',
 }));
 
-vi.mock('@/imago/retained/lib/ai/streams/streamSessionRegistry', () => ({
+vi.mock('@/lib/ai/streams/streamSessionRegistry', () => ({
   openStreamSession: (descriptor: unknown) => openStreamSession(descriptor),
 }));
 
@@ -26,8 +26,8 @@ import {
   STREAM_MODE_DETACHED,
   STREAM_MODE_HEADER,
   STREAM_MODE_INLINE,
-} from '@/imago/retained/lib/ai/core/detached-stream-mode';
-import { usePendingStreamsStore } from '@/imago/retained/stores/usePendingStreamsStore';
+} from '@/lib/ai/core/detached-stream-mode';
+import { usePendingStreamsStore } from '@/stores/usePendingStreamsStore';
 import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 import { useChatSession } from '../useChatSession';

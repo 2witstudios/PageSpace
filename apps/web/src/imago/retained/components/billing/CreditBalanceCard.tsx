@@ -1,6 +1,6 @@
 'use client';
 
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Skeleton } from '@/components/ui/skeleton';
 import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';

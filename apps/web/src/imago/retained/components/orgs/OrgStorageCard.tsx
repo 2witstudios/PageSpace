@@ -4,14 +4,14 @@ import { useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { toast } from 'sonner';
 import { orgRoleAtLeast } from '@pagespace/lib/organizations/org-roles';
-import type { OrgRole } from '@/imago/retained/lib/orgs/org-api';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
+import type { OrgRole } from '@/lib/orgs/org-api';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/imago/retained/components/ui/progress';
 import { StorageAddonDialog, type StorageAddonState } from '@/imago/retained/components/billing/StorageAddonDialog';
 import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
-import { isOrgKey, orgReadKeys, setOrgStorageBlocks } from '@/imago/retained/lib/orgs/org-api';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { isOrgKey, orgReadKeys, setOrgStorageBlocks } from '@/lib/orgs/org-api';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
 
 /** GET /api/orgs/[orgId]/billing/storage */
 interface OrgStorage extends StorageAddonState {

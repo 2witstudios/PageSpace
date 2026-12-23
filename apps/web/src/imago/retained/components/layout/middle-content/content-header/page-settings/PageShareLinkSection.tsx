@@ -1,9 +1,9 @@
 'use client';
 
-import { Button } from '@/imago/retained/components/ui/button';
-import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Link2, Copy, Trash2 } from 'lucide-react';
-import { usePageShareLink, type PageLink, type ShareLinkPermissions } from '@/imago/retained/hooks/usePageShareLink';
+import { usePageShareLink, type PageLink, type ShareLinkPermissions } from '@/hooks/usePageShareLink';
 
 function permissionLabel(permissions: string[]): string {
   const labels: string[] = [];

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { createId } from '@paralleldrive/cuid2';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import {
   createAgentConversation,
   fetchMostRecentAgentConversation,
@@ -9,15 +9,15 @@ import {
   isResolving,
   type ConversationIdentityState,
 } from '@/imago/retained/lib/ai/shared';
-import { conversationState } from '@/imago/retained/lib/ai/core/conversation-state';
-import { getAgentId, getConversationId, setChatParams } from '@/imago/retained/lib/url-state';
+import { conversationState } from '@/lib/ai/core/conversation-state';
+import { getAgentId, getConversationId, setChatParams } from '@/lib/url-state';
 import { toast } from 'sonner';
-import { AgentInfo } from '@/imago/retained/types/agent';
+import { AgentInfo } from '@/types/agent';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 import { loadAgentConversationMessages } from '@/imago/retained/hooks/conversationMessagesLoaders';
 
 // Re-export AgentInfo for backward compatibility
-export type { AgentInfo } from '@/imago/retained/types/agent';
+export type { AgentInfo } from '@/types/agent';
 
 /** Tab types for the right sidebar */
 export type SidebarTab = 'chat' | 'history' | 'activity';

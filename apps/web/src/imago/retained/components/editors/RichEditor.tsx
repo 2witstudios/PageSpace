@@ -7,7 +7,7 @@ import React, { useEffect } from 'react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { Bold, Italic, Heading1, Heading2, Heading3, Pilcrow, List, ListOrdered, Quote } from 'lucide-react';
 import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
-import { subscribeToNavigationEvents } from '@/imago/retained/lib/navigation/app-navigation';
+import { subscribeToNavigationEvents } from '@/lib/navigation/app-navigation';
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { getUiState } from '@/imago/ui/store/store';
 import LinkButton from './LinkButton';

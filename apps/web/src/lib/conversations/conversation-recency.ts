@@ -50,14 +50,21 @@ import { conversations, messages } from '@pagespace/db/schema/conversations';
  * reads through to `lastMessageAt`, and a conversation with messages but no
  * column still reads the MAX. It is the same expression in all three of those
  * cases and a correction only in the fourth.
+ *
+ * Built as one expression INSIDE another on purpose. In the select list of a
+ * query on a single table, Drizzle drops the table name from every column an
+ * expression holds directly. The subquery here then read
+ * `WHERE "conversationId" = "id"`, two columns of `messages`, matched nothing,
+ * and the listing showed the stored column instead (IMX-4.7). It does not look
+ * inside a nested expression.
  */
-export const recencyExpr = sql<Date | null>`GREATEST(
+export const recencyExpr = sql<Date | null>`${sql`GREATEST(
   (SELECT MAX(${messages.createdAt}) FROM messages
    WHERE ${messages.conversationId} = ${conversations.id}
      AND ${messages.isActive} = true
      AND ${messages.status} != 'streaming'),
   ${conversations.lastMessageAt}
-)`;
+)`}`;
 
 /**
  * A selected `recencyExpr`, as the instant it is. The driver hands a computed
@@ -80,8 +87,10 @@ export const recencyAt = (value: Date | string | null): Date | null =>
  * and it is a stronger guarantee than appending `NULLS LAST` to the order —
  * a null sort key would still be a row with no defined position relative to
  * its neighbours, merely at the other end.
+ *
+ * Nested for the reason `recencyExpr` gives.
  */
-export const sortKeyExpr = sql<Date>`COALESCE(${recencyExpr}, ${conversations.createdAt})`;
+export const sortKeyExpr = sql<Date>`${sql`COALESCE(${recencyExpr}, ${conversations.createdAt})`}`;
 
 /**
  * "Newest first", as the ORDER BY every conversation listing spreads.

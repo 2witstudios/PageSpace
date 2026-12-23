@@ -1,6 +1,6 @@
 'use client';
 
-import { useLinkPreview } from '@/imago/retained/hooks/useLinkPreview';
+import { useLinkPreview } from '@/hooks/useLinkPreview';
 import { PageLinkPreview } from './PageLinkPreview';
 
 interface MessageLinkPreviewsProps {

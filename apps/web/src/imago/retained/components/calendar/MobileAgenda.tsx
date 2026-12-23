@@ -11,10 +11,10 @@ import {
   useState,
 } from 'react';
 import { format, isTomorrow, isYesterday } from 'date-fns';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { Calendar, MapPin, Plus, Zap } from 'lucide-react';
 import Link from '@/imago/retained-adapters/link';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import {
   CalendarEvent,
   CalendarHandlers,
@@ -26,7 +26,7 @@ import {
   TASK_OVERLAY_STYLE,
   isSameDay,
   isToday,
-} from './calendar-types';
+} from '@/components/calendar/calendar-types';
 
 /** Imperative surface the parent uses to drive the agenda from the date strip. */
 export interface MobileAgendaHandle {

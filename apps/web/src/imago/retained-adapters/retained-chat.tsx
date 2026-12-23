@@ -13,7 +13,7 @@ import AssistantSessionChat from '@/imago/retained/components/agents/chat/Assist
 import { useRetainedChatSelection } from './session-selection';
 import { usePermissions } from '@/imago/retained/hooks/usePermissions';
 import SessionChat from '@/imago/retained/components/agents/chat/SessionChat';
-import type { AgentInfo } from '@/imago/retained/types/agent';
+import type { AgentInfo } from '@/types/agent';
 import { RetainedSurface } from './retained-provider';
 import { useImagoPageId } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { carryDraftMcpChoice, useDesktopMcp } from '@/imago/lib/native/desktop/desktop-mcp';
@@ -25,13 +25,13 @@ import { createConversation } from '@/imago/ui/chat/chat-api/chat-api';
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { renderLoadingState, renderErrorState } from '@/imago/ui/frame/edge-state/edge-state.render';
 import { HomeLine } from '@/imago/retained/components/ai/chat/layouts/HomeLine';
-import { HomeSuggestions } from '@/imago/retained/components/ai/chat/layouts/HomeSuggestions';
+import { HomeSuggestions } from '@/components/ai/chat/layouts/HomeSuggestions';
 import { useHomeSignals } from '@/imago/retained/hooks/useHomeSignals';
 import { SpendStrip } from '@/imago/ui/chat/spend-strip/spend-strip';
 import { useDriveSpend } from '@/imago/retained/hooks/useConversationSpend';
 import { OnboardingGate } from '@/imago/retained/components/onboarding/OnboardingGate';
 import { ChatColumnProvider, useChatColumnClass } from '@/imago/retained/components/ai/shared/chat/chat-column';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 
 /** Classic's Home line and suggestions for a new, empty conversation; picking one fills the composer. */
 function HomeWelcome({ imago, onSelect }: { imago: boolean; onSelect: (text: string) => void }) {

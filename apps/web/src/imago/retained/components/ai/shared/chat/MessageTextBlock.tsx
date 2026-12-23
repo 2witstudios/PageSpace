@@ -1,11 +1,11 @@
 import React from 'react';
 import { StreamingMarkdown } from './StreamingMarkdown';
-import { MessageEditor } from './MessageEditor';
+import { MessageEditor } from '@/components/ai/shared/chat/MessageEditor';
 import { MessageActionsMenu } from './MessageActionsMenu';
-import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
+import { AgentBadge } from '@/components/shared/AgentBadge';
 import type { TextPart } from './message-types';
 import { senderNameClass, userBubbleClass, userBubbleProseClass } from './message-bubble-class';
-import styles from './CompactMessageRenderer.module.css';
+import styles from '@/components/ai/shared/chat/CompactMessageRenderer.module.css';
 
 export interface MessageTextBlockProps {
   parts: TextPart[];

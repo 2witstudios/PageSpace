@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { post, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { post, del, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import type { FavoriteItem } from '@/imago/retained-adapters/ui-contracts';
 
 interface FavoritesState {

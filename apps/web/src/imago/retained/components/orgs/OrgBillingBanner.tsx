@@ -5,13 +5,13 @@ import { useTheme } from '@/imago/retained-adapters/theme';
 import { AlertTriangle, Info, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { OrgBillingNotice } from '@pagespace/lib/organizations/status-core';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
 import { StripeProvider } from '@/imago/retained/components/billing/StripeProvider';
 import { FeedbackDialog } from '@/imago/retained/components/shared/FeedbackDialog';
-import { openOrgBillingPortal, startOrgSubscription } from '@/imago/retained/lib/orgs/org-api';
-import { ORG_ERROR_COPY, orgErrorCode, orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { cn } from '@/imago/retained/lib/utils/index';
+import { openOrgBillingPortal, startOrgSubscription } from '@/lib/orgs/org-api';
+import { ORG_ERROR_COPY, orgErrorCode, orgErrorMessage } from '@/lib/orgs/org-error-copy';
+import { cn } from '@/lib/utils';
 import { documentAllowsPaymentElement, paymentRouteFor } from '@/imago/retained/lib/orgs/payment-routes';
 import { OrgPaymentForm } from './OrgPaymentForm';
 

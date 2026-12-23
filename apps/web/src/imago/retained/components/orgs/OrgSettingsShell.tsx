@@ -1,13 +1,13 @@
 'use client';
 
 import { useParams } from '@/imago/retained-adapters/navigation';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Skeleton } from '@/components/ui/skeleton';
 import { orgRoleAtLeast } from '@pagespace/lib/organizations/org-roles';
 import type { OrgBillingNotice } from '@pagespace/lib/organizations/status-core';
 import { useOrg, useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { orgIsLapsed } from '@/imago/retained/lib/orgs/org-lapse';
-import type { OrgDetail, OrgRole } from '@/imago/retained/lib/orgs/org-api';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
+import { orgIsLapsed } from '@/lib/orgs/org-lapse';
+import type { OrgDetail, OrgRole } from '@/lib/orgs/org-api';
 import { OrgPageContainer, OrgPageHeader } from './OrgPageHeader';
 
 export interface OrgSettingsContext {

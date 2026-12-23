@@ -659,7 +659,8 @@ async function buildAndPersistPulse(
     .where(
       and(
         eq(userMentions.targetUserId, userId),
-        gte(userMentions.createdAt, fortyEightHoursAgo)
+        gte(userMentions.createdAt, fortyEightHoursAgo),
+        inArray(userMentions.sourcePageId, accessiblePagesList)
       )
     )
     .orderBy(desc(userMentions.createdAt))
@@ -688,7 +689,8 @@ async function buildAndPersistPulse(
     .where(
       and(
         eq(pagePermissions.userId, userId),
-        gte(pagePermissions.grantedAt, fortyEightHoursAgo)
+        gte(pagePermissions.grantedAt, fortyEightHoursAgo),
+        inArray(pagePermissions.pageId, accessiblePagesList)
       )
     )
     .orderBy(desc(pagePermissions.grantedAt))

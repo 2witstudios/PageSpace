@@ -1,9 +1,9 @@
 'use client';
 
 import { createContext, useContext } from 'react';
-import type { TaskItem, TaskStatusConfig } from './task-list-types';
-import type { TaskWriteMachinery } from '@/imago/retained/lib/tasks/task-write-machinery';
-import type { TaskNodePath } from './task-tree-core';
+import type { TaskItem, TaskStatusConfig } from '@/components/layout/middle-content/page-views/task-list/task-list-types';
+import type { TaskWriteMachinery } from '@/lib/tasks/task-write-machinery';
+import type { TaskNodePath } from '@/components/layout/middle-content/page-views/task-list/task-tree-core';
 
 /**
  * Everything a task row needs that is the same at every depth.

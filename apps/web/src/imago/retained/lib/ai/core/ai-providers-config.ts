@@ -28,7 +28,7 @@ export const TIMESTAMP_BUCKET_MS = OPENROUTER_CACHE_TTL_SECONDS * 1000;
  * Sourced from @pagespace/lib so apps (e.g. admin onboarding seed data) that can't
  * import this web module stay in lockstep with the web defaults.
  */
-import { getDeploymentMode } from '@/imago/retained/lib/deployment-mode';
+import { getDeploymentMode } from '@/lib/deployment-mode';
 import { DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL } from '@pagespace/lib/ai/model-defaults';
 export const DEFAULT_PROVIDER = DEFAULT_AI_PROVIDER;
 export const DEFAULT_MODEL = DEFAULT_AI_MODEL;

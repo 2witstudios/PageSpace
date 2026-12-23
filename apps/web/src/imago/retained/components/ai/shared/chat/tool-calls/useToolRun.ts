@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { dispatchToolCall } from './tool-call-dispatch';
-import { TASK_TOOL_NAMES } from '../useAggregatedTasks';
+import { TASK_TOOL_NAMES } from '@/components/ai/shared/chat/useAggregatedTasks';
 import { computeToolRunStatus } from './tool-significance';
 import type { ProcessedToolPart } from '../message-types';
 

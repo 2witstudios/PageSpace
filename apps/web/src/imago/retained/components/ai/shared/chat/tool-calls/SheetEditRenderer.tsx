@@ -3,7 +3,7 @@
 import React, { memo, useMemo } from 'react';
 import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 import { Table2, ExternalLink, Sigma, Eraser } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 
 export interface SheetCellInput {
   address: string;

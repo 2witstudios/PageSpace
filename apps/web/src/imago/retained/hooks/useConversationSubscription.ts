@@ -16,7 +16,7 @@ import { buildConversationCacheHandlers } from '@/imago/retained/hooks/conversat
 import {
   decideConversationApply,
   type ConversationApplyDecision,
-} from '@/imago/retained/lib/realtime/conversation-apply';
+} from '@/lib/realtime/conversation-apply';
 import {
   healConversationToRev,
   registerConversationWatch,
@@ -26,8 +26,8 @@ import {
 import {
   acquireConversationRoom,
   releaseConversationRoom,
-} from '@/imago/retained/lib/realtime/conversation-room-membership';
-import { shouldRefreshOnReconnect, type ConnectionStatus } from '@/imago/retained/lib/ai/streams/shouldRefreshOnReconnect';
+} from '@/lib/realtime/conversation-room-membership';
+import { shouldRefreshOnReconnect, type ConnectionStatus } from '@/lib/ai/streams/shouldRefreshOnReconnect';
 import type {
   ConversationMessagePayload,
   ConversationMessageDeletedPayload,

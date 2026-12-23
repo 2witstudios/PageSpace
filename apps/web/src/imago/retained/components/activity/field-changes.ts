@@ -1,4 +1,4 @@
-import type { ActivityLog } from './types';
+import type { ActivityLog } from '@/components/activity/types';
 
 export type FieldChange = {
   readonly field: string;

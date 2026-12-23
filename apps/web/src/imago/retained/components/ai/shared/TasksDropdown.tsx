@@ -7,18 +7,18 @@ import {
   ListTodo,
   ChevronDown,
 } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { ScrollArea } from '@/imago/retained/components/ui/scroll-area';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/imago/retained/components/ui/collapsible';
-import { cn } from '@/imago/retained/lib/utils';
-import { useAggregatedTasks, type Task, getNextTaskStatus } from './chat/useAggregatedTasks';
-import { patch, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Badge } from '@/components/ui/badge';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { cn } from '@/lib/utils';
+import { useAggregatedTasks, type Task, getNextTaskStatus } from '@/components/ai/shared/chat/useAggregatedTasks';
+import { patch, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 import Link from '@/imago/retained-adapters/link';
 import { ExpandableTaskItem } from './chat/ExpandableTaskItem';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 
 interface TasksDropdownProps {
   messages: UIMessage[];
