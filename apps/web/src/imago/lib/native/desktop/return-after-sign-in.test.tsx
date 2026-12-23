@@ -6,6 +6,8 @@ import { render } from '@testing-library/react';
 const desktop = vi.hoisted(() => ({ is: true }));
 vi.mock('@/lib/desktop-auth', () => ({ isDesktopPlatform: () => desktop.is }));
 
+import { imagoAddress } from '@pagespace/lib/imago/imago-routes';
+import { homeSectionPath } from '@/imago/lib/home-section-path';
 import { rememberDesktopReturn, takeDesktopReturn } from '@/lib/auth/desktop-return';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { ReturnAfterSignIn } from './return-after-sign-in';
@@ -31,10 +33,10 @@ describe('ReturnAfterSignIn', () => {
   });
 
   test('the Coder app, which starts at the Agents console', () => {
-    window.history.replaceState(null, '', '/account/agents');
+    window.history.replaceState(null, '', imagoAddress(homeSectionPath('home', 'agents', { auth: 'success' })));
     rememberDesktopReturn('/d/drive/files/page');
     render(<ReturnAfterSignIn accountId="ana" load={load} />);
-    assert({ given: 'its start address', should: 'go to the screen', actual: visits(), expected: ['/d/drive/files/page'] });
+    assert({ given: 'the page its start address ends on', should: 'go to the screen', actual: visits(), expected: ['/d/drive/files/page'] });
   });
 
   test('a screen opened by hand in the meantime', () => {
@@ -55,6 +57,19 @@ describe('ReturnAfterSignIn', () => {
       should: 'forget it before going there',
       actual: [visits(), useAuthStore.getState().authFailedPermanently],
       expected: [['/account/display'], false],
+    });
+  });
+
+  test('the old session ended on Home', () => {
+    const loadSession = vi.fn(async () => {});
+    useAuthStore.setState({ authFailedPermanently: true, loadSession });
+    render(<ReturnAfterSignIn accountId="ana" load={load} />);
+    render(<ReturnAfterSignIn accountId="ana" load={load} />);
+    assert({
+      given: 'no screen to go to',
+      should: 'forget it, stay, and load who is signed in, once',
+      actual: [visits(), useAuthStore.getState().authFailedPermanently, loadSession.mock.calls],
+      expected: [[], false, [[true]]],
     });
   });
 

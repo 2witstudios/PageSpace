@@ -7,8 +7,8 @@ import { useAuthStore } from '@/stores/useAuthStore';
 
 const loadInstead = (address: string): void => window.location.replace(address);
 
-// Where the start addresses end: a drive's own page (/dashboard) and the Agents console (Coder's).
-const STARTED = /^(\/d\/[^/]+|\/account\/agents)$/;
+// Where the start addresses end up: Home's own page (/dashboard), and its Agents console (/dashboard/agents, Coder's).
+const STARTED = /^\/d\/[^/]+(\/agents)?$/;
 
 /**
  * Goes on to the screen a desktop sign-in was for. The app comes back from the system browser at
@@ -20,12 +20,13 @@ export function ReturnAfterSignIn({ accountId, load = loadInstead }: { readonly 
   useEffect(() => {
     if (!isDesktopPlatform()) return;
     const next = takeDesktopReturn(accountId);
-    if (!next || !STARTED.test(window.location.pathname)) return;
-    if (next === `${window.location.pathname}${window.location.search}`) return;
-    // The old session's end marked this app as having to sign in, and it just did. Left set, some
-    // account screens would ask again.
-    useAuthStore.getState().setAuthFailedPermanently(false);
-    load(next);
+    const { authFailedPermanently, setAuthFailedPermanently, loadSession } = useAuthStore.getState();
+    // The old session's end marked this app as having to sign in, and the server has just let it in.
+    // Left set, some account screens would ask again.
+    if (authFailedPermanently) setAuthFailedPermanently(false);
+    const here = `${window.location.pathname}${window.location.search}`;
+    if (next && next !== here && STARTED.test(window.location.pathname)) load(next);
+    else if (authFailedPermanently) void loadSession(true);
   }, [accountId, load]);
   return null;
 }
