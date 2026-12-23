@@ -44,6 +44,7 @@ beforeEach(() => {
   useAuthStore.getState().reset();
   useTabsStore.setState({ tabs: [], activeTabId: null });
   localStorage.clear();
+  sessionStorage.clear();
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -244,6 +245,29 @@ describe('when a session ends', () => {
     expect(later).toHaveBeenCalledTimes(1);
   });
 
+  it('should finish and not throw when storage is full', () => {
+    useDriveStore.setState({ drives: DRIVES });
+    useAuthStore.setState({ user: { id: 'u1', name: 'First', email: null }, isAuthenticated: true });
+    expect(stored()).toMatch(/Plans.*First|First.*Plans/);
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    expect(endSession).not.toThrow();
+    expect(full).toHaveBeenCalled();
+    full.mockRestore();
+    expect(useDriveStore.getState().drives).toEqual([]);
+    expect(localStorage.getItem('drive-storage')).toBeNull();
+    // Nor may the next page load bring the person back.
+    expect(localStorage.getItem('auth-storage')).toBeNull();
+  });
+
+  it.each([['classic', useFavorites], ['Imago', useRetainedFavorites]])('should still read the %s favorites when storage is full', async (_name, store) => {
+    api.fetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({ favorites: [FAVORITE] }) });
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    await store.getState().fetchFavorites();
+    expect(full).toHaveBeenCalled();
+    full.mockRestore();
+    expect(store.getState()).toMatchObject({ favorites: [FAVORITE], isLoading: false, isSynced: true });
+  });
+
   it('should reset the stores when the server refuses the session for good', async () => {
     useDriveStore.setState({ drives: DRIVES });
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 401 } as never);
@@ -401,6 +425,46 @@ describe('when a different person signs in to the same page', () => {
     store.getState().setUser({ id: 'u1', name: 'First', email: null });
     expect(localStorage.getItem('imago:tabs:d2')).toBeNull();
     expect(localStorage.getItem('tabs-storage') ?? '').not.toContain('the second person');
+    expect(localStorage.getItem('ps-last-user-id')).toBe('u1');
+  });
+
+  it('should still know who failed checks took off the page after the page loaded anew', async () => {
+    const freshPage = async () => {
+      vi.resetModules();
+      return (await import('@/stores/useAuthStore')).useAuthStore;
+    };
+    let store = await freshPage();
+    store.setState({ user: { id: 'u1', name: 'First', email: null }, isAuthenticated: true, failedAuthAttempts: 5, lastFailedAuthCheck: Date.now() });
+    localStorage.setItem('ps-last-user-id', 'u2');
+    localStorage.setItem('imago:tabs:d1', 'the first person');
+    await store.getState().loadSession();
+    expect(store.getState().user).toBeNull();
+    store = await freshPage();
+    store.getState().setUser({ id: 'u2', name: 'Second', email: null });
+    expect(localStorage.getItem('imago:tabs:d1')).toBeNull();
+    // Known once: the next page starts from the person who signed in.
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it.each(['repeated failed checks', 'a refresh the desktop app could not finish'])('should still know who a page restored when %s took them off it before the session ended', async (what) => {
+    vi.resetModules();
+    const { useAuthStore: store } = await import('@/stores/useAuthStore');
+    store.setState({ user: { id: 'u1', name: 'First', email: null }, isAuthenticated: true });
+    localStorage.setItem('ps-last-user-id', 'u2');
+    localStorage.setItem('imago:tabs:d2', 'the second person');
+    if (what === 'repeated failed checks') {
+      store.setState({ failedAuthAttempts: 5, lastFailedAuthCheck: Date.now() });
+    } else {
+      vi.stubGlobal('electron', { isDesktop: true, auth: { getSessionToken: async () => null, getSession: async () => ({ deviceToken: 'd' }) } });
+      api.refreshAuthSession.mockResolvedValue({ success: false, shouldLogout: false });
+    }
+    await store.getState().loadSession();
+    vi.unstubAllGlobals();
+    expect(store.getState().user).toBeNull();
+    // It may pass, so nothing is reset yet.
+    expect(localStorage.getItem('imago:tabs:d2')).toBe('the second person');
+    store.getState().endSession();
+    expect(localStorage.getItem('imago:tabs:d2')).toBeNull();
     expect(localStorage.getItem('ps-last-user-id')).toBe('u1');
   });
 

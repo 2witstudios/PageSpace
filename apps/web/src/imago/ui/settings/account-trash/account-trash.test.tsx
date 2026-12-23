@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
+import { act } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import type { Drive } from '@pagespace/lib/types';
 import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
-import { AccountTrashView, type AccountTrashViewProps } from './account-trash';
+import { useDriveStore } from '@/hooks/useDrive';
+import { AccountTrash, AccountTrashView, type AccountTrashViewProps } from './account-trash';
+
+const fake = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), post: vi.fn(), del: vi.fn() }));
+vi.mock('@/lib/auth/auth-fetch', () => fake);
 
 afterEach(unmountAll);
 
@@ -144,6 +149,79 @@ describe('AccountTrashView', () => {
       should: 'show the empty line and no group',
       actual: { text: container.textContent?.includes('No trashed drives.'), group: container.querySelector('[role="group"]') },
       expected: { text: true, group: null },
+    });
+  });
+});
+
+describe('AccountTrash', () => {
+  const live = drive({ id: 'b', name: 'Design', isTrashed: false, trashedAt: null });
+  const answers = () =>
+    fake.fetchWithAuth.mockImplementation(async (url: string) => Response.json(url.includes('includeTrash') ? [live, old] : [live]));
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+  const ids = () => useDriveStore.getState().drives.map((item) => item.id);
+  afterEach(() => {
+    unmountAll();
+    useDriveStore.getState().reset();
+    fake.fetchWithAuth.mockReset();
+  });
+
+  test('another read of the drive list while the trash is open, as after a reload', async () => {
+    answers();
+    const container = mount(<AccountTrash viewerId="me" />);
+    await act(() => useDriveStore.getState().fetchDrives(false, true));
+    await settle();
+    assert({
+      given: 'a forced read that did not ask for trashed drives',
+      should: 'still list the trashed drive',
+      actual: container.textContent?.includes('Old Client Work'),
+      expected: true,
+    });
+  });
+
+  test('leaving the trash', async () => {
+    answers();
+    mount(<AccountTrash viewerId="me" />);
+    await settle();
+    const open = ids();
+    unmountAll();
+    const left = ids();
+    await useDriveStore.getState().fetchDrives(false, true);
+    assert({
+      given: 'the screen closed after it listed a trashed drive',
+      should: 'drop trashed drives from the shared list at once, and not ask for them again',
+      actual: { open, left, asked: fake.fetchWithAuth.mock.lastCall },
+      expected: { open: ['b', 'a'], left: ['b'], asked: ['/api/drives'] },
+    });
+  });
+
+  test('leaving the trash before it has loaded', async () => {
+    answers();
+    mount(<AccountTrash viewerId="me" />);
+    unmountAll();
+    await settle();
+    assert({
+      given: 'an answer with trashed drives after the screen closed',
+      should: 'keep only the others',
+      actual: ids(),
+      expected: ['b'],
+    });
+  });
+
+  test('a restore that finishes after the trash was left', async () => {
+    answers();
+    let restored: () => void = () => {};
+    fake.post.mockReturnValueOnce(new Promise<void>((resolve) => { restored = resolve; }));
+    const container = mount(<AccountTrash viewerId="me" />);
+    await settle();
+    act(() => button(container, 'Restore').click());
+    unmountAll();
+    restored();
+    await settle();
+    assert({
+      given: 'the list read again once the drive is restored',
+      should: 'leave trashed drives out of it, and of the reads after it',
+      actual: { withTrash: useDriveStore.getState().withTrash, ids: ids() },
+      expected: { withTrash: false, ids: ['b'] },
     });
   });
 });

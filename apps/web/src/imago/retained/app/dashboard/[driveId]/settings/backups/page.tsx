@@ -294,7 +294,7 @@ export default function DriveBackupsPage() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && !drive) {
     return (
       <SettingsScreen title="Backups">
         <Skeleton className="h-8 w-48" />

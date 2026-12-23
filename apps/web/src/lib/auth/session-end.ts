@@ -15,6 +15,24 @@ const personResets = new Set<() => void>();
 let turn = 0;
 /** Who this page last showed. Kept when the session ends, to tell the same person coming back from another. */
 let shownUserId: string | null = null;
+/** The same, for the page this browser tab loads next: signing in is a page load away. */
+const SHOWN_USER_KEY = 'ps-shown-user-id';
+
+const readShownUser = (): string | null => {
+  try {
+    return window.sessionStorage.getItem(SHOWN_USER_KEY);
+  } catch {
+    return null;
+  }
+};
+const storeShownUser = (userId: string | null): void => {
+  try {
+    if (userId) window.sessionStorage.setItem(SHOWN_USER_KEY, userId);
+    else window.sessionStorage.removeItem(SHOWN_USER_KEY);
+  } catch {
+    // Storage can be blocked or full; then this page still knows until it is reloaded.
+  }
+};
 
 /** Runs whenever a session ends, a session that expired included. Answers a function that takes it back. */
 export function onSessionEnd(reset: () => void): () => void {
@@ -59,15 +77,23 @@ export function runSessionEnd(restoredUserId: string | null): void {
   removeFromStorage(LIST_KEYS);
   // On the server this module is shared by every request.
   if (typeof window === 'undefined') return;
-  shownUserId ??= restoredUserId;
+  shownUserId ??= readShownUser() ?? restoredUserId;
   if (!shownUserId) return;
   try {
     // Stored too, as signing in again loads the page anew. When another browser tab stored someone else since, this
     // also clears what is stored for them: once their id is replaced, the next sign-in could not tell it isn't theirs.
     clearStoresIfUserChanged(shownUserId);
+    storeShownUser(null);
   } catch {
     // Storage can be blocked or full; then this page still knows until it is reloaded.
   }
+}
+
+/** For a page that stops showing its person without ending the session: a later end still knows who it was. */
+export function rememberPerson(userId: string | null): void {
+  if (typeof window === 'undefined') return;
+  shownUserId ??= readShownUser() ?? userId;
+  storeShownUser(shownUserId);
 }
 
 export function runPersonChange(): void {
@@ -82,7 +108,7 @@ export function runPersonChange(): void {
 export function noticePerson(userId: string, restoredUserId: string | null): void {
   // On the server this module is shared by every request.
   if (typeof window === 'undefined') return;
-  const shown = shownUserId ?? restoredUserId;
+  const shown = shownUserId ?? readShownUser() ?? restoredUserId;
   let changed: boolean;
   try {
     changed = clearStoresIfUserChanged(userId, undefined, shown);
@@ -91,6 +117,7 @@ export function noticePerson(userId: string, restoredUserId: string | null): voi
     changed = shown !== null && shown !== userId;
   }
   shownUserId = userId;
+  storeShownUser(null);
   if (changed) runPersonChange();
 }
 

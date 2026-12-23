@@ -28,6 +28,7 @@ import { InAppBrowserNotice } from '@/components/auth/InAppBrowserNotice';
 import { cn } from '@/lib/utils';
 import { V3_BODY, V3_HEADING, V3_LINK, V3_TEXT_BUTTON } from '@/components/auth/auth-v3-styles';
 import { AgentAuthLink } from '@/components/agent-auth/AgentAuthLink';
+import { useResetWithoutSession } from './useResetWithoutSession';
 
 interface SignUpClientProps {
   inviteToken?: string;
@@ -58,6 +59,7 @@ export function SignUpClient({ inviteToken, inviteContext, returnUrl }: SignUpCl
     ...(returnUrl && { returnUrl }),
   });
   useDesktopReturn(returnUrl, false);
+  useResetWithoutSession();
 
   const isAnyLoading = isGoogleLoading || isAppleLoading || passkeyLoading;
 

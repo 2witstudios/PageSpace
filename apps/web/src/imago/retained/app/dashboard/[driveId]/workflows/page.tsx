@@ -19,7 +19,7 @@ function WorkflowsContent() {
 
   const drive = drives.find(d => d.id === driveId);
 
-  if (isLoading) {
+  if (isLoading && !drive) {
     return (
       <div className="h-full overflow-y-auto">
         <div className="mx-auto max-w-3xl space-y-6 p-6">
