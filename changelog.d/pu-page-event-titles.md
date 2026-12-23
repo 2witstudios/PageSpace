@@ -1,1 +1,1 @@
-- **Older notifications follow page permissions too.** A mention or task assignment for a page you can no longer open is left out of your notifications and their count. It shows again if you get access back.
+- **Older notifications follow page permissions too.** A mention or task assignment for a page you can no longer open is left out of your notifications, their count and the sidebar badges. It shows again if you get access back.

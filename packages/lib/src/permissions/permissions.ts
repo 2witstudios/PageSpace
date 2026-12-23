@@ -193,9 +193,9 @@ export async function getGrantedAccessLevel(userId: string, resourceId: string):
   return resolveAccessLevel(userId, resourceId);
 }
 
-/** Which of `pageIds` a person holds view on, in one query. */
+/** Which of `pageIds` a person holds view on, in one query. Nobody opens anything here, so org power is not audited. */
 export async function getGrantedViewablePages(userId: string, pageIds: string[]): Promise<ReadonlySet<string>> {
-  const permissions = await resolveBatchPagePermissions(userId, pageIds);
+  const permissions = await resolveBatchPagePermissions(userId, pageIds, undefined, { audit: false });
   return new Set(pageIds.filter((id) => permissions.get(id)?.canView));
 }
 
@@ -1358,6 +1358,8 @@ async function resolveBatchPagePermissions(
   userId: string,
   pageIds: string[],
   expectedDriveByPage?: ReadonlyMap<string, string>,
+  // The user's own request (search hits, badges, batch checks): org power used here is audited.
+  options: ResolveMembershipsOptions = { audit: true },
 ): Promise<Map<string, PermissionLevel>> {
   const results = new Map<string, PermissionLevel>();
 
@@ -1423,10 +1425,9 @@ async function resolveBatchPagePermissions(
       )
       .where(batchPagePermissionFilter(pageIds, expectedDriveByPage));
 
-    // The user's own request (search hits, badges, batch checks): org power used here is audited.
     const effectiveRows = await withEffectiveMembership(
       rows.map((row) => ({ ...row, userId })),
-      { audit: true },
+      options,
     );
 
     for (const row of effectiveRows) {

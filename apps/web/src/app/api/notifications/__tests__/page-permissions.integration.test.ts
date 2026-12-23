@@ -3,9 +3,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
-import { pages } from '@pagespace/db/schema/core';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers } from '@pagespace/db/schema/members';
 import { notifications } from '@pagespace/db/schema/notifications';
+import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { taskItems } from '@pagespace/db/schema/tasks';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -22,6 +23,7 @@ import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { pageService } from '@/services/api';
 import { applyPageMutation } from '@/services/api/page-mutation-service';
+import { GET as getBadges } from '../../sidebar/badges/route';
 import { GET } from '../route';
 
 // A page save keeps its old and new content in object storage, which this test does not run
@@ -159,6 +161,59 @@ describe('a stored notification for a page that has closed', () => {
     await setPrivate(closed.id, true);
 
     expect(await getUserNotifications(member.id, 1)).toMatchObject([{ type: 'DRIVE_JOINED' }]);
+  });
+});
+
+describe('what a request shows of a stored notification', () => {
+  const answer = async (route: (request: Request) => Promise<Response>, path: string) => {
+    const token = await sessionService.createSession({ userId: member.id, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
+    return (await route(new Request(`http://localhost${path}`, { headers: { cookie: `${COOKIE_CONFIG.session.name}=${token}` } }))).json();
+  };
+  const shown = async () => {
+    const [list, countOnly, badges] = [
+      await answer(GET, '/api/notifications'), await answer(GET, '/api/notifications?countOnly=true'), await answer(getBadges, '/api/sidebar/badges'),
+    ];
+    return { listed: list.notifications.length, unread: list.unreadCount, count: countOnly.count, files: badges.files, tasks: badges.tasks };
+  };
+  const ALL = { listed: 2, unread: 2, count: 2, files: 1, tasks: 1 };
+  const NONE = { listed: 0, unread: 0, count: 0, files: 0, tasks: 0 };
+  let page: { id: string };
+  let task: { id: string };
+
+  beforeEach(async () => {
+    const list = await factories.createPage(driveId, { title: 'List', type: 'TASK_LIST' });
+    page = await factories.createPage(driveId, { title: 'Task', type: 'TASK_LIST', parentId: list.id });
+    [task] = await db.insert(taskItems).values({ userId: owner.id, pageId: page.id }).returning();
+    await createMentionNotification(member.id, page.id, owner.id);
+    await createTaskAssignedNotification(member.id, task.id, 'Task', list.id, owner.id);
+  });
+
+  it('should leave a closed page out of the list, the counts and the sidebar badges alike', async () => {
+    expect(await shown()).toEqual(ALL);
+    await db.update(pages).set({ isPrivate: true }).where(eq(pages.id, page.id));
+    expect(await shown()).toEqual(NONE);
+  });
+
+  it('should leave out a trashed page, and an assignment whose task is gone', async () => {
+    await db.update(pages).set({ isTrashed: true }).where(eq(pages.id, page.id));
+    expect(await shown()).toEqual(NONE);
+    await db.update(pages).set({ isTrashed: false }).where(eq(pages.id, page.id));
+    await db.delete(taskItems).where(eq(taskItems.id, task.id));
+    expect(await shown()).toEqual({ listed: 1, unread: 1, count: 1, files: 1, tasks: 0 });
+  });
+
+  it('should leave out a page the organization does not open to this sign-in, and still count it on a device', async () => {
+    const [org] = await db.insert(organizations).values({ name: 'Org', slug: `org-${owner.id}`, ownerId: owner.id, policies: { requireStrongSignIn: true } }).returning();
+    try {
+      await db.insert(orgMembers).values([{ orgId: org.id, userId: owner.id, role: 'OWNER' }, { orgId: org.id, userId: member.id, role: 'MEMBER' }]);
+      await db.update(drives).set({ orgId: org.id }).where(eq(drives.id, driveId));
+
+      expect(await shown()).toEqual(NONE);
+      expect(await getUnreadNotificationCount(member.id)).toBe(2);
+    } finally {
+      await db.update(drives).set({ orgId: null }).where(eq(drives.id, driveId));
+      await db.delete(organizations).where(eq(organizations.id, org.id));
+    }
   });
 });
 

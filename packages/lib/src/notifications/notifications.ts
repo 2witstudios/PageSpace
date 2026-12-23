@@ -14,6 +14,8 @@ import { withAgentMarker } from '../auth/agent/display-name';
 import { getClosedNoticeIds } from './closed-notices';
 import { getUsersWhoCanViewPage } from '../permissions/permissions';
 
+export { getClosedNoticeIds };
+
 // Export types and guards
 export * from './types';
 export * from './guards';
@@ -108,9 +110,9 @@ export async function createNotification(params: CreateNotificationParams) {
   return notification[0];
 }
 
-/** The latest notifications, without those for a page `userId` cannot open now (`getClosedNoticeIds`). */
-export async function getUserNotifications(userId: string, limit = 50) {
-  const closedIds = await getClosedNoticeIds(userId);
+/** The latest notifications, without `hiddenIds`: by default those for a page `userId` cannot open now. */
+export async function getUserNotifications(userId: string, limit = 50, hiddenIds?: string[]) {
+  const closedIds = hiddenIds ?? await getClosedNoticeIds(userId);
   const userNotifications = await db
     .select({
       notification: notifications,
@@ -147,8 +149,8 @@ export async function getUserNotifications(userId: string, limit = 50) {
 }
 
 /** Counts what `getUserNotifications` lists, so a badge never counts a notification its reader cannot see. */
-export async function getUnreadNotificationCount(userId: string) {
-  const closedIds = await getClosedNoticeIds(userId, { unreadOnly: true });
+export async function getUnreadNotificationCount(userId: string, hiddenIds?: string[]) {
+  const closedIds = hiddenIds ?? await getClosedNoticeIds(userId, { unreadOnly: true });
   const result = await db
     .select({ count: count() })
     .from(notifications)
