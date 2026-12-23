@@ -24,8 +24,10 @@ export interface AgentSkillsCardProps {
   /** null = every skill the agent's tools support. */
   enabledSkills: readonly string[] | null;
   pinnedSkills: readonly string[];
-  /** The agent's tool selection; [] = not limited (unrestricted). */
-  enabledTools: readonly string[];
+  /** The names last saved, as limits or pins: one the viewer cannot see keeps its row until the next save. */
+  savedSkills: readonly string[];
+  /** The agent's tool selection; null = every tool, [] = none. */
+  enabledTools: readonly string[] | null;
   onEnabledSkillsChange: (next: string[] | null) => void;
   onPinnedSkillsChange: (next: string[]) => void;
 }
@@ -39,9 +41,9 @@ const SCOPE_LABEL: Record<CommandScope, string> = {
 /** Whether the agent's tools support a skill. Pure. */
 export function skillSupportedByTools(
   skill: Pick<SelectableSkillOption, 'requiredTools'>,
-  enabledTools: readonly string[]
+  enabledTools: readonly string[] | null
 ): boolean {
-  if (!skill.requiredTools || enabledTools.length === 0) return true;
+  if (!skill.requiredTools || enabledTools === null) return true;
   return skill.requiredTools.some((tool) => enabledTools.includes(tool));
 }
 
@@ -71,20 +73,22 @@ export function toggleSkill(
   };
 }
 
-/** Saved names with no skill to show: deleted, renamed, or another editor's personal skill. Pure. */
+/** Names, last saved or in the form, with no skill to show: deleted, renamed, or another editor's personal skill. Pure. */
 export function unavailableSkills(
   availableSkills: readonly Pick<SelectableSkillOption, 'name'>[],
   enabledSkills: readonly string[] | null,
-  pinnedSkills: readonly string[]
+  pinnedSkills: readonly string[],
+  savedSkills: readonly string[] = []
 ): string[] {
   const available = new Set(availableSkills.map((skill) => skill.name));
-  return [...new Set([...pinnedSkills, ...(enabledSkills ?? [])])].filter((name) => !available.has(name));
+  return [...new Set([...savedSkills, ...pinnedSkills, ...(enabledSkills ?? [])])].filter((name) => !available.has(name));
 }
 
 export function AgentSkillsCard({
   availableSkills,
   enabledSkills,
   pinnedSkills,
+  savedSkills,
   enabledTools,
   onEnabledSkillsChange,
   onPinnedSkillsChange,
@@ -93,7 +97,7 @@ export function AgentSkillsCard({
   const limited = enabledSkills !== null;
   const isAllowed = (name: string) => enabledSkills === null || enabledSkills.includes(name);
   const pinsFull = pinnedSkills.length >= MAX_PINNED_SKILLS;
-  const unavailable = unavailableSkills(availableSkills, enabledSkills, pinnedSkills);
+  const unavailable = unavailableSkills(availableSkills, enabledSkills, pinnedSkills, savedSkills);
 
   const setLimited = (next: boolean) => {
     if (!next) {

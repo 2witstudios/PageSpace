@@ -35,7 +35,8 @@ import {
 
 interface AgentConfig {
   systemPrompt: string;
-  enabledTools: string[];
+  /** null = every tool; [] = none. */
+  enabledTools: string[] | null;
   availableTools: Array<{ name: string; description: string }>;
   aiProvider?: string;
   aiModel?: string;
@@ -128,7 +129,7 @@ export interface PageAgentSettingsTabRef {
 
 interface FormData {
   systemPrompt: string;
-  enabledTools: string[];
+  enabledTools: string[] | null;
   aiProvider: string;
   aiModel: string;
   includeDrivePrompt: boolean;
@@ -256,7 +257,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   const { register, handleSubmit, setValue, reset, control, watch } = useForm<FormData>({
     defaultValues: {
       systemPrompt: config?.systemPrompt || '',
-      enabledTools: config?.enabledTools || [],
+      enabledTools: config?.enabledTools ?? null,
       aiProvider: selectedProvider || '',
       aiModel: selectedModel || '',
       includeDrivePrompt: config?.includeDrivePrompt ?? false,
@@ -536,7 +537,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
 
 
   // Watch enabledTools for the count display
-  const enabledTools = watch('enabledTools', []);
+  const enabledTools = watch('enabledTools') ?? null;
   const enabledSkills = watch('enabledSkills');
   const pinnedSkills = watch('pinnedSkills', []);
 
@@ -1022,7 +1023,9 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
                 <Controller
                   name="enabledTools"
                   control={control}
-                  render={({ field: { value = [], onChange } }) => {
+                  render={({ field: { value: saved, onChange } }) => {
+                    // With no limit nothing is ticked; the first tick starts one.
+                    const value = saved ?? [];
                     const toolRow = (tool: { name: string; description: string }) => (
                       <div key={tool.name} className="flex items-start space-x-3 rounded-lg p-2 hover:bg-muted/50">
                         <Checkbox
@@ -1055,7 +1058,9 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
               </ScrollArea>
             )}
             <p className="text-xs text-muted-foreground mt-2">
-              Selected {enabledTools.length} of {visibleTools.length} tools
+              {enabledTools === null
+                ? 'No tool limit: the agent may use every tool. Tick tools to allow only those.'
+                : `Selected ${enabledTools.length} of ${visibleTools.length} tools`}
             </p>
           </CardContent>
         </Card>
@@ -1066,6 +1071,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
             availableSkills={config?.availableSkills ?? []}
             enabledSkills={enabledSkills ?? null}
             pinnedSkills={pinnedSkills ?? []}
+            savedSkills={[...(config?.pinnedSkills ?? []), ...(config?.enabledSkills ?? [])]}
             enabledTools={enabledTools}
             onEnabledSkillsChange={(next) => setValue('enabledSkills', next, { shouldDirty: true })}
             onPinnedSkillsChange={(next) => setValue('pinnedSkills', next, { shouldDirty: true })}

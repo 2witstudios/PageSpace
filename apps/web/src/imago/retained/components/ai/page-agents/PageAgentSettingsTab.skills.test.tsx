@@ -179,6 +179,48 @@ describe('PageAgentSettingsTab — Skills (IMX-3.17)', () => {
     });
   });
 
+  test('unticking a skill the viewer cannot see', async () => {
+    const { form } = open({ ...saved, enabledSkills: ['alpha', 'gone'], pinnedSkills: [] });
+    const gone = () => screen.queryByRole('checkbox', { name: 'Allow gone' })?.getAttribute('aria-checked') ?? null;
+    const before = gone();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Allow gone' }));
+    const unticked = gone();
+    const sent = (await save(form))[1];
+    await waitFor(() => { if (gone() !== null) throw new Error('still listed'); });
+    assert({
+      given: 'a skill that was removed, or is someone else’s, unticked and then saved',
+      should: 'keep its row, so it can be ticked again, until the save',
+      actual: { before, unticked, sent, after: gone() },
+      expected: { before: 'true', unticked: 'false', sent: { enabledSkills: ['alpha'] }, after: null },
+    });
+  });
+
+  test('an agent with no tools', async () => {
+    const sheets = { name: 'sheets', description: 'Sheets playbook', scope: 'builtin' as const, requiredTools: ['read_sheet'] };
+    const { form } = open({
+      ...saved, enabledTools: null, availableTools: [{ name: 'read_sheet', description: 'Read a sheet' }],
+      enabledSkills: null, pinnedSkills: [], availableSkills: [...(saved.availableSkills ?? []), sheets],
+    });
+    const state = () => ({
+      needsTool: screen.queryByText('Needs read_sheet') !== null,
+      usable: screen.getByText(/skills usable/).textContent?.split(' · ')[0],
+      tools: screen.getByText(/^No tool limit|^Selected /).textContent?.split(/[.:]/)[0],
+    });
+    const before = state();
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect All' }));
+    const after = state();
+    assert({
+      given: 'an agent with no tool limit, then every tool deselected and saved',
+      should: 'mark the skill that needs a tool, and send no tools rather than no limit',
+      actual: { before, after, sent: (await save(form))[1] },
+      expected: {
+        before: { needsTool: false, usable: '4 of 4 skills usable', tools: 'No tool limit' },
+        after: { needsTool: true, usable: '3 of 4 skills usable', tools: 'Selected 0 of 1 tools' },
+        sent: { enabledTools: [] },
+      },
+    });
+  });
+
   test('Imago’s own settings', () => {
     const offered = () => screen.queryByRole('switch', { name: 'Only selected skills' }) !== null;
     imago.agents = [{ key: 'imago', pageId: 'agent-1' }];

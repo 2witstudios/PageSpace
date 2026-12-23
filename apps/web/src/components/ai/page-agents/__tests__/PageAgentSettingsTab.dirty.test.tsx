@@ -43,7 +43,7 @@ vi.mock('../AgentIntegrationsPanel', () => ({
 
 interface HarnessAgentConfig {
   systemPrompt: string;
-  enabledTools: string[];
+  enabledTools: string[] | null;
   availableTools: Array<{ name: string; description: string }>;
   // Optional — matches PageAgentSettingsTab's own AgentConfig shape, where
   // these (and everything past them) are optional.
