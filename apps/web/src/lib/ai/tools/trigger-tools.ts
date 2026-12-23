@@ -169,7 +169,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
 
       const scheduledByAgentPageId = ctx?.chatSource?.agentPageId;
 
-      const { eventId: createdEventId } = await db.transaction(async (tx) => {
+      const saved = await db.transaction(async (tx) => {
         const [created] = await tx
           .insert(calendarEvents)
           .values({
@@ -209,7 +209,9 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
         }).where(eq(calendarEvents.id, created.id));
 
         return { eventId: created.id };
-      });
+      }).catch(triggerRefusal);
+      if ('error' in saved) return saved;
+      const createdEventId = saved.eventId;
 
       void broadcastCalendarEvent({ eventId: createdEventId, driveId, operation: 'created', userId, attendeeIds: [userId] });
 

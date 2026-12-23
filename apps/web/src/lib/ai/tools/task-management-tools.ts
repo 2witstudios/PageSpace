@@ -22,6 +22,7 @@ import { compareByPagePosition } from '@/services/api/task-ordering';
 import { checkSubTasksComplete, toToolFailure } from '@/lib/tasks/completion-guard';
 import { decryptTaskUserRelations } from '@/lib/tasks/decrypt-task-relations';
 import { isStartAfterDue, parseTaskDateInput, START_AFTER_DUE_ERROR } from '@/lib/tasks/task-dates';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import type { DeferredWorkflowTrigger } from '@pagespace/lib/monitoring/activity-logger';
 import {
   normalizeTaskAgentTriggerInput,
@@ -380,7 +381,7 @@ Agent Triggers:
         });
       } catch (error) {
         console.error('Error in update_task:', error);
-        throw new Error(`Failed to update task: ${error instanceof Error ? error.message : String(error)}`);
+        throw new Error(`Failed to update task: ${errorLogFields(error).error}`);
       }
     },
   }),
@@ -438,7 +439,7 @@ Agent Triggers:
         return await createTask(ctx, userId, params);
       } catch (error) {
         console.error('Error in create_task:', error);
-        throw new Error(`Failed to create task: ${error instanceof Error ? error.message : String(error)}`);
+        throw new Error(`Failed to create task: ${errorLogFields(error).error}`);
       }
     },
   }),
@@ -467,7 +468,7 @@ This permanently removes the task row and moves its linked page to the trash. Re
         return await deleteTask(ctx, userId, existingTask, taskList, 'Task deleted via delete_task');
       } catch (error) {
         console.error('Error in delete_task:', error);
-        throw new Error(`Failed to delete task: ${error instanceof Error ? error.message : String(error)}`);
+        throw new Error(`Failed to delete task: ${errorLogFields(error).error}`);
       }
     },
   }),
@@ -519,7 +520,7 @@ The position is clamped to the valid range. Returns the refreshed task list refl
         });
       } catch (error) {
         console.error('Error in reorder_task:', error);
-        throw new Error(`Failed to reorder task: ${error instanceof Error ? error.message : String(error)}`);
+        throw new Error(`Failed to reorder task: ${errorLogFields(error).error}`);
       }
     },
   }),
@@ -720,7 +721,7 @@ This helps agents understand their responsibilities and coordinate work with oth
         };
       } catch (error) {
         console.error('Error in get_assigned_tasks:', error);
-        throw new Error(`Failed to get assigned tasks: ${error instanceof Error ? error.message : String(error)}`);
+        throw new Error(`Failed to get assigned tasks: ${errorLogFields(error).error}`);
       }
     },
   }),

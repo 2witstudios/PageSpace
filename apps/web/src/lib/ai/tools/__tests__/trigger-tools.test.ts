@@ -207,6 +207,18 @@ describe('triggerTools.set_calendar_trigger', () => {
     expect(mockValidateCalendarAgentTrigger).toHaveBeenCalled();
   });
 
+  it('answers with no text of a failure while creating the event', async () => {
+    mockCanActorManageDrive.mockResolvedValue(true);
+    mockIsUserDriveMember.mockResolvedValue(true);
+    mockDbTransaction.mockRejectedValueOnce(new Error('Failed query: select\nparams: bound-value'));
+    const result = await triggerTools.set_calendar_trigger.execute!(
+      { triggerAt: TRIGGER_AT, driveId: 'drive-1', agentPageId: 'agent-1', prompt: 'Run' },
+      ctx(),
+    ) as unknown as TR;
+    expect(mockDbTransaction).toHaveBeenCalled();
+    expect(result).toEqual({ success: false, error: 'Failed to save trigger' });
+  });
+
   it('rejects when no calendarEventId and no triggerAt/driveId', async () => {
     const result = await triggerTools.set_calendar_trigger.execute!(
       { agentPageId: 'agent-1', prompt: 'Run' },

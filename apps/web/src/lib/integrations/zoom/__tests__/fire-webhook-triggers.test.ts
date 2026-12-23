@@ -71,12 +71,12 @@ describe('fireZoomWebhookTriggers', () => {
   it('records an error and continues when one execution throws', async () => {
     mockFind.mockResolvedValue({ success: true, data: [aTrigger('t1'), aTrigger('t2')] });
     mockExecute
-      .mockRejectedValueOnce(new Error('exploded'))
+      .mockRejectedValueOnce(new Error('Failed query: select\nparams: bound-value'))
       .mockResolvedValueOnce({ success: true, durationMs: 1 });
 
     await fireZoomWebhookTriggers(event, connection);
 
-    expect(mockSetError).toHaveBeenCalledWith('t1', 'exploded');
+    expect(mockSetError).toHaveBeenCalledWith('t1', 'Failed query: select\nparams: [redacted]');
     expect(mockClaim).toHaveBeenCalledWith('t2');
   });
 
