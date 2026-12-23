@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useCallback } from 'react';
+import { toast } from 'sonner';
 import { useSWRConfig } from 'swr';
 import { isConnectionRequest } from '@pagespace/lib/notifications/guards';
 import { patch } from '@/lib/auth/auth-fetch';
@@ -72,6 +73,7 @@ export function useNotificationFeed() {
       revalidateCount();
     } catch (error) {
       console.error(`Error ${action === 'accept' ? 'accepting' : 'declining'} connection:`, error);
+      toast.error(`Failed to ${action === 'accept' ? 'accept' : 'decline'} connection request. Please try again.`);
     }
   };
 

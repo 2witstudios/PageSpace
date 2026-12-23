@@ -5,12 +5,12 @@ import { useRouter } from '@/imago/routing/navigation';
 import { Settings, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  isShownNotification,
   groupForBell,
-  notificationHref,
+  notificationDestination,
   type StoredNotification,
 } from '@/imago/retained/lib/notifications/notification-groups';
 import { isConnectionRequest } from '@pagespace/lib/notifications/guards';
+import { openDestination } from '@/imago/lib/native/push/open-destination';
 import { NotificationItem } from './notification-item';
 import { useNotificationFeed } from './use-notification-feed';
 
@@ -27,16 +27,16 @@ export type NotificationDropdownProps = {
 export default function NotificationDropdown({ onClose }: NotificationDropdownProps) {
   const router = useRouter();
   const feed = useNotificationFeed();
-  const shown = feed.notifications.filter(isShownNotification);
+  const shown = feed.notifications;
   const unread = shown.filter((notification) => !notification.isRead).length;
   const groups = groupForBell(shown);
 
   const open = (notification: StoredNotification) => {
     if (!notification.isRead) void feed.markRead(notification.id);
-    const href = notificationHref(notification);
-    if (href === null) return;
+    const destination = notificationDestination(notification);
+    if (destination === null) return;
     onClose();
-    router.push(href);
+    openDestination(destination, router);
   };
 
   return (
@@ -78,6 +78,7 @@ export default function NotificationDropdown({ onClose }: NotificationDropdownPr
                     notification={notification}
                     variant="dropdown"
                     onSelect={() => open(notification)}
+                    onDismiss={() => void feed.dismiss(notification.id)}
                     onAccept={isConnectionRequest(notification) ? () => void feed.respond(notification, 'accept') : undefined}
                     onDecline={isConnectionRequest(notification) ? () => void feed.respond(notification, 'reject') : undefined}
                   />

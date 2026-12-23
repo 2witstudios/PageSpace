@@ -17,6 +17,9 @@ describe('resolvePushDestination() in Imago', () => {
       ['a drive invitation', { type: 'DRIVE_INVITED', driveId: 'd1' }, route('/d1')],
       ['a connection request', { type: 'CONNECTION_REQUEST' }, route('/account/connections')],
       ['an email-verification reminder', { type: 'EMAIL_VERIFICATION_REQUIRED' }, route('/account/account')],
+      ['a drive wallet’s cap alert', { type: 'WALLET_CAP_ALERT', driveId: 'd1' }, route('/d1/settings/wallet')],
+      ['a personal wallet’s debt', { type: 'WALLET_DEBT' }, route('/account/wallets')],
+      ['a skipped automation', { type: 'AUTOMATION_SKIPPED', driveId: 'd1' }, route('/d1/workflows/view')],
       [
         'an agent’s message',
         { type: 'AGENT_MESSAGE', agentPageId: 'agent-1', driveId: 'd1', conversationId: 'c1', messageId: 'm1' },

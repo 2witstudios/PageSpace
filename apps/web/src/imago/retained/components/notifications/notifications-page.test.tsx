@@ -100,27 +100,27 @@ afterEach(() => {
 });
 
 describe('NotificationsPage', () => {
-  test('the list, grouped by day, without the rows the board hides', async () => {
+  test('the list, grouped by day', async () => {
     await renderPage();
     assert({
       given: 'a mention, a connection request, a wallet cap alert and an older task, one of them read',
-      should: 'group the shown rows under Today and leave the wallet cap row out',
+      should: 'group them all under Today, the wallet cap alert included',
       actual: [
         [...container.querySelectorAll('section')].map((section) => section.getAttribute('aria-label')),
         container.textContent?.includes('A spending cap'),
       ],
-      expected: [['Today'], false],
+      expected: [['Today'], true],
     });
   });
 
-  test('the tabs count every shown row, and Unread the unread ones', async () => {
+  test('the tabs count every row, and Unread the unread ones', async () => {
     await renderPage();
     const tabs = [...container.querySelectorAll('[role=tab]')].map((tab) => tab.textContent);
     assert({
-      given: 'three shown rows, two of them unread',
-      should: 'count All as 3 and Unread as 2',
+      given: 'four rows, three of them unread',
+      should: 'count All as 4 and Unread as 3',
       actual: tabs,
-      expected: ['All3', 'Unread2'],
+      expected: ['All4', 'Unread3'],
     });
   });
 

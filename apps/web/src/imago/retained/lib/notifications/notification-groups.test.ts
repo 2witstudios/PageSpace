@@ -4,8 +4,7 @@ import {
   formatTypeLabel,
   groupForBell,
   groupForPage,
-  isShownNotification,
-  notificationHref,
+  notificationDestination,
   type StoredNotification,
 } from './notification-groups';
 
@@ -69,17 +68,6 @@ describe('groupForPage()', () => {
   });
 });
 
-describe('isShownNotification()', () => {
-  test('hides the wallet-cap and skipped-automation rows', () => {
-    assert({
-      given: 'a wallet cap alert, a skipped automation and a mention',
-      should: 'show only the mention until PR #2871 lands',
-      actual: ['WALLET_CAP_ALERT', 'AUTOMATION_SKIPPED', 'MENTION'].map((type) => isShownNotification(note('x', type, NOW))),
-      expected: [false, false, true],
-    });
-  });
-});
-
 describe('formatTypeLabel()', () => {
   test('reads the type as the chips do', () => {
     assert({
@@ -91,18 +79,20 @@ describe('formatTypeLabel()', () => {
   });
 });
 
-describe('notificationHref()', () => {
+const route = (href: string) => ({ kind: 'route', href });
+
+describe('notificationDestination()', () => {
   test('opens each row in imago’s own routes', () => {
     assert({
       given: 'a direct message, a mention on a page, and a drive-only notification',
       should: 'open /dm, /p and the drive, never classic’s /dashboard',
       actual: [
-        notificationHref(note('a', 'NEW_DIRECT_MESSAGE', NOW, { metadata: { conversationId: 'c1' } })),
-        notificationHref(note('b', 'MENTION', NOW, { pageId: 'p1', driveId: 'd1' })),
-        notificationHref(note('c', 'DRIVE_JOINED', NOW, { drive: { id: 'd2', slug: 's', name: 'Ops' } })),
-        notificationHref(note('e', 'PAGE_SHARED', NOW)),
+        notificationDestination(note('a', 'NEW_DIRECT_MESSAGE', NOW, { metadata: { conversationId: 'c1' } })),
+        notificationDestination(note('b', 'MENTION', NOW, { pageId: 'p1', driveId: 'd1' })),
+        notificationDestination(note('c', 'DRIVE_JOINED', NOW, { drive: { id: 'd2', slug: 's', name: 'Ops' } })),
+        notificationDestination(note('e', 'PAGE_SHARED', NOW)),
       ],
-      expected: ['/dm/c1', '/p/p1', '/d2', null],
+      expected: [route('/dm/c1'), route('/p/p1'), route('/d2'), null],
     });
   });
 
@@ -111,10 +101,26 @@ describe('notificationHref()', () => {
       given: "an agent's own message (page agent) and a Global Assistant one (no agent page)",
       should: 'open /p/<agent> with the conversation and message, or /c/<conversation> for a Global Assistant one',
       actual: [
-        notificationHref(note('a', 'AGENT_MESSAGE', NOW, { pageId: 'agent-1', driveId: 'd1', metadata: { agentPageId: 'agent-1', conversationId: 'c9', messageId: 'm9', agentName: 'Imago' } })),
-        notificationHref(note('b', 'AGENT_MESSAGE', NOW, { metadata: { agentPageId: null, conversationId: 'c8', messageId: 'm8', agentName: 'Global Assistant' } })),
+        notificationDestination(note('a', 'AGENT_MESSAGE', NOW, { pageId: 'agent-1', driveId: 'd1', metadata: { agentPageId: 'agent-1', conversationId: 'c9', messageId: 'm9', agentName: 'Imago' } })),
+        notificationDestination(note('b', 'AGENT_MESSAGE', NOW, { metadata: { agentPageId: null, conversationId: 'c8', messageId: 'm8', agentName: 'Global Assistant' } })),
       ],
-      expected: ['/p/agent-1?conversationId=c9&messageId=m9', '/c/c8'],
+      expected: [route('/p/agent-1?conversationId=c9&messageId=m9'), route('/c/c8')],
+    });
+  });
+
+  test('notices about one screen open that screen', () => {
+    const cases: ReadonlyArray<readonly [StoredNotification, unknown]> = [
+      [note('a', 'EMAIL_VERIFICATION_REQUIRED', NOW), route('/account/account')],
+      [note('b', 'TOS_PRIVACY_UPDATED', NOW, { metadata: { documentType: 'tos', documentUrl: '/terms' } }), { kind: 'page', href: '/terms' }],
+      [note('c', 'WALLET_CAP_ALERT', NOW, { driveId: 'd1', metadata: { walletId: 'w1' } }), route('/d1/settings/wallet')],
+      [note('d', 'WALLET_DEBT', NOW), route('/account/wallets')],
+      [note('e', 'AUTOMATION_SKIPPED', NOW, { driveId: 'd1' }), route('/d1/workflows/view')],
+    ];
+    assert({
+      given: 'a verify-email, an updated-terms, a drive wallet, a personal wallet and a skipped-automation notice',
+      should: 'open the account, the document, that wallet and the drive’s workflows, not just the drive',
+      actual: cases.map(([notification]) => notificationDestination(notification)),
+      expected: cases.map(([, expected]) => expected),
     });
   });
 });

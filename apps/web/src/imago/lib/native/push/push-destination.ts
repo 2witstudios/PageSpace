@@ -20,7 +20,7 @@ const isSiteRelative = (href: string): boolean => href.startsWith('/') && !href.
 /**
  * Imago's twin of classic's resolve-push-destination (apps/web/src/lib/notifications): the native
  * shell dispatches `push:action` with the notification's `data`, and each type opens the screen
- * the bell opens for it (notificationHref) instead of classic's /dashboard routes. Null when the
+ * the bell opens for it (notificationDestination) instead of classic's /dashboard routes. Null when the
  * push names no type.
  */
 export function resolvePushDestination(data: Record<string, unknown>): PushDestination | null {
@@ -32,6 +32,18 @@ export function resolvePushDestination(data: Record<string, unknown>): PushDesti
   if (type === 'TOS_PRIVACY_UPDATED') {
     const documentUrl = str(data.documentUrl);
     return documentUrl !== undefined && isSiteRelative(documentUrl) ? { kind: 'page', href: documentUrl } : HOME;
+  }
+
+  // A cap alert or a debt notice opens the wallet it is about: its drive's, or (a seat or pool) your own.
+  if (type === 'WALLET_CAP_ALERT' || type === 'WALLET_DEBT') {
+    const driveId = str(data.driveId);
+    return route(driveId ? `/${enc(driveId)}/settings/wallet` : '/account/wallets');
+  }
+
+  // A skipped automation opens the drive's workflows, where the run says why.
+  if (type === 'AUTOMATION_SKIPPED') {
+    const driveId = str(data.driveId);
+    if (driveId) return route(`/${enc(driveId)}/workflows/view`);
   }
 
   if (type === 'NEW_DIRECT_MESSAGE') {
