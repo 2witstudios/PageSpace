@@ -36,9 +36,10 @@ export function getViewportHeight(): number {
  *
  * iOS Safari and the Capacitor iOS app never shrink the layout viewport for the on-screen
  * keyboard. Safari shrinks the visual one, and may pan it down inside the layout one (offsetTop);
- * the app shrinks neither, and its keyboard comes from the plugin. So the visible part runs from `top` to `top + height`, and a fixed `bottom` is
- * measured from `layoutHeight`, not from the visual viewport. readKeyboardViewport is the one
- * source of the keyboard: nothing here adds a keyboard height on top of it.
+ * the app shrinks neither, and its keyboard comes from the plugin. So the visible part runs from
+ * `top` to `top + height`, and a fixed `bottom` is measured from `layoutHeight`, not from the
+ * visual viewport. readKeyboardViewport is the one source of the keyboard: nothing here adds a
+ * keyboard height on top of it.
  */
 export interface VisibleViewport {
   readonly top: number;

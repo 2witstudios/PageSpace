@@ -13,8 +13,8 @@ export type KeyboardFrameBox = { readonly top: number; readonly height: number }
  * and may pan it down inside the layout one (offsetTop); the app shrinks neither, so its box is cut
  * to the keyboard the plugin reports (keyboard-viewport.ts). A frame left at 100dvh therefore runs
  * on under the keyboard with its composer at the bottom. Sized to the visible box and moved to
- * where it was panned, the frame ends at the keyboard, so every
- * screen's foot (a composer, the end of a scroll) sits on top of it.
+ * where it was panned, the frame ends at the keyboard, so every screen's foot (a composer, the end
+ * of a scroll) sits on top of it.
  *
  * A pinch zoom also shrinks the visual viewport, but it is not a keyboard: zoomed, the frame stays.
  */

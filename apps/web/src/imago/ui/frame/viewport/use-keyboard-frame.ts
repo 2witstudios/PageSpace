@@ -26,8 +26,7 @@ const publish = (root: HTMLElement, vars: KeyboardRootVars | null) => {
  * keyboard-viewport.ts as the keyboard opens, resizes, pans and closes; null with no keyboard. Every
  * tier follows it: an iPad, a landscape iPhone and Split View keep the layout viewport under their
  * keyboard just as a phone does. The same measure is published on the root (keyboardRootVars) for
- * the overlays outside the frame. Nothing inside the frame
- * should add the keyboard's height again.
+ * the overlays outside the frame. Nothing inside the frame should add the keyboard's height again.
  */
 export function useKeyboardFrame(): KeyboardFrameBox | null {
   const [box, setBox] = useState<KeyboardFrameBox | null>(null);
