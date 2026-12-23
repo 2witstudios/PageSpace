@@ -27,7 +27,7 @@ const SECTION_COPY: Record<DirectorySection['kind'], { title: string; descriptio
 };
 
 /** Join request dialog: an optional note to the drive lead. */
-function RequestToJoinDialog({ drive, onOpenChange, onRequested }: { drive: OrgDriveDirectoryEntry | null; onOpenChange: (open: boolean) => void; onRequested: () => void }) {
+function RequestToJoinDialog({ drive, onOpenChange, onRequested }: { drive: OrgDriveDirectoryEntry | null; onOpenChange: (open: boolean) => void; onRequested: (driveId: string) => void }) {
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const open = drive !== null;
@@ -46,7 +46,7 @@ function RequestToJoinDialog({ drive, onOpenChange, onRequested }: { drive: OrgD
       await requestToJoinDrive(drive.id, message.trim() || undefined);
       toast.success(`Request sent to ${drive.lead.name ?? 'the drive lead'}`);
       setMessage('');
-      onRequested();
+      onRequested(drive.id);
       onOpenChange(false);
     } catch (error) {
       toast.error(orgErrorMessage(error, 'The request could not be sent.'));
@@ -149,6 +149,11 @@ export default function OrgDrivesDirectoryPage() {
   const [asking, setAsking] = useState<OrgDriveDirectoryEntry | null>(null);
   useOrgRealtime(orgId);
 
+  // Written into the list on screen: this dialog counts as editing, which pauses a re-read.
+  const markRequested = (driveId: string) => void directory.mutate((current) => current && {
+    drives: current.drives.map((drive) => (drive.id === driveId ? { ...drive, joinRequest: 'pending' as const } : drive)),
+  });
+
   if (isLoading) {
     return (
       <OrgPageContainer>
@@ -188,7 +193,7 @@ export default function OrgDrivesDirectoryPage() {
       ) : (
         <Skeleton className="h-64 w-full" />
       )}
-      <RequestToJoinDialog drive={asking} onOpenChange={(open) => !open && setAsking(null)} onRequested={() => void directory.mutate()} />
+      <RequestToJoinDialog drive={asking} onOpenChange={(open) => !open && setAsking(null)} onRequested={markRequested} />
     </OrgPageContainer>
   );
 }
