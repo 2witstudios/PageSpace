@@ -353,9 +353,9 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   // for the SAME agent saving propagates through the shared config cache
   // `useAgentConfig` — see AgentPanes.tsx — and this effect used to reset
   // unconditionally, silently discarding whatever the user was mid-typing
-  // here). Always resets for THIS instance's own save (justSavedOwnConfigRef)
-  // — its own newly-saved values become the new clean baseline as before
-  // (review finding — chatgpt-codex-connector on PR #2299, round 17).
+  // here). THIS instance's own save (justSavedOwnConfigRef) always makes the
+  // saved values the new baseline (review finding — chatgpt-codex-connector on
+  // PR #2299, round 17); anything edited since it was sent stays, unsaved.
   useEffect(() => {
     if (!config) return;
     const submitted = justSavedOwnConfigRef.current;

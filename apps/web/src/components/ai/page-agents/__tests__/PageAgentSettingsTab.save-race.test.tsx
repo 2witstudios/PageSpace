@@ -31,7 +31,6 @@ const Host = forwardRef<PageAgentSettingsTabRef, { onDirtyChange: (dirty: boolea
       ref={ref}
       pageId="agent-1"
       driveId="drive-1"
-      
       config={config}
       onConfigUpdate={(next) => setConfig((current) => (typeof next === 'function' ? next(current) : next))}
       onConfigRevalidate={() => undefined}
