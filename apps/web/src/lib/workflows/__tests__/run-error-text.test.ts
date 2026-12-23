@@ -71,6 +71,7 @@ describe('runErrorText', () => {
     const shown = (lastFireError: string) => publicTrigger({ lastFireError }).lastFireError;
     expect(shown('rate_limited')).toBe('Too many deliveries arrived at once.');
     expect(shown('Workflow owner no longer has access to the drive')).toBe('Its creator can no longer open this drive.');
+    expect(shown('Agent page and workflow are in different drives (binding stale after a page move)')).toBe('Its agent and its workflow are no longer in the same drive.');
     expect(shown('Failed query: select 1 params: abc')).toBe(FAILED);
   });
 

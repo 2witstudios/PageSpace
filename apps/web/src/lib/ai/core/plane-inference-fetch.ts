@@ -12,7 +12,6 @@ import type { AccountAuthority, InferenceRefusal } from '@pagespace/lib/agent-ac
 import type { ConversationId, RunId, SessionId, UserId } from '@pagespace/lib/agent-accounts/grant';
 import { INFERENCE_URL } from '@pagespace/lib/agent-accounts/inference/model-key';
 import { BYOK_UNAVAILABLE_MESSAGE } from './byok-responses';
-import { candidateErrors } from './context-overflow-error';
 
 export type PlaneInferenceContext = {
   readonly userId: string;
@@ -46,19 +45,22 @@ export function byokErrorResponse(reason: InferenceRefusal['reason'] | 'byok_una
 
 const isRefusal = (reason: string): reason is InferenceRefusal['reason'] => Object.prototype.hasOwnProperty.call(BYOK_REFUSALS, reason);
 
-/** What we answered when this error, or one it wraps, is a call refused on the person's key; null for any other error. */
+/**
+ * What we answered when the call that decided this error was refused on the person's key; null for any other
+ * error. A retried call keeps every attempt's error, and only the last one is why it failed.
+ */
 export function byokRefusalMessage(error: unknown): string | null {
-  for (const { responseBody } of candidateErrors(error)) {
-    if (typeof responseBody !== 'string') continue;
-    try {
-      const reason: unknown = JSON.parse(responseBody)?.error?.metadata?.byok;
-      if (reason === 'byok_unavailable') return BYOK_UNAVAILABLE_MESSAGE;
-      if (typeof reason === 'string' && isRefusal(reason)) return BYOK_REFUSALS[reason].message;
-    } catch {
-      // Not ours: byokErrorResponse always answers JSON.
-    }
+  const { lastError, responseBody } = (error ?? {}) as { lastError?: unknown; responseBody?: unknown };
+  if (lastError !== undefined) return byokRefusalMessage(lastError);
+  if (typeof responseBody !== 'string') return null;
+  try {
+    const reason: unknown = JSON.parse(responseBody)?.error?.metadata?.byok;
+    if (reason === 'byok_unavailable') return BYOK_UNAVAILABLE_MESSAGE;
+    return typeof reason === 'string' && isRefusal(reason) ? BYOK_REFUSALS[reason].message : null;
+  } catch {
+    // Not ours: byokErrorResponse always answers JSON.
+    return null;
   }
-  return null;
 }
 
 async function bodyText(input: FetchInput, init: RequestInit | undefined): Promise<string | null> {

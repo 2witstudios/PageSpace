@@ -47,6 +47,8 @@ const KNOWN: ReadonlyMap<string, string> = new Map([
   ['Workflow owner no longer has access to the drive', 'Its creator can no longer open this drive.'],
   ['Scheduling user no longer has access to the drive', 'The person who scheduled it can no longer open this drive.'],
   ['Connection owner no longer has access to the drive', 'The person whose Zoom account starts it can no longer open this drive.'],
+  ['Agent page and workflow are in different drives (binding stale after a page move)', 'Its agent and its workflow are no longer in the same drive.'],
+  ['Workflow has no agent page (step-based workflows are not supported by Zoom triggers)', 'It has no agent, and a Zoom trigger needs one.'],
   ['Webhook page and workflow are in different drives (binding stale after a page move)', "Its webhook's page and its workflow are no longer in the same drive."],
   ...asWritten(Object.values(MODEL_ENTITLEMENT_MESSAGES)),
   ...asWritten([

@@ -1129,6 +1129,15 @@ describe('executeWorkflow', () => {
     }
   });
 
+  test('keeps the last cause of a retried call, not a refusal that came before it', async () => {
+    const refusal = Object.assign(new Error('Unavailable'), { responseBody: await byokErrorResponse('plane_unavailable').text() });
+    const last = Object.assign(new Error('Insufficient credits'), { responseBody: '{"error":{"message":"Insufficient credits"}}' });
+    setupSelectChain([mockAgent], [mockDrive]);
+    vi.mocked(generateText).mockRejectedValueOnce(Object.assign(new Error('Failed after 2 attempts. Last error: Insufficient credits'), { errors: [refusal, last], lastError: last }));
+
+    expect((await executeWorkflow(createInputFixture())).error).toBe('Failed after 2 attempts. Last error: Insufficient credits');
+  });
+
   test("never logs or returns the message of a failed end-of-run save, which repeats the run's error", async () => {
     setupSelectChain([mockAgent], [mockDrive]);
     mockUpdateWhere.mockRejectedValueOnce(new Error('Failed query: update params: Salaries 2027'));
