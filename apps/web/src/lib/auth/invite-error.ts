@@ -23,9 +23,9 @@ const isInviteErrorCode = (code: string): code is AnyInviteErrorCode => Object.h
 export const inviteErrorMessage = (code: string | null | undefined): string | null =>
   code && isInviteErrorCode(code) ? MESSAGES[code] : null;
 
-/** `path` with the reason on it, when there is one we know. */
+/** `path` with the reason on it, when there is one we know. The invite page finds out and says why itself. */
 export function withInviteError(path: string, code: string | null | undefined): string {
-  if (!code || !isInviteErrorCode(code)) return path;
+  if (!code || !isInviteErrorCode(code) || path.startsWith('/invite/')) return path;
   const [address, hash] = path.split(/#(.*)/s, 2);
   return `${address}${address.includes('?') ? '&' : '?'}${INVITE_ERROR_PARAM}=${code}${hash === undefined ? '' : `#${hash}`}`;
 }

@@ -30,6 +30,7 @@ import {
   type NativeInviteAcceptanceResult,
 } from '@/lib/auth/native-invite-acceptance';
 import { INVITE_TOKEN_MAX_LENGTH } from '@/lib/auth/oauth-state';
+import { withInviteError } from '@/lib/auth/invite-error';
 
 const verifySchema = z.object({
   response: z.any(), // WebAuthn response - validated by simplewebauthn
@@ -313,7 +314,7 @@ export async function POST(req: Request) {
           : invitedDriveId
             ? `/d/${invitedDriveId}?invited=1`
             : inviteError
-              ? `/d?inviteError=${inviteError}`
+              ? withInviteError('/d', inviteError)
               : '/d';
 
     // Track successful passkey login

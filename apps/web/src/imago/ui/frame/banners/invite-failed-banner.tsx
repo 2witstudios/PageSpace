@@ -35,10 +35,15 @@ export function useInviteFailedBanner(): Banner | null {
     if (code === null) return;
     const known = inviteErrorMessage(code);
     if (known !== null) show(known);
-    const address = new URL(window.location.href);
-    address.searchParams.delete(INVITE_ERROR_PARAM);
-    // Null, not history.state: Next skips its own state, and useSearchParams would keep the reason.
-    window.history.replaceState(null, '', address);
+    // After this commit's effects: on a page load this one runs before Next's router has taken over
+    // history.replaceState, and the browser's own would wipe the router's state and break Back.
+    const tidy = setTimeout(() => {
+      const address = new URL(window.location.href);
+      address.searchParams.delete(INVITE_ERROR_PARAM);
+      // Null, not history.state: Next skips its own state, and useSearchParams would keep the reason.
+      window.history.replaceState(null, '', address);
+    });
+    return () => clearTimeout(tidy);
   }, [code]);
 
   if (message === null) return null;

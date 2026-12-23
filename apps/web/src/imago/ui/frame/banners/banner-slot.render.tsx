@@ -13,7 +13,7 @@ const toneClass: Readonly<Record<BannerTone, string>> = {
 
 /** A banner's inline action, as a text button. */
 export const bannerActionClass =
-  'flex-none cursor-pointer rounded-md px-2 py-1 font-medium text-ink hover:bg-surface-overlay';
+  'flex-none cursor-pointer rounded-md px-2 py-1 font-medium text-ink hover:bg-surface-overlay phone:min-h-11 phone:px-3';
 
 /** The slot's markup for the banner it shows, or nothing when no banner applies. */
 export function renderBannerSlot(banner: Banner | null): ReactNode {

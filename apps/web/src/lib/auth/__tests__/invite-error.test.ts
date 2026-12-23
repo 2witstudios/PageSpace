@@ -27,4 +27,8 @@ describe('withInviteError', () => {
   it.each([null, undefined, 'nonsense'])('leaves the address alone for %s', (code) => {
     expect(withInviteError('/d', code)).toBe('/d');
   });
+
+  it('leaves the invite page alone, which says why itself', () => {
+    expect(withInviteError('/invite/abc', 'TOKEN_EXPIRED')).toBe('/invite/abc');
+  });
 });
