@@ -284,6 +284,66 @@ describe('TaskListView', () => {
     });
   });
 
+  test.each([
+    { row: 'p', kind: 'a closed task with subtasks' },
+    { row: 'z', kind: 'a task with no subtasks' },
+  ])('adding two subtasks in a row from the + on $kind', async ({ row }) => {
+    const posted: string[] = [];
+    const url = `/api/pages/page-${row}/tasks`;
+    const first = row === 'p' ? [taskItem('a', { title: 'Draft copy' })] : [];
+    const { container } = await open('u-1', routes({
+      [L1]: () => Response.json(taskListResponse([
+        taskItem('p', { title: 'Plan launch', subTaskCount: 1, position: 0 }),
+        taskItem('z', { title: 'Book venue', subTaskCount: row === 'z' ? posted.length : 0, position: 1 }),
+      ])),
+      [`GET ${url}?limit=200&offset=0`]: () =>
+        Response.json(taskListResponse([...first, ...posted.map((title, at) => taskItem(`new-${at}`, { title, position: at + 1 }))])),
+      [`POST ${url}`]: ({ body }) => {
+        const { title } = body as { title: string };
+        posted.push(title);
+        return Response.json(taskItem(`new-${posted.length - 1}`, { title }), { status: 201 });
+      },
+    }));
+    const inOpenedRow = () => container.querySelector(`li[data-task="${row}"] > ul input[aria-label="Add subtask"]`);
+    click(container.querySelector(`li[data-task="${row}"] button[aria-label="Add subtask"]`) as HTMLButtonElement);
+    const plus = container.querySelector(`li[data-task="${row}"] input[aria-label="Add subtask"]`) as HTMLInputElement;
+    typeInto(plus, 'One');
+    press(plus, 'Enter');
+    await settle(() => {
+      if (inOpenedRow() === null) throw new Error('no field in the opened row');
+    });
+    const focused = document.activeElement === inOpenedRow();
+    const next = inOpenedRow() as HTMLInputElement;
+    typeInto(next, 'Two');
+    press(next, 'Enter');
+    await settle(() => {
+      if (posted.length < 2) throw new Error('second not sent');
+    });
+    assert({
+      given: 'a title added from the row’s +, then a second typed straight away',
+      should: 'carry on in the opened row’s own field, and add both',
+      actual: { focused, posted },
+      expected: { focused: true, posted: ['One', 'Two'] },
+    });
+  });
+
+  test('opening a task whose + was left before anything opened', async () => {
+    const { container } = await open('u-1');
+    click(container.querySelector('li[data-task="p"] button[aria-label="Add subtask"]') as HTMLButtonElement);
+    const plus = container.querySelector('li[data-task="p"] input[aria-label="Add subtask"]') as HTMLInputElement;
+    typeInto(plus, 'Unsent');
+    click(container.querySelector('[aria-label="Toggle Plan launch"]') as HTMLButtonElement);
+    assert({
+      given: 'a title typed but not added, then the task opened with its caret',
+      should: 'show the subtasks with the add field at rest',
+      actual: {
+        shown: container.querySelector('li[data-task="a"]') !== null,
+        field: container.querySelector('input[aria-label="Add subtask"]'),
+      },
+      expected: { shown: true, field: null },
+    });
+  });
+
   test('displaying assignee photos and initials in task rows', async () => {
     const { container } = await open('u-1', routes({
       [L1]: () => Response.json(taskListResponse([taskItem('z', {
