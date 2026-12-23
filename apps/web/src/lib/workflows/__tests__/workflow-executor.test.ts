@@ -768,7 +768,7 @@ describe('executeWorkflow', () => {
     test('a conversation-bind failure ends the just-minted session and degrades to no sandbox tools', async () => {
       mockResolveSandboxToolEligibility.mockResolvedValue(true);
       mockSpawnSession.mockResolvedValue({ ok: true, session: { id: 'wf-ses-2' } });
-      mockCreateConversationInSession.mockRejectedValue(new Error('bind blew up'));
+      mockCreateConversationInSession.mockRejectedValue(new Error('bind blew up\nparams: bound-secret'));
       setupSelectChain(
         [{ ...mockAgent, sandboxEnabled: true, enabledTools: ['list_pages', 'bash'] }],
         [mockDrive],
@@ -781,6 +781,9 @@ describe('executeWorkflow', () => {
       expect(Object.keys(genCall.tools as object)).not.toContain('bash');
       // The scratch session must not be left live and billing.
       expect(mockEndSession).toHaveBeenCalledWith('wf-ses-2');
+      const warned = JSON.stringify(vi.mocked(loggers.api.warn).mock.calls);
+      expect(warned).toContain('bind blew up');
+      expect(warned).not.toContain('bound-secret');
     });
   });
 
@@ -1117,6 +1120,19 @@ describe('executeWorkflow', () => {
     const calls = vi.mocked(loggers.api.error).mock.calls;
     expect(calls.map(([message]) => message)).toContain('Workflow execution failed');
     expect(JSON.stringify(calls)).not.toContain('Salaries 2027');
+  });
+
+  test('keeps the values of a failed query out of what the run and its credit check store and return', async () => {
+    const failedQuery = () => new Error('Failed query: select 1\nparams: bound-secret');
+    setupSelectChain([mockAgent], [mockDrive]);
+    vi.mocked(generateText).mockRejectedValueOnce(failedQuery());
+    const run = await executeWorkflow(createInputFixture());
+    setupSelectChain([mockAgent], [mockDrive]);
+    const gate = await executeWorkflow(createInputFixture(), { admit: vi.fn().mockRejectedValue(failedQuery()) });
+
+    expect(run.error).toContain('Failed query: select 1');
+    expect(gate.error).toContain('Failed query: select 1');
+    expect(JSON.stringify([run, gate, mockUpdateSet.mock.calls])).not.toContain('bound-secret');
   });
 
   test("stores why the creator's own key was refused, also when the call was retried", async () => {
@@ -1499,6 +1515,21 @@ describe('executeWorkflow — explicit step chains', () => {
     expect(skippedBatches[0]).toEqual([
       expect.objectContaining({ position: 1, status: 'skipped', toolName: 'insert_content' }),
     ]);
+  });
+
+  test.each([
+    ['a tool that throws a failed query', () => mockToolExecute.mockRejectedValueOnce(new Error('Failed query: select 1\nparams: bound-secret'))],
+    ['a tool that answers with one', () => mockToolExecute.mockResolvedValueOnce({ success: false, error: 'Failed query: select 1\nparams: bound-secret' })],
+    ['a step row that cannot be saved', () => mockInsertValues
+      .mockImplementationOnce(() => ({ onConflictDoNothing: mockOnConflictDoNothing }))
+      .mockImplementationOnce(() => { throw new Error('Failed query: select 1\nparams: bound-secret'); })],
+  ])('given %s, stores and returns none of its values', async (_, arrange) => {
+    arrange();
+
+    const result = await executeWorkflow(createInputFixture({ agentPageId: null, prompt: '', steps: [toolStep] }));
+
+    expect(result.error).toContain('Failed query: select 1');
+    expect(JSON.stringify([result, mockUpdateSet.mock.calls, vi.mocked(loggers.api.error).mock.calls])).not.toContain('bound-secret');
   });
 
   test('mixed chain: tool step then ai step — one generateText, aggregated counts', async () => {

@@ -276,6 +276,15 @@ describe('PUT /api/calendar/events/[eventId]/triggers', () => {
     expect(res.status).toBe(400);
     expect((await res.json()).error).toMatch(/same drive/);
   });
+
+  it('answers a failed query with 500 and none of its text', async () => {
+    (upsertCalendarTriggerWorkflow as Mock).mockRejectedValueOnce(
+      Object.assign(new Error('Failed query: insert\nparams: bound-secret'), { cause: { code: '23505' } }),
+    );
+    const res = await PUT(mkRequest('PUT', { agentPageId: 'agent-1', prompt: 'p' }), ctx());
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Failed to save trigger' });
+  });
 });
 
 describe('DELETE /api/calendar/events/[eventId]/triggers', () => {

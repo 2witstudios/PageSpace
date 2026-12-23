@@ -10,6 +10,7 @@ import { bulkCreateOccurrenceTriggerRows } from '@/lib/workflows/calendar-trigge
 import { expandOccurrences } from '@/lib/workflows/recurrence-utils';
 import type { WorkflowExecutionResult } from '@/lib/workflows/workflow-executor';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { audit } from '@pagespace/lib/audit/audit-log';
 
 const STUCK_RUN_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
@@ -155,7 +156,7 @@ export async function POST(req: Request) {
         } else {
           totalAttempted++;
           const trigger = batch[j];
-          const errorMsg = settled.reason instanceof Error ? settled.reason.message : String(settled.reason);
+          const errorMsg = errorLogFields(settled.reason).error;
           logger.error('Calendar trigger execution rejected', { triggerId: trigger.id, error: errorMsg });
           errors.push(`trigger-${trigger.id}: ${errorMsg}`);
         }

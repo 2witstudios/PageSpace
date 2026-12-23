@@ -15,6 +15,9 @@ import {
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { runErrorText } from '@/lib/workflows/run-error-text';
+import { loggers } from '@pagespace/lib/logging/logger-config';
+import { isDatabaseError } from '@pagespace/lib/logging/db-error-redaction';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 
 const SESSION_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const SESSION_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -192,6 +195,10 @@ export async function PUT(request: Request, context: { params: Promise<{ eventId
       recurrenceExceptions: event.recurrenceExceptions ?? [],
     });
   } catch (err) {
+    if (isDatabaseError(err)) {
+      loggers.api.error('Failed to upsert calendar trigger', { eventId, ...errorLogFields(err) });
+      return NextResponse.json({ error: 'Failed to save trigger' }, { status: 500 });
+    }
     const message = err instanceof Error ? err.message : 'Failed to save trigger';
     return NextResponse.json({ error: message }, { status: 400 });
   }

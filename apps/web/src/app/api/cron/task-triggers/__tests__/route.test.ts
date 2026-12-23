@@ -98,6 +98,11 @@ import { POST } from '../route';
 import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
 import { executeWorkflow } from '@/lib/workflows/workflow-executor';
 import { isNull } from '@pagespace/db/operators';
+import { loggers } from '@pagespace/lib/logging/logger-config';
+
+/** Everything the route logged. Taken at import: beforeEach clears the calls, not the loggers. */
+const childLoggers = vi.mocked(loggers.api.child).mock.results.map((made) => made.value as Record<'warn' | 'error', ReturnType<typeof vi.fn>>);
+const logged = () => JSON.stringify(childLoggers.flatMap(({ warn, error }) => [...warn.mock.calls, ...error.mock.calls]));
 
 // ============================================================================
 // Fixtures
@@ -214,6 +219,21 @@ describe('POST /api/cron/task-triggers', () => {
     const body = await response.json();
     expect(body.executed).toBe(0);
     expect(body.message).toBe('No task triggers due');
+  });
+
+  it('keeps the values of a failed query out of the log, the stored error and the answer', async () => {
+    pushDiscoveryRows([MOCK_TRIGGER]);
+    mockReturning.mockResolvedValueOnce([MOCK_TRIGGER]);
+    pushLookupRows([MOCK_WORKFLOW]);
+    pushLookupRows([MOCK_TASK]);
+    vi.mocked(executeWorkflow).mockRejectedValueOnce(new Error('Failed query: select 1\nparams: bound-secret'));
+
+    const body = await (await POST(new Request('https://example.com/api/cron/task-triggers', { method: 'POST' }))).json();
+
+    expect(body.errors[0]).toContain('Failed query: select 1');
+    expect(mockUpdateSet).toHaveBeenCalledWith(expect.objectContaining({ lastFireError: expect.stringContaining('Failed query') }));
+    expect(logged()).toContain('Task trigger execution rejected');
+    expect(logged() + JSON.stringify([body, mockUpdateSet.mock.calls])).not.toContain('bound-secret');
   });
 
   it('atomically claims due triggers with a lastFiredAt IS NULL guard', async () => {

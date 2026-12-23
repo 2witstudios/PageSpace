@@ -248,6 +248,24 @@ describe('Task triggers API', () => {
       expect(createTaskTriggerWorkflow).toHaveBeenCalledOnce();
     });
 
+    it('answers a failed query with 500 and none of its text', async () => {
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId } as never);
+      vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({ id: taskId, page: { parentId: pageId }, dueDate: null, metadata: null } as never);
+      vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: taskListId } as never);
+      vi.mocked(db.query.pages.findFirst).mockResolvedValue({ id: pageId, driveId, isTrashed: false } as never);
+      vi.mocked(canPrincipalEditPage).mockResolvedValue(true);
+      vi.mocked(createTaskTriggerWorkflow).mockRejectedValueOnce(
+        Object.assign(new Error('Failed query: insert\nparams: bound-secret'), { cause: { code: '23505' } }),
+      );
+
+      const res = await PUT(
+        mkRequest('PUT', { triggerType: 'completion', agentPageId, prompt: 'go' }),
+        { params: mkParams() },
+      );
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: 'Failed to save trigger' });
+    });
+
     it('uses the request body timezone for the trigger workflow', async () => {
       vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId } as never);
       vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({ id: taskId, page: { parentId: pageId }, dueDate: null, metadata: null } as never);
