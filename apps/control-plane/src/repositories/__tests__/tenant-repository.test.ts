@@ -1,4 +1,6 @@
 import { describe, test, expect, vi } from 'vitest'
+import type { SQL } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
 import { createTenantRepository } from '../tenant-repository'
 
 // Factory for tenant test data
@@ -359,6 +361,39 @@ describe('createTenantRepository', () => {
       const result = await repo.getTenantByStripeSubscription('sub_missing')
 
       expect(result).toBeNull()
+    })
+  })
+
+  describe('provisions being worked on', () => {
+    const query = (condition: unknown) => new PgDialect().sqlToQuery(condition as SQL)
+
+    test('given slugs, should refresh only those still provisioning', async () => {
+      const db = createMockDb([])
+
+      await createTenantRepository(db as never).refreshProvisions(['acme', 'globex'])
+
+      const { params } = query((db._chain.where as ReturnType<typeof vi.fn>).mock.calls[0][0])
+      expect(params).toEqual(['acme', 'globex', 'provisioning'])
+    })
+
+    test('given nothing being provisioned, should not query', async () => {
+      const db = createMockDb([])
+
+      await createTenantRepository(db as never).refreshProvisions([])
+
+      expect(db.update).not.toHaveBeenCalled()
+    })
+
+    test('given provisions nobody refreshes, should fail only provisioning tenants that are old enough', async () => {
+      const stale = makeTenant({ status: 'failed' })
+      const db = createMockDb([stale])
+
+      expect(await createTenantRepository(db as never).failStaleProvisions()).toEqual([stale])
+
+      expect((db._chain.set as ReturnType<typeof vi.fn>).mock.calls[0][0]).toMatchObject({ status: 'failed' })
+      const { sql, params } = query((db._chain.where as ReturnType<typeof vi.fn>).mock.calls[0][0])
+      expect(params).toEqual(['provisioning'])
+      expect(sql).toContain("\"updated_at\" < now() - interval '2 minutes'")
     })
   })
 })

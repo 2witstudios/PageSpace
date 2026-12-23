@@ -11,13 +11,8 @@ export type PaidRequest = {
 }
 
 export type PaidProvisioningDeps = {
-  repo: {
-    getTenantByStripeSubscription(subscriptionId: string): Promise<{ slug?: unknown; status?: unknown } | null>
-  }
-  provisioningEngine: {
-    isProvisioning(slug: string): boolean
-    start(request: PaidRequest): Promise<{ tenantId: string; finished: Promise<unknown> }>
-  }
+  repo: { getTenantByStripeSubscription(subscriptionId: string): Promise<unknown> }
+  provisioningEngine: { start(request: PaidRequest): Promise<{ tenantId: string; finished: Promise<unknown> }> }
   alertOperators: AlertOperators
 }
 
@@ -41,20 +36,13 @@ export async function provisionPaidTenant(
   const { slug, stripeCustomerId, stripeSubscriptionId } = request
   const payment = { slug, stripeCustomerId, stripeSubscriptionId }
 
-  // A record alone is no proof: it can be saved while the reply to that is lost, and then nothing
-  // provisions the tenant. Throws in that case, so that the payment is not taken as handled.
-  const alreadyHandled = async () => {
-    const tenant = await repo.getTenantByStripeSubscription(stripeSubscriptionId)
-    if (!tenant) return false
-    if (tenant.status === 'provisioning' && !provisioningEngine.isProvisioning(slug)) {
-      throw new Error('The tenant is recorded as provisioning, but nothing is provisioning it')
-    }
-    return true
-  }
+  // The record is enough: from then on the tenant is provisioned, or the sweep in
+  // interrupted-provisions.ts finds that nobody is working on it and alerts.
+  const alreadyRecorded = async () => Boolean(await repo.getTenantByStripeSubscription(stripeSubscriptionId))
 
   let provision: { tenantId: string; finished: Promise<unknown> }
   try {
-    if (await alreadyHandled()) {
+    if (await alreadyRecorded()) {
       log.info(payment, 'payment already handled, skipping')
       return false
     }
@@ -62,7 +50,7 @@ export async function provisionPaidTenant(
   } catch (error) {
     // Another delivery of the same payment may have been first. When that cannot be told, the operators
     // still have to hear about the payment.
-    if (await alreadyHandled().catch(() => false)) return false
+    if (await alreadyRecorded().catch(() => false)) return false
     log.error({ ...payment, error: describeError(error) }, 'could not create a paid tenant')
     alertOperators('A customer paid, but their tenant could not be created', payment)
     throw error

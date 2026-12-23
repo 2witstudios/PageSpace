@@ -54,7 +54,6 @@ function makeMocks() {
     },
     provisioningEngine: {
       stackExists: vi.fn().mockResolvedValue(false),
-      isProvisioning: vi.fn().mockReturnValue(false),
       provision: vi.fn(),
       start: vi.fn().mockResolvedValue({ tenantId: 'new-id', finished: Promise.resolve() }),
     },

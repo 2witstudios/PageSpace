@@ -1,4 +1,4 @@
-import { eq, and, desc } from 'drizzle-orm'
+import { eq, and, desc, inArray, lt, sql } from 'drizzle-orm'
 import { tenants, tenantEvents } from '../schema'
 import { canTransition, type TenantStatus } from '../validation/status-transitions'
 
@@ -85,6 +85,23 @@ export function createTenantRepository(db: TenantDb) {
 
       if (!updated) throw new Error('Concurrent status change detected')
       return updated
+    },
+
+    /** Shows that these tenants, if still `provisioning`, are being worked on. */
+    async refreshProvisions(slugs: string[]): Promise<void> {
+      if (slugs.length === 0) return
+      await db.update(tenants).set({ updatedAt: sql`now()` })
+        .where(and(inArray(tenants.slug, slugs), eq(tenants.status, 'provisioning')))
+    },
+
+    /**
+     * Marks tenants failed that nobody has refreshed for a while, and returns them. One statement on the
+     * database's clock, so two control planes never both get the same tenant.
+     */
+    async failStaleProvisions(): Promise<Array<{ id: string; slug: string; stripeSubscriptionId: string | null }>> {
+      return db.update(tenants).set({ status: 'failed', updatedAt: sql`now()` })
+        .where(and(eq(tenants.status, 'provisioning'), lt(tenants.updatedAt, sql`now() - interval '2 minutes'`)))
+        .returning()
     },
 
     async updateHealthStatus(id: string, healthStatus: string) {

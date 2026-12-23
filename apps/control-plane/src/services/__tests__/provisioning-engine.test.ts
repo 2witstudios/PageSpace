@@ -336,19 +336,19 @@ describe('ProvisioningEngine', () => {
       const request = { slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'pro' }
       const tenant = await deps.repo.createTenant({ ...request, name: 'acme' })
       ;(deps.repo.createTenant as ReturnType<typeof vi.fn>).mockImplementation(async () => {
-        expect(engine.isProvisioning('acme')).toBe(true)
+        expect(engine.provisioningSlugs()).toEqual(['acme'])
         return tenant
       })
 
       const { finished } = await engine.start(request)
-      expect(engine.isProvisioning('acme')).toBe(true)
+      expect(engine.provisioningSlugs()).toEqual(['acme'])
       await expect(engine.start(request)).rejects.toThrow('conflict')
       await finished
-      expect(engine.isProvisioning('acme')).toBe(false)
+      expect(engine.provisioningSlugs()).toEqual([])
 
       ;(deps.repo.createTenant as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('db down'))
       await expect(engine.start(request)).rejects.toThrow('db down')
-      expect(engine.isProvisioning('acme')).toBe(false)
+      expect(engine.provisioningSlugs()).toEqual([])
     })
 
     test('given the same slug again before the first is recorded, should refuse it only once it is', async () => {

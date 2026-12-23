@@ -67,8 +67,8 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
     basePath, scriptsPath, composePath,
   } = deps
 
-  // What this process is provisioning now: each slug, with the promise of its record. Added before the
-  // tenant is recorded, so one recorded as `provisioning` that is not in here has nobody working on it.
+  // What this process is provisioning now: each slug, with the promise of its record. In here from
+  // before the tenant is recorded until after its final status is.
   const provisioning = new Map<string, Promise<{ id: string }>>()
 
   const stackExists = (slug: string) => hasExistingStack(executor, slug)
@@ -260,7 +260,8 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
   return {
     /** For callers that do not wait for provision() and have to answer now. */
     stackExists,
-    isProvisioning: (slug: string) => provisioning.has(slug),
+    /** The slugs this process is provisioning now. */
+    provisioningSlugs: () => [...provisioning.keys()],
     start,
 
     async provision(request: ProvisionRequest): Promise<ProvisionResult> {

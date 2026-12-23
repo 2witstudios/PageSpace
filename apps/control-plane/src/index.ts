@@ -6,7 +6,7 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import Stripe from 'stripe'
 import { createTenantRepository, type TenantDb } from './repositories/tenant-repository'
-import { createProvisioningEngine, createTenantLifecycle, createShellExecutor, createAdminSeeder, createTenantAccess, alertOperators, describeError, failInterruptedProvisions } from './services'
+import { createProvisioningEngine, createTenantLifecycle, createShellExecutor, createAdminSeeder, createTenantAccess, alertOperators, sweepInterruptedProvisions } from './services'
 import { mkdir, writeFile } from 'node:fs/promises'
 
 // control-plane's first-ever crash visibility of any kind — until now it had
@@ -29,8 +29,8 @@ async function reportFatalAndExit(message: string, error?: unknown): Promise<nev
   process.exit(1)
 }
 
-// Any number that nothing else locks in the control plane's database
-const PROVISIONER_LOCK = 3_230_001
+// Well under the 2 minutes after which a tenant that is not refreshed counts as cut off
+const SWEEP_INTERVAL_MS = 10_000
 
 async function start(PORT: number, DATABASE_URL: string) {
   const sql = postgres(DATABASE_URL)
@@ -90,15 +90,9 @@ async function start(PORT: number, DATABASE_URL: string) {
   await app.listen({ port: PORT, host: '0.0.0.0' })
   console.log(`Control plane listening on port ${PORT}`)
 
-  // During a deploy the old process can still be provisioning beside this one. It holds the lock until
-  // it exits and its connection closes; this one then holds it, on a connection it never gives back.
-  try {
-    const connection = await sql.reserve()
-    await connection`SELECT pg_advisory_lock(${PROVISIONER_LOCK})`
-    await failInterruptedProvisions({ repo, provisioningEngine, alertOperators })
-  } catch (error) {
-    console.error('Could not look for provisions cut off by a restart:', describeError(error))
-    alertOperators('Could not look for provisions cut off by a restart of the control plane', {})
+  for (;;) {
+    await sweepInterruptedProvisions({ repo, provisioningEngine, alertOperators })
+    await new Promise((resolve) => setTimeout(resolve, SWEEP_INTERVAL_MS))
   }
 }
 

@@ -1,47 +1,54 @@
-import { describe, test, expect, vi } from 'vitest'
-import { failInterruptedProvisions } from '../interrupted-provisions'
+import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
+import { sweepInterruptedProvisions } from '../interrupted-provisions'
 
 function makeDeps() {
   return {
     repo: {
-      listTenants: vi.fn().mockResolvedValue([
+      refreshProvisions: vi.fn().mockResolvedValue(undefined),
+      failStaleProvisions: vi.fn().mockResolvedValue([
         { id: 't1', slug: 'paid', stripeSubscriptionId: 'sub_1' },
         { id: 't2', slug: 'by-hand', stripeSubscriptionId: null },
-        { id: 't3', slug: 'running-here', stripeSubscriptionId: 'sub_3' },
       ]),
-      updateTenantStatus: vi.fn().mockResolvedValue({}),
       recordEvent: vi.fn().mockResolvedValue(undefined),
     },
-    provisioningEngine: { isProvisioning: (slug: string) => slug === 'running-here' },
+    provisioningEngine: { provisioningSlugs: () => ['running-here'] },
     alertOperators: vi.fn(),
   }
 }
 
-describe('failInterruptedProvisions', () => {
-  test('given tenants a restart cut off, should alert about each and mark it failed, but not one this process is provisioning', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+describe('sweepInterruptedProvisions', () => {
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}) })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  test('given tenants nobody is working on, should refresh its own first and alert about each', async () => {
     const deps = makeDeps()
 
-    await failInterruptedProvisions(deps)
+    await sweepInterruptedProvisions(deps)
 
-    expect(deps.repo.listTenants).toHaveBeenCalledWith(expect.objectContaining({ status: 'provisioning' }))
+    expect(deps.repo.refreshProvisions).toHaveBeenCalledWith(['running-here'])
+    expect(deps.repo.refreshProvisions.mock.invocationCallOrder[0])
+      .toBeLessThan(deps.repo.failStaleProvisions.mock.invocationCallOrder[0])
+    expect(deps.alertOperators).toHaveBeenCalledTimes(2)
     expect(deps.alertOperators).toHaveBeenCalledWith(expect.any(String), {
       slug: 'paid', tenantId: 't1', stripeSubscriptionId: 'sub_1',
     })
-    expect(deps.alertOperators).toHaveBeenCalledTimes(2)
-    expect(deps.repo.updateTenantStatus.mock.calls).toEqual([['t1', 'failed'], ['t2', 'failed']])
-    log.mockRestore()
   })
 
-  test('given one tenant cannot be updated, should still handle the next', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  test('given its own tenants cannot be refreshed, should not mark any and not throw', async () => {
     const deps = makeDeps()
-    deps.repo.updateTenantStatus.mockRejectedValueOnce(new Error('db blip'))
+    deps.repo.refreshProvisions.mockRejectedValue(new Error('db down'))
 
-    await failInterruptedProvisions(deps)
+    await sweepInterruptedProvisions(deps)
+
+    expect(deps.repo.failStaleProvisions).not.toHaveBeenCalled()
+  })
+
+  test('given one event cannot be recorded, should still alert about the next tenant', async () => {
+    const deps = makeDeps()
+    deps.repo.recordEvent.mockRejectedValueOnce(new Error('db blip'))
+
+    await sweepInterruptedProvisions(deps)
 
     expect(deps.alertOperators).toHaveBeenCalledTimes(2)
-    expect(deps.repo.recordEvent).toHaveBeenCalledWith('t2', 'provisioning_failed', { step: 'interrupted' })
-    log.mockRestore()
   })
 })

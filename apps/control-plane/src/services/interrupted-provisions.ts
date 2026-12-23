@@ -1,41 +1,41 @@
 import type { AlertOperators } from './operator-alert'
+import { describeError } from './describe-error'
 
-type InterruptedTenant = { id: string; slug: string; stripeSubscriptionId?: string | null }
-
-type InterruptedProvisionsDeps = {
+export type InterruptedProvisionsDeps = {
   repo: {
-    listTenants(options: { status: 'provisioning'; limit: number }): Promise<InterruptedTenant[]>
-    updateTenantStatus(id: string, status: 'failed'): Promise<unknown>
+    refreshProvisions(slugs: string[]): Promise<void>
+    failStaleProvisions(): Promise<Array<{ id: string; slug: string; stripeSubscriptionId: string | null }>>
     recordEvent(tenantId: string, eventType: string, metadata?: unknown): Promise<void>
   }
-  provisioningEngine: { isProvisioning(slug: string): boolean }
+  provisioningEngine: { provisioningSlugs(): string[] }
   alertOperators: AlertOperators
 }
 
 /**
- * Run once no other control plane is left. A provision lives in the control plane's process, so a tenant
- * that is `provisioning` and not this process's own was cut off by a restart, and nothing will finish
- * it. Marking it failed lets it be deleted, which also removes whatever Docker holds for it.
+ * One round of finding tenants that are `provisioning` with nobody working on them, because a restart
+ * cut their provision off or because the reply to saving their record was lost. They are marked failed,
+ * so that they can be deleted together with whatever Docker holds for them, and reported.
+ *
+ * Every control plane keeps refreshing the tenants it is provisioning, so during a deploy the old and
+ * the new one leave each other's alone. Its own come first: when that fails, nothing is marked.
  */
-export async function failInterruptedProvisions(
+export async function sweepInterruptedProvisions(
   { repo, provisioningEngine, alertOperators }: InterruptedProvisionsDeps
 ): Promise<void> {
-  const provisioning = await repo.listTenants({ status: 'provisioning', limit: 1000 })
-  const interrupted = provisioning.filter((tenant) => !provisioningEngine.isProvisioning(tenant.slug))
+  try {
+    await repo.refreshProvisions(provisioningEngine.provisioningSlugs())
 
-  for (const tenant of interrupted) {
-    const details = {
-      slug: tenant.slug,
-      tenantId: tenant.id,
-      stripeSubscriptionId: tenant.stripeSubscriptionId ?? undefined,
+    for (const { id, slug, stripeSubscriptionId } of await repo.failStaleProvisions()) {
+      const details = { slug, tenantId: id, stripeSubscriptionId: stripeSubscriptionId ?? undefined }
+      console.error('Provisioning was cut off, nobody is working on it:', details)
+      alertOperators('Provisioning a tenant was cut off, most likely by a restart of the control plane', details)
+      try {
+        await repo.recordEvent(id, 'provisioning_failed', { step: 'interrupted' })
+      } catch (error) {
+        console.error(`Could not record the interrupted provision of tenant "${slug}":`, describeError(error))
+      }
     }
-    console.error('Provisioning was cut off by a restart of the control plane:', details)
-    alertOperators('Provisioning a tenant was cut off by a restart of the control plane', details)
-    try {
-      await repo.updateTenantStatus(tenant.id, 'failed')
-      await repo.recordEvent(tenant.id, 'provisioning_failed', { step: 'interrupted' })
-    } catch (error) {
-      console.error(`Could not mark the interrupted tenant "${tenant.slug}" as failed:`, error)
-    }
+  } catch (error) {
+    console.error('Could not look for provisions that were cut off:', describeError(error))
   }
 }
