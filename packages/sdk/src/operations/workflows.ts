@@ -64,6 +64,8 @@ const workflowRunSummarySchema = z.object({
   endedAt: z.string().nullable(),
   error: z.string().nullable(),
   durationMs: z.number().nullable(),
+  /** Someone pressed Run, so a refusal was about their credits or cap, not the creator's. Absent from older servers. */
+  pressedByHand: z.boolean().optional(),
 });
 
 const workflowListItemSchema = workflowRowSchema.extend({

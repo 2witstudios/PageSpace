@@ -178,6 +178,17 @@ describe('WorkflowDetailView, last run', () => {
     });
   });
 
+  test('a manual run refused for the cap of whoever pressed Run', () => {
+    const refused = lastRun({ status: 'cancelled', pressedByHand: true, error: 'AI credit gate denied: source_refused (source_cap_reached)' });
+    const text = section({ workflow: { ...workflow, lastRun: refused }, spendContext });
+    assert({
+      given: "a workflow Jono created, last run by hand and refused for the presser's cap",
+      should: 'say whose cap it was without naming Jono',
+      actual: [text?.includes('Skipped: whoever pressed Run reached their cap on Product wallet.'), text?.includes('Jono')],
+      expected: [true, false],
+    });
+  });
+
   test('a skipped run before the wallet is known', () => {
     const skipped = lastRun({ status: 'cancelled', error: 'AI credit gate denied: source_refused (creator_departed)' });
     const text = section({ workflow: { ...workflow, lastRun: skipped } });

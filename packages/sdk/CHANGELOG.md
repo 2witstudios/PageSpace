@@ -4,6 +4,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`workflows.list` rows carry `lastRun.pressedByHand`**: true when someone pressed Run, so a refusal
+  was about that person's credits or cap rather than the creator's. Absent from older servers.
+
 ### Changed
 
 - **`classifyTaskCompletionGate` can answer `{ pending: 0, total: 0 }`.** The task is blocked, but

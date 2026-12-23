@@ -9,6 +9,8 @@ import {
   WEBHOOK_HANDLER_PAGE_TYPES,
   WEBHOOK_CONTENT_MAX_LENGTH,
   WEBHOOK_USERNAME_MAX_LENGTH,
+  WEBHOOK_FIRE_CODES,
+  webhookFireErrorText,
 } from '../page-webhook-core';
 
 describe('validateWebhookEnvelope', () => {
@@ -149,6 +151,29 @@ describe('formatWebhookSenderIdentity', () => {
       senderType: 'webhook',
       senderName: 'Webhook',
     });
+  });
+});
+
+describe('webhookFireErrorText', () => {
+  it('has a sentence for every code a webhook stores', () => {
+    for (const code of WEBHOOK_FIRE_CODES) {
+      expect(webhookFireErrorText(code)).toMatch(/^[A-Z].*\.$/);
+      expect(webhookFireErrorText(code)).not.toContain('_');
+    }
+  });
+
+  it('says what was wrong with the data sent, in every way it can be refused', () => {
+    const refused = [[], { content: 1 }, { content: ' ' }, { content: 'x'.repeat(WEBHOOK_CONTENT_MAX_LENGTH + 1) }, { content: 'a', username: 1 }, { content: 'a', username: 'x'.repeat(WEBHOOK_USERNAME_MAX_LENGTH + 1) }];
+    for (const payload of refused) {
+      const result = validateChannelWebhookPayload(payload);
+      if (result.ok) throw new Error('should be refused');
+      expect(webhookFireErrorText(result.error)).toBe(`The data sent wasn't accepted: ${result.error}.`);
+    }
+  });
+
+  it('never shows a text we did not write', () => {
+    expect(webhookFireErrorText('Failed query: select 1 params: abc')).toBe('Something went wrong.');
+    expect(webhookFireErrorText(null)).toBeNull();
   });
 });
 

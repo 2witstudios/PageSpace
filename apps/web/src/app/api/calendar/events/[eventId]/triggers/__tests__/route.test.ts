@@ -174,6 +174,15 @@ describe('GET /api/calendar/events/[eventId]/triggers', () => {
     expect(body.trigger.lastFiredAt).toBeTruthy();
   });
 
+  it('says in a sentence that the last run failed, and keeps a refusal the dialog reads', async () => {
+    const shown = async (status: string, error: string) => {
+      setupSelectChainForGet([{ id: 'trg-1' }], [{ status, startedAt: new Date(), endedAt: new Date(), error }]);
+      return (await (await GET(mkRequest('GET'), ctx())).json()).trigger.lastFireError;
+    };
+    expect(await shown('error', 'Failed query: select "title" from "pages" params: Salaries 2027')).toBe("This run didn't finish because something went wrong.");
+    expect(await shown('cancelled', 'AI credit gate denied: source_refused (drive_wallet_empty)')).toBe('AI credit gate denied: source_refused (drive_wallet_empty)');
+  });
+
   it('returns 403 when an outsider asks (not creator, not admin)', async () => {
     (authenticateRequestWithOptions as Mock).mockResolvedValue(mockAuth(OUTSIDER_ID));
     const res = await GET(mkRequest('GET'), ctx());
