@@ -5,11 +5,14 @@ import { assert } from 'riteway/vitest';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { click, mount, unmountAll } from '../../test-support/dom';
 import { fakeWeb, type FakeRoute } from '../../test-support/fake-web';
+import useSWR from 'swr';
 import { PageObject, pageEdgeOf } from './page-object';
+import { RECENTS } from '../recents/recents';
 
 afterEach(unmountAll);
 
 const PAGE = 'GET /api/pages/p1';
+const VIEW = 'POST /api/pages/p1/view';
 
 const page = (overrides: Record<string, unknown> = {}): FakeRoute => () =>
   Response.json({ id: 'p1', title: 'Notes', type: 'DOCUMENT', driveId: 'd1', isTrashed: false, ...overrides });
@@ -44,6 +47,53 @@ describe('PageObject', () => {
       should: 'show the object’s content and no edge state',
       actual: [container.querySelector('[data-not-found], [data-error]'), container.textContent],
       expected: [null, 'the page'],
+    });
+  });
+
+  test('the view of an opened page (IMX-3.20)', async () => {
+    const TREE = '/api/drives/d1/pages';
+    const tree = [{ id: 'folder', hasChanges: true, children: [{ id: 'p1', hasChanges: true, children: [] }] }];
+    let recents = 0;
+    let dots: unknown;
+    const Sidebar = () => {
+      useSWR(RECENTS);
+      const { data } = useSWR<typeof tree>(TREE);
+      dots = data?.map((node) => [node.hasChanges, node.children[0].hasChanges]);
+      return null;
+    };
+    const web = fakeWeb({
+      [PAGE]: page(),
+      [VIEW]: () => Response.json({ success: true }),
+      [`GET ${RECENTS}`]: () => { recents += 1; return Response.json({ recents: [] }); },
+      [`GET ${TREE}`]: () => Response.json(tree),
+    });
+
+    mount(<ImagoSWRProvider client={web.client}><Sidebar /><PageObject driveId="d1" pageId="p1"><p>the page</p></PageObject></ImagoSWRProvider>);
+    await settle(() => {
+      if (recents < 2) throw new Error('Recents not read again');
+    });
+    assert({
+      given: 'a changed page opened with the sidebar showing',
+      should: 'record one view, read Recents again and clear that page’s dot alone',
+      actual: [web.writes().map(({ method, url }) => `${method} ${url}`), dots],
+      expected: [[VIEW], [[true, false]]],
+    });
+  });
+
+  test('a page that is not shown, or whose view is refused', async () => {
+    const refused = show({ [PAGE]: page({ isTrashed: true }), [VIEW]: () => Response.json({ success: true }) });
+    await settle(() => {
+      if (!refused.container.querySelector('[data-not-found]')) throw new Error('not yet');
+    });
+    const failed = show({ [PAGE]: page(), [VIEW]: () => Response.json({ error: 'Failed' }, { status: 500 }) });
+    await settle(() => {
+      if (failed.web.writes().length === 0) throw new Error('not yet');
+    });
+    assert({
+      given: 'a trashed page, then a view the server could not record',
+      should: 'record nothing for the first, and still show the second',
+      actual: [refused.web.writes().length, failed.container.textContent],
+      expected: [0, 'the page'],
     });
   });
 
