@@ -897,6 +897,44 @@ describe('Board view', () => {
     });
   });
 
+  test('adding below a subtask in a card from its +, then typing on', async () => {
+    const posted: string[] = [];
+    const { container } = await open(
+      routes({
+        [PAGE_P]: () => Response.json(taskListResponse([taskItem('a', { title: 'Draft copy', subTaskCount: posted.length })])),
+        'GET /api/pages/page-a/tasks?limit=200&offset=0': () =>
+          Response.json(taskListResponse(posted.map((title, at) => taskItem(`new-${at}`, { title, position: at })))),
+        'POST /api/pages/page-a/tasks': ({ body }) => {
+          const { title } = body as { title: string };
+          posted.push(title);
+          return Response.json(taskItem(`new-${posted.length - 1}`, { title }), { status: 201 });
+        },
+      }),
+      { renderFields: () => <span /> },
+    );
+    click(container.querySelector('button[aria-label="Toggle Plan launch"]') as HTMLButtonElement);
+    click(container.querySelector('li[data-task="a"] button[aria-label="Add subtask"]') as HTMLButtonElement);
+    const plus = container.querySelector('li[data-task="a"] input') as HTMLInputElement;
+    typeInto(plus, 'One');
+    press(plus, 'Enter');
+    const next = () => container.querySelector<HTMLInputElement>('li[data-task="a"] > ul input[aria-label="Add subtask"]');
+    await settle(() => {
+      if (next() === null) throw new Error('no field in the opened row');
+    });
+    const focused = document.activeElement === next();
+    typeInto(next() as HTMLInputElement, 'Two');
+    press(next() as HTMLInputElement, 'Enter');
+    await settle(() => {
+      if (posted.length < 2) throw new Error('second not sent');
+    });
+    assert({
+      given: 'a title added from the + of a subtask in a card, then a second typed straight away',
+      should: 'carry on in the opened row’s own field, and add both',
+      actual: { focused, posted },
+      expected: { focused: true, posted: ['One', 'Two'] },
+    });
+  });
+
   test('a first subtask from a card’s menu', async () => {
     const { web, container } = await open(
       routes({
