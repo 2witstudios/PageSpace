@@ -6,18 +6,18 @@ import type { SelectedPageInfo } from "@/stores/useMultiSelectStore"
 const h = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
   toast: { error: vi.fn(), success: vi.fn(), loading: vi.fn(() => "toast-id") },
+  store: {
+    drives: [{ id: "d1", name: "Studio", isOwned: true, role: "OWNER" }],
+    fetchDrives: () => undefined,
+    isLoading: false,
+  },
 }))
 
 vi.mock("sonner", () => ({ toast: h.toast }))
 vi.mock("@/lib/auth/auth-fetch", () => ({ fetchWithAuth: h.fetchWithAuth }))
-vi.mock("@/hooks/useDrive", () => {
-  const state = {
-    drives: [{ id: "d1", name: "Studio", isOwned: true, role: "OWNER" }],
-    fetchDrives: () => undefined,
-    isLoading: false,
-  }
-  return { useDriveStore: (selector: (s: typeof state) => unknown) => selector(state) }
-})
+vi.mock("@/hooks/useDrive", () => ({
+  useDriveStore: (selector: (s: typeof h.store) => unknown) => selector(h.store),
+}))
 
 import { MovePageDialog } from "./MovePageDialog"
 import { CopyPageDialog } from "./CopyPageDialog"
@@ -36,7 +36,11 @@ const folderAtTop: SelectedPageInfo[] = [
 
 const okResponse = (body: unknown) => ({ ok: true, json: async () => body })
 
+/** The drive list read again after a change elsewhere: the same drives as new objects, one of them renamed. */
+const readDrivesAgain = () => { h.store.drives = [{ id: "d0", name: "Archive", isOwned: true, role: "OWNER" }, { ...h.store.drives[0], name: "Studio 2" }] }
+
 beforeEach(() => {
+  h.store.drives = [{ id: "d1", name: "Studio", isOwned: true, role: "OWNER" }]
   h.fetchWithAuth.mockReset()
   h.fetchWithAuth.mockImplementation(async (url: string) =>
     url === "/api/pages/tree" ? okResponse({ tree }) : okResponse({})
@@ -77,6 +81,37 @@ describe("MovePageDialog", () => {
       targetDriveId: "d1",
       targetParentId: null,
     })
+  })
+})
+
+describe("a drive that changes while a dialog is open", () => {
+  it("leaves the folder chosen in Move", async () => {
+    const view = render(<MovePageDialog isOpen onClose={vi.fn()} pages={docInLaunch} />)
+    fireEvent.click(await screen.findByText("Research"))
+    readDrivesAgain()
+    view.rerender(<MovePageDialog isOpen onClose={vi.fn()} pages={[...docInLaunch]} />)
+    fireEvent.click(screen.getByRole("button", { name: "Move Page" }))
+    const sent = await waitFor(() => {
+      const call = h.fetchWithAuth.mock.calls.find((c) => c[0] === "/api/pages/bulk-move")
+      if (!call) throw new Error("not sent")
+      return JSON.parse((call[1] as { body: string }).body)
+    })
+    expect(sent).toEqual({ pageIds: ["p1"], targetDriveId: "d1", targetParentId: "research" })
+  })
+
+  it("leaves the folder and Include child pages chosen in Copy", async () => {
+    const view = render(<CopyPageDialog isOpen onClose={vi.fn()} pages={folderAtTop} />)
+    fireEvent.click(await screen.findByText("Research"))
+    fireEvent.click(screen.getByRole("checkbox"))
+    readDrivesAgain()
+    view.rerender(<CopyPageDialog isOpen onClose={vi.fn()} pages={[...folderAtTop]} />)
+    fireEvent.click(screen.getByRole("button", { name: "Copy Page" }))
+    const sent = await waitFor(() => {
+      const call = h.fetchWithAuth.mock.calls.find((c) => c[0] === "/api/pages/bulk-copy")
+      if (!call) throw new Error("not sent")
+      return JSON.parse((call[1] as { body: string }).body)
+    })
+    expect(sent).toMatchObject({ targetDriveId: "d1", targetParentId: "research", includeChildren: false })
   })
 })
 

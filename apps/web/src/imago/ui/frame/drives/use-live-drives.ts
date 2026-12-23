@@ -40,11 +40,7 @@ export function useLiveDrives(): void {
       if (!changesDriveList(payload)) return;
       void mutate(DRIVES);
       clearTimeout(storeRefetch);
-      storeRefetch = setTimeout(() => {
-        const { drives, lastFetched, fetchDrives } = useDriveStore.getState();
-        // Trashed drives only where they already are (the trash screen loads them): not every reader drops them.
-        if (lastFetched > 0) void fetchDrives(drives.some((drive) => drive.isTrashed), true);
-      }, STORE_REFETCH_MS);
+      storeRefetch = setTimeout(() => void useDriveStore.getState().refreshDrives(), STORE_REFETCH_MS);
     };
     for (const event of DRIVE_EVENTS) socket.on(event, refresh);
     return () => {
