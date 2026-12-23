@@ -20,7 +20,10 @@ const mocks = vi.hoisted(() => ({
   insertValues: vi.fn(),
   selectRows: vi.fn(),
   updateSet: vi.fn(),
+  captureMessage: vi.fn(),
 }));
+
+vi.mock('@sentry/nextjs', () => ({ captureMessage: mocks.captureMessage }));
 
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: mocks.auth,
@@ -63,6 +66,7 @@ vi.mock('@pagespace/db/db', () => ({
   },
 }));
 
+import { AgentStripeCustomerRefusedError } from '@pagespace/lib/billing/stripe-customer-eligibility';
 import { AppleVerificationError } from '@pagespace/lib/billing/apple/apple-verify';
 import { POST as postTransaction } from '../transactions/route';
 import { POST as postNotification } from '../notifications/route';
@@ -102,6 +106,15 @@ describe('POST /api/iap/apple/transactions', () => {
       config: { bundleId: 'ai.pagespace.ios', allowSandbox: true, sandboxMaxFundings: 3, sandboxAllowlist: [] },
     }));
     expect(mocks.emitCreditsUpdated).toHaveBeenCalledWith('user_1');
+  });
+
+  it('given a purchase Apple took from an AI agent, still applies it and alerts people', async () => {
+    mocks.applyAppleTransaction.mockResolvedValue({ result: 'applied', kind: 'consumable', subscriptionTier: 'free', agentPurchase: true });
+    expect((await postTransaction(req('/api/iap/apple/transactions', { signedTransaction: JWS }))).status).toBe(200);
+    expect(mocks.captureMessage).toHaveBeenCalledTimes(1);
+    mocks.applyAppleTransaction.mockResolvedValue({ result: 'applied', kind: 'consumable', subscriptionTier: 'free' });
+    await postTransaction(req('/api/iap/apple/transactions', { signedTransaction: JWS }));
+    expect(mocks.captureMessage).toHaveBeenCalledTimes(1);
   });
 
   it('answers 422 with the reason for a refusal, and does not refresh anything', async () => {
@@ -155,6 +168,13 @@ describe('POST /api/iap/apple/notifications', () => {
     expect(mocks.applyAppleNotification).not.toHaveBeenCalled();
   });
 
+  it('given a renewal Apple took from an AI agent, acks it and alerts people', async () => {
+    mocks.verifyNotification.mockResolvedValue({ notificationUUID: 'n-agent', type: 'DID_RENEW', subtype: null, transaction: { transactionId: '2000000000000009' } });
+    mocks.applyAppleNotification.mockResolvedValue({ result: 'applied', kind: 'subscription', subscriptionTier: 'pro', userId: 'agent_1', agentPurchase: true });
+    expect((await postNotification(req('/api/iap/apple/notifications', { signedPayload: JWS }))).status).toBe(200);
+    expect(mocks.captureMessage).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ level: 'error', extra: { transactionId: '2000000000000009' } }));
+  });
+
   it('acks a refusal (a retry cannot change it) and records the reason', async () => {
     mocks.verifyNotification.mockResolvedValue(verified);
     mocks.applyAppleNotification.mockResolvedValue({ result: 'refused', reason: 'account_mismatch' });
@@ -202,6 +222,13 @@ describe('POST /api/iap/apple/account-token', () => {
     mocks.auth.mockResolvedValue({ error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) });
     expect((await postAccountToken(req('/api/iap/apple/account-token', {}))).status).toBe(401);
     expect(mocks.getOrCreateAccountToken).not.toHaveBeenCalled();
+  });
+
+  it('refuses an AI agent, as web checkout does', async () => {
+    mocks.getOrCreateAccountToken.mockRejectedValue(new AgentStripeCustomerRefusedError('agent_1'));
+    const res = await postAccountToken(req('/api/iap/apple/account-token', {}));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Agent accounts are billed through their owner' });
   });
 
   it('is unavailable where billing is off', async () => {

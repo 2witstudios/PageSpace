@@ -41,6 +41,7 @@ import type { SubscriptionTier } from '../subscription-tiers';
 import { ENTITLED_SUBSCRIPTION_STATUSES, deriveTierFromSubscriptions, type PriceTierResolver } from '../subscription-tier-sync';
 import { appleProduct } from './apple-products';
 import { accountTokenForUser, userIdForAccountToken } from './apple-account';
+import { agentPurchaseNeedsPerson, openAgentPurchaseItem } from './apple-agent-purchase';
 import {
   allocateClawback,
   appleSubscriptionStatus,
@@ -78,8 +79,14 @@ export type AppleApplyResult =
       result: 'applied' | 'duplicate';
       kind: 'subscription' | 'consumable' | 'revoked';
       subscriptionTier: SubscriptionTier;
+      agentPurchase?: true;
     }
-  | { result: 'refused'; reason: RefuseReason | 'not_billing' | 'owned_by_another_user' | 'unknown_user' };
+  | {
+      result: 'refused';
+      reason: RefuseReason | 'not_billing' | 'owned_by_another_user' | 'unknown_user';
+      /** An AI agent was charged, and this call opened the Support item about it (apple-agent-purchase). */
+      agentPurchase?: true;
+    };
 
 export interface ApplyAppleTransactionInput {
   userId: string;
@@ -378,7 +385,7 @@ export async function applyAppleTransaction(input: ApplyAppleTransactionInput): 
 
   return db.transaction(async (tx): Promise<AppleApplyResult> => {
     // Shared lock order with the Stripe webhook and the tier reconciler: user, then mirror.
-    const [user] = await tx.select({ id: users.id, subscriptionTier: users.subscriptionTier }).from(users).where(eq(users.id, userId)).for('update');
+    const [user] = await tx.select({ id: users.id, subscriptionTier: users.subscriptionTier, accountType: users.accountType }).from(users).where(eq(users.id, userId)).for('update');
     if (!user) return { result: 'refused', reason: 'unknown_user' };
 
     // Serialize every writer of this subscription — above all two accounts claiming one
@@ -408,7 +415,10 @@ export async function applyAppleTransaction(input: ApplyAppleTransactionInput): 
       // subscription; a notification can never assign one to anybody.
       claimable: !fromNotification && !owned,
     });
-    if (plan.kind === 'refuse') return { result: 'refused', reason: plan.reason };
+    const agentPurchase = user.accountType === 'agent' && agentPurchaseNeedsPerson(facts, plan) && await openAgentPurchaseItem(tx, userId, facts, plan)
+      ? { agentPurchase: true as const }
+      : {};
+    if (plan.kind === 'refuse') return { result: 'refused', reason: plan.reason, ...agentPurchase };
 
     const product = appleProduct(facts.productId);
     const productKind = product?.kind === 'subscription' ? 'subscription' : 'consumable';
@@ -516,7 +526,7 @@ export async function applyAppleTransaction(input: ApplyAppleTransactionInput): 
 
     const subscriptionTier = await writeMergedTier(tx, userId, input.priceTier, now, user.subscriptionTier);
     const kind = plan.kind === 'revoke_subscription' || plan.kind === 'revoke_consumable' ? 'revoked' : productKind;
-    return { result: applied || recorded.isNew ? 'applied' : 'duplicate', kind, subscriptionTier };
+    return { result: applied || recorded.isNew ? 'applied' : 'duplicate', kind, subscriptionTier, ...agentPurchase };
   });
 }
 

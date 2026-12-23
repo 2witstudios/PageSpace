@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { sendVerificationEmail } from '@/lib/auth/send-verification-email';
+import { canSendEmail } from '@pagespace/lib/services/email-service';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { maskEmail } from '@pagespace/lib/audit/mask-email';
@@ -48,6 +49,11 @@ export async function POST(request: Request) {
         { error: 'Email is already verified' },
         { status: 400 }
       );
+    }
+
+    // Never say it was sent where it cannot be (self-hosted, or no mail key).
+    if (!canSendEmail()) {
+      return NextResponse.json({ error: 'This server cannot send email, so it cannot verify your address.' }, { status: 503 });
     }
 
     // Send verification email (token bound to the user's current address;

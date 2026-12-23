@@ -4,6 +4,7 @@
  * exactly once, and a refund takes back exactly what it granted. Every row is deleted.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
+import { randomUUID } from 'crypto';
 import { createId } from '@paralleldrive/cuid2';
 import { db, pool } from '@pagespace/db/db';
 import { and, eq, inArray, like } from '@pagespace/db/operators';
@@ -12,6 +13,8 @@ import { creditLedger } from '@pagespace/db/schema/credits';
 import { wallets, personalRootWalletOf } from '@pagespace/db/schema/wallets';
 import { subscriptions } from '@pagespace/db/schema/subscriptions';
 import { appStoreSubscriptions, appStoreTransactions, appStoreAccounts } from '@pagespace/db/schema/app-store';
+import { agentIdentities } from '@pagespace/db/schema/agent-identities';
+import { contactSubmissions } from '@pagespace/db/schema/contact';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { applyAppleNotification, applyAppleTransaction, type AppleApplyConfig } from '../apple-funding';
@@ -119,6 +122,7 @@ afterEach(async () => {
   if (originalMode === undefined) delete process.env.DEPLOYMENT_MODE;
   else process.env.DEPLOYMENT_MODE = originalMode;
   if (!dbAvailable) return;
+  await db.delete(contactSubmissions).where(like(contactSubmissions.id, `app-store-agent-${txnPrefix}%`));
   await db.delete(appStoreTransactions).where(like(appStoreTransactions.transactionId, `${txnPrefix}%`));
   if (userIds.length > 0) {
     await db.delete(creditLedger).where(inArray(creditLedger.userId, userIds));
@@ -686,6 +690,87 @@ describe('who a transaction belongs to', () => {
     const u = await newUser();
     process.env.DEPLOYMENT_MODE = 'onprem';
     expect(await applyAppleTransaction({ source: 'device', userId: u.id, decoded: packTxn(u.token, 100), priceTier, config })).toEqual({ result: 'refused', reason: 'not_billing' });
+  });
+});
+
+describe('an AI agent account', () => {
+  /** An agent whose App Store token predates the refusal: the only way a purchase can carry one. */
+  async function newAgent(ownerUserId: string | null): Promise<{ id: string; token: string }> {
+    const agent = await factories.createUser({ accountType: 'agent', subscriptionTier: 'free', emailVerified: null });
+    userIds.push(agent.id);
+    await db.insert(agentIdentities).values({ userId: agent.id, secretHash: createId(), secretPrefix: 'ps_agent_', ownerUserId });
+    const token = randomUUID();
+    await db.insert(appStoreAccounts).values({ userId: agent.id, accountToken: token });
+    return { id: agent.id, token };
+  }
+  const supportItems = () => db.select().from(contactSubmissions).where(like(contactSubmissions.id, `app-store-agent-${txnPrefix}%`));
+  const real = { environment: 'Production' as const };
+
+  it('may not start a purchase, claimed or not, even with a token from before; a person may', async () => {
+    const owner = await newUser();
+    for (const agent of [await newAgent(null), await newAgent(owner.id)]) {
+      await expect(getOrCreateAccountToken(agent.id)).rejects.toThrow('Agent accounts are billed through their owner');
+    }
+    await expect(getOrCreateAccountToken(owner.id)).resolves.toBe(owner.token);
+  });
+
+  it('a purchase Apple already took is recorded and credited, and opens one Support item however often it is sent', async () => {
+    const owner = await newUser();
+    for (const agent of [await newAgent(null), await newAgent(owner.id)]) {
+      const decoded = packTxn(agent.token, 100, real);
+      const input = { userId: agent.id, decoded, priceTier, config };
+      const first = await applyAppleTransaction({ ...input, source: 'device' });
+      const again = await applyAppleTransaction({ ...input, source: 'device' });
+      const notified = await applyAppleNotification({
+        notification: { notificationUUID: createId(), type: 'ONE_TIME_CHARGE', subtype: null, transaction: decoded, renewal: null, status: null } as VerifiedNotification,
+        priceTier,
+        config,
+      });
+
+      expect(first).toMatchObject({ result: 'applied', agentPurchase: true });
+      expect(again).not.toHaveProperty('agentPurchase');
+      expect(notified).not.toHaveProperty('agentPurchase');
+      expect((await root(agent.id)).topupRemainingCents).toBeGreaterThan(0);
+      const items = (await supportItems()).filter((item) => item.message.includes(agent.id));
+      expect(items).toHaveLength(1);
+      expect(items[0].resolvedAt).toBeNull();
+      expect(items[0].message).toContain(decoded.transactionId);
+    }
+    const owners = (await supportItems()).map((item) => /Owner: (.*)/.exec(item.message)?.[1]);
+    expect(owners.sort()).toEqual([owner.id, 'not claimed'].sort());
+  });
+
+  it('a renewal that arrives only as a notification is applied and opens its own item', async () => {
+    const agent = await newAgent(null);
+    const originalTransactionId = nextTxnId();
+    const first = subscriptionTxn(agent.token, { ...real, originalTransactionId });
+    await applyAppleTransaction({ userId: agent.id, decoded: first, source: 'device', priceTier, config });
+    const renewal = subscriptionTxn(agent.token, { ...real, originalTransactionId, purchaseDate: Date.now(), expiresDate: Date.now() + 30 * DAY, signedDate: Date.now() + 1000 });
+    const result = await applyAppleNotification({
+      notification: { notificationUUID: createId(), type: 'DID_RENEW', subtype: null, transaction: renewal, renewal: null, status: 1 } as VerifiedNotification,
+      priceTier,
+      config,
+    });
+    expect(result).toMatchObject({ result: 'applied', userId: agent.id, agentPurchase: true });
+    expect(await supportItems()).toHaveLength(2);
+  });
+
+  it('a purchase that cannot be applied still reaches a person', async () => {
+    const agent = await newAgent(null);
+    const decoded = packTxn(agent.token, 100, { ...real, productId: 'ai.pagespace.ios.credits.retired' });
+    expect(await applyAppleTransaction({ userId: agent.id, decoded, source: 'device', priceTier, config })).toEqual({ result: 'refused', reason: 'unknown_product', agentPurchase: true });
+    expect((await supportItems())[0].message).toContain('could not be applied');
+  });
+
+  it('opens nothing for a refund, a Sandbox purchase, somebody else’s purchase, or a person’s', async () => {
+    const agent = await newAgent(null);
+    const person = await newUser();
+    const apply = (userId: string, decoded: DecodedTransactionLike) => applyAppleTransaction({ userId, decoded, source: 'device', priceTier, config });
+    await apply(agent.id, packTxn(agent.token, 100, { ...real, revocationDate: Date.now() }));
+    await apply(agent.id, packTxn(agent.token, 100));
+    await apply(agent.id, packTxn(person.token, 100, real));
+    await apply(person.id, packTxn(person.token, 100, real));
+    expect(await supportItems()).toHaveLength(0);
   });
 });
 

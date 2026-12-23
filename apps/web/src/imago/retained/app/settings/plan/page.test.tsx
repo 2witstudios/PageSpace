@@ -13,6 +13,7 @@ import { fetchWithAuth, post } from '@/lib/auth/auth-fetch';
 const state = vi.hoisted(() => ({
   tier: 'pro' as 'free' | 'pro',
   billingHidden: false,
+  agent: false,
   channel: 'stripe' as 'stripe' | 'apple' | 'none',
   query: '',
   paymentDocument: true,
@@ -44,7 +45,7 @@ vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
     return {
       showBilling: channel === 'stripe',
       hideBilling: channel !== 'stripe',
-      showPurchases: channel !== 'none',
+      showPurchases: channel !== 'none' && !state.agent,
       isReady: true,
       channel,
     };
@@ -145,6 +146,7 @@ beforeEach(() => {
   state.tier = 'pro';
   state.billingHidden = false;
   state.channel = 'stripe';
+  state.agent = false;
   state.query = '';
   state.paymentDocument = true;
   respondWithTier('pro');
@@ -556,6 +558,28 @@ describe('PlanPage (/account/plan)', () => {
       should: 'restore through StoreKit and say there was nothing to restore',
       actual: (await screen.findByText('No purchases to restore.')) !== null && apple.restore.mock.calls.length === 1,
       expected: true,
+    });
+  });
+
+  test('on the Apple channel, an AI agent is offered no subscription but can restore and cancel one', async () => {
+    state.channel = 'apple';
+    state.agent = true;
+    const offers = async (tier: 'free' | 'pro', billingProvider: 'apple' | null) => {
+      fetchMock.mockImplementation(async (url: string) =>
+        ({ ok: true, json: async () => (url === '/api/subscriptions/status' ? { subscriptionTier: tier, billingProvider } : {}) }) as unknown as Response);
+      await renderPlan();
+      const panel = within(await screen.findByTestId('apple-plan-panel'));
+      const shown = ['Subscribe', 'Restore Purchases', 'Manage Subscription'].map((name) => panel.queryByRole('button', { name }) !== null);
+      const price = panel.queryByTestId('apple-plan-price') !== null;
+      cleanup();
+      return [...shown, price];
+    };
+
+    assert({
+      given: 'an agent with no plan, and one Apple already sold a plan to',
+      should: 'offer the first only Restore Purchases, and let the second manage its subscription',
+      actual: [await offers('free', null), await offers('pro', 'apple')],
+      expected: [[false, true, false, false], [false, true, true, true]],
     });
   });
 

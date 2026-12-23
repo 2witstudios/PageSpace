@@ -4,6 +4,7 @@ import { eq } from '@pagespace/db/operators';
 import { appStoreNotifications } from '@pagespace/db/schema/app-store';
 import { getPersonalTierFromPrice } from '@/lib/stripe/price-config';
 import { emitCreditsUpdated } from '@/lib/subscription/credit-balance';
+import { alertAgentPurchase } from '@/lib/iap-server/agent-purchase-alert';
 import { notificationReply, readJwsField, verificationFailureReply } from '@/lib/iap-server/apple-http';
 import { AppleVerificationError, getAppleVerifier } from '@pagespace/lib/billing/apple/apple-verify';
 import { applyAppleNotification } from '@pagespace/lib/billing/apple/apple-funding';
@@ -66,6 +67,7 @@ export async function POST(request: NextRequest) {
       config: { bundleId: config.bundleId, allowSandbox: config.allowSandbox, sandboxMaxFundings: config.sandboxMaxFundings, sandboxAllowlist: config.sandboxAllowlist },
     });
 
+    if ('agentPurchase' in result && result.agentPurchase) alertAgentPurchase({ transactionId: notification.transaction?.transactionId });
     // An unresolved buyer is retried (notificationReply answers 503): record why, but leave
     // it unprocessed so the redelivery applies it instead of being acked as a duplicate.
     const retry = result.result === 'refused' && result.reason === 'unknown_user';
