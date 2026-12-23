@@ -41,7 +41,7 @@ vi.mock('@pagespace/db/operators', () => ({
   or: vi.fn(),
   isNull: vi.fn(),
   not: vi.fn(),
-  sql: vi.fn(),
+  sql: Object.assign(vi.fn(), { param: vi.fn((value: unknown) => value) }),
 }));
 vi.mock('@pagespace/db/schema/core', () => ({
   pages: { id: 'id', driveId: 'driveId', type: 'type', isTrashed: 'isTrashed', title: 'title', parentId: 'parentId' },
@@ -100,7 +100,8 @@ vi.mock('@/lib/auth', () => ({
     const { getDriveIdsForUser } = await import('@pagespace/lib/permissions/permissions');
     return getDriveIdsForUser(credentialActor(auth.userId, null));
   }),
-  getPrincipalBatchPagePermissions: vi.fn(),
+  getPrincipalBatchPagePermissions: vi.fn(async (_auth: unknown, pageIds: string[]) =>
+    new Map(pageIds.map((id) => [id, { canView: true, canEdit: true, canShare: true, canDelete: true }]))),
 }));
 
 import { db } from '@pagespace/db/db';
@@ -656,7 +657,7 @@ describe('GET /api/tasks', () => {
       const request = new Request(`https://example.com/api/tasks?context=user&search=${encodeURIComponent('100% done')}`);
       await GET(request);
 
-      const [, , searchPattern] = vi.mocked(sql).mock.calls[0] as unknown as [unknown, unknown, string];
+      const [, , searchPattern] = vi.mocked(sql).mock.calls.find(([text]) => text.join('').includes('ILIKE')) as unknown as [unknown, unknown, string];
       expect(searchPattern).toBe('%100\\% done%');
     });
   });

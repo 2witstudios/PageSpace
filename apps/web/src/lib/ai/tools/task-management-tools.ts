@@ -7,7 +7,7 @@ import { taskLists, taskItems, taskStatusConfigs } from '@pagespace/db/schema/ta
 import { seedInheritedTaskStatusConfigs } from '@/services/api/task-sync-service';
 import type { ToolExecutionContext } from '../core/types';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
-import { canActorViewPage, canActorAccessDrive } from './actor-permissions';
+import { canActorViewPage, getActorAccessiblePagesInDrive } from './actor-permissions';
 import { canActorEditPage } from './actor-permissions';
 import { PageType } from '@pagespace/lib/utils/enums';
 import {
@@ -641,35 +641,23 @@ This helps agents understand their responsibilities and coordinate work with oth
         const taskListPageInfoMap = new Map(taskListPagesInfo.map(p => [p.id, p]));
         const taskListByPageId = new Map(taskListsInfo.map(tl => [tl.pageId, tl]));
 
-        // Get unique drive IDs from tasks and check permissions
+        // Get the unique drive IDs of the tasks asked for
         const taskDriveIds = [...new Set(
           taskListPageIds
             .map(id => taskListPageInfoMap.get(id)?.driveId)
-            .filter((id): id is string => !!id)
+            .filter((id): id is string => !!id && (!driveId || id === driveId))
         )];
 
-        // Check drive access in parallel for security
-        const driveAccessResults = await Promise.all(
-          taskDriveIds.map(async (taskDriveId) => ({
-            driveId: taskDriveId,
-            hasAccess: await canActorAccessDrive(context as ToolExecutionContext, taskDriveId),
-          }))
+        // The pages the actor can view, one listing per drive
+        const accessiblePages = await Promise.all(
+          taskDriveIds.map((taskDriveId) => getActorAccessiblePagesInDrive(context as ToolExecutionContext, taskDriveId))
         );
+        const accessiblePageIds = new Set(accessiblePages.flat().map(p => p.id));
 
-        const accessibleDriveIds = new Set(
-          driveAccessResults.filter(r => r.hasAccess).map(r => r.driveId)
-        );
-
-        // Filter out tasks with trashed pages, inaccessible drives, and optionally by driveId
+        // Keep tasks whose page and list the actor can view, as GET /api/tasks does
         const matchingTasks = tasks.filter(task => {
-          if (task.page?.isTrashed) return false;
-          const parentId = task.page?.parentId;
-          const taskDriveId = parentId ? taskListPageInfoMap.get(parentId)?.driveId : undefined;
-          // Security: only include tasks from drives the user can access
-          if (taskDriveId && !accessibleDriveIds.has(taskDriveId)) return false;
-          // Optional driveId filter from params
-          if (driveId && taskDriveId !== driveId) return false;
-          return true;
+          if (!task.page?.parentId || task.page.isTrashed) return false;
+          return accessiblePageIds.has(task.page.id) && accessiblePageIds.has(task.page.parentId);
         });
 
         // Decrypt after filtering — none of the filters read PII, so skip crypto work for dropped rows

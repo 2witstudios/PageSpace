@@ -13,7 +13,6 @@ import {
   authenticateRequestWithOptions,
   isAuthError,
   checkMCPDriveScope,
-  isScopedMCPAuth,
   isPrincipalDriveMember,
   getPrincipalDriveIds,
   getPrincipalBatchPagePermissions,
@@ -26,7 +25,7 @@ import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 
 // Page size for the cursor-paged task-list expansion: bounds each pages query
-// regardless of drive-universe size. The scoped-token permission filter runs
+// regardless of drive-universe size. The page-permission filter runs
 // ONCE over the accumulated ids after the loop (see below), not per chunk.
 const TASK_LIST_PAGE_CHUNK = 500;
 
@@ -184,12 +183,12 @@ export async function GET(request: Request) {
       if (chunk.length < TASK_LIST_PAGE_CHUNK) break;
     }
 
-    // Scoped tokens see only the task lists their own role grants view on —
-    // custom roles can restrict visibility per page, not just per drive. One
-    // batch call over all fetched ids: the helper enumerates the token's
-    // accessible pages per allowed drive on every invocation, so filtering per
-    // fetch-chunk would rescan the drive universe once per chunk.
-    if (isScopedMCPAuth(auth) && taskListPageIds.length > 0) {
+    // Every principal sees only the pages it can view: pages can be private or
+    // restricted by a custom role, not just per drive. One batch call over all
+    // fetched ids: for a scoped token the helper enumerates the accessible pages
+    // per allowed drive on every invocation, so filtering per fetch-chunk would
+    // rescan the drive universe once per chunk.
+    if (taskListPageIds.length > 0) {
       const pagePerms = await getPrincipalBatchPagePermissions(auth, taskListPageIds);
       taskListPageIds = taskListPageIds.filter(id => pagePerms.get(id)?.canView);
     }
@@ -206,12 +205,16 @@ export async function GET(request: Request) {
       });
     }
 
-    // Subquery: task pages that are non-trashed TASK_LIST children of accessible list pages
+    // Subquery: task pages that are non-trashed TASK_LIST children of accessible list pages.
+    // A task page is a TASK_LIST itself, so the filtered ids answer for it too: a task shows
+    // when both its page and its list can be opened, as task relationships and the task header
+    // decide, whoever it is assigned to. One array parameter, so binds stay ~1 per list.
     const validTaskPageSubquery = db
       .select({ id: pages.id })
       .from(pages)
       .where(and(
         inArray(pages.parentId, taskListPageIds),
+        sql`${pages.id} = ANY(${sql.param(taskListPageIds)}::text[])`,
         eq(pages.type, 'TASK_LIST'),
         eq(pages.isTrashed, false),
       ));
