@@ -19,7 +19,7 @@ import { hashToken, getTokenPrefix } from '@pagespace/lib/auth/token-utils';
  *
  * CI's web runs WITHOUT the runtime IMAGO_ENABLED, so every destination below is the classic one
  * (/dashboard/…, /settings/notifications): the v3 look must never send anyone to an /imago that
- * the deployment does not serve (tenants run this same image without Imago). The /dashboard →
+ * the deployment does not serve (every deployment runs this same image, and some keep Imago off). The /dashboard →
  * /imago forwarding itself (IMX-1.3) is proved by the middleware's unit tests, not here: turning
  * IMAGO_ENABLED on for this job's web would move every classic spec in the run onto Imago.
  *
