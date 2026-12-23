@@ -112,9 +112,10 @@ function copyStaticAssets(outputPath: string): void {
 // document (non-RSC) request to an Imago page that render throws on the server (a 500).
 // Middleware and headers() never see the flight headers, so such a request is rewritten to
 // a 404 route instead. Rewrites run after middleware, so the gates still apply. The
-// router's own prefetches send RSC: 1. `:path*` covers bare /imago.
+// router's own prefetches send RSC: 1. `:path*` covers the bare address. The names are Imago's
+// home and IMAGO_FIXED_ROUTES, as in middleware's matcher (imago/middleware.test.ts checks both).
 const IMAGO_PREFETCH_DOCUMENT_REWRITE = {
-  source: "/imago/:path*",
+  source: "/(d|account|c|dm|notifications|orgs|p)/:path*",
   has: [{ type: "header" as const, key: "next-router-prefetch", value: "1" }],
   missing: [{ type: "header" as const, key: "rsc", value: "1" }],
   destination: "/api/prefetch-document",
@@ -228,16 +229,6 @@ export const nextConfig: NextConfig = {
     }
 
     return config;
-  },
-  async redirects() {
-    return [
-      { source: '/dashboard/inbox/channel/:pageId', destination: '/dashboard/channels/:pageId', permanent: false },
-      { source: '/dashboard/inbox/dm/:conversationId', destination: '/dashboard/dms/:conversationId', permanent: false },
-      { source: '/dashboard/messages/:conversationId', destination: '/dashboard/dms/:conversationId', permanent: false },
-      { source: '/dashboard/inbox/new', destination: '/dashboard/dms/new', permanent: false },
-      { source: '/dashboard/inbox', destination: '/dashboard/dms', permanent: false },
-      { source: '/dashboard/:driveId/inbox', destination: '/dashboard/:driveId/channels', permanent: false },
-    ];
   },
   async rewrites() {
     // beforeFiles: /.well-known/* must be rewritten BEFORE Next's filesystem +

@@ -8,7 +8,6 @@ import type { UiState } from '../../store/state';
 import type { Stage } from '../stage/stage';
 import { useRouteAddress } from '../drives/use-section-scope';
 import { useHomeDriveId } from '../drives/home-drive-context';
-import { IMAGO_BASE_PATH } from '@/imago/routing/base-path';
 import { closeOtherTabs, closeTabsToRight, moveTab, pinTab, unpinTab, type Closed } from './tabs-menu-model';
 import { closeTab, createTabId, imagoPathOf, popDirection, sectionPath, serializeTabs, tabsStorageKey, type Tab } from './tabs-model';
 
@@ -98,7 +97,7 @@ export function useOpenTabs(stage: Stage, driveKey: string): OpenTabs & TabArran
 
   useEffect(() => {
     const onPopState = () => {
-      popped.current = { path: imagoPathOf(window.location.href, window.location.origin, IMAGO_BASE_PATH), index: historyIndex() };
+      popped.current = { path: imagoPathOf(window.location.href, window.location.origin), index: historyIndex() };
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);

@@ -305,7 +305,7 @@ const eslintConfig = [
   // stylesheet and its own rules.
   {
     files: imagoFiles("**/*.{ts,tsx}"),
-    // The wrappers themselves, and the one redirect that leaves /imago (to sign-in).
+    // The wrappers themselves, and the one redirect that leaves Imago (to sign-in).
     ignores: ["src/imago/routing/**", "src/imago/lib/auth/get-viewer.ts"],
     rules: {
       "no-restricted-imports": [
@@ -322,13 +322,13 @@ const eslintConfig = [
             {
               name: "next/link",
               message:
-                "Imago's hrefs are relative to /imago: use @/imago/routing/link, which adds the mount point.",
+                "Imago's hrefs are its own paths (/<drive>/files): use @/imago/routing/link, which writes the browser address (/d/<drive>/files).",
             },
             {
               name: "next/navigation",
               importNames: ["useRouter", "usePathname", "redirect", "permanentRedirect"],
               message:
-                "Imago's paths are relative to /imago: use @/imago/routing/navigation (hooks) or @/imago/routing/redirect.",
+                "Imago's paths are its own (/<drive>/files, not /d/<drive>/files): use @/imago/routing/navigation (hooks) or @/imago/routing/redirect.",
             },
           ],
         },
@@ -434,8 +434,7 @@ const eslintConfig = [
       "src/lib/well-known/rewrites.ts",
       "src/lib/security/edge-client-ip.ts",
       "src/lib/auth/native-shell.ts",
-      "src/lib/imago/dashboard-redirect.ts",
-      "src/imago/routing/base-path.ts",
+      "src/lib/imago/page-redirect.ts",
       "src/imago/lib/auth/sign-in-url.ts",
     ],
     rules: {
@@ -470,8 +469,8 @@ const eslintConfig = [
               // middleware.ts / security-headers.ts read to recognise a
               // preview host — preview-host (string functions only) and
               // dev-preview-env (process.env reads only; no logger, no db) —
-              // and imago/imago-routes (the classic→Imago route map and the
-              // runtime IMAGO_ENABLED read; no imports at all),
+              // and imago/imago-routes (Imago's addresses and where the
+              // old ones moved; no imports at all),
               // and security/storage-csp-sources (string functions only).
               // Anything new added here must stay import-free of Node APIs;
               // next.config.ts's edgeNodeOnlyGuard is the build-time backstop.

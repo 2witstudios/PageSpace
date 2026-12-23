@@ -4,7 +4,7 @@ import { API_CONTRACT_VERSION } from '@pagespace/lib/api-contract-version';
 import { isDevPreviewEnabled, resolveDevPreviewApex } from '@pagespace/lib/services/sandbox/preview/dev-preview-env';
 import { storageCspSources } from '@pagespace/lib/security/storage-csp-sources';
 import { previewFrameSrcEntry } from '@pagespace/lib/services/sandbox/preview/preview-host';
-import { withoutBasePath } from '@/imago/routing/base-path';
+import { imagoPathAt } from '@pagespace/lib/imago/imago-routes';
 import { HANDOFF_BRIDGE_ROUTE_PATHS } from '@/app/api/auth/_shared/handoffBridgeRoutes';
 
 export const NONCE_HEADER = 'x-nonce';
@@ -369,29 +369,27 @@ export const APP_ROUTER_ROUTE_PATH = '/api/app-hosting/router';
 export const routeOwnsItsOwnCsp = (pathname: string): boolean =>
   isHandoffBridgeRoute(pathname) || pathname === APP_ROUTER_ROUTE_PATH;
 
-/** Imago's pages that mount Stripe's frames, mount-relative and path-exact. */
+/** Imago's pages that mount Stripe's frames, as its own paths and path-exact. */
 const IMAGO_STRIPE_ROUTES: readonly RegExp[] = [
   /^\/account\/(?:billing|plan|organizations)$/,
   /^\/orgs\/[^/]+\/settings\/billing$/,
 ];
 
-const isImagoStripeRoute = (pathname: string): boolean => {
-  const imagoPathname = withoutBasePath(pathname);
-  return imagoPathname !== null && IMAGO_STRIPE_ROUTES.some((route) => route.test(imagoPathname));
-};
-
 /**
- * Routes that skip COEP: the Stripe checkout pages (plan, billing), the org Payment Element routes
- * (path-exact, isPaymentElementRoute: Settings for create-organization, an org's Plan & seats for
- * Reactivate), Imago's equivalents of those (only where Stripe is used), and auth.
+ * Routes that skip COEP: auth, Imago's Stripe pages (only where Stripe is used), and classic's
+ * (plan, billing, and Settings for create-organization).
  */
-export const shouldDisableCOEP = (pathname: string): boolean =>
-  pathname.startsWith('/settings/plan') ||
-  pathname.startsWith('/settings/billing') ||
-  isPaymentElementRoute(pathname) ||
-  (IS_CLOUD && isImagoStripeRoute(pathname)) ||
-  pathname === '/auth' ||
-  pathname.startsWith('/auth/');
+export const shouldDisableCOEP = (pathname: string): boolean => {
+  const imagoPathname = imagoPathAt(pathname);
+  if (imagoPathname !== null) return IS_CLOUD && IMAGO_STRIPE_ROUTES.some((route) => route.test(imagoPathname));
+  return (
+    pathname.startsWith('/settings/plan') ||
+    pathname.startsWith('/settings/billing') ||
+    isPaymentElementRoute(pathname) ||
+    pathname === '/auth' ||
+    pathname.startsWith('/auth/')
+  );
+};
 
 type CreateSecureResponseOptions = {
   isAPIRoute?: boolean;

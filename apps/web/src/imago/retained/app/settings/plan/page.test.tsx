@@ -383,7 +383,7 @@ describe('PlanPage (/account/plan)', () => {
           usable: screen.getByRole('button', { name: 'Upgrade to Pro' }).hasAttribute('disabled') === false,
         },
         expected: {
-          opened: [['/imago/account/plan?upgrade=pro&promo=SAVE20']],
+          opened: [['/account/plan?upgrade=pro&promo=SAVE20']],
           posts: ['/api/stripe/validate-promo-code'],
           usable: true,
         },

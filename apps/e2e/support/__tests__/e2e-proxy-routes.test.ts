@@ -10,7 +10,7 @@ const targets = { web: new URL('http://127.0.0.1:3100'), realtime: new URL('http
 
 describe('targetFor', () => {
   it('sends Imago, sign-in, the API and everything else to web, which serves them all', () => {
-    for (const url of ['/', undefined, '/imago', '/imago/drive-1/files?x=1', '/auth/signin?next=%2Fimago', '/api/auth/csrf']) {
+    for (const url of ['/', undefined, '/d', '/d/drive-1/files?x=1', '/auth/signin?next=%2Fd', '/api/auth/csrf']) {
       expect(targetFor(url, targets)).toBe(targets.web);
     }
   });

@@ -6,7 +6,7 @@ vi.mock('@/lib/auth/auth-fetch', () => ({ post, fetchJSON: vi.fn() }));
 
 import { completeEmailedReauthentication, REAUTH_RETURN_PATH } from '../session-reauthentication';
 import { isSafeNextPath, SIGNIN_NEXT_ALLOWED_PREFIXES } from '../url-utils';
-import { REAUTHENTICATE_PATH } from '@/lib/imago/dashboard-redirect';
+import { REAUTHENTICATE_PATH } from '@/lib/imago/page-redirect';
 
 beforeEach(() => {
   vi.clearAllMocks();

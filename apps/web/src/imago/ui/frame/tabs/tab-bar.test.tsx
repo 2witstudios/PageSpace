@@ -27,7 +27,7 @@ const PAGES: Readonly<Record<string, unknown>> = {
 const client = createApiClient({
   fetch: async (input) => Response.json(PAGES[new URL(input, 'http://x').pathname] ?? {}, { status: 200 }),
   navigate: () => {},
-  location: () => ({ pathname: '/imago/d1' }),
+  location: () => ({ pathname: '/d/d1' }),
   refreshSession: async () => false,
 });
 
@@ -59,7 +59,7 @@ describe('TabBar (IMC-1.5)', () => {
     const refusing = createApiClient({
       fetch: async (input) => (input.includes('gone') ? Response.json({ error: 'Forbidden' }, { status: 403 }) : Response.json(PAGES['/api/pages/plan'])),
       navigate: () => {},
-      location: () => ({ pathname: '/imago/d1' }),
+      location: () => ({ pathname: '/d/d1' }),
       refreshSession: async () => false,
     });
     const root = mount(
@@ -75,7 +75,7 @@ describe('TabBar (IMC-1.5)', () => {
     window.localStorage.removeItem(tabsStorageKey('d1'));
     const root = render();
     const anchor = document.createElement('a');
-    anchor.href = '/imago/d2/files/pricing?scope=all';
+    anchor.href = '/d/d2/files/pricing?scope=all';
     document.body.append(anchor);
     act(() => {
       anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
@@ -200,7 +200,7 @@ describe('TabBar (IMC-1.5)', () => {
       if (tabs(root).length !== 3) throw new Error('tabs not loaded');
     });
     const link = document.createElement('a');
-    link.href = '/imago/d1/files/notes';
+    link.href = '/d/d1/files/notes';
     document.body.append(link);
     const event = new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
     act(() => {

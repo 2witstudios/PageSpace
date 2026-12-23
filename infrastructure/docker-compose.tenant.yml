@@ -204,9 +204,6 @@ services:
       SENTRY_DSN: ${SENTRY_DSN:-}
       DEPLOYMENT_MODE: tenant
       NEXT_PUBLIC_DEPLOYMENT_MODE: tenant
-      # Imago, served at /imago by this image (IMX-3.10). Read per request: 'true' also redirects
-      # signed-in /dashboard page loads to it; IMAGO_ENABLED=false in .env keeps classic.
-      IMAGO_ENABLED: ${IMAGO_ENABLED:-true}
       DATABASE_URL: postgresql://${POSTGRES_USER:-pagespace}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-pagespace}
       ADMIN_DATABASE_URL: postgresql://admin_app_user:${ADMIN_APP_PASSWORD:?ADMIN_APP/PROCESSOR/READER_PASSWORD missing from .env - see infrastructure/UPGRADE.md (Phase 2 admin login users)}@postgres-admin:5432/${ADMIN_POSTGRES_DB:-pagespace_admin}
       ADMIN_ERASER_DATABASE_URL: postgresql://admin_gdpr_eraser_user:${ADMIN_ERASER_PASSWORD:?ADMIN_ERASER_PASSWORD missing from .env - see infrastructure/UPGRADE.md (Phase 2 GDPR eraser login user)}@postgres-admin:5432/${ADMIN_POSTGRES_DB:-pagespace_admin}

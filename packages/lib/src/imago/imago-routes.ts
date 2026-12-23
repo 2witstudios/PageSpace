@@ -1,26 +1,58 @@
 // Edge-safe leaf (no imports): apps/web's middleware imports it, so it must
 // never pull in Node-only code.
 
-/** Where Imago is served on PageSpace's own origin (the route folder apps/web/src/app/(imago)/imago). */
-export const IMAGO_BASE_PATH = '/imago';
+/**
+ * Imago's home, at the root of PageSpace's own origin. `/` is the marketing site's. A drive
+ * lives under it (/d/<drive>/…), so no drive id can take the name of a fixed area.
+ */
+export const IMAGO_HOME_PATH = '/d';
+
+/**
+ * Imago's areas that belong to no drive, each at the root under its own name. The one list:
+ * the routing module, the redirect map, the sign-in allow-list, the stage and web's middleware
+ * matcher all go by it, and a test holds it to the route folders in apps/web/src/app/(imago).
+ */
+export const IMAGO_FIXED_ROUTES = ['account', 'c', 'dm', 'notifications', 'orgs', 'p'] as const;
+
+const FIXED: ReadonlySet<string> = new Set(IMAGO_FIXED_ROUTES);
+
+const firstSegment = (path: string): string => path.split('/', 2)[1] ?? '';
+
+/** A rooted path on this origin; `//host` is another origin, not a path. */
+const isRooted = (href: string): boolean => href.startsWith('/') && !href.startsWith('//');
+
+/**
+ * The browser address of one of Imago's own paths, query and hash kept. Imago's code writes its
+ * routes without the drives' prefix: '/' is home, '/<drive>/files' a drive's files, '/dm' the
+ * messages. So '/' → '/d', '/d1/files?x=1' → '/d/d1/files?x=1', '/dm' → '/dm'. Anything that is
+ * not a rooted path (an absolute URL, a bare '?query' or '#hash') is returned as written.
+ */
+export function imagoAddress(href: string): string {
+  if (!isRooted(href)) return href;
+  const suffixAt = href.search(/[?#]/);
+  const path = suffixAt === -1 ? href : href.slice(0, suffixAt);
+  const suffix = suffixAt === -1 ? '' : href.slice(suffixAt);
+  if (path === '/') return `${IMAGO_HOME_PATH}${suffix}`;
+  return FIXED.has(firstSegment(path)) ? href : `${IMAGO_HOME_PATH}${href}`;
+}
+
+/**
+ * The inverse: Imago's own path for a browser pathname, or null when the address is not one of
+ * Imago's. /d/<fixed name> is null too: it names no drive, and reading it as the fixed area
+ * would give one screen two addresses.
+ */
+export function imagoPathAt(pathname: string): string | null {
+  if (pathname === IMAGO_HOME_PATH) return '/';
+  if (!pathname.startsWith(`${IMAGO_HOME_PATH}/`)) return FIXED.has(firstSegment(pathname)) ? pathname : null;
+  const path = pathname.slice(IMAGO_HOME_PATH.length);
+  return isRooted(path) && !FIXED.has(firstSegment(path)) ? path : null;
+}
+
+/** Where Imago lived before it moved to the root. */
+const OLD_IMAGO_PATH = '/imago';
 
 /** Classic's signed-in home. */
 export const CLASSIC_HOME_PATH = '/dashboard';
-
-/** The runtime environment Imago's availability is read from. */
-export type ImagoEnv = { readonly IMAGO_ENABLED?: string | undefined };
-
-/**
- * Whether this deployment serves Imago, read from the runtime `IMAGO_ENABLED`
- * (only the exact value "true"). It is a runtime flag, never a build-time one:
- * every deployment runs the same web image and any of them can turn Imago off,
- * so only the process environment can say whether /imago exists here. The default
- * reads `process.env.IMAGO_ENABLED` by its literal name, which is what lets
- * Next expose it to the edge middleware at runtime.
- */
-export function isImagoServed(env: ImagoEnv = { IMAGO_ENABLED: process.env.IMAGO_ENABLED }): boolean {
-  return env.IMAGO_ENABLED === 'true';
-}
 
 /** Cross-drive sections under /dashboard/<section>, each a page of Imago's account area. */
 const ACCOUNT_SECTIONS: ReadonlyMap<string, string> = new Map([
@@ -34,6 +66,9 @@ const ACCOUNT_SECTIONS: ReadonlyMap<string, string> = new Map([
   ['storage', 'storage'],
   ['drives', 'drives'],
 ]);
+
+/** /dashboard/<name>: classic's messages, and the names they had before `dms`. */
+const CLASSIC_MESSAGES: ReadonlySet<string> = new Set(['dms', 'messages', 'inbox']);
 
 /** A drive's single-screen tools: Imago opens their screen at /<drive>/<tool>/view. */
 const SCREEN_TOOLS: ReadonlySet<string> = new Set(['calendar', 'workflows', 'activity', 'trash']);
@@ -78,9 +113,9 @@ const GLOBAL_CONVERSATION_PARAMS: readonly string[] = [CONVERSATION_PARAM, 'mess
 export const isPlainId = (id: string | null | undefined): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
 const isChatHome = (segments: readonly string[]): boolean =>
   segments.length === 0 ||
-  (segments.length === 1 && isPlainSegment(segments[0]) && segments[0] !== 'dms' && !ACCOUNT_SECTIONS.has(segments[0]));
+  (segments.length === 1 && isPlainSegment(segments[0]) && !CLASSIC_MESSAGES.has(segments[0]) && !ACCOUNT_SECTIONS.has(segments[0]));
 
-/** Imago's address, without /imago, for a conversation known only by its id; null when that is no id. */
+/** Imago's own path for a conversation known only by its id; null when that is no id. */
 export const imagoConversationPath = (conversationId: string | null): string | null =>
   isPlainId(conversationId) ? `/c/${conversationId}` : null;
 const isAgentsConsole = (segments: readonly string[]): boolean =>
@@ -101,15 +136,21 @@ const isComputerLink = (segments: readonly string[], params: URLSearchParams): b
 const isPlainSegment = (segment: string): boolean =>
   segment.length > 0 && segment !== '.' && segment !== '..';
 
-/** The Imago path, basePath-relative, for classic /dashboard segments; null when there is no such page. */
+/** Imago's own path for classic /dashboard segments; null when there is no such page. */
 function dashboardRoute(segments: readonly string[]): string | null {
   if (!segments.every(isPlainSegment)) return null;
   const [first, second, third, ...rest] = segments;
   if (first === undefined) return '';
 
-  if (first === 'dms') {
+  if (first === 'dms' || first === 'messages') {
     if (third !== undefined) return null;
     return second === undefined ? '/dm' : `/dm/${second}`;
+  }
+  if (first === 'inbox') {
+    if (second === undefined) return '/dm';
+    if (second === 'new') return third === undefined ? '/dm/new' : null;
+    if (third === undefined || rest.length > 0) return null;
+    return second === 'channel' ? `/p/${third}` : second === 'dm' ? `/dm/${third}` : null;
   }
   if (first === 'channels' && second !== undefined) {
     return third === undefined ? `/p/${second}` : null;
@@ -119,10 +160,13 @@ function dashboardRoute(segments: readonly string[]): string | null {
     return second === undefined ? `/account/${accountSection}` : null;
   }
 
-  // Everything else is a drive: /dashboard/<driveId>/…
+  // Everything else is a drive: /dashboard/<driveId>/… A fixed area's name is no drive's id.
+  if (FIXED.has(first)) return null;
   const drive = `/${first}`;
   if (second === undefined) return drive;
   switch (second) {
+    case 'inbox':
+      return third === undefined ? `${drive}/messages` : null;
     case 'channels':
       if (third === undefined) return `${drive}/messages`;
       return rest.length === 0 ? `${drive}/messages/${third}` : null;
@@ -157,7 +201,7 @@ function dashboardRoute(segments: readonly string[]): string | null {
   }
 }
 
-/** The Imago path for classic /settings segments; null when there is no such page. */
+/** Imago's own path for classic /settings segments; null when there is no such page. */
 function settingsRoute(segments: readonly string[]): string | null {
   if (!segments.every(isPlainSegment)) return null;
   if (segments.length === 0) return '/account';
@@ -170,7 +214,7 @@ function settingsRoute(segments: readonly string[]): string | null {
   return isSnapshot || isPairing ? `/account/${page}` : null;
 }
 
-/** The Imago path for classic /orgs segments; null when there is no such page. */
+/** Imago's own path for /orgs segments; null when there is no such page. Classic had the same addresses. */
 function orgsRoute(segments: readonly string[]): string | null {
   if (!segments.every(isPlainSegment)) return null;
   const [org, section, page, ...rest] = segments;
@@ -190,12 +234,6 @@ const CLASSIC_AREAS: readonly ClassicArea[] = [
   { root: '/orgs', route: orgsRoute },
 ];
 
-/** Classic pages that stand alone: nothing lives under them. */
-const CLASSIC_PAGES: ReadonlyMap<string, string> = new Map([
-  ['/account', '/account/profile'],
-  ['/notifications', '/notifications'],
-]);
-
 /** /dashboard/<drive>/<file>/view is a route handler that serves a file's bytes, never a page. `tasks` is a tool, not a file. */
 const FILE_VIEW_PATH = /^\/dashboard\/[^/]+\/(?!tasks\/)[^/]+\/view\/?$/;
 
@@ -206,32 +244,44 @@ function nearestRoute(area: ClassicArea, segments: readonly string[]): string {
   return segments.length === 0 ? '' : nearestRoute(area, segments.slice(0, -1));
 }
 
+/** The path without empty or dot segments, so nothing built from it can start with `//`. */
+const plainSegments = (path: string): readonly string[] => path.split('/').filter(isPlainSegment);
+
 /**
- * The Imago URL for any page of the classic UI, with its query string kept: its own
- * screen, or the nearest one when the path has none. Null only when the path is not a
- * classic page, so a caller never has a reason to stay on classic (IMX-4.5). The inverse
- * of Imago's `classicPathname` (apps/web/src/imago/retained-adapters/navigation.ts).
+ * Where an address that has moved is now, with its query string kept: the one map for /imago,
+ * /dashboard, /settings and the /orgs addresses that have no page. The screen's own address, or
+ * the nearest one when it has none, in a single step: the answer is never itself an address
+ * that has moved. Null when the address has not moved, so a caller can redirect whenever it
+ * gets an answer. The inverse of Imago's `classicPathname`
+ * (apps/web/src/imago/retained-adapters/navigation.ts).
  *
- * Pure. `search` is the raw query string, with or without its leading `?`.
- * The result always starts with `/imago`, so it can never leave the origin.
+ * Pure. `search` is the raw query string, with or without its leading `?`. The result always
+ * starts with /d or a fixed area, so it can never leave the origin.
  */
-export function imagoPathForClassic(pathname: string, search = ''): string | null {
+export function movedAddress(pathname: string, search = ''): string | null {
   const query = search.startsWith('?') ? search.slice(1) : search;
-  const withQuery = (route: string, kept = query): string => `${IMAGO_BASE_PATH}${route}${kept ? `?${kept}` : ''}`;
+  const withQuery = (path: string, kept = query): string => `${imagoAddress(path || '/')}${kept ? `?${kept}` : ''}`;
+
+  if (pathname === OLD_IMAGO_PATH || pathname.startsWith(`${OLD_IMAGO_PATH}/`)) {
+    const path = `/${plainSegments(pathname.slice(OLD_IMAGO_PATH.length)).join('/')}`;
+    return movedAddress(path, query) ?? withQuery(path);
+  }
 
   const path = pathname.length > 1 ? pathname.replace(/\/$/, '') : pathname;
-  const page = CLASSIC_PAGES.get(path);
-  if (page !== undefined) return withQuery(page);
   if (FILE_VIEW_PATH.test(pathname)) return null;
   const area = CLASSIC_AREAS.find(({ root }) => path === root || path.startsWith(`${root}/`));
   if (area === undefined) return null;
 
   const segments = path === area.root ? [] : path.slice(area.root.length + 1).split('/');
-  const params = new URLSearchParams(query);
-  if (area.root === '/settings' && segments.length === 0 && params.get('createOrg') === '1') {
-    return withQuery('/account/organizations');
+  if (area.root === '/orgs') {
+    const route = nearestRoute(area, segments);
+    return route === path ? null : withQuery(route);
   }
-  if (area.root !== CLASSIC_HOME_PATH) return withQuery(nearestRoute(area, segments));
+  const params = new URLSearchParams(query);
+  if (area.root === '/settings') {
+    const opensOrganizations = segments.length === 0 && params.get('createOrg') === '1';
+    return withQuery(opensOrganizations ? '/account/organizations' : nearestRoute(area, segments));
+  }
   if (isComputerLink(segments, params)) return withQuery(COMPUTER_ROUTE);
   const conversation = isChatHome(segments) ? imagoConversationPath(params.get(CONVERSATION_PARAM)) : null;
   if (conversation !== null) return withQuery(conversation, isPlainId(segments[0]) ? `drive=${segments[0]}` : '');

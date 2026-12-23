@@ -29,7 +29,7 @@ export default function NotFoundPage() {
         <CardContent className="space-y-4">
           <div className="grid grid-cols-2 gap-2">
             <Button variant="default" asChild className="w-full">
-              <Link href="/dashboard">
+              <Link href="/d">
                 <Home className="w-4 h-4 mr-2" />
                 Go to Dashboard
               </Link>

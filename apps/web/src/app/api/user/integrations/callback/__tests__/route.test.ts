@@ -107,7 +107,7 @@ import { builtinProviders } from '@pagespace/lib/integrations/providers/builtin-
 
 // Test fixtures
 const BASE_URL = 'http://localhost:3000';
-const DEFAULT_RETURN = '/settings/integrations';
+const DEFAULT_RETURN = '/account/integrations';
 
 const mockProvider = {
   id: 'provider-1',
@@ -129,7 +129,7 @@ const mockStateData = {
   userId: 'user-123',
   providerId: 'provider-1',
   name: 'My GitHub',
-  returnUrl: '/settings/integrations',
+  returnUrl: '/account/integrations',
   timestamp: Date.now(),
 };
 
@@ -478,7 +478,7 @@ describe('GET /api/user/integrations/callback', () => {
 
       expect(response.status).toBe(307);
       const url = getRedirectUrl(response);
-      expect(url.pathname).toBe('/settings/integrations');
+      expect(url.pathname).toBe('/account/integrations');
       expect(url.searchParams.get('connected')).toBe('true');
     });
   });
@@ -547,13 +547,13 @@ describe('GET /api/user/integrations/callback', () => {
     it('uses safe relative returnUrl from state', async () => {
       mockVerifySignedState.mockReturnValueOnce({
         ...mockStateData,
-        returnUrl: '/settings/integrations/github',
+        returnUrl: '/account/integrations/github',
       });
       const request = createCallbackRequest({ code: 'auth-code', state: 'valid-state' });
       const response = await GET(request);
 
       const url = getRedirectUrl(response);
-      expect(url.pathname).toBe('/settings/integrations/github');
+      expect(url.pathname).toBe('/account/integrations/github');
     });
 
     it('falls back to default for unsafe returnUrl', async () => {

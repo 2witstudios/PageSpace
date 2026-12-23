@@ -307,14 +307,14 @@ export async function POST(req: Request) {
       inviteResult?.orgLandingPath
         ? inviteResult.orgLandingPath
         : inviteResult?.kind === 'connection'
-        ? '/dashboard/connections?connection_requested=1'
+        ? '/account/connections?connection_requested=1'
         : inviteResult?.kind === 'page' && invitedDriveId && inviteResult.invitedPageId
-          ? `/dashboard/${invitedDriveId}/pages/${inviteResult.invitedPageId}?invited=1`
+          ? `/d/${invitedDriveId}/files/${inviteResult.invitedPageId}?invited=1`
           : invitedDriveId
-            ? `/dashboard/${invitedDriveId}?invited=1`
+            ? `/d/${invitedDriveId}?invited=1`
             : inviteError
-              ? `/dashboard?inviteError=${inviteError}`
-              : '/dashboard';
+              ? `/d?inviteError=${inviteError}`
+              : '/d';
 
     // Track successful passkey login
     trackAuthEvent(userId, 'passkey_login', {

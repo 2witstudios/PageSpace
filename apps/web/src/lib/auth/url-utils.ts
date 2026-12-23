@@ -1,3 +1,5 @@
+import { IMAGO_FIXED_ROUTES, IMAGO_HOME_PATH } from '@pagespace/lib/imago/imago-routes';
+
 function containsProtocol(s: string): boolean {
   for (let i = 1; i < s.length; i++) {
     if (s[i] === ':') {
@@ -30,7 +32,7 @@ function containsProtocol(s: string): boolean {
  * value can never become a scheme or authority.
  */
 export function isSafeReturnUrl(url: string | undefined): boolean {
-  if (!url) return true; // undefined/empty falls back to /dashboard
+  if (!url) return true; // undefined/empty falls back to home
   if (!url.startsWith('/')) return false;
   if (url.startsWith('//') || url.startsWith('/\\')) return false;
 
@@ -73,21 +75,24 @@ export function isSafeReturnUrl(url: string | undefined): boolean {
  * here would re-introduce the URL-fragility this allowlist was designed to
  * mitigate.
  *
- * `/imago` is Imago (src/app/(imago)); it sends signed-out users to `/auth/signin?next=/imago/…`.
+ * The app's own addresses (`/d` and the fixed names) come from the one list of its routes, so a
+ * new area is allowed here as soon as it has an address. `/dashboard` and `/imago` are its old
+ * addresses: links to them still sign a person in, and then move.
  */
-export const SIGNIN_NEXT_ALLOWED_PREFIXES = [
+export const SIGNIN_NEXT_ALLOWED_PREFIXES: readonly string[] = [
+  IMAGO_HOME_PATH,
+  ...IMAGO_FIXED_ROUTES.map((name) => `/${name}`),
   '/dashboard',
-  '/account',
+  '/imago',
   '/s/',
   '/oauth/consent',
   '/activate',
   // The agent claim screen (ADR 0008, Phase 4): a signed-out human following an
   // agent's verification_uri_complete must land back on it after signing in.
   '/claim',
-  '/imago',
   // Where the emailed step-up link lands to confirm the current session (D-OW-45).
   '/auth/reauthenticate',
-] as const;
+];
 
 /**
  * Validates that a `next=` redirect target is both same-origin (composed via

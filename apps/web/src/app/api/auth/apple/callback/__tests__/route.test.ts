@@ -312,7 +312,7 @@ describe('POST /api/auth/apple/callback', () => {
 
   describe('missing id_token', () => {
     it('rejects when id_token is missing', async () => {
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({ state });
       const response = await POST(request);
 
@@ -324,7 +324,7 @@ describe('POST /api/auth/apple/callback', () => {
 
   describe('state parameter parsing', () => {
     it('parses valid signed state', async () => {
-      const state = createSignedState({ returnUrl: '/settings', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/account', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -334,7 +334,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       expect(response.status).toBe(307);
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/settings');
+      expect(location).toContain('/account');
     });
 
     it('rejects state with invalid signature', async () => {
@@ -401,7 +401,7 @@ describe('POST /api/auth/apple/callback', () => {
 
     it('extracts deviceId and deviceName from valid state', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'dev-abc',
         deviceName: 'My Mac',
@@ -435,7 +435,7 @@ describe('POST /api/auth/apple/callback', () => {
       const response = await POST(request);
       const location = response.headers.get('Location')!;
 
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
     });
 
     it('SEC-2 (partial) an Apple callback records single-factor evidence on the session it creates (D-OW-45)', async () => {
@@ -449,7 +449,7 @@ describe('POST /api/auth/apple/callback', () => {
   });
 
   describe('unsafe returnUrl fallback', () => {
-    it('falls back to /dashboard when returnUrl is unsafe', async () => {
+    it('falls back to /d when returnUrl is unsafe', async () => {
       vi.mocked(isSafeReturnUrl).mockReturnValue(false);
 
       const state = createSignedState({ returnUrl: 'https://evil.com', platform: 'web' });
@@ -461,7 +461,7 @@ describe('POST /api/auth/apple/callback', () => {
       const response = await POST(request);
       const location = response.headers.get('Location')!;
 
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(location).not.toContain('evil.com');
     });
   });
@@ -474,7 +474,7 @@ describe('POST /api/auth/apple/callback', () => {
         retryAfter: 900,
       });
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -495,7 +495,7 @@ describe('POST /api/auth/apple/callback', () => {
         error: 'Invalid token',
       });
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'invalid-token',
         state,
@@ -519,7 +519,7 @@ describe('POST /api/auth/apple/callback', () => {
         },
       });
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -540,7 +540,7 @@ describe('POST /api/auth/apple/callback', () => {
         email: 'jane@example.com',
       });
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -554,7 +554,7 @@ describe('POST /api/auth/apple/callback', () => {
     });
 
     it('handles malformed user JSON gracefully', async () => {
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -573,7 +573,7 @@ describe('POST /api/auth/apple/callback', () => {
     it('handles user JSON without name field', async () => {
       const userJson = JSON.stringify({ email: 'test@example.com' });
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -588,7 +588,7 @@ describe('POST /api/auth/apple/callback', () => {
 
   describe('user find or create', () => {
     it('creates a new user when none exists', async () => {
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -614,7 +614,7 @@ describe('POST /api/auth/apple/callback', () => {
       vi.mocked(authRepository.findUserByEmail).mockResolvedValueOnce(existingUser as never);
       vi.mocked(authRepository.findUserById).mockResolvedValueOnce({ ...existingUser, appleId: 'apple-sub-123' } as never);
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -652,7 +652,7 @@ describe('POST /api/auth/apple/callback', () => {
         appleId: null,
       } as never);
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({ id_token: 'valid-token', state });
 
       const response = await POST(request);
@@ -681,7 +681,7 @@ describe('POST /api/auth/apple/callback', () => {
       vi.mocked(authRepository.findUserByEmail).mockResolvedValueOnce(existingUser as never);
       vi.mocked(authRepository.findUserById).mockResolvedValueOnce({ ...existingUser, name: 'test' } as never);
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -708,7 +708,7 @@ describe('POST /api/auth/apple/callback', () => {
       vi.mocked(authRepository.findUserByAppleId).mockResolvedValue(existingUser as never);
       vi.mocked(authRepository.findUserByEmail).mockResolvedValue(existingUser as never);
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -735,7 +735,7 @@ describe('POST /api/auth/apple/callback', () => {
       vi.mocked(authRepository.findUserByEmail).mockResolvedValueOnce(existingUser as never);
       vi.mocked(authRepository.findUserById).mockResolvedValueOnce(null);
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -755,7 +755,7 @@ describe('POST /api/auth/apple/callback', () => {
         created: true,
       });
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -764,7 +764,7 @@ describe('POST /api/auth/apple/callback', () => {
       const response = await POST(request);
       const location = response.headers.get('Location')!;
 
-      expect(location).toContain('/dashboard/provisioned-drive-id');
+      expect(location).toContain('/d/provisioned-drive-id');
     });
 
     it('uses original returnUrl when drive already exists', async () => {
@@ -773,7 +773,7 @@ describe('POST /api/auth/apple/callback', () => {
         created: false,
       });
 
-      const state = createSignedState({ returnUrl: '/settings', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/account', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -782,13 +782,13 @@ describe('POST /api/auth/apple/callback', () => {
       const response = await POST(request);
       const location = response.headers.get('Location')!;
 
-      expect(location).toContain('/settings');
+      expect(location).toContain('/account');
     });
 
     it('continues on drive provisioning error', async () => {
       vi.mocked(provisionHomeDriveIfNeeded).mockRejectedValueOnce(new Error('DB error'));
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -809,7 +809,7 @@ describe('POST /api/auth/apple/callback', () => {
     it('revokes existing sessions before creating new one', async () => {
       const { revokeSessionsForLogin } = await import('@/lib/auth');
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -823,7 +823,7 @@ describe('POST /api/auth/apple/callback', () => {
     it('redirects with oauth_error when session validation fails', async () => {
       vi.mocked(sessionService.validateSession).mockResolvedValue(null as never);
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -841,7 +841,7 @@ describe('POST /api/auth/apple/callback', () => {
     it('resets rate limit on successful callback', async () => {
       vi.mocked(getClientIP).mockReturnValue('10.0.0.1');
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -855,7 +855,7 @@ describe('POST /api/auth/apple/callback', () => {
     it('logs warning when rate limit reset fails', async () => {
       vi.mocked(resetDistributedRateLimit).mockRejectedValueOnce(new Error('Redis error'));
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -873,7 +873,7 @@ describe('POST /api/auth/apple/callback', () => {
     it('handles non-Error rate limit reset failure', async () => {
       vi.mocked(resetDistributedRateLimit).mockRejectedValueOnce('string-error');
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -891,7 +891,7 @@ describe('POST /api/auth/apple/callback', () => {
   describe('desktop platform redirect', () => {
     it('returns handoff bridge HTML containing deep link with exchange code', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'desktop-dev-123',
         deviceName: 'My Mac',
@@ -915,7 +915,7 @@ describe('POST /api/auth/apple/callback', () => {
 
     it('emits hardened security headers on the handoff bridge response', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'desktop-dev-123',
         deviceName: 'My Mac',
@@ -944,7 +944,7 @@ describe('POST /api/auth/apple/callback', () => {
       });
 
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'desktop-dev-123',
       });
@@ -962,7 +962,7 @@ describe('POST /api/auth/apple/callback', () => {
 
     it('redirects with error when desktop platform has no deviceId', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
       });
 
@@ -980,7 +980,7 @@ describe('POST /api/auth/apple/callback', () => {
 
     it('uses user-agent as fallback device name for desktop', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'dev-123',
       });
@@ -1004,7 +1004,7 @@ describe('POST /api/auth/apple/callback', () => {
   describe('iOS platform redirect', () => {
     it('redirects to deep link with exchange code', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'ios',
         deviceId: 'ios-dev-123',
       });
@@ -1024,7 +1024,7 @@ describe('POST /api/auth/apple/callback', () => {
 
     it('generates deviceId when not provided for iOS', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'ios',
       });
 
@@ -1052,7 +1052,7 @@ describe('POST /api/auth/apple/callback', () => {
       });
 
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'ios',
         deviceId: 'ios-dev',
       });
@@ -1071,7 +1071,7 @@ describe('POST /api/auth/apple/callback', () => {
 
   describe('web platform redirect', () => {
     it('redirects to returnUrl with auth success without CSRF token in URL', async () => {
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -1081,13 +1081,13 @@ describe('POST /api/auth/apple/callback', () => {
 
       expect(response.status).toBe(307);
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(location).toContain('auth=success');
       expect(location).not.toContain('csrfToken');
     });
 
     it('sets session cookie for web redirect', async () => {
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -1104,7 +1104,7 @@ describe('POST /api/auth/apple/callback', () => {
 
   describe('auth event logging', () => {
     it('logs login event on successful callback', async () => {
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -1135,7 +1135,7 @@ describe('POST /api/auth/apple/callback', () => {
     it('redirects with oauth_error on unexpected exception', async () => {
       vi.mocked(verifyAppleIdToken).mockRejectedValueOnce(new Error('Network failure'));
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({
         id_token: 'valid-token',
         state,
@@ -1158,7 +1158,7 @@ describe('POST /api/auth/apple/callback', () => {
       vi.mocked(loggers.auth.info).mock.calls.find(call => call[0] === msg);
 
     it('masks email in "Creating new user via Apple OAuth" log', async () => {
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({ id_token: 'valid-token', state });
       await POST(request);
 
@@ -1169,7 +1169,7 @@ describe('POST /api/auth/apple/callback', () => {
     });
 
     it('does not include name in "New user created via Apple OAuth" log', async () => {
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({ id_token: 'valid-token', state });
       await POST(request);
 
@@ -1194,7 +1194,7 @@ describe('POST /api/auth/apple/callback', () => {
       vi.mocked(authRepository.findUserByEmail).mockResolvedValueOnce(existingUser as never);
       vi.mocked(authRepository.findUserById).mockResolvedValueOnce({ ...existingUser, name: 'test', appleId: 'apple-sub-123' } as never);
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({ id_token: 'valid-token', state });
       await POST(request);
 
@@ -1218,7 +1218,7 @@ describe('POST /api/auth/apple/callback', () => {
       vi.mocked(authRepository.findUserByEmail).mockResolvedValueOnce(existingUser as never);
       vi.mocked(authRepository.findUserById).mockResolvedValueOnce({ ...existingUser, name: 'test', appleId: 'apple-sub-123' } as never);
 
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({ id_token: 'valid-token', state });
       await POST(request);
 
@@ -1230,7 +1230,7 @@ describe('POST /api/auth/apple/callback', () => {
     });
 
     it('masks email in desktop missing-deviceId error log', async () => {
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'desktop' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'desktop' });
       const request = createCallbackRequest({ id_token: 'valid-token', state });
       await POST(request);
 
@@ -1278,7 +1278,7 @@ describe('POST /api/auth/apple/callback', () => {
         connectionId: null, invitedOrgId: null, orgLandingPath: null,
       });
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'web',
         inviteToken: 'ps_invite_apple_abc',
       });
@@ -1293,7 +1293,7 @@ describe('POST /api/auth/apple/callback', () => {
         }),
       );
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard/drive-apple-789');
+      expect(location).toContain('/d/drive-apple-789');
       expect(location).toContain('invited=1');
     });
 
@@ -1309,7 +1309,7 @@ describe('POST /api/auth/apple/callback', () => {
         connectionId: null, invitedOrgId: null, orgLandingPath: null,
       });
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'web',
         inviteToken: 'ps_invite_existing',
       });
@@ -1320,12 +1320,12 @@ describe('POST /api/auth/apple/callback', () => {
         expect.objectContaining({ isNewUser: false }),
       );
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard/drive-existing-apple');
+      expect(location).toContain('/d/drive-existing-apple');
       expect(location).toContain('invited=1');
     });
 
     it('passes inviteToken=undefined when inviteToken is absent from state', async () => {
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({ id_token: 'valid-token', state });
       await POST(request);
 
@@ -1357,7 +1357,7 @@ describe('POST /api/auth/apple/callback', () => {
       });
 
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'web',
         inviteToken: 'ps_invite_relay',
       });
@@ -1380,7 +1380,7 @@ describe('POST /api/auth/apple/callback', () => {
       });
 
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'web',
         inviteToken: 'ps_invite_consumed',
       });
@@ -1400,7 +1400,7 @@ describe('POST /api/auth/apple/callback', () => {
       });
 
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'desktop-dev-123',
         deviceName: 'My Mac',
@@ -1423,7 +1423,7 @@ describe('POST /api/auth/apple/callback', () => {
       });
 
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'ios',
         deviceId: 'ios-dev-123',
         deviceName: 'iPhone',
@@ -1454,7 +1454,7 @@ describe('POST /api/auth/apple/callback', () => {
     const webRequest = (fields: Record<string, string> = {}) =>
       createCallbackRequest({
         id_token: 'valid-token',
-        state: createSignedState({ returnUrl: '/dashboard', platform: 'web' }),
+        state: createSignedState({ returnUrl: '/d', platform: 'web' }),
         ...fields,
       });
 
@@ -1505,7 +1505,7 @@ describe('POST /api/auth/apple/callback', () => {
         createCallbackRequest({
           id_token: 'valid-token',
           code: 'apple-desktop-code',
-          state: createSignedState({ returnUrl: '/dashboard', platform: 'desktop', deviceId: 'desktop-dev-1' }),
+          state: createSignedState({ returnUrl: '/d', platform: 'desktop', deviceId: 'desktop-dev-1' }),
         }),
       );
 
@@ -1518,7 +1518,7 @@ describe('POST /api/auth/apple/callback', () => {
         createCallbackRequest({
           id_token: 'valid-token',
           code: 'apple-ios-code',
-          state: createSignedState({ returnUrl: '/dashboard', platform: 'ios', deviceId: 'ios-dev-1' }),
+          state: createSignedState({ returnUrl: '/d', platform: 'ios', deviceId: 'ios-dev-1' }),
         }),
       );
 

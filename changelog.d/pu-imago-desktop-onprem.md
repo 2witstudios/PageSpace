@@ -2,4 +2,4 @@
   - **Edit permissions** in the desktop menu opens that computer under Imago's **Local environments**.
   - Your **local MCP servers** work in Imago's chat, with a switch for each in the composer's **Tools** menu. Unlike on classic's dashboard, other agents don't get them, because those pages can be edited by other people.
   - New notifications show as **desktop notifications** while the window is in the background.
-- **Self-hosted installs open in Imago by default.** The root `docker-compose.yml` serves Imago at `/imago` on PageSpace's own address and opens it after sign-in. Follow the steps in `infrastructure/UPGRADE.md`, or set `IMAGO_ENABLED=false` to stay on classic.
+- **Self-hosted installs open in Imago by default.** The root `docker-compose.yml` serves Imago on PageSpace's own address and opens it after sign-in. Follow the steps in `infrastructure/UPGRADE.md` before you upgrade: there is no setting to stay on classic.

@@ -137,7 +137,7 @@ export async function POST(request: Request) {
           providerId,
           name,
           visibility,
-          returnUrl: returnUrl || '/settings/integrations',
+          returnUrl: returnUrl || '/account/integrations',
         },
         process.env.OAUTH_STATE_SECRET
       );

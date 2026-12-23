@@ -1,8 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { imagoPathForClassic } from '@pagespace/lib/imago/imago-routes';
-import { IMAGO_BASE_PATH } from '@/imago/routing/base-path';
+import { IMAGO_HOME_PATH, imagoAddress, imagoPathAt, movedAddress } from '@pagespace/lib/imago/imago-routes';
 import { useRouter as useNextRouter, usePathname as useNextPathname } from '@/imago/routing/navigation';
 export { useParams, useSearchParams, useSelectedLayoutSegment, useSelectedLayoutSegments } from '@/imago/routing/navigation';
 export { redirect } from '@/imago/routing/redirect';
@@ -11,27 +10,26 @@ export { notFound } from 'next/navigation';
 /** The single-screen drive tools, whose screen lives at /<drive>/<tool>/view. The Console opens a session by its query instead. */
 const screenTools = ['calendar', 'workflows', 'activity', 'trash'];
 
+const isUnder = (path: string, roots: readonly string[]): boolean => roots.some((root) => path === root || path.startsWith(`${root}/`));
+
 /**
- * Translate retained UI destinations, leaving API, preview and public URLs alone. The map is
- * apps/web's own (imagoPathForClassic), so a link followed here and one followed from outside
- * open the same screen. Only /dashboard and /settings are classic's here: retained code also
- * passes Imago's own /account, /orgs and /notifications paths through.
+ * Translate retained UI destinations into Imago's own paths, leaving API, preview and public URLs
+ * alone. The map is apps/web's own (movedAddress), so a link followed here and one followed from
+ * outside open the same screen. A browser address (/d/<drive>/…, which the server hands out) is
+ * read back too. Retained code also passes Imago's own /account, /orgs and /notifications through.
  */
 export function imagoHref(href: string): string {
-  if (!/^\/(dashboard|settings)(?=[/?#]|$)/.test(href)) return href;
-  const [, path, search, hash] = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(href) ?? [];
-  const mapped = imagoPathForClassic(path, search);
-  if (mapped === null) return href;
-  const relative = mapped.slice(IMAGO_BASE_PATH.length);
-  return `${relative.startsWith('/') ? '' : '/'}${relative}${hash ?? ''}`;
+  const [, path, search = '', hash = ''] = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(href) ?? [];
+  if (path === undefined || !isUnder(path, ['/dashboard', '/settings', '/imago', IMAGO_HOME_PATH])) return href;
+  const address = movedAddress(path, search) ?? `${path}${search}`;
+  const queryAt = address.indexOf('?');
+  const pathname = imagoPathAt(queryAt === -1 ? address : address.slice(0, queryAt));
+  return pathname === null ? href : `${pathname}${queryAt === -1 ? '' : address.slice(queryAt)}${hash}`;
 }
 
-/** Browser links and API return paths need the basePath, unlike Next router destinations. */
+/** Browser links and API return paths are browser addresses, unlike the router's destinations. */
 export function imagoBrowserPath(href: string): string {
-  const path = href.split(/[?#]/, 1)[0];
-  if (path === IMAGO_BASE_PATH || path.startsWith(`${IMAGO_BASE_PATH}/`)) return href;
-  const translated = imagoHref(href);
-  return translated === '/' ? IMAGO_BASE_PATH : `${IMAGO_BASE_PATH}${translated}`;
+  return imagoPathAt(href.split(/[?#]/, 1)[0]) === null ? imagoAddress(imagoHref(href)) : href;
 }
 
 const isPublicAuth = (href: string): boolean => {
@@ -39,7 +37,7 @@ const isPublicAuth = (href: string): boolean => {
   return path === '/auth' || path.startsWith('/auth/');
 };
 
-/** Public auth lives outside /imago. */
+/** Public auth is not one of Imago's own paths. */
 export function retainedRouterHref(href: string, origin: string): string {
   if (isPublicAuth(href)) return new URL(href, origin).href;
   return imagoHref(href);

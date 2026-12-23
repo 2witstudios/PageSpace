@@ -29,7 +29,7 @@ describe('report and block surfaces', () => {
   });
 
   it("given Imago's connections page, should offer block for a connection and list blocked users to unblock", () => {
-    expect(read('app/(imago)/imago/(shell)/account/connections/page.tsx')).toContain("'@/imago/retained/app/dashboard/connections/page'");
+    expect(read('app/(imago)/(shell)/account/connections/page.tsx')).toContain("'@/imago/retained/app/dashboard/connections/page'");
     const page = read('imago/retained/app/dashboard/connections/page.tsx');
     expect(page).toMatch(/post\(`\/api\/users\/\$\{[^}]+\}\/block/);
     expect(page).toMatch(/del\(`\/api\/users\/\$\{[^}]+\}\/block/);

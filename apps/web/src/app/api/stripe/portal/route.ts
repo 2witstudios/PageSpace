@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
     const session = await stripe.billingPortal.sessions.create({
       customer: user.stripeCustomerId,
       configuration: stripeConfig.portalConfigurationIds.personal,
-      return_url: `${process.env.WEB_APP_URL}/settings/billing`,
+      return_url: `${process.env.WEB_APP_URL}/account/billing`,
     });
 
     auditRequest(request, { eventType: 'data.read', userId, resourceType: 'billing_portal', resourceId: 'portal_session', details: { hasCustomer: true } });

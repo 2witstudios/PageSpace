@@ -58,7 +58,7 @@ export async function handleDesktopAuthTokens(tokens: DesktopAuthTokens): Promis
  */
 export async function handleDesktopAuthResponse(
   data: { sessionToken?: string; csrfToken?: string; deviceToken?: string; redirectUrl?: string; redirectTo?: string },
-  fallbackUrl = '/dashboard',
+  fallbackUrl = '/d',
 ): Promise<boolean> {
   if (!isDesktopPlatform()) return false;
   if (!data.sessionToken || !data.csrfToken || !data.deviceToken) return false;

@@ -38,7 +38,6 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { IMAGO_BASE_PATH } from '@pagespace/lib/imago/imago-routes';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APPS = resolve(HERE, '../../../..');
@@ -48,11 +47,17 @@ const CONFIGS = {
   ios: readFileSync(resolve(APPS, 'ios/capacitor.config.ts'), 'utf-8'),
 } as const;
 
+/**
+ * The page the shells start on: Imago's address before IMX-4.1. An installed app keeps the start
+ * page it was built with, so the server sends this one on to /d for good (imago-routes.test.ts).
+ */
+const IMAGO_START_PATH = '/imago';
+
 /** The bundled offline screen's Retry button must reopen the page the shell starts on. */
 describe.each(['ios', 'android'] as const)('%s bundled retry screen', (platform) => {
   it('reopens Imago', () => {
     const html = readFileSync(resolve(APPS, platform, 'public/index.html'), 'utf-8');
-    expect(html).toContain(`window.location.href = 'https://${OWN_APEX}${IMAGO_BASE_PATH}'`);
+    expect(html).toContain(`window.location.href = 'https://${OWN_APEX}${IMAGO_START_PATH}'`);
   });
 });
 
@@ -211,7 +216,7 @@ describe('Android capacitor.config.ts — server.url is an origin, the path is a
   });
 
   it('starts at Imago (IMX-2.2)', () => {
-    expect(appStartPath).toBe(IMAGO_BASE_PATH);
+    expect(appStartPath).toBe(IMAGO_START_PATH);
   });
 
   it('errorPath names the bundled retry shell', () => {
@@ -225,7 +230,7 @@ describe('iOS capacitor.config.ts — allowNavigation is ratcheted, not endorsed
   const entries = allowNavigationEntries(CONFIGS.ios);
 
   it('starts at Imago (IMX-2.2)', () => {
-    expect(serverString(CONFIGS.ios, 'url')).toBe(`https://${OWN_APEX}${IMAGO_BASE_PATH}`);
+    expect(serverString(CONFIGS.ios, 'url')).toBe(`https://${OWN_APEX}${IMAGO_START_PATH}`);
   });
 
   it('found the allowNavigation list (guard is actually scanning something)', () => {

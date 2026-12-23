@@ -89,6 +89,7 @@ const DESTINATIONS: Readonly<Record<string, string>> = {
   '/account/overview': '/account/overview',
   '/account/personalization': '/account/personalization',
   '/account/plan': '/account/plan',
+  '/account/plan?id1': '/account/plan?id1',
   '/account/privacy': '/account/privacy',
   '/account/profile': '/account/profile',
   '/account/storage': '/account/storage',
@@ -133,11 +134,12 @@ const addressesInSource = (): string[] => [
   ),
 ].sort();
 
-const app = path.resolve(src, '../app/(imago)/imago');
-/** Imago's routes, without /imago, as they are on disk: /[driveId]/tasks/[pageId]. The catch-all is Imago's 404 page, no screen. */
+const app = path.resolve(src, '../app/(imago)');
+/** Imago's routes as its own paths, from disk: d/[driveId]/tasks/[pageId] is /[driveId]/tasks/[pageId]. The catch-all is its 404 page, no screen. */
 const routes = filesUnder(app)
-  .filter((file) => path.basename(file) === 'page.tsx' && path.dirname(file) !== path.join(app, '[...missing]'))
-  .map((file) => `/${path.relative(app, path.dirname(file)).split(path.sep).filter((part) => part !== '' && !/^\(.*\)$/.test(part)).join('/')}`);
+  .filter((file) => path.basename(file) === 'page.tsx' && path.dirname(file) !== path.join(app, '[[...missing]]'))
+  .map((file) => path.relative(app, path.dirname(file)).split(path.sep).filter((part) => !/^\(.*\)$/.test(part)))
+  .map((parts) => `/${(parts[0] === 'd' ? parts.slice(1) : parts).join('/')}`);
 const screens = routes.map(
   (route) => new RegExp(`^${route.replace(/\/\[\[\.\.\.[^\]]+\]\]/g, '(/.+)?').replace(/\[[^\]]+\]/g, '[^/]+')}$`),
 );

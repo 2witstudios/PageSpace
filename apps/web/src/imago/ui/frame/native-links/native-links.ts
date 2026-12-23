@@ -8,7 +8,7 @@
 // every new-tab link on the page, here. A plain browser is left alone: a new
 // tab there shares the session.
 
-import { withoutBasePath } from '@/imago/routing/base-path';
+import { imagoPathAt } from '@pagespace/lib/imago/imago-routes';
 import { imagoHref } from '@/imago/retained-adapters/navigation';
 
 /** The parts of a click on a link that decide where it goes. */
@@ -26,7 +26,7 @@ export type LinkClick = {
 export type NativeLinkAction =
   /** Leave it to the browser. */
   | { readonly kind: 'ignore' }
-  /** An imago screen: route there in place (basePath-relative, as Next's router takes it). */
+  /** An imago screen: route there in place (its own path, as Imago's router takes it). */
   | { readonly kind: 'route'; readonly path: string }
   /** Another page on this origin: load it in this WebView, which holds the session. */
   | { readonly kind: 'document'; readonly url: string }
@@ -35,9 +35,9 @@ export type NativeLinkAction =
 
 const IGNORE: NativeLinkAction = { kind: 'ignore' };
 
-/** Classic addresses imago has its own screens for (what imagoHref translates). */
+/** Addresses that have moved to one of Imago's screens (what imagoHref translates). */
 const isClassicScreen = (pathname: string): boolean =>
-  ['/dashboard', '/settings'].some((root) => pathname === root || pathname.startsWith(`${root}/`));
+  ['/dashboard', '/settings', '/imago'].some((root) => pathname === root || pathname.startsWith(`${root}/`));
 
 /**
  * The legal pages the marketing site serves on this host (classic's
@@ -69,7 +69,7 @@ export function nativeLinkAction(link: LinkClick, origin: string): NativeLinkAct
     return { kind: 'external', url: url.href };
   }
   const rest = `${url.search}${url.hash}`;
-  const inImago = withoutBasePath(url.pathname);
+  const inImago = imagoPathAt(url.pathname);
   if (inImago !== null) return { kind: 'route', path: `${inImago}${rest}` };
   if (isClassicScreen(url.pathname)) return { kind: 'route', path: imagoHref(`${url.pathname}${rest}`) };
   return { kind: 'document', url: url.href };

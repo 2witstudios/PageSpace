@@ -202,7 +202,7 @@ describe('readerExtensions()', () => {
       given: 'a page mention middle-clicked or ⌘-clicked',
       should: 'point at the page in imago (with its basePath), and leave a modified click to the browser',
       actual: [mention.getAttribute('href'), opened, preventedByImago],
-      expected: ['/imago/d2/files/p7', [], false],
+      expected: ['/d/d2/files/p7', [], false],
     });
   });
 });

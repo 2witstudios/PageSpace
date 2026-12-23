@@ -14,7 +14,7 @@ import { deleteUsers, imagoHomePath, imagoPath, pathnameIs } from '../fixtures/i
  * ## Hydration under `next dev` (IMG-1.2a)
  *
  * React's development build needs eval, so web's CSP allows 'unsafe-eval' under `next dev` only.
- * The last block opens /imago on a dev server in a real browser and proves the shell hydrates:
+ * The last block opens /d on a dev server in a real browser and proves the shell hydrates:
  * the shell marks itself data-hydrated, and clicking a rail link navigates on the client (a JS
  * property tagged on the rail survives, which a document load cannot keep). Without the dev rule
  * in apps/web/src/middleware/security-headers.ts it fails: Chromium reports `'unsafe-eval' is not
@@ -23,7 +23,7 @@ import { deleteUsers, imagoHomePath, imagoPath, pathnameIs } from '../fixtures/i
  * ## Requires
  *
  *  - The CI e2e topology (see spec 27), with `ORIGIN_VALIDATION_MODE` unset or `block`.
- *  - apps/web also running under `next dev` with `IMAGO_ENABLED=true`, reachable at `E2E_DEV_URL`
+ *  - apps/web also running under `next dev`, reachable at `E2E_DEV_URL`
  *    (default http://localhost:3101). Beside a production server from the same checkout, start it
  *    with its own build directory: `NEXT_DIST_DIR=.next-dev bun run dev --port 3101`.
  */
@@ -110,7 +110,7 @@ test.describe('imago under next dev in a browser', () => {
     await deleteUsers([user.userId]);
   });
 
-  test('/imago hydrates and navigates on the client', async ({ browser }) => {
+  test('/d hydrates and navigates on the client', async ({ browser }) => {
     // The dev server compiles the shell on its first request.
     test.setTimeout(120_000);
     // Its own context: the suite's storageState belongs to the proxy origin's user.

@@ -9,7 +9,7 @@ import { useAuthStore } from '@/stores/useAuthStore';
 import { decideSigninRecovery, type SigninRecoveryInput } from './signin-recovery';
 import { landSignedIn } from '@/lib/imago/land-signed-in';
 
-const DEFAULT_NEXT = '/dashboard';
+const DEFAULT_NEXT = '/d';
 const DESKTOP_NAVIGATION_ATTEMPT_KEY = 'pagespace:desktop-signin-navigation';
 const SHELL_NAVIGATION_ATTEMPT_KEY = 'pagespace:shell-signin-navigation';
 
@@ -113,7 +113,7 @@ async function checkMeAuthenticated(isDesktop: boolean): Promise<'cookie' | 'bea
  * very first render it is not yet known — for a middleware *rewrite* (the iOS/deep-link
  * flow, see resolve-signin-next.ts) `nextPath` is `undefined` until that effect runs.
  * Starting earlier would capture the unresolved destination and silently redirect a
- * recovered user to `/dashboard` instead of the page they originally opened. Gating on
+ * recovered user to `/d` instead of the page they originally opened. Gating on
  * `ready` guarantees the destination is resolved before the one-shot recovery starts.
  *
  * STRICTMODE. The effect keys on `ready` (not a persisted ref), so it is safe under React

@@ -140,7 +140,7 @@ export function GoogleOneTap({
           // Redirect to dashboard or specified URL with auth=success param
           // Use full page navigation to ensure cookies are properly sent
           // and auth state is fully initialized (avoids client-side nav race condition)
-          const targetUrl = redirectTo || data.redirectTo || '/dashboard';
+          const targetUrl = redirectTo || data.redirectTo || '/d';
           const urlWithAuth = new URL(targetUrl, window.location.origin);
           urlWithAuth.searchParams.set('auth', 'success');
           window.location.href = urlWithAuth.toString();

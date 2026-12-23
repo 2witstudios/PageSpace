@@ -31,7 +31,7 @@ function LiveTree({ holder }: { readonly holder: TaskListSummary }): ReactNode {
 }
 
 /**
- * What /imago/[driveId]/tasks/[pageId] opens in the object slot: a task list
+ * What /d/[driveId]/tasks/[pageId] opens in the object slot: a task list
  * as its view, or a task as its detail inside the list holding it. Where a
  * page sits is only asked when it is not one of the drive's lists.
  */

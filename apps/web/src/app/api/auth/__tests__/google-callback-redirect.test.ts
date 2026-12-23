@@ -12,7 +12,7 @@ function createSignedState(data: Record<string, unknown>): string {
   const sig = crypto.createHmac('sha256', 'test-oauth-state-secret').update(payload).digest('hex');
   return Buffer.from(JSON.stringify({ data: withTimestamp, sig })).toString('base64');
 }
-const defaultState = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+const defaultState = createSignedState({ returnUrl: '/d', platform: 'web' });
 
 vi.mock('google-auth-library', () => ({
   OAuth2Client: vi.fn().mockImplementation(() => ({
@@ -186,7 +186,7 @@ describe('/api/auth/google/callback redirect', () => {
     expect(provisionHomeDriveIfNeeded).toHaveBeenCalledWith('user-123');
     expect(provisionHomeDriveIfNeeded).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(307);
-    expect(response.headers.get('Location')).toContain('/dashboard/drive-123');
+    expect(response.headers.get('Location')).toContain('/d/drive-123');
     expect(response.headers.get('Location')).toContain('auth=success');
   });
 
@@ -219,8 +219,8 @@ describe('/api/auth/google/callback redirect', () => {
 
     const response = await GET(request);
 
-    expect(response.headers.get('Location')).toContain('/dashboard');
-    expect(response.headers.get('Location')).not.toContain('/dashboard/drive-');
+    expect(response.headers.get('Location')).toContain('/d');
+    expect(response.headers.get('Location')).not.toContain('/d/drive-');
   });
 
   test('given provisioning throws error, should still redirect successfully', async () => {
@@ -234,6 +234,6 @@ describe('/api/auth/google/callback redirect', () => {
     const response = await GET(request);
 
     expect(response.status).toBe(307);
-    expect(response.headers.get('Location')).toContain('/dashboard');
+    expect(response.headers.get('Location')).toContain('/d');
   });
 });

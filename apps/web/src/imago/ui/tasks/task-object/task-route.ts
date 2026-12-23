@@ -1,4 +1,4 @@
-// What /imago/[driveId]/tasks/[pageId] opens. A task's own page is a
+// What /d/[driveId]/tasks/[pageId] opens. A task's own page is a
 // TASK_LIST page too (it holds the task's subtasks), so the id alone does not
 // say whether it names one of the drive's lists or a task inside one: the
 // drive's lists answer the first, the page's ancestors the second.

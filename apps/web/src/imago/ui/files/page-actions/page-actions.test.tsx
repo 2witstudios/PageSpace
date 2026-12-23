@@ -364,7 +364,7 @@ describe('PageActionsMenu on a row (IMX-6.3)', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     openMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy page link' }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/imago/d1/files/plan`));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/d/d1/files/plan`));
     await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith('Link copied.'));
   });
 

@@ -69,7 +69,7 @@ const CANNOT_OPEN = "This conversation can't be opened here.";
 function consoleAddress(): (selection: AgentSelection) => string {
   const { driveId, consolePath } = useAgentSurfaceStore.getState();
   return (selection) =>
-    agentSelectionAddress(buildAgentSelectionUrl({ driveId, ...selection }), driveId, `/imago${consolePath ?? '/'}`).slice('/imago'.length);
+    agentSelectionAddress(buildAgentSelectionUrl({ driveId, ...selection }), driveId, consolePath ?? '/');
 }
 
 const pagerClass =

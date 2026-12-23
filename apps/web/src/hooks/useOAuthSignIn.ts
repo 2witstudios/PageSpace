@@ -59,10 +59,10 @@ export const buildPostNativeAuthRedirect = ({
   invitedDriveId,
   returnUrl,
 }: PostNativeAuthRedirectInput): string => {
-  if (invitedDriveId) return `/dashboard/${invitedDriveId}?invited=1`;
+  if (invitedDriveId) return `/d/${invitedDriveId}?invited=1`;
   if (returnUrl) return returnUrl;
-  if (isNewUser) return '/dashboard?welcome=true';
-  return '/dashboard';
+  if (isNewUser) return '/d?welcome=true';
+  return '/d';
 };
 
 interface UseOAuthSignInOptions {

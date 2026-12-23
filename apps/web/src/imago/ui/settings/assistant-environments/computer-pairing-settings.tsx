@@ -12,7 +12,7 @@ const getDesktopClient = () => window.electron;
 export function ComputerPairingSettings() {
   const { data = [], error, isLoading, mutate } = useSWR('/api/drives', fetchJSON<Drive[]>);
   return (
-    <DesktopPairingScreen surface="imago" accountHref="/imago/account/account" drives={data} driveError={Boolean(error)}
+    <DesktopPairingScreen surface="imago" accountHref="/account/account" drives={data} driveError={Boolean(error)}
       loading={isLoading} reloadDrives={() => void mutate()} getDesktopClient={getDesktopClient}
       post={pairingRequest} />
   );

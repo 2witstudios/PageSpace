@@ -98,7 +98,9 @@ test.describe('agent signup: browser door to owner pays', () => {
     await continueButton.click();
 
     // ── 2. Into the app, signed in as the agent ───────────────────────────────────────────
-    await agent.waitForURL(/\/dashboard/);
+    await agent.waitForURL(/\/d(?:\/|$)/);
+    // Classic's header, until Imago's has the notice (it must before IMX-4.3 deletes this one).
+    await agent.goto('/dashboard');
     // Unclaimed: the header says it has no AI credits where a person would see "Verify email".
     await expect(agent.getByTestId('agent-unfunded-notice')).toBeVisible();
     // Shown once means once: nothing the app serves the agent afterwards carries the secret.

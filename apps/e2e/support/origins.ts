@@ -1,6 +1,6 @@
 /**
- * The run's two origins. One production build is served twice: with the runtime IMAGO_ENABLED,
- * where /dashboard redirects to Imago, and without it, where classic still answers. Classic's
+ * The run's two origins. One production build is served twice: as it ships, where /dashboard
+ * redirects to Imago, and with E2E_SERVE_CLASSIC, where classic still answers. Classic's
  * specs run on the second until classic is deleted (IMX-4.3), which deletes it too.
  *
  * Both are the same host on different ports, and cookies ignore ports: a browser signed in on one
@@ -52,5 +52,4 @@ export const CLASSIC_SPECS = [
   '40-agent-dreams-settings.spec.ts',
   '40-agent-messages.spec.ts',
   '41-dream-check-in-notify.spec.ts',
-  '46-v3-edge-flows.spec.ts',
 ].map((file) => `**/tests/${file}`);

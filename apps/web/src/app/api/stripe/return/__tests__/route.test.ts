@@ -4,10 +4,10 @@ import { GET } from '../route';
 
 describe('Stripe return', () => {
   it.each([
-    ['classic', 'credits', 'success', '/settings/usage?credits=pending'],
-    ['imago', 'credits', 'canceled', '/imago/account/usage?credits=canceled'],
-    ['classic', 'plan', 'success', '/settings/plan?checkout=pending'],
-    ['imago', 'plan', 'success', '/imago/account/plan?checkout=pending'],
+    ['classic', 'credits', 'success', '/account/usage?credits=pending'],
+    ['imago', 'credits', 'canceled', '/account/usage?credits=canceled'],
+    ['classic', 'plan', 'success', '/account/plan?checkout=pending'],
+    ['imago', 'plan', 'success', '/account/plan?checkout=pending'],
   ])('returns %s %s %s through a same-origin document', async (surface, flow, result, destination) => {
     const url = new URL('https://app.example.invalid/api/stripe/return');
     url.search = new URLSearchParams({ surface, flow, result, payment_intent_client_secret: 'provider-fixture' }).toString();

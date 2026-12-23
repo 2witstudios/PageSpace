@@ -79,7 +79,7 @@ export async function POST(request: Request) {
     }
 
     const message = `[Report] Reported user ${targetUserId}${conversationId ? ` in conversation ${conversationId}` : ''}: ${reason}`;
-    const pageUrl = conversationId ? `/dashboard/dms/${conversationId}` : null;
+    const pageUrl = conversationId ? `/dm/${conversationId}` : null;
     const reportId = createId();
 
     await db.insert(feedbackSubmissions).values({ id: reportId, userId, message, pageUrl });

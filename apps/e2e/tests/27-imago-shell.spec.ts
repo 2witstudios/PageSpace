@@ -25,7 +25,7 @@ import { getSeedState } from '../fixtures/seed-state';
  * # The imago shell never remounts (IMG-3.5)
  *
  * It runs on one origin, as production does: the e2e proxy (support/e2e-proxy.ts) puts web and
- * realtime behind it. Imago redirects a signed-out visit to /auth/signin?next=/imago/…, and
+ * realtime behind it. Imago redirects a signed-out visit to /auth/signin?next=/d/…, and
  * sign-in returns to that path on the same origin.
  *
  * web runs as a PRODUCTION build, as it ships: the production CSP has no 'unsafe-eval'.
@@ -35,7 +35,7 @@ import { getSeedState } from '../fixtures/seed-state';
  * ## Requires
  *
  *  - The CI e2e topology (.github/workflows/ci.yml, job `e2e`): realtime, web started with
- *    IMAGO_ENABLED=true and WEB_APP_URL set to the proxy's origin, and the proxy on E2E_BASE_URL.
+ *    WEB_APP_URL set to the proxy's origin, and the proxy on E2E_BASE_URL.
  *
  * ## Proof technique
  *
@@ -91,7 +91,7 @@ test.beforeAll(async () => {
 });
 
 test.describe('signed in', () => {
-  test('/imago lands in Chat with All drives selected', async ({ page }) => {
+  test('the front door lands in Chat with All drives selected', async ({ page }) => {
     await page.goto(imagoHomePath);
 
     await page.waitForURL(addressIs(imagoAllDrivesPath(homeDriveId)));
