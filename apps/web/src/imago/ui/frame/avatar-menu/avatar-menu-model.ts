@@ -31,6 +31,15 @@ export type CreditsCard = {
   readonly total: number;
   /** What the next paid period adds (the allowance less any debt), and when; null when nothing will arrive. */
   readonly nextGrant: { readonly amount: number; readonly on: string } | null;
+  /** Set for a claimed AI agent: whom its AI usage is billed to. The credits shown are theirs. */
+  readonly billedTo: string | null;
+};
+
+/** The name of the owner a claimed agent bills, from /api/credits' `billedTo`; null for everyone else. */
+const billedToOf = (value: unknown): string | null => {
+  const owner = record(value);
+  if (owner === null) return null;
+  return typeof owner.name === 'string' && owner.name.trim() !== '' ? owner.name : 'your owner';
 };
 
 /**
@@ -48,5 +57,6 @@ export const creditsCardOf = (body: unknown): CreditsCard | null => {
     plan: planNameOf(root),
     total: wholeCredits(Math.max(0, spendable)),
     nextGrant: next === null ? null : { amount: wholeCredits(next.cents), on: next.on },
+    billedTo: billedToOf(root.billedTo),
   };
 };

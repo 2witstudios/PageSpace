@@ -20,28 +20,35 @@ export type Profile = {
   readonly name: string | null;
   readonly email: string | null;
   readonly image: string | null;
-  /** null until the profile loads, or when the route did not say. */
+  /** null until the profile loads, when the route did not say, and for an AI agent: it has no inbox to verify. */
   readonly emailVerified: boolean | null;
+  /** Set for an AI agent account: whether a human has claimed it, and so pays for its AI usage. */
+  readonly agent: { readonly claimed: boolean } | null;
 };
 
 /**
- * The name, email, picture and verification state from /api/auth/me. The route already drops
+ * The name, email, picture, verification state and agent status from /api/auth/me. The route already drops
  * external pictures; anything but a same-origin path is dropped here too, so the avatar never
  * loads from another origin.
  */
 export const profileFrom = (body: unknown): Profile => {
-  if (typeof body !== 'object' || body === null) return { name: null, email: null, image: null, emailVerified: null };
-  const { name, email, image, emailVerified } = body as {
+  if (typeof body !== 'object' || body === null) return { name: null, email: null, image: null, emailVerified: null, agent: null };
+  const { name, email, image, emailVerified, accountType, agent } = body as {
     readonly name?: unknown;
     readonly email?: unknown;
     readonly image?: unknown;
     readonly emailVerified?: unknown;
+    readonly accountType?: unknown;
+    readonly agent?: { readonly ownerUserId?: unknown } | null;
   };
+  const isAgent = accountType === 'agent';
   return {
     name: typeof name === 'string' && name.trim() !== '' ? name : null,
     email: typeof email === 'string' && email.trim() !== '' ? email : null,
     image: typeof image === 'string' && image.startsWith('/') && !image.startsWith('//') ? image : null,
-    emailVerified: typeof emailVerified === 'boolean' ? emailVerified : null,
+    // The route sends when the email was verified, or null while it is not.
+    emailVerified: isAgent || emailVerified === undefined ? null : emailVerified !== null,
+    agent: isAgent ? { claimed: typeof agent?.ownerUserId === 'string' } : null,
   };
 };
 

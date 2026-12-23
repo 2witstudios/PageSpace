@@ -38,8 +38,8 @@ export const resetVerifyEmailSent = (): void => {
 
 /**
  * The viewer's verification state and the resend action, shared by the shell's banner slot and
- * the account menu. Unverified means /api/auth/me says emailVerified is false; an unknown
- * profile is not treated as unverified.
+ * the account menu. An unknown profile is not treated as unverified, nor is an AI
+ * agent's, which has no inbox.
  */
 export function useVerifyEmail() {
   const client = useApiClient();
