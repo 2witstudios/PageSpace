@@ -398,8 +398,8 @@ async function runClaimed(
  * 'error' after STUCK_RUN_TIMEOUT_MS.
  */
 async function finalizeRun(runId: string, result: WorkflowExecutionResult): Promise<string | null> {
-  // The screens are given a plain sentence instead of a failed run's error (runErrorText), so the raw one is logged.
-  if (!result.success && !result.skipped) loggers.api.error('Workflow run failed', { runId, error: result.error });
+  // Only the id: the error can hold page titles and query values, which stay on the run's row and out of the logs.
+  if (!result.success && !result.skipped) loggers.api.error('Workflow run failed', { runId });
   try {
     await db
       .update(workflowRuns)

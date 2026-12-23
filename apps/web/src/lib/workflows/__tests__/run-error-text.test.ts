@@ -19,6 +19,13 @@ describe('runErrorText', () => {
     expect(runErrorText('error', 'step 2 (read_page): Page "Salaries 2027" not found')).toBe("Step 2 of this workflow didn't finish.");
   });
 
+  it('should keep a cause the owner can act on when an agent step stored it, and only then', () => {
+    expect(runErrorText('error', 'step 1 (ai): Agent page is in trash')).toBe("Step 1 didn't finish. Its agent is in the trash.");
+    expect(runErrorText('error', `step 3 (ai): ${MODEL_ENTITLEMENT_MESSAGES.subscription_required}`)).toBe(`Step 3 didn't finish. ${MODEL_ENTITLEMENT_MESSAGES.subscription_required}`);
+    expect(runErrorText('error', 'step 1 (ai): AI provider error: 401 from https://api.example.test')).toBe("Step 1 of this workflow didn't finish.");
+    expect(runErrorText('error', 'step 1 (read_page): Agent page is in trash')).toBe("Step 1 of this workflow didn't finish.");
+  });
+
   it('should keep the causes the drive\'s owner can act on', () => {
     expect(runErrorText('error', 'Agent page is in trash')).toBe('Its agent is in the trash.');
     expect(runErrorText('error', 'Agent page not found')).toBe('Its agent no longer exists.');
