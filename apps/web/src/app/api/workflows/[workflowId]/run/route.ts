@@ -5,6 +5,7 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { db } from '@pagespace/db/db'
 import { eq } from '@pagespace/db/operators'
 import { workflows } from '@pagespace/db/schema/workflows';
+import { runErrorText } from '@/lib/workflows/run-error-text';
 import { executeWorkflow, type WorkflowExecutionInput } from '@/lib/workflows/workflow-executor';
 import { getNextRunDate } from '@/lib/workflows/cron-utils';
 import { creditAdmission } from '@/lib/workflows/workflow-credit-gate';
@@ -109,7 +110,7 @@ export async function POST(
     responseText: result.responseText,
     toolCallCount: result.toolCallCount,
     durationMs: result.durationMs,
-    error: result.error,
-    finalizeError: result.finalizeError,
+    error: runErrorText(result.skipped ? 'cancelled' : 'error', result.error) ?? undefined,
+    ...(result.finalizeError ? { finalizeError: 'The result of this run could not be saved.' } : {}),
   });
 }

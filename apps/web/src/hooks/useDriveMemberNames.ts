@@ -14,9 +14,15 @@ interface MembersResponse {
   members?: MemberRow[];
 }
 
+class MembersError extends Error {
+  constructor(readonly status: number) {
+    super(`Failed to fetch members: ${status}`);
+  }
+}
+
 const fetcher = async (url: string): Promise<MembersResponse> => {
   const response = await fetchWithAuth(url);
-  if (!response.ok) throw new Error(`Failed to fetch members: ${response.status}`);
+  if (!response.ok) throw new MembersError(response.status);
   return response.json();
 };
 
@@ -28,8 +34,8 @@ const fetcher = async (url: string): Promise<MembersResponse> => {
 export function useDriveMemberNames(driveId: string | null): Record<string, string> {
   const { data } = useSWR<MembersResponse>(driveId ? `/api/drives/${encodeURIComponent(driveId)}/members` : null, fetcher, {
     revalidateOnFocus: false,
-    // Names are a nicety: a member who may not read the list is not asked again and again.
-    shouldRetryOnError: false,
+    // Someone who may not read the list is not asked again and again; a brief server failure is retried.
+    shouldRetryOnError: (error) => !(error instanceof MembersError && error.status < 500),
   });
   return useMemo(() => {
     const names: Record<string, string> = {};

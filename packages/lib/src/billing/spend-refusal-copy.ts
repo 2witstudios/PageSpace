@@ -203,5 +203,5 @@ const DENIED_COPY: Record<DeniedReason, string> = {
   needs_init: "the credits that pay for it weren't set up yet.",
 };
 
-/** One line for a run refused without a named source. The run doesn't record whose credits fell short, so neither does this. */
+/** One line for a run refused without a named source. It may be the pool behind the drive wallet that fell short, and the run doesn't record which, so no wallet is named. */
 export const automationDeniedCopy = (reason: DeniedReason): string => `Skipped: ${DENIED_COPY[reason]}`;

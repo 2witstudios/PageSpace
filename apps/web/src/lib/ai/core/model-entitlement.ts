@@ -13,10 +13,7 @@ import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-
 import { requiresProSubscription } from '@/lib/subscription/rate-limit-middleware';
 import { resolveGenerationAdmission, type GenerationAdmission } from './generation-admission';
 
-export const MODEL_ENTITLEMENT_MESSAGES = {
-  provider_admin_only: 'This AI provider is restricted to administrators.',
-  subscription_required: 'This model is available on paid plans, and whoever pays for this run is not on one.',
-} as const;
+export { MODEL_ENTITLEMENT_MESSAGES } from './model-entitlement-messages';
 
 /** May `userId` run this (provider, model), paid for as `spend` names? */
 export async function modelEntitlement(input: {

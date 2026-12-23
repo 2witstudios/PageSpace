@@ -31,7 +31,7 @@ describe('lastRunLabel() and lastRunTone()', () => {
       expected: [
         'Never run', 'neutral',
         'Success', 'success',
-        'Error', 'danger',
+        'Failed', 'danger',
         'Running', 'running',
         'Cancelled', 'neutral',
       ],
