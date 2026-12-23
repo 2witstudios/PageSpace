@@ -41,7 +41,7 @@ describe('computePrefixesToClear', () => {
     expect(computePrefixesToClear('user-a', 'user-a')).toEqual([]);
   });
 
-  test('given a different user, should purge the create-org setup plans', () => {
-    expect(computePrefixesToClear('user-a', 'user-b')).toEqual(['pagespace.orgSetup.']);
+  test('given a different user, should purge the create-org setup plans and Imago\'s tabs', () => {
+    expect(computePrefixesToClear('user-a', 'user-b')).toEqual(['pagespace.orgSetup.', 'imago:tabs:']);
   });
 });

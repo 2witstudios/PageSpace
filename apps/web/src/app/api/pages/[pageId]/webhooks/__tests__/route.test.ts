@@ -68,12 +68,12 @@ beforeEach(() => {
 describe('GET /api/pages/[pageId]/webhooks', () => {
   it('lists webhooks for a manager, stripping the encrypted secret from every row', async () => {
     mockPageWebhooksFindMany.mockResolvedValue([
-      { id: 'wh-1', name: 'Deploys', webhookToken: 'tok', webhookSecretEncrypted: 'secret-should-not-leak', isEnabled: true },
+      { id: 'wh-1', name: 'Deploys', webhookToken: 'tok', webhookSecretEncrypted: 'secret-should-not-leak', isEnabled: true, lastFireError: 'rate_limited' },
     ]);
     const response = await GET(makeRequest(), PARAMS);
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body.webhooks).toEqual([{ id: 'wh-1', name: 'Deploys', webhookToken: 'tok', isEnabled: true }]);
+    expect(body.webhooks).toEqual([{ id: 'wh-1', name: 'Deploys', webhookToken: 'tok', isEnabled: true, lastFireError: 'Too many deliveries arrived at once.' }]);
     expect(JSON.stringify(body)).not.toContain('secret-should-not-leak');
   });
 
@@ -98,12 +98,12 @@ describe('POST /api/pages/[pageId]/webhooks', () => {
   it('creates a webhook, encrypts the secret at rest, and returns the plaintext secret exactly once', async () => {
     mockPagesFindFirst.mockResolvedValue({ isTrashed: false });
     mockInsertValues.mockResolvedValue([
-      { id: 'wh-1', pageId: 'page-1', name: 'Deploys', webhookToken: 'tok-abc', webhookSecretEncrypted: 'encrypted(plain)', isEnabled: true, createdBy: 'user-1' },
+      { id: 'wh-1', pageId: 'page-1', name: 'Deploys', webhookToken: 'tok-abc', webhookSecretEncrypted: 'encrypted(plain)', isEnabled: true, createdBy: 'user-1', lastFireError: null },
     ]);
     const response = await POST(makeRequest({ name: 'Deploys' }), PARAMS);
     expect(response.status).toBe(201);
     const body = await response.json();
-    expect(body.webhook).toEqual({ id: 'wh-1', pageId: 'page-1', name: 'Deploys', webhookToken: 'tok-abc', isEnabled: true, createdBy: 'user-1' });
+    expect(body.webhook).toEqual({ id: 'wh-1', pageId: 'page-1', name: 'Deploys', webhookToken: 'tok-abc', isEnabled: true, createdBy: 'user-1', lastFireError: null });
     expect(typeof body.webhookSecret).toBe('string');
     expect(body.webhookSecret.length).toBeGreaterThan(0);
     expect(JSON.stringify(body.webhook)).not.toContain('encrypted(');
@@ -121,7 +121,7 @@ describe('POST /api/pages/[pageId]/webhooks', () => {
   it('mints for any non-trashed page type — no CHANNEL gate', async () => {
     mockPagesFindFirst.mockResolvedValue({ isTrashed: false });
     mockInsertValues.mockResolvedValue([
-      { id: 'wh-2', pageId: 'page-1', name: 'CI', webhookToken: 'tok-def', webhookSecretEncrypted: 'encrypted(plain)', isEnabled: true, createdBy: 'user-1' },
+      { id: 'wh-2', pageId: 'page-1', name: 'CI', webhookToken: 'tok-def', webhookSecretEncrypted: 'encrypted(plain)', isEnabled: true, createdBy: 'user-1', lastFireError: null },
     ]);
     const response = await POST(makeRequest({ name: 'CI' }), PARAMS);
     expect(response.status).toBe(201);

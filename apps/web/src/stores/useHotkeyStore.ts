@@ -1,4 +1,6 @@
+import { mutate } from 'swr';
 import { create } from 'zustand';
+import { onPersonChange, onSessionEnd } from '@/lib/auth/session-end';
 import { getHotkeyDefinition } from '@/lib/hotkeys/registry';
 import {
   isMacPlatform,
@@ -20,6 +22,8 @@ interface HotkeyState {
   removeBinding: (hotkeyId: string) => void;
   reset: () => void;
 }
+
+const HOTKEY_PREFERENCES_KEY = '/api/settings/hotkey-preferences';
 
 export const useHotkeyStore = create<HotkeyState>((set) => ({
   userBindings: new Map(),
@@ -74,6 +78,20 @@ export const useHotkeyStore = create<HotkeyState>((set) => ({
     set({ userBindings: new Map(), loaded: false });
   },
 }));
+
+/**
+ * Hotkey overrides are per person. The SWR entry goes with the store: a sign-in that keeps this document
+ * (native OAuth returns via `router.replace`) would otherwise read the last payload back from the cache.
+ */
+const forgetHotkeys = () => {
+  useHotkeyStore.getState().reset();
+  void mutate(HOTKEY_PREFERENCES_KEY, undefined, { revalidate: false });
+};
+onSessionEnd(forgetHotkeys);
+onPersonChange(() => {
+  forgetHotkeys();
+  void mutate(HOTKEY_PREFERENCES_KEY);
+});
 
 /**
  * Get the effective binding for a hotkey (user override or default).

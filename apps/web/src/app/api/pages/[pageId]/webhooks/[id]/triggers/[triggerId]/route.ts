@@ -8,6 +8,7 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { authenticateRequestWithOptions, isAuthError, canManagePageWebhooks } from '@/lib/auth';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { publicTrigger } from '@/lib/workflows/run-error-text';
 
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 
@@ -78,7 +79,7 @@ export async function PATCH(
       resourceId: triggerId,
       details: { operation: 'toggle', pageId, pageWebhookId: id, isEnabled: validation.data.isEnabled },
     });
-    return NextResponse.json({ trigger });
+    return NextResponse.json({ trigger: publicTrigger(trigger) });
   } catch (error) {
     loggers.api.error('Error updating page webhook trigger', error as Error);
     return NextResponse.json({ error: 'Failed to update trigger' }, { status: 500 });

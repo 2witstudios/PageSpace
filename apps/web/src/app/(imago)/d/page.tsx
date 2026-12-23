@@ -2,6 +2,7 @@ import { withAllDrives } from '@/imago/ui/frame/drives/section-scope';
 import { redirect } from '@/imago/routing/redirect';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
+import { INVITE_ERROR_PARAM, withInviteError } from '@/lib/auth/invite-error';
 import { getViewer } from '@/imago/lib/auth/get-viewer';
 
 // Bare /d has no stage of its own: chat replaces Home (D3), so it opens Chat
@@ -11,9 +12,15 @@ import { getViewer } from '@/imago/lib/auth/get-viewer';
 // token refreshed: every sign-in route provisions Home, a refresh does not)
 // gets it here the way sign-in would give it, idempotently and race-safe. A
 // failure to provision lands on the error page, which cannot loop.
-export default async function ImagoIndex(): Promise<never> {
+//
+// Sign-in sends the reason an invite could not be used here; it goes along, for the banner to show.
+export default async function ImagoIndex({ searchParams }: {
+  readonly searchParams: Promise<Record<string, string | string[] | undefined>>;
+}): Promise<never> {
   const viewer = await getViewer();
   const home = await getHomeDrive(viewer.userId);
   const homeId = home?.id ?? (await provisionHomeDriveIfNeeded(viewer.userId)).driveId;
-  redirect(withAllDrives(`/${encodeURIComponent(homeId)}`, true));
+  const reason = (await searchParams)[INVITE_ERROR_PARAM];
+  const chat = withAllDrives(`/${encodeURIComponent(homeId)}`, true);
+  redirect(withInviteError(chat, typeof reason === 'string' ? reason : null));
 }

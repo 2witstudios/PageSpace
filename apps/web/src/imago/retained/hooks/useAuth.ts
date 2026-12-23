@@ -5,6 +5,7 @@ import { useRouter } from '@/imago/retained-adapters/navigation';
 import { useAuthStore, authStoreHelpers } from '@/stores/useAuthStore';
 import { useTokenRefresh } from './useTokenRefresh';
 import { purgePendingSetups } from '@/lib/orgs/pending-setup';
+import { forgetOpenTabs } from '@/lib/auth/session-end';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 import { post, clearSessionCache } from '@/lib/auth/auth-fetch';
 import { setAppNavigator } from '@/lib/navigation/app-navigator';
@@ -149,33 +150,9 @@ export function useAuth(): {
         // Non-critical — tabs will just show dashboard on next login
       }
 
-      try {
-        const { useDriveStore } = await import('@/hooks/useDrive');
-        useDriveStore.getState().reset();
-      } catch {
-        // Non-critical
-      }
-
-      // Hotkey overrides are per-user. Left in place, the next person to sign
-      // in through this same document gets the previous user's shortcuts —
-      // and, since the reset notice is derived from the cached payload, that
-      // user's notice too.
-      //
-      // The SWR entry has to go with the store: most sign-in paths replace the
-      // document, but native OAuth returns via `router.replace`, and there the
-      // dashboard remounts against a warm cache and feeds the old user's
-      // payload straight back in before the new fetch lands.
-      try {
-        const { useHotkeyStore } = await import('@/imago/retained/stores/useHotkeyStore');
-        useHotkeyStore.getState().reset();
-        const { mutate: globalMutate } = await import('swr');
-        await globalMutate('/api/settings/hotkey-preferences', undefined, { revalidate: false });
-      } catch {
-        // Non-critical
-      }
-
       useOrgReauthStore.getState().dismiss();
       endSession();
+      forgetOpenTabs();
       router.push('/auth/signin');
     }
   }, [endSession, router]);

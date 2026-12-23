@@ -7,6 +7,7 @@
 
 export {
   usePageAgentDashboardStore,
+  useRestoredDashboardAgent,
   type AgentInfo,
   type SidebarTab,
 } from './usePageAgentDashboardStore';
