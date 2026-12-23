@@ -14,9 +14,9 @@ describe('alertOperators', () => {
     captureMessage.mockReset()
   })
 
-  test('given two customers with the same problem, should raise two separate issues', () => {
-    alertOperators('paid, no tenant', { slug: 'acme' })
-    alertOperators('paid, no tenant', { slug: 'globex' })
+  test('given two customers paid for the same slug, should raise two separate issues', () => {
+    alertOperators('paid, no tenant', { slug: 'acme', stripeSubscriptionId: 'sub_1' })
+    alertOperators('paid, no tenant', { slug: 'acme', stripeSubscriptionId: 'sub_2' })
 
     const [first, second] = captureMessage.mock.calls.map(([, context]) => context)
     expect(first).toMatchObject({ level: 'fatal', extra: { slug: 'acme' } })

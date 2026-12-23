@@ -7,16 +7,18 @@ function makeDeps() {
       listTenants: vi.fn().mockResolvedValue([
         { id: 't1', slug: 'paid', stripeSubscriptionId: 'sub_1' },
         { id: 't2', slug: 'by-hand', stripeSubscriptionId: null },
+        { id: 't3', slug: 'running-here', stripeSubscriptionId: 'sub_3' },
       ]),
       updateTenantStatus: vi.fn().mockResolvedValue({}),
       recordEvent: vi.fn().mockResolvedValue(undefined),
     },
+    provisioningEngine: { isProvisioning: (slug: string) => slug === 'running-here' },
     alertOperators: vi.fn(),
   }
 }
 
 describe('failInterruptedProvisions', () => {
-  test('given tenants a restart cut off, should alert about each and mark it failed', async () => {
+  test('given tenants a restart cut off, should alert about each and mark it failed, but not one this process is provisioning', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     const deps = makeDeps()
 

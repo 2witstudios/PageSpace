@@ -1,5 +1,6 @@
 import type { ShellExecutor } from './shell-executor'
 import type { TenantRepo } from './types'
+import { describeError } from './describe-error'
 import { hasExistingStack } from './existing-stack'
 import { validateSlug } from '../validation/tenant-validation'
 
@@ -47,6 +48,13 @@ type ProvisionRequest = {
 
 type ProvisionResult = { tenantId: string; email: string }
 
+const GENERATE_ENV_TIMEOUT_MS = 60_000
+
+// A stalled provision would otherwise never fail: nobody would be told, and the tenant could not be
+// deleted. Generous, because `up` also downloads the images, about 4 GB. Run through `exec`, so that
+// the limit stops Compose itself and not only the shell around it.
+const COMPOSE_UP_TIMEOUT_MS = 30 * 60_000
+
 // The tenant cannot be deleted until its cleanup ends, so a Docker that stops answering must not hold it
 const CLEANUP_TIMEOUT_MS = 5 * 60_000
 
@@ -59,6 +67,10 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
     basePath, scriptsPath, composePath,
   } = deps
 
+  // What this process is provisioning now: each slug, with the promise of its record. Added before the
+  // tenant is recorded, so one recorded as `provisioning` that is not in here has nobody working on it.
+  const provisioning = new Map<string, Promise<{ id: string }>>()
+
   const stackExists = (slug: string) => hasExistingStack(executor, slug)
 
   /**
@@ -66,6 +78,26 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
    * provisioned. `finished` settles when the provision has succeeded, or failed and been cleaned up.
    */
   async function start(request: ProvisionRequest): Promise<{ tenantId: string; finished: Promise<ProvisionResult> }> {
+    const running = provisioning.get(request.slug)
+    if (running) {
+      // Refused once the other is recorded, so that the caller can then look up whose it is
+      await running.catch(() => {})
+      throw new Error(`Tenant slug "${request.slug}" conflict: it is being provisioned`)
+    }
+    const recorded = record(request)
+    provisioning.set(request.slug, recorded)
+    const release = () => provisioning.delete(request.slug)
+
+    try {
+      const tenant = await recorded
+      return { tenantId: tenant.id, finished: finish(tenant, request).finally(release) }
+    } catch (error) {
+      release()
+      throw error
+    }
+  }
+
+  async function record(request: ProvisionRequest): Promise<{ id: string }> {
     // Step 1: Validate slug (defense-in-depth)
     const slugResult = validateSlug(request.slug)
     if (!slugResult.valid) {
@@ -90,7 +122,7 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
     }
 
     // Step 3: Create tenant record with provisioning status
-    const tenant = await repo.createTenant({
+    return repo.createTenant({
       slug: request.slug,
       name: request.name ?? request.slug,
       ownerEmail: request.ownerEmail,
@@ -98,8 +130,6 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
       stripeCustomerId: request.stripeCustomerId,
       stripeSubscriptionId: request.stripeSubscriptionId,
     })
-
-    return { tenantId: tenant.id, finished: finish(tenant, request) }
   }
 
   async function finish(tenant: { id: string }, request: ProvisionRequest): Promise<ProvisionResult> {
@@ -111,7 +141,7 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
       // Step 4: Generate env file via shell script
       const envResult = await executor.exec(
         `${scriptsPath}/generate-tenant-env.sh ${request.slug}`,
-        { cwd: scriptsPath }
+        { cwd: scriptsPath, timeout: GENERATE_ENV_TIMEOUT_MS }
       )
       if (envResult.exitCode !== 0) {
         throw Object.assign(new Error(`Env generation failed: ${envResult.stderr}`), { step: 'generate-env' })
@@ -123,7 +153,10 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
 
       // Step 6: Docker compose up
       needsCleanup = true
-      const composeResult = await executor.exec(`${composeCmd} up -d`, { cwd: basePath })
+      const composeResult = await executor.exec(`exec ${composeCmd} up -d`, {
+        cwd: basePath,
+        timeout: COMPOSE_UP_TIMEOUT_MS,
+      })
       if (composeResult.exitCode !== 0) {
         throw Object.assign(new Error(`Docker compose up failed: ${composeResult.stderr}`), { step: 'compose-up' })
       }
@@ -157,10 +190,15 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
       await repo.updateTenantStatus(tenant.id, 'active')
 
       // Step 11: Record provisioned event
-      await repo.recordEvent(tenant.id, 'provisioned', {
-        ownerEmail: request.ownerEmail,
-        tier: request.tier,
-      })
+      // The tenant is up and marked active, so a missing history entry must not count as a failure
+      try {
+        await repo.recordEvent(tenant.id, 'provisioned', {
+          ownerEmail: request.ownerEmail,
+          tier: request.tier,
+        })
+      } catch (recordError) {
+        console.error(`Could not record that tenant "${request.slug}" was provisioned:`, describeError(recordError))
+      }
 
       return {
         tenantId: tenant.id,
@@ -222,6 +260,7 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
   return {
     /** For callers that do not wait for provision() and have to answer now. */
     stackExists,
+    isProvisioning: (slug: string) => provisioning.has(slug),
     start,
 
     async provision(request: ProvisionRequest): Promise<ProvisionResult> {

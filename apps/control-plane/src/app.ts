@@ -48,9 +48,9 @@ export function createApp({
   app.register(healthRoute)
 
   if (repo && provisioningEngine && lifecycle) {
-    app.register(tenantRoutes, { repo, provisioningEngine, lifecycle })
+    app.register(tenantRoutes, { repo, provisioningEngine, lifecycle, alertOperators })
 
-    if (stripe && repo.getTenantByStripeSubscription && repo.recordEvent) {
+    if (stripe && repo.recordEvent) {
       const webhookRepo = repo as TenantRouteDeps['repo'] & WebhookRepo
       app.register(stripeWebhookRoute, { stripe, repo: webhookRepo, provisioningEngine, lifecycle, alertOperators })
     }

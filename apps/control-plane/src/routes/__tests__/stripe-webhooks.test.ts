@@ -20,6 +20,7 @@ function makeMocks() {
     },
     provisioningEngine: {
       stackExists: vi.fn().mockResolvedValue(false),
+      isProvisioning: vi.fn().mockReturnValue(false),
       provision: vi.fn().mockResolvedValue({ tenantId: 'new-id' }),
       start: vi.fn().mockResolvedValue({ tenantId: 'new-id', finished: Promise.resolve() }),
     },
@@ -53,9 +54,10 @@ function makeCheckoutEvent(metadata: Record<string, string> = {}) {
     type: 'checkout.session.completed',
     data: {
       object: {
+        mode: 'subscription',
         customer: 'cus_abc123',
         subscription: 'sub_abc123',
-        customer_email: 'owner@acme.com',
+        customer_email: 'owner@acme.com' as string | null,
         metadata: {
           slug: 'acme-corp',
           tier: 'pro',
@@ -266,6 +268,7 @@ describe('stripe webhook route', () => {
       async (status) => {
         const mocks = makeMocks()
         mocks.repo.getTenantByStripeSubscription.mockResolvedValue(makeTenant({ status }))
+        mocks.provisioningEngine.isProvisioning.mockReturnValue(status === 'provisioning')
 
         const response = await deliver(mocks)
 
@@ -274,6 +277,20 @@ describe('stripe webhook route', () => {
         expect(mocks.alertOperators).not.toHaveBeenCalled()
       }
     )
+
+    it('given a tenant that was recorded but that nothing is provisioning, should alert and return 500', async () => {
+      const mocks = makeMocks()
+      // The record was saved, but the reply that said so was lost
+      mocks.repo.getTenantByStripeSubscription
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue(makeTenant({ status: 'provisioning' }))
+      mocks.provisioningEngine.start.mockRejectedValue(new Error('connection reset'))
+
+      const response = await deliver(mocks)
+
+      expect(response.statusCode).toBe(500)
+      expect(mocks.alertOperators).toHaveBeenCalledWith(expect.stringContaining('could not be created'), payment)
+    })
 
     it('given the event twice at once, should return 200 for the one that lost, without an alert', async () => {
       const mocks = makeMocks()
@@ -286,14 +303,31 @@ describe('stripe webhook route', () => {
       expect(mocks.alertOperators).not.toHaveBeenCalled()
     })
 
-    it('given a paid checkout without a slug, should alert, return 200 and not provision', async () => {
+    it.each([
+      ['a credit pack', { mode: 'payment' }],
+      ['a subscription without a slug', { metadata: {} }],
+      ['a checkout without metadata', { metadata: null }],
+    ])('given %s sold through the same Stripe account, should return 200 without provisioning or an alert', async (_, session) => {
       const mocks = makeMocks()
+      const event = makeCheckoutEvent()
+      Object.assign(event.data.object, session)
 
-      const response = await deliver(mocks, makeCheckoutEvent({ slug: '' }))
+      const response = await deliver(mocks, event)
 
       expect(response.statusCode).toBe(200)
       expect(mocks.provisioningEngine.start).not.toHaveBeenCalled()
-      expect(mocks.alertOperators).toHaveBeenCalledTimes(1)
+      expect(mocks.alertOperators).not.toHaveBeenCalled()
+    })
+
+    it('given a paid checkout without an email, should alert and return 200', async () => {
+      const mocks = makeMocks()
+      const event = makeCheckoutEvent()
+      event.data.object.customer_email = null
+
+      const response = await deliver(mocks, event)
+
+      expect(response.statusCode).toBe(200)
+      expect(mocks.alertOperators).toHaveBeenCalledWith(expect.stringContaining('no email'), payment)
     })
   })
 

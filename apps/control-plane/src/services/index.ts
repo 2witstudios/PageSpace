@@ -9,5 +9,6 @@ export { createHealthMonitor, type HealthMonitorDeps, type HealthMonitorRepo, ty
 export { createUpgradeService, type UpgradeDeps } from './upgrade-service'
 export { createAlertingService, type AlertingDeps, type AlertTransport, type AlertPayload, type RecoveryPayload } from './alerting-service'
 export { alertOperators, type AlertOperators, type AlertDetails } from './operator-alert'
+export { describeError } from './describe-error'
 export { failInterruptedProvisions } from './interrupted-provisions'
 export type { Tenant, TenantRepo } from './types'

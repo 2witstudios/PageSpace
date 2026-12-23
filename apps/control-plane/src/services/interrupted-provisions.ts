@@ -8,16 +8,20 @@ type InterruptedProvisionsDeps = {
     updateTenantStatus(id: string, status: 'failed'): Promise<unknown>
     recordEvent(tenantId: string, eventType: string, metadata?: unknown): Promise<void>
   }
+  provisioningEngine: { isProvisioning(slug: string): boolean }
   alertOperators: AlertOperators
 }
 
 /**
- * Run at startup, before any request. A provision lives in the control plane's process, so a tenant
- * still `provisioning` now was cut off by a restart and nothing will finish it. Marking it failed lets
- * it be deleted, which also removes whatever Docker holds for it.
+ * Run once no other control plane is left. A provision lives in the control plane's process, so a tenant
+ * that is `provisioning` and not this process's own was cut off by a restart, and nothing will finish
+ * it. Marking it failed lets it be deleted, which also removes whatever Docker holds for it.
  */
-export async function failInterruptedProvisions({ repo, alertOperators }: InterruptedProvisionsDeps): Promise<void> {
-  const interrupted = await repo.listTenants({ status: 'provisioning', limit: 1000 })
+export async function failInterruptedProvisions(
+  { repo, provisioningEngine, alertOperators }: InterruptedProvisionsDeps
+): Promise<void> {
+  const provisioning = await repo.listTenants({ status: 'provisioning', limit: 1000 })
+  const interrupted = provisioning.filter((tenant) => !provisioningEngine.isProvisioning(tenant.slug))
 
   for (const tenant of interrupted) {
     const details = {

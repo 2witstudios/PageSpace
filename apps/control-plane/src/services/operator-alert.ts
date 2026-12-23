@@ -18,8 +18,9 @@ export const alertOperators: AlertOperators = (message, details) => {
         level: 'fatal',
         tags: { alert: 'operator' },
         extra: details,
-        // One issue per tenant, or the second customer's alert would be folded into the first's
-        fingerprint: [message, details.slug ?? details.stripeSubscriptionId ?? 'unknown'],
+        // One issue per payment, or a second customer's alert would be folded into the first's, even for
+        // the same slug
+        fingerprint: [message, details.stripeSubscriptionId ?? details.slug ?? 'unknown'],
       })
     })
   } catch (error) {

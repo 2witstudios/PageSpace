@@ -696,10 +696,14 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
               name: slug,
               ownerEmail,
               tier,
+              // Lets the control plane trace the tenant to its payment, and see that this is the same
+              // checkout its own Stripe webhook may already have handled.
+              stripeCustomerId: customerId,
+              stripeSubscriptionId: typeof session.subscription === 'string' ? session.subscription : session.subscription?.id,
             }),
           });
           if (!response.ok) {
-            loggers.api.warn('Control-plane provisioning returned non-2xx', {
+            loggers.api.error('Paid tenant not provisioned: control plane refused', undefined, {
               slug,
               tier,
               status: response.status,

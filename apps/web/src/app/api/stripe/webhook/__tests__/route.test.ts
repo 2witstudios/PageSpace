@@ -292,6 +292,7 @@ const mockCheckoutSession = (overrides: Partial<{
   id: overrides.id ?? 'cs_123',
   mode: (overrides.mode ?? 'subscription') as Stripe.Checkout.Session.Mode,
   customer: overrides.customer ?? 'cus_123',
+  subscription: 'sub_123',
   customer_details: {
     email: overrides.customerEmail ?? 'test@example.com',
     name: null,
@@ -1551,6 +1552,8 @@ describe('POST /api/stripe/webhook', () => {
             name: 'acme',
             ownerEmail: 'admin@acme.com',
             tier: 'business',
+            stripeCustomerId: 'cus_new123',
+            stripeSubscriptionId: 'sub_123',
           }),
         }),
       );
@@ -1583,6 +1586,8 @@ describe('POST /api/stripe/webhook', () => {
             name: 'acme',
             ownerEmail: 'admin@acme.com',
             tier: 'business',
+            stripeCustomerId: 'cus_new123',
+            stripeSubscriptionId: 'sub_123',
           }),
         }),
       );
@@ -1615,6 +1620,8 @@ describe('POST /api/stripe/webhook', () => {
             name: 'acme',
             ownerEmail: 'admin@acme.com',
             tier: 'enterprise',
+            stripeCustomerId: 'cus_new123',
+            stripeSubscriptionId: 'sub_123',
           }),
         }),
       );
@@ -1717,6 +1724,8 @@ describe('POST /api/stripe/webhook', () => {
             name: 'acme',
             ownerEmail: 'admin@acme.com',
             tier: 'pro',
+            stripeCustomerId: 'cus_new123',
+            stripeSubscriptionId: 'sub_123',
           }),
         }),
       );

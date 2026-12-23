@@ -1,5 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import type { AlertOperators } from '../services/operator-alert'
+import { provisionPaidTenant, type PaidProvisioningDeps } from '../services/paid-provisioning'
+import { describeError } from '../services/describe-error'
 
 export type StripeWebhookDeps = {
   stripe: {
@@ -11,16 +13,7 @@ export type StripeWebhookDeps = {
     getTenantByStripeSubscription(subscriptionId: string): Promise<Record<string, unknown> | null>
     recordEvent(tenantId: string, eventType: string, metadata?: unknown): Promise<void>
   }
-  provisioningEngine: {
-    start(request: {
-      slug: string
-      name?: string
-      ownerEmail: string
-      tier: string
-      stripeCustomerId: string
-      stripeSubscriptionId: string
-    }): Promise<{ tenantId: string; finished: Promise<unknown> }>
-  }
+  provisioningEngine: PaidProvisioningDeps['provisioningEngine']
   alertOperators: AlertOperators
   lifecycle: {
     suspend(slug: string): Promise<void>
@@ -29,10 +22,12 @@ export type StripeWebhookDeps = {
 }
 
 type CheckoutSession = {
+  mode: string
   customer: string
   subscription: string
-  customer_email: string
-  metadata: { slug: string; tier: string }
+  customer_email: string | null
+  customer_details?: { email: string | null } | null
+  metadata: { slug?: string; tier?: string } | null
 }
 
 type Subscription = {
@@ -104,7 +99,7 @@ export async function stripeWebhookRoute(app: FastifyInstance, deps: StripeWebho
           break
       }
     } catch (error) {
-      request.log.error({ err: error, eventType: event.type }, 'webhook handler failed')
+      request.log.error({ error: describeError(error), eventType: event.type }, 'webhook handler failed')
       return reply.status(500).send({ error: 'Webhook processing failed' })
     }
 
@@ -112,53 +107,28 @@ export async function stripeWebhookRoute(app: FastifyInstance, deps: StripeWebho
   })
 
   async function handleCheckoutCompleted(session: CheckoutSession, request: FastifyRequest) {
-    const { slug, tier } = session.metadata
-    const email = session.customer_email
-
-    const payment = { slug, stripeCustomerId: session.customer, stripeSubscriptionId: session.subscription }
-
-    if (!slug || !email) {
-      request.log.error(payment, 'checkout missing slug or email')
-      alertOperators('A customer paid, but the checkout has no slug or email to provision with', payment)
+    // Stripe sends every checkout of the account here, and apps/web sells credit packs through the same
+    // one. A tenant's is a subscription with a slug: POST /api/billing/checkout always sets it.
+    const slug = session.metadata?.slug
+    if (session.mode !== 'subscription' || !slug) {
+      request.log.info({ mode: session.mode }, 'checkout is not for a tenant, skipping')
       return
     }
 
-    // Stripe sends an event again when it gets no answer in time, and sometimes for no reason
-    const alreadyRecorded = async () => {
-      const tenant = await repo.getTenantByStripeSubscription(session.subscription)
-      if (!tenant) return false
-      request.log.info({ ...payment, status: tenant.status }, 'checkout already handled, skipping')
-      return true
+    const payment = { slug, stripeCustomerId: session.customer, stripeSubscriptionId: session.subscription }
+    const ownerEmail = session.customer_email ?? session.customer_details?.email
+    if (!ownerEmail) {
+      request.log.error(payment, 'paid checkout has no email')
+      alertOperators('A customer paid, but the checkout has no email to provision with', payment)
+      return
     }
 
-    let provision: { tenantId: string; finished: Promise<unknown> }
-    try {
-      if (await alreadyRecorded()) return
-      provision = await provisioningEngine.start({
-        slug,
-        name: slug,
-        ownerEmail: email,
-        tier: tier || 'pro',
-        stripeCustomerId: session.customer,
-        stripeSubscriptionId: session.subscription,
-      })
-    } catch (error) {
-      // The same event delivered twice at once: the other delivery recorded the tenant first. When even
-      // that cannot be looked up, the operators still have to hear about the payment.
-      if (await alreadyRecorded().catch(() => false)) return
-      alertOperators('A customer paid, but their tenant could not be created', payment)
-      throw error
-    }
-
-    // Not awaited: it takes minutes, and Stripe gives up on an answer after seconds. The tenant and its
-    // payment are recorded by now, so nothing is lost if Stripe never sends this event again.
-    const { tenantId, finished } = provision
-    finished.then(
-      () => request.log.info({ slug, tenantId }, 'tenant provisioned via checkout'),
-      (error) => {
-        request.log.error({ err: error, ...payment, tenantId }, 'provisioning after payment failed')
-        alertOperators('A customer paid, but provisioning their tenant failed', { ...payment, tenantId })
-      }
+    // Stripe gives up on an answer after seconds, and a provision takes minutes, so this answers once
+    // the tenant is recorded. Rejecting makes Stripe send the event again.
+    await provisionPaidTenant(
+      { repo, provisioningEngine, alertOperators },
+      { ...payment, name: slug, ownerEmail, tier: session.metadata?.tier || 'pro' },
+      request.log
     )
   }
 

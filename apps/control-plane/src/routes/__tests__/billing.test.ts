@@ -15,11 +15,11 @@ function makeMocks() {
       updateHealthStatus: vi.fn(),
       deleteTenant: vi.fn(),
       recordEvent: vi.fn(),
-      updateTenantStripeIds: vi.fn(),
       getRecentEvents: vi.fn().mockResolvedValue([]),
     },
     provisioningEngine: {
       stackExists: vi.fn().mockResolvedValue(false),
+      isProvisioning: vi.fn().mockReturnValue(false),
       provision: vi.fn().mockResolvedValue({ tenantId: 'new-id' }),
       start: vi.fn().mockResolvedValue({ tenantId: 'new-id', finished: Promise.resolve() }),
     },
