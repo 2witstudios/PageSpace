@@ -77,6 +77,7 @@ vi.mock('@pagespace/lib/permissions/permissions', () => ({
   explainSignInRefusal: vi.fn().mockResolvedValue(null),
   canUserEditPage: vi.fn(),
   canUserViewPage: vi.fn(),
+  getUserAccessLevel: vi.fn(async () => ({ canView: true, canEdit: true, canShare: false, canDelete: false })),
   getUserDriveAccess: vi.fn(),
 }));
 vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({

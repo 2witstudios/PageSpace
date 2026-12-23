@@ -5,14 +5,14 @@ import { eq, and } from '@pagespace/db/operators';
 import { calendarEvents } from '@pagespace/db/schema/calendar';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
-import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, getPrincipalDriveIds } from '@/lib/auth';
 import {
   isUserMemberOfAnyEventDrive,
   shareEventWithDrive,
   unshareEventFromDrive,
   listEventDrives,
 } from '@pagespace/lib/services/calendar-event-drive-service';
-import { actorFromAuth } from '@/lib/auth/request-actor';
+import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -57,11 +57,14 @@ export async function GET(
 
     const canAccess = event.createdById === auth.userId || await isUserMemberOfAnyEventDrive(actorFromAuth(auth), event);
     if (!canAccess) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      return deniedResponse(actorFromAuth(auth), event.driveId, NextResponse.json({ error: 'Forbidden' }, { status: 403 }));
     }
 
-    const drives = await listEventDrives(eventId);
-    return NextResponse.json({ drives });
+    const [drives, openDriveIds] = await Promise.all([
+      listEventDrives(eventId),
+      getPrincipalDriveIds(auth, { includeUnlisted: true }),
+    ]);
+    return NextResponse.json({ drives: drives.filter((drive) => openDriveIds.includes(drive.driveId)) });
   } catch (error) {
     loggers.api.error('Error listing event drives:', error as Error);
     return NextResponse.json({ error: 'Failed to list event drives' }, { status: 500 });

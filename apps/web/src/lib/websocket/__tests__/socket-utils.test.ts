@@ -123,6 +123,13 @@ describe('socket-utils', () => {
       );
     });
 
+    it('should leave out the title, since the drive room can hold people who cannot open the page', async () => {
+      await broadcastPageEvent({ driveId: 'drive-123', pageId: 'page-456', operation: 'updated', title: 'Private page', parentId: 'parent-1' });
+
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body).payload)
+        .toEqual({ driveId: 'drive-123', pageId: 'page-456', operation: 'updated', parentId: 'parent-1' });
+    });
+
     it('given page event, should route to drive:{driveId} channel', async () => {
       const payload: PageEventPayload = {
         driveId: 'drive-123',

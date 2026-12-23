@@ -65,6 +65,7 @@ vi.mock('../../../../../../lib/auth', () => ({
     auth?.tokenType === 'mcp' && ((auth.allowedDriveIds?.length ?? 0) > 0),
   isPrincipalDriveMember: vi.fn(),
   isPrincipalDriveOwnerOrAdmin: vi.fn(),
+  getPrincipalDriveIds: vi.fn(async () => []),
 }));
 
 import { GET } from '../route';

@@ -193,6 +193,12 @@ export async function getGrantedAccessLevel(userId: string, resourceId: string):
   return resolveAccessLevel(userId, resourceId);
 }
 
+/** Which of `pageIds` a person holds view on, in one query. Nobody opens anything here, so org power is not audited. */
+export async function getGrantedViewablePages(userId: string, pageIds: string[]): Promise<ReadonlySet<string>> {
+  const permissions = await resolveBatchPagePermissions(userId, pageIds, undefined, { audit: false });
+  return new Set(pageIds.filter((id) => permissions.get(id)?.canView));
+}
+
 export async function holdsDriveAccess(userId: string, driveId: string): Promise<boolean> {
   return resolveDriveAccess(userId, driveId);
 }
@@ -646,17 +652,20 @@ async function resolveAccessiblePagesInDrive(
     }
   }
 
-  const explicitPermissions = await db.select({ pageId: pagePermissions.pageId })
+  // Explicit pagePermissions override the defaults, a deny as well as a grant
+  const explicitPermissions = await db.select({ pageId: pagePermissions.pageId, canView: pagePermissions.canView })
     .from(pagePermissions)
     .leftJoin(pages, eq(pagePermissions.pageId, pages.id))
     .where(and(
       eq(pagePermissions.userId, userId),
       eq(pages.driveId, driveId),
-      eq(pagePermissions.canView, true),
       or(isNull(pagePermissions.expiresAt), gt(pagePermissions.expiresAt, new Date()))
     ));
 
-  for (const entry of explicitPermissions) pageIdSet.add(entry.pageId);
+  for (const { pageId, canView } of explicitPermissions) {
+    if (canView) pageIdSet.add(pageId);
+    else pageIdSet.delete(pageId);
+  }
 
   // POL-6: an implicit Open-drive member views at least every non-private page, whatever a role hid.
   const floor = memberRow?.openDriveFloor ?? null;
@@ -824,7 +833,7 @@ async function resolveAccessiblePagesInDriveWithDetails(
     }
   }
 
-  // Explicit pagePermissions override the defaults
+  // Explicit pagePermissions override the defaults, a deny as well as a grant
   const explicitPages = await db.select({
     id: pages.id,
     title: pages.title,
@@ -843,11 +852,14 @@ async function resolveAccessiblePagesInDriveWithDetails(
     eq(pages.driveId, driveId),
     eq(pages.isTrashed, false),
     eq(pagePermissions.userId, userId),
-    eq(pagePermissions.canView, true),
     or(isNull(pagePermissions.expiresAt), gt(pagePermissions.expiresAt, new Date()))
   ));
 
   for (const page of explicitPages) {
+    if (!page.canView) {
+      pageMap.delete(page.id);
+      continue;
+    }
     pageMap.set(page.id, {
       id: page.id,
       title: page.title,
@@ -1346,6 +1358,8 @@ async function resolveBatchPagePermissions(
   userId: string,
   pageIds: string[],
   expectedDriveByPage?: ReadonlyMap<string, string>,
+  // The user's own request (search hits, badges, batch checks): org power used here is audited.
+  options: ResolveMembershipsOptions = { audit: true },
 ): Promise<Map<string, PermissionLevel>> {
   const results = new Map<string, PermissionLevel>();
 
@@ -1411,10 +1425,9 @@ async function resolveBatchPagePermissions(
       )
       .where(batchPagePermissionFilter(pageIds, expectedDriveByPage));
 
-    // The user's own request (search hits, badges, batch checks): org power used here is audited.
     const effectiveRows = await withEffectiveMembership(
       rows.map((row) => ({ ...row, userId })),
-      { audit: true },
+      options,
     );
 
     for (const row of effectiveRows) {

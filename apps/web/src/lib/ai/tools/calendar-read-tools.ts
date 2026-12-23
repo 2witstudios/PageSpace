@@ -10,8 +10,9 @@ import type { CalendarTriggerMetadata } from '@pagespace/db/schema/calendar-trig
 import { isUserDriveMember, getDriveIdsForUser } from '@pagespace/lib/permissions/permissions';
 import { isUserMemberOfAnyEventDrive, listEventDrives, getAllDriveIdsForEvent } from '@pagespace/lib/services/calendar-event-drive-service';
 import type { ToolExecutionContext } from '../core/types';
-import { driveDeniedByAppToken, driveReadableByModel, filterDriveIdsByAppTokenScope, isMcpScoped, toolActor } from './actor-permissions';
+import { driveDeniedByAppToken, driveReadableByModel, filterDriveIdsByAppTokenScope, isMcpScoped, toolActor, viewableByActor } from './actor-permissions';
 import { normalizeTimezone, getTimezoneOffsetMinutes, formatDateInTimezone, isNaiveISODatetime, parseNaiveDatetimeInTimezone } from '../core/timestamp-utils';
+import { hideEventLinks } from '@/lib/calendar/hide-event-links';
 import { expandRecurringEvents } from '../../workflows/recurrence-utils';
 import { checkActorDriveAuthentication } from '@pagespace/lib/permissions/actor-authentication';
 import { modelContextName } from '../core/model-context-name';
@@ -67,6 +68,10 @@ async function canAccessEvent(
 
   return false;
 }
+
+/** The drives the actor can open, unlisted ones included. */
+const openDriveIds = async (context: ToolExecutionContext) =>
+  filterDriveIdsByAppTokenScope(context, await getDriveIdsForUser(toolActor(context), { includeUnlisted: true }));
 
 /**
  * Format event for AI response
@@ -179,10 +184,12 @@ function latestTriggerInfo(rows: TriggerRow[]): TriggerInfo | undefined {
  * trigger's most recent run (per-fire status lives on workflow_runs, by
  * sourceTable + sourceId). A repeating event has one trigger per occurrence:
  * `forEvent` reports across all of them, `forOccurrence` only the listed day's.
+ * Takes events that went through `hideEventLinks`: one whose linked page is closed
+ * to the caller has a `pageId` and no `page`, and its triggers are not read.
  */
-async function fetchTriggerInfoForEvents(events: Array<{ id: string; metadata?: unknown }>) {
+async function fetchTriggerInfoForEvents(events: Array<{ id: string; metadata?: unknown; pageId: string | null; page: { id: string } | null }>) {
   const triggerEventIds = [...new Set(events
-    .filter(e => (e.metadata as CalendarTriggerMetadata | null)?.isTrigger === true)
+    .filter(e => (e.metadata as CalendarTriggerMetadata | null)?.isTrigger === true && (!e.pageId || e.page))
     .map(e => e.id))];
 
   const byEvent = new Map<string, TriggerRow[]>();
@@ -390,7 +397,8 @@ export const calendarReadTools = {
           const readableEvents = events.filter((e) => !e.driveId || e.driveId === driveId || readableHomes.has(e.driveId));
 
           const userTz = (ctx as ToolExecutionContext)?.timezone;
-          const expandedEvents = expandRecurringEvents(readableEvents, parsedStartDate, parsedEndDate);
+          const shownEvents = await hideEventLinks(readableEvents, viewableByActor(ctx as ToolExecutionContext));
+          const expandedEvents = expandRecurringEvents(shownEvents, parsedStartDate, parsedEndDate);
           const triggerInfo = await fetchTriggerInfoForEvents(expandedEvents);
           const formattedEvents = await Promise.all(expandedEvents.map((e) => formatEventForResponse(e, userTz, triggerInfo.forOccurrence(e))));
 
@@ -522,7 +530,12 @@ export const calendarReadTools = {
           await filterDriveIdsByAppTokenScope(ctx as ToolExecutionContext, eventDriveIds),
         );
         const scopedEvents = events.filter((e) => !e.driveId || allowedEventDriveIds.has(e.driveId));
-        const expandedScopedEvents = expandRecurringEvents(scopedEvents, parsedStartDate, parsedEndDate);
+        const shownEvents = await hideEventLinks(
+          scopedEvents,
+          viewableByActor(ctx as ToolExecutionContext),
+          await openDriveIds(ctx as ToolExecutionContext),
+        );
+        const expandedScopedEvents = expandRecurringEvents(shownEvents, parsedStartDate, parsedEndDate);
 
         const userTzForList = (ctx as ToolExecutionContext)?.timezone;
         const triggerInfo = await fetchTriggerInfoForEvents(expandedScopedEvents);
@@ -622,8 +635,13 @@ export const calendarReadTools = {
           };
         }
 
-        const triggerInfo = await fetchTriggerInfoForEvents([event]);
-        const formatted = await formatEventForResponse(event as Parameters<typeof formatEventForResponse>[0], (ctx as ToolExecutionContext)?.timezone, triggerInfo.forEvent(event));
+        const [shownEvent] = await hideEventLinks(
+          [event],
+          viewableByActor(ctx as ToolExecutionContext),
+          await openDriveIds(ctx as ToolExecutionContext),
+        );
+        const triggerInfo = await fetchTriggerInfoForEvents([shownEvent]);
+        const formatted = await formatEventForResponse(shownEvent as Parameters<typeof formatEventForResponse>[0], (ctx as ToolExecutionContext)?.timezone, triggerInfo.forEvent(shownEvent));
 
         // Calculate RSVP summary if attendees included
         let rsvpSummary: Record<string, number> | undefined;
@@ -969,14 +987,18 @@ export const calendarReadTools = {
       const hasAccess = await canAccessEvent(userId, event, ctx as ToolExecutionContext);
       if (!hasAccess) return { success: false, error: 'You do not have access to this event.' };
 
-      const drives = await listEventDrives(eventId);
+      const listed = await listEventDrives(eventId);
+      const open = new Set(await openDriveIds(ctx as ToolExecutionContext));
+      const drives = listed.filter((drive) => open.has(drive.driveId));
 
       return {
         success: true,
         data: { eventId, drives },
         summary:
-          drives.length === 0
+          listed.length === 0
             ? 'This is a personal event not shared with any drive.'
+            : drives.length === 0
+            ? 'You cannot open any drive this event is in.'
             : `Event is visible in ${drives.length} drive(s): ${drives.map((d) => d.driveName).join(', ')}`,
         nextSteps:
           drives.length > 0

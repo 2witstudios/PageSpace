@@ -2,6 +2,7 @@ import { db } from '@pagespace/db/db'
 import { eq, and } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { taskItems } from '@pagespace/db/schema/tasks'
+import type { ReadViewablePages } from '@/lib/auth/viewable-pages'
 
 export class SubtasksIncompleteError extends Error {
   readonly code = 'SUBTASKS_INCOMPLETE' as const;
@@ -9,7 +10,9 @@ export class SubtasksIncompleteError extends Error {
     public readonly pending: number,
     public readonly total: number,
   ) {
-    super(`Complete all sub-tasks first (${pending} of ${total} remaining)`);
+    super(pending > 0
+      ? `Complete all sub-tasks first (${pending} of ${total} remaining)`
+      : 'Complete all sub-tasks first (some are on pages you cannot open)');
     this.name = 'SubtasksIncompleteError';
   }
 }
@@ -17,10 +20,11 @@ export class SubtasksIncompleteError extends Error {
 /**
  * Throws SubtasksIncompleteError if the task page has any non-trashed child
  * tasks that haven't been completed. Leaf tasks (no children) always pass.
+ * Every sub-task counts, but the error's numbers cover only those the caller can open.
  */
-export async function assertSubTasksComplete(taskPageId: string): Promise<void> {
+export async function assertSubTasksComplete(taskPageId: string, readViewable: ReadViewablePages): Promise<void> {
   const subTasks = await db
-    .select({ completedAt: taskItems.completedAt })
+    .select({ pageId: pages.id, completedAt: taskItems.completedAt })
     .from(taskItems)
     .innerJoin(pages, eq(pages.id, taskItems.pageId))
     .where(and(
@@ -28,12 +32,11 @@ export async function assertSubTasksComplete(taskPageId: string): Promise<void> 
       eq(pages.isTrashed, false),
     ));
 
-  if (subTasks.length === 0) return;
+  if (subTasks.every(t => t.completedAt !== null)) return;
 
-  const pending = subTasks.filter(t => t.completedAt === null).length;
-  if (pending > 0) {
-    throw new SubtasksIncompleteError(pending, subTasks.length);
-  }
+  const viewable = await readViewable(subTasks.map(t => t.pageId));
+  const shown = subTasks.filter(t => viewable.has(t.pageId));
+  throw new SubtasksIncompleteError(shown.filter(t => t.completedAt === null).length, shown.length);
 }
 
 /** HTTP status returned when a completion is blocked by incomplete sub-tasks. */
@@ -74,9 +77,10 @@ export function toToolFailure(
  */
 export async function checkSubTasksComplete(
   taskPageId: string,
+  readViewable: ReadViewablePages,
 ): Promise<SubtasksBlockedPayload | null> {
   try {
-    await assertSubTasksComplete(taskPageId);
+    await assertSubTasksComplete(taskPageId, readViewable);
     return null;
   } catch (error) {
     if (error instanceof SubtasksIncompleteError) {

@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
-import { getUserNotifications, getUnreadNotificationCount } from '@pagespace/lib/notifications/notifications';
+import { getClosedNoticeIds, getUserNotifications, getUnreadNotificationCount } from '@pagespace/lib/notifications/notifications';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
-import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { authenticateRequestWithOptions, getPrincipalDriveIds, isAuthError } from '@/lib/auth';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: false };
@@ -23,13 +24,25 @@ export async function GET(req: Request) {
     });
     const countOnly = searchParams.get('countOnly') === 'true';
 
+    const closedIds = await getClosedNoticeIds(userId, { unreadOnly: countOnly, readViewable: viewableByPrincipal(auth) });
+
     if (countOnly) {
-      const count = await getUnreadNotificationCount(userId);
+      const count = await getUnreadNotificationCount(userId, closedIds);
       return NextResponse.json({ count });
     }
 
-    const notifications = await getUserNotifications(userId, limit);
-    const unreadCount = await getUnreadNotificationCount(userId);
+    const [stored, unreadCount, driveIds] = await Promise.all([
+      getUserNotifications(userId, limit, closedIds),
+      getUnreadNotificationCount(userId, closedIds),
+      getPrincipalDriveIds(auth, { includeUnlisted: true }),
+    ]);
+    // A notification outlives its reader's access: name only the drives they can open now
+    const openDrives = new Set(driveIds);
+    const notifications = stored.map((notification) => {
+      if (!notification.drive || openDrives.has(notification.drive.id)) return notification;
+      const { driveName: _name, driveSlug: _slug, ...metadata } = (notification.metadata ?? {}) as Record<string, unknown>;
+      return { ...notification, drive: null, metadata };
+    });
 
     auditRequest(req, { eventType: 'data.read', userId, resourceType: 'notification', resourceId: 'self' });
 
