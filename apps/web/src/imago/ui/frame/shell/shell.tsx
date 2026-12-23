@@ -16,7 +16,9 @@ import { ToolPane } from '../tool-pane/tool-pane';
 import { askLabelFor } from '../controls/ask-label';
 import { AvatarMenu } from '../avatar-menu/avatar-menu';
 import { BrandChip } from '../brand-chip/brand-chip';
+import { useAccessRevoked } from '../access-revoked/use-access-revoked';
 import { DRIVES, driveStatus, drivesFrom, type DriveSummary } from '../drives/drives';
+import { useDriveRoom } from '@/imago/realtime/realtime-provider';
 import { useLiveDrives } from '../drives/use-live-drives';
 import { ScopeSwitch } from '../drives/scope-switch';
 import { addressWithSearch, hasScope, scopeDriveOf, withDmScope } from '../drives/section-scope';
@@ -262,6 +264,9 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     dispatch(transactions.closePaneSheet, undefined);
   }, [address, routeStage.scopeDriveId, tier]);
   const missing = driveStatus(drives, stage.driveId) === 'missing';
+  // Realtime tells only the rooms a tab is in, so the open drive's is joined on every screen.
+  useDriveRoom(stage.driveId);
+  useAccessRevoked(stage, homeDriveId);
   const { sizes, setSize } = usePaneSizes();
   const row = useRowWidth();
   const workspace = layoutFor(stage, {

@@ -1,0 +1,1 @@
+- **Imago tells you when you lose access to something.** If someone removes you from a drive or takes away your access to a page while you have it open, Imago now says so, takes the drive out of your list and moves you off the screen. Before, the page stayed on screen and edits failed without a clear reason.
