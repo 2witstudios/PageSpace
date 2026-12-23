@@ -1302,6 +1302,8 @@ body.keyboard-open {
 @source "../../lib/auth/platform-storage/ios-storage.ts";
 @source "../../lib/auth/platform-storage/types.ts";
 @source "../../lib/auth/platform-storage/web-storage.ts";
+@source "../../lib/auth/resolve-signin-next.ts";
+@source "../../lib/auth/url-utils.ts";
 @source "../../lib/billing/billing-visibility.ts";
 @source "../../lib/billing/index.ts";
 @source "../../lib/canvas/file-view-links.ts";

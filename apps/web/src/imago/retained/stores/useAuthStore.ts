@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { navigateInApp } from '@/lib/navigation/app-navigator';
-import { buildSigninRoute } from '@/imago/retained/lib/auth/resolve-signin-next';
+import { buildSigninRoute } from '@/lib/auth/resolve-signin-next';
 import type { SubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 
 interface User {
