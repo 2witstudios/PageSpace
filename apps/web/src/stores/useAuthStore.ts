@@ -1,6 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
+import { noticePerson, runSessionEnd, sessionGuard } from '@/lib/auth/session-end';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { navigateInApp } from '@/lib/navigation/app-navigator';
 import { buildSigninRoute } from '@/lib/auth/resolve-signin-next';
@@ -107,6 +108,7 @@ export const useAuthStore = create<AuthState>()(
 
       // Actions
       setUser: (user) => {
+        if (user) noticePerson(user.id, get().user?.id ?? null);
         set((state) => ({
           user,
           isAuthenticated: !!user,
@@ -183,7 +185,11 @@ export const useAuthStore = create<AuthState>()(
           refreshTimeoutId: null,
           isRefreshing: false,
           csrfToken: null,
+          // A session load still under way answers for the session that just ended; the next sign-in needs its own.
+          isLoading: false,
+          _authPromise: null,
         });
+        runSessionEnd();
       },
 
       recordFailedAuth: () => {
@@ -273,6 +279,7 @@ export const useAuthStore = create<AuthState>()(
         );
         if (recentAttempts.length >= AUTH_LOOP_THRESHOLD) {
           console.error('[AUTH_STORE] Auth loop detected! 5+ auth attempts in 10 seconds - breaking loop');
+          runSessionEnd();
           set({
             user: null,
             isAuthenticated: false,
@@ -311,6 +318,12 @@ export const useAuthStore = create<AuthState>()(
         }
 
         // Create and publish promise before async work starts to avoid races.
+        const sameSession = sessionGuard();
+        /**
+         * A failed refresh can end the session itself (it dispatches auth:expired), and that failure still has
+         * to be recorded, but never on a session that has started since.
+         */
+        const superseded = () => !sameSession() && (get().isAuthenticated || get()._authPromise !== null);
         const authPromise = Promise.resolve().then(async () => {
           try {
             const isDesktop = typeof window !== 'undefined' && window.electron?.isDesktop;
@@ -327,20 +340,24 @@ export const useAuthStore = create<AuthState>()(
 
             if (isDesktop && window.electron) {
               const sessionToken = await window.electron.auth.getSessionToken();
+              if (!sameSession()) return;
 
               // If no session token, try to get one via device refresh FIRST
               // This handles app startup when session has expired but device token is valid
               if (!sessionToken) {
                 const storedSession = await window.electron.auth.getSession();
+                if (!sameSession()) return;
                 if (storedSession?.deviceToken) {
                   console.log('[AUTH_STORE] No session token, attempting device refresh');
                   const { refreshAuthSession } = await import('@/lib/auth/auth-fetch');
                   const refreshResult = await refreshAuthSession();
+                  if (refreshResult.success ? !sameSession() : superseded()) return;
 
                   if (!refreshResult.success) {
                     // Device token invalid or refresh failed
                     if (refreshResult.shouldLogout) {
                       console.log('[AUTH_STORE] Device token invalid - user must login');
+                      runSessionEnd();
                       set({
                         user: null,
                         isAuthenticated: false,
@@ -362,6 +379,7 @@ export const useAuthStore = create<AuthState>()(
                   // Refresh succeeded - get the new session token
                   console.log('[AUTH_STORE] Device refresh succeeded, continuing with auth check');
                   const newSessionToken = await window.electron.auth.getSessionToken();
+                  if (!sameSession()) return;
                   if (newSessionToken) {
                     headers['Authorization'] = `Bearer ${newSessionToken}`;
                     // Pre-warm auth-fetch cache so subsequent fetchWithAuth calls skip IPC
@@ -371,6 +389,7 @@ export const useAuthStore = create<AuthState>()(
                 } else {
                   // No device token either - not logged in
                   console.log('[AUTH_STORE] No session or device token - user not logged in');
+                  runSessionEnd();
                   set({
                     user: null,
                     isAuthenticated: false,
@@ -396,6 +415,7 @@ export const useAuthStore = create<AuthState>()(
                 // below, which asks the server instead of guessing.
                 console.error('[AUTH_STORE] Secure-store read failed during session load', error);
               }
+              if (!sameSession()) return;
 
               if (sessionToken) {
                 headers['Authorization'] = `Bearer ${sessionToken}`;
@@ -419,15 +439,14 @@ export const useAuthStore = create<AuthState>()(
               credentials: 'include',
               headers,
             });
+            if (!sameSession()) return;
 
             if (response.ok) {
               const userData = await response.json();
 
-              // Clear persisted stores if a different user is now authenticated
-              const { clearStoresIfUserChanged } = await import('@/lib/auth/clear-user-stores');
-              clearStoresIfUserChanged(userData.id);
-
+              if (!sameSession()) return;
               const currentUser = get().user;
+              noticePerson(userData.id, currentUser?.id ?? null);
 
               // Check if user data actually changed (prevent unnecessary re-renders)
               const hasChanged = !currentUser ||
@@ -472,6 +491,7 @@ export const useAuthStore = create<AuthState>()(
                 // Use the unified refresh flow - it handles device token, rate limiting, etc.
                 const { refreshAuthSession, clearSessionCache } = await import('@/lib/auth/auth-fetch');
                 const refreshResult = await refreshAuthSession();
+                if (refreshResult.success ? !sameSession() : superseded()) return;
 
                 if (refreshResult.success) {
                   console.log('[AUTH_STORE] Token refresh succeeded, retrying session load');
@@ -492,6 +512,7 @@ export const useAuthStore = create<AuthState>()(
                 }
 
                 console.log('[AUTH_STORE] Authentication token invalid, user must re-authenticate');
+                runSessionEnd();
                 // Set permanent failure flag to break rehydration loop
                 set({
                   user: null,
@@ -509,6 +530,7 @@ export const useAuthStore = create<AuthState>()(
                 try {
                   const { refreshAuthSession } = await import('@/lib/auth/auth-fetch');
                   const refreshResult = await refreshAuthSession();
+                  if (refreshResult.success ? !sameSession() : superseded()) return;
 
                   if (refreshResult.success) {
                     console.log('[AUTH_STORE] Token refresh succeeded, retrying session load');
@@ -528,6 +550,7 @@ export const useAuthStore = create<AuthState>()(
                   // Definitive failure - matches desktop behavior (line 434-441)
                   // CRITICAL: authFailedPermanently survives page reload and breaks the loop
                   console.log('[AUTH_STORE] Web auth recovery failed - user must login');
+                  runSessionEnd();
                   set({
                     user: null,
                     isAuthenticated: false,
@@ -538,6 +561,7 @@ export const useAuthStore = create<AuthState>()(
                   return;
                 } catch (refreshError) {
                   console.error('[AUTH_STORE] Web token refresh failed:', refreshError);
+                  if (superseded()) return;
                   set({
                     failedAuthAttempts: get().failedAuthAttempts + 1,
                     lastFailedAuthCheck: Date.now(),
@@ -547,6 +571,7 @@ export const useAuthStore = create<AuthState>()(
               }
 
               // Unauthorized - clear user and record failure
+              runSessionEnd();
               set({
                 user: null,
                 isAuthenticated: false,
@@ -562,6 +587,7 @@ export const useAuthStore = create<AuthState>()(
             }
           } catch (error) {
             console.error('[AUTH_STORE] Session load failed:', error);
+            if (!sameSession()) return;
             // Network error - record failure
             set({
               failedAuthAttempts: get().failedAuthAttempts + 1,

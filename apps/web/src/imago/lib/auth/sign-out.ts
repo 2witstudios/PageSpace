@@ -1,4 +1,6 @@
 import { purgePendingSetups } from '@/lib/orgs/pending-setup';
+import { forgetOpenTabs } from '@/lib/auth/session-end';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 import { SIGN_IN_PATH } from './sign-in-url';
 
@@ -92,6 +94,8 @@ export async function signOut({ fetch, navigate, device, unregisterPush }: SignO
     await device.clear().catch(() => undefined);
     purgePendingSetups();
     useOrgReauthStore.getState().dismiss();
+    useAuthStore.getState().endSession();
+    forgetOpenTabs();
     navigate(SIGN_IN_PATH);
   }
 }

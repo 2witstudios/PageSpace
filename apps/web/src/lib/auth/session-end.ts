@@ -1,0 +1,97 @@
+/**
+ * One place for what the client forgets when a session ends or a different person signs in. A store that
+ * keeps a person's data registers its reset here, and nothing else has to know the list.
+ */
+import { clearStoresIfUserChanged, removeKeysWithPrefixes } from './clear-user-stores';
+
+/** Persisted lists that name things. Removed by key too: a store this page never loaded has no reset to run. */
+const LIST_KEYS = ['drive-storage', 'favorites-storage', 'pagespace:sidebar:selectedAgentData'] as const;
+const TAB_KEYS = ['tabs-storage'] as const;
+const TAB_PREFIXES = ['imago:tabs:'] as const;
+
+const sessionResets = new Set<() => void>();
+const personResets = new Set<() => void>();
+/** Goes up whenever the session ends or its person changes. */
+let turn = 0;
+/** Who this page last showed. Kept when the session ends, to tell the same person coming back from another. */
+let shownUserId: string | null = null;
+
+/** Runs whenever a session ends, a session that expired included. Answers a function that takes it back. */
+export function onSessionEnd(reset: () => void): () => void {
+  sessionResets.add(reset);
+  return () => void sessionResets.delete(reset);
+}
+
+/**
+ * Runs when someone else signs in to this page. For what the same person should find again after an expiry.
+ * On a fresh page this comes after the first effects: a reset that empties what an effect filled must fill it again.
+ */
+export function onPersonChange(reset: () => void): () => void {
+  personResets.add(reset);
+  return () => void personResets.delete(reset);
+}
+
+/** One reset that throws must not stop the others, or the sign-out that called them. */
+const runAll = (resets: ReadonlySet<() => void>) => {
+  for (const reset of resets) {
+    try {
+      reset();
+    } catch (error) {
+      console.error('Failed to reset a store', error);
+    }
+  }
+};
+
+const removeFromStorage = (keys: readonly string[], prefixes: readonly string[] = []) => {
+  try {
+    if (typeof window === 'undefined') return;
+    for (const key of keys) window.localStorage.removeItem(key);
+    removeKeysWithPrefixes(window.localStorage, prefixes);
+  } catch {
+    // Storage can be blocked; then nothing was kept in it either.
+  }
+};
+
+export function runSessionEnd(): void {
+  turn += 1;
+  runAll(sessionResets);
+  removeFromStorage(LIST_KEYS);
+}
+
+export function runPersonChange(): void {
+  turn += 1;
+  runAll(personResets);
+}
+
+/**
+ * Call before a person is written to the auth store, whichever request named them: resets the stores if they are new.
+ * `restoredUserId` is who the auth store holds now, which after a page load is who it restored.
+ */
+export function noticePerson(userId: string, restoredUserId: string | null): void {
+  // On the server this module is shared by every request.
+  if (typeof window === 'undefined') return;
+  const shown = shownUserId ?? restoredUserId;
+  let changed: boolean;
+  try {
+    changed = clearStoresIfUserChanged(userId, undefined, shown);
+  } catch {
+    // Storage can be blocked or full: what this page showed still tells.
+    changed = shown !== null && shown !== userId;
+  }
+  shownUserId = userId;
+  if (changed) runPersonChange();
+}
+
+/** Signing out closes the open tabs too; an expired session keeps them for whoever comes back. */
+export function forgetOpenTabs(): void {
+  removeFromStorage(TAB_KEYS, TAB_PREFIXES);
+}
+
+/**
+ * Call before a request; the answer says whether the session it was sent in is still the current one.
+ * When it isn't, the response must not be written to a store.
+ */
+export function sessionGuard(): () => boolean {
+  const startedIn = turn;
+  return () => turn === startedIn;
+}

@@ -2,6 +2,7 @@ import useSWR from 'swr';
 import { useEffect } from 'react';
 import { useHotkeyStore } from '@/imago/retained/stores/useHotkeyStore';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { onPersonChange, onSessionEnd } from '@/lib/auth/session-end';
 import { isUsableBinding } from '@/lib/hotkeys/binding';
 
 interface HotkeyPreference {
@@ -41,6 +42,17 @@ export function useHotkeyPreferences() {
     if (!data?.preferences) return;
     setUserBindings(data.preferences);
   }, [data, setUserBindings]);
+
+  // The store forgets its bindings by itself; the answer they came from is in this tree's SWR cache, and only
+  // a new one fills the store again.
+  useEffect(() => {
+    const stopSessionEnd = onSessionEnd(() => void mutate(undefined, { revalidate: false }));
+    const stopPersonChange = onPersonChange(() => void mutate(undefined, { revalidate: true }));
+    return () => {
+      stopSessionEnd();
+      stopPersonChange();
+    };
+  }, [mutate]);
 
   return {
     preferences: data?.preferences ?? [],

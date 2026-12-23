@@ -15,6 +15,7 @@
 // Paths are root-relative on purpose: fetch() does not add imago's basePath,
 // so `/api/drives` is web's route, not `/d/api/drives`.
 
+import { useAuthStore } from '@/stores/useAuthStore';
 import { signInLocation } from '@/imago/lib/auth/sign-in-url';
 import { imagoPathAt } from '@pagespace/lib/imago/imago-routes';
 import { refreshBrowserSession } from '@/imago/lib/auth/refresh-session';
@@ -266,7 +267,11 @@ let browserClient: ApiClient | null = null;
 export function getBrowserApiClient(): ApiClient {
   browserClient ??= createApiClient({
     fetch: (input, init) => window.fetch(input, init),
-    navigate: (url) => window.location.assign(url),
+    // Only ever for sign-in, once the session is gone.
+    navigate: (url) => {
+      useAuthStore.getState().endSession();
+      window.location.assign(url);
+    },
     location: () => ({ pathname: window.location.pathname }),
     refreshSession: refreshBrowserSession,
   });

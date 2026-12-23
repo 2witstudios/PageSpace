@@ -4,12 +4,15 @@ import { useRouter } from '@/imago/routing/navigation';
 import { useEffect, useRef } from 'react';
 import { useUiState } from '../../store/store';
 import { dispatch, transactions } from '../../store/transactions';
+import { onPersonChange } from '@/lib/auth/session-end';
 import type { UiState } from '../../store/state';
 import type { Stage } from '../stage/stage';
 import { useRouteAddress } from '../drives/use-section-scope';
 import { useHomeDriveId } from '../drives/home-drive-context';
 import { closeOtherTabs, closeTabsToRight, moveTab, pinTab, unpinTab, type Closed } from './tabs-menu-model';
 import { closeTab, createTabId, imagoPathOf, popDirection, sectionPath, serializeTabs, tabsStorageKey, type Tab } from './tabs-model';
+
+onPersonChange(() => void dispatch(transactions.setTabs, []));
 
 const selectTabs = (state: UiState) => state.resources.openTabs;
 const selectActive = (state: UiState) => state.resources.activeTab;
@@ -118,6 +121,15 @@ export function useOpenTabs(stage: Stage, driveKey: string): OpenTabs & TabArran
       direction,
     });
   }, [key, address]);
+
+  // The tabs were just emptied (above), and the address has not changed: open its tab again.
+  useEffect(
+    () =>
+      onPersonChange(() => {
+        dispatch(transactions.syncTabs, { key, stored: null, path: address, id: createTabId(), pop: false });
+      }),
+    [key, address],
+  );
 
   useEffect(() => {
     if (loadedKey === key) storage.write(key, serializeTabs({ tabs, active: activeId }));
