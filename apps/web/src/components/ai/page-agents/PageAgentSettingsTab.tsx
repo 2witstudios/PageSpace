@@ -35,7 +35,8 @@ import {
 
 interface AgentConfig {
   systemPrompt: string;
-  enabledTools: string[];
+  /** null = every tool; [] = none. */
+  enabledTools: string[] | null;
   availableTools: Array<{ name: string; description: string }>;
   aiProvider?: string;
   aiModel?: string;
@@ -128,7 +129,7 @@ export interface PageAgentSettingsTabRef {
 
 interface FormData {
   systemPrompt: string;
-  enabledTools: string[];
+  enabledTools: string[] | null;
   aiProvider: string;
   aiModel: string;
   includeDrivePrompt: boolean;
@@ -262,7 +263,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   const { register, handleSubmit, setValue, getValues, reset, control, watch } = useForm<FormData>({
     defaultValues: {
       systemPrompt: config?.systemPrompt || '',
-      enabledTools: config?.enabledTools || [],
+      enabledTools: config?.enabledTools ?? null,
       aiProvider: selectedProvider || '',
       aiModel: selectedModel || '',
       includeDrivePrompt: config?.includeDrivePrompt ?? false,
@@ -302,7 +303,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   // edited this field in THIS instance" apart from "still whatever this
   // instance's own (possibly now-stale) form snapshot happens to hold" —
   // see onSubmit below, round 20.
-  const { isDirty: formIsDirty, dirtyFields } = useFormState({ control });
+  const { isDirty: formIsDirty, dirtyFields, defaultValues } = useFormState({ control });
   // Set right before THIS instance's own save propagates the new config
   // into the shared cache (onSubmit below) — distinguishes "my own save,
   // whose values I want as my new clean baseline" from "a SIBLING Settings
@@ -416,8 +417,11 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       // that race entirely (review finding — chatgpt-codex-connector on
       // PR #2299, round 21).
       const dirtyPatch: Partial<FormData> = {};
+      // dirtyFields marks a list by its items, so it misses [] (none) becoming null (no limit).
+      const listChanged = (field: 'enabledTools' | 'enabledSkills') =>
+        JSON.stringify(data[field]) !== JSON.stringify(defaultValues?.[field] ?? null);
       if (dirtyFields.systemPrompt) dirtyPatch.systemPrompt = data.systemPrompt;
-      if (dirtyFields.enabledTools) dirtyPatch.enabledTools = data.enabledTools;
+      if (listChanged('enabledTools')) dirtyPatch.enabledTools = data.enabledTools;
       if (dirtyFields.includeDrivePrompt) dirtyPatch.includeDrivePrompt = data.includeDrivePrompt;
       if (dirtyFields.agentDefinition) dirtyPatch.agentDefinition = data.agentDefinition;
       if (dirtyFields.visibleToGlobalAssistant) dirtyPatch.visibleToGlobalAssistant = data.visibleToGlobalAssistant;
@@ -427,7 +431,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       if (dirtyFields.sandboxEnabled) dirtyPatch.sandboxEnabled = data.sandboxEnabled;
       if (dirtyFields.defaultEnvId) dirtyPatch.defaultEnvId = data.defaultEnvId;
       if (dirtyFields.dreamEnabled) dirtyPatch.dreamEnabled = data.dreamEnabled;
-      if (dirtyFields.enabledSkills) dirtyPatch.enabledSkills = data.enabledSkills;
+      if (listChanged('enabledSkills')) dirtyPatch.enabledSkills = data.enabledSkills;
       if (dirtyFields.pinnedSkills) dirtyPatch.pinnedSkills = data.pinnedSkills;
       const requestData = {
         ...dirtyPatch,
@@ -519,7 +523,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       setIsSaving(false);
       onSavingChange?.(false);
     }
-  }, [pageId, config, onConfigUpdate, onConfigRevalidate, selectedProvider, selectedModel, onSavingChange, onDirtyChange, onSaved, dirtyFields, globalMutate, getValues]);
+  }, [pageId, config, onConfigUpdate, onConfigRevalidate, selectedProvider, selectedModel, onSavingChange, onDirtyChange, onSaved, dirtyFields, defaultValues, globalMutate, getValues]);
 
   function selectChatModel(provider: string, model: string) {
     providerTouchedRef.current = true;
@@ -555,7 +559,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
 
 
   // Watch enabledTools for the count display
-  const enabledTools = watch('enabledTools', []);
+  const enabledTools = watch('enabledTools') ?? null;
   const enabledSkills = watch('enabledSkills');
   const pinnedSkills = watch('pinnedSkills', []);
 
@@ -585,6 +589,10 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
 
   const handleDeselectAllTools = () => {
     setValue('enabledTools', [], { shouldDirty: true });
+  };
+
+  const handleClearToolLimit = () => {
+    setValue('enabledTools', null, { shouldDirty: true });
   };
 
   // Register with useEditingStore while dirty so SWR doesn't revalidate this
@@ -1025,6 +1033,15 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
                 >
                   Deselect All
                 </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleClearToolLimit}
+                  disabled={enabledTools === null}
+                >
+                  No Limit
+                </Button>
               </div>
             </div>
           </CardHeader>
@@ -1041,7 +1058,9 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
                 <Controller
                   name="enabledTools"
                   control={control}
-                  render={({ field: { value = [], onChange } }) => {
+                  render={({ field: { value: saved, onChange } }) => {
+                    // With no limit nothing is ticked; the first tick starts one.
+                    const value = saved ?? [];
                     const toolRow = (tool: { name: string; description: string }) => (
                       <div key={tool.name} className="flex items-start space-x-3 rounded-lg p-2 hover:bg-muted/50">
                         <Checkbox
@@ -1074,7 +1093,9 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
               </ScrollArea>
             )}
             <p className="text-xs text-muted-foreground mt-2">
-              Selected {enabledTools.length} of {visibleTools.length} tools
+              {enabledTools === null
+                ? 'No tool limit: in chat the agent may use every tool available to it. In workflows, when mentioned in a channel, or when another agent asks it, it has none. Tick tools to choose them.'
+                : `Selected ${enabledTools.length} of ${visibleTools.length} tools`}
             </p>
           </CardContent>
         </Card>
@@ -1085,6 +1106,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
             availableSkills={config?.availableSkills ?? []}
             enabledSkills={enabledSkills ?? null}
             pinnedSkills={pinnedSkills ?? []}
+            savedSkills={config?.enabledSkills ?? []}
+            savedPins={config?.pinnedSkills ?? []}
             enabledTools={enabledTools}
             onEnabledSkillsChange={(next) => setValue('enabledSkills', next, { shouldDirty: true })}
             onPinnedSkillsChange={(next) => setValue('pinnedSkills', next, { shouldDirty: true })}

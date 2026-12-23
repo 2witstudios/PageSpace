@@ -39,6 +39,8 @@ const saved: Config = {
   availableSkills: ['alpha', 'beta', 'gamma'].map((name) => ({ name, description: `${name} playbook`, scope: 'drive' as const })),
 };
 
+const TOOLS = { availableTools: [{ name: 'read_sheet', description: 'Read a sheet' }], enabledSkills: null, pinnedSkills: [] };
+
 const Host = forwardRef<PageAgentSettingsTabRef, { initial: Config; onDirtyChange: (dirty: boolean) => void }>(
   ({ initial, onDirtyChange }, ref) => {
     const [config, setConfig] = useState(initial);
@@ -177,6 +179,92 @@ describe('PageAgentSettingsTab — Skills (IMX-3.17)', () => {
       actual: { before, sent: (await save(form))[1] },
       expected: { before: ['beta', 'gone'], sent: { pinnedSkills: ['beta'] } },
     });
+  });
+
+  test('unticking a skill the viewer cannot see', async () => {
+    const { form } = open({ ...saved, enabledSkills: ['alpha', 'gone'], pinnedSkills: [] });
+    const gone = () => screen.queryByRole('checkbox', { name: 'Allow gone' })?.getAttribute('aria-checked') ?? null;
+    const before = gone();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Allow gone' }));
+    const unticked = gone();
+    const sent = (await save(form))[1];
+    await waitFor(() => { if (gone() !== null) throw new Error('still listed'); });
+    assert({
+      given: 'a skill that was removed, or is someone else’s, unticked and then saved',
+      should: 'keep its row, so it can be ticked again, until the save',
+      actual: { before, unticked, sent, after: gone() },
+      expected: { before: 'true', unticked: 'false', sent: { enabledSkills: ['alpha'] }, after: null },
+    });
+  });
+
+  test('an agent with no tools', async () => {
+    const sheets = { name: 'sheets', description: 'Sheets playbook', scope: 'builtin' as const, requiredTools: ['read_sheet'] };
+    const { form } = open({
+      ...saved, enabledTools: null, availableTools: [{ name: 'read_sheet', description: 'Read a sheet' }],
+      enabledSkills: null, pinnedSkills: [], availableSkills: [...(saved.availableSkills ?? []), sheets],
+    });
+    const state = () => ({
+      needsTool: screen.queryByText('Needs read_sheet') !== null,
+      usable: screen.getByText(/skills usable/).textContent?.split(' · ')[0],
+      tools: screen.getByText(/^No tool limit|^Selected /).textContent?.split(/[.:]/)[0],
+    });
+    const before = state();
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect All' }));
+    const after = state();
+    assert({
+      given: 'an agent with no tool limit, then every tool deselected and saved',
+      should: 'mark the skill that needs a tool, and send no tools rather than no limit',
+      actual: { before, after, sent: (await save(form))[1] },
+      expected: {
+        before: { needsTool: false, usable: '4 of 4 skills usable', tools: 'No tool limit' },
+        after: { needsTool: true, usable: '3 of 4 skills usable', tools: 'Selected 0 of 1 tools' },
+        sent: { enabledTools: [] },
+      },
+    });
+  });
+
+  test('unpinning a skill the viewer cannot see, before saving', () => {
+    const { isDirty } = open({ ...saved, enabledSkills: null, pinnedSkills: ['gone'] });
+    fireEvent.click(screen.getByRole('button', { name: 'Unpin gone' }));
+    fireEvent.click(limit());
+    const limited = shown();
+    fireEvent.click(limit());
+    fireEvent.click(screen.getByRole('button', { name: 'Pin gone' }));
+    assert({
+      given: 'it unpinned, the limit switched on and off again, then pinned again',
+      should: 'not tick it when the limit starts, and end with nothing unsaved',
+      actual: { limited, after: shown(), dirty: isDirty() },
+      expected: {
+        limited: { ticked: ['alpha', 'beta', 'gamma'], pinned: [] },
+        after: { ticked: null, pinned: ['gone'] },
+        dirty: false,
+      },
+    });
+  });
+
+  test.each([['a list', ['read_sheet']], ['no tools', []]])('No Limit on an agent saved with %s', async (given, enabledTools) => {
+    const { form } = open({ ...saved, ...TOOLS, enabledTools });
+    fireEvent.click(screen.getByRole('button', { name: 'No Limit' }));
+    assert({ given, should: 'send no limit', actual: (await save(form))[1], expected: { enabledTools: null } });
+  });
+
+  test('every tool deselected, then one ticked and unticked', async () => {
+    const { form } = open({ ...saved, ...TOOLS, enabledTools: null });
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect All' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'read_sheet' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'read_sheet' }));
+    assert({
+      given: 'an agent saved with no limit',
+      should: 'send no tools, the last choice made',
+      actual: (await save(form))[1],
+      expected: { enabledTools: [] },
+    });
+  });
+
+  test('the skills limit switched off on an agent saved with no skills', async () => {
+    const { form } = open({ ...saved, enabledSkills: [], pinnedSkills: [] });
+    fireEvent.click(limit());
+    assert({ given: 'an empty list of skills', should: 'send no limit', actual: (await save(form))[1], expected: { enabledSkills: null } });
   });
 
   test('Imago’s own settings', () => {
