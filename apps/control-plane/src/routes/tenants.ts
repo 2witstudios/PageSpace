@@ -8,6 +8,7 @@ const VALID_STATUSES: ReadonlySet<string> = new Set<string>([
 ])
 
 type ProvisioningEngine = {
+  stackExists(slug: string): Promise<boolean>
   provision(request: { slug: string; name?: string; ownerEmail: string; tier: string }): Promise<unknown>
 }
 
@@ -83,6 +84,17 @@ export async function tenantRoutes(app: FastifyInstance, deps: TenantRouteDeps) 
     const existing = await repo.getTenantBySlug(slug)
     if (existing) {
       return reply.status(409).send({ error: `Tenant slug "${slug}" already exists` })
+    }
+
+    // provision() refuses this too, but it is not awaited, so the caller has to be told here
+    try {
+      if (await provisioningEngine.stackExists(slug)) {
+        return reply.status(409).send({
+          error: `Tenant slug "${slug}" conflict: Docker already has containers or volumes for ps-${slug}`,
+        })
+      }
+    } catch (error) {
+      return handleRouteError(error, request, reply)
     }
 
     // Fire-and-forget: engine owns tenant creation + provisioning

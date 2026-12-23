@@ -1,215 +1,50 @@
 import { describe, test, expect, vi } from 'vitest'
-import { createAdminSeeder, type TenantDbConnection } from '../admin-seeder'
+import { createAdminSeeder } from '../admin-seeder'
 
-function makeMockDb(existingUser: Record<string, unknown> | null = null): TenantDbConnection {
-  return {
-    query: vi.fn().mockImplementation(async (sql: string) => {
-      if (sql.includes('SELECT')) {
-        return existingUser ? [existingUser] : []
-      }
-      if (sql.includes('INSERT')) {
-        return [{ id: 'new-user-id', email: 'owner@test.com', role: 'admin' }]
-      }
-      return []
-    }),
-    end: vi.fn().mockResolvedValue(undefined),
-  }
-}
-
-function makeMockDbConnector(db: TenantDbConnection) {
-  return vi.fn().mockResolvedValue(db)
+function setup(inserted = '1') {
+  const runSql = vi.fn().mockResolvedValue(inserted)
+  return { runSql, seeder: createAdminSeeder({ runSql }) }
 }
 
 describe('AdminSeeder', () => {
-  describe('seed admin user', () => {
-    test('given a newly provisioned tenant, should create admin user with owner email', async () => {
-      const db = makeMockDb(null)
-      const connect = makeMockDbConnector(db)
-      const seeder = createAdminSeeder({ connect })
+  test('given a new tenant, should create its admin in that tenant and say so', async () => {
+    const { runSql, seeder } = setup()
 
-      const result = await seeder.seed({
-        slug: 'acme',
-        ownerEmail: 'owner@acme.com',
-        databaseUrl: 'postgres://localhost/ps_acme',
-      })
+    const result = await seeder.seed({ slug: 'acme', ownerEmail: ' Owner@ACME.com ' })
 
-      expect(result.email).toBe('owner@acme.com')
-      expect(result.alreadyExisted).toBe(false)
-    })
-
-    test('given a new user, should insert into db without password', async () => {
-      const db = makeMockDb(null)
-      const connect = makeMockDbConnector(db)
-      const seeder = createAdminSeeder({ connect })
-
-      await seeder.seed({
-        slug: 'acme',
-        ownerEmail: 'owner@acme.com',
-        databaseUrl: 'postgres://localhost/ps_acme',
-      })
-
-      const insertCall = (db.query as ReturnType<typeof vi.fn>).mock.calls.find(
-        (call: unknown[]) => (call[0] as string).includes('INSERT')
-      )
-      expect(insertCall).toBeDefined()
-      expect(insertCall![0]).not.toContain('password')
-      expect(insertCall![1]).toHaveLength(5) // id, email, name, role, emailVerified
-    })
-
-    test('given a new user, seeds plaintext + emailVerified and does NOT write a cross-key emailBidx', async () => {
-      const db = makeMockDb(null)
-      const connect = makeMockDbConnector(db)
-      const seeder = createAdminSeeder({ connect })
-
-      await seeder.seed({
-        slug: 'acme',
-        ownerEmail: 'Owner@ACME.com',
-        databaseUrl: 'postgres://localhost/ps_acme',
-      })
-
-      const insertCall = (db.query as ReturnType<typeof vi.fn>).mock.calls.find(
-        (call: unknown[]) => (call[0] as string).includes('INSERT')
-      )
-      // emailBidx is deliberately NOT written: the control-plane can't compute
-      // the tenant's blind index (per-tenant key it doesn't hold). emailVerified
-      // is pre-set so the admin needs no separate verification step.
-      expect(insertCall![0]).not.toContain('emailBidx')
-      expect(insertCall![0]).toContain('emailVerified')
-      // Email is normalized (lowercased) at the write.
-      expect(insertCall![1][1]).toBe('owner@acme.com')
-      // emailVerified is a concrete timestamp (pre-verified tenant admin).
-      expect(insertCall![1][4]).toBeInstanceOf(Date)
-    })
-
-    test('given the seeder, should connect using the tenant database URL', async () => {
-      const db = makeMockDb(null)
-      const connect = makeMockDbConnector(db)
-      const seeder = createAdminSeeder({ connect })
-
-      await seeder.seed({
-        slug: 'acme',
-        ownerEmail: 'owner@acme.com',
-        databaseUrl: 'postgres://localhost/ps_acme',
-      })
-
-      expect(connect).toHaveBeenCalledWith('postgres://localhost/ps_acme')
-    })
-
-    test('given the seeder, should close the db connection after seeding', async () => {
-      const db = makeMockDb(null)
-      const connect = makeMockDbConnector(db)
-      const seeder = createAdminSeeder({ connect })
-
-      await seeder.seed({
-        slug: 'acme',
-        ownerEmail: 'owner@acme.com',
-        databaseUrl: 'postgres://localhost/ps_acme',
-      })
-
-      expect(db.end).toHaveBeenCalled()
-    })
+    expect(result).toEqual({ email: 'owner@acme.com', alreadyExisted: false })
+    expect(runSql).toHaveBeenCalledTimes(1)
+    const [slug, , values] = runSql.mock.calls[0]
+    expect(slug).toBe('acme')
+    expect(values).toEqual({ id: expect.stringMatching(/^[a-z0-9]{24}$/), email: 'owner@acme.com' })
   })
 
-  describe('CUID2 id generation', () => {
-    test('given a new user, should include id column in INSERT with a generated CUID2', async () => {
-      const db = makeMockDb(null)
-      const connect = makeMockDbConnector(db)
-      const seeder = createAdminSeeder({ connect })
+  test('given a new admin, should be pre-verified, with no password and no cross-key emailBidx', async () => {
+    const { runSql, seeder } = setup()
 
-      await seeder.seed({
-        slug: 'acme',
-        ownerEmail: 'owner@acme.com',
-        databaseUrl: 'postgres://localhost/ps_acme',
-      })
+    await seeder.seed({ slug: 'acme', ownerEmail: 'owner@acme.com' })
 
-      const insertCall = (db.query as ReturnType<typeof vi.fn>).mock.calls.find(
-        (call: unknown[]) => (call[0] as string).includes('INSERT')
-      )
-      expect(insertCall![0]).toContain('id')
-      expect(insertCall![1]).toHaveLength(5) // id, email, name, role, emailVerified
-      expect(typeof insertCall![1][0]).toBe('string')
-      expect(insertCall![1][0].length).toBeGreaterThan(0)
-    })
+    // The control plane does not hold the tenant's key, so it cannot compute the blind index
+    const sql = runSql.mock.calls[0][1] as string
+    expect(sql).toContain('emailVerified')
+    expect(sql).not.toContain('emailBidx')
+    expect(sql).not.toContain('password')
+    expect(sql).not.toContain('owner@acme.com')
   })
 
-  describe('idempotent seeding', () => {
-    test('given a legacy mixed-case admin row, matches case-insensitively so no duplicate is inserted', async () => {
-      // The old seeder inserted `ownerEmail` verbatim, so a pre-normalization
-      // tenant may hold a mixed-case admin row. The existence check must match
-      // it case-insensitively, else a re-run inserts a second admin.
-      const existingUser = { id: 'legacy-1', email: 'Owner@ACME.com', role: 'admin' }
-      const db = makeMockDb(existingUser)
-      const connect = makeMockDbConnector(db)
-      const seeder = createAdminSeeder({ connect })
+  test('given an admin whose email may have been stored in mixed case, should match it in any case', async () => {
+    const { runSql, seeder } = setup('0')
 
-      const result = await seeder.seed({
-        slug: 'acme',
-        ownerEmail: 'Owner@ACME.com',
-        databaseUrl: 'postgres://localhost/ps_acme',
-      })
+    const result = await seeder.seed({ slug: 'acme', ownerEmail: 'Owner@ACME.com' })
 
-      const selectCall = (db.query as ReturnType<typeof vi.fn>).mock.calls.find(
-        (call: unknown[]) => (call[0] as string).includes('SELECT')
-      )
-      expect(selectCall![0]).toContain('lower(email)')
-      // Lowercased param compared against lower(email) matches the legacy row.
-      expect(selectCall![1][0]).toBe('owner@acme.com')
-      expect(result.alreadyExisted).toBe(true)
-      const insertCall = (db.query as ReturnType<typeof vi.fn>).mock.calls.find(
-        (call: unknown[]) => (call[0] as string).includes('INSERT')
-      )
-      expect(insertCall).toBeUndefined()
-    })
-
-    test('given an existing user with that email, should skip insert and return existing info', async () => {
-      const existingUser = { id: 'existing-id', email: 'owner@acme.com', role: 'admin' }
-      const db = makeMockDb(existingUser)
-      const connect = makeMockDbConnector(db)
-      const seeder = createAdminSeeder({ connect })
-
-      const result = await seeder.seed({
-        slug: 'acme',
-        ownerEmail: 'owner@acme.com',
-        databaseUrl: 'postgres://localhost/ps_acme',
-      })
-
-      expect(result.email).toBe('owner@acme.com')
-      expect(result.alreadyExisted).toBe(true)
-    })
-
-    test('given an existing user, should not call db insert', async () => {
-      const existingUser = { id: 'existing-id', email: 'owner@acme.com', role: 'admin' }
-      const db = makeMockDb(existingUser)
-      const connect = makeMockDbConnector(db)
-      const seeder = createAdminSeeder({ connect })
-
-      await seeder.seed({
-        slug: 'acme',
-        ownerEmail: 'owner@acme.com',
-        databaseUrl: 'postgres://localhost/ps_acme',
-      })
-
-      const insertCall = (db.query as ReturnType<typeof vi.fn>).mock.calls.find(
-        (call: unknown[]) => (call[0] as string).includes('INSERT')
-      )
-      expect(insertCall).toBeUndefined()
-    })
+    expect(runSql.mock.calls[0][1]).toContain("WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(email) = :'email')")
+    expect(result).toEqual({ email: 'owner@acme.com', alreadyExisted: true })
   })
 
-  describe('error handling', () => {
-    test('given a db connection failure, should still attempt to close connection', async () => {
-      const db = makeMockDb(null)
-      ;(db.query as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('connection refused'))
-      const connect = makeMockDbConnector(db)
-      const seeder = createAdminSeeder({ connect })
+  test('given the database cannot be reached, should fail', async () => {
+    const { runSql, seeder } = setup()
+    runSql.mockRejectedValue(new Error('connection refused'))
 
-      await expect(seeder.seed({
-        slug: 'acme',
-        ownerEmail: 'owner@acme.com',
-        databaseUrl: 'postgres://localhost/ps_acme',
-      })).rejects.toThrow('connection refused')
-
-      expect(db.end).toHaveBeenCalled()
-    })
+    await expect(seeder.seed({ slug: 'acme', ownerEmail: 'owner@acme.com' })).rejects.toThrow('connection refused')
   })
 })

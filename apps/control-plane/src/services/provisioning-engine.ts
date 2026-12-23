@@ -6,11 +6,10 @@ import { validateSlug } from '../validation/tenant-validation'
 type FsLike = {
   mkdir(path: string, options?: { recursive?: boolean }): Promise<void>
   writeFile(path: string, data: string): Promise<void>
-  readFile(path: string): Promise<string>
 }
 
 type AdminSeeder = {
-  seed(input: { slug: string; ownerEmail: string; databaseUrl: string }): Promise<{
+  seed(input: { slug: string; ownerEmail: string }): Promise<{
     email: string
     alreadyExisted: boolean
   }>
@@ -29,6 +28,8 @@ export type ProvisioningDeps = {
   pollHealth: (slug: string) => Promise<{ healthy: boolean }>
   sendProvisioningEmail?: (data: ProvisioningEmailData) => Promise<void>
   tenantBaseDomain?: string
+  /** How long Docker gets to finish what a failed `up` had started before the cleanup is checked. */
+  cleanupSettleMs?: number
   basePath: string
   scriptsPath: string
   composePath: string
@@ -41,20 +42,21 @@ type ProvisionRequest = {
   tier: string
 }
 
-function getEnvVar(envContent: string, name: string): string | undefined {
-  const match = envContent.match(new RegExp(`^${name}=(.+)$`, 'm'))
-  return match?.[1]
-}
-
 export function createProvisioningEngine(deps: ProvisioningDeps) {
   const {
     repo, executor, fs, seeder, pollHealth,
     sendProvisioningEmail = async () => { console.warn('sendProvisioningEmail not configured — skipping provisioning email') },
     tenantBaseDomain = 'pagespace.ai',
+    cleanupSettleMs = 3000,
     basePath, scriptsPath, composePath,
   } = deps
 
+  const stackExists = (slug: string) => hasExistingStack(executor, slug, basePath)
+
   return {
+    /** For callers that do not wait for provision() and have to answer now. */
+    stackExists,
+
     async provision(request: ProvisionRequest) {
       // Step 1: Validate slug (defense-in-depth)
       const slugResult = validateSlug(request.slug)
@@ -70,8 +72,8 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
 
       // A stack started by hand has no tenant record. Provisioning over it would replace its .env, and
       // the cleanup below would delete its data. Refused before a record exists, because deleting that
-      // record would delete the stack too. POST /api/tenants does not wait for this, so it is logged.
-      if (await hasExistingStack(executor, request.slug, basePath)) {
+      // record would delete the stack too. Logged because nobody may be waiting for this call.
+      if (await stackExists(request.slug)) {
         const conflict = new Error(
           `Tenant slug "${request.slug}" conflict: Docker already has containers or volumes for ps-${request.slug}`
         )
@@ -119,16 +121,9 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
         }
 
         // Step 8: Seed admin user
-        const envContent = await fs.readFile(`${tenantDir}/.env`)
-        const pgUser = getEnvVar(envContent, 'POSTGRES_USER') ?? 'pagespace'
-        const pgPassword = getEnvVar(envContent, 'POSTGRES_PASSWORD') ?? ''
-        const pgDb = getEnvVar(envContent, 'POSTGRES_DB') ?? 'pagespace'
-        const databaseUrl = `postgresql://${pgUser}:${pgPassword}@postgres:5432/${pgDb}`
-
         const seedResult = await seeder.seed({
           slug: request.slug,
           ownerEmail: request.ownerEmail,
-          databaseUrl,
         })
 
         // The tenant works from here on: a record that cannot be written must not delete it
@@ -170,9 +165,16 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
 
         if (needsCleanup) {
           try {
-            const cleanup = await executor.exec(`${composeCmd} down --volumes`, { cwd: basePath })
-            if (cleanup.exitCode !== 0) {
-              throw new Error(`exit ${cleanup.exitCode}: ${cleanup.stderr}`)
+            // `down` can succeed while Docker is still creating a container that the failed `up` asked
+            // for, which then stays behind. So look again, and take down what appeared since.
+            for (let attempt = 1; ; attempt++) {
+              const cleanup = await executor.exec(`${composeCmd} down --volumes`, { cwd: basePath })
+              if (cleanup.exitCode !== 0) {
+                throw new Error(`exit ${cleanup.exitCode}: ${cleanup.stderr}`)
+              }
+              await new Promise((resolve) => setTimeout(resolve, cleanupSettleMs))
+              if (!(await stackExists(request.slug))) break
+              if (attempt === 2) throw new Error('containers or volumes are still there after two attempts')
             }
           } catch (cleanupError) {
             // Never replaces the provisioning error, which is what the caller needs
