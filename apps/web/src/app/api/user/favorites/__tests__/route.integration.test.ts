@@ -6,8 +6,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
-import { favorites, pages } from '@pagespace/db/schema/core';
+import { drives, favorites, pages } from '@pagespace/db/schema/core';
 import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
+import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -60,7 +61,7 @@ beforeEach(async () => {
 const page = (title: string, isPrivate = false) => factories.createPage(driveId, { title, type: 'DOCUMENT', isPrivate });
 const send = async (who: Person, body: unknown) => {
   const response = await POST(new Request(URL, { method: 'POST', headers: who.headers, body: JSON.stringify(body) }));
-  return { status: response.status, body: (await response.json()) as { error?: string } };
+  return { status: response.status, body: (await response.json()) as { error?: string; code?: string } };
 };
 const add = (who: Person, itemType: 'page' | 'drive', itemId: string) => send(who, { itemType, itemId });
 const listed = async (who: Person) => {
@@ -87,6 +88,28 @@ describe('/api/user/favorites — real Postgres', () => {
     expect(await add(outsider, 'drive', driveId)).toEqual(await add(outsider, 'drive', 'no-such-drive'));
     expect((await add(member, 'page', hidden.id)).status).toBe(404);
     expect(await db.select().from(favorites).where(inArray(favorites.userId, [member.id, outsider.id]))).toEqual([]);
+  });
+
+  it('given an organization that wants a fresh sign-in first, should ask its member for one, and tell an outsider nothing', async () => {
+    const owner = await factories.createUser();
+    seeded.push(owner.id);
+    const [org] = await db.insert(organizations)
+      .values({ name: 'Favorites test', slug: `favorites-${owner.id}`, ownerId: owner.id, policies: { requireStrongSignIn: true } })
+      .returning();
+    try {
+      await db.insert(orgMembers).values([{ orgId: org.id, userId: owner.id, role: 'OWNER' }, { orgId: org.id, userId: member.id, role: 'MEMBER' }]);
+      const orgDrive = await factories.createDrive(owner.id, { name: 'Org drive', orgId: org.id, orgVisibility: 'OPEN' });
+      await factories.createDriveMember(orgDrive.id, member.id, { role: 'MEMBER', acceptedAt: new Date() });
+      const plan = await factories.createPage(orgDrive.id, { title: 'Org plan', type: 'DOCUMENT' });
+      for (const [itemType, itemId] of [['page', plan.id], ['drive', orgDrive.id]] as const) {
+        expect(await add(member, itemType, itemId)).toMatchObject({ status: 403, body: { code: 'org_strong_sign_in_required' } });
+        expect(await add(outsider, itemType, itemId)).toEqual(await add(outsider, itemType, 'no-such-item'));
+      }
+      expect(await db.select().from(favorites).where(inArray(favorites.userId, [member.id, outsider.id]))).toEqual([]);
+    } finally {
+      await db.delete(drives).where(eq(drives.orgId, org.id));
+      await db.delete(organizations).where(eq(organizations.id, org.id));
+    }
   });
 
   it('given a request that names no item properly, should refuse it with 400 and add nothing', async () => {

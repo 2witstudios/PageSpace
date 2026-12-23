@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
-import { actorFromAuth } from '@/lib/auth/request-actor';
+import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { db } from '@pagespace/db/db'
 import { eq, and, desc, asc } from '@pagespace/db/operators'
 import { favorites } from '@pagespace/db/schema/core';
@@ -133,13 +133,14 @@ export async function POST(req: Request) {
     }
     const { itemType, itemId } = parsed.data;
 
-    // One answer for no access and for no such item.
+    // One answer for no access and for no such item. Someone who has access but must first sign
+    // in again for the organization is told that instead.
     const actor = actorFromAuth(auth);
     const canOpen = itemType === 'page'
       ? (await getBatchPagePermissions(actor, [itemId])).get(itemId)?.canView
       : await getUserDriveAccess(actor, itemId);
     if (!canOpen) {
-      return NextResponse.json({ error: itemType === 'page' ? 'Page not found' : 'Drive not found' }, { status: 404 });
+      return deniedResponse(actor, itemId, NextResponse.json({ error: itemType === 'page' ? 'Page not found' : 'Drive not found' }, { status: 404 }));
     }
 
     // Check if already favorited
