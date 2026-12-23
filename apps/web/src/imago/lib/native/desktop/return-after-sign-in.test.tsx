@@ -74,6 +74,7 @@ describe('ReturnAfterSignIn', () => {
   });
 
   test('the sign-in already ended on that screen', () => {
+    window.history.replaceState(null, '', '/d/home?scope=all');
     rememberDesktopReturn('/d/home');
     render(<ReturnAfterSignIn accountId="ana" load={load} />);
     assert({ given: 'the screen itself', should: 'stay', actual: visits(), expected: [] });

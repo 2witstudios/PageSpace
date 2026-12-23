@@ -24,8 +24,10 @@ export function ReturnAfterSignIn({ accountId, load = loadInstead }: { readonly 
     // The old session's end marked this app as having to sign in, and the server has just let it in.
     // Left set, some account screens would ask again.
     if (authFailedPermanently) setAuthFailedPermanently(false);
-    const here = `${window.location.pathname}${window.location.search}`;
-    if (next && next !== here && STARTED.test(window.location.pathname)) load(next);
+    // Already there, also when it was asked for without the scope the start address adds.
+    const { pathname, search } = window.location;
+    const there = next === pathname || next === `${pathname}${search}`;
+    if (next && !there && STARTED.test(pathname)) load(next);
     else if (authFailedPermanently) void loadSession(true);
   }, [accountId, load]);
   return null;
