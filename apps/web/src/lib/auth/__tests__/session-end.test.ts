@@ -349,6 +349,43 @@ describe('when a different person signs in to the same page', () => {
     expect(localStorage.getItem('imago:tabs:d1')).toBeNull();
   });
 
+  it.each(['a session load', 'a sign-in or a token refresh'])('should count the person a page load restored, when %s names another', async (by) => {
+    changeInAnotherTab();
+    // A new document: nobody was named in it yet, and the auth store restored the first person.
+    vi.resetModules();
+    const { onPersonChange: onChange } = await import('@/lib/auth/session-end');
+    const { useAuthStore: store } = await import('@/stores/useAuthStore');
+    const reset = vi.fn();
+    onChange(reset);
+    store.setState({ user: { id: 'u1', name: 'First', email: null }, isAuthenticated: true });
+    if (by === 'a session load') await store.getState().loadSession(true);
+    else store.getState().setUser({ id: 'u2', name: 'Second', email: null });
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(store.getState().user?.id).toBe('u2');
+  });
+
+  it("should keep the new person's own organization setup, saved in another browser tab", async () => {
+    changeInAnotherTab();
+    localStorage.setItem('pagespace.orgSetup.u1.o1', 'theirs');
+    localStorage.setItem('pagespace.orgSetup.u2.o2', 'mine');
+    await useAuthStore.getState().loadSession(true);
+    expect(localStorage.getItem('pagespace.orgSetup.u1.o1')).toBeNull();
+    expect(localStorage.getItem('pagespace.orgSetup.u2.o2')).toBe('mine');
+  });
+
+  it('should still reset, and not throw, when storage is blocked', () => {
+    useAuthStore.getState().setUser({ id: 'u1', name: 'First', email: null });
+    const reset = vi.fn();
+    const stop = onPersonChange(reset);
+    const blocked = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => { throw new Error('blocked'); });
+    expect(() => useAuthStore.getState().setUser({ id: 'u2', name: 'Second', email: null })).not.toThrow();
+    expect(blocked).toHaveBeenCalled();
+    blocked.mockRestore();
+    stop();
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().user?.id).toBe('u2');
+  });
+
   it('should keep the current drive, which follows the address', () => {
     api.fetchWithAuth.mockResolvedValue({ ok: true, json: async () => [] });
     useDriveStore.setState({ drives: DRIVES, currentDriveId: 'd2' });
@@ -369,6 +406,19 @@ describe('when a different person signs in to the same page', () => {
         first.answer({ favorites: [FAVORITE] });
       });
       await vi.waitFor(() => expect(store.getState()).toMatchObject({ favorites: [theirs], isSynced: true, isLoading: false }));
+      unmount();
+    },
+  );
+
+  it.each([['classic', useFavorites, useFavoritesSync], ['Imago', useRetainedFavorites, useRetainedFavoritesSync]])(
+    'should read %s favorites again although the last read failed',
+    async (_name, store, useSync) => {
+      api.fetchWithAuth.mockResolvedValueOnce({ ok: false, status: 500 });
+      const { unmount } = renderHook(() => useSync());
+      await vi.waitFor(() => expect(store.getState().isLoading).toBe(false));
+      api.fetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({ favorites: [FAVORITE] }) });
+      await act(async () => runPersonChange());
+      await vi.waitFor(() => expect(store.getState()).toMatchObject({ favorites: [FAVORITE], isSynced: true }));
       unmount();
     },
   );

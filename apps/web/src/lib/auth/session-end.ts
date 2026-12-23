@@ -63,11 +63,21 @@ export function runPersonChange(): void {
   runAll(personResets);
 }
 
-/** Call before a person is written to the auth store, whichever request named them: resets the stores if they are new. */
-export function noticePerson(userId: string): void {
+/**
+ * Call before a person is written to the auth store, whichever request named them: resets the stores if they are new.
+ * `restoredUserId` is who the auth store holds now, which after a page load is who it restored.
+ */
+export function noticePerson(userId: string, restoredUserId: string | null): void {
   // On the server this module is shared by every request.
   if (typeof window === 'undefined') return;
-  const changed = clearStoresIfUserChanged(userId, undefined, shownUserId);
+  const shown = shownUserId ?? restoredUserId;
+  let changed: boolean;
+  try {
+    changed = clearStoresIfUserChanged(userId, undefined, shown);
+  } catch {
+    // Storage can be blocked or full: what this page showed still tells.
+    changed = shown !== null && shown !== userId;
+  }
   shownUserId = userId;
   if (changed) runPersonChange();
 }

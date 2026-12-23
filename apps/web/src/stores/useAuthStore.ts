@@ -108,7 +108,7 @@ export const useAuthStore = create<AuthState>()(
 
       // Actions
       setUser: (user) => {
-        if (user) noticePerson(user.id);
+        if (user) noticePerson(user.id, get().user?.id ?? null);
         set((state) => ({
           user,
           isAuthenticated: !!user,
@@ -446,7 +446,7 @@ export const useAuthStore = create<AuthState>()(
 
               if (!sameSession()) return;
               const currentUser = get().user;
-              noticePerson(userData.id);
+              noticePerson(userData.id, currentUser?.id ?? null);
 
               // Check if user data actually changed (prevent unnecessary re-renders)
               const hasChanged = !currentUser ||
