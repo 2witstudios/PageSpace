@@ -17,6 +17,7 @@ import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { broadcastTaskEvent } from '@/lib/websocket';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { DELETE as deleteTask, PATCH as patchTask } from '@/app/api/pages/[pageId]/tasks/[taskId]/route';
+import { PATCH as reorderTasks } from '@/app/api/pages/[pageId]/tasks/reorder/route';
 import { POST as addTask } from '@/app/api/pages/[pageId]/tasks/route';
 import { GET as readTriggers, PUT as putTrigger } from '@/app/api/tasks/[taskId]/triggers/route';
 import { DELETE as deleteTrigger } from '@/app/api/tasks/[taskId]/triggers/[triggerType]/route';
@@ -173,6 +174,25 @@ describe('a task the caller cannot open', () => {
 
     expect(answer).toContain('Task not found');
     expect(await titlesInOrder()).toEqual(['Hidden 1', 'A', 'Hidden 2', 'B', 'C']);
+  });
+});
+
+describe('a bulk reorder', () => {
+  const reorder = async (viewer: Viewer, titles: (keyof typeof task)[]) => reorderTasks(
+    await requestAs(viewer, 'PATCH', { tasks: titles.map((title, position) => ({ id: task[title].taskId, position })) }),
+    { params: Promise.resolve({ pageId: listId }) });
+
+  it('should refuse a task the caller cannot open, as it does one that is not in the list', async () => {
+    const response = await reorder(member, ['A', 'Hidden 2']);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Invalid task IDs' });
+    expect(await titlesInOrder()).toEqual(['Hidden 1', 'A', 'Hidden 2', 'B', 'C']);
+  });
+
+  it('should move tasks the caller can open', async () => {
+    expect((await reorder(member, ['C', 'B', 'A'])).status).toBe(200);
+    expect((await titlesInOrder()).filter((title) => !title.startsWith('Hidden'))).toEqual(['C', 'B', 'A']);
   });
 });
 

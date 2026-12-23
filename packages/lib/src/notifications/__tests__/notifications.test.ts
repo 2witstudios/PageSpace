@@ -32,6 +32,7 @@ vi.mock('@pagespace/db/schema/core', () => ({
   drives: { id: 'id', slug: 'slug', name: 'name' },
 }));
 vi.mock('@pagespace/db/operators', () => ({
+  notInArray: vi.fn(),
   eq: vi.fn((_a, _b) => 'eq'),
   and: vi.fn((...args) => ({ and: args })),
   desc: vi.fn((a) => ({ desc: a })),
@@ -45,6 +46,7 @@ vi.mock('@paralleldrive/cuid2', () => ({
 }));
 
 // Who can open the page is covered against a real Postgres in apps/web/src/app/api/notifications
+vi.mock('../closed-notices', () => ({ getClosedNoticeIds: vi.fn(async () => []) }));
 vi.mock('../../permissions/permissions', () => ({
   getUsersWhoCanViewPage: vi.fn(async (_pageId: string, userIds: string[]) => new Set(userIds)),
 }));

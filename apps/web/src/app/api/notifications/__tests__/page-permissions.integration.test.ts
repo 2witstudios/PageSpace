@@ -3,12 +3,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
+import { pages } from '@pagespace/db/schema/core';
 import { driveMembers } from '@pagespace/db/schema/members';
 import { notifications } from '@pagespace/db/schema/notifications';
 import { taskItems } from '@pagespace/db/schema/tasks';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
-import { createMentionNotification, createNotification, createTaskAssignedNotification } from '@pagespace/lib/notifications/notifications';
+import {
+  createMentionNotification,
+  createNotification,
+  createTaskAssignedNotification,
+  getUnreadNotificationCount,
+  getUserNotifications,
+  markAllNotificationsAsRead,
+} from '@pagespace/lib/notifications/notifications';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { ensureTestDb } from '@/test/ensure-test-db';
@@ -103,6 +111,54 @@ describe('a task assignment', () => {
 
   it.each([['task', { taskPrivate: true }], ['list', { listPrivate: true }]])('should not notify an assignee who cannot open the %s', async (_what, options) => {
     expect(await assign(options)).toEqual([]);
+  });
+});
+
+describe('a stored notification for a page that has closed', () => {
+  const read = async () => {
+    const [listed, unread] = await Promise.all([getUserNotifications(member.id), getUnreadNotificationCount(member.id)]);
+    return { listed: listed.map((n) => n.type).sort(), unread };
+  };
+  const setPrivate = (pageId: string, isPrivate: boolean) => db.update(pages).set({ isPrivate }).where(eq(pages.id, pageId));
+
+  beforeEach(async () => {
+    await createNotification({ userId: member.id, type: 'DRIVE_JOINED', title: 'Joined', message: 'Joined', driveId });
+  });
+
+  it.each(['MENTION', 'TASK_ASSIGNED'])('should leave a %s out of the list and the count until access returns', async (type) => {
+    const list = await factories.createPage(driveId, { title: 'List', type: 'TASK_LIST' });
+    const page = await factories.createPage(driveId, { title: 'Task', type: 'TASK_LIST', parentId: list.id });
+    const [task] = await db.insert(taskItems).values({ userId: owner.id, pageId: page.id }).returning();
+    await (type === 'MENTION'
+      ? createMentionNotification(member.id, page.id, owner.id)
+      : createTaskAssignedNotification(member.id, task.id, 'Task', list.id, owner.id));
+    const shown = { listed: ['DRIVE_JOINED', type].sort(), unread: 2 };
+    const hidden = { listed: ['DRIVE_JOINED'], unread: 1 };
+
+    expect(await read()).toEqual(shown);
+    await setPrivate(page.id, true);
+    expect(await read()).toEqual(hidden);
+    await setPrivate(page.id, false);
+    expect(await read()).toEqual(shown);
+  });
+
+  it('should be marked read with the rest', async () => {
+    const page = await factories.createPage(driveId, { title: 'Page' });
+    await createMentionNotification(member.id, page.id, owner.id);
+    await setPrivate(page.id, true);
+
+    await markAllNotificationsAsRead(member.id);
+    await setPrivate(page.id, false);
+
+    expect(await read()).toEqual({ listed: ['DRIVE_JOINED', 'MENTION'], unread: 0 });
+  });
+
+  it('should not shorten the list below its limit', async () => {
+    const closed = await factories.createPage(driveId, { title: 'Closed' });
+    await createMentionNotification(member.id, closed.id, owner.id);
+    await setPrivate(closed.id, true);
+
+    expect(await getUserNotifications(member.id, 1)).toMatchObject([{ type: 'DRIVE_JOINED' }]);
   });
 });
 

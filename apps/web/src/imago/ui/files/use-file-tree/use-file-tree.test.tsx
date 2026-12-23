@@ -447,7 +447,7 @@ describe('useFileTree() live', () => {
     const expandedBefore = current().expandedIds;
 
     title = 'Renamed';
-    await rt.deliver('page:updated', { driveId: 'd1', pageId: 'doc', operation: 'updated', title });
+    await rt.deliver('page:updated', { driveId: 'd1', pageId: 'doc', operation: 'updated' });
     await settle(() => {
       if (nameOf(current().nodes, 'doc') !== 'Renamed') throw new Error('not revalidated');
     });

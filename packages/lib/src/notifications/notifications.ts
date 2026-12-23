@@ -1,5 +1,5 @@
 import { db } from '@pagespace/db/db';
-import { eq, and, desc, count, sql } from '@pagespace/db/operators';
+import { eq, and, desc, count, notInArray, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { notifications } from '@pagespace/db/schema/notifications';
@@ -11,6 +11,7 @@ import { sendPushNotification, type PushNotificationPayload } from './push-notif
 import { decryptUserRow } from '../auth/user-repository';
 import { decryptField } from '../encryption/field-crypto';
 import { withAgentMarker } from '../auth/agent/display-name';
+import { getClosedNoticeIds } from './closed-notices';
 import { getUsersWhoCanViewPage } from '../permissions/permissions';
 
 // Export types and guards
@@ -107,7 +108,9 @@ export async function createNotification(params: CreateNotificationParams) {
   return notification[0];
 }
 
+/** The latest notifications, without those for a page `userId` cannot open now (`getClosedNoticeIds`). */
 export async function getUserNotifications(userId: string, limit = 50) {
+  const closedIds = await getClosedNoticeIds(userId);
   const userNotifications = await db
     .select({
       notification: notifications,
@@ -129,7 +132,7 @@ export async function getUserNotifications(userId: string, limit = 50) {
     .from(notifications)
     .leftJoin(users, eq(notifications.triggeredByUserId, users.id))
     .leftJoin(drives, eq(notifications.driveId, drives.id))
-    .where(eq(notifications.userId, userId))
+    .where(and(eq(notifications.userId, userId), notInArray(notifications.id, closedIds)))
     .orderBy(desc(notifications.createdAt))
     .limit(limit);
 
@@ -143,14 +146,17 @@ export async function getUserNotifications(userId: string, limit = 50) {
   })));
 }
 
+/** Counts what `getUserNotifications` lists, so a badge never counts a notification its reader cannot see. */
 export async function getUnreadNotificationCount(userId: string) {
+  const closedIds = await getClosedNoticeIds(userId, { unreadOnly: true });
   const result = await db
     .select({ count: count() })
     .from(notifications)
     .where(
       and(
         eq(notifications.userId, userId),
-        eq(notifications.isRead, false)
+        eq(notifications.isRead, false),
+        notInArray(notifications.id, closedIds)
       )
     );
 
@@ -182,6 +188,7 @@ export async function markNotificationAsRead(notificationId: string, userId: str
   return updated[0];
 }
 
+/** Includes notifications the list leaves out, so none comes back unread. */
 export async function markAllNotificationsAsRead(userId: string) {
   await db
     .update(notifications)

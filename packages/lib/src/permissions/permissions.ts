@@ -193,6 +193,12 @@ export async function getGrantedAccessLevel(userId: string, resourceId: string):
   return resolveAccessLevel(userId, resourceId);
 }
 
+/** Which of `pageIds` a person holds view on, in one query. */
+export async function getGrantedViewablePages(userId: string, pageIds: string[]): Promise<ReadonlySet<string>> {
+  const permissions = await resolveBatchPagePermissions(userId, pageIds);
+  return new Set(pageIds.filter((id) => permissions.get(id)?.canView));
+}
+
 export async function holdsDriveAccess(userId: string, driveId: string): Promise<boolean> {
   return resolveDriveAccess(userId, driveId);
 }
