@@ -12,6 +12,7 @@ import { workflows } from '@pagespace/db/schema/workflows';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { validateCronExpression, validateTimezone, getNextRunDate } from '@/lib/workflows/cron-utils';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
+import { runErrorText } from '@/lib/workflows/run-error-text';
 import { workflowStepsSchema, validateStepsForApi } from '@/lib/workflows/steps-api-validation';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -122,7 +123,7 @@ export async function GET(request: Request) {
           status: lastRunStatus,
           startedAt: lastRunStartedAt,
           endedAt: lastRunEndedAt,
-          error: lastRunError,
+          error: runErrorText(lastRunStatus, lastRunError),
           durationMs: lastRunDurationMs,
         }
       : null,

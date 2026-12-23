@@ -195,9 +195,9 @@ describe('WorkflowDetailView, last run', () => {
       should: 'name each outcome, and show the failure’s error',
       actual: [
         section({ workflow: { ...workflow, lastRun: lastRun({}) } })?.includes('Success'),
-        section({ workflow: { ...workflow, lastRun: lastRun({ status: 'error', error: 'Agent not found' }) } })?.match(/Error|Agent not found/g),
+        section({ workflow: { ...workflow, lastRun: lastRun({ status: 'error', error: 'Its agent no longer exists.' }) } })?.match(/Failed|Its agent no longer exists\./g),
       ],
-      expected: [true, ['Error', 'Agent not found']],
+      expected: [true, ['Failed', 'Its agent no longer exists.']],
     });
   });
 

@@ -8,7 +8,7 @@ export type LastRunTone = 'success' | 'danger' | 'running' | 'neutral';
 
 const LAST_RUN_LABELS: Readonly<Record<WorkflowLastRun['status'], string>> = {
   success: 'Success',
-  error: 'Error',
+  error: 'Failed',
   running: 'Running',
   cancelled: 'Cancelled',
 };

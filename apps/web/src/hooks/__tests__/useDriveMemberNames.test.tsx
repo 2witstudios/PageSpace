@@ -57,4 +57,10 @@ describe('useDriveMemberNames', () => {
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
   });
+
+  it('should ask again after a server error, so one brief failure does not leave people unnamed', async () => {
+    fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 503 })).mockImplementation(async () => Response.json(body));
+    const { result } = renderHook(() => useDriveMemberNames('d1'), { wrapper: retrying });
+    await waitFor(() => expect(result.current).toEqual({ u1: 'Jono', u2: 'Sam Okafor' }));
+  });
 });
