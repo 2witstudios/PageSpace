@@ -73,7 +73,19 @@ const asMember = async (browser: Browser, baseURL: string, path: string, listeni
     if (down) return void client.close();
     live.push({ client, server: client.connectToServer() });
   });
-  await page.route('**/socket.io/**', (route) => (down ? route.abort() : route.fallback()));
+  // Until it has a WebSocket the client holds a request open, which would still deliver what
+  // happens after the connection is cut: cutting it has to end that request as well.
+  const polls = new Set<() => void>();
+  await page.route('**/socket.io/**', async (route) => {
+    if (down) return route.abort();
+    if (route.request().method() !== 'GET') return route.fallback();
+    let end = () => {};
+    const ended = new Promise<null>((resolve) => { end = () => resolve(null); });
+    polls.add(end);
+    const response = await Promise.race([route.fetch({ timeout: 0 }).catch(() => null), ended]);
+    polls.delete(end);
+    await (response === null || down ? route.abort() : route.fulfill({ response })).catch(() => {});
+  });
   await signIn(page, member, path);
   await hydrated(page);
   await page.evaluate(() => { document.documentElement.dataset.proof = 'kept'; });
@@ -85,6 +97,7 @@ const asMember = async (browser: Browser, baseURL: string, path: string, listeni
     neverReloaded: async () => expect(await page.evaluate(() => document.documentElement.dataset.proof)).toBe('kept'),
     disconnect: async () => {
       down = true;
+      for (const end of polls) end();
       for (const { client, server } of live.splice(0)) {
         await server.close();
         await client.close();
