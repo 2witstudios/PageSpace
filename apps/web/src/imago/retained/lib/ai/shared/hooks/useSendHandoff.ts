@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { parseLegacyErrorMessage } from '@/imago/retained/lib/ai/shared/parseLegacyErrorMessage';
 import { isAIErrorCause } from '@/imago/retained/lib/ai/shared/aiErrorCause';
-import { isThenable } from '@/imago/retained/lib/ai/streams/isThenable';
+import { isThenable } from '@/lib/ai/streams/isThenable';
 
 /**
  * Manages deterministic handoff between pending send and streaming state.

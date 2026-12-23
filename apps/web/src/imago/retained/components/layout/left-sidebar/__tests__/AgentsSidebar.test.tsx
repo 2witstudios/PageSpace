@@ -52,10 +52,10 @@ beforeEach(() => {
 });
 
 vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => mockUseAuth() }));
-vi.mock('@/imago/retained/hooks/useBreakpoint', () => ({ useBreakpoint: () => mockUseBreakpoint() }));
+vi.mock('@/hooks/useBreakpoint', () => ({ useBreakpoint: () => mockUseBreakpoint() }));
 
 const mockUseTouchDevice = vi.fn(() => false);
-vi.mock('@/imago/retained/hooks/useTouchDevice', () => ({ useTouchDevice: () => mockUseTouchDevice() }));
+vi.mock('@/hooks/useTouchDevice', () => ({ useTouchDevice: () => mockUseTouchDevice() }));
 
 interface PageAgentsResult {
   agentsByDrive: {
@@ -135,7 +135,7 @@ import type { PaneTarget, WorkspaceNode } from '@pagespace/lib/agent-workspaces/
 import type { WorkspaceNodeTarget } from '@pagespace/lib/agent-workspaces/workspace-node-wire';
 import { useLayoutStore } from '@/imago/retained/stores/useLayoutStore';
 import { useDriveStore, type Drive } from '@/imago/retained/hooks/useDrive';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { LOCAL_ENV_ENROLLMENT_POLL_MS } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
 
 const driveFixture = (id: string, name: string, overrides: Partial<Drive> = {}): Drive => ({

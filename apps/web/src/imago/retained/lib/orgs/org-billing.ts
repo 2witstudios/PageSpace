@@ -3,7 +3,7 @@ import { formatCreditCount, formatDollars } from '@pagespace/lib/billing/money-m
 import { orgPlanQuote } from '@pagespace/lib/billing/org-plan-quote';
 import type { OrgPoolSplit } from '@pagespace/lib/services/drive-wallet-service';
 import type { OrgSeats } from './org-api';
-import { formatInvoiceAmount, formatOrgLongDate, formatOrgShortDate } from './org-format';
+import { formatInvoiceAmount, formatOrgLongDate, formatOrgShortDate } from '@/lib/orgs/org-format';
 
 export function planFigures(seats: OrgSeats): { price: string; terms: string; breakdown: string } {
   const quote = orgPlanQuote(seats.purchased);

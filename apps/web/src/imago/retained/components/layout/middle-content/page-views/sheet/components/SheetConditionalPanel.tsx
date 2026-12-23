@@ -21,7 +21,7 @@ import {
   VALUELESS_OPERATORS,
   describeRule,
   type RuleKind,
-} from '../core/rule-presets';
+} from '@/components/layout/middle-content/page-views/sheet/core/rule-presets';
 
 export interface SheetConditionalPanelProps {
   rules: readonly ConditionalRule[];

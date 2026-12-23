@@ -34,7 +34,7 @@ vi.mock('@/imago/retained/hooks/useDrive', () => ({
 const { REJOIN_DELAY_MS, useAccessRevoked } = await import('./use-access-revoked');
 const { trackOpenPages } = await import('./open-pages');
 const { useConversationMessagesStore } = await import('@/imago/retained/stores/useConversationMessagesStore');
-const { useDocumentManagerStore } = await import('@/imago/retained/stores/useDocumentManagerStore');
+const { useDocumentManagerStore } = await import('@/stores/useDocumentManagerStore');
 
 const HOME = { id: 'home-1', name: 'Home', kind: 'HOME' };
 const LAUNCH = { id: 'drive-1', name: 'Launch', kind: 'STANDARD' };

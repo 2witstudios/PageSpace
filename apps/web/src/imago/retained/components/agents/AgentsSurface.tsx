@@ -7,7 +7,7 @@ import { Loader2 } from 'lucide-react';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
 import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
 import { gridPanesOf } from '@/imago/retained/stores/agent-workspace/workspace-tree-view';
-import { useLatestRef } from '@/imago/retained/hooks/useLatestRef';
+import { useLatestRef } from '@/hooks/useLatestRef';
 import { useSessionRecord } from './useSessionRecord';
 import AgentPanes from './panes/AgentPanes';
 

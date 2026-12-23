@@ -1,4 +1,4 @@
-import { applyMessageDelete } from '@/imago/retained/lib/ai/streams/applyMessageDelete';
+import { applyMessageDelete } from '@/lib/ai/streams/applyMessageDelete';
 import type { ConversationMessagesById } from './seedEmpty';
 
 export interface ApplyOptimisticSendFailureEvent {

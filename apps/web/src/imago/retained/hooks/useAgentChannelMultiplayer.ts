@@ -4,7 +4,7 @@ import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import {
   shouldRefreshOnReconnect,
   type ConnectionStatus,
-} from '@/imago/retained/lib/ai/streams/shouldRefreshOnReconnect';
+} from '@/lib/ai/streams/shouldRefreshOnReconnect';
 import { useConversationSubscription } from '@/imago/retained/hooks/useConversationSubscription';
 
 export interface UseAgentChannelMultiplayerOptions {

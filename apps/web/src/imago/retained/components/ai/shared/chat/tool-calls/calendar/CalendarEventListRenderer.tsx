@@ -10,7 +10,7 @@ import {
   eventColorDot,
   formatDayLabel,
   formatTime,
-} from './calendar-utils';
+} from '@/components/ai/shared/chat/tool-calls/calendar/calendar-utils';
 import type { CalendarEventData } from './CalendarEventRenderer';
 
 interface CalendarEventListRendererProps {

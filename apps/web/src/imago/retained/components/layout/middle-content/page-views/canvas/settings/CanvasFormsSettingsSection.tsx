@@ -11,7 +11,7 @@ import { Button } from '@/imago/retained/components/ui/button';
 import { Label } from '@/imago/retained/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/imago/retained/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
-import { detectFormTags, type DetectedFormTag, type FormFieldDef } from '../parse-form-tags';
+import { detectFormTags, type DetectedFormTag, type FormFieldDef } from '@/components/layout/middle-content/page-views/canvas/parse-form-tags';
 import { Input } from '@/imago/retained/components/ui/input';
 
 interface FormTarget {

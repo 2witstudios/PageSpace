@@ -19,7 +19,7 @@ import { IntegrationStatusBadge } from '@/imago/retained/components/integrations
 import { ConnectIntegrationDialog } from '@/imago/retained/components/integrations/ConnectIntegrationDialog';
 import { DisconnectWithAgentCount } from '@/imago/retained/components/integrations/DisconnectConfirmDialog';
 import { del } from '@/imago/retained/lib/auth/auth-fetch';
-import type { SafeProvider, SafeConnection } from '@/imago/retained/components/integrations/types';
+import type { SafeProvider, SafeConnection } from '@/components/integrations/types';
 
 interface DriveIntegrationsProps {
   driveId: string;

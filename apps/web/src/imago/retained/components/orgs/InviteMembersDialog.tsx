@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from '@/imago/retained/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
 import { Textarea } from '@/imago/retained/components/ui/textarea';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { inviteToOrg } from '@/imago/retained/lib/orgs/org-api';
 import { parseInviteEmails } from '@/imago/retained/lib/orgs/create-org-flow';
 import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';

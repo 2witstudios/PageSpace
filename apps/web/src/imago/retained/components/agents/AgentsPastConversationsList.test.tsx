@@ -46,8 +46,8 @@ import { getUiState, setUiState } from '@/imago/ui/store/store';
 import { createInitialState } from '@/imago/ui/store/state';
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
-import { isAgentWorkspacesKey } from './panes/workspace-conversations';
-import type { PastConversationDTO } from '@/imago/retained/lib/agent-workspaces/past-conversation-dto';
+import { isAgentWorkspacesKey } from '@/components/agents/panes/workspace-conversations';
+import type { PastConversationDTO } from '@/lib/agent-workspaces/past-conversation-dto';
 
 /**
  * The wire shape, imported — NOT re-declared here. A private `interface Row`

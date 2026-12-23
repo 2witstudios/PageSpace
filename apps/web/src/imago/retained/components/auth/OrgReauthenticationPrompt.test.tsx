@@ -26,7 +26,7 @@ vi.mock('@/imago/retained/hooks/useDrive', () => ({
 }));
 
 import { OrgReauthenticationPrompt, orgRequirements } from './OrgReauthenticationPrompt';
-import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
+import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 
 afterEach(cleanup);
 

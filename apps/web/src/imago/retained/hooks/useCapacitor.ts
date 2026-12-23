@@ -11,7 +11,7 @@ import {
   NO_NATIVE_CAPABILITIES,
   type NativeCapability,
   type Platform,
-} from '@/imago/retained/lib/capacitor-bridge';
+} from '@/lib/capacitor-bridge';
 
 interface CapacitorState {
   /** Whether running in a native Capacitor app */
@@ -28,7 +28,7 @@ interface CapacitorState {
    * What this platform can actually do.
    *
    * Prefer this over `isIOS`/`isAndroid` when gating a native feature — see
-   * `hasNativeCapability` in `@/imago/retained/lib/capacitor-bridge`.
+   * `hasNativeCapability` in `@/lib/capacitor-bridge`.
    */
   capabilities: Readonly<Record<NativeCapability, boolean>>;
   /** Whether state has been determined (for SSR hydration) */

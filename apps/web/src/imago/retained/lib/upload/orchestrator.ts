@@ -1,5 +1,5 @@
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { computeContentHash } from './content-hash';
+import { computeContentHash } from '@/lib/upload/content-hash';
 
 /**
  * Direct-to-S3 upload orchestrator. Each step is a single-responsibility async

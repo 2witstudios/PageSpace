@@ -6,7 +6,7 @@ import { ActivityItem, type RollbackContext } from './ActivityItem';
 import { ActivityGroupItem } from './ActivityGroupItem';
 import { groupActivitiesByDate, groupConsecutiveActivities } from './utils';
 import type { ActivityLog, Pagination } from './types';
-import type { ActivityActionResult } from '@/imago/retained/types/activity-actions';
+import type { ActivityActionResult } from '@/types/activity-actions';
 
 interface ActivityTimelineProps {
   activities: ActivityLog[];

@@ -7,11 +7,11 @@ import {
   toggleCommandInList,
   removeCommandFromList,
   type CommandItem,
-} from '@/imago/retained/lib/commands/command-list-core';
+} from '@/lib/commands/command-list-core';
 import type {
   CreateCommandPayload,
   CommandPayloadValues,
-} from '@/imago/retained/lib/commands/command-form-core';
+} from '@/lib/commands/command-form-core';
 
 interface CommandsResponse {
   commands: CommandItem[];

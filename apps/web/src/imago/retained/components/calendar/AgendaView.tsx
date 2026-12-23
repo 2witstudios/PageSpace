@@ -26,7 +26,7 @@ import {
   resolveEventColor,
   TASK_OVERLAY_STYLE,
   ATTENDEE_STATUS_CONFIG,
-} from './calendar-types';
+} from '@/components/calendar/calendar-types';
 
 interface AgendaViewProps {
   currentDate: Date;

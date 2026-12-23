@@ -25,9 +25,9 @@ import {
 } from '@/imago/retained/components/ui/dialog';
 import { toast } from 'sonner';
 import { Fingerprint, Shield, Loader2, AlertCircle } from 'lucide-react';
-import { useCSRFToken } from '@/imago/retained/hooks/useCSRFToken';
-import { isDesktopPlatform, getDevicePlatformFields } from '@/imago/retained/lib/desktop-auth';
-import { buildPasskeyRegisterExternalUrl } from '@/imago/retained/components/auth/passkeyExternal';
+import { useCSRFToken } from '@/hooks/useCSRFToken';
+import { isDesktopPlatform, getDevicePlatformFields } from '@/lib/desktop-auth';
+import { buildPasskeyRegisterExternalUrl } from '@/components/auth/passkeyExternal';
 
 interface Passkey {
   id: string;

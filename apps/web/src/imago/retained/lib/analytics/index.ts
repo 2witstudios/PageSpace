@@ -4,4 +4,4 @@
  */
 
 export * from './client-tracker';
-export * from './device-fingerprint';
+export * from '@/lib/analytics/device-fingerprint';

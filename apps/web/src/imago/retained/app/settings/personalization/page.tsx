@@ -9,7 +9,7 @@ import { Button } from '@/imago/retained/components/ui/button';
 import { toast } from 'sonner';
 import { User, Pencil, BookOpen, Loader2 } from 'lucide-react';
 import { patch, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import type { OrgContentSignInRequired } from '@/imago/retained/lib/auth/org-sign-in-denial';
+import type { OrgContentSignInRequired } from '@/lib/auth/org-sign-in-denial';
 import { OrgContentWithheldNotice } from '@/imago/retained/components/auth/OrgContentWithheldNotice';
 import {
   SettingsGroup,

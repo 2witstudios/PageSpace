@@ -26,14 +26,14 @@ import { reportDriveEnvWriteFailure } from '@/imago/retained/hooks/drive-envs/dr
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { canManageDrive } from '@/imago/retained/hooks/usePermissions';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
-import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
+import { useEditingSession } from '@/stores/useEditingSession';
 import type { DriveWithAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
 import { MAX_DRIVE_ENV_LABEL_LENGTH, MAX_DRIVE_ENV_NAME_LENGTH, type DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
 import { DEFAULT_ACCESS_LEVEL, type AccessLevel } from '@pagespace/lib/env-bridge/access-level';
 import { AccessLevelChoice } from '@pagespace/lib/env-bridge/access-level-row';
 import { canSelectAssistantEnvironment } from '@pagespace/lib/permissions/local-environment-access';
 import { openComputerSetup } from '@/imago/retained/lib/open-computer-setup';
-import { LocalEnvEnrollmentPanel, type LocalEnvEnrollmentIssue } from './LocalEnvEnrollment';
+import { LocalEnvEnrollmentPanel, type LocalEnvEnrollmentIssue } from '@/components/agents/LocalEnvEnrollment';
 
 export type SpawnKind = 'agent' | 'shell' | 'assistant';
 

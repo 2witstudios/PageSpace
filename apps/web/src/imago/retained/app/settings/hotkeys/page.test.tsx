@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
-import { HOTKEY_REGISTRY } from '@/imago/retained/lib/hotkeys/registry';
+import { HOTKEY_REGISTRY } from '@/lib/hotkeys/registry';
 import { useHotkeyStore } from '@/imago/retained/stores/useHotkeyStore';
 import HotkeysSettingsPage from './page';
 
@@ -18,7 +18,7 @@ vi.mock('@/imago/retained/hooks/useHotkeyPreferences', () => ({
   fetchHotkeyPreferences: vi.fn(async () => []),
   unusablePreferences: () => [],
 }));
-vi.mock('@/imago/retained/hooks/useIsMac', () => ({ useIsMac: () => false }));
+vi.mock('@/hooks/useIsMac', () => ({ useIsMac: () => false }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 const labelOf = (id: string): string => HOTKEY_REGISTRY.find((h) => h.id === id)!.label;

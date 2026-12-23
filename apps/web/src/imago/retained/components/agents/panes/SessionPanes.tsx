@@ -27,7 +27,7 @@ import { usePanelRef } from 'react-resizable-panels';
 import { cn } from '@/imago/retained/lib/utils';
 import { Button } from '@/imago/retained/components/ui/button';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/imago/retained/components/ui/resizable';
-import { useBreakpoint } from '@/imago/retained/hooks/useBreakpoint';
+import { useBreakpoint } from '@/hooks/useBreakpoint';
 import {
   childrenOf,
   rootOf,

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from '@/imago/retained-adapters/navigation';
 import { toast } from 'sonner';
 import { fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
-import type { ActivityActionResult } from '@/imago/retained/types/activity-actions';
+import type { ActivityActionResult } from '@/types/activity-actions';
 import { useDriveNames } from '@/imago/ui/frame/drives/use-drive-names';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import { activityQuery, activityRangeLabel, parseActivityUrl, type ActivityUrlState } from '@/imago/ui/tools/activity/activity-query';

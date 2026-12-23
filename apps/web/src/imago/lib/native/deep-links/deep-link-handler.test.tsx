@@ -21,12 +21,12 @@ const {
 }));
 
 // Spread the real module: other imports pull getPlatform etc. from here.
-vi.mock('@/imago/retained/lib/capacitor-bridge', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/imago/retained/lib/capacitor-bridge')>()),
+vi.mock('@/lib/capacitor-bridge', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/capacitor-bridge')>()),
   isCapacitorApp: () => mockIsCapacitorApp(),
 }));
 
-vi.mock('@/imago/retained/lib/navigation/app-navigation', () => ({ openExternalUrl: mockOpenExternalUrl }));
+vi.mock('@/lib/navigation/app-navigation', () => ({ openExternalUrl: mockOpenExternalUrl }));
 
 vi.mock('@capacitor/app', () => ({
   App: { getLaunchUrl: mockGetLaunchUrl, addListener: mockAddListener },

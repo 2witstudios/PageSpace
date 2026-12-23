@@ -1,7 +1,7 @@
 /** The org Audit log page (AUD-3, UI-7, canvas AuditLog): plain-words copy per catalogued event, and the query. */
 import type { OrgAuditCatalogType, OrgAuditCategory } from '@pagespace/lib/audit/org-audit-query-core';
 import { formatCreditCount, formatDollars } from '@pagespace/lib/billing/money-model';
-import { countPhrases, policyValueWords, POLICY_LABELS } from './org-policies';
+import { countPhrases, policyValueWords, POLICY_LABELS } from '@/lib/orgs/org-policies';
 import { VISIBILITY_COPY } from './org-drives';
 
 /** Exhaustive over the catalog: an event added without copy fails tsc. Reads after the actor's name. */

@@ -4,5 +4,5 @@
  */
 
 export * from './utils';
-export * from './formatters';
-export * from './query-params';
+export * from '@/lib/utils/formatters';
+export * from '@/lib/utils/query-params';

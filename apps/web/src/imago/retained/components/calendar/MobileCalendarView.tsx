@@ -42,7 +42,7 @@ import {
   isSameDay,
   isToday,
   resolveSwipeDirection,
-} from './calendar-types';
+} from '@/components/calendar/calendar-types';
 
 interface CalendarEntryForMobile {
   key: string;

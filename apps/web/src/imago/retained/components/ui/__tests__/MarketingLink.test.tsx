@@ -6,10 +6,10 @@ const { isCapacitorApp, openExternalUrl } = vi.hoisted(() => ({
   isCapacitorApp: vi.fn(() => false),
   openExternalUrl: vi.fn(),
 }));
-vi.mock('@/imago/retained/lib/capacitor-bridge', () => ({ isCapacitorApp }));
-vi.mock('@/imago/retained/lib/navigation/app-navigation', () => ({ openExternalUrl }));
+vi.mock('@/lib/capacitor-bridge', () => ({ isCapacitorApp }));
+vi.mock('@/lib/navigation/app-navigation', () => ({ openExternalUrl }));
 
-import { MarketingLink } from '../MarketingLink';
+import { MarketingLink } from '@/components/ui/MarketingLink';
 
 describe('MarketingLink', () => {
   beforeEach(() => {

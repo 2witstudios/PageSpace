@@ -3,7 +3,7 @@ import { act } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount, unmountAll, typeInto, click } from '@/imago/ui/test-support/dom';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { DriveAISettings } from './DriveAISettings';
 
 const fetchWithAuth = vi.fn();

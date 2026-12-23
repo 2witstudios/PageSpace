@@ -1,9 +1,9 @@
 import React from 'react';
 import { cn } from '@/imago/retained/lib/utils';
 import { encodeCellAddress } from '@pagespace/lib/sheets/sheet';
-import type { GridSelection } from '../core/selection';
-import type { CopyMode } from '../core/clipboard';
-import type { MobileActionSheetState } from '../hooks/useSheetTouch';
+import type { GridSelection } from '@/components/layout/middle-content/page-views/sheet/core/selection';
+import type { CopyMode } from '@/components/layout/middle-content/page-views/sheet/core/clipboard';
+import type { MobileActionSheetState } from '@/components/layout/middle-content/page-views/sheet/hooks/useSheetTouch';
 
 interface SheetMobileActionSheetProps {
   state: MobileActionSheetState;

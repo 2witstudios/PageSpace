@@ -5,9 +5,9 @@ import { renderHook, act } from '@testing-library/react';
 import type { UIMessage } from 'ai';
 import { useQueuedSends } from '../useQueuedSends';
 import { completeStreamSession, openStreamSession, resetStreamSessionRegistry } from '@/imago/retained/lib/ai/streams/streamSessionRegistry';
-import { usePendingStreamsStore } from '@/imago/retained/stores/usePendingStreamsStore';
+import { usePendingStreamsStore } from '@/stores/usePendingStreamsStore';
 import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
-import { persistQueuedSends } from '@/imago/retained/stores/conversationMessages/queuedSendsPersistence';
+import { persistQueuedSends } from '@/stores/conversationMessages/queuedSendsPersistence';
 import type { ChatSessionStatus } from '../useChatSession';
 
 /**

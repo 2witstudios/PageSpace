@@ -76,7 +76,7 @@ import { useDesktopFrame } from './desktop-frame';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import { OrgReauthenticationPrompt } from '@/imago/retained/components/auth/OrgReauthenticationPrompt';
 import { OrgSurfaceBanner } from '@/imago/retained/components/orgs/OrgSurfaceBanner';
-import { parseAgentSelection } from '@/imago/retained/lib/agents/agent-selection';
+import { parseAgentSelection } from '@/lib/agents/agent-selection';
 import { SessionToolbar } from '../../tools/agents/session-toolbar';
 import { TimezoneSync } from '@/imago/ui/frame/timezone-sync/timezone-sync';
 

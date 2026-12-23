@@ -39,7 +39,7 @@ import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 import { useBreadcrumbs } from '@/imago/retained/hooks/useBreadcrumbs';
 import { useDisplayPreferences } from '@/imago/retained/hooks/useDisplayPreferences';
 import { matchesKeyEvent, getEffectiveBinding } from '@/imago/retained/stores/useHotkeyStore';
-import { isEditingActive } from '@/imago/retained/stores/useEditingStore';
+import { isEditingActive } from '@/stores/useEditingStore';
 import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
 import { resolveSidebarVariant } from '@/imago/retained/components/layout/left-sidebar/sidebar-routes';
 import type { TreePage } from '@/imago/retained/hooks/usePageTree';

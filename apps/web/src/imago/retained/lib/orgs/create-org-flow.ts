@@ -7,7 +7,7 @@ import type { OrgBillingNotice } from '@pagespace/lib/organizations/status-core'
 import type { OrgBillingStart } from './org-api';
 import { formatCreditCount, formatDollars } from '@pagespace/lib/billing/money-model';
 import { orgPlanQuote, type OrgPlanQuote } from '@pagespace/lib/billing/org-plan-quote';
-import { formatInvoiceAmount } from './org-format';
+import { formatInvoiceAmount } from '@/lib/orgs/org-format';
 
 const EMAIL = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
 

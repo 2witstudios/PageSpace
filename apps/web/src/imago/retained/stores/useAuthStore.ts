@@ -2,7 +2,7 @@
 
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { navigateInApp } from '@/imago/retained/lib/navigation/app-navigator';
+import { navigateInApp } from '@/lib/navigation/app-navigator';
 import { buildSigninRoute } from '@/imago/retained/lib/auth/resolve-signin-next';
 import type { SubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 
@@ -424,7 +424,7 @@ export const useAuthStore = create<AuthState>()(
               const userData = await response.json();
 
               // Clear persisted stores if a different user is now authenticated
-              const { clearStoresIfUserChanged } = await import('@/imago/retained/lib/auth/clear-user-stores');
+              const { clearStoresIfUserChanged } = await import('@/lib/auth/clear-user-stores');
               clearStoresIfUserChanged(userData.id);
 
               const currentUser = get().user;
@@ -748,7 +748,7 @@ export const authStoreHelpers = {
 
     const handleAuthRefreshed = () => {
       // Import editing store dynamically to avoid circular dependencies
-      import('@/imago/retained/stores/useEditingStore').then(({ useEditingStore, getEditingDebugInfo }) => {
+      import('@/stores/useEditingStore').then(({ useEditingStore, getEditingDebugInfo }) => {
         const editingState = useEditingStore.getState();
 
         // Check if document/form editing is active (AI streaming no longer defers auth logging)

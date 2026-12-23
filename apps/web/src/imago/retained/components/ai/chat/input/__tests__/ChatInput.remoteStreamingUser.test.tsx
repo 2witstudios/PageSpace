@@ -20,7 +20,7 @@ vi.mock('@/imago/retained/stores/useAssistantSettingsStore', () => ({
     }),
 }));
 
-vi.mock('@/imago/retained/hooks/useSpeechRecognition', () => ({
+vi.mock('@/hooks/useSpeechRecognition', () => ({
   useSpeechRecognition: () => ({
     isListening: false,
     isSupported: false,

@@ -1,8 +1,8 @@
 import { toast } from 'sonner';
 
 import { openInImagoChat, uncoverStage } from '@/imago/retained-adapters/open-in-imago-chat';
-import type { ClaimableFallback } from './resolveNavigationTarget';
-import type { SpawnRefusal } from './spawn-refusal';
+import type { ClaimableFallback } from '@/components/agents/resolveNavigationTarget';
+import type { SpawnRefusal } from '@/components/agents/spawn-refusal';
 
 /**
  * Where a past conversation opens when no session can hold it (too many sessions, or it sits in

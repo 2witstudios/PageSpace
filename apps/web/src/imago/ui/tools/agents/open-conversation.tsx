@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSWRConfig } from 'swr';
 import { claimPastConversation } from '@/imago/retained/components/agents/claim-past-conversation';
 import { openWithoutSession } from '@/imago/retained/components/agents/open-without-session';
-import { isAgentWorkspacesKey } from '@/imago/retained/components/agents/panes/workspace-conversations';
+import { isAgentWorkspacesKey } from '@/components/agents/panes/workspace-conversations';
 import { imagoHref } from '@/imago/retained-adapters/navigation';
 import type { ConversationAgent } from '@/imago/lib/own-conversation';
 import { useRouter } from '@/imago/routing/navigation';

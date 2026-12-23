@@ -30,7 +30,7 @@ import {
   type StoreKitProduct,
   type StoreKitPurchaseResult,
   type StoreKitTransaction,
-} from './apple-store-core';
+} from '@/lib/iap/apple-store-core';
 
 export interface PageSpaceStorePlugin {
   getProducts(options: { productIds: string[] }): Promise<{ products: StoreKitProduct[] }>;

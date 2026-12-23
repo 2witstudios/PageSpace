@@ -15,7 +15,7 @@ import {
   CommandList,
 } from "@/imago/retained/components/ui/command";
 import CreateDriveDialog from "@/imago/retained/components/layout/left-sidebar/CreateDriveDialog";
-import { useTouchDevice } from "@/imago/retained/hooks/useTouchDevice";
+import { useTouchDevice } from "@/hooks/useTouchDevice";
 import { useFavoritesSync } from "@/imago/retained/hooks/useFavorites";
 import { scopeDriveOf } from "@/imago/ui/frame/drives/section-scope";
 import { useRouteAddress } from "@/imago/ui/frame/drives/use-section-scope";

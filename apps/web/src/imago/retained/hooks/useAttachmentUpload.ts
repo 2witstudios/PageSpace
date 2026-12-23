@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { createId } from '@paralleldrive/cuid2';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { uploadAttachment } from '@/imago/retained/lib/upload/attachment-client';
 import { MAX_MESSAGE_ATTACHMENTS } from '@pagespace/lib/services/attachment-upload-core';
 

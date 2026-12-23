@@ -7,11 +7,11 @@ import { toast } from 'sonner';
 import Link from '@/imago/retained-adapters/link';
 import { RetainedChat } from '@/imago/retained-adapters/retained-chat';
 import { IsolatedChatComposer } from '@/imago/retained-adapters/chat-draft';
-import type { AgentSettingsCategory, AgentSettingsMenuItem } from '@/imago/retained/components/ai/page-agents/AgentSettingsMenu';
+import type { AgentSettingsCategory, AgentSettingsMenuItem } from '@/components/ai/page-agents/AgentSettingsMenu';
 import { AgentSettings } from '@/imago/retained-adapters/agent-settings';
 import PageAgentHistoryTab from '@/imago/retained/components/ai/page-agents/PageAgentHistoryTab';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { buildAgentSelectionUrl } from '@/imago/retained/lib/agents/agent-selection';
+import { buildAgentSelectionUrl } from '@/lib/agents/agent-selection';
 import { useAgentConversations, useImagoAgents } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { imagoPageIdOf } from '@/imago/ui/chat/chat-agents/chat-agents';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
@@ -19,7 +19,7 @@ import { SettingsSubnav } from '@/imago/ui/files/settings-subnav/settings-subnav
 import { conversationRoom } from '@pagespace/lib/realtime/rooms';
 import type { AccessRevokedPayload } from '@pagespace/lib/realtime/kick-client';
 import { useSocketEvent } from '@/imago/realtime/realtime-provider';
-import { useScrollToMessage } from '@/imago/retained/hooks/useScrollToMessage';
+import { useScrollToMessage } from '@/hooks/useScrollToMessage';
 import type { PageTypeProps } from './shared';
 import { ChipsRow } from '@/imago/ui/chat/chips-row/chips-row';
 

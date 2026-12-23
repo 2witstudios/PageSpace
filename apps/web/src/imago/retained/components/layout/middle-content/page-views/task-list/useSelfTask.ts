@@ -10,7 +10,7 @@ import {
   blockedStatusTransition,
   subTasksBlockedMessage,
 } from '@/imago/retained/lib/tasks/task-cache-core';
-import { taskWriteErrorMessage } from '@/imago/retained/lib/tasks/task-write-errors';
+import { taskWriteErrorMessage } from '@/lib/tasks/task-write-errors';
 import type { TaskFieldPatch } from '@/imago/retained/lib/tasks/task-cache-core';
 import { isCompletedStatus, type TaskStatusConfig } from './task-list-types';
 import type { TaskWriteMachinery } from '@/imago/retained/lib/tasks/task-write-machinery';

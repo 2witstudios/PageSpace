@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from '@/imago/retained-adapters/link';
 import { Button } from '@/imago/retained/components/ui/button';
 import { Switch } from '@/imago/retained/components/ui/switch';
-import { MarketingLink } from '@/imago/retained/components/ui/MarketingLink';
+import { MarketingLink } from '@/components/ui/MarketingLink';
 import { toast } from 'sonner';
 import { useConsentStore } from '@/imago/retained/stores/useConsentStore';
 import { useCapacitor } from '@/imago/retained/hooks/useCapacitor';

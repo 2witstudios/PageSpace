@@ -2,7 +2,7 @@
 
 import useSWR from 'swr';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import type { SafeProvider, SafeConnection, SafeGrant, AuditLogEntry } from '@/imago/retained/components/integrations/types';
+import type { SafeProvider, SafeConnection, SafeGrant, AuditLogEntry } from '@/components/integrations/types';
 
 const fetcher = async (url: string) => {
   const res = await fetchWithAuth(url);

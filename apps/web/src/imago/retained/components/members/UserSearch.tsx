@@ -5,7 +5,7 @@ import { Input } from '@/imago/retained/components/ui/input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
 import { Button } from '@/imago/retained/components/ui/button';
 import { Mail, Search, User } from 'lucide-react';
-import { useDebounce } from '@/imago/retained/hooks/useDebounce';
+import { useDebounce } from '@/hooks/useDebounce';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 interface SearchResult {

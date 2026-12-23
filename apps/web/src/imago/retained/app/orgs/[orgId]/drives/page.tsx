@@ -14,7 +14,7 @@ import { DriveJoinRequests } from '@/imago/retained/components/members/DriveJoin
 import { OrgBadge } from '@/imago/retained/components/orgs/OrgBadge';
 import { OrgPageContainer, OrgPageHeader } from '@/imago/retained/components/orgs/OrgPageHeader';
 import { useOrg, useOrgDriveDirectory, useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { orgRoleAtLeast } from '@pagespace/lib/organizations/org-roles';
 import { requestToJoinDrive, type OrgDriveDirectoryEntry } from '@/imago/retained/lib/orgs/org-api';
 import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';

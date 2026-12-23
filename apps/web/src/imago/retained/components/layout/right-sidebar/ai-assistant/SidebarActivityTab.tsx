@@ -12,7 +12,7 @@ import { useActivitySocket } from '@/imago/retained/hooks/useActivitySocket';
 import { cn } from '@/imago/retained/lib/utils';
 import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
 import type { RollbackToPointPreview } from '@/imago/retained-adapters/ui-contracts';
-import type { ActivityActionPreview, ActivityActionResult } from '@/imago/retained/types/activity-actions';
+import type { ActivityActionPreview, ActivityActionResult } from '@/types/activity-actions';
 import {
   actorOf,
   aiViaOf,

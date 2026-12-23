@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
 import { createId } from '@paralleldrive/cuid2';
 import { createPageSaveSerializer, isOwnUnconfirmedSave } from '@pagespace/lib/documents/page-save';
-import { isOlderContentRevision, useDocumentManagerStore, DocumentState } from '@/imago/retained/stores/useDocumentManagerStore';
-import { useDirtyStore } from '@/imago/retained/stores/useDirtyStore';
+import { isOlderContentRevision, useDocumentManagerStore, DocumentState } from '@/stores/useDocumentManagerStore';
+import { useDirtyStore } from '@/stores/useDirtyStore';
 import { toast } from 'sonner';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { signalAccess } from '@/imago/lib/access-signals';
@@ -15,7 +15,7 @@ import {
   type ConflictResolutionChoice,
   type ConflictResponseBody,
   type RemotePageSnapshot,
-} from '@/imago/retained/lib/documents/conflict-resolution';
+} from '@/lib/documents/conflict-resolution';
 
 /**
  * Shared by every hook instance: a page can be mounted in the centre panel and

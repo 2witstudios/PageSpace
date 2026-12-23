@@ -9,7 +9,7 @@ import {
   type SheetData,
   type SheetSparseEvaluation,
 } from '@pagespace/lib/sheets/sheet';
-import { getColumnLabel, isCellInSelection, type GridSelection, type SelectionState } from '../core/selection';
+import { getColumnLabel, isCellInSelection, type GridSelection, type SelectionState } from '@/components/layout/middle-content/page-views/sheet/core/selection';
 import {
   COLUMN_HEADER_HEIGHT,
   ROW_HEADER_WIDTH,

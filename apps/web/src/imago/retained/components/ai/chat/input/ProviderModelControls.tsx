@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/compon
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
 import { AI_PROVIDERS } from '@/imago/retained/lib/ai/core/ai-providers-config';
 import { useModelSettings } from '@/imago/retained/lib/ai/shared/hooks/useModelSettings';
-import { modelChoiceProvider, type ChatModelChoice } from '@/imago/retained/lib/ai/shared/chat-types';
+import { modelChoiceProvider, type ChatModelChoice } from '@/lib/ai/shared/chat-types';
 import { cn } from '@/imago/retained/lib/utils';
 
 export interface ProviderModelControlsProps {

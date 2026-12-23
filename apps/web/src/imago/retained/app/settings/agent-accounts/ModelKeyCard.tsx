@@ -15,7 +15,7 @@ import { Input } from '@/imago/retained/components/ui/input';
 import { Label } from '@/imago/retained/components/ui/label';
 import { Badge } from '@/imago/retained/components/ui/badge';
 import { ApiRequestError, del, fetchWithAuth, put } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 
 type ShownKey = { readonly id: string; readonly createdAt: number; readonly lastUsedAt: number | null; readonly status: string };
 type ModelKeyState = { readonly enabled: boolean; readonly available: boolean; readonly key: ShownKey | null };

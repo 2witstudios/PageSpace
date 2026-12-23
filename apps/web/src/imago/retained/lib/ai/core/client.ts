@@ -13,4 +13,4 @@ export {
   type AbortResult,
 } from './stream-abort-client';
 
-export { getBrowserSessionId } from './browser-session-id';
+export { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';

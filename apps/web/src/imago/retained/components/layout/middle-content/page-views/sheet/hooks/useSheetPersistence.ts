@@ -4,7 +4,7 @@ import { parseSheetContentSafe, sanitizeSheetData, type SheetData } from '@pages
 import { useDocument } from '@/imago/retained/hooks/useDocument';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import type { PageEventPayload } from '@/imago/retained-adapters/ui-contracts';
-import { shouldApplyServerContent } from '../core/sync';
+import { shouldApplyServerContent } from '@/components/layout/middle-content/page-views/sheet/core/sync';
 
 /**
  * Shell hook bundling the sheet's persistence lifecycle: the pageId-only

@@ -43,7 +43,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { cn } from '@/imago/retained/lib/utils';
-import { compareByPagePosition } from '@/imago/retained/services/api/task-ordering';
+import { compareByPagePosition } from '@/services/api/task-ordering';
 import {
   TaskItem,
   TaskStatusConfig,

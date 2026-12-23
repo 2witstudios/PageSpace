@@ -1,6 +1,6 @@
 /** Needs your attention (canvas OrgAttention): pure copy for a guest request. */
 import type { GuestApproval } from './org-api';
-import { formatOrgShortDate } from './org-format';
+import { formatOrgShortDate } from '@/lib/orgs/org-format';
 
 /** Drive roles (MemberRole): a page-link GUEST views; the others read by name. */
 const ROLE_WORD: Record<string, string> = { GUEST: 'View', MEMBER: 'Member', ADMIN: 'Admin', OWNER: 'Owner' };

@@ -39,14 +39,14 @@ import { useEffectiveAgentChatModel } from '@/imago/retained-adapters/useEffecti
 import { hasVisionCapability } from '@/imago/retained/lib/ai/core/vision-models';
 import { useChatAttachments } from '@/imago/retained-adapters/chat-attachments';
 import { useRetainedChatDraft } from '@/imago/retained-adapters/chat-draft';
-import { useImageAttachments } from '@/imago/retained/lib/ai/shared/hooks/useImageAttachments';
+import { useImageAttachments } from '@/lib/ai/shared/hooks/useImageAttachments';
 import { useDraft } from '@/imago/retained/hooks/useDraft';
-import { buildDraftKey } from '@/imago/retained/lib/draft/draft';
+import { buildDraftKey } from '@/lib/draft/draft';
 import { useSideQuestion, parseSideQuestionInput } from '@/imago/retained/components/ai/btw/useSideQuestion';
 import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
 import { SideQuestionCard } from '@/imago/retained/components/ai/btw/SideQuestionCard';
-import type { AgentInfo } from '@/imago/retained/types/agent';
-import { SpendSurfaceProvider } from '@/imago/retained/components/wallets/SpendSurface';
+import type { AgentInfo } from '@/types/agent';
+import { SpendSurfaceProvider } from '@/components/wallets/SpendSurface';
 import { ComposerSpendStrip } from '@/imago/retained/components/wallets/ComposerSpendStrip';
 import { SpendStrip } from '@/imago/ui/chat/spend-strip/spend-strip';
 import { useAgentSessionChat, type UseAgentSessionChatReturn } from './useAgentSessionChat';

@@ -21,7 +21,7 @@ import {
   isSameDay,
   isToday,
   resolveEventColor,
-} from './calendar-types';
+} from '@/components/calendar/calendar-types';
 
 interface MobileWeekStripProps {
   selectedDate: Date;

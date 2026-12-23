@@ -2,7 +2,7 @@
 
 import { cn } from '@/imago/retained/lib/utils';
 import { ChevronDown, ChevronRight, BookOpen, LayoutList, Kanban } from 'lucide-react';
-import { useDocumentManagerStore, DocumentManagerState } from '@/imago/retained/stores/useDocumentManagerStore';
+import { useDocumentManagerStore, DocumentManagerState } from '@/stores/useDocumentManagerStore';
 import { SaveStatusIndicator } from '@/imago/retained/components/layout/middle-content/content-header/SaveStatusIndicator';
 import { Badge } from '@/imago/retained/components/ui/badge';
 import { Checkbox } from '@/imago/retained/components/ui/checkbox';

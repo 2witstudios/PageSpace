@@ -19,7 +19,7 @@ import { Label } from "@/imago/retained/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/imago/retained/components/ui/select";
 import { useDriveStore } from "@/imago/retained/hooks/useDrive";
 import { useMyOrganizations } from "@/imago/retained/hooks/useMyOrganizations";
-import { creatableOrgs, defaultDriveOwner, driveOrgContext } from "@/imago/retained/lib/drives/drive-owner-choice";
+import { creatableOrgs, defaultDriveOwner, driveOrgContext } from "@/lib/drives/drive-owner-choice";
 
 interface CreateDriveDialogProps {
   isOpen: boolean;

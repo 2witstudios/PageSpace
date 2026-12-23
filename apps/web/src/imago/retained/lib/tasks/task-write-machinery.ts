@@ -22,8 +22,8 @@ import {
   deferredEchoesNeedRevalidation,
   type SelfWrite,
   type InboundTaskEvent,
-} from './self-echo-core';
-import { taskWriteErrorMessage, isRevisionConflict } from './task-write-errors';
+} from '@/lib/tasks/self-echo-core';
+import { taskWriteErrorMessage, isRevisionConflict } from '@/lib/tasks/task-write-errors';
 
 /**
  * Shared machinery for task field writes across a whole task view.

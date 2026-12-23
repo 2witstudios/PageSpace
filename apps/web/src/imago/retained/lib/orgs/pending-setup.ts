@@ -1,5 +1,5 @@
-import { removeKeysWithPrefixes } from '@/imago/retained/lib/auth/clear-user-stores';
-import { ORG_SETUP_STORAGE_PREFIX as PREFIX } from '@/imago/retained/lib/auth/clear-user-stores-core';
+import { removeKeysWithPrefixes } from '@/lib/auth/clear-user-stores';
+import { ORG_SETUP_STORAGE_PREFIX as PREFIX } from '@/lib/auth/clear-user-stores-core';
 
 /**
  * The create dialog's setup plan (drives to move, people to invite), kept in this browser until it runs, so a
