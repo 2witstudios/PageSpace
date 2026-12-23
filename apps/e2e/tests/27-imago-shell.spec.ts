@@ -13,6 +13,7 @@ import {
   emailedMagicLink,
   hydrated,
   imagoAllDrivesPath,
+  imagoHomePath,
   imagoPath,
   imagoUser,
   pathnameIs,
@@ -90,8 +91,8 @@ test.beforeAll(async () => {
 });
 
 test.describe('signed in', () => {
-  test('/d lands in Chat with All drives selected', async ({ page }) => {
-    await page.goto('/d');
+  test('the front door lands in Chat with All drives selected', async ({ page }) => {
+    await page.goto(imagoHomePath);
 
     await page.waitForURL(addressIs(imagoAllDrivesPath(homeDriveId)));
     await expect(shell(page)).toHaveAttribute('data-section', 'chat');

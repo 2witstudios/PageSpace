@@ -7,7 +7,7 @@ import { config, middleware } from '../middleware';
 import { NONCE_HEADER } from '../middleware/security-headers';
 import { PATHNAME_HEADER } from './lib/auth/sign-in-url';
 
-// What apps/web's one middleware does for /imago, unmocked: the IMAGO_ENABLED gate, the session
+// What apps/web's one middleware does for Imago's addresses, unmocked: the session
 // gate, the CSP and the pathname handed to the render.
 
 type RequestOptions = { session?: string | null; headers?: Record<string, string> };

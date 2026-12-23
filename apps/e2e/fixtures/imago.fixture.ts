@@ -8,7 +8,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { sessions } from '@pagespace/db/schema/sessions';
 import { dmConversations } from '@pagespace/db/schema/social';
 import { generateToken } from '@pagespace/lib/auth/token-utils';
-import { imagoAddress } from '@pagespace/lib/imago/imago-routes';
+import { IMAGO_HOME_PATH, imagoAddress } from '@pagespace/lib/imago/imago-routes';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 
 /**
@@ -33,9 +33,22 @@ export const hydrated = async (page: Page): Promise<void> => {
   await expect(page.locator('[data-section][data-hydrated]')).toHaveCount(1);
 };
 
-/** The browser address of a drive's section, or of an area beside the drives ('account', 'dm'). */
-export const imagoPath = (area: string, section = ''): string =>
-  imagoAddress(section === '' ? `/${area}` : `/${area}/${section}`);
+/**
+ * Imago's addresses. Specs take every Imago address from here and never spell one out, so that a
+ * change of address is a change to this block alone. `imagoHomePath` is the front door, which
+ * forwards to a drive; the others take what follows their screen's root.
+ */
+const under = (root: string, rest: string): string => imagoAddress(rest === '' ? root : `${root}/${rest}`);
+
+export const imagoHomePath = IMAGO_HOME_PATH;
+
+export const imagoPath = (driveId: string, section = ''): string => under(`/${driveId}`, section);
+
+export const imagoAccountPath = (section = ''): string => under('/account', section);
+
+export const imagoOrgPath = (orgId: string, section: string): string => under(`/orgs/${orgId}`, section);
+
+export const imagoDmPath = (conversation = ''): string => under('/dm', conversation);
 
 /** An Imago address that keeps the cross-drive sidebar open. */
 export const imagoAllDrivesPath = (driveId: string, section = ''): string =>

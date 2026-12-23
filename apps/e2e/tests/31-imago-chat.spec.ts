@@ -7,6 +7,8 @@ import {
   freshBrowser,
   hydrated,
   imagoAllDrivesPath,
+  imagoDmPath,
+  imagoHomePath,
   imagoPath,
   imagoUser,
   signIn,
@@ -216,7 +218,7 @@ test('a typed draft survives chat → files → chat, with the caret back in the
   const chatPath = imagoAllDrivesPath(user.homeDriveId);
   const files = imagoAllDrivesPath(user.homeDriveId, 'files');
   const page = await signedIn(browser, baseURL, imagoPath(user.homeDriveId));
-  await page.goto('/d');
+  await page.goto(imagoHomePath);
   await page.waitForURL(addressIs(chatPath));
   await ready(page);
   await tagDocument(page);
@@ -445,9 +447,9 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await page.getByRole('menuitemradio', { name: 'All drives', exact: true }).click();
   await page.waitForURL(addressIs(imagoAllDrivesPath(homeDriveId, 'messages')));
   await list.getByRole('link', { name: 'New message' }).click();
-  await page.waitForURL(addressIs('/dm/new'));
+  await page.waitForURL(addressIs(imagoDmPath('new')));
   await object.getByRole('link', { name: 'Close page' }).click();
-  await page.waitForURL(addressIs('/dm'));
+  await page.waitForURL(addressIs(imagoDmPath()));
   await stillLive();
   await readSamePassage();
 

@@ -8,7 +8,7 @@ import { stripeEvents } from '@pagespace/db/schema/subscriptions';
 import { CREDIT_PACKS, centsFromDollars, creditPackPriceCents, tierAllowanceCents, tierListPriceCents } from '@pagespace/lib/billing/money-model';
 import { looksEncrypted } from '@pagespace/lib/encryption/field-crypto';
 import { encryptUserPii, getPiiIndexKey } from '@pagespace/lib/encryption/user-crypto';
-import { deleteUsers, hydrated, imagoUser, pathnameIs, signIn, type ImagoUser } from '../fixtures/imago.fixture';
+import { deleteUsers, hydrated, imagoUser, pathnameIs, signIn, imagoAccountPath, imagoHomePath, type ImagoUser } from '../fixtures/imago.fixture';
 import { getBalance } from '../support/db';
 import { browserGet } from '../fixtures/browser-api.fixture';
 import { CLASSIC_ORIGIN, IMAGO_ORIGIN } from '../support/origins';
@@ -99,15 +99,15 @@ async function saveBillingAddress(page: Page, city: string) {
 
 for (const { surface, accountPath, origin } of [
   { surface: 'Classic', accountPath: '/settings', origin: CLASSIC_ORIGIN },
-  { surface: 'Imago', accountPath: '/account', origin: IMAGO_ORIGIN },
+  { surface: 'Imago', accountPath: imagoAccountPath(), origin: IMAGO_ORIGIN },
 ]) test.describe(surface, () => {
   // Only the classic server still answers /settings itself (IMX-4.1).
   test.use({ baseURL: origin });
   const planPath = `${accountPath}/plan`;
   const usagePath = `${accountPath}/usage`;
   // Stripe sends both back to Imago, a checkout that classic started included.
-  const planReturnPath = '/account/plan';
-  const usageReturnPath = '/account/usage';
+  const planReturnPath = imagoAccountPath('plan');
+  const usageReturnPath = imagoAccountPath('usage');
 
   test(`${surface} stays signed in through a Free-to-Pro purchase and can cancel and resume renewal`, async ({ baseURL, buyer, eventIds, page, request }) => {
     test.setTimeout(90_000);
@@ -391,14 +391,14 @@ test('Imago opens the card form in a document that allows Stripe frames, when th
     }));
     const isolation: (string | undefined)[] = [];
     page.on('response', response => {
-      if (response.request().isNavigationRequest() && new URL(response.url()).pathname.startsWith('/account')) {
+      if (response.request().isNavigationRequest() && new URL(response.url()).pathname.startsWith(imagoAccountPath())) {
         isolation.push(response.headers()['cross-origin-embedder-policy']);
       }
     });
-    await signInForBilling(page, buyer, '/account');
+    await signInForBilling(page, buyer, imagoAccountPath());
     await hydrated(page);
     await page.getByRole('link', { name: /^Plan/ }).first().click();
-    await page.waitForURL(pathnameIs('/account/plan'));
+    await page.waitForURL(pathnameIs(imagoAccountPath('plan')));
     await page.getByRole('button', { name: 'Upgrade to Pro', exact: true }).click();
     await expect(page.getByText('Test payment method')).toBeVisible();
     expect(isolation, 'the account page, then a fresh plan page without COEP').toEqual(['credentialless', undefined]);

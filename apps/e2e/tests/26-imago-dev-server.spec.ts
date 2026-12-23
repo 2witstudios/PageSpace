@@ -1,7 +1,7 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { seedUser, type SeededUser } from '../support/db';
-import { deleteUsers } from '../fixtures/imago.fixture';
+import { deleteUsers, imagoHomePath, imagoPath, pathnameIs } from '../fixtures/imago.fixture';
 
 /**
  * # Imago's mutations pass web's own checks, and Imago hydrates under `next dev`
@@ -126,11 +126,11 @@ test.describe('imago under next dev in a browser', () => {
     });
 
     try {
-      const response = await page.goto(new URL('/d', DEV_URL).toString());
+      const response = await page.goto(new URL(imagoHomePath, DEV_URL).toString());
       const csp = response?.headers()['content-security-policy'] ?? '';
       expect(csp, 'the dev server serves the development CSP').toContain("'unsafe-eval'");
 
-      await page.waitForURL((url) => url.pathname === `/d/${homeDriveId}`);
+      await page.waitForURL(pathnameIs(imagoPath(homeDriveId)));
       const files = railLink(page, 'Pages');
       await expect(files).toBeVisible();
 
@@ -142,7 +142,7 @@ test.describe('imago under next dev in a browser', () => {
       });
 
       await files.click();
-      await page.waitForURL((url) => url.pathname === `/d/${homeDriveId}/files`);
+      await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'files')));
       await expect(page.locator('[data-section]')).toHaveAttribute('data-section', 'files');
       expect(
         await rail.evaluate((node) => (node as Probed).__probe ?? null),

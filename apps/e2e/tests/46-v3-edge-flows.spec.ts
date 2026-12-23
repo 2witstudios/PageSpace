@@ -7,6 +7,7 @@ import { seedUser } from '../support/db';
 import { sessionPost } from '../support/http';
 import { authedContext } from '../fixtures/chat.fixture';
 import { anonymousContext } from '../fixtures/agent-signup.fixture';
+import { imagoAccountPath, imagoPath } from '../fixtures/imago.fixture';
 import { hashToken, getTokenPrefix } from '@pagespace/lib/auth/token-utils';
 
 /**
@@ -17,8 +18,7 @@ import { hashToken, getTokenPrefix } from '@pagespace/lib/auth/token-utils';
  * `data-auth-frame`, so that attribute is the stable proof a page shipped in the v3 look (the
  * classic branch renders AuthShell or nothing, never the attribute).
  *
- * It runs against web as it ships, so every page below hands people on to Imago's addresses (/d/…,
- * /account/notifications).
+ * It runs against web as it ships, so every page below hands people on to Imago's addresses.
  *
  * Covered: sign-in (direct, and a signed-out /dashboard deep link reaching it), sign-up (render),
  * a drive invite (render), OAuth consent (scopes, Allow/Deny, and a Deny that returns
@@ -191,7 +191,7 @@ test.describe('IMX-1.2 v3 edge pages', () => {
     await expect(v3Frame(page)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Keep them, manage preferences' })).toHaveAttribute(
       'href',
-      '/account/notifications',
+      imagoAccountPath('notifications'),
     );
 
     await page.getByRole('button', { name: 'Yes, unsubscribe me' }).click();
@@ -199,7 +199,7 @@ test.describe('IMX-1.2 v3 edge pages', () => {
     await expect(v3Frame(page)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Manage All Preferences' })).toHaveAttribute(
       'href',
-      '/account/notifications',
+      imagoAccountPath('notifications'),
     );
   });
 
@@ -213,6 +213,6 @@ test.describe('IMX-1.2 v3 edge pages', () => {
     const { page } = await signedInPage(browser, joiner.sessionToken, baseURL!);
     await page.goto(`/s/${encodeURIComponent(rawToken)}`);
     // Signed in, the drive link joins straight away and opens the drive.
-    await page.waitForURL(new RegExp(`/d/${owner.driveId}(?:[/?#]|$)`), { timeout: 30_000 });
+    await page.waitForURL(new RegExp(`${imagoPath(owner.driveId)}(?:[/?#]|$)`), { timeout: 30_000 });
   });
 });
