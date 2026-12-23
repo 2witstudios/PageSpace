@@ -144,6 +144,12 @@ interface FormData {
   pinnedSkills: string[];
 }
 
+/** What the form holds that differs from what was submitted: the edits made while the save was running. */
+const editsSince = (submitted: FormData, current: FormData): Partial<FormData> =>
+  Object.fromEntries(
+    Object.entries(current).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(submitted[key as keyof FormData])),
+  );
+
 const SETTINGS_ITEMS: AgentSettingsMenuItem[] = [
   {
     key: 'behavior',
@@ -253,7 +259,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
     }
   }, [updateRole]);
 
-  const { register, handleSubmit, setValue, reset, control, watch } = useForm<FormData>({
+  const { register, handleSubmit, setValue, getValues, reset, control, watch } = useForm<FormData>({
     defaultValues: {
       systemPrompt: config?.systemPrompt || '',
       enabledTools: config?.enabledTools || [],
@@ -302,7 +308,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   // whose values I want as my new clean baseline" from "a SIBLING Settings
   // surface for the same agent just saved, and its update arrived here via
   // the shared SWR cache."
-  const justSavedOwnConfigRef = useRef(false);
+  // Holds what that save submitted, so edits made while it ran can be told apart from it.
+  const justSavedOwnConfigRef = useRef<FormData | null>(null);
   // Set the first time THIS instance's own provider/model controls are
   // touched — distinguishes "the user explicitly picked this here" from
   // "still whatever useProviderSettings loaded on mount, possibly stale
@@ -332,14 +339,15 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   // for the SAME agent saving propagates through the shared config cache
   // `useAgentConfig` — see AgentPanes.tsx — and this effect used to reset
   // unconditionally, silently discarding whatever the user was mid-typing
-  // here). Always resets for THIS instance's own save (justSavedOwnConfigRef)
-  // — its own newly-saved values become the new clean baseline as before
-  // (review finding — chatgpt-codex-connector on PR #2299, round 17).
+  // here). THIS instance's own save (justSavedOwnConfigRef) always makes the
+  // saved values the new baseline (review finding — chatgpt-codex-connector on
+  // PR #2299, round 17); anything edited since it was sent stays, unsaved.
   useEffect(() => {
     if (!config) return;
-    if (formIsDirty && !justSavedOwnConfigRef.current) return;
-    justSavedOwnConfigRef.current = false;
-    reset({
+    const submitted = justSavedOwnConfigRef.current;
+    if (formIsDirty && !submitted) return;
+    justSavedOwnConfigRef.current = null;
+    const saved: FormData = {
       systemPrompt: config.systemPrompt,
       enabledTools: config.enabledTools,
       aiProvider: config.aiProvider || selectedProvider || '',
@@ -355,8 +363,18 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       dreamEnabled: config.dreamEnabled ?? false,
       enabledSkills: config.enabledSkills ?? null,
       pinnedSkills: config.pinnedSkills ?? [],
-    });
-  }, [config, reset, selectedProvider, selectedModel, formIsDirty]);
+    };
+    const edits = submitted ? editsSince(submitted, getValues()) : {};
+    if (Object.keys(edits).length === 0) {
+      reset(saved);
+      return;
+    }
+    // Keep what was edited while the save ran as unsaved. `keepValues` leaves the text being
+    // typed alone, so its cursor stays put; each value is then compared with the new baseline.
+    reset(saved, { keepValues: true });
+    const next: FormData = { ...saved, ...edits };
+    for (const key of Object.keys(next) as (keyof FormData)[]) setValue(key, next[key], { shouldDirty: true });
+  }, [config, reset, getValues, setValue, selectedProvider, selectedModel, formIsDirty]);
 
   const onSubmit = useCallback(async (data: FormData) => {
     setIsSaving(true);
@@ -436,7 +454,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       // clean baseline, even though the form is (still, momentarily) dirty
       // when the reset effect runs — the dirty-guard above only exists to
       // protect against a DIFFERENT (sibling) surface's external update.
-      justSavedOwnConfigRef.current = true;
+      justSavedOwnConfigRef.current = data;
       // Cleared here, not left true forever: `config.aiProvider`/`aiModel`
       // now correctly reflect what THIS instance just chose (onConfigUpdate
       // below), so "prefer the shared config" is exactly as correct for
@@ -445,6 +463,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       // permanently pin onSubmit to this instance's local snapshot and
       // revert every subsequent sibling save forever (review finding —
       // chatgpt-codex-connector on PR #2299, round 19).
+      // (The model picker is disabled while saving, so no newer pick can be lost here.)
       providerTouchedRef.current = false;
       modelTouchedRef.current = false;
       onConfigUpdate((current) => ({
@@ -491,7 +510,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       // isSaving:false, justSaved:true, but the mirror effect's stale
       // formIsDirty still true — flashing back to "dirty" before settling
       // on "saved" (review finding — general-purpose adversarial review).
-      onDirtyChange?.(false);
+      onDirtyChange?.(Object.keys(editsSince(data, getValues())).length > 0);
       onSaved?.();
     } catch (error) {
       console.error('Error saving agent configuration:', error);
@@ -500,7 +519,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       setIsSaving(false);
       onSavingChange?.(false);
     }
-  }, [pageId, config, onConfigUpdate, onConfigRevalidate, selectedProvider, selectedModel, onSavingChange, onDirtyChange, onSaved, dirtyFields, globalMutate]);
+  }, [pageId, config, onConfigUpdate, onConfigRevalidate, selectedProvider, selectedModel, onSavingChange, onDirtyChange, onSaved, dirtyFields, globalMutate, getValues]);
 
   function selectChatModel(provider: string, model: string) {
     providerTouchedRef.current = true;
