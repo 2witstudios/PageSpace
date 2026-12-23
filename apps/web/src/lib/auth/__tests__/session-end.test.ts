@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), post: vi.fn(), del: vi.fn(), clearCSRFToken: vi.fn() }));
+const api = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), post: vi.fn(), del: vi.fn(), clearCSRFToken: vi.fn(), refreshAuthSession: vi.fn(), clearSessionCache: vi.fn() }));
 vi.mock('@/lib/auth/auth-fetch', () => api);
 
 import { useDriveStore } from '@/hooks/useDrive';
@@ -9,7 +9,12 @@ import { useFavorites } from '@/hooks/useFavorites';
 import { useFavorites as useRetainedFavorites } from '@/imago/retained/hooks/useFavorites';
 import { useSidebarAgentStore } from '@/hooks/page-agents/usePageAgentSidebarState';
 import { useSidebarAgentStore as useRetainedSidebarAgentStore } from '@/imago/retained/hooks/page-agents/usePageAgentSidebarState';
+import { signOut } from '@/imago/lib/auth/sign-out';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { useHotkeyStore } from '@/stores/useHotkeyStore';
+import { useMCPStore } from '@/stores/useMCPStore';
+import { useTabsStore } from '@/stores/useTabsStore';
+import { useUIStore } from '@/stores/useUIStore';
 
 type DriveList = ReturnType<typeof useDriveStore.getState>['drives'];
 const DRIVES = [{ id: 'd1', name: 'Plans' }] as DriveList;
@@ -30,6 +35,8 @@ const endSession = () => useAuthStore.getState().endSession();
 
 beforeEach(() => {
   endSession();
+  useAuthStore.getState().reset();
+  useTabsStore.setState({ tabs: [], activeTabId: null });
   localStorage.clear();
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -50,6 +57,38 @@ describe('when a session ends', () => {
     for (const store of [useFavorites, useRetainedFavorites]) expect(store.getState()).toMatchObject({ favorites: [], pageIds: new Set(), isSynced: false });
     for (const store of [useSidebarAgentStore, useRetainedSidebarAgentStore]) expect(store.getState().selectedAgent).toBeNull();
     expect(stored()).not.toContain('Plans');
+  });
+
+  it('should remove the stored lists of a store this page never loaded', () => {
+    for (const key of ['drive-storage', 'favorites-storage', 'pagespace:sidebar:selectedAgentData']) localStorage.setItem(key, 'Plans');
+    localStorage.setItem('unrelated', 'keep');
+    endSession();
+    expect(stored()).not.toContain('Plans');
+    expect(localStorage.getItem('unrelated')).toBe('keep');
+  });
+
+  it("should happen on Imago's own sign-out too, which also closes the open tabs", async () => {
+    useAuthStore.getState().setUser({ id: 'u1', name: 'First', email: null });
+    useDriveStore.setState({ drives: DRIVES });
+    localStorage.setItem('tabs-storage', 'Plans');
+    localStorage.setItem('imago:tabs:d1', 'Plans');
+    let atNavigation = 'not reached';
+    await signOut({
+      fetch: async () => new Response(),
+      navigate: () => { atNavigation = stored(); },
+      device: { platform: 'web', read: async () => null, clear: async () => {} },
+      unregisterPush: async () => {},
+    });
+    expect(atNavigation).not.toMatch(/Plans|First|not reached/);
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+  });
+
+  it('should forget hotkeys but keep the open tabs, for an expired session the same person resumes', () => {
+    useHotkeyStore.getState().setUserBindings([{ hotkeyId: 'x', binding: '' }]);
+    useTabsStore.getState().createTab({ path: '/dashboard/d1' });
+    endSession();
+    expect(useHotkeyStore.getState()).toMatchObject({ userBindings: new Map(), loaded: false });
+    expect(useTabsStore.getState().tabs).toHaveLength(1);
   });
 
   it.each([
@@ -114,6 +153,58 @@ describe('when a session ends', () => {
     expect(api.fetchWithAuth).not.toHaveBeenCalled();
   });
 
+  it('should not remove a favorite of the next session for a removal the last one started', async () => {
+    const { response, answer } = answerLater();
+    api.fetchWithAuth.mockReturnValue(response);
+    const removing = useFavorites.getState().removeFavorite('p1');
+    endSession();
+    useFavorites.setState({ favorites: [FAVORITE], pageIds: new Set(['p1']) });
+    answer({ favorites: [] });
+    await removing;
+    expect(api.del).not.toHaveBeenCalled();
+    expect(useFavorites.getState().favorites).toEqual([FAVORITE]);
+  });
+
+  it.each([
+    ['a forced load is refused', true, () => ({ ok: false, status: 401 })],
+    ['a load is refused', false, () => ({ ok: false, status: 401 })],
+    ['a load fails on the server', true, () => ({ ok: false, status: 500 })],
+    ['a load cannot reach the server', true, () => { throw new Error('offline'); }],
+  ])('should leave the next session alone when %s late', async (_name, force, answer) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((async () => { await held; return answer(); }) as never);
+    const late = useAuthStore.getState().loadSession(force);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    endSession();
+    useAuthStore.getState().setUser({ id: 'u2', name: 'Second', email: null });
+    release();
+    await late;
+    expect(useAuthStore.getState()).toMatchObject({ user: { id: 'u2' }, isAuthenticated: true, authFailedPermanently: false, failedAuthAttempts: 0 });
+    expect(api.refreshAuthSession).not.toHaveBeenCalled();
+  });
+
+  it('should leave the next session alone when a refresh of the last one fails late', async () => {
+    let refuse!: (result: object) => void;
+    api.refreshAuthSession.mockReturnValue(new Promise((resolve) => { refuse = resolve; }));
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 401 } as never);
+    const late = useAuthStore.getState().loadSession();
+    await vi.waitFor(() => expect(api.refreshAuthSession).toHaveBeenCalled());
+    endSession();
+    useAuthStore.getState().setUser({ id: 'u2', name: 'Second', email: null });
+    refuse({ success: false, shouldLogout: true });
+    await late;
+    expect(useAuthStore.getState()).toMatchObject({ user: { id: 'u2' }, authFailedPermanently: false });
+  });
+
+  it('should still record a refresh that ended the session itself', async () => {
+    api.refreshAuthSession.mockImplementation(async () => { endSession(); return { success: false, shouldLogout: true }; });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 401 } as never);
+    await useAuthStore.getState().loadSession();
+    expect(useAuthStore.getState().authFailedPermanently).toBe(true);
+    useAuthStore.setState({ authFailedPermanently: false, failedAuthAttempts: 0, lastFailedAuthCheck: null });
+  });
+
   it('should drop a session load that was still under way, and let the next one start', async () => {
     const last = answerLater();
     const next = answerLater();
@@ -130,5 +221,34 @@ describe('when a session ends', () => {
     next.answer({ id: 'u2', name: 'Second' });
     await second;
     expect(useAuthStore.getState()).toMatchObject({ user: { id: 'u2' }, isAuthenticated: true, isLoading: false });
+  });
+});
+
+describe('when a different person signs in to the same page', () => {
+  it("should reset what an expired session had kept, and read the new person's drives", async () => {
+    localStorage.setItem('ps-last-user-id', 'u1');
+    useDriveStore.setState({ drives: DRIVES });
+    useTabsStore.getState().createTab({ path: '/dashboard/d1' });
+    useMCPStore.getState().setServerEnabled('c1', 'files', false);
+    useUIStore.getState().setTreeExpanded('p1', true);
+    const theirs = [{ id: 'd2', name: 'Second drive' }];
+    api.fetchWithAuth.mockResolvedValue({ ok: true, json: async () => theirs });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'u2', name: 'Second' }) } as never);
+
+    await useAuthStore.getState().loadSession(true);
+
+    await vi.waitFor(() => expect(useDriveStore.getState().drives).toEqual(theirs));
+    expect(useTabsStore.getState().tabs).toEqual([]);
+    expect(useMCPStore.getState().perChatServerMCP).toEqual({});
+    expect(useUIStore.getState().treeExpanded.size).toBe(0);
+  });
+
+  it('should keep it all when the same person comes back', async () => {
+    localStorage.setItem('ps-last-user-id', 'u1');
+    useTabsStore.setState({ tabs: [], activeTabId: null });
+    useTabsStore.getState().createTab({ path: '/dashboard/d1' });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'u1', name: 'First' }) } as never);
+    await useAuthStore.getState().loadSession(true);
+    expect(useTabsStore.getState().tabs).toHaveLength(1);
   });
 });

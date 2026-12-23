@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { post, del, fetchWithAuth } from '@/lib/auth/auth-fetch';
-import { onSessionEnd, sessionGuard } from '@/lib/auth/session-end';
+import { onPersonChange, onSessionEnd, sessionGuard } from '@/lib/auth/session-end';
 import type { FavoriteItem } from '@/app/api/user/favorites/route';
 
 interface FavoritesState {
@@ -116,6 +116,7 @@ export const useFavorites = create<FavoritesState>()(
         let favorite = get().favorites.find(matches);
         if (!favorite) {
           await get().fetchFavorites();
+          if (!sameSession()) return;
           favorite = get().favorites.find(matches);
         }
 
@@ -258,7 +259,10 @@ export const useFavorites = create<FavoritesState>()(
   )
 );
 
-onSessionEnd(() => useFavorites.setState({ favorites: [], pageIds: new Set(), driveIds: new Set(), isLoading: false, isSynced: false }));
+const forgetFavorites = () => useFavorites.setState({ favorites: [], pageIds: new Set(), driveIds: new Set(), isLoading: false, isSynced: false });
+onSessionEnd(forgetFavorites);
+// useFavoritesSync reads the new person's favorites as soon as isSynced drops.
+onPersonChange(forgetFavorites);
 
 /**
  * Keeps the favorites store in sync with the server.

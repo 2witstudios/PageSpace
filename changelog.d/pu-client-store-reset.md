@@ -1,1 +1,1 @@
-- **Signing out resets the app fully.** Your drive list, favorites and selected agent load fresh at the next sign-in.
+- **Signing out resets the app fully.** Your drive list, favorites, open tabs and shortcuts load fresh at the next sign-in, wherever you signed out from.

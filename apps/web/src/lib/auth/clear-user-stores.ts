@@ -18,13 +18,14 @@ export function removeKeysWithPrefixes(storage: KeyValueStorage, prefixes: reado
 /**
  * Clear user-specific persisted stores if the user identity changed, and always
  * purge keys left behind by deleted stores. Effects are injectable for tests.
+ * Answers whether it changed: the stores already in memory need a reset then too.
  */
 export function clearStoresIfUserChanged(
   newUserId: string,
   storage?: KeyValueStorage,
-): void {
+): boolean {
   const target = storage ?? (typeof window === 'undefined' ? null : window.localStorage);
-  if (!target) return;
+  if (!target) return false;
 
   const lastUserId = target.getItem(LAST_USER_KEY);
   for (const key of computeKeysToClear(lastUserId, newUserId)) {
@@ -33,4 +34,5 @@ export function clearStoresIfUserChanged(
   removeKeysWithPrefixes(target, computePrefixesToClear(lastUserId, newUserId));
 
   target.setItem(LAST_USER_KEY, newUserId);
+  return Boolean(lastUserId) && lastUserId !== newUserId;
 }

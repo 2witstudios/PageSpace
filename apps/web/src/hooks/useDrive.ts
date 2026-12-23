@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { Drive } from '@pagespace/lib/types';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
-import { onSessionEnd, sessionGuard } from '@/lib/auth/session-end';
+import { onPersonChange, onSessionEnd, sessionGuard } from '@/lib/auth/session-end';
 export type { Drive };
 
 interface DriveState {
@@ -114,3 +114,8 @@ export const useDriveStore = create<DriveState>()(
 );
 
 onSessionEnd(() => useDriveStore.getState().reset());
+onPersonChange(() => {
+  const { withTrash, reset, fetchDrives } = useDriveStore.getState();
+  reset();
+  void fetchDrives(withTrash, true);
+});
