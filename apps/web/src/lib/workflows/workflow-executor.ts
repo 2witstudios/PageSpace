@@ -1,4 +1,5 @@
 import { convertToModelMessages, generateText, stepCountIs, type ToolSet } from 'ai';
+import { byokRefusalMessage } from '@/lib/ai/core/plane-inference-fetch';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
@@ -363,8 +364,7 @@ async function abandonClaim(runId: string, result: WorkflowExecutionResult): Pro
     await db.delete(workflowRuns).where(eq(workflowRuns.id, runId));
     return { ...result, retryable: true };
   } catch (err) {
-    const errorMessage = err instanceof Error ? err.message : String(err);
-    loggers.api.error('Failed to release workflow_run claim for retry', { runId, error: errorMessage });
+    loggers.api.error('Failed to release workflow_run claim for retry', { runId, ...redactDbError(err) });
     return settleRun(runId, result);
   }
 }
@@ -414,12 +414,10 @@ async function finalizeRun(runId: string, result: WorkflowExecutionResult): Prom
       .where(eq(workflowRuns.id, runId));
     return null;
   } catch (err) {
-    const errorMessage = err instanceof Error ? err.message : String(err);
-    loggers.api.error('Failed to finalize workflow_run', {
-      runId,
-      error: errorMessage,
-    });
-    return errorMessage;
+    // The failed query's message repeats the run's error, so neither the logs nor the caller gets it.
+    const cause = redactDbError(err);
+    loggers.api.error('Failed to finalize workflow_run', { runId, ...cause });
+    return [cause.errorName, cause.code].filter(Boolean).join(' ');
   }
 }
 
@@ -1151,7 +1149,8 @@ async function runExecution(
 
   } catch (error) {
     const durationMs = Date.now() - startTime;
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const refusal = byokRefusalMessage(error);
+    const errorMessage = refusal ? `AI provider error: ${refusal}` : error instanceof Error ? error.message : String(error);
 
     loggers.api.error('Workflow execution failed', {
       workflowId: input.workflowId,

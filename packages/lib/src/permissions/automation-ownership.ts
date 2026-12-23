@@ -54,7 +54,7 @@ export const AUTOMATION_UNRESERVED_ERROR = 'AI credit gate denied: no drive wall
 
 export type AutomationSkipCode = typeof AUTOMATION_OWNER_LEFT_CODE | 'owner_changed' | 'wallet_unreserved';
 
-/** Every internal text a skipped run can store. A new one belongs here, so that whoever shows it must word it. */
+/** The internal texts a skipped run stores that people need worded. A new one belongs here, so that whoever shows it must word it. */
 export const AUTOMATION_SKIP_ERRORS: Record<AutomationSkipCode, string> = {
   owner_left: AUTOMATION_OWNER_LEFT_ERROR,
   owner_changed: AUTOMATION_OWNER_CHANGED_ERROR,

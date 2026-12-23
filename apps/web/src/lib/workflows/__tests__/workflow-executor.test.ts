@@ -212,6 +212,7 @@ import { messageRepository } from '@/lib/repositories/message-repository';
 import { createId } from '@paralleldrive/cuid2';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { DEFAULT_ORG_POLICIES } from '@pagespace/lib/organizations/policies-core';
+import { BYOK_REFUSALS, byokErrorResponse } from '@/lib/ai/core/plane-inference-fetch';
 
 const createInputFixture = (overrides: Partial<WorkflowExecutionInput> = {}): WorkflowExecutionInput => ({
   workflowId: 'wf_1',
@@ -1118,6 +1119,26 @@ describe('executeWorkflow', () => {
     expect(JSON.stringify(calls)).not.toContain('Salaries 2027');
   });
 
+  test("stores why the creator's own key was refused, also when the call was retried", async () => {
+    const refusal = byokErrorResponse('limits_exceeded');
+    const call = Object.assign(new Error('Too many requests'), { statusCode: refusal.status, responseBody: await refusal.text() });
+    for (const thrown of [call, Object.assign(new Error('Failed after 3 attempts.'), { errors: [call], lastError: call })]) {
+      setupSelectChain([mockAgent], [mockDrive]);
+      vi.mocked(generateText).mockRejectedValueOnce(thrown);
+      expect((await executeWorkflow(createInputFixture())).error).toBe(`AI provider error: ${BYOK_REFUSALS.limits_exceeded.message}`);
+    }
+  });
+
+  test("never logs or returns the message of a failed end-of-run save, which repeats the run's error", async () => {
+    setupSelectChain([mockAgent], [mockDrive]);
+    mockUpdateWhere.mockRejectedValueOnce(new Error('Failed query: update params: Salaries 2027'));
+
+    const result = await executeWorkflow(createInputFixture());
+
+    expect(result.finalizeError).toBeTruthy();
+    expect(JSON.stringify([result.finalizeError, vi.mocked(loggers.api.error).mock.calls])).not.toContain('Salaries 2027');
+  });
+
   test('surfaces a finalizeError on the result when the end-of-run UPDATE fails', async () => {
     setupSelectChain([mockAgent], [mockDrive]);
     // Simulate a transient DB failure on the finalize UPDATE.
@@ -1129,7 +1150,7 @@ describe('executeWorkflow', () => {
     // but persisted state diverges (row stuck in 'running'), so callers
     // see finalizeError.
     expect(result.success).toBe(true);
-    expect(result.finalizeError).toBe('connection terminated');
+    expect(result.finalizeError).toBe('Error');
   });
 
   // ==========================================================================

@@ -59,6 +59,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       .set({ isEnabled: validation.data.isEnabled })
       .where(eq(webhookTriggers.id, id))
       .returning();
+    if (!trigger) return NextResponse.json({ error: 'Trigger not found' }, { status: 404 });
 
     auditRequest(request, {
       eventType: 'data.write',

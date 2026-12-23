@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { MODEL_ENTITLEMENT_MESSAGES } from '@/lib/ai/core/model-entitlement';
 import { BYOK_UNAVAILABLE_MESSAGE } from '@/lib/ai/core/byok-responses';
+import { BYOK_REFUSALS } from '@/lib/ai/core/plane-inference-fetch';
 import { AGENTS_AUTONOMOUS_REFUSED, modelDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import { DEFAULT_ORG_POLICIES } from '@pagespace/lib/organizations/policies-core';
 import { AUTOMATION_SKIP_ERRORS } from '@pagespace/lib/permissions/automation-ownership';
-import { runErrorText } from '../run-error-text';
+import { publicTrigger, runErrorText } from '../run-error-text';
 
 const FAILED = "This run didn't finish because something went wrong.";
 const SKIPPED = 'This run was skipped.';
@@ -55,6 +56,26 @@ describe('runErrorText', () => {
       expect(runErrorText('error', `step 2 (ai): AI provider error: ${decision.message}`)).toBe(`Step 2 didn't finish. ${decision.message}`);
     }
     expect(runErrorText('error', `AI provider error: ${BYOK_UNAVAILABLE_MESSAGE}`)).toBe("Its creator's own OpenRouter key is switched on, but it can't be used right now.");
+  });
+
+  it("should say so when the creator's own key was refused during the call, without addressing the reader", () => {
+    for (const { message } of Object.values(BYOK_REFUSALS)) {
+      const text = runErrorText('error', `AI provider error: ${message}`);
+      expect(text).toMatch(/OpenRouter/);
+      expect(text).not.toMatch(/\b[Yy]our?\b/);
+      expect(runErrorText('error', `step 2 (ai): AI provider error: ${message}`)).toBe(`Step 2 didn't finish. ${text}`);
+    }
+  });
+
+  it('should word the causes a trigger stores itself', () => {
+    const shown = (lastFireError: string) => publicTrigger({ lastFireError }).lastFireError;
+    expect(shown('rate_limited')).toBe('Too many deliveries arrived at once.');
+    expect(shown('Workflow owner no longer has access to the drive')).toBe('Its creator can no longer open this drive.');
+    expect(shown('Failed query: select 1 params: abc')).toBe(FAILED);
+  });
+
+  it('should keep why a calendar run was skipped', () => {
+    for (const stored of ['Calendar event was trashed', 'Calendar event not found', 'Calendar event deleted']) expect(runErrorText('cancelled', stored)).toBe(stored);
   });
 
   it('should have its own sentence for every internal text a skipped run stores, so a new one needs one too', () => {

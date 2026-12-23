@@ -12,6 +12,7 @@ import type { AccountAuthority, InferenceRefusal } from '@pagespace/lib/agent-ac
 import type { ConversationId, RunId, SessionId, UserId } from '@pagespace/lib/agent-accounts/grant';
 import { INFERENCE_URL } from '@pagespace/lib/agent-accounts/inference/model-key';
 import { BYOK_UNAVAILABLE_MESSAGE } from './byok-responses';
+import { candidateErrors } from './context-overflow-error';
 
 export type PlaneInferenceContext = {
   readonly userId: string;
@@ -25,7 +26,7 @@ type FetchInput = Parameters<typeof fetch>[0];
 const urlOf = (input: FetchInput) => (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
 
 /** What the person is told, per refusal. None of it names an account id or anything an agent could use. */
-const REFUSAL_COPY: Record<InferenceRefusal['reason'], { readonly status: number; readonly message: string }> = {
+export const BYOK_REFUSALS: Record<InferenceRefusal['reason'], { readonly status: number; readonly message: string }> = {
   no_model_key: { status: 403, message: 'Your OpenRouter key is not available any more (it was removed or revoked). Add it again in Settings → AI.' },
   request_refused: { status: 400, message: 'This request could not be sent with your OpenRouter key.' },
   limits_exceeded: { status: 429, message: 'Your OpenRouter key reached its PageSpace limit for this hour. Try again shortly.' },
@@ -39,8 +40,25 @@ const REFUSAL_COPY: Record<InferenceRefusal['reason'], { readonly status: number
 };
 
 export function byokErrorResponse(reason: InferenceRefusal['reason'] | 'byok_unavailable'): Response {
-  const copy = reason === 'byok_unavailable' ? { status: 503, message: BYOK_UNAVAILABLE_MESSAGE } : REFUSAL_COPY[reason];
+  const copy = reason === 'byok_unavailable' ? { status: 503, message: BYOK_UNAVAILABLE_MESSAGE } : BYOK_REFUSALS[reason];
   return new Response(JSON.stringify({ error: { message: copy.message, code: copy.status, metadata: { byok: reason } } }), { status: copy.status, headers: { 'content-type': 'application/json' } });
+}
+
+const isRefusal = (reason: string): reason is InferenceRefusal['reason'] => Object.prototype.hasOwnProperty.call(BYOK_REFUSALS, reason);
+
+/** What we answered when this error, or one it wraps, is a call refused on the person's key; null for any other error. */
+export function byokRefusalMessage(error: unknown): string | null {
+  for (const { responseBody } of candidateErrors(error)) {
+    if (typeof responseBody !== 'string') continue;
+    try {
+      const reason: unknown = JSON.parse(responseBody)?.error?.metadata?.byok;
+      if (reason === 'byok_unavailable') return BYOK_UNAVAILABLE_MESSAGE;
+      if (typeof reason === 'string' && isRefusal(reason)) return BYOK_REFUSALS[reason].message;
+    } catch {
+      // Not ours: byokErrorResponse always answers JSON.
+    }
+  }
+  return null;
 }
 
 async function bodyText(input: FetchInput, init: RequestInit | undefined): Promise<string | null> {

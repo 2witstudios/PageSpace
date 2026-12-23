@@ -26,7 +26,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { fetchWithAuth, post, patch, del } from '@/lib/auth/auth-fetch';
-import { AutomationSkipNote, AutomationSpendLine, isSpendSkip } from '@/imago/retained/components/wallets/AutomationSpendState';
+import { AutomationSpendLine } from '@/imago/retained/components/wallets/AutomationSpendState';
 import { useAuthStore } from '@/stores/useAuthStore';
 
 interface WebhookRow {
@@ -426,8 +426,6 @@ function PageWebhooksDialogImpl({ open, onOpenChange, pageId, pageType }: PageWe
                       </span>
                       {webhook.ownerLeftAt ? (
                         <AutomationSpendLine creatorName={null} walletLabel={null} ownerLeft />
-                      ) : isSpendSkip(webhook.lastFireError) ? (
-                        <AutomationSkipNote error={webhook.lastFireError} driveId={null} className="text-xs text-muted-foreground mt-1" />
                       ) : webhook.lastFireError && (
                         <p className="text-xs text-destructive mt-1">Last delivery failed: {webhook.lastFireError}</p>
                       )}

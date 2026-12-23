@@ -104,7 +104,7 @@ export async function POST(request: Request) {
           eq(webhookTriggers.eventType, eventType),
         ),
       });
-      return NextResponse.json({ trigger: existing }, { status: 200 });
+      return NextResponse.json({ trigger: existing && publicTrigger(existing) }, { status: 200 });
     }
 
     loggers.api.info('Zoom webhook trigger created', { userId, workflowId, eventType });
