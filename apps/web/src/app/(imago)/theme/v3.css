@@ -219,6 +219,10 @@
   :where([data-keyboard]) & {
     padding-bottom: 0;
   }
+  /* The inset goes as the keyboard comes, not before it: dropped at once, the composer dipped first. */
+  :where(:root[data-keyboard-moving]) & {
+    transition: padding-bottom 250ms cubic-bezier(0.38, 0.7, 0.125, 1);
+  }
 }
 /* A retained surface (a thread reply, a sheet's footer) pads by its own --safe-bottom-offset, which
    classic zeroes only under body.keyboard-open. Imago reads the keyboard itself (keyboard-viewport.ts)

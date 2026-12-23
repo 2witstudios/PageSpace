@@ -9,23 +9,34 @@ import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 import { WorkspaceReadingPosition } from './use-workspace-reading-position';
 
 /**
- * A reader at the end of the thread stays there when the thread gets shorter: the keyboard opening,
- * the composer growing. StickToBottom follows only its content's size, never its own.
+ * A reader at the end of the thread stays there when its box changes height: the keyboard opening,
+ * the composer growing. StickToBottom follows only its content's size, never its own, and its
+ * isAtBottom is no guide: a thread getting taller clamps the scroll, which it takes for scrolling up.
  */
 export const HoldEnd = () => {
-  const { scrollRef, state } = useStickToBottomContext();
+  const { scrollRef } = useStickToBottomContext();
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || typeof ResizeObserver === 'undefined') return;
+    const isAtEnd = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 4;
     let height = scroller.clientHeight;
+    let atEnd = isAtEnd();
+    const scrolled = () => {
+      // A scroll the resize itself caused says nothing about the reader.
+      if (scroller.clientHeight === height) atEnd = isAtEnd();
+    };
     const observer = new ResizeObserver(() => {
-      const shorter = scroller.clientHeight < height;
       height = scroller.clientHeight;
-      if (shorter && height > 0 && state.isAtBottom) scroller.scrollTop = scroller.scrollHeight;
+      if (atEnd) scroller.scrollTop = scroller.scrollHeight;
+      else atEnd = isAtEnd();
     });
     observer.observe(scroller);
-    return () => observer.disconnect();
-  }, [scrollRef, state]);
+    scroller.addEventListener('scroll', scrolled, { passive: true });
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener('scroll', scrolled);
+    };
+  }, [scrollRef]);
   return null;
 };
 
