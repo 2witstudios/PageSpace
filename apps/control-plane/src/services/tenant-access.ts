@@ -15,6 +15,7 @@ const CHECK_HEALTH =
 
 // Bounds the docker command itself; the limit above only covers the request inside the container
 const HEALTH_ATTEMPT_MS = 15_000
+const SQL_MS = 60_000
 
 // psql fills in :'name' only in SQL it reads from stdin, not in -c. Terse errors leave out
 // the DETAIL line, which can hold the row's values: these errors are stored and logged.
@@ -55,7 +56,7 @@ export function createTenantAccess(deps: TenantAccessDeps) {
     /** Runs SQL as the tenant's database owner. Write values as :'name', which psql quotes. */
     async runSql(slug: string, sql: string, values: Record<string, string>): Promise<string> {
       const variables = Object.entries(values).flatMap(([name, value]) => ['-v', `${name}=${value}`])
-      const result = await execIn(slug, 'postgres', ['sh', '-c', RUN_SQL, 'sh', sql, ...variables])
+      const result = await execIn(slug, 'postgres', ['sh', '-c', RUN_SQL, 'sh', sql, ...variables], SQL_MS)
       if (result.exitCode !== 0) {
         throw new Error(`SQL in tenant "${slug}" failed (exit ${result.exitCode}): ${result.stderr}`)
       }

@@ -49,7 +49,8 @@ describe('tenant access', () => {
 
     await expect(access.runSql('acme', `SELECT :'email'`, { email: hostile })).resolves.toBe('1')
 
-    const args = run.mock.calls[0][1]
+    const [, args, options] = run.mock.calls[0]
+    expect(options?.timeout).toBe(60_000)
     expect(args[12]).toContain('-v ON_ERROR_STOP=1 -v VERBOSITY=terse')
     expect(args.slice(0, 10)).toEqual([...COMPOSE, 'postgres'])
     expect(args.slice(-4)).toEqual(['sh', `SELECT :'email'`, '-v', `email=${hostile}`])

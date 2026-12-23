@@ -94,7 +94,9 @@ export async function tenantRoutes(app: FastifyInstance, deps: TenantRouteDeps) 
         })
       }
     } catch (error) {
-      return handleRouteError(error, request, reply)
+      // Not classified by its text: Docker's own message can contain "not found"
+      request.log.error({ err: error, slug }, 'could not check Docker for an existing stack')
+      return reply.status(500).send({ error: 'Internal server error' })
     }
 
     // Fire-and-forget: engine owns tenant creation + provisioning

@@ -70,7 +70,7 @@ export class UpgradeError extends Error {
 
 export function createTenantLifecycle(deps: LifecycleDeps) {
   const { repo, executor, pollHealth, composePath, basePath } = deps
-  const upgrading = new Set<string>()
+  const busy = new Set<string>()
 
   async function requireTenant(slug: string): Promise<Tenant> {
     const slugResult = validateSlug(slug)
@@ -124,7 +124,20 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
     }
   }
 
-  return {
+  /** One operation at a time per tenant, so a retried request cannot run beside the one it repeats. */
+  async function exclusively(slug: string, operation: () => Promise<void>): Promise<void> {
+    if (busy.has(slug)) {
+      throw new Error(`Tenant "${slug}" conflict: another operation on it is still running`)
+    }
+    busy.add(slug)
+    try {
+      await operation()
+    } finally {
+      busy.delete(slug)
+    }
+  }
+
+  const operations = {
     async suspend(slug: string) {
       const tenant = await requireTenant(slug)
       requireTransition(tenant, 'suspended')
@@ -161,11 +174,10 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
 
     async upgrade(slug: string, imageTag: string) {
       const tenant = await requireTenant(slug)
-      // A caller that times out and retries must not start a second migration beside the first
-      if (upgrading.has(slug)) {
-        throw new Error(`Upgrade conflict: tenant "${slug}" is already being upgraded`)
+      // Upgrading starts databases and services, which would bring back a destroyed or suspended tenant
+      if (tenant.status !== 'active') {
+        throw new Error(`Upgrade conflict: tenant "${slug}" is ${tenant.status}, not active`)
       }
-      upgrading.add(slug)
       const options = { cwd: basePath, env: { IMAGE_TAG: imageTag } }
       let step = 'pull'
 
@@ -197,8 +209,6 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
           console.error(`Could not record the failed upgrade of tenant "${slug}":`, recordError)
         }
         throw failure
-      } finally {
-        upgrading.delete(slug)
       }
 
       await repo.recordEvent(tenant.id, 'upgraded', { slug, imageTag })
@@ -211,6 +221,10 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
       // A failed provision normally cleaned up after itself, so there is no database to back up
       const alreadyGone = tenant.status === 'failed' && !(await hasExistingStack(executor, slug, basePath))
 
+      // What a failed cleanup left may not include a running database, and then there is nothing to back up
+      const noDatabase = tenant.status === 'failed' && !alreadyGone &&
+        (await execOrFail(composeCmd(slug, 'ps -q --status running postgres'), 'find-database', { cwd: basePath })).stdout.trim() === ''
+
       await repo.updateTenantStatus(tenant.id, 'destroying')
 
       if (alreadyGone) {
@@ -219,11 +233,13 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
         return
       }
 
-      await execOrFail(
-        `${composeCmd(slug, 'exec -T postgres pg_dump -U pagespace -d pagespace')} > ${basePath}/${slug}/backup.sql`,
-        'backup',
-        { cwd: basePath }
-      )
+      if (!noDatabase) {
+        await execOrFail(
+          `${composeCmd(slug, 'exec -T postgres pg_dump -U pagespace -d pagespace')} > ${basePath}/${slug}/backup.sql`,
+          'backup',
+          { cwd: basePath }
+        )
+      }
 
       await execOrFail(
         composeCmd(slug, 'down --volumes'),
@@ -234,5 +250,12 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
       await repo.updateTenantStatus(tenant.id, 'destroyed')
       await repo.recordEvent(tenant.id, 'destroyed', { slug })
     },
+  }
+
+  return {
+    suspend: (slug: string) => exclusively(slug, () => operations.suspend(slug)),
+    resume: (slug: string) => exclusively(slug, () => operations.resume(slug)),
+    upgrade: (slug: string, imageTag: string) => exclusively(slug, () => operations.upgrade(slug, imageTag)),
+    destroy: (slug: string) => exclusively(slug, () => operations.destroy(slug)),
   }
 }

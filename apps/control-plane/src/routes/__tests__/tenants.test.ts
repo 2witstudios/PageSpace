@@ -160,7 +160,7 @@ describe('tenant routes', () => {
 
     it.each([
       ['already has a stack', async () => true, 409, /ps-acme-corp/],
-      ['cannot be asked', async () => { throw new Error('daemon down') }, 500, /^Internal server error$/],
+      ['cannot be asked', async () => { throw new Error('docker: not found') }, 500, /^Internal server error$/],
     ])('given Docker %s for the slug, should answer without provisioning', async (_case, answer, status, error) => {
       const mocks = makeMocks()
       mocks.repo.getTenantBySlug.mockResolvedValue(null)

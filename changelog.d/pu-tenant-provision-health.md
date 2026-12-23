@@ -1,2 +1,3 @@
 - **Creating a tenant from the control plane works again (operators).** The control plane now checks a new tenant's health and adds its admin from inside the tenant's own containers. Before, it asked for addresses that did not exist, so every new tenant was marked failed.
-  - **Clear answer for a name in use.** `POST /api/tenants` answers 409 when Docker already has containers or volumes for that slug.
+  - **Clear answer for a name in use.** `POST /api/tenants` answers 409, and checkout refuses before payment, when Docker already has containers or volumes for that slug.
+  - **Safer tenant operations.** The control plane upgrades only active tenants, runs one operation at a time on each, and can delete a failed tenant that has no running database. A failed health check now says why.
