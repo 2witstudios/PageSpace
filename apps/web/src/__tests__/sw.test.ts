@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { describe, test, expect, vi } from 'vitest';
+import { REMOVE_SERVICE_WORKER_SCRIPT } from '@/lib/remove-service-worker';
 
 const read = (path: string) => readFileSync(join(__dirname, '..', '..', path), 'utf8');
 
@@ -52,17 +53,34 @@ describe('service worker', () => {
   });
 });
 
-describe('layout script for caches of earlier versions', () => {
-  const script = /__html: `\s*(if \('caches' in window\)[\s\S]*?)`,/.exec(read('src/app/(classic)/layout.tsx'))![1];
-
-  test("should delete the app's caches and leave others", async () => {
-    const names = new Set(['pagespace-v3', 'pagespace-static-v3', 'other']);
+describe('removal script of the root layouts', () => {
+  const run = (names: Set<string>, unregister: () => Promise<boolean>) => {
     const caches = { keys: async () => [...names], delete: async (name: string) => names.delete(name) };
-    runInNewContext(script, { window: { caches }, caches });
+    const navigator = { serviceWorker: { getRegistrations: async () => [{ unregister }, { unregister }] } };
+    runInNewContext(REMOVE_SERVICE_WORKER_SCRIPT, { window: { caches }, caches, navigator });
+  };
+
+  test("should unregister every worker and delete the app's caches, leaving others", async () => {
+    const names = new Set(['pagespace-v3', 'pagespace-static-v3', 'other']);
+    const unregister = vi.fn(async () => true);
+    run(names, unregister);
     await vi.waitFor(() => expect([...names]).toEqual(['other']));
+    expect(unregister).toHaveBeenCalledTimes(2);
   });
 
-  test('given a browser without Cache Storage, should do nothing', () => {
-    expect(() => runInNewContext(script, { window: {} })).not.toThrow();
+  test('given a worker that cannot be unregistered, should still delete the caches', async () => {
+    const names = new Set(['pagespace-v3']);
+    run(names, () => Promise.reject(new Error('refused')));
+    await vi.waitFor(() => expect([...names]).toEqual([]));
+  });
+
+  test('given a browser without workers or Cache Storage, should do nothing', () => {
+    expect(() => runInNewContext(REMOVE_SERVICE_WORKER_SCRIPT, { window: {}, navigator: {} })).not.toThrow();
+  });
+
+  test.each(['(classic)', '(imago)'])('should run in the %s root layout, with the nonce the CSP asks for', (group) => {
+    expect(read(`src/app/${group}/layout.tsx`)).toContain(
+      '<script nonce={nonce} dangerouslySetInnerHTML={{ __html: REMOVE_SERVICE_WORKER_SCRIPT }} />',
+    );
   });
 });

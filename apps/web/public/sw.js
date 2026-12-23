@@ -2,8 +2,8 @@
  * PageSpace has no service worker any more. This file removes the one a browser may still have.
  *
  * Nothing registers it. A browser that installed an earlier version keeps it, and asks this address
- * for an update when it opens the app, so keep serving this file: without it, or behind a redirect
- * to sign-in, such a browser would run its old worker for good.
+ * for an update when it opens the app, so keep serving this file, without a session. The root
+ * layouts remove the worker as well (src/lib/remove-service-worker.ts), usually sooner.
  */
 
 self.addEventListener('install', () => {

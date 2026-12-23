@@ -14,6 +14,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { getDeploymentMode } from "@pagespace/lib/deployment-mode";
 import { getRequestNonce } from "@/lib/request-nonce";
 import { POINTER_CAPABILITY_SCRIPT } from "@/lib/pointer-capability";
+import { REMOVE_SERVICE_WORKER_SCRIPT } from "@/lib/remove-service-worker";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -120,23 +121,7 @@ export default async function RootLayout({
             __html: `__webpack_nonce__ = ${JSON.stringify(nonce)};`,
           }}
         />
-        {/* Delete what earlier versions' service worker stored. The app registers none now, and
-            public/sw.js removes one that is still installed; this is for a browser that has not
-            fetched that file yet. */}
-        <script
-          nonce={nonce}
-          dangerouslySetInnerHTML={{
-            __html: `
-              if ('caches' in window) {
-                caches.keys().then(function(names) {
-                  return Promise.all(names.map(function(name) {
-                    return name.startsWith('pagespace-') ? caches.delete(name) : false;
-                  }));
-                }).catch(function() {});
-              }
-            `,
-          }}
-        />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: REMOVE_SERVICE_WORKER_SCRIPT }} />
         <ThemeProvider
           attribute="class"
           defaultTheme={initialTheme ?? "system"}
