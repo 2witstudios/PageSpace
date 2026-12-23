@@ -221,6 +221,44 @@ describe('PageAgentSettingsTab — Skills (IMX-3.17)', () => {
     });
   });
 
+  test('unpinning a skill the viewer cannot see, before saving', () => {
+    const { isDirty } = open({ ...saved, enabledSkills: null, pinnedSkills: ['gone'] });
+    fireEvent.click(screen.getByRole('button', { name: 'Unpin gone' }));
+    fireEvent.click(limit());
+    const limited = shown();
+    fireEvent.click(limit());
+    fireEvent.click(screen.getByRole('button', { name: 'Pin gone' }));
+    assert({
+      given: 'it unpinned, the limit switched on and off again, then pinned again',
+      should: 'not tick it when the limit starts, and end with nothing unsaved',
+      actual: { limited, after: shown(), dirty: isDirty() },
+      expected: {
+        limited: { ticked: ['alpha', 'beta', 'gamma'], pinned: [] },
+        after: { ticked: null, pinned: ['gone'] },
+        dirty: false,
+      },
+    });
+  });
+
+  test('ways back to no tool limit', async () => {
+    const tools = { availableTools: [{ name: 'read_sheet', description: 'Read a sheet' }], enabledSkills: null, pinnedSkills: [] };
+    const unlimited = open({ ...saved, ...tools, enabledTools: null });
+    const box = () => screen.getByRole('checkbox', { name: 'read_sheet' });
+    fireEvent.click(box());
+    const ticked = unlimited.isDirty();
+    fireEvent.click(box());
+    const unticked = unlimited.isDirty();
+    cleanup();
+    const { form } = open({ ...saved, ...tools, enabledTools: ['read_sheet'] });
+    fireEvent.click(screen.getByRole('button', { name: 'No Limit' }));
+    assert({
+      given: 'a tick taken back on an agent with no limit, then No Limit pressed on one with a list',
+      should: 'leave the first unchanged, and send null for the second',
+      actual: { ticked, unticked, sent: (await save(form))[1] },
+      expected: { ticked: true, unticked: false, sent: { enabledTools: null } },
+    });
+  });
+
   test('Imago’s own settings', () => {
     const offered = () => screen.queryByRole('switch', { name: 'Only selected skills' }) !== null;
     imago.agents = [{ key: 'imago', pageId: 'agent-1' }];

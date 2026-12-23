@@ -594,6 +594,10 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
     setValue('enabledTools', [], { shouldDirty: true });
   };
 
+  const handleClearToolLimit = () => {
+    setValue('enabledTools', null, { shouldDirty: true });
+  };
+
   // Register with useEditingStore while dirty so SWR doesn't revalidate this
   // page mid-edit and clobber unsaved changes. (formIsDirty is declared
   // earlier, above the config-reset effect it also gates.) Keyed by a
@@ -1030,6 +1034,15 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
                 >
                   Deselect All
                 </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleClearToolLimit}
+                  disabled={enabledTools === null}
+                >
+                  No Limit
+                </Button>
               </div>
             </div>
           </CardHeader>
@@ -1058,7 +1071,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
                             const newValue = checked
                               ? [...value, tool.name]
                               : value.filter(t => t !== tool.name);
-                            onChange(newValue);
+                            // A tick taken back leaves an agent that had no limit without one, not without tools.
+                            onChange(newValue.length === 0 && config?.enabledTools === null ? null : newValue);
                           }}
                           className="mt-1"
                         />
@@ -1082,7 +1096,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
             )}
             <p className="text-xs text-muted-foreground mt-2">
               {enabledTools === null
-                ? 'No tool limit: the agent may use every tool. Tick tools to allow only those.'
+                ? 'No tool limit: in chat the agent may use every tool available to it. In workflows, or when another agent asks it, it has none. Tick tools to choose them.'
                 : `Selected ${enabledTools.length} of ${visibleTools.length} tools`}
             </p>
           </CardContent>
@@ -1094,7 +1108,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
             availableSkills={config?.availableSkills ?? []}
             enabledSkills={enabledSkills ?? null}
             pinnedSkills={pinnedSkills ?? []}
-            savedSkills={[...(config?.pinnedSkills ?? []), ...(config?.enabledSkills ?? [])]}
+            savedSkills={config?.enabledSkills ?? []}
+            savedPins={config?.pinnedSkills ?? []}
             enabledTools={enabledTools}
             onEnabledSkillsChange={(next) => setValue('enabledSkills', next, { shouldDirty: true })}
             onPinnedSkillsChange={(next) => setValue('pinnedSkills', next, { shouldDirty: true })}

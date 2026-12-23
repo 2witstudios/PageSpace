@@ -24,8 +24,9 @@ export interface AgentSkillsCardProps {
   /** null = every skill the agent's tools support. */
   enabledSkills: readonly string[] | null;
   pinnedSkills: readonly string[];
-  /** The names last saved, as limits or pins: one the viewer cannot see keeps its row until the next save. */
+  /** The skills and pins last saved: one the viewer cannot see keeps its row, and its pin button, until the next save. */
   savedSkills: readonly string[];
+  savedPins: readonly string[];
   /** The agent's tool selection; null = every tool, [] = none. */
   enabledTools: readonly string[] | null;
   onEnabledSkillsChange: (next: string[] | null) => void;
@@ -89,6 +90,7 @@ export function AgentSkillsCard({
   enabledSkills,
   pinnedSkills,
   savedSkills,
+  savedPins,
   enabledTools,
   onEnabledSkillsChange,
   onPinnedSkillsChange,
@@ -97,7 +99,7 @@ export function AgentSkillsCard({
   const limited = enabledSkills !== null;
   const isAllowed = (name: string) => enabledSkills === null || enabledSkills.includes(name);
   const pinsFull = pinnedSkills.length >= MAX_PINNED_SKILLS;
-  const unavailable = unavailableSkills(availableSkills, enabledSkills, pinnedSkills, savedSkills);
+  const unavailable = unavailableSkills(availableSkills, enabledSkills, pinnedSkills, [...savedPins, ...savedSkills]);
 
   const setLimited = (next: boolean) => {
     if (!next) {
@@ -108,7 +110,7 @@ export function AgentSkillsCard({
     // until the owner unticks something.
     onEnabledSkillsChange([
       ...availableSkills.filter((skill) => skillSupportedByTools(skill, enabledTools)).map((skill) => skill.name),
-      ...unavailable,
+      ...unavailableSkills(availableSkills, null, pinnedSkills),
     ]);
   };
 
@@ -224,17 +226,18 @@ export function AgentSkillsCard({
                       It may have been removed, or be someone else&apos;s personal skill.
                     </p>
                   </div>
-                  {pinnedSkills.includes(name) && (
+                  {(pinnedSkills.includes(name) || savedPins.includes(name)) && (
                     <Button
                       type="button"
-                      variant="secondary"
+                      variant={pinnedSkills.includes(name) ? 'secondary' : 'ghost'}
                       size="sm"
+                      disabled={!pinnedSkills.includes(name) && (pinsFull || !isAllowed(name))}
                       onClick={() => onPinnedSkillsChange(togglePin(pinnedSkills, name))}
-                      aria-pressed
-                      aria-label={`Unpin ${name}`}
-                      title="Unpin"
+                      aria-pressed={pinnedSkills.includes(name)}
+                      aria-label={pinnedSkills.includes(name) ? `Unpin ${name}` : `Pin ${name}`}
+                      title={pinnedSkills.includes(name) ? 'Unpin' : 'Pin: load every turn'}
                     >
-                      <PinOff className="h-4 w-4" />
+                      {pinnedSkills.includes(name) ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
                     </Button>
                   )}
                 </div>
