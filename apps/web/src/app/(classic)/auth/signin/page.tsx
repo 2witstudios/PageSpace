@@ -21,6 +21,7 @@ import { useAuthCSRF } from "@/hooks/useAuthCSRF";
 import { useOAuthSignIn } from "@/hooks/useOAuthSignIn";
 import { isOnPrem } from "@/lib/deployment-mode";
 import { resolveSigninNext } from "@/lib/auth/resolve-signin-next";
+import { useDesktopReturn } from "@/hooks/useDesktopReturn";
 import { getPreferredBrowserName } from "@/lib/auth/browser-detection";
 import { useConsentStore } from "@/stores/useConsentStore";
 import { useInAppBrowserNotice } from "@/hooks/useInAppBrowserNotice";
@@ -88,6 +89,7 @@ function SignInForm() {
   // Starting recovery before then would redirect a recovered user to the default dashboard
   // instead of the page they originally opened.
   const { recovering } = useSigninRecovery(nextPath, browserPath !== null);
+  useDesktopReturn(nextPath, recovering);
 
   const {
     handleGoogleSignIn,
