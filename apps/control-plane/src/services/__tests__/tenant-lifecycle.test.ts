@@ -1,5 +1,5 @@
 import { describe, test, expect, vi } from 'vitest'
-import { createTenantLifecycle, type LifecycleDeps } from '../tenant-lifecycle'
+import { createTenantLifecycle, UpgradeError, type LifecycleDeps } from '../tenant-lifecycle'
 
 function makeTenant(overrides: Record<string, unknown> = {}) {
   return {
@@ -267,6 +267,109 @@ describe('TenantLifecycle', () => {
       expect(deps.repo.recordEvent).toHaveBeenCalledWith(
         'tenant-123', 'upgraded', expect.objectContaining({ imageTag: 'v1.2.3' })
       )
+    })
+
+    const OK = { stdout: '', stderr: '', exitCode: 0 }
+    // As bun prints it: the failing script's error is on stdout
+    const STOPPED_ON_0411 = {
+      stdout: '@pagespace/db db:migrate: error: agent_workspaces drive backfill (0411): 1 agent_workspaces row(s)',
+      stderr: 'error: script "db:migrate" exited with code 1',
+      exitCode: 1,
+    }
+
+    /** Answers each compose action in turn; records them without the common prefix. */
+    function runUpgrade(answer: (action: string, seen: string[]) => typeof OK) {
+      const deps = makeDeps()
+      const seen: string[] = []
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>).mockImplementation(async (cmd: string) => {
+        const action = cmd.split('--env-file /data/tenants/acme/.env ')[1]
+        const result = answer(action, seen)
+        seen.push(action)
+        return result
+      })
+      return { deps, seen, upgrade: createTenantLifecycle(deps).upgrade('acme', 'v1.2.3') }
+    }
+
+    const MIGRATE = 'run --rm -T migrate'
+    const PULL = 'pull migrate web realtime processor cron'
+    const RECREATE = ['processor', 'web', 'realtime', 'cron'].map((s) => `up -d --no-deps ${s}`)
+
+    test('given an upgrade, should pull the migrate image and migrate before recreating any service', async () => {
+      const { seen, upgrade } = runUpgrade(() => OK)
+
+      await upgrade
+
+      expect(seen).toEqual([PULL, MIGRATE, ...RECREATE])
+    })
+
+    test('given a failed migration, should recreate nothing and record why', async () => {
+      const { deps, seen, upgrade } = runUpgrade((action) =>
+        action === MIGRATE ? { stdout: 'column already exists', stderr: 'exited with code 1', exitCode: 1 } : OK
+      )
+
+      const error = await upgrade.catch((e: unknown) => e)
+
+      expect(error).toBeInstanceOf(UpgradeError)
+      expect((error as UpgradeError).publicMessage).toContain('No service was recreated')
+      expect(seen).toEqual([PULL, MIGRATE])
+      expect(deps.repo.recordEvent).toHaveBeenCalledTimes(1)
+      expect(deps.repo.recordEvent).toHaveBeenCalledWith('tenant-123', 'upgrade_failed', {
+        slug: 'acme', imageTag: 'v1.2.3', step: 'migrate', error: expect.stringContaining('column already exists'),
+      })
+    })
+
+    test('given a tenant migration 0411 stops on, should create the Home drives, migrate again and finish', async () => {
+      const { seen, upgrade } = runUpgrade((action, before) =>
+        action === MIGRATE && !before.includes(MIGRATE) ? STOPPED_ON_0411 : OK
+      )
+
+      await upgrade
+
+      expect(seen).toEqual([
+        PULL, MIGRATE, expect.stringContaining('exec bun scripts/backfill-imago-agents.ts'), MIGRATE, ...RECREATE,
+      ])
+      expect(seen[2]).toContain('[ -n "$ENCRYPTION_KEY" ] ||')
+    })
+
+    test('given the Home drive backfill fails, should not migrate again or recreate anything', async () => {
+      const { seen, upgrade } = runUpgrade((action) => {
+        if (action === MIGRATE) return STOPPED_ON_0411
+        return action.includes('backfill') ? { stdout: 'failed: 1', stderr: '', exitCode: 1 } : OK
+      })
+
+      await expect(upgrade).rejects.toThrow('upgrade-backfill-home-drives failed (exit 1): failed: 1')
+      expect(seen).toHaveLength(3)
+    })
+
+    test('given 0411 still stops after the backfill, should stop instead of looping', async () => {
+      const { seen, upgrade } = runUpgrade((action) => (action === MIGRATE ? STOPPED_ON_0411 : OK))
+
+      await expect(upgrade).rejects.toThrow('upgrade-migrate failed')
+      expect(seen).toHaveLength(4)
+    })
+
+    test('given a service cannot be recreated, should not claim the running services are unchanged', async () => {
+      const { seen, upgrade } = runUpgrade((action) =>
+        action === RECREATE[1] ? { stdout: '', stderr: 'boom', exitCode: 1 } : OK
+      )
+
+      const error = (await upgrade.catch((e: unknown) => e)) as UpgradeError
+
+      expect(error.step).toBe('recreate-web')
+      expect(error.publicMessage).toContain('mix of old and new')
+      expect(seen).toHaveLength(4)
+    })
+
+    test('given the failure cannot be recorded, should still report the upgrade error', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { deps, upgrade } = runUpgrade((action) =>
+        action === MIGRATE ? { stdout: '', stderr: 'bad sql', exitCode: 1 } : OK
+      )
+      ;(deps.repo.recordEvent as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('db down'))
+
+      await expect(upgrade).rejects.toThrow('bad sql')
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('acme'), expect.any(Error))
+      log.mockRestore()
     })
 
     test('given docker compose pull fails, should throw error', async () => {

@@ -75,6 +75,8 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
         tier: request.tier,
       })
 
+      const tenantDir = `${basePath}/${request.slug}`
+      const composeCmd = `docker compose -p ps-${request.slug} -f ${composePath} --env-file ${tenantDir}/.env`
       let composeStarted = false
 
       try {
@@ -88,18 +90,15 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
         }
 
         // Step 5: Write env to tenants/{slug}/.env
-        const tenantDir = `${basePath}/${request.slug}`
         await fs.mkdir(tenantDir, { recursive: true })
         await fs.writeFile(`${tenantDir}/.env`, envResult.stdout)
 
         // Step 6: Docker compose up
-        const composeCmd = `docker compose -p ps-${request.slug} -f ${composePath} --env-file ${tenantDir}/.env up -d`
-        const composeResult = await executor.exec(composeCmd, { cwd: basePath })
+        composeStarted = true
+        const composeResult = await executor.exec(`${composeCmd} up -d`, { cwd: basePath })
         if (composeResult.exitCode !== 0) {
-          composeStarted = true
           throw Object.assign(new Error(`Docker compose up failed: ${composeResult.stderr}`), { step: 'compose-up' })
         }
-        composeStarted = true
 
         // Step 7: Poll health
         const healthResult = await pollHealth(request.slug)
@@ -156,12 +155,23 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
 
         if (composeStarted) {
           try {
-            await executor.exec(
-              `docker compose -p ps-${request.slug} -f ${composePath} down --volumes`,
-              { cwd: basePath }
+            const cleanup = await executor.exec(`${composeCmd} down --volumes`, { cwd: basePath })
+            if (cleanup.exitCode !== 0) {
+              throw new Error(`exit ${cleanup.exitCode}: ${cleanup.stderr}`)
+            }
+          } catch (cleanupError) {
+            // Never replaces the provisioning error, which is what the caller needs
+            console.error(
+              `Cleanup of failed tenant "${request.slug}" failed; its containers and volumes may remain:`,
+              cleanupError
             )
-          } catch {
-            // Best-effort cleanup
+            try {
+              await repo.recordEvent(tenant.id, 'provisioning_cleanup_failed', {
+                error: (cleanupError as Error).message,
+              })
+            } catch (recordError) {
+              console.error(`Could not record the failed cleanup of tenant "${request.slug}":`, recordError)
+            }
           }
         }
 

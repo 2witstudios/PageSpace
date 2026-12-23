@@ -288,7 +288,51 @@ describe('ProvisioningEngine', () => {
       const downCall = (deps.executor.exec as ReturnType<typeof vi.fn>).mock.calls.find(
         (call: unknown[]) => (call[0] as string).includes('down --volumes')
       )
-      expect(downCall).toBeDefined()
+      expect(downCall![0]).toBe(
+        'docker compose -p ps-acme -f /opt/infrastructure/docker-compose.tenant.yml ' +
+        '--env-file /data/tenants/acme/.env down --volumes'
+      )
+      expect(deps.repo.recordEvent).not.toHaveBeenCalledWith(
+        'tenant-123', 'provisioning_cleanup_failed', expect.anything()
+      )
+    })
+
+    test('given the cleanup exits non-zero, should record and log it and keep the provisioning error', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const deps = makeDeps()
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce({ stdout: REALISTIC_ENV, stderr: '', exitCode: 0 })
+        .mockResolvedValueOnce({ stdout: '', stderr: 'compose error', exitCode: 1 })
+        .mockResolvedValueOnce({ stdout: '', stderr: 'volume is in use', exitCode: 1 })
+      const engine = createProvisioningEngine(deps)
+
+      await expect(
+        engine.provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
+      ).rejects.toThrow('Docker compose up failed: compose error')
+
+      expect(deps.repo.recordEvent).toHaveBeenCalledWith(
+        'tenant-123', 'provisioning_cleanup_failed', { error: 'exit 1: volume is in use' }
+      )
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('acme'), expect.any(Error))
+      log.mockRestore()
+    })
+
+    test('given the cleanup throws and cannot be recorded, should log both and keep the provisioning error', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const deps = makeDeps()
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce({ stdout: REALISTIC_ENV, stderr: '', exitCode: 0 })
+        .mockResolvedValueOnce({ stdout: '', stderr: 'compose error', exitCode: 1 })
+        .mockRejectedValueOnce(new Error('spawn failed'))
+      ;(deps.repo.recordEvent as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('db down'))
+      const engine = createProvisioningEngine(deps)
+
+      await expect(
+        engine.provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
+      ).rejects.toThrow('compose error')
+
+      expect(log).toHaveBeenCalledTimes(2)
+      log.mockRestore()
     })
 
     test('given health poll timeout, should update status to failed', async () => {
