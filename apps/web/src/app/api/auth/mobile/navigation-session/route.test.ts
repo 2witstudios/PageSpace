@@ -64,7 +64,10 @@ describe('iOS navigation session', () => {
     const cookie = sessionCookie?.split(';')[0] ?? '';
     const after = await middleware(new NextRequest(deepLink, { headers: { Cookie: cookie } }));
     expect(after.headers.get('x-middleware-rewrite')).toBeNull();
-    expect(after.headers.get('x-middleware-next')).toBe('1');
+    const address = after.headers.get('location') ?? '';
+    expect(address).toBe(`${origin}/d/drv_1/files/pg_1?tab=chat`);
+    const screen = await middleware(new NextRequest(address, { headers: { Cookie: cookie } }));
+    expect(screen.headers.get('x-middleware-next')).toBe('1');
   });
 
   it.each([

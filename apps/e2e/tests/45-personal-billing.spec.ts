@@ -65,7 +65,7 @@ const fakeStripe = (request: APIRequestContext, port: string | undefined, path: 
 
 async function signInForBilling(page: Page, buyer: ImagoUser, path: string) {
   if (path.startsWith('/settings/')) {
-    // The magic-link allowlist has no /settings; classic's own server has no /imago.
+    // The magic-link allowlist has no /settings; classic's pages are on its own server.
     await signIn(page, buyer, `/dashboard/${buyer.homeDriveId}`);
     await page.goto(path);
   } else {
@@ -99,7 +99,7 @@ async function saveBillingAddress(page: Page, city: string) {
 
 for (const { surface, accountPath, origin } of [
   { surface: 'Classic', accountPath: '/settings', origin: CLASSIC_ORIGIN },
-  { surface: 'Imago', accountPath: '/imago/account', origin: IMAGO_ORIGIN },
+  { surface: 'Imago', accountPath: '/account', origin: IMAGO_ORIGIN },
 ]) test.describe(surface, () => {
   // Where Imago is served, classic's /settings redirects to it (IMX-4.5).
   test.use({ baseURL: origin });
@@ -388,14 +388,14 @@ test('Imago opens the card form in a document that allows Stripe frames, when th
     }));
     const isolation: (string | undefined)[] = [];
     page.on('response', response => {
-      if (response.request().isNavigationRequest() && new URL(response.url()).pathname.startsWith('/imago/')) {
+      if (response.request().isNavigationRequest() && new URL(response.url()).pathname.startsWith('/account')) {
         isolation.push(response.headers()['cross-origin-embedder-policy']);
       }
     });
-    await signInForBilling(page, buyer, '/imago/account');
+    await signInForBilling(page, buyer, '/account');
     await hydrated(page);
     await page.getByRole('link', { name: /^Plan/ }).first().click();
-    await page.waitForURL(pathnameIs('/imago/account/plan'));
+    await page.waitForURL(pathnameIs('/account/plan'));
     await page.getByRole('button', { name: 'Upgrade to Pro', exact: true }).click();
     await expect(page.getByText('Test payment method')).toBeVisible();
     expect(isolation, 'the account page, then a fresh plan page without COEP').toEqual(['credentialless', undefined]);

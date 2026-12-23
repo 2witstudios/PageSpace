@@ -244,10 +244,13 @@ describe('renderCanvasDocument — navigation bridge', () => {
     expect(out).not.toContain('pagespace-navigate');
   });
 
-  it('given navigationBridge: true, the bridge should click-intercept dashboard page links and postMessage', () => {
+  it('given navigationBridge: true, the bridge should click-intercept page links, at their new and old addresses, and postMessage', () => {
     const out = renderCanvasDocument({ html: '<p>x</p>', navigationBridge: true });
     expect(out).toContain("postMessage({type:'pagespace-navigate',href:href}");
-    expect(out).toContain('/^\\/dashboard\\/');
+    const source = /new RegExp\(("(?:[^"\\]|\\.)*")\)/.exec(out)?.[1];
+    const link = new RegExp(JSON.parse(source ?? '""'));
+    for (const href of ['/dashboard/d1/p1', '/d/d1/files/p1', '/d/d1/messages/p1?x=1', '/imago/d1/files/p1#h']) expect(link.test(href), href).toBe(true);
+    for (const href of ['/dashboard/d1/p1/view', '/d/d1/files', '/account', '#section', 'https://x.test/d/d1/files/p1']) expect(link.test(href), href).toBe(false);
   });
 
   // Regression: a capture-phase listener runs BEFORE the clicked element's own

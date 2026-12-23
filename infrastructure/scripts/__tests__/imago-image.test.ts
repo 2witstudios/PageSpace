@@ -1,6 +1,6 @@
 /**
  * IMX-3.1 / 3.2 / 3.10: Imago ships inside the web image. There is no imago service, image or
- * proxy; self-host and tenants turn it on with IMAGO_ENABLED on web, read per request.
+ * proxy, and since IMX-4.1 no switch either: it is the web app's own pages at the root.
  */
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'fs';
@@ -44,6 +44,28 @@ describe('the retired imago service (IMX-3.2)', () => {
   });
 });
 
+describe('IMAGO_ENABLED (IMX-4.1)', () => {
+  it.each([
+    'docker-compose.yml',
+    'infrastructure/docker-compose.tenant.yml',
+    'infrastructure/env.tenant.template',
+    '.env.example',
+    '.env.onprem.example',
+    'apps/web/.env.example',
+    '.github/workflows/ci.yml',
+    '.github/workflows/web-image.yml',
+  ])('given %s, should not set a switch that does nothing', (file) => {
+    expect(read(file)).not.toContain('IMAGO_ENABLED');
+  });
+
+  it('given UPGRADE.md, should say it has no effect, before any section that mentions it', () => {
+    const doc = read('infrastructure/UPGRADE.md');
+    expect(doc).toContain('**`IMAGO_ENABLED` has no effect any more.**');
+    expect(doc.indexOf('IMAGO_ENABLED')).toBe(doc.indexOf('IMAGO_ENABLED` does nothing (IMX-4.1'));
+    expect(doc).not.toMatch(/set `IMAGO_ENABLED|Append `IMAGO_ENABLED/);
+  });
+});
+
 describe('apps/web/Dockerfile', () => {
   const web = read('apps/web/Dockerfile');
   const builder = web.slice(web.indexOf(' AS builder'), web.indexOf(' AS runner'));
@@ -65,8 +87,7 @@ describe('apps/web/Dockerfile', () => {
 describe('self-host (docker-compose.yml web)', () => {
   const web = services('docker-compose.yml').web;
 
-  it('should serve Imago by default, switched by IMAGO_ENABLED in .env (IMX-2.4)', () => {
-    expect(web.environment).toContain('IMAGO_ENABLED=${IMAGO_ENABLED:-true}');
+  it('should build the Imago look for sign-in by default (IMX-2.4)', () => {
     expect(web.build?.args).toContain('NEXT_PUBLIC_IMAGO_V3_AUTH=${NEXT_PUBLIC_IMAGO_V3_AUTH:-true}');
   });
 
@@ -79,13 +100,12 @@ describe('self-host (docker-compose.yml web)', () => {
 describe('tenants (IMX-3.10)', () => {
   const tenant = services('infrastructure/docker-compose.tenant.yml');
 
-  it('should serve Imago from the published web image by default, with an off switch in .env', () => {
-    expect(tenant.web.environment).toMatchObject({ IMAGO_ENABLED: '${IMAGO_ENABLED:-true}', DEPLOYMENT_MODE: 'tenant' });
-    expect(read('infrastructure/env.tenant.template').split('\n')).toContain('IMAGO_ENABLED=true');
+  it('should serve Imago from the published web image', () => {
+    expect(tenant.web.environment).toMatchObject({ DEPLOYMENT_MODE: 'tenant' });
     expect(Object.keys(tenant)).not.toContain('imago');
   });
 
-  it("should reach web at /imago: web's Traefik rule takes every path on the host and only realtime takes one away", () => {
+  it("should reach web at every address: web's Traefik rule takes every path on the host and only realtime takes one away", () => {
     const rules = Object.values(tenant)
       .flatMap((service) => service.labels ?? [])
       .filter((label) => /routers\..*\.rule=/.test(label));
@@ -112,7 +132,6 @@ describe('tenants (IMX-3.10)', () => {
     const section = doc.slice(doc.indexOf('Imago ships in the web image'), doc.indexOf('Imago is the default'));
     expect(section).toContain('docker-compose.tenant.yml');
     expect(section).toContain('--remove-orphans');
-    expect(section).toContain('IMAGO_ENABLED=false');
     const backfill = section.indexOf('backfill-imago-agents.ts');
     expect(backfill).toBeGreaterThan(-1);
     expect(backfill).toBeLessThan(section.indexOf('up -d --remove-orphans web'));
@@ -120,18 +139,14 @@ describe('tenants (IMX-3.10)', () => {
 });
 
 describe('on-prem env template and upgrade note (IMX-2.4)', () => {
-  it.each(['IMAGO_ENABLED=true', 'NEXT_PUBLIC_IMAGO_V3_AUTH=true'])(
-    'given .env.onprem.example, should have the line %s',
-    (line) => {
-      expect(read('.env.onprem.example').split('\n')).toContain(line);
-    },
-  );
+  it('given .env.onprem.example, should turn the Imago look on', () => {
+    expect(read('.env.onprem.example').split('\n')).toContain('NEXT_PUBLIC_IMAGO_V3_AUTH=true');
+  });
 
-  it('given UPGRADE.md, should say how to upgrade and how to stay on classic', () => {
+  it('given UPGRADE.md, should say how to upgrade', () => {
     const doc = read('infrastructure/UPGRADE.md');
     const section = doc.slice(doc.indexOf('Imago is the default'), doc.indexOf('## Personal billing final cutover'));
     expect(section).toContain('docker compose up -d');
-    expect(section).toContain('IMAGO_ENABLED=false');
     expect(section).toContain('WEB_APP_URL');
     expect(section).toContain('run --rm migrate bun scripts/backfill-imago-agents.ts');
     // Imago must not be live before accounts have their agent.

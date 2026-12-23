@@ -47,7 +47,7 @@ describe('imago index page', () => {
       given: 'a viewer with no Home drive on a request whose Host names another site',
       should: 'redirect relative to imago, never to the Host',
       actual: await destination(),
-      expected: '/imago/home-new?scope=all',
+      expected: '/d/home-new?scope=all',
     });
   });
 
@@ -58,7 +58,7 @@ describe('imago index page', () => {
       given: 'a signed-in viewer who owns a Home drive',
       should: 'send them to that drive’s chat provisioning nothing',
       actual: [await destination(), getHomeDrive.mock.calls, provisionHomeDriveIfNeeded.mock.calls.length],
-      expected: ['/imago/home-1?scope=all', [['user-1']], 0],
+      expected: ['/d/home-1?scope=all', [['user-1']], 0],
     });
   });
 
@@ -70,7 +70,7 @@ describe('imago index page', () => {
       given: 'a signed-in viewer whose session predates Home (every sign-in route provisions it, a device refresh does not)',
       should: 'provision their Home as sign-in would and open its chat, never bouncing to classic',
       actual: [await destination(), provisionHomeDriveIfNeeded.mock.calls],
-      expected: ['/imago/home-new?scope=all', [['user-1']]],
+      expected: ['/d/home-new?scope=all', [['user-1']]],
     });
   });
 
@@ -81,7 +81,7 @@ describe('imago index page', () => {
 
     assert({
       given: 'a Home that cannot be provisioned',
-      should: "fail on imago's error page rather than redirect to /dashboard, which may one day redirect back to /imago",
+      should: "fail on imago's error page rather than redirect to /dashboard, which may one day redirect back to /d",
       actual: await destination(),
       expected: { thrown: failure },
     });
@@ -89,7 +89,7 @@ describe('imago index page', () => {
 
   test('no valid session', async () => {
     const redirect = Object.assign(new Error('NEXT_REDIRECT'), {
-      digest: 'NEXT_REDIRECT;replace;/auth/signin?next=%2Fimago;307;',
+      digest: 'NEXT_REDIRECT;replace;/auth/signin?next=%2Fd;307;',
     });
     getViewer.mockRejectedValue(redirect);
     let thrown: unknown;

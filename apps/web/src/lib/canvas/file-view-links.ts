@@ -1,3 +1,5 @@
+import { PAGE_ADDRESS_SOURCE, PAGE_LINK_SOURCE } from '@pagespace/lib/links/page-address';
+
 export interface DashboardFileViewRef {
   driveId: string;
   pageId: string;
@@ -50,7 +52,8 @@ export interface InterPageLink {
   pageId: string;
 }
 
-// Matches both the plain (`/dashboard/{d}/{p}`) and file-view
+// Matches every address of a page (PAGE_ADDRESS_SOURCE: `/dashboard/{d}/{p}`,
+// `/d/{d}/files/{p}`, …) and the file-view
 // (`/dashboard/{d}/{p}/view`) link forms, with an optional absolute or
 // protocol-relative origin prefix and optional query string.
 //  - Leading lookbehind: the path must start at a delimiter (string start,
@@ -59,8 +62,10 @@ export interface InterPageLink {
 //    gluing the rewritten URL onto the leftover prefix.
 //  - Trailing lookahead: a longer path segment (`/edit`, `/viewer`, `/p/child`,
 //    …) never matches as an inter-page link.
-const INTER_PAGE_LINK_RE =
-  /(?<=^|[\s"'(=,])(?:(?:https?:)?\/\/[^/'">\s]+)?\/dashboard\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)(?:\/view)?(?:\?[^"')\s>]*)?(?=$|[#"')\s>])/g;
+const INTER_PAGE_LINK_RE = new RegExp(
+  String.raw`(?<=^|[\s"'(=,])(?:(?:https?:)?\/\/[^/'">\s]+)?${PAGE_ADDRESS_SOURCE}(?:\/view)?(?:\?[^"')\s>]*)?(?=$|[#"')\s>])`,
+  'g',
+);
 
 const interPageKey = ({ driveId, pageId }: InterPageLink): string => `${driveId}:${pageId}`;
 
@@ -122,7 +127,7 @@ export function rewriteInterPageLinks(
 // validate on its own. Deliberately excludes the `/view` (file-embed) form,
 // which is a separate embed mechanism handled by extractDashboardFileViewRefs
 // above, not a navigation link.
-const DASHBOARD_PAGE_LINK_RE = /^\/dashboard\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)\/?(?:[?#].*)?$/;
+const DASHBOARD_PAGE_LINK_RE = new RegExp(PAGE_LINK_SOURCE);
 
 export function isDashboardPageLink(href: string): boolean {
   return DASHBOARD_PAGE_LINK_RE.test(href);

@@ -39,7 +39,7 @@ export const fakeWeb = (routes: Record<string, FakeRoute>) => {
       return route(request);
     },
     navigate: () => {},
-    location: () => ({ pathname: '/imago/d1/tasks' }),
+    location: () => ({ pathname: '/d/d1/tasks' }),
     refreshSession: async () => false,
   });
   /** Requests other than GETs: the writes the client made. */

@@ -13,10 +13,10 @@
 // longer throws away an unsent message or an unsaved edit.
 //
 // Paths are root-relative on purpose: fetch() does not add imago's basePath,
-// so `/api/drives` is web's route, not `/imago/api/drives`.
+// so `/api/drives` is web's route, not `/d/api/drives`.
 
 import { signInLocation } from '@/imago/lib/auth/sign-in-url';
-import { withoutBasePath } from '@/imago/routing/base-path';
+import { imagoPathAt } from '@pagespace/lib/imago/imago-routes';
 import { refreshBrowserSession } from '@/imago/lib/auth/refresh-session';
 import {
   ApiError,
@@ -111,7 +111,7 @@ export function createApiClient(io: ApiClientIO): ApiClient {
     if (leaving) return;
     leaving = true;
     const { pathname } = io.location();
-    io.navigate(signInLocation(withoutBasePath(pathname)));
+    io.navigate(signInLocation(imagoPathAt(pathname)));
   };
 
   // One refresh at a time, shared by every request that met a 401 while it

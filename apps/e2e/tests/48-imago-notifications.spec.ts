@@ -133,11 +133,11 @@ test('wallet, automation, email, page, connection and terms notices open their o
   const shared = await factories.createPage(drive, { type: 'DOCUMENT', title: 'Shared plan' });
   const notices: readonly { row: Row; opens: string }[] = [
     { row: { type: 'WALLET_CAP_ALERT', title: 'Spending cap reached', driveId: drive, metadata: { walletId: 'w' } }, opens: imagoPath(drive, 'settings/wallet') },
-    { row: { type: 'WALLET_DEBT', title: 'Your wallet is in debt', metadata: { walletId: 'w' } }, opens: '/imago/account/wallets' },
+    { row: { type: 'WALLET_DEBT', title: 'Your wallet is in debt', metadata: { walletId: 'w' } }, opens: '/account/wallets' },
     { row: { type: 'AUTOMATION_SKIPPED', title: 'Automation skipped', driveId: drive, metadata: { reason: 'empty' } }, opens: imagoPath(drive, 'workflows/view') },
-    { row: { type: 'EMAIL_VERIFICATION_REQUIRED', title: 'Verify your email', metadata: { email: 'reader@example.com' } }, opens: '/imago/account/account' },
+    { row: { type: 'EMAIL_VERIFICATION_REQUIRED', title: 'Verify your email', metadata: { email: 'reader@example.com' } }, opens: '/account/account' },
     { row: { type: 'PAGE_SHARED', title: 'A page was shared', driveId: drive, pageId: shared.id }, opens: imagoPath(drive, `files/${shared.id}`) },
-    { row: { type: 'CONNECTION_REQUEST', title: 'New connection request', metadata: { connectionId: 'c' } }, opens: '/imago/account/connections' },
+    { row: { type: 'CONNECTION_REQUEST', title: 'New connection request', metadata: { connectionId: 'c' } }, opens: '/account/connections' },
     { row: { type: 'TOS_PRIVACY_UPDATED', title: 'Our terms changed', metadata: { documentUrl: '/terms' } }, opens: '/terms' },
   ];
   await notify(user.id, notices.map((notice) => notice.row));
@@ -190,7 +190,7 @@ test('an unpaid organization offers payment on the web and none in the iOS app',
   const user = await person('Org Owner');
   const org = await seedOrg({ name: orgName(), ownerId: user.id, billing: 'canceled' });
   orgIds.push(org.orgId);
-  const settings = `/imago/orgs/${org.orgId}/settings`;
+  const settings = `/orgs/${org.orgId}/settings`;
   await signIn(page, user, imagoPath(user.homeDriveId));
 
   await page.goto(settings);

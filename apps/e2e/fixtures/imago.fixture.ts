@@ -8,13 +8,14 @@ import { drives } from '@pagespace/db/schema/core';
 import { sessions } from '@pagespace/db/schema/sessions';
 import { dmConversations } from '@pagespace/db/schema/social';
 import { generateToken } from '@pagespace/lib/auth/token-utils';
+import { imagoAddress } from '@pagespace/lib/imago/imago-routes';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 
 /**
  * Imago browser fixtures (IMG-3.5, IMG-8.6).
  *
  * Imago specs run on one origin, as production does: the e2e proxy (support/e2e-proxy.ts)
- * serves /socket.io from realtime and everything else — /imago, sign-in and /api — from web.
+ * serves /socket.io from realtime and everything else — Imago, sign-in and /api — from web.
  * web must be the production build: its CSP has no 'unsafe-eval', which next dev needs to
  * hydrate.
  */
@@ -32,9 +33,9 @@ export const hydrated = async (page: Page): Promise<void> => {
   await expect(page.locator('[data-section][data-hydrated]')).toHaveCount(1);
 };
 
-/** An imago address under the /imago basePath. */
-export const imagoPath = (driveId: string, section = ''): string =>
-  section === '' ? `/imago/${driveId}` : `/imago/${driveId}/${section}`;
+/** The browser address of a drive's section, or of an area beside the drives ('account', 'dm'). */
+export const imagoPath = (area: string, section = ''): string =>
+  imagoAddress(section === '' ? `/${area}` : `/${area}/${section}`);
 
 /** An Imago address that keeps the cross-drive sidebar open. */
 export const imagoAllDrivesPath = (driveId: string, section = ''): string =>

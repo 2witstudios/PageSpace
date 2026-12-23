@@ -29,7 +29,7 @@ export default async function ShareLinkPage({ params }: ShareLinkPageProps) {
           <p className={V3_BODY}>
             The link may have expired or been revoked. Ask the person who shared it to send a new one.
           </p>
-          <FullPageLink href="/dashboard" className={`${V3_SECONDARY_BUTTON} mt-6`}>
+          <FullPageLink href="/d" className={`${V3_SECONDARY_BUTTON} mt-6`}>
             Go to dashboard
           </FullPageLink>
         </div>
@@ -48,7 +48,7 @@ export default async function ShareLinkPage({ params }: ShareLinkPageProps) {
             The link may have expired or been revoked. Ask the person who shared it to send a new one.
           </p>
           <div className="mt-8">
-            <FullPageLink href="/dashboard">
+            <FullPageLink href="/d">
               <Button variant="outline" className="w-full">
                 Go to dashboard
               </Button>

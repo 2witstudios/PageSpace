@@ -67,26 +67,26 @@ describe('buildOAuthSigninBody', () => {
 describe('buildPostNativeAuthRedirect', () => {
   it('routes to drive-specific dashboard when an invite was consumed', () => {
     expect(buildPostNativeAuthRedirect({ invitedDriveId: 'drive-123' }))
-      .toBe('/dashboard/drive-123?invited=1');
+      .toBe('/d/drive-123?invited=1');
   });
 
   it('invite-consumed wins over isNewUser welcome', () => {
     expect(buildPostNativeAuthRedirect({ isNewUser: true, invitedDriveId: 'drive-123' }))
-      .toBe('/dashboard/drive-123?invited=1');
+      .toBe('/d/drive-123?invited=1');
   });
 
   it('routes new users to welcome when no invite', () => {
     expect(buildPostNativeAuthRedirect({ isNewUser: true }))
-      .toBe('/dashboard?welcome=true');
+      .toBe('/d?welcome=true');
   });
 
-  it('falls back to /dashboard for existing users without invites', () => {
-    expect(buildPostNativeAuthRedirect({})).toBe('/dashboard');
-    expect(buildPostNativeAuthRedirect({ isNewUser: false })).toBe('/dashboard');
+  it('falls back to /d for existing users without invites', () => {
+    expect(buildPostNativeAuthRedirect({})).toBe('/d');
+    expect(buildPostNativeAuthRedirect({ isNewUser: false })).toBe('/d');
   });
 
   it('treats null invitedDriveId as no-invite', () => {
-    expect(buildPostNativeAuthRedirect({ invitedDriveId: null })).toBe('/dashboard');
+    expect(buildPostNativeAuthRedirect({ invitedDriveId: null })).toBe('/d');
   });
 
   it('uses returnUrl when no invite was consumed and user is not new', () => {
@@ -99,6 +99,6 @@ describe('buildPostNativeAuthRedirect', () => {
 
   it('invite-consumed drive wins over returnUrl', () => {
     expect(buildPostNativeAuthRedirect({ invitedDriveId: 'drive-123', returnUrl: '/s/tok-abc' }))
-      .toBe('/dashboard/drive-123?invited=1');
+      .toBe('/d/drive-123?invited=1');
   });
 });

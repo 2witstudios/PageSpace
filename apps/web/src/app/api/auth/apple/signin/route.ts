@@ -90,7 +90,7 @@ export async function POST(req: Request) {
     // accept the state at the callback.
     const stateParam = createSignedState(
       {
-        returnUrl: returnUrl || '/dashboard',
+        returnUrl: returnUrl || '/d',
         platform: platform || 'web',
         ...(shell && { shell }),
         ...(deviceId && { deviceId }),
@@ -153,7 +153,7 @@ export async function GET(req: Request) {
     // SECURITY: Create signed state parameter to prevent CSRF attacks.
     // Auto-attaches timestamp required by verifyOAuthState at the callback.
     const stateParam = createSignedState(
-      { returnUrl: '/dashboard', platform: 'web' },
+      { returnUrl: '/d', platform: 'web' },
       process.env.OAUTH_STATE_SECRET!
     );
 

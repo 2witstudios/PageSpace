@@ -1,6 +1,11 @@
 import { notFound } from 'next/navigation';
 
-/** An address under /imago no screen claims: a 404 in Imago's document, not classic's. */
+/**
+ * Every address no other route claims (`/` included, hence the optional catch-all, though
+ * middleware sends that to /d). The app has two root layouts, (classic) and (imago), and none
+ * above them, so Next has no layout to render its own not-found page in; this gives such an
+ * address Imago's (../not-found.tsx).
+ */
 export default function MissingPage(): never {
   notFound();
 }

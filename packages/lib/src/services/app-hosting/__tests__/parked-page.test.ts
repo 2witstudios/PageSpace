@@ -168,7 +168,7 @@ describe('manageHref — the owner link deep-links to the app pane, not the driv
       { kind: 'parked', reason: 'out_of_credits', driveId: 'drive_1', envId: 'env_1' },
       'acme.pagespace.io',
     );
-    expect(html).toContain('https://app.pagespace.ai/dashboard/drive_1?env=env_1');
+    expect(html).toContain('https://app.pagespace.ai/d/drive_1?env=env_1');
   });
 
   it('given a DEPLOYING decision with driveId and envId, should still include the manage link — an owner must be able to open the app pane while it is deploying', () => {
@@ -176,7 +176,7 @@ describe('manageHref — the owner link deep-links to the app pane, not the driv
       { kind: 'unavailable', reason: 'deploying', driveId: 'drive_1', envId: 'env_1' },
       'acme.pagespace.io',
     );
-    expect(html).toContain('https://app.pagespace.ai/dashboard/drive_1?env=env_1');
+    expect(html).toContain('https://app.pagespace.ai/d/drive_1?env=env_1');
   });
 
   it('given a decision with driveId but no envId, should degrade to the drive root', () => {
@@ -184,7 +184,7 @@ describe('manageHref — the owner link deep-links to the app pane, not the driv
       { kind: 'unavailable', reason: 'failed', driveId: 'drive_1' },
       'acme.pagespace.io',
     );
-    expect(html).toContain('https://app.pagespace.ai/dashboard/drive_1');
+    expect(html).toContain('https://app.pagespace.ai/d/drive_1');
     expect(html).not.toContain('?env=');
   });
 

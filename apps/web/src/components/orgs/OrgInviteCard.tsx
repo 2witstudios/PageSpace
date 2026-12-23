@@ -84,7 +84,7 @@ function Spent({ view }: { view: keyof typeof SPENT_COPY }) {
       <Heading>{SPENT_COPY[view].title}</Heading>
       <p className={bodyClass()}>{SPENT_COPY[view].body}</p>
       <div className="mt-8">
-        <Link href="/dashboard">
+        <Link href="/d">
           <Button variant="outline" className={cn('w-full', authControlClass())}>Go to PageSpace</Button>
         </Link>
       </div>

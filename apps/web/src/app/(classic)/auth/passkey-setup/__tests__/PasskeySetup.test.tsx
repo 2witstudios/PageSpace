@@ -40,7 +40,7 @@ describe('PasskeySetupPage — skip destination', () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it('given Imago is enabled, should show the v3 copy and send "Skip for now" to /dashboard for the middleware to forward', async () => {
+  it('given Imago is enabled, should show the v3 copy and send "Skip for now" to /d for the middleware to forward', async () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     render(<PasskeySetupPage />);
 
@@ -48,19 +48,19 @@ describe('PasskeySetupPage — skip destination', () => {
     expect(screen.getByRole('button', { name: /register a passkey/i })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
 
-    expect(mockReplace).toHaveBeenCalledWith('/dashboard');
+    expect(mockReplace).toHaveBeenCalledWith('/d');
   });
 
-  it('given Imago is off, should send "Skip for now" to /dashboard', async () => {
+  it('given Imago is off, should send "Skip for now" to /d', async () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', undefined);
     render(<PasskeySetupPage />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
 
-    expect(mockReplace).toHaveBeenCalledWith('/dashboard');
+    expect(mockReplace).toHaveBeenCalledWith('/d');
   });
 
-  it('given WebAuthn is unsupported, should show the notice and a "Continue" to /dashboard (forwarded to Imago) with the v3 look', async () => {
+  it('given WebAuthn is unsupported, should show the notice and a "Continue" to /d (forwarded to Imago) with the v3 look', async () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     mockSupported.mockReturnValue(false);
     render(<PasskeySetupPage />);
@@ -68,6 +68,6 @@ describe('PasskeySetupPage — skip destination', () => {
     expect(screen.getByText(/this browser doesn.t support passkeys/i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
-    expect(mockReplace).toHaveBeenCalledWith('/dashboard');
+    expect(mockReplace).toHaveBeenCalledWith('/d');
   });
 });

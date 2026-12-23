@@ -3,7 +3,8 @@ import { join, relative } from 'node:path';
 import { beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { ReactNode, ReactElement } from 'react';
+import { isValidElement, type ComponentProps, type ReactElement, type ReactNode } from 'react';
+import type { Shell as ShellComponent } from '@/imago/ui/frame/shell/shell';
 import { FileObject } from '@/imago/ui/files/file-object/file-object';
 import { PageObject } from '@/imago/ui/files/page-object/page-object';
 
@@ -29,7 +30,7 @@ const shellDir = __dirname;
 const viewer = { userId: 'user-1', role: 'user', sessionId: 'session-1', actor: { kind: 'user' as const, userId: 'user-1' } };
 
 const redirect = Object.assign(new Error('NEXT_REDIRECT'), {
-  digest: 'NEXT_REDIRECT;replace;https://pagespace.ai/auth/signin?next=%2Fimago;307;',
+  digest: 'NEXT_REDIRECT;replace;https://pagespace.ai/auth/signin?next=%2Fd;307;',
 });
 
 type Params = Promise<{ readonly driveId: string; readonly pageId: string; readonly conversationId: string }>;
@@ -41,13 +42,13 @@ const props = () => ({ params: Promise.resolve({ driveId: 'drive-1', pageId: 'pa
 
 /** Every stage route below the shell, and what it renders into the object slot. */
 const routes: readonly { readonly path: string; readonly load: () => Promise<{ default: Page }>; readonly object: string | null }[] = [
-  { path: '[driveId]', load: () => import('./[driveId]/page'), object: null },
-  { path: '[driveId]/files', load: () => import('./[driveId]/files/page'), object: null },
-  { path: '[driveId]/files/[pageId]', load: () => import('./[driveId]/files/[pageId]/page'), object: 'page-object' },
-  { path: '[driveId]/messages', load: () => import('./[driveId]/messages/page'), object: null },
-  { path: '[driveId]/messages/[pageId]', load: () => import('./[driveId]/messages/[pageId]/page'), object: 'channel-thread' },
-  { path: '[driveId]/tasks', load: () => import('./[driveId]/tasks/page'), object: null },
-  { path: '[driveId]/settings', load: () => import('./[driveId]/settings/page'), object: 'drive-settings' },
+  { path: 'd/[driveId]', load: () => import('./d/[driveId]/page'), object: null },
+  { path: 'd/[driveId]/files', load: () => import('./d/[driveId]/files/page'), object: null },
+  { path: 'd/[driveId]/files/[pageId]', load: () => import('./d/[driveId]/files/[pageId]/page'), object: 'page-object' },
+  { path: 'd/[driveId]/messages', load: () => import('./d/[driveId]/messages/page'), object: null },
+  { path: 'd/[driveId]/messages/[pageId]', load: () => import('./d/[driveId]/messages/[pageId]/page'), object: 'channel-thread' },
+  { path: 'd/[driveId]/tasks', load: () => import('./d/[driveId]/tasks/page'), object: null },
+  { path: 'd/[driveId]/settings', load: () => import('./d/[driveId]/settings/page'), object: 'drive-settings' },
   { path: 'dm', load: () => import('./dm/page'), object: null },
   { path: 'dm/[conversationId]', load: () => import('./dm/[conversationId]/page'), object: 'conversation-object' },
   { path: 'account', load: () => import('./account/page'), object: 'account' },
@@ -83,7 +84,7 @@ const driveRow = (id: string, name: string, kind: 'HOME' | 'STANDARD') => ({
   color: null,
 });
 
-const loadTaskPage = () => import('./[driveId]/tasks/[pageId]/page');
+const loadTaskPage = () => import('./d/[driveId]/tasks/[pageId]/page');
 
 // The first import of the layout pulls in the whole Shell tree (and each
 // route its own): ~0.5s locally, past vitest's 5s test timeout on a loaded
@@ -93,7 +94,7 @@ const WARM_UP_TIMEOUT_MS = 60_000;
 beforeAll(async () => {
   await Promise.all([
     import('./layout'),
-    import('./[driveId]/layout'),
+    import('./d/[driveId]/layout'),
     import('@/imago/ui/frame/shell/shell'),
     import('@/imago/ui/tasks/task-object/task-object'),
     loadTaskPage(),
@@ -110,13 +111,38 @@ beforeEach(() => {
   getUserDriveAccess.mockReset();
 });
 
+type ShellProps = ComponentProps<typeof ShellComponent>;
+type Wrapped = ReactElement<{ children?: ReactNode }>;
+const wrappers = (node: ReactNode): Wrapped[] => (isValidElement<{ children?: ReactNode }>(node) ? [node, ...wrappers(node.props.children)] : []);
+const providersOf = (node: ReactNode) => wrappers(node).map((element) => element.type);
+/** The Shell element the layout renders, inside its providers. */
+const shellIn = async (layout: (props: { children: ReactNode }) => Promise<ReactNode>) => {
+  const shell = wrappers(await layout({ children: 'route' })).at(-1);
+  if (shell === undefined) throw new Error('the layout rendered no element');
+  return shell as ReactElement<ShellProps>;
+};
+
 describe('the (shell) layout', () => {
   test('mounts the shell behind the auth gate', async () => {
     getViewer.mockResolvedValue(viewer);
     const { default: ShellLayout } = await import('./layout');
-    const provider = await ShellLayout({ children: 'route' });
-    const element = provider.props.children;
+    const element = await shellIn(ShellLayout);
     const { Shell } = await import('@/imago/ui/frame/shell/shell');
+    const { ImagoSWRProvider } = await import('@/imago/api/swr-provider');
+    const { RealtimeProvider } = await import('@/imago/realtime/realtime-provider');
+    const { NativeBootstrap } = await import('@/imago/lib/native/native-bootstrap');
+    const { RetainedProvider } = await import('@/imago/retained-adapters/retained-provider');
+
+    assert({
+      given: 'the providers that need a signed-in viewer',
+      should: 'nest them around the shell: one cache, then the socket that fetches its token through it, then the native app',
+      actual: providersOf(await ShellLayout({ children: 'route' })),
+      expected: [ImagoSWRProvider, RealtimeProvider, NativeBootstrap, RetainedProvider, Shell],
+    });
+    getViewer.mockClear();
+    getHomeDrive.mockClear();
+    listAccessibleDrives.mockClear();
+    await shellIn(ShellLayout);
 
     assert({
       given: 'a signed-in viewer',
@@ -147,8 +173,7 @@ describe('the (shell) layout', () => {
     getViewer.mockResolvedValue(viewer);
     getHomeDrive.mockResolvedValue(null);
     const { default: ShellLayout } = await import('./layout');
-    const provider = await ShellLayout({ children: 'route' });
-    const element = provider.props.children;
+    const element = await shellIn(ShellLayout);
 
     assert({
       given: 'no Home drive (before the backfill reaches the viewer)',
@@ -179,7 +204,7 @@ describe('the (shell) layout', () => {
 
 describe('the drive gate', () => {
   const gate = async (driveId: string) => {
-    const { default: DriveLayout } = await import('./[driveId]/layout');
+    const { default: DriveLayout } = await import('./d/[driveId]/layout');
     return DriveLayout({ children: 'route', params: Promise.resolve({ driveId }) });
   };
 
@@ -240,18 +265,18 @@ describe('the stage routes', () => {
 
     assert({
       given: 'the app directory',
-      should: 'put every page inside (shell), so no navigation leaves the layout, except the bare /imago redirect and the 404 for unclaimed paths',
-      actual: pages.filter(path => path !== 'page.tsx' && path !== '[...missing]/page.tsx' && !path.startsWith('(shell)/')),
+      should: 'put every page inside (shell), so no navigation leaves the layout, except the bare /d redirect and the 404 for unclaimed paths',
+      actual: pages.filter(path => path !== 'd/page.tsx' && path !== '[[...missing]]/page.tsx' && !path.startsWith('(shell)/')),
       expected: [],
     });
   });
 
   test('native object routes keep the page gate and native dispatch', async () => {
     getViewer.mockResolvedValue(viewer);
-    const { default: FilesPage } = await import('./[driveId]/files/[pageId]/page');
+    const { default: FilesPage } = await import('./d/[driveId]/files/[pageId]/page');
     const element = await FilesPage(props()) as ReactElement<{ children: ReactElement<{ children: ReactElement }> }>;
     assert({ given: 'a files object route', should: 'keep the permission-filtered page gate', actual: element.type === PageObject, expected: true });
-    const { default: ChannelPage } = await import('./[driveId]/messages/[pageId]/page');
+    const { default: ChannelPage } = await import('./d/[driveId]/messages/[pageId]/page');
     const channel = await ChannelPage(props());
     assert({ given: 'a channel object route', should: 'use native dispatch behind the same page gate', actual: channel.type === PageObject, expected: true });
     const fileObject = element.props.children;

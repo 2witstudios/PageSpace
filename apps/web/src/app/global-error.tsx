@@ -122,7 +122,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
             </button>
 
             <button
-              onClick={() => (window.location.href = '/dashboard')}
+              onClick={() => (window.location.href = '/d')}
               style={{
                 display: 'flex',
                 alignItems: 'center',

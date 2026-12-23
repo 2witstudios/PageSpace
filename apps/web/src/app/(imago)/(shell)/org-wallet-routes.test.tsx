@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 describe('organization and wallet native destinations', () => {
-  test.each(['account/wallets', 'account/organizations', '[driveId]/settings/wallet', 'orgs/[orgId]/settings', 'orgs/[orgId]/settings/general', 'orgs/[orgId]/settings/members', 'orgs/[orgId]/settings/drives', 'orgs/[orgId]/settings/policies', 'orgs/[orgId]/settings/security', 'orgs/[orgId]/settings/billing', 'orgs/[orgId]/settings/audit', 'orgs/[orgId]/settings/attention', 'orgs/[orgId]/settings/danger', 'orgs/[orgId]/drives'])('%s has a destination in the authenticated shell', path => {
+  test.each(['account/wallets', 'account/organizations', 'd/[driveId]/settings/wallet', 'orgs/[orgId]/settings', 'orgs/[orgId]/settings/general', 'orgs/[orgId]/settings/members', 'orgs/[orgId]/settings/drives', 'orgs/[orgId]/settings/policies', 'orgs/[orgId]/settings/security', 'orgs/[orgId]/settings/billing', 'orgs/[orgId]/settings/audit', 'orgs/[orgId]/settings/attention', 'orgs/[orgId]/settings/danger', 'orgs/[orgId]/drives'])('%s has a destination in the authenticated shell', path => {
     expect(existsSync(join(__dirname, path, 'page.tsx'))).toBe(true);
   });
 });
@@ -16,7 +16,7 @@ vi.mock('@/imago/retained/components/orgs/AccountOrganizationsSection', () => ({
 const entrypoints = [
   () => import('./account/wallets/page'),
   () => import('./account/organizations/page'),
-  () => import('./[driveId]/settings/wallet/page'),
+  () => import('./d/[driveId]/settings/wallet/page'),
 ];
 beforeEach(() => { getViewer.mockReset(); getViewer.mockResolvedValue({ userId: 'viewer' }); });
 describe('entrypoint auth gates', () => {

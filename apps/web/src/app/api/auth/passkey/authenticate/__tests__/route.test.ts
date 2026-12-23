@@ -192,7 +192,7 @@ describe('POST /api/auth/passkey/authenticate', () => {
       expect(response.status).toBe(200);
       expect(body.success).toBe(true);
       expect(body.userId).toBe('user-1');
-      expect(body.redirectUrl).toBe('/dashboard');
+      expect(body.redirectUrl).toBe('/d');
     });
 
     it('sets session cookie and CSRF cookie', async () => {
@@ -795,7 +795,7 @@ describe('POST /api/auth/passkey/authenticate', () => {
       const body = await response.json();
 
       expect(response.status).toBe(200);
-      expect(body.redirectUrl).toBe('/dashboard/drive_xyz?invited=1');
+      expect(body.redirectUrl).toBe('/d/drive_xyz?invited=1');
       expect(body.invitedDriveId).toBe('drive_xyz');
     });
 
@@ -809,7 +809,7 @@ describe('POST /api/auth/passkey/authenticate', () => {
       const body = await response.json();
 
       expect(response.status).toBe(200);
-      expect(body.redirectUrl).toBe('/dashboard?inviteError=TOKEN_CONSUMED');
+      expect(body.redirectUrl).toBe('/d?inviteError=TOKEN_CONSUMED');
       expect(body.invitedDriveId).toBeUndefined();
     });
 
@@ -822,14 +822,14 @@ describe('POST /api/auth/passkey/authenticate', () => {
       const response = await POST(createRequest({ ...validPayload, inviteToken: 'ps_invite_abc' }));
       const body = await response.json();
 
-      expect(body.redirectUrl).toBe('/dashboard?inviteError=EMAIL_MISMATCH');
+      expect(body.redirectUrl).toBe('/d?inviteError=EMAIL_MISMATCH');
     });
 
-    it('given no inviteToken, returns the plain /dashboard redirect (no inviteError leakage)', async () => {
+    it('given no inviteToken, returns the plain /d redirect (no inviteError leakage)', async () => {
       const response = await POST(createRequest());
       const body = await response.json();
 
-      expect(body.redirectUrl).toBe('/dashboard');
+      expect(body.redirectUrl).toBe('/d');
       expect(body.redirectUrl).not.toContain('inviteError');
     });
   });

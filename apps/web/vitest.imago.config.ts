@@ -41,8 +41,8 @@ export default defineConfig({
   resolve: {
     // Workspace packages from source, as the tsconfig paths resolve them.
     alias: [
-      // Imago's hrefs are written relative to /imago, and component tests assert them that way:
-      // they render next/link directly. The wrapper that adds the mount point is tested on its
+      // Imago's hrefs are its own paths (/<drive>/files), and component tests assert them that way:
+      // they render next/link directly. The wrapper that writes the browser address is tested on its
       // own (src/imago/routing/link.test.tsx), and lint keeps every other module on it.
       { find: '@/imago/routing/link', replacement: 'next/link' },
       { find: /^@pagespace\/browser-worker\/(.+)$/, replacement: path.resolve(repoRoot, 'packages/browser-worker/src/$1') },

@@ -87,7 +87,7 @@ describe('getViewer() (unit)', () => {
       given: 'a session the service rejects',
       should: 'redirect to the absolute sign-in URL with next= the imago path',
       actual: await redirectTarget(),
-      expected: '/auth/signin?next=%2Fimago%2Fdrive-1%2Ftasks',
+      expected: '/auth/signin?next=%2Fd%2Fdrive-1%2Ftasks',
     });
   });
 
@@ -102,7 +102,7 @@ describe('getViewer() (unit)', () => {
         calls: seams.validateSession.mock.calls.length,
       },
       expected: {
-        target: '/auth/signin?next=%2Fimago%2Fdrive-1%2Ftasks',
+        target: '/auth/signin?next=%2Fd%2Fdrive-1%2Ftasks',
         calls: 0,
       },
     });
@@ -122,7 +122,7 @@ describe('getViewer() (unit)', () => {
       given: 'a rejected session on a request whose Host and forwarded headers name another site',
       should: 'redirect to a path, so neither can choose the origin',
       actual: await redirectTarget(),
-      expected: '/auth/signin?next=%2Fimago%2Fdrive-1%2Ftasks',
+      expected: '/auth/signin?next=%2Fd%2Fdrive-1%2Ftasks',
     });
   });
 });

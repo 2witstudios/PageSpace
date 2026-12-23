@@ -19,7 +19,7 @@ import { getAccountAuthority } from './account-authority-client';
 import { codeVerifierFor, ENROLLMENT_COOKIE, googleRedirectUri, readEnrollmentState } from './google-enrollment-flow';
 
 const baseUrl = () => process.env.WEB_APP_URL || process.env.NEXTAUTH_URL || 'http://localhost:3000';
-const FALLBACK_RETURN = '/settings/agent-accounts';
+const FALLBACK_RETURN = '/account/agent-accounts';
 const ENROLLMENT_RATE_LIMIT = { maxAttempts: 10, windowMs: 10 * 60_000 };
 
 /**

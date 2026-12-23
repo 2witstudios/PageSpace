@@ -1,15 +1,10 @@
 import type { Metadata, Viewport } from 'next';
 import { cookies } from 'next/headers';
 import { connection } from 'next/server';
-import { notFound } from 'next/navigation';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { getRequestNonce } from '@/lib/request-nonce';
 import { NATIVE_PREPAINT_SCRIPT } from '@/imago/lib/native/native-prepaint';
-import { NativeBootstrap } from '@/imago/lib/native/native-bootstrap';
 import { getDeploymentMode } from '@pagespace/lib/deployment-mode';
-import { isImagoServed } from '@pagespace/lib/imago/imago-routes';
-import { ImagoSWRProvider } from '@/imago/api/swr-provider';
-import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import {
   THEME_COOKIE_NAME,
   parseThemePreference,
@@ -57,9 +52,6 @@ export default async function RootLayout({
   // The nonce CSP needs dynamic rendering: a page prerendered at build time
   // carries no request nonce, and the CSP would block every framework script.
   await connection();
-  // Middleware answers 404 while imago is off, but router prefetches skip
-  // middleware (see its matcher); this keeps every page behind the flag too.
-  if (!isImagoServed()) notFound();
   const nonce = await getRequestNonce();
   // The served HTML carries the viewer's theme: data-theme selects
   // color-scheme in globals.css, so the first paint is already right and no
@@ -94,22 +86,14 @@ export default async function RootLayout({
             __html: `__webpack_nonce__ = ${JSON.stringify(nonce)};`,
           }}
         />
-        {/* One SWR cache and one realtime socket for the whole app; the shell
-            layout never remounts. Every imago page is behind the session
-            middleware, so the tab is signed in when the socket connects.
-            The theme provider starts from the same cookie as data-theme, so
-            the switcher hydrates on the theme the page was served with; the
-            text-size provider does the same with data-text-size. */}
-        <ImagoSWRProvider>
-          <RealtimeProvider>
-            <ThemeProvider initialPreference={theme}>
-              <TextSizeProvider initialSize={textSize}>
-                {/* The native app's push, universal links and app badge (classic's layouts). */}
-                <NativeBootstrap>{children}</NativeBootstrap>
-              </TextSizeProvider>
-            </ThemeProvider>
-          </RealtimeProvider>
-        </ImagoSWRProvider>
+        {/* Appearance only: everything that needs a signed-in viewer (the API client, the
+            realtime socket) is mounted by the (shell) layout, because the not-found page
+            below this layout answers signed-out visitors too. The theme provider starts from
+            the same cookie as data-theme, so the switcher hydrates on the theme the page was
+            served with; the text-size provider does the same with data-text-size. */}
+        <ThemeProvider initialPreference={theme}>
+          <TextSizeProvider initialSize={textSize}>{children}</TextSizeProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

@@ -766,6 +766,11 @@
       "import": "./dist/ai/model-defaults.js",
       "require": "./dist/ai/model-defaults.js"
     },
+    "./links/page-address": {
+      "types": "./dist/links/page-address.d.ts",
+      "import": "./dist/links/page-address.js",
+      "require": "./dist/links/page-address.js"
+    },
     "./links/page-url-parser": {
       "types": "./dist/links/page-url-parser.d.ts",
       "import": "./dist/links/page-url-parser.js",
@@ -3859,6 +3864,9 @@
       ],
       "ai/model-defaults": [
         "./dist/ai/model-defaults.d.ts"
+      ],
+      "links/page-address": [
+        "./dist/links/page-address.d.ts"
       ],
       "links/page-url-parser": [
         "./dist/links/page-url-parser.d.ts"

@@ -225,7 +225,7 @@ describe('GET /api/auth/google/callback', () => {
     it('given successful OAuth, should create session and redirect without CSRF token in URL', async () => {
       const state = createSignedState({
         platform: 'web',
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
       });
 
       const request = createCallbackRequest({
@@ -263,7 +263,7 @@ describe('GET /api/auth/google/callback', () => {
 
       const state = createSignedState({
         platform: 'web',
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
       });
 
       const request = createCallbackRequest({
@@ -289,7 +289,7 @@ describe('GET /api/auth/google/callback', () => {
 
       const state = createSignedState({
         platform: 'web',
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
       });
 
       const request = createCallbackRequest({
@@ -301,13 +301,13 @@ describe('GET /api/auth/google/callback', () => {
 
       expect(response.status).toBe(307);
       const location = response.headers.get('location');
-      expect(location).toContain('/dashboard/new-drive-123');
+      expect(location).toContain('/d/new-drive-123');
     });
 
     it('given custom returnUrl, should redirect to that path', async () => {
       const state = createSignedState({
         platform: 'web',
-        returnUrl: '/dashboard/my-drive',
+        returnUrl: '/d/my-drive',
       });
 
       const request = createCallbackRequest({
@@ -319,7 +319,7 @@ describe('GET /api/auth/google/callback', () => {
 
       expect(response.status).toBe(307);
       const location = response.headers.get('location')!;
-      expect(location).toContain('/dashboard/my-drive');
+      expect(location).toContain('/d/my-drive');
     });
   });
 
@@ -346,7 +346,7 @@ describe('GET /api/auth/google/callback', () => {
 
       const state = createSignedState({
         platform: 'web',
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
       });
 
       const request = createCallbackRequest({

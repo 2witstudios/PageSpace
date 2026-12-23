@@ -66,7 +66,7 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
         }
         // Classic's path, loaded as a full page: middleware forwards it to Imago where this
         // deployment serves Imago.
-        landSignedIn(`/dashboard/${data.driveId}`, { router, history: 'push' });
+        landSignedIn(`/d/${data.driveId}`, { router, history: 'push' });
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
         if (!controller.signal.aborted) {
@@ -121,7 +121,7 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
           </Link>
         </p>
         <div className="mt-4 text-center">
-          <FullPageLink href="/dashboard" className={V3_FINE_PRINT_BASE}>
+          <FullPageLink href="/d" className={V3_FINE_PRINT_BASE}>
             Not now
           </FullPageLink>
         </div>
@@ -183,7 +183,7 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
 
         <div className="text-center">
           <Link
-            href="/dashboard"
+            href="/d"
             className="text-xs text-muted-foreground hover:text-foreground transition-colors"
           >
             Not now
@@ -198,7 +198,7 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
       <div>
         <h1 className={V3_HEADING}>Something went wrong</h1>
         <p className={V3_BODY} role="alert">{error ?? 'Something went wrong. Please try again.'}</p>
-        <FullPageLink href="/dashboard" className={`${V3_SECONDARY_BUTTON} mt-6`}>
+        <FullPageLink href="/d" className={`${V3_SECONDARY_BUTTON} mt-6`}>
           Go to dashboard
         </FullPageLink>
       </div>
@@ -216,7 +216,7 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
             {error ?? 'Something went wrong. Please try again.'}
           </p>
         </div>
-        <FullPageLink href="/dashboard">
+        <FullPageLink href="/d">
           <Button variant="outline" className="w-full">Go to dashboard</Button>
         </FullPageLink>
       </div>

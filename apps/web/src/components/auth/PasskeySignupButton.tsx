@@ -153,7 +153,7 @@ export function PasskeySignupButton({
       persistCsrfToken();
       useAuthStore.getState().setAuthFailedPermanently(false);
 
-      if (await handleDesktopAuthResponse(verifyData, '/dashboard?welcome=true')) {
+      if (await handleDesktopAuthResponse(verifyData, '/d?welcome=true')) {
         toast.success('Account created successfully!');
         return;
       }

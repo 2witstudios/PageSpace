@@ -116,12 +116,12 @@ describe('startAgentBrowserSession', () => {
 
 describe('agentRedirectUrl', () => {
   it.each([
-    [undefined, '/dashboard'],
-    ['/dashboard/drive-1', '/dashboard/drive-1'],
+    [undefined, '/d'],
+    ['/d/drive-1', '/d/drive-1'],
     ['/activate?user_code=ABCD-EFGH', '/activate?user_code=ABCD-EFGH'],
-    ['https://evil.example/dashboard', '/dashboard'],
-    ['//evil.example', '/dashboard'],
-    ['/settings/../../admin', '/dashboard'],
+    ['https://evil.example/d', '/d'],
+    ['//evil.example', '/d'],
+    ['/settings/../../admin', '/d'],
   ])('given next=%s, should redirect to %s', (next, expected) => {
     expect(agentRedirectUrl(next)).toBe(expected);
   });

@@ -351,13 +351,13 @@ run_db_test_suite "GDPR Export of Imago Drive Access (the user's own rows only)"
 echo "🖼️ Imago App"
 echo "------------"
 
-run_test_suite "Imago Middleware (flag gate, session-cookie gate, prefetch matcher, redirect origin, headers)" "web" "src/imago/middleware.test.ts"
+run_test_suite "Imago Middleware (session-cookie gate, prefetch matcher, redirect origin, headers)" "web" "src/imago/middleware.test.ts"
 run_test_suite "Imago Sign-in URL (return-path sanitiser, configured origin)" "web" "src/imago/lib/auth/sign-in-url.test.ts"
 run_test_suite "Imago getViewer (session validation, redirect to sign-in)" "web" "src/imago/lib/auth/get-viewer.test.ts"
 run_integration_test_suite "Imago getViewer against the real session service" "web" "src/imago/lib/auth/get-viewer.integration.test.ts"
 run_test_suite "Imago API Client (CSRF token, sign-in on 401)" "web" "src/imago/api/client.test.ts"
 run_test_suite "Imago Socket Token" "web" "src/imago/realtime/socket-token.test.ts"
-run_test_suite "Classic Sign-in next= Allow-list (/imago only as a safe path)" "web" "src/lib/auth/__tests__/resolve-signin-next.test.ts"
+run_test_suite "Classic Sign-in next= Allow-list (Imago's addresses only as safe paths)" "web" "src/lib/auth/__tests__/resolve-signin-next.test.ts"
 
 # =============================================================================
 # Realtime (Socket.IO) Security Tests

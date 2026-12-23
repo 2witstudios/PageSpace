@@ -241,7 +241,7 @@ export async function POST(req: Request) {
       });
     }
 
-    let redirectTo = provisionedDrive?.created ? `/dashboard/${provisionedDrive.driveId}` : '/dashboard';
+    let redirectTo = provisionedDrive?.created ? `/d/${provisionedDrive.driveId}` : '/d';
 
     await revokeSessionsForLogin(user.id, deviceId, 'new_login', 'Google One Tap');
 
@@ -331,11 +331,11 @@ export async function POST(req: Request) {
       // ORG-3: the org hub once joined; the invite page (which says why) when refused.
       redirectTo = inviteResult.orgLandingPath;
     } else if (inviteKind === 'page' && invitedDriveId && invitedPageId) {
-      redirectTo = `/dashboard/${invitedDriveId}/pages/${invitedPageId}?invited=1`;
+      redirectTo = `/d/${invitedDriveId}/files/${invitedPageId}?invited=1`;
     } else if (inviteKind === 'connection') {
-      redirectTo = `/dashboard/connections?connection_requested=1`;
+      redirectTo = `/account/connections?connection_requested=1`;
     } else if (invitedDriveId) {
-      redirectTo = `/dashboard/${invitedDriveId}?invited=1`;
+      redirectTo = `/d/${invitedDriveId}?invited=1`;
     }
 
     const headers = new Headers();

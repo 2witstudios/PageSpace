@@ -8,7 +8,7 @@ export default function CollaboratorAddedPreview() {
       adderName="Alex Kim"
       pageTitle="Engineering Architecture Documentation"
       viewUrl="https://app.pagespace.com/page/eng-architecture-docs"
-      unsubscribeUrl="https://app.pagespace.com/settings/notifications/unsubscribe?type=collaborator-added"
+      unsubscribeUrl="https://app.pagespace.com/account/notifications/unsubscribe?type=collaborator-added"
     />
   );
 }

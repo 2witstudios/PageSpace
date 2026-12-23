@@ -111,7 +111,7 @@ describe('Imago assistant environments', () => {
     await waitFor(() => expect(drive).toHaveValue('home'));
     expect(within(drive).queryByRole('option', { name: 'Shared' })).toBeNull();
     expect(screen.getByRole<HTMLAnchorElement>('link', { name: 'Continue pairing' }).href)
-      .toBe(`${window.location.origin}/imago/account/local-envs/connect?drive=home`);
+      .toBe(`${window.location.origin}/account/local-envs/connect?drive=home`);
 
     // LEN-36: an approval the computer reported, with no record of a click, says so — and is revocable like any other.
     expect(await screen.findByText(/· Found on the computer/)).toBeVisible();

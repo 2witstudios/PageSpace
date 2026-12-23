@@ -6,7 +6,7 @@ import * as RadixMenu from '@radix-ui/react-dropdown-menu';
 import useSWR, { useSWRConfig } from 'swr';
 import { toast } from 'sonner';
 import { useApiClient } from '@/imago/api/swr-provider';
-import { IMAGO_BASE_PATH } from '@/imago/routing/base-path';
+import { imagoAddress } from '@pagespace/lib/imago/imago-routes';
 import { renderIcon } from '../../components/icon/icon.render';
 import { menuCheckClass, popoverContentClass } from '../../components/popover/popover-class';
 import { objectMenuItemClass, objectMenuSeparatorClass } from '../../components/object-menu/object-menu-class';
@@ -74,7 +74,7 @@ function MenuRadioItem({ value, disabled, children }: { readonly value: string; 
 
 /** The page's own address, absolute, for Copy page link. */
 export const pageLinkOf = (origin: string, driveId: string, pageId: string): string =>
-  `${origin}${IMAGO_BASE_PATH}${drivePageHref(driveId, pageId)}`;
+  `${origin}${imagoAddress(drivePageHref(driveId, pageId))}`;
 
 export type PageActionsMenuProps = {
   readonly driveId: string;

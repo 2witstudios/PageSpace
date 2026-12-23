@@ -347,17 +347,17 @@ export async function POST(req: Request) {
       // ORG-3: the org hub once joined; the invite page (which says why) when refused.
       redirectUrl = orgLandingPath;
     } else if (inviteAcceptedKind === 'page' && inviteAcceptedDriveId && inviteAcceptedPageId) {
-      redirectUrl = `/dashboard/${inviteAcceptedDriveId}/pages/${inviteAcceptedPageId}?welcome=true&invited=1`;
+      redirectUrl = `/d/${inviteAcceptedDriveId}/files/${inviteAcceptedPageId}?welcome=true&invited=1`;
     } else if (inviteAcceptedKind === 'connection') {
-      redirectUrl = `/dashboard/connections?welcome=true&connection_requested=1`;
+      redirectUrl = `/account/connections?welcome=true&connection_requested=1`;
     } else if (inviteAcceptedDriveId) {
-      redirectUrl = `/dashboard/${inviteAcceptedDriveId}?welcome=true`;
+      redirectUrl = `/d/${inviteAcceptedDriveId}?welcome=true`;
     } else if (inviteAcceptError) {
-      redirectUrl = `/dashboard?welcome=true&inviteError=${inviteAcceptError}`;
+      redirectUrl = `/d?welcome=true&inviteError=${inviteAcceptError}`;
     } else {
       const dashboardPath = provisionedDrive
-        ? `/dashboard/${provisionedDrive.driveId}`
-        : '/dashboard';
+        ? `/d/${provisionedDrive.driveId}`
+        : '/d';
       redirectUrl = `${dashboardPath}?welcome=true`;
     }
 

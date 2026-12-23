@@ -14,7 +14,7 @@ describe('URL browsing scope', () => {
       expect(stage.object).toEqual({ kind: 'page', pageId: path.split('/').at(-1) });
       expect(sectionPath(stage, 'home')).toBe(`/home/${stage.section}?scope=all`);
       expect(opensTab(href)).toBe(true);
-      expect(imagoPathOf(`https://example.com/imago${href}`, 'https://example.com', '/imago')).toBe(href);
+      expect(imagoPathOf(`https://example.com/d${href}`, 'https://example.com')).toBe(href);
     },
   );
 

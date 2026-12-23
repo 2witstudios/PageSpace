@@ -11,7 +11,7 @@ import type { Mark, Node as PmNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { collabExtensions } from '@pagespace/editor/collab-schema';
-import { IMAGO_BASE_PATH } from '@/imago/routing/base-path';
+import { imagoAddress } from '@pagespace/lib/imago/imago-routes';
 import { fileHref } from '../create-file/create-file';
 import { documentProseClasses as classes } from './document-view-class';
 
@@ -63,7 +63,7 @@ export const mentionAnchorHrefOf = (node: PmNode): string | undefined => {
   if (node.type.name !== 'pageMention') return undefined;
   const { mentionType = 'page', id, driveId } = node.attrs as Record<string, unknown>;
   if (mentionType !== 'page' || typeof id !== 'string' || typeof driveId !== 'string' || !id || !driveId) return undefined;
-  return `${IMAGO_BASE_PATH}${fileHref(driveId, id)}`;
+  return imagoAddress(fileHref(driveId, id));
 };
 
 /** Every node and marked run of a document as a class decoration; page mentions also get imago's href. */

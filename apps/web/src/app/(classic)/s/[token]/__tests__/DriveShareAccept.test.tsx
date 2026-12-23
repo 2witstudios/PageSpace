@@ -103,7 +103,7 @@ describe('DriveShareAccept', () => {
 
     render(<DriveShareAccept token="tok-abc" info={INFO} />);
 
-    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/dashboard/drive-123'));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/d/drive-123'));
     expect(global.fetch).toHaveBeenCalledWith(
       '/api/share/tok-abc/accept',
       expect.objectContaining({ method: 'POST', headers: { 'x-csrf-token': 'csrf-tok' } })

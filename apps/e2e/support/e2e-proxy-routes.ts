@@ -1,6 +1,6 @@
 /**
  * How the e2e proxy (support/e2e-proxy.ts) splits its one origin, as the production edge does:
- * `/socket.io` to realtime, everything else (Imago at /imago, sign-in and /api included) to web.
+ * `/socket.io` to realtime, everything else (Imago, sign-in and /api included) to web.
  * Pure, so the split is unit-tested without opening a port.
  */
 

@@ -8,7 +8,7 @@ export default function ConnectionRequestPreview() {
       requesterName="Riley Johnson"
       requestMessage="Hi Casey! I saw your presentation at the design conference last month and would love to connect. I'm working on similar projects and think we could exchange some great insights."
       viewUrl="https://app.pagespace.com/connections/requests/req_abc123"
-      unsubscribeUrl="https://app.pagespace.com/settings/notifications/unsubscribe?type=connection-requests"
+      unsubscribeUrl="https://app.pagespace.com/account/notifications/unsubscribe?type=connection-requests"
     />
   );
 }

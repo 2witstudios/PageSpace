@@ -161,13 +161,13 @@ describe('Imago ESLint: token-locked Tailwind', () => {
     assert({
       given: "the same classes in one of Imago's route files",
       should: 'report them',
-      actual: (await tailwindRules(violations, 'src/app/(imago)/imago/probe.tsx')).length > 0,
+      actual: (await tailwindRules(violations, 'src/app/(imago)/probe.tsx')).length > 0,
       expected: true,
     });
   });
 });
 
-describe('Imago ESLint: paths relative to /imago', () => {
+describe('Imago ESLint: Imago’s own paths', () => {
   const restrictedImports = async (code: string, filePath: string) => {
     const [result] = await eslint.lintText(code, { filePath });
     return result.messages.filter(({ ruleId }) => ruleId === 'no-restricted-imports').length;
@@ -182,7 +182,7 @@ describe('Imago ESLint: paths relative to /imago', () => {
   test("Next's own link and path hooks", async () => {
     assert({
       given: 'an Imago module importing next/link and usePathname',
-      should: 'report both, since neither knows the mount point (notFound is fine)',
+      should: 'report both, since neither knows where Imago’s paths are in the browser (notFound is fine)',
       actual: await restrictedImports(code, 'src/imago/ui/probe.ts'),
       expected: 2,
     });
@@ -196,7 +196,7 @@ describe('Imago ESLint: paths relative to /imago', () => {
   });
 });
 
-// Middleware runs on the Edge runtime and imports two of Imago's files. The Imago blocks set
+// Middleware runs on the Edge runtime and imports one of Imago's files and its redirect map. The Imago blocks set
 // `no-restricted-imports` too, and in flat config the last matching block wins.
 describe('Imago ESLint: files middleware imports', () => {
   test('server-only imports', async () => {
@@ -212,7 +212,7 @@ describe('Imago ESLint: files middleware imports', () => {
       given: 'the database and the auth barrel imported by each of them',
       should: 'report both imports in both files',
       actual: await Promise.all(
-        ['src/imago/routing/base-path.ts', 'src/imago/lib/auth/sign-in-url.ts'].map(reported),
+        ['src/lib/imago/page-redirect.ts', 'src/imago/lib/auth/sign-in-url.ts'].map(reported),
       ),
       expected: [2, 2],
     });

@@ -1,34 +1,37 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { imagoPathForClassic } from '@pagespace/lib/imago/imago-routes';
+import { imagoPathAt, movedAddress } from '@pagespace/lib/imago/imago-routes';
 
-// The two inventories, read from disk: a classic page added later must land on a screen Imago has.
+// The two inventories, read from disk: every page classic still has must have an Imago screen its
+// address moves to. (Its /orgs, /notifications and /account pages are gone: Imago has the address.)
 describe('every classic page has an Imago screen', () => {
   const app = path.resolve(__dirname, '../../../app');
-  const pagesUnder = (root: string): string[] =>
+  const pagesUnder = (root: string): string[][] =>
     readdirSync(root, { recursive: true, encoding: 'utf8' })
-      // A catch-all at the root is a 404 page, not a screen: it would match every one-segment address.
-      .filter((file) => path.basename(file) === 'page.tsx' && path.dirname(file) !== '[...missing]')
-      .map((file) => `/${path.dirname(file).split(path.sep).filter((part) => part !== '.' && !/^\(.*\)$/.test(part)).join('/')}`);
+      .filter((file) => path.basename(file) === 'page.tsx')
+      .map((file) => path.dirname(file).split(path.sep).filter((part) => part !== '.' && !/^\(.*\)$/.test(part)));
 
-  const classicPages = ['dashboard', 'settings', 'orgs', 'notifications', 'account'].flatMap((area) =>
-    pagesUnder(path.join(app, '(classic)', area)).map((page) => (page === '/' ? `/${area}` : `/${area}${page}`)),
+  const classicPages = ['dashboard', 'settings'].flatMap((area) =>
+    pagesUnder(path.join(app, '(classic)', area)).map((parts) => `/${[area, ...parts].join('/')}`),
   );
-  // `[[...path]]` also matches nothing; `[id]` matches any one segment.
-  const imagoScreens = pagesUnder(path.join(app, '(imago)/imago')).map(
-    (page) => new RegExp(`^/imago${page === '/' ? '' : page.replace(/\/\[\[\.\.\.[^\]]+\]\]/g, '(/.+)?').replace(/\[[^\]]+\]/g, '[^/]+')}$`),
-  );
+  // `[[...path]]` also matches nothing; `[id]` matches any one segment. The catch-all at the root is
+  // a 404 page, not a screen.
+  const imagoScreens = pagesUnder(path.join(app, '(imago)'))
+    .filter((parts) => parts[0] !== '[[...missing]]')
+    .map((parts) => new RegExp(`^/${parts.join('/').replace(/\/\[\[\.\.\.[^\]]+\]\]/g, '(/.+)?').replace(/\[[^\]]+\]/g, '[^/]+')}$`));
 
   it('should find both inventories', () => {
-    expect(classicPages.length).toBeGreaterThan(60);
+    expect(classicPages.length).toBeGreaterThan(45);
     expect(imagoScreens.length).toBeGreaterThan(60);
   });
 
   it.each(classicPages)('given %s, should open a screen that exists', (page) => {
     const url = page.replace(/\/\[\[\.\.\.[^\]]+\]\]/g, '').replace(/\[([^\]]+)\]/g, '$1');
-    const imago = imagoPathForClassic(url);
-    expect(imago).not.toBeNull();
-    expect(imagoScreens.some((screen) => screen.test(imago ?? ''))).toBe(true);
+    const address = movedAddress(url, '');
+    expect(address).not.toBeNull();
+    const { pathname } = new URL(address ?? '', 'https://pagespace.ai');
+    expect(imagoPathAt(pathname)).not.toBeNull();
+    expect(imagoScreens.some((screen) => screen.test(pathname))).toBe(true);
   });
 });

@@ -24,6 +24,8 @@ vi.mock('@/imago/routing/navigation', () => ({
   // undefined here turns "this test doesn't care about the route" into a
   // TypeError thrown from any ancestor that happens to render one.
   useParams: vi.fn(() => ({})),
+  useSelectedLayoutSegment: vi.fn(() => null),
+  useSelectedLayoutSegments: vi.fn(() => []),
 }))
 
 // jsdom does not implement ResizeObserver or IntersectionObserver.

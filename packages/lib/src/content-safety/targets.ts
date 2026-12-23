@@ -18,6 +18,7 @@ import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { files } from '@pagespace/db/schema/storage';
 import { PUBLISH_HOST } from '../canvas/primary-host';
 import { isDriveSiteHeld, resolvePrefixOwner } from '../organizations/published-visibility';
+import { PAGE_ADDRESS_SOURCE } from '../links/page-address';
 import { normalizeContentHash } from './policy';
 import { collectContentReferences } from './references';
 import type { ContentReferences } from './takedown';
@@ -40,7 +41,7 @@ const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const ASSET_PATH = /^\/assets\/(?:cache\/)?([0-9a-f]{64})(?:\/|$)/i;
 const STORAGE_KEY = /(?:files|cache|chat-attachments)\/([0-9a-f]{64})\//i;
 const AVATAR_PATH = /\/api\/avatar\/([A-Za-z0-9_-]{1,64})\//;
-const DASHBOARD_PATH = /^\/dashboard\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})/;
+const PAGE_ADDRESS = new RegExp(`^${PAGE_ADDRESS_SOURCE}`);
 
 /** Legacy `files/<hash>/original` or a bare hash, as the file readers accept. */
 function hashOfStoredReference(value: string | null | undefined): string | null {
@@ -165,7 +166,7 @@ async function resolveUrl(url: URL): Promise<ResolvedTarget | null> {
     return user ? finish({ targetType: 'avatar', targetId: user.id, user }) : null;
   }
 
-  const dashboard = url.pathname.match(DASHBOARD_PATH);
+  const dashboard = url.pathname.match(PAGE_ADDRESS);
   if (dashboard) {
     const loaded = await loadPage(dashboard[2]);
     if (loaded) return finish({ targetType: 'page', targetId: loaded.page.id, ...loaded });

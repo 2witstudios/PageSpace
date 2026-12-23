@@ -10,9 +10,9 @@ const defaults = {
 
 describe('layoutFor', () => {
   test.each([
-    '/d/files/p', '/d/tasks/view/today', '/d/messages/channel', '/dm/thread',
-    '/d/calendar/view', '/d/activity/view', '/d/workflows/view', '/d/trash/view',
-    '/d/members/all', '/d/settings/general', '/account/display',
+    '/d1/files/p', '/d1/tasks/view/today', '/d1/messages/channel', '/dm/thread',
+    '/d1/calendar/view', '/d1/activity/view', '/d1/workflows/view', '/d1/trash/view',
+    '/d1/members/all', '/d1/settings/general', '/account/display',
   ])('projects the same desktop and responsive placements for %s', (pathname) => {
     const stage = stageFor(pathname);
     const desktop = layoutFor(stage, defaults, { tier: 'desktop', rowWidth: 1368 });
@@ -30,7 +30,7 @@ describe('layoutFor', () => {
   });
 
   test('projects the authorized committed object and context-specific choices', () => {
-    const stage = stageFor('/d/agents');
+    const stage = stageFor('/d1/agents');
     const viewport = { tier: 'desktop', rowWidth: 1000 } as const;
     const choices = { ...defaults, collapsedSections: ['tasks'] as const, imagoClosed: true, sizes: { left: 480, imago: 720 } };
     const ground = layoutFor(stage, choices, viewport);
@@ -55,7 +55,7 @@ describe('layoutFor', () => {
   });
 
   test('keeps a phone document behind Ask and makes the drawer modal', () => {
-    const stage = stageFor('/d/files/p');
+    const stage = stageFor('/d1/files/p');
     const viewport = { tier: 'phone', rowWidth: 390 } as const;
     const asking = layoutFor(stage, { ...defaults, phoneAsking: true }, viewport);
     expect(asking.slots.object).toMatchObject({ placement: 'screen', interactive: false });

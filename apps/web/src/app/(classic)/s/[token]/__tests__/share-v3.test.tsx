@@ -69,7 +69,7 @@ describe('share links, Imago enabled (v3)', () => {
         'href',
         '/auth/signup?next=%2Fs%2Ftok',
       );
-      expect(screen.getByRole('link', { name: 'Not now' })).toHaveAttribute('href', '/dashboard');
+      expect(screen.getByRole('link', { name: 'Not now' })).toHaveAttribute('href', '/d');
     });
 
     it('Given drive link signed out, clicking Sign in to join should go to signin with next', () => {
@@ -101,7 +101,7 @@ describe('share links, Imago enabled (v3)', () => {
 
       render(<DriveShareAccept token="tok" info={DRIVE_INFO} />);
 
-      await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/dashboard/drive-123'));
+      await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/d/drive-123'));
     });
   });
 
@@ -136,7 +136,7 @@ describe('share links, Imago enabled (v3)', () => {
 
       render(<PageShareAccept token="tok" info={PAGE_INFO} />);
 
-      await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/dashboard/d9/p9'));
+      await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/d/d9/files/p9'));
     });
   });
 
@@ -148,7 +148,7 @@ describe('share links, Imago enabled (v3)', () => {
       render(element);
 
       expect(screen.getByRole('heading', { level: 1, name: 'This link is no longer valid' })).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Go to dashboard' })).toHaveAttribute('href', '/dashboard');
+      expect(screen.getByRole('link', { name: 'Go to dashboard' })).toHaveAttribute('href', '/d');
       expect(screen.getByTestId('auth-frame-brand')).toBeInTheDocument();
     });
   });
