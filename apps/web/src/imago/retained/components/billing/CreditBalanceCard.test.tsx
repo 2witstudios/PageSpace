@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { SWRConfig } from 'swr';
 import { beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import type { CreditBalance } from '@/imago/retained/hooks/useCreditBalance';
@@ -28,9 +29,9 @@ const balance = (overrides: Partial<CreditBalance> = {}): CreditBalance => ({
   ...overrides,
 });
 
-const text = (value: CreditBalance) => {
+const text = (value: CreditBalance, me: unknown = { accountType: 'human' }) => {
   state.balance = value;
-  return renderToStaticMarkup(<CreditBalanceCard />).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  return renderToStaticMarkup(<SWRConfig value={{ fallback: { '/api/auth/me': me } }}><CreditBalanceCard /></SWRConfig>).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 };
 
 beforeEach(() => {
@@ -104,6 +105,17 @@ describe('CreditBalanceCard', () => {
       should: 'offer to buy and upgrade only on the first, and name the owner on the second',
       actual: [/Buy credits/.test(own) && /Upgrade/.test(own), /buy|upgrade/i.test(owners), owners.includes('Billed to Grace Hopper')],
       expected: [true, false, true],
+    });
+  });
+
+  test('an unclaimed agent', () => {
+    const shown = text(balance({ subscriptionTier: 'free', spendable: 0, topup: { remaining: 0 }, billedTo: null }), { accountType: 'agent', agent: { ownerUserId: null } });
+
+    assert({
+      given: 'an AI agent no human pays for yet',
+      should: 'show its balance and offer nothing to buy: the server refuses its purchases',
+      actual: [shown.includes('0 credits'), /buy|upgrade/i.test(shown)],
+      expected: [true, false],
     });
   });
 

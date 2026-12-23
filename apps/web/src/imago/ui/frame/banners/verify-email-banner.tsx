@@ -5,7 +5,7 @@ import Link from '@/imago/routing/link';
 import useSWR from 'swr';
 import { toast } from 'sonner';
 import { useApiClient } from '@/imago/api/swr-provider';
-import { ME, profileFrom } from '../avatar-menu/avatar-menu';
+import { ME, profileFrom } from '../avatar-menu/profile';
 import { bannerActionClass } from './banner-slot.render';
 import { bannerPriority, type Banner } from './banner-registry';
 

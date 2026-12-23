@@ -40,7 +40,8 @@ vi.mock('@/imago/retained/stores/useSocketStore', () => ({
   useSocketStore: (select: (store: typeof live.store) => unknown) => select(live.store),
 }));
 
-const { AvatarMenu, ME, profileFrom } = await import('./avatar-menu');
+const { AvatarMenu } = await import('./avatar-menu');
+const { ME, profileFrom } = await import('./profile');
 
 const settle = (check: () => void): Promise<void> => act(() => vi.waitFor(check, { timeout: 1000, interval: 5 }));
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { profileFrom } from '../avatar-menu/avatar-menu';
+import { profileFrom } from '../avatar-menu/profile';
 
 // The real /api/auth/me handler answers here, so the profile is read from the body the server
 // sends and not from one a test made up. Only its session, user and agent reads are stand-ins.

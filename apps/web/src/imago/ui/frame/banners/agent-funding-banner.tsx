@@ -2,7 +2,7 @@
 
 import useSWR from 'swr';
 import Link from '@/imago/routing/link';
-import { ME, profileFrom } from '../avatar-menu/avatar-menu';
+import { ME, profileFrom } from '../avatar-menu/profile';
 import { ACCOUNT_PROFILE_PATH } from '../avatar-menu/avatar-menu.render';
 import { bannerActionClass } from './banner-slot.render';
 import { bannerPriority, type Banner } from './banner-registry';

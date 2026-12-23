@@ -1,5 +1,6 @@
 'use client';
 
+import useSWR from 'swr';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
@@ -8,6 +9,7 @@ import { BuyCreditsButton } from '@/imago/retained/components/billing/BuyCredits
 import { UpgradeTierButton } from '@/imago/retained/components/billing/UpgradeTierButton';
 import { creditBalanceCopy, formatWholeCredits } from '@/imago/retained/lib/subscription/credits';
 import { nextGrantOf } from '@/imago/lib/credits/next-grant';
+import { ME, profileFrom } from '@/imago/ui/frame/avatar-menu/profile';
 
 /**
  * Settings card showing the user's AI-credit balance: every spendable credit as
@@ -21,6 +23,7 @@ import { nextGrantOf } from '@/imago/lib/credits/next-grant';
 export function CreditBalanceCard() {
   const { showPurchases } = useBillingVisibility();
   const { balance, isLoading, isError } = useCreditBalance();
+  const { data: me } = useSWR<unknown>(ME);
 
   if (!isLoading && (!balance || !balance.billingEnabled)) {
     return null;
@@ -29,9 +32,11 @@ export function CreditBalanceCard() {
   const isFree = balance?.subscriptionTier === 'free';
   // The allowance less any debt, paid tiers only: the same promise the account menu makes.
   const nextGrant = nextGrantOf(balance);
-  // A claimed AI agent sees its owner's balance: it is told whose, and offered nothing to buy.
+  // An AI agent cannot pay, so it is offered nothing to buy. Claimed, the balance is its owner's,
+  // and it is told whose.
   const billedTo = balance?.billedTo ?? null;
-  const canPurchase = showPurchases && billedTo === null;
+  const isAgent = billedTo !== null || profileFrom(me).agent !== null;
+  const canPurchase = showPurchases && !isAgent;
   const copy = creditBalanceCopy({ isFree, canPurchase });
 
   return (
@@ -39,7 +44,7 @@ export function CreditBalanceCard() {
       title="Credit balance"
       description={copy.description}
       actions={
-        balance && billedTo === null ? (
+        balance && !isAgent ? (
           <div className="flex items-center gap-2">
             <UpgradeTierButton isFree={isFree} className="flex" />
             {canPurchase && <BuyCreditsButton variant="default" size="default" />}
