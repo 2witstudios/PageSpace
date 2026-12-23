@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { createElement } from 'react';
+import { createElement, createElement as h, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { mount as mountBare, unmountAll } from '@/imago/ui/test-support/dom';
+import { fakeRealtime } from '@/imago/ui/test-support/fake-realtime';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import type { TreePage } from '@/imago/retained/hooks/usePageTree';
 import { AgentPage } from './agent-page';
 
@@ -31,6 +33,8 @@ vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({
 
 const page = { id: 'a1', driveId: 'd1', title: 'Launch Agent', type: 'AI_CHAT' } as unknown as TreePage;
 const props = { page, driveId: 'd1', pageId: 'a1' };
+
+const mount = (node: ReactNode) => mountBare(h(RealtimeProvider, { client: fakeRealtime().client, children: node }));
 
 let scrolled: string[] = [];
 

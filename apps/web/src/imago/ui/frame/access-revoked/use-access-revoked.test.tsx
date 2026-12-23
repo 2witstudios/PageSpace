@@ -23,6 +23,7 @@ vi.mock('@/imago/retained/hooks/useDrive', () => ({
 }));
 
 const { useAccessRevoked } = await import('./use-access-revoked');
+const { useConversationMessagesStore } = await import('@/imago/retained/stores/useConversationMessagesStore');
 
 const DRIVES_BODY = [
   { id: 'home-1', name: 'Home', kind: 'HOME' },
@@ -167,11 +168,27 @@ describe('useAccessRevoked()', () => {
     });
   });
 
+  test('losing a shared conversation', async () => {
+    const messagesOf = (id: string) => useConversationMessagesStore.getState().getEntry(id).messages.length;
+    for (const id of ['c1', 'c2']) {
+      const store = useConversationMessagesStore.getState();
+      store.applyLoad(id, store.startLoad(id), [{ id: `${id}-m`, role: 'user', parts: [{ type: 'text', text: 'Hi' }] }]);
+    }
+    const view = open('/drive-1/files/page-1');
+    await view.revoke({ room: 'conv:c1', reason: 'conversation_unshared' });
+    assert({
+      given: 'a conversation its owner stopped sharing, open here',
+      should: 'say so, clear its messages, and keep the page and the other conversation',
+      actual: [messages(), messagesOf('c1'), messagesOf('c2'), places()],
+      expected: [['This conversation is no longer shared with you'], 0, 1, []],
+    });
+  });
+
   test('events with nothing for the shell to do', async () => {
     const view = open('/drive-1/files/page-1');
-    await view.revoke({ room: 'conv:c1', reason: 'conversation_unshared' }, null, 'nonsense', { room: 'x' });
+    await view.revoke({ room: 'page-1', reason: 'conversation_unshared' }, null, 'nonsense', { room: 'x' });
     assert({
-      given: 'an unshared conversation, which its chat handles, and malformed payloads',
+      given: 'malformed payloads',
       should: 'do nothing',
       actual: [messages(), places(), view.loaded().length],
       expected: [[], [], 5],

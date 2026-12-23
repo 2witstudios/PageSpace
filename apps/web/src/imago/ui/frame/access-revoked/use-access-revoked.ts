@@ -5,12 +5,17 @@ import { useSWRConfig, type Arguments } from 'swr';
 import { toast } from 'sonner';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { useSocketEvent } from '@/imago/realtime/realtime-provider';
+import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { useRouter } from '@/imago/routing/navigation';
+import { conversationRoom } from '@pagespace/lib/realtime/rooms';
 import { pageKey } from '../../files/page-object/page-object';
 import { DRIVES } from '../drives/drives';
 import type { Stage } from '../stage/stage';
 import { sectionPath } from '../tabs/tabs-model';
+
+/** What every conversation's room name starts with. */
+const CONVERSATION_ROOM = conversationRoom('');
 
 type Entry = Readonly<Record<string, unknown>>;
 
@@ -31,10 +36,11 @@ const say = (name: string | null, fallback: string, id: string) =>
   toast.error(`You no longer have access to ${name === null ? fallback : `“${name}”`}`, { id: `access-revoked:${id}` });
 
 /**
- * What the shell does when the viewer loses a drive or a page while it is open: says so, drops
- * what was loaded of it and leaves the screen that showed it. Realtime sends one
- * `access_revoked` per room the viewer was put out of, in any order, so one loss arrives
- * several times. An unshared conversation is its chat's to handle (useChannelStreamSocket).
+ * What the shell does when the viewer loses a drive, a page or a shared conversation: says so,
+ * drops what was loaded of it and leaves the screen that showed it. Realtime sends one
+ * `access_revoked` per room the viewer was put out of, in any order, so one loss arrives several
+ * times. For an unshared conversation the agent page goes back to a new chat itself, since only
+ * it knows which one it shows.
  */
 export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void {
   const router = useRouter();
@@ -88,8 +94,23 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
     }
   };
 
+  // Only its owner may read an unshared conversation (canAccessConversation), so there is nothing to check.
+  const loseConversation = (conversationId: string) => {
+    toast.error('This conversation is no longer shared with you', { id: `access-revoked:${conversationId}` });
+    const store = useConversationMessagesStore.getState();
+    if (store.hasEntry(conversationId)) {
+      store.applyLoad(conversationId, store.startLoad(conversationId), [], { hasMore: false, nextCursor: null });
+    }
+    void drop(conversationId);
+  };
+
   useSocketEvent('access_revoked', (payload: unknown) => {
     if (!isRecord(payload)) return;
+    const room = textOf(payload, 'room');
+    if (payload.reason === 'conversation_unshared') {
+      if (room?.startsWith(CONVERSATION_ROOM)) loseConversation(room.slice(CONVERSATION_ROOM.length));
+      return;
+    }
     const pageId = textOf(payload.metadata, 'pageId');
     if (payload.reason !== 'member_removed') {
       if (pageId !== null) void losePage(pageId);

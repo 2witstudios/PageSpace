@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { createElement } from 'react';
+import { createElement, createElement as h, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { click, mount as mountBare, unmountAll } from '@/imago/ui/test-support/dom';
+import { fakeRealtime } from '@/imago/ui/test-support/fake-realtime';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { getUiState } from '@/imago/ui/store/store';
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import type { TreePage } from '@/imago/retained/hooks/usePageTree';
@@ -72,7 +74,11 @@ vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({
   }),
 }));
 
+let realtime = fakeRealtime();
+const mount = (node: ReactNode) => mountBare(h(RealtimeProvider, { client: realtime.client, children: node }));
+
 beforeEach(() => {
+  realtime = fakeRealtime();
   window.history.replaceState(null, '', '/');
   useSettingsSubnavStore.setState({ open: true });
 });
@@ -182,6 +188,23 @@ describe('AgentPage', () => {
       should: 'mount the chat for this agent with no conversation selected',
       actual: { agent: chat?.getAttribute('data-agent'), conversation: chat?.getAttribute('data-conversation') },
       expected: { agent: 'a1', conversation: null },
+    });
+  });
+
+  test('an open conversation its owner stops sharing', () => {
+    const container = mount(createElement(AgentPage, props));
+    const shown = () => container.querySelector('[data-testid="retained-chat"]')?.getAttribute('data-conversation') ?? null;
+    click(tabs(container)[1]!);
+    click(Array.from(container.querySelectorAll<HTMLElement>('*')).filter((node) => node.textContent === 'What is still blocking the beta?').at(-1)!);
+    const opened = shown();
+    realtime.emit('access_revoked', { room: 'conv:c2', reason: 'conversation_unshared' });
+    const afterAnother = shown();
+    realtime.emit('access_revoked', { room: 'conv:c1', reason: 'conversation_unshared' });
+    assert({
+      given: 'another conversation unshared, then the open one',
+      should: 'keep the open conversation for the first, and return to a new chat for the second',
+      actual: [opened, afterAnother, shown()],
+      expected: ['c1', 'c1', null],
     });
   });
 
