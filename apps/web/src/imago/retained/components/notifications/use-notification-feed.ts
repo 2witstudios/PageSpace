@@ -48,6 +48,10 @@ export function useNotificationFeed() {
 
   const dismiss = async (id: string) => {
     await handleDeleteNotification(id);
+    // The store logs a failed delete and keeps the row.
+    if (useNotificationStore.getState().notifications.some((notification) => notification.id === id)) {
+      toast.error('Failed to dismiss the notification. Please try again.');
+    }
     revalidateCount();
   };
 

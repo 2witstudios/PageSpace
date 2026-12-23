@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
 import { db } from '@pagespace/db/db';
-import { eq } from '@pagespace/db/operators';
+import { and, eq } from '@pagespace/db/operators';
 import { orgSubscriptions, organizations } from '@pagespace/db/schema/organizations';
 import { notifications } from '@pagespace/db/schema/notifications';
 import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
@@ -46,6 +46,8 @@ const announce = async (notification: typeof notifications.$inferSelect): Promis
   });
   expect(sent.ok).toBe(true);
 };
+
+const unreadOf = (userId: string) => db.$count(notifications, and(eq(notifications.userId, userId), eq(notifications.isRead, false)));
 
 const bell = (page: Page, unread: number) =>
   page.getByRole('button', { name: unread > 0 ? `Notifications, ${unread} unread` : 'Notifications', exact: true });
@@ -125,14 +127,17 @@ test('an agent message carries the agent badge and opens its conversation, not t
   await expect(page.getByText('Something newer and unrelated.')).toHaveCount(0);
 });
 
-test('wallet, automation, email and terms notices open their own screens from the bell and from a push', async ({ page }) => {
+test('wallet, automation, email, page, connection and terms notices open their own screens from the bell and from a push', async ({ page }) => {
   const user = await person('Screen Opener');
   const drive = user.homeDriveId;
+  const shared = await factories.createPage(drive, { type: 'DOCUMENT', title: 'Shared plan' });
   const notices: readonly { row: Row; opens: string }[] = [
     { row: { type: 'WALLET_CAP_ALERT', title: 'Spending cap reached', driveId: drive, metadata: { walletId: 'w' } }, opens: imagoPath(drive, 'settings/wallet') },
     { row: { type: 'WALLET_DEBT', title: 'Your wallet is in debt', metadata: { walletId: 'w' } }, opens: '/imago/account/wallets' },
     { row: { type: 'AUTOMATION_SKIPPED', title: 'Automation skipped', driveId: drive, metadata: { reason: 'empty' } }, opens: imagoPath(drive, 'workflows/view') },
     { row: { type: 'EMAIL_VERIFICATION_REQUIRED', title: 'Verify your email', metadata: { email: 'reader@example.com' } }, opens: '/imago/account/account' },
+    { row: { type: 'PAGE_SHARED', title: 'A page was shared', driveId: drive, pageId: shared.id }, opens: imagoPath(drive, `files/${shared.id}`) },
+    { row: { type: 'CONNECTION_REQUEST', title: 'New connection request', metadata: { connectionId: 'c' } }, opens: '/imago/account/connections' },
     { row: { type: 'TOS_PRIVACY_UPDATED', title: 'Our terms changed', metadata: { documentUrl: '/terms' } }, opens: '/terms' },
   ];
   await notify(user.id, notices.map((notice) => notice.row));
@@ -140,10 +145,12 @@ test('wallet, automation, email and terms notices open their own screens from th
   await page.route('**/terms', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Terms</h1>' }));
   await signIn(page, user, imagoPath(drive));
 
-  for (const { row: { type, driveId, metadata }, opens } of notices) {
+  for (const [index, { row: { type, driveId, pageId, metadata }, opens }] of notices.entries()) {
     await openFromBell(page, user, type);
     await page.waitForURL(pathnameIs(opens));
-    await tapPush(page, user, { type, ...(driveId ? { driveId } : {}), ...(metadata as Record<string, unknown>) });
+    // Opening it marked it read, leaving Imago for the terms included.
+    await expect.poll(() => unreadOf(user.id)).toBe(notices.length - index - 1);
+    await tapPush(page, user, { type, ...(driveId ? { driveId } : {}), ...(pageId ? { pageId } : {}), ...(metadata as Record<string, unknown>) });
     await page.waitForURL(pathnameIs(opens));
   }
 });

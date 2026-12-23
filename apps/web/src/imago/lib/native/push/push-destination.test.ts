@@ -2,8 +2,8 @@ import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { resolvePushDestination } from './push-destination';
 
-const route = (href: string) => ({ kind: 'route', href });
-const page = (href: string) => ({ kind: 'page', href });
+const route = (href: string) => ({ kind: 'route' as const, href });
+const page = (href: string) => ({ kind: 'page' as const, href });
 
 describe('resolvePushDestination() in Imago', () => {
   test('each notification type lands on its Imago screen, not /dashboard', () => {
@@ -50,10 +50,10 @@ describe('resolvePushDestination() in Imago', () => {
 
   test('an off-site document link is not followed', () => {
     assert({
-      given: 'a terms update whose documentUrl names another origin',
+      given: 'terms updates whose documentUrl names another origin, one of them as browsers read a backslash',
       should: 'open Home rather than navigate the app to a URL from a push payload',
-      actual: resolvePushDestination({ type: 'TOS_PRIVACY_UPDATED', documentUrl: 'https://evil.example/terms' }),
-      expected: route('/'),
+      actual: ['https://evil.example/terms', '//evil.example/terms', '/\\evil.example/terms'].map((documentUrl) => resolvePushDestination({ type: 'TOS_PRIVACY_UPDATED', documentUrl })),
+      expected: [route('/'), route('/'), route('/')],
     });
   });
 

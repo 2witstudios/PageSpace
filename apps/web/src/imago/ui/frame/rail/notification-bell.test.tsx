@@ -175,6 +175,23 @@ describe('NotificationBell', () => {
     assert({ given: 'a row dismissed in the bell', should: 'delete it', actual: del.mock.calls.map(([url]) => url), expected: ['/api/notifications/m1'] });
   });
 
+  test('dismissing a row that fails', async () => {
+    served = [note('m1', 'MENTION')];
+    del.mockRejectedValueOnce(new Error('offline'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dialog = await openBell();
+    act(() => button(dialog, 'Dismiss notification')?.click());
+    await settle(() => {
+      if (toastError.mock.calls.length === 0) throw new Error('nothing said');
+    });
+    assert({
+      given: 'a row dismissed while the server cannot be reached',
+      should: 'say so and keep the row',
+      actual: [toastError.mock.calls, dialog.querySelectorAll('article').length],
+      expected: [[['Failed to dismiss the notification. Please try again.']], 1],
+    });
+  });
+
   test('accepting a request that fails', async () => {
     served = [note('r1', 'CONNECTION_REQUEST', { metadata: { connectionId: 'c1', senderId: 's1' } })];
     patch.mockRejectedValue(new Error('offline'));

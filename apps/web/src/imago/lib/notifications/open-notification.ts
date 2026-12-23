@@ -18,10 +18,12 @@ export const useOpenNotification = (): ((notification: StoredNotification) => bo
   const markRead = useNotificationStore((state) => state.handleNotificationRead);
   return useCallback((notification) => {
     const current = useNotificationStore.getState().notifications.find(({ id }) => id === notification.id) ?? notification;
-    if (!current.isRead) void markRead(notification.id).then(() => mutate(NOTIFICATION_COUNT));
+    const read = current.isRead ? Promise.resolve() : markRead(notification.id).then(() => void mutate(NOTIFICATION_COUNT));
     const destination = notificationDestination(notification);
     if (destination === null) return false;
-    openDestination(destination, router);
+    // A page outside Imago replaces this document, which would drop a request still on its way.
+    if (destination.kind === 'page') void read.then(() => openDestination(destination, router));
+    else openDestination(destination, router);
     return true;
   }, [markRead, mutate, router]);
 };

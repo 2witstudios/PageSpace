@@ -120,21 +120,21 @@ export function OrgBillingBanner({ orgId, orgName, notice, onReactivated, classN
               </span>
             ) : null}
             {showBilling ? (
-            <div className="mt-1.5 flex flex-wrap gap-2">
-              {needsSupport ? (
-                <Button size="sm" onClick={() => setSupportOpen(true)}>
-                  Contact support
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {needsSupport ? (
+                  <Button size="sm" onClick={() => setSupportOpen(true)}>
+                    Contact support
+                  </Button>
+                ) : activationPending ? null : (
+                  <Button size="sm" onClick={() => void reactivate()} disabled={busy}>
+                    {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                    Reactivate
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" onClick={() => void goToOrgBillingPortal(orgId)}>
+                  Billing portal
                 </Button>
-              ) : activationPending ? null : (
-                <Button size="sm" onClick={() => void reactivate()} disabled={busy}>
-                  {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-                  Reactivate
-                </Button>
-              )}
-              <Button size="sm" variant="ghost" onClick={() => void goToOrgBillingPortal(orgId)}>
-                Billing portal
-              </Button>
-            </div>
+              </div>
             ) : (
               <span className="text-xs text-foreground/80">Organization billing isn&apos;t managed in this app.</span>
             )}
