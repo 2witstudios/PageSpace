@@ -10,10 +10,13 @@ import { membersPaths } from './members-api';
 
 vi.mock('@/imago/realtime/realtime-provider', () => ({ useSocketEvent: () => undefined }));
 
+const joining = vi.hoisted(() => ({ requests: [] as { id: string }[] }));
+vi.mock('@/imago/retained/components/members/useDriveJoinRequests', () => ({ useDriveJoinRequests: () => joining }));
+
 const nav = vi.hoisted(() => ({ pathname: '/d1/members' }));
 vi.mock('@/imago/routing/navigation', () => ({ usePathname: () => nav.pathname }));
 
-afterEach(unmountAll);
+afterEach(() => { unmountAll(); joining.requests = []; });
 
 const D = 'd1';
 
@@ -85,6 +88,20 @@ describe('MembersPane', () => {
           { label: 'Invite links', count: '1', href: '/d1/members/all#links' },
         ],
       },
+    });
+  });
+
+  test('people waiting to join lead the list', async () => {
+    joining.requests = [{ id: 'jr1' }, { id: 'jr2' }];
+    const { container } = show(fullRoutes());
+    await settle(() => {
+      if (rows(container).length === 0) throw new Error('not yet');
+    });
+    assert({
+      given: 'two join requests the viewer may answer',
+      should: 'put them first, jumping to where they are answered',
+      actual: rows(container)[0],
+      expected: { label: 'Join requests', count: '2', href: '/d1/members/all#join-requests' },
     });
   });
 

@@ -1,0 +1,1 @@
+- **Answer drive join requests again.** When someone asks to join a Restricted organization drive, its lead and the organization's Owner and Admins see **Join requests** in the drive's Members list, with a count, and approve or decline each one on the Members screen.

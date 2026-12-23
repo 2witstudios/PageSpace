@@ -3,6 +3,7 @@
 import { useParams } from '@/imago/retained-adapters/navigation';
 import { useEffect } from 'react';
 import { DriveMembers } from '@/imago/retained/components/members/DriveMembers';
+import { DriveJoinRequests } from '@/imago/retained/components/members/DriveJoinRequests';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { Skeleton } from '@/imago/retained/components/ui/skeleton';
 
@@ -49,6 +50,7 @@ export default function MembersPage() {
           </p>
         </div>
 
+        <DriveJoinRequests drive={drive} />
         <DriveMembers driveId={driveId} driveKind={drive.kind} />
       </div>
     </div>
