@@ -20,6 +20,14 @@ vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push }), useS
 
 // TaskObject's list branch is a dispatch boundary; the reused list's writes are covered by the live port suite.
 vi.mock('@/imago/ui/files/page-view/page-view', () => ({ PageView: () => <><h2>Launch</h2><ul aria-label="Launch tasks" /></> }));
+const VIEW = 'POST /api/pages/page-p/view';
+
+/** fakeWeb whose `writes` are the viewer's edits: opening a task also records its view. */
+const taskWeb = (routes: Record<string, FakeRoute>) => {
+  const web = fakeWeb(routes);
+  return { ...web, writes: () => web.writes().filter(({ method, url }) => !(method === 'POST' && url.endsWith('/view'))) };
+};
+
 const DRIVE = 'GET /api/drives/d1/pages?ls=true&recursive=true';
 
 const people: Readonly<Record<string, { readonly type: 'user' | 'agent'; readonly name: string }>> = {
@@ -114,6 +122,7 @@ const server = (overrides: Record<string, FakeRoute> = {}) => {
     'PATCH /api/pages/l1/tasks/p': patch('l1', 'p'),
     'PATCH /api/pages/l1/tasks/z': patch('l1', 'z'),
     'PATCH /api/pages/page-p/tasks/a': patch('page-p', 'a'),
+    [VIEW]: () => Response.json({ success: true }),
     'POST /api/pages/page-p/tasks': ({ body }) => {
       const created = taskItem('b', { title: (body as { title: string }).title, position: 1 });
       lists['page-p'] = [...(lists['page-p'] ?? []), created];
@@ -229,7 +238,7 @@ const openAssignees = async (root: ParentNode, waitFor: string): Promise<void> =
 };
 
 const openTask = async (routes: Record<string, FakeRoute> = server(), withTree = false, title = 'Plan launch') => {
-  const web = fakeWeb(routes);
+  const web = taskWeb(routes);
   const container = mount(
     <ImagoSWRProvider client={web.client}>
       <div data-detail="">
@@ -318,6 +327,16 @@ describe('TaskObject: a task', () => {
       should: 'link to its own detail in the same drive',
       actual: detail.querySelector('[aria-label="Subtasks"] a[data-title]')?.getAttribute('href'),
       expected: '/d1/tasks/page-a',
+    });
+  });
+
+  test('its view (IMX-3.20)', async () => {
+    const { web } = await openTask();
+    assert({
+      given: 'a task opened',
+      should: 'record one view of its page, so it reaches Recents',
+      actual: web.count(VIEW),
+      expected: 1,
     });
   });
 
@@ -704,7 +723,7 @@ describe('TaskObject: the description', () => {
   });
 
   test('content that fails to load', async () => {
-    const web = fakeWeb(
+    const web = taskWeb(
       server({ 'GET /api/pages/page-p': () => Response.json({ error: 'nope' }, { status: 500 }) }),
     );
     const container = mount(
@@ -778,14 +797,16 @@ describe('TaskObject: who may edit the description', () => {
 });
 
 describe('TaskObject: what the id names', () => {
-  const mountId = (pageId: string, routes: Record<string, FakeRoute>) => {
-    const web = fakeWeb(routes);
-    return mount(
+  const mountWeb = (pageId: string, routes: Record<string, FakeRoute>) => {
+    const web = taskWeb(routes);
+    const container = mount(
       <ImagoSWRProvider client={web.client}>
         <TaskObject driveId="d1" pageId={pageId} viewerId="u-1" live={false} />
       </ImagoSWRProvider>,
     );
+    return { web, container };
   };
+  const mountId = (pageId: string, routes: Record<string, FakeRoute>) => mountWeb(pageId, routes).container;
 
   test('a list', async () => {
     const container = mountId('l1', server());
@@ -853,7 +874,7 @@ describe('TaskObject: what the id names', () => {
   });
 
   test('a task gone from its list', async () => {
-    const container = mountId('page-p', {
+    const { web, container } = mountWeb('page-p', {
       ...server(),
       'GET /api/pages/l1/tasks?limit=200&offset=0': () => Response.json(taskListResponse([])),
     });
@@ -862,9 +883,9 @@ describe('TaskObject: what the id names', () => {
     });
     assert({
       given: 'a task page its list no longer holds',
-      should: 'draw the not-found object',
-      actual: notFound(container),
-      expected: ['Task not found', '/d1/tasks', 'Back to Tasks'],
+      should: 'draw the not-found object and record no view',
+      actual: [...notFound(container), web.count(VIEW)],
+      expected: ['Task not found', '/d1/tasks', 'Back to Tasks', 0],
     });
   });
 
