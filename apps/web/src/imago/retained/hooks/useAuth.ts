@@ -5,6 +5,7 @@ import { useRouter } from '@/imago/retained-adapters/navigation';
 import { useAuthStore, authStoreHelpers } from '@/stores/useAuthStore';
 import { useTokenRefresh } from './useTokenRefresh';
 import { purgePendingSetups } from '@/lib/orgs/pending-setup';
+import { forgetOpenTabs } from '@/lib/auth/session-end';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 import { post, clearSessionCache } from '@/lib/auth/auth-fetch';
 import { setAppNavigator } from '@/lib/navigation/app-navigator';
@@ -151,6 +152,7 @@ export function useAuth(): {
 
       useOrgReauthStore.getState().dismiss();
       endSession();
+      forgetOpenTabs();
       router.push('/auth/signin');
     }
   }, [endSession, router]);

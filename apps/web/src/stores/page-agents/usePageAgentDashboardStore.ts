@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createId } from '@paralleldrive/cuid2';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { onPersonChange, onSessionEnd, sessionGuard } from '@/lib/auth/session-end';
 import {
   createAgentConversation,
   fetchMostRecentAgentConversation,
@@ -59,6 +60,9 @@ interface AgentState {
 }
 
 const IDLE_IDENTITY: ConversationIdentityState = { status: 'idle' };
+
+/** Whether a view asked for the selection to be restored: it asks once, when it mounts. */
+let restoreAsked = false;
 
 export const usePageAgentDashboardStore = create<AgentState>()((set, get) => {
   // Every conversation-identity transition funnels through the shared pure
@@ -149,6 +153,8 @@ export const usePageAgentDashboardStore = create<AgentState>()((set, get) => {
     // Don't re-initialize if already done
     if (get().isInitialized) return;
 
+    restoreAsked = true;
+    const sameSession = sessionGuard();
     try {
       const urlParams = new URLSearchParams(window.location.search);
       const rawAgentId = urlParams.get('agent');
@@ -163,6 +169,7 @@ export const usePageAgentDashboardStore = create<AgentState>()((set, get) => {
         const agentsResponse = await fetchWithAuth('/api/ai/page-agents/multi-drive?groupByDrive=true');
         if (agentsResponse.ok) {
           const agentsData = await agentsResponse.json();
+          if (!sameSession()) return;
           const allAgents = agentsData.agentsByDrive?.flatMap((d: { agents: unknown[] }) => d.agents) || [];
           const agent = allAgents.find((a: { id: string }) => a.id === agentId);
 
@@ -195,10 +202,10 @@ export const usePageAgentDashboardStore = create<AgentState>()((set, get) => {
       }
 
       // No agent selected
-      set({ isInitialized: true });
+      if (sameSession()) set({ isInitialized: true });
     } catch (error) {
       console.error('Failed to initialize agent selection:', error);
-      set({ isInitialized: true });
+      if (sameSession()) set({ isInitialized: true });
     }
   },
 
@@ -363,3 +370,22 @@ export const usePageAgentDashboardStore = create<AgentState>()((set, get) => {
 //
 // This store now keeps only what it is actually for: agent selection, conversation identity,
 // and the active tab.
+
+const forgetSelection = () => {
+  usePageAgentDashboardStore.setState({
+    selectedAgent: null,
+    isInitialized: false,
+    identity: IDLE_IDENTITY,
+    conversationId: null,
+    isConversationLoading: false,
+    conversationAgentId: null,
+  });
+};
+onSessionEnd(() => {
+  forgetSelection();
+  restoreAsked = false;
+});
+onPersonChange(() => {
+  forgetSelection();
+  if (restoreAsked) void usePageAgentDashboardStore.getState().initializeFromUrlOrCookie();
+});

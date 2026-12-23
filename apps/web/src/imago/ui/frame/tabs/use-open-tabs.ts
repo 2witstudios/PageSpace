@@ -122,6 +122,15 @@ export function useOpenTabs(stage: Stage, driveKey: string): OpenTabs & TabArran
     });
   }, [key, address]);
 
+  // The tabs were just emptied (above), and the address has not changed: open its tab again.
+  useEffect(
+    () =>
+      onPersonChange(() => {
+        dispatch(transactions.syncTabs, { key, stored: null, path: address, id: createTabId(), pop: false });
+      }),
+    [key, address],
+  );
+
   useEffect(() => {
     if (loadedKey === key) storage.write(key, serializeTabs({ tabs, active: activeId }));
   }, [tabs, activeId, loadedKey, key]);

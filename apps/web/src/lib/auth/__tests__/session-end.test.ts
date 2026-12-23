@@ -10,6 +10,9 @@ import { useFavorites as useRetainedFavorites } from '@/imago/retained/hooks/use
 import { useSidebarAgentStore } from '@/hooks/page-agents/usePageAgentSidebarState';
 import { useSidebarAgentStore as useRetainedSidebarAgentStore } from '@/imago/retained/hooks/page-agents/usePageAgentSidebarState';
 import { signOut } from '@/imago/lib/auth/sign-out';
+import { onPersonChange, onSessionEnd, runPersonChange, runSessionEnd } from '@/lib/auth/session-end';
+import { usePageAgentDashboardStore } from '@/stores/page-agents/usePageAgentDashboardStore';
+import { usePageAgentDashboardStore as useRetainedDashboardStore } from '@/imago/retained/stores/page-agents/usePageAgentDashboardStore';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useHotkeyStore } from '@/stores/useHotkeyStore';
 import { useMCPStore } from '@/stores/useMCPStore';
@@ -222,6 +225,59 @@ describe('when a session ends', () => {
     await second;
     expect(useAuthStore.getState()).toMatchObject({ user: { id: 'u2' }, isAuthenticated: true, isLoading: false });
   });
+
+  it('should run every reset and finish, although one of them throws', () => {
+    const later = vi.fn();
+    const stop = [onSessionEnd(() => { throw new Error('broken store'); }), onSessionEnd(later)];
+    localStorage.setItem('drive-storage', 'Plans');
+    expect(runSessionEnd).not.toThrow();
+    expect(later).toHaveBeenCalledTimes(1);
+    expect(stored()).not.toContain('Plans');
+    for (const take of stop) take();
+    runSessionEnd();
+    expect(later).toHaveBeenCalledTimes(1);
+  });
+
+  it('should reset the stores when the server refuses the session for good', async () => {
+    useDriveStore.setState({ drives: DRIVES });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 401 } as never);
+    await useAuthStore.getState().loadSession(true);
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(useDriveStore.getState().drives).toEqual([]);
+  });
+
+  it('should leave the next session alone when the desktop app answers late that nothing is stored', async () => {
+    let answer!: (session: null) => void;
+    const getSession = vi.fn(() => new Promise<null>((resolve) => { answer = resolve; }));
+    vi.stubGlobal('electron', { isDesktop: true, auth: { getSessionToken: async () => null, getSession } });
+    const late = useAuthStore.getState().loadSession(true);
+    await vi.waitFor(() => expect(getSession).toHaveBeenCalled());
+    endSession();
+    useAuthStore.getState().setUser({ id: 'u2', name: 'Second', email: null });
+    answer(null);
+    await late;
+    vi.unstubAllGlobals();
+    expect(useAuthStore.getState()).toMatchObject({ user: { id: 'u2' }, isAuthenticated: true });
+  });
+
+  it.each([['classic', usePageAgentDashboardStore], ['Imago', useRetainedDashboardStore]])(
+    "should forget the %s dashboard's agent and conversation, and drop one still being restored",
+    async (_name, store) => {
+      store.setState({ selectedAgent: { id: 'a1', title: 'Plans agent', driveId: 'd1', driveName: 'Plans' }, conversationId: 'c1', conversationAgentId: 'a1', isInitialized: true });
+      endSession();
+      expect(store.getState()).toMatchObject({ selectedAgent: null, conversationId: null, conversationAgentId: null, isInitialized: false });
+
+      const { response, answer } = answerLater();
+      api.fetchWithAuth.mockReturnValue(response);
+      window.history.replaceState({}, '', '/dashboard?agent=a1');
+      const restoring = store.getState().initializeFromUrlOrCookie();
+      endSession();
+      answer({ agentsByDrive: [{ agents: [{ id: 'a1', title: 'Plans agent', driveId: 'd1', driveName: 'Plans' }] }] });
+      await restoring;
+      window.history.replaceState({}, '', '/');
+      expect(store.getState()).toMatchObject({ selectedAgent: null, isInitialized: false });
+    },
+  );
 });
 
 describe('when a different person signs in to the same page', () => {
@@ -250,5 +306,50 @@ describe('when a different person signs in to the same page', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'u1', name: 'First' }) } as never);
     await useAuthStore.getState().loadSession(true);
     expect(useTabsStore.getState().tabs).toHaveLength(1);
+  });
+
+  it('should also reset when another browser tab stored the new account first', async () => {
+    localStorage.setItem('ps-last-user-id', 'u2');
+    useAuthStore.getState().setUser({ id: 'u1', name: 'First', email: null });
+    useTabsStore.getState().createTab({ path: '/dashboard/d1' });
+    api.fetchWithAuth.mockResolvedValue({ ok: true, json: async () => [] });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'u2', name: 'Second' }) } as never);
+    await useAuthStore.getState().loadSession(true);
+    expect(useTabsStore.getState().tabs).toEqual([]);
+    expect(useAuthStore.getState().user?.id).toBe('u2');
+  });
+
+  it('should keep the current drive, which follows the address', () => {
+    api.fetchWithAuth.mockResolvedValue({ ok: true, json: async () => [] });
+    useDriveStore.setState({ drives: DRIVES, currentDriveId: 'd2' });
+    runPersonChange();
+    expect(useDriveStore.getState()).toMatchObject({ drives: [], currentDriveId: 'd2' });
+  });
+
+  it.each([['classic', useFavorites], ['Imago', useRetainedFavorites]])('should drop %s favorites asked for before the change', async (_name, store) => {
+    const { response, answer } = answerLater();
+    api.fetchWithAuth.mockReturnValue(response);
+    const reading = store.getState().fetchFavorites();
+    runPersonChange();
+    answer({ favorites: [FAVORITE] });
+    await reading;
+    expect(store.getState()).toMatchObject({ favorites: [], isSynced: false, isLoading: false });
+  });
+
+  it("should restore the dashboard's agent again when a view had asked for it", async () => {
+    api.fetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({ agentsByDrive: [{ agents: [{ id: 'a2', title: 'Second agent' }] }] }) });
+    window.history.replaceState({}, '', '/dashboard?agent=a2');
+    const restoring = usePageAgentDashboardStore.getState().initializeFromUrlOrCookie();
+    runPersonChange();
+    await restoring;
+    await vi.waitFor(() => expect(usePageAgentDashboardStore.getState()).toMatchObject({ selectedAgent: { id: 'a2' }, isInitialized: true }));
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('should stop calling a reset that was taken back', () => {
+    const reset = vi.fn();
+    onPersonChange(reset)();
+    runPersonChange();
+    expect(reset).not.toHaveBeenCalled();
   });
 });

@@ -4,6 +4,7 @@ import { useEffect, useCallback, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, authStoreHelpers } from '@/stores/useAuthStore';
 import { purgePendingSetups } from '@/lib/orgs/pending-setup';
+import { forgetOpenTabs } from '@/lib/auth/session-end';
 import { useTokenRefresh } from './useTokenRefresh';
 import { post, clearSessionCache } from '@/lib/auth/auth-fetch';
 import { setAppNavigator } from '@/lib/navigation/app-navigator';
@@ -152,6 +153,7 @@ export function useAuth(): {
       }
 
       endSession();
+      forgetOpenTabs();
       router.push('/auth/signin');
     }
   }, [endSession, router]);

@@ -344,6 +344,7 @@ export const useAuthStore = create<AuthState>()(
               // This handles app startup when session has expired but device token is valid
               if (!sessionToken) {
                 const storedSession = await window.electron.auth.getSession();
+                if (!sameSession()) return;
                 if (storedSession?.deviceToken) {
                   console.log('[AUTH_STORE] No session token, attempting device refresh');
                   const { refreshAuthSession } = await import('@/lib/auth/auth-fetch');
@@ -354,6 +355,7 @@ export const useAuthStore = create<AuthState>()(
                     // Device token invalid or refresh failed
                     if (refreshResult.shouldLogout) {
                       console.log('[AUTH_STORE] Device token invalid - user must login');
+                      runSessionEnd();
                       set({
                         user: null,
                         isAuthenticated: false,
@@ -375,6 +377,7 @@ export const useAuthStore = create<AuthState>()(
                   // Refresh succeeded - get the new session token
                   console.log('[AUTH_STORE] Device refresh succeeded, continuing with auth check');
                   const newSessionToken = await window.electron.auth.getSessionToken();
+                  if (!sameSession()) return;
                   if (newSessionToken) {
                     headers['Authorization'] = `Bearer ${newSessionToken}`;
                     // Pre-warm auth-fetch cache so subsequent fetchWithAuth calls skip IPC
@@ -384,6 +387,7 @@ export const useAuthStore = create<AuthState>()(
                 } else {
                   // No device token either - not logged in
                   console.log('[AUTH_STORE] No session or device token - user not logged in');
+                  runSessionEnd();
                   set({
                     user: null,
                     isAuthenticated: false,
@@ -409,6 +413,7 @@ export const useAuthStore = create<AuthState>()(
                 // below, which asks the server instead of guessing.
                 console.error('[AUTH_STORE] Secure-store read failed during session load', error);
               }
+              if (!sameSession()) return;
 
               if (sessionToken) {
                 headers['Authorization'] = `Bearer ${sessionToken}`;
@@ -440,9 +445,10 @@ export const useAuthStore = create<AuthState>()(
               // Clear persisted stores if a different user is now authenticated
               const { clearStoresIfUserChanged } = await import('@/lib/auth/clear-user-stores');
               if (!sameSession()) return;
-              if (clearStoresIfUserChanged(userData.id)) runPersonChange();
-
               const currentUser = get().user;
+              // Another browser tab may have stored the new id already, so what this page last showed counts too.
+              const storedChange = clearStoresIfUserChanged(userData.id);
+              if (storedChange || (currentUser && currentUser.id !== userData.id)) runPersonChange();
 
               // Check if user data actually changed (prevent unnecessary re-renders)
               const hasChanged = !currentUser ||
@@ -508,6 +514,7 @@ export const useAuthStore = create<AuthState>()(
                 }
 
                 console.log('[AUTH_STORE] Authentication token invalid, user must re-authenticate');
+                runSessionEnd();
                 // Set permanent failure flag to break rehydration loop
                 set({
                   user: null,
@@ -545,6 +552,7 @@ export const useAuthStore = create<AuthState>()(
                   // Definitive failure - matches desktop behavior (line 434-441)
                   // CRITICAL: authFailedPermanently survives page reload and breaks the loop
                   console.log('[AUTH_STORE] Web auth recovery failed - user must login');
+                  runSessionEnd();
                   set({
                     user: null,
                     isAuthenticated: false,
@@ -565,6 +573,7 @@ export const useAuthStore = create<AuthState>()(
               }
 
               // Unauthorized - clear user and record failure
+              runSessionEnd();
               set({
                 user: null,
                 isAuthenticated: false,

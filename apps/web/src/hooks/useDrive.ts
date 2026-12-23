@@ -115,7 +115,9 @@ export const useDriveStore = create<DriveState>()(
 
 onSessionEnd(() => useDriveStore.getState().reset());
 onPersonChange(() => {
-  const { withTrash, reset, fetchDrives } = useDriveStore.getState();
+  const { withTrash, currentDriveId, reset, fetchDrives, setCurrentDrive } = useDriveStore.getState();
   reset();
+  // The current drive follows the address, which has not changed.
+  setCurrentDrive(currentDriveId);
   void fetchDrives(withTrash, true);
 });

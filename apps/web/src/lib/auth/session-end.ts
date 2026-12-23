@@ -11,17 +11,34 @@ const TAB_PREFIXES = ['imago:tabs:'] as const;
 
 const sessionResets = new Set<() => void>();
 const personResets = new Set<() => void>();
-let ended = 0;
+/** Goes up whenever the session ends or its person changes. */
+let turn = 0;
 
-/** Runs whenever a session ends, a session that expired included. */
-export function onSessionEnd(reset: () => void): void {
+/** Runs whenever a session ends, a session that expired included. Answers a function that takes it back. */
+export function onSessionEnd(reset: () => void): () => void {
   sessionResets.add(reset);
+  return () => void sessionResets.delete(reset);
 }
 
-/** Runs when someone else signs in to this page. For what the same person should find again after an expiry. */
-export function onPersonChange(reset: () => void): void {
+/**
+ * Runs when someone else signs in to this page. For what the same person should find again after an expiry.
+ * On a fresh page this comes after the first effects: a reset that empties what an effect filled must fill it again.
+ */
+export function onPersonChange(reset: () => void): () => void {
   personResets.add(reset);
+  return () => void personResets.delete(reset);
 }
+
+/** One reset that throws must not stop the others, or the sign-out that called them. */
+const runAll = (resets: ReadonlySet<() => void>) => {
+  for (const reset of resets) {
+    try {
+      reset();
+    } catch (error) {
+      console.error('Failed to reset a store', error);
+    }
+  }
+};
 
 const removeFromStorage = (keys: readonly string[], prefixes: readonly string[] = []) => {
   try {
@@ -34,13 +51,14 @@ const removeFromStorage = (keys: readonly string[], prefixes: readonly string[] 
 };
 
 export function runSessionEnd(): void {
-  ended += 1;
-  for (const reset of sessionResets) reset();
+  turn += 1;
+  runAll(sessionResets);
   removeFromStorage(LIST_KEYS);
 }
 
 export function runPersonChange(): void {
-  for (const reset of personResets) reset();
+  turn += 1;
+  runAll(personResets);
 }
 
 /** Signing out closes the open tabs too; an expired session keeps them for whoever comes back. */
@@ -53,6 +71,6 @@ export function forgetOpenTabs(): void {
  * When it isn't, the response must not be written to a store.
  */
 export function sessionGuard(): () => boolean {
-  const startedIn = ended;
-  return () => ended === startedIn;
+  const startedIn = turn;
+  return () => turn === startedIn;
 }
