@@ -295,7 +295,7 @@ export async function executePageWebhookTrigger(
 
     logger.error('Page webhook trigger execution failed', {
       triggerId: trigger.id,
-      error: errorMessage,
+      ...errorLogFields(error),
       durationMs,
     });
 

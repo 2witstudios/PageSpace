@@ -12,7 +12,7 @@ import {
   upsertCalendarTriggerWorkflowInTx,
   validateCalendarAgentTrigger,
 } from '@/lib/workflows/calendar-trigger-helpers';
-import { agentTriggerBaseSchema } from '@/lib/workflows/agent-trigger-shared';
+import { AgentTriggerInputError, agentTriggerBaseSchema } from '@/lib/workflows/agent-trigger-shared';
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { getAllMemberUserIdsForEvent, shareEventWithDrive, unshareEventFromDrive } from '@pagespace/lib/services/calendar-event-drive-service';
@@ -544,10 +544,8 @@ export const calendarWriteTools = {
               agentTrigger,
             });
           } catch (err) {
-            return {
-              success: false,
-              error: err instanceof Error ? err.message : 'Invalid agent trigger',
-            };
+            if (!(err instanceof AgentTriggerInputError)) throw err;
+            return { success: false, error: err.message };
           }
         }
 

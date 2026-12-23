@@ -36,6 +36,7 @@ describe('runErrorText', () => {
     expect(runErrorText('error', 'Agent page is in trash')).toBe('Its agent is in the trash.');
     expect(runErrorText('error', 'Agent page not found')).toBe('Its agent no longer exists.');
     expect(runErrorText('error', 'Workflow has ai steps but no effective agent page')).toBe('It has a step for an agent, but no agent is chosen.');
+    expect(runErrorText('error', 'step 2 (ai): ai step has no agentPageId (step or workflow)')).toBe("Step 2 didn't finish. It has a step for an agent, but no agent is chosen.");
     expect(runErrorText('error', 'Workflow run timed out (stuck in running state)')).toBe('It took too long and was stopped.');
     expect(runErrorText('error', MODEL_ENTITLEMENT_MESSAGES.subscription_required)).toBe(MODEL_ENTITLEMENT_MESSAGES.subscription_required);
     expect(runErrorText('error', 'toString')).toBe(FAILED);

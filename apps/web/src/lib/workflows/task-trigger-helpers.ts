@@ -7,7 +7,7 @@ import { executeWorkflow, type WorkflowExecutionInput } from './workflow-executo
 import { creditAdmission } from './workflow-credit-gate';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
-import { validateAgentTrigger, type AgentTriggerPayload } from './agent-trigger-shared';
+import { AgentTriggerInputError, validateAgentTrigger, type AgentTriggerPayload } from './agent-trigger-shared';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 
 export interface AgentTriggerInput extends AgentTriggerPayload {
@@ -81,7 +81,7 @@ export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflo
   const triggerType = agentTrigger.triggerType;
 
   if (triggerType === 'due_date' && !dueDate) {
-    throw new Error('Due date is required for due_date triggers');
+    throw new AgentTriggerInputError('Due date is required for due_date triggers');
   }
 
   await validateAgentTrigger(database, {
@@ -340,7 +340,7 @@ export async function fireCompletionTrigger(taskId: string): Promise<void> {
         triggerId: completionTrigger.id,
         workflowId: workflow.id,
         taskItemId: taskId,
-        error: errorMsg,
+        ...errorLogFields(err),
       });
       try {
         await db.update(taskTriggers).set({

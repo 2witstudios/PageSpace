@@ -11,8 +11,8 @@ import { taskTriggers } from '@pagespace/db/schema/task-triggers';
 import { createTaskTriggerWorkflow } from '@/lib/workflows/task-trigger-helpers';
 import { broadcastTaskEvent } from '@/lib/websocket';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { isDatabaseError } from '@pagespace/lib/logging/db-error-redaction';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { publicTrigger } from '@/lib/workflows/run-error-text';
@@ -189,10 +189,12 @@ export async function PUT(request: Request, context: { params: Promise<{ taskId:
       timezone,
     });
   } catch (err) {
-    logger.warn('Failed to upsert task trigger', { taskId, ...errorLogFields(err) });
-    if (isDatabaseError(err)) return NextResponse.json({ error: 'Failed to save trigger' }, { status: 500 });
-    const message = err instanceof Error ? err.message : 'Failed to save trigger';
-    return NextResponse.json({ error: message }, { status: 400 });
+    if (!(err instanceof AgentTriggerInputError)) {
+      logger.error('Failed to upsert task trigger', { taskId, ...errorLogFields(err) });
+      return NextResponse.json({ error: 'Failed to save trigger' }, { status: 500 });
+    }
+    logger.warn('Task trigger refused', { taskId, error: err.message });
+    return NextResponse.json({ error: err.message }, { status: 400 });
   }
 
   const triggerType = parsed.data.triggerType;

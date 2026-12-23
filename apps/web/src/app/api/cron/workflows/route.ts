@@ -159,7 +159,7 @@ export async function POST(req: Request) {
           totalAttempted++;
           const workflow = batch[j];
           const errorMsg = errorLogFields(settled.reason).error;
-          loggers.api.error(`Workflow cron: Failed for workflow ${workflow.id}`, { error: errorMsg });
+          loggers.api.error(`Workflow cron: Failed for workflow ${workflow.id}`, errorLogFields(settled.reason));
           errors.push(`${workflow.name}: ${errorMsg}`);
           // Best-effort schedule advance after a fire-or-advance crash —
           // if this also fails we just log; the next sweep will catch any
@@ -167,8 +167,7 @@ export async function POST(req: Request) {
           try {
             await advanceNextRunAt(workflow);
           } catch (advanceErr) {
-            const advanceErrorMsg = errorLogFields(advanceErr).error;
-            loggers.api.error(`Workflow cron: Failed to advance nextRunAt for ${workflow.id}`, { error: advanceErrorMsg });
+            loggers.api.error(`Workflow cron: Failed to advance nextRunAt for ${workflow.id}`, errorLogFields(advanceErr));
           }
         }
       }

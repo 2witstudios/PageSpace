@@ -157,7 +157,7 @@ export async function POST(req: Request) {
           totalAttempted++;
           const trigger = batch[j];
           const errorMsg = errorLogFields(settled.reason).error;
-          logger.error('Calendar trigger execution rejected', { triggerId: trigger.id, error: errorMsg });
+          logger.error('Calendar trigger execution rejected', { triggerId: trigger.id, ...errorLogFields(settled.reason) });
           errors.push(`trigger-${trigger.id}: ${errorMsg}`);
         }
       }

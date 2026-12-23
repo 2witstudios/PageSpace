@@ -226,7 +226,7 @@ export async function POST(req: Request) {
         } else {
           const trigger = claimed[j];
           const errorMsg = errorLogFields(settled.reason).error;
-          logger.error('Task trigger execution rejected', { triggerId: trigger.id, error: errorMsg });
+          logger.error('Task trigger execution rejected', { triggerId: trigger.id, ...errorLogFields(settled.reason) });
           errors.push(`task-trigger-${trigger.id}: ${errorMsg}`);
 
           await db.update(taskTriggers).set({

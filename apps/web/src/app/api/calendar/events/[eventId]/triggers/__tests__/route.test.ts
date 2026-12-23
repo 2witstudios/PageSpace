@@ -65,6 +65,7 @@ import {
   removeCalendarTrigger,
 } from '@/lib/workflows/calendar-trigger-helpers';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 
 const USER_ID = 'user_creator';
 const OUTSIDER_ID = 'user_outsider';
@@ -271,10 +272,17 @@ describe('PUT /api/calendar/events/[eventId]/triggers', () => {
   });
 
   it('returns 400 with the helper message when validation throws', async () => {
-    (upsertCalendarTriggerWorkflow as Mock).mockRejectedValueOnce(new Error('Agent must be in the same drive as the event'));
+    (upsertCalendarTriggerWorkflow as Mock).mockRejectedValueOnce(new AgentTriggerInputError('Agent must be in the same drive as the event'));
     const res = await PUT(mkRequest('PUT', { agentPageId: 'agent-1', prompt: 'p' }), ctx());
     expect(res.status).toBe(400);
     expect((await res.json()).error).toMatch(/same drive/);
+  });
+
+  it('answers any other failure with 500 and none of its text', async () => {
+    (upsertCalendarTriggerWorkflow as Mock).mockRejectedValueOnce(new Error('connect ECONNREFUSED db.internal:5432'));
+    const res = await PUT(mkRequest('PUT', { agentPageId: 'agent-1', prompt: 'p' }), ctx());
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Failed to save trigger' });
   });
 
   it('answers a failed query with 500 and none of its text', async () => {

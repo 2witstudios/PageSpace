@@ -131,7 +131,7 @@ export async function executeCalendarTrigger(
     } catch (gateErr) {
       const error = errorLogFields(gateErr).error;
       if (shouldRetryRefusal({ kind: 'transient', source, now: new Date() })) {
-        logger.warn('Calendar trigger: deferred (credit gate failed)', { triggerId: trigger.id, error });
+        logger.warn('Calendar trigger: deferred (credit gate failed)', { triggerId: trigger.id, ...errorLogFields(gateErr) });
         return { success: false, retryable: true, durationMs: Date.now() - startTime, error };
       }
       await recordUnstartedRun(trigger, 'error', error);
@@ -204,7 +204,7 @@ export async function executeCalendarTrigger(
 
     logger.error('Calendar trigger execution failed', {
       triggerId: trigger.id,
-      error: errorMessage,
+      ...errorLogFields(error),
       durationMs,
     });
 

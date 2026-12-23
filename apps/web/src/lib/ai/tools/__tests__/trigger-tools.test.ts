@@ -98,6 +98,7 @@ vi.mock('../../core/timestamp-utils', () => ({
 }));
 
 import { triggerTools } from '../trigger-tools';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
 type TR = { success: boolean; error?: string; [key: string]: unknown };
@@ -141,6 +142,19 @@ describe('triggerTools.set_calendar_trigger', () => {
       expect.anything(),
       expect.objectContaining({ calendarEventId: 'ev-1', agentTrigger: expect.objectContaining({ agentPageId: 'agent-1' }) }),
     );
+  });
+
+  it.each([
+    ['the reason a request was refused', new AgentTriggerInputError('Agent must be in the same drive as the event'), 'Agent must be in the same drive as the event'],
+    ['no text of any other failure', new Error('Failed query: insert\nparams: bound-value'), 'Failed to save trigger'],
+  ])('answers with %s', async (_name, thrown, error) => {
+    mockDbQuery.mockResolvedValue(SAMPLE_EVENT);
+    mockUpsertCalendarTriggerWorkflow.mockRejectedValueOnce(thrown);
+    const result = await triggerTools.set_calendar_trigger.execute!(
+      { calendarEventId: 'ev-1', agentPageId: 'agent-1', prompt: 'Run daily summary' },
+      ctx(),
+    ) as unknown as TR;
+    expect(result).toEqual({ success: false, error });
   });
 
   it('rejects trigger on personal event (no driveId)', async () => {

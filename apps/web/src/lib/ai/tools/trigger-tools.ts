@@ -16,8 +16,10 @@ import {
   createTaskTriggerWorkflow,
   recomputeTaskTriggerMetadata,
 } from '@/lib/workflows/task-trigger-helpers';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import { broadcastTaskEvent } from '@/lib/websocket';
 import type { ToolExecutionContext } from '../core/types';
@@ -26,6 +28,13 @@ import { parseDateTime, normalizeTimezone } from '../core/timestamp-utils';
 import type { CalendarTriggerMetadata } from '@pagespace/db/schema/calendar-triggers';
 
 const logger = loggers.ai.child({ module: 'trigger-tools' });
+
+/** The answer when a trigger wasn't saved: the reason if the request was at fault, otherwise only that it failed. */
+function triggerRefusal(err: unknown): { success: false; error: string } {
+  if (err instanceof AgentTriggerInputError) return { success: false, error: err.message };
+  logger.error('Failed to save trigger', errorLogFields(err));
+  return { success: false, error: 'Failed to save trigger' };
+}
 
 async function loadEventAttendeeIds(eventId: string): Promise<string[]> {
   const rows = await db
@@ -120,7 +129,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
             recurrenceExceptions: event.recurrenceExceptions ?? [],
           });
         } catch (err) {
-          return { success: false, error: err instanceof Error ? err.message : 'Failed to save trigger' };
+          return triggerRefusal(err);
         }
 
         const attendeeIds = await loadEventAttendeeIds(calendarEventId);
@@ -155,7 +164,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
       try {
         await validateCalendarAgentTrigger(db, { driveId, agentTrigger });
       } catch (err) {
-        return { success: false, error: err instanceof Error ? err.message : 'Invalid agent trigger' };
+        return triggerRefusal(err);
       }
 
       const scheduledByAgentPageId = ctx?.chatSource?.agentPageId;
@@ -312,7 +321,7 @@ Calling again with the same taskId + triggerType replaces the existing trigger (
           timezone: ctx.timezone ?? 'UTC',
         });
       } catch (err) {
-        return { success: false, error: err instanceof Error ? err.message : 'Failed to save trigger' };
+        return triggerRefusal(err);
       }
 
       void broadcastTaskEvent({ type: 'task_updated', taskId, taskListId: taskList?.id, userId, pageId: taskListPageId, data: { id: taskId, triggerType } });
