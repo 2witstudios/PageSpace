@@ -17,6 +17,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import type { ObjectMenuGroups } from '../../components/object-menu/object-menu-model';
+import { getUiState } from '../../store/store';
 import { dispatch, transactions } from '../../store/transactions';
 import { deleteConversation, renameConversation } from '../chat-api/chat-api';
 import { useAgentConversations } from '../use-chat-data/use-chat-data';
@@ -30,6 +31,8 @@ type Target = { readonly conversation: MenuConversation; readonly dialog: 'renam
 export type ConversationMenu = {
   /** A conversation's entries; none while no agent is chosen. */
   readonly menuFor: (conversation: MenuConversation) => ObjectMenuGroups;
+  /** Asks to confirm, then deletes: for a list with its own Delete button. */
+  readonly askDelete: (conversation: MenuConversation) => void;
   /** The Rename and Delete dialogs, rendered once beside the list or the head. */
   readonly dialogs: ReactNode;
 };
@@ -75,7 +78,9 @@ export function useConversationMenu({
       // deleting that one takes it away.
       const { selection, select } = useRetainedChatSelection.getState();
       if (selection?.conversationId === conversation.id) select(null);
-      if (conversation.id === active.current) dispatch(transactions.startNewChat, undefined);
+      // The store knows of a chat picked after this menu's list was closed; `active` no longer does.
+      const { chatConversationId } = getUiState().resources;
+      if (conversation.id === active.current && (chatConversationId ?? conversation.id) === conversation.id) dispatch(transactions.startNewChat, undefined);
       await revalidate();
       toast.success('Chat deleted.');
     } catch {
@@ -83,12 +88,14 @@ export function useConversationMenu({
     }
   };
 
+  const askDelete = (conversation: MenuConversation) => setTarget({ conversation, dialog: 'delete' });
+
   const menuFor = (conversation: MenuConversation): ObjectMenuGroups =>
     agentId === null
       ? []
       : conversationMenuGroups({
           rename: () => setTarget({ conversation, dialog: 'rename' }),
-          remove: () => setTarget({ conversation, dialog: 'delete' }),
+          remove: () => askDelete(conversation),
         });
 
   const conversation = target?.conversation;
@@ -123,5 +130,5 @@ export function useConversationMenu({
       </RetainedSurface>
     );
 
-  return { menuFor, dialogs };
+  return { menuFor, askDelete, dialogs };
 }
