@@ -145,7 +145,7 @@ const idsIn = (address: string): string[] => address.match(/id\d+/g) ?? [];
 
 describe('every address Imago’s code links to opens its own screen', () => {
   it('lists each address in the source; add a new one with the screen it should open', () => {
-    expect(addressesInSource().filter((address) => !(address in DESTINATIONS) )).toEqual([]);
+    expect(addressesInSource().filter((address) => !(address in DESTINATIONS))).toEqual([]);
   });
 
   it.each(Object.entries(DESTINATIONS))('%s opens %s', (address, screen) => {

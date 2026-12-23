@@ -40,6 +40,7 @@ vi.mock('sonner', () => ({ toast: { error: mockToastError, info: mockToastInfo }
 
 import AgentsPastConversationsList from './AgentsPastConversationsList';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
+import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
 import { isAgentWorkspacesKey } from './panes/workspace-conversations';
 import type { PastConversationDTO } from '@/imago/retained/lib/agent-workspaces/past-conversation-dto';
@@ -118,6 +119,7 @@ function renderList(driveId?: string) {
 afterEach(cleanup);
 
 beforeEach(() => {
+  useRetainedChatSelection.getState().select(null);
   vi.clearAllMocks();
   useAgentSurfaceStore.setState({
     driveId: null,
@@ -296,16 +298,40 @@ describe('AgentsPastConversationsList', () => {
     expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
   });
 
-  test('a refused Global Assistant row stays in the Console and says why', async () => {
+  test('a Global Assistant row no session can hold opens in Imago’s chat', async () => {
+    // 409 with no session named: it sits in a session of a drive the viewer has left.
     mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
-    mockPost.mockRejectedValue(new ApiRequestError('You have 20 active sessions', 429));
+    mockPost.mockRejectedValue(new ApiRequestError('That conversation already belongs to a session', 409));
     renderList();
 
     await userEvent.setup().click(await screen.findByText('Global Assistant chat'));
 
-    await waitFor(() =>
-      expect(mockToastError).toHaveBeenCalledWith("This conversation can't be opened here.", { description: 'You have 20 active sessions' }),
-    );
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
+    expect(useRetainedChatSelection.getState().selection).toMatchObject({ conversationId: 'conv-global', agentId: null, sessionId: null });
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test('a claim that lands after the viewer has left does not pull them back', async () => {
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
+    let land!: (value: unknown) => void;
+    mockPost.mockReturnValue(new Promise((resolve) => (land = resolve)));
+    const list = renderList();
+    await userEvent.setup().click(await screen.findByText('Global Assistant chat'));
+    list.unmount();
+    land({ session: { workspaceId: 'ses-new' }, conversationId: 'conv-global' });
+
+    await waitFor(() => expect(mockMutate).toHaveBeenCalledWith(isAgentWorkspacesKey));
+    expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
+  });
+
+  test('a conversation deleted since the list loaded says so and reads the list again', async () => {
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
+    mockPost.mockRejectedValue(new ApiRequestError('Conversation not found', 404));
+    renderList();
+    await userEvent.setup().click(await screen.findByText('Global Assistant chat'));
+
+    await waitFor(() => expect(mockToastInfo).toHaveBeenCalled());
+    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalledTimes(2));
     expect(mockPush).not.toHaveBeenCalled();
   });
 

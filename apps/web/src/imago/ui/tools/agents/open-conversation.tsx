@@ -2,61 +2,79 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSWRConfig } from 'swr';
-import { claimPastConversation, type ClaimOutcome } from '@/imago/retained/components/agents/claim-past-conversation';
+import { claimPastConversation } from '@/imago/retained/components/agents/claim-past-conversation';
+import { openWithoutSession } from '@/imago/retained/components/agents/open-without-session';
 import { isAgentWorkspacesKey } from '@/imago/retained/components/agents/panes/workspace-conversations';
+import { imagoHref } from '@/imago/retained-adapters/navigation';
+import type { ConversationAgent } from '@/imago/lib/own-conversation';
 import { useRouter } from '@/imago/routing/navigation';
 import { renderButton } from '../../components/button/button.render';
 import { withAllDrives } from '../../frame/drives/section-scope';
 import { renderEmptyState, renderLoadingState } from '../../frame/edge-state/edge-state.render';
 
-type Failure = Exclude<ClaimOutcome, { kind: 'opened' } | { kind: 'gone' }>;
-
 /**
  * Opens one of the viewer's conversations in the Console: in the session it already has, or in
  * a new one. Home's Console with All drives, since a session can live in any drive or in none.
+ * With no session to be had it opens as the Console's own list would open it then.
  */
-export function OpenConversation({ homeDriveId, conversationId, agentPageId }: {
+export function OpenConversation({ homeDriveId, conversationId, agent, otherwise }: {
   readonly homeDriveId: string;
   readonly conversationId: string;
-  readonly agentPageId: string | null;
+  readonly agent: ConversationAgent | null;
+  /** Where to go when the conversation is no longer there. */
+  readonly otherwise: string;
 }): ReactNode {
   const router = useRouter();
   const { mutate } = useSWRConfig();
-  const [failure, setFailure] = useState<Failure | null>(null);
-  const consolePath = `/${encodeURIComponent(homeDriveId)}/agents`;
+  const [defaultDown, setDefaultDown] = useState(false);
+  // A claim can take seconds. A viewer who has gone elsewhere meanwhile stays there.
+  const mounted = useRef(false);
 
   const open = useCallback(async (useHomeForSession = false) => {
-    setFailure(null);
+    setDefaultDown(false);
     const outcome = await claimPastConversation({ conversationId, useHomeForSession });
-    if (outcome.kind === 'gone') return router.replace('/');
-    if (outcome.kind !== 'opened') return setFailure(outcome);
     // Opened from inside Imago, the sessions list is cached without this one.
-    void mutate(isAgentWorkspacesKey);
-    const query = new URLSearchParams({ workspace: outcome.sessionId, c: conversationId });
-    if (agentPageId !== null) query.set('agent', agentPageId);
-    router.replace(withAllDrives(`${consolePath}?${query}`, true));
-  }, [agentPageId, consolePath, conversationId, mutate, router]);
+    if (outcome.kind === 'opened') void mutate(isAgentWorkspacesKey);
+    if (!mounted.current) return;
+    switch (outcome.kind) {
+      case 'opened': {
+        const query = new URLSearchParams({ workspace: outcome.sessionId, c: conversationId });
+        if (agent !== null) query.set('agent', agent.pageId);
+        return router.replace(withAllDrives(`/${encodeURIComponent(homeDriveId)}/agents?${query}`, true));
+      }
+      case 'gone':
+        return router.replace(otherwise);
+      case 'default-unavailable':
+        return setDefaultDown(true);
+      case 'refused': {
+        const href = openWithoutSession(
+          agent === null ? { kind: 'global', conversationId, driveId: null } : { kind: 'page', conversationId, ...agent },
+          outcome.refusal,
+        );
+        return router.replace(href === null ? otherwise : imagoHref(href));
+      }
+    }
+  }, [agent, conversationId, homeDriveId, mutate, otherwise, router]);
 
   // Once per visit: a second claim would race the first for the same conversation.
   const asked = useRef(false);
   useEffect(() => {
-    if (asked.current) return;
-    asked.current = true;
-    void open();
+    mounted.current = true;
+    if (!asked.current) {
+      asked.current = true;
+      void open();
+    }
+    return () => { mounted.current = false; };
   }, [open]);
 
-  if (failure === null) return renderLoadingState('Opening conversation…');
-  const defaultDown = failure.kind === 'default-unavailable';
+  if (!defaultDown) return renderLoadingState('Opening conversation…');
   return renderEmptyState({
-    title: defaultDown ? 'Your default environment is unavailable' : 'Could not open this conversation',
-    detail: defaultDown ? 'Try again, or open the conversation in Home.' : failure.refusal.message,
+    title: 'Your default environment is unavailable',
+    detail: 'Try again, or open the conversation in Home.',
     action: (
       <div className="flex flex-wrap justify-center gap-2">
         {renderButton({ onClick: () => void open(), children: 'Try again' })}
-        {defaultDown
-          ? renderButton({ variant: 'secondary', onClick: () => void open(true), children: 'Use Home for this session' })
-          : null}
-        {renderButton({ variant: 'secondary', onClick: () => router.replace(withAllDrives(consolePath, true)), children: 'Go to Console' })}
+        {renderButton({ variant: 'secondary', onClick: () => void open(true), children: 'Use Home for this session' })}
       </div>
     ),
   });

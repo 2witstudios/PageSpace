@@ -67,19 +67,21 @@ const ORG_SETTINGS_PAGES: ReadonlySet<string> = new Set([
  * `c` names a conversation. On the Agents console (/dashboard/agents and
  * /dashboard/<drive>/agents) Imago's Console opens it too. On classic's home and a drive's own
  * address it is the assistant's conversation, which Imago opens at /c/<conversation> (IMX-4.6).
+ * Classic wrote it there by itself, so a drive link somebody shares carries their conversation:
+ * the drive rides along (`?drive=`), to open when the conversation is not the viewer's.
  * On any other page it only said what the sidebar assistant was showing, so the page opens
  * without it and without the message it points at.
  */
 const CONVERSATION_PARAM = 'c';
 const GLOBAL_CONVERSATION_PARAMS: readonly string[] = [CONVERSATION_PARAM, 'messageId'];
-const isConversationId = (id: string | null): id is string => id !== null && /^[A-Za-z0-9_-]{1,128}$/.test(id);
+const isPlainId = (id: string | null | undefined): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
 const isChatHome = (segments: readonly string[]): boolean =>
   segments.length === 0 ||
   (segments.length === 1 && isPlainSegment(segments[0]) && segments[0] !== 'dms' && !ACCOUNT_SECTIONS.has(segments[0]));
 
 /** Imago's address, without /imago, for a conversation known only by its id; null when that is no id. */
 export const imagoConversationPath = (conversationId: string | null): string | null =>
-  isConversationId(conversationId) ? `/c/${conversationId}` : null;
+  isPlainId(conversationId) ? `/c/${conversationId}` : null;
 const isAgentsConsole = (segments: readonly string[]): boolean =>
   (segments.length === 1 && segments[0] === 'agents') || (segments.length === 2 && segments[1] === 'agents');
 
@@ -231,7 +233,7 @@ export function imagoPathForClassic(pathname: string, search = ''): string | nul
   if (area.root !== CLASSIC_HOME_PATH) return withQuery(nearestRoute(area, segments));
   if (isComputerLink(segments, params)) return withQuery(COMPUTER_ROUTE);
   const conversation = isChatHome(segments) ? imagoConversationPath(params.get(CONVERSATION_PARAM)) : null;
-  if (conversation !== null) return withQuery(conversation, '');
+  if (conversation !== null) return withQuery(conversation, isPlainId(segments[0]) ? `drive=${segments[0]}` : '');
   const route = nearestRoute(area, segments);
   if (!params.has(CONVERSATION_PARAM) || isAgentsConsole(segments)) return withQuery(route);
   for (const param of GLOBAL_CONVERSATION_PARAMS) params.delete(param);

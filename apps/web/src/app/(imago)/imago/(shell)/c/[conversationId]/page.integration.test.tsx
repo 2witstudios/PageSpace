@@ -19,9 +19,9 @@ vi.mock('@/imago/ui/tools/agents/open-conversation', () => ({ OpenConversation: 
 
 const { default: ConversationLink } = await import('./page');
 
-const visit = async (conversationId: string): Promise<unknown> => {
+const visit = async (conversationId: string, drive?: string): Promise<unknown> => {
   try {
-    const page = await ConversationLink({ params: Promise.resolve({ conversationId }) });
+    const page = await ConversationLink({ params: Promise.resolve({ conversationId }), searchParams: Promise.resolve({ drive }) });
     return (page as { props: unknown }).props;
   } catch (error) {
     if (isRedirectError(error)) return getURLFromRedirectError(error);
@@ -47,9 +47,12 @@ describe('/imago/c/<conversation>', () => {
     const viewer = await factories.createUser();
     const other = await factories.createUser();
     owned.push(viewer.id, other.id);
-    getViewer.mockResolvedValue({ userId: viewer.id });
+    getViewer.mockResolvedValue({ userId: viewer.id, actor: { kind: 'user', userId: viewer.id } });
+    const page = await factories.createPage((await factories.createDrive(viewer.id)).id, { type: 'AI_CHAT' });
+    const hidden = await factories.createPage((await factories.createDrive(other.id)).id, { type: 'AI_CHAT' });
     const mine = await conversation(viewer.id, 'global', null);
-    const agents = await conversation(viewer.id, 'page', 'agent-1');
+    const agents = await conversation(viewer.id, 'page', page.id);
+    const lost = await conversation(viewer.id, 'page', hidden.id);
     const theirs = await conversation(other.id, 'global', null);
     const deleted = await conversation(viewer.id, 'global', null, false);
     const api = await conversation(viewer.id, 'client', null);
@@ -59,15 +62,21 @@ describe('/imago/c/<conversation>', () => {
       should: 'open each, with its agent when it has one',
       actual: [await visit(mine), await visit(agents)],
       expected: [
-        { homeDriveId: 'home-1', conversationId: mine, agentPageId: null },
-        { homeDriveId: 'home-1', conversationId: agents, agentPageId: 'agent-1' },
+        { homeDriveId: 'home-1', conversationId: mine, agent: null, otherwise: '/' },
+        { homeDriveId: 'home-1', conversationId: agents, agent: { pageId: page.id, driveId: page.driveId }, otherwise: '/' },
       ],
     });
     assert({
-      given: 'an id that is missing, somebody else’s, deleted, or an API one',
+      given: 'an id that is missing, somebody else’s, deleted, an API one, or with an agent they can no longer see',
       should: 'open Home, the same answer for each',
-      actual: [await visit(createId()), await visit(theirs), await visit(deleted), await visit(api)],
-      expected: ['/imago', '/imago', '/imago', '/imago'],
+      actual: [await visit(createId()), await visit(theirs), await visit(deleted), await visit(api), await visit(lost)],
+      expected: ['/imago', '/imago', '/imago', '/imago', '/imago'],
+    });
+    assert({
+      given: 'somebody else’s and a missing conversation on a drive’s link, and a drive that is no drive',
+      should: 'open the drive the link named, always inside Imago',
+      actual: [await visit(theirs, 'drive-1'), await visit(createId(), 'drive-1'), await visit(theirs, '//evil.example')],
+      expected: ['/imago/drive-1', '/imago/drive-1', '/imago/%2F%2Fevil.example'],
     });
   });
 });

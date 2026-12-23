@@ -167,7 +167,7 @@ describe('imagoPathForClassic', () => {
     ['/dashboard', '?c=conv1', '/imago/c/conv1'],
     ['/dashboard/', '?c=conv1&agent=a1', '/imago/c/conv1'],
     ['/dashboard', '?c=conv1&messageId=m1', '/imago/c/conv1'],
-    ['/dashboard/drive1', '?c=conv1', '/imago/c/conv1'],
+    ['/dashboard/drive1', '?c=conv1&welcome=true', '/imago/c/conv1?drive=drive1'],
   ])('given a conversation on home or a drive (%s%s), should open it at %s (IMX-4.6)', (path, search, imago) => {
     expect(imagoPathForClassic(path, search)).toBe(imago);
   });

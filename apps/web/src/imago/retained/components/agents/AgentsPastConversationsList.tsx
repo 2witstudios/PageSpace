@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { formatDistanceToNow } from 'date-fns';
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
@@ -11,7 +11,8 @@ import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { claimPastConversation } from './claim-past-conversation';
-import { resolveNavigationTarget, type ClaimableFallback } from './resolveNavigationTarget';
+import { openWithoutSession } from './open-without-session';
+import { resolveNavigationTarget } from './resolveNavigationTarget';
 import { isAgentWorkspacesKey } from './panes/workspace-conversations';
 // The row/response shapes come from the ONE shared declaration of this
 // endpoint's wire contract. This file used to keep its own `PastConversationDTO`
@@ -100,17 +101,12 @@ export default function AgentsPastConversationsList({ driveId }: { driveId?: str
 
   const driveNameById = useMemo(() => new Map(drives.map((d) => [d.id, d.name])), [drives]);
 
-  /** The conversation has no session to open in. A page agent's still opens on its own page. */
-  const openWithoutSession = (fallback: ClaimableFallback, reason?: string) => {
-    if (fallback.kind !== 'page') {
-      toast.error(CANNOT_OPEN, reason ? { description: reason } : undefined);
-      return;
-    }
-    if (reason) toast.error('No session available, so this opened on its page', { description: reason });
-    router.push(
-      `/dashboard/${fallback.driveId}/${fallback.pageId}?conversationId=${encodeURIComponent(fallback.conversationId)}`,
-    );
-  };
+  // A claim can take seconds. A viewer who has opened something else meanwhile stays there.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const handleRowClick = async (row: PastConversationDTO, useHomeForSession = false) => {
     const target = resolveNavigationTarget(row, driveId);
@@ -129,12 +125,14 @@ export default function AgentsPastConversationsList({ driveId }: { driveId?: str
           driveId: target.driveId ?? undefined,
           useHomeForSession,
         });
+        // The sessions list and the panes read this same shared listing, and
+        // neither has seen a session this claim (or another tab's) just made.
+        if (outcome.kind === 'opened') void mutate(isAgentWorkspacesKey);
+        // Use Home for this session was asked for from its toast, wherever the viewer is.
+        if (!mounted.current && !useHomeForSession) return;
         setClaimingId(null);
         switch (outcome.kind) {
           case 'opened':
-            // The sessions list and the panes read this same shared listing, and
-            // neither has seen a session this claim (or another tab's) just made.
-            void mutate(isAgentWorkspacesKey);
             selectConversation({
               sessionId: outcome.sessionId,
               conversationId: target.conversationId,
@@ -148,16 +146,14 @@ export default function AgentsPastConversationsList({ driveId }: { driveId?: str
             });
             return;
           case 'gone':
-            openWithoutSession(target.fallback);
+            toast.info(CANNOT_OPEN);
+            void retry();
             return;
-          case 'refused':
-            // QUOTA is worth interrupting for (the viewer can end a session);
-            // any other refusal of a page agent's chat opens its page quietly.
-            openWithoutSession(
-              target.fallback,
-              outcome.refusal.kind === 'quota' || target.fallback.kind !== 'page' ? outcome.refusal.message : undefined,
-            );
+          case 'refused': {
+            const href = openWithoutSession(target.fallback, outcome.refusal);
+            if (href !== null) router.push(href);
             return;
+          }
         }
       }
     }
