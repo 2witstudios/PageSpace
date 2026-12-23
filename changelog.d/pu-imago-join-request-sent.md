@@ -1,0 +1,1 @@
+- After you ask to join a Restricted drive, its row on the organization's Drives page now says Requested straight away. Before, it still offered "Ask to join" until the page was reloaded.
