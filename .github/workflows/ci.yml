@@ -572,27 +572,20 @@ jobs:
   # The topology is reproduced deliberately and every piece of it is load-bearing — see the
   # comments on each step. Getting it wrong does not fail loudly; it makes the live-delivery
   # specs pass for the wrong reason.
-  e2e:
-    name: E2E (agent-session user stories)
-    # Keep Chromium and its native dependencies on a supported distribution.
+  #
+  # THREE JOBS, because the build takes longer than any other part (15 of the 40 minutes the single
+  # job took): `e2e-build` builds once, `e2e-shard` runs a quarter of the specs per runner on that
+  # build, each with its own database, servers and mocks, and `e2e` is the one check they add up
+  # to. Playwright deals whole spec files out to the shards, so E2E_SPECS stays one list. To add a
+  # shard, add a number to the matrix.
+  e2e-build:
+    name: E2E build
     runs-on: ubuntu-24.04
 
-    services:
-      postgres:
-        image: mirror.gcr.io/library/postgres:17-alpine
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: pagespace_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    env:
-      # This job builds apps/web — see the NODE_OPTIONS note on the lint job.
+    # Shared with the shards by the anchor: NEXT_PUBLIC_* values are inlined into this build, and
+    # the server must start with the ones it was built with.
+    env: &e2e-env
+      # Building apps/web needs it — see the NODE_OPTIONS note on the lint job.
       NODE_OPTIONS: --max-old-space-size=8192
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pagespace_test
       # Secrets the app validates for length at boot (packages/lib/src/config/env-validation.ts).
@@ -657,12 +650,6 @@ jobs:
       - name: Build workspace packages
         run: bun run build --filter='@pagespace/db' --filter='@pagespace/lib'
 
-      # Must run from the package: drizzle.config.ts resolves its migrations folder relative
-      # to the package directory, so a repo-root invocation finds no migrations and silently
-      # migrates nothing.
-      - name: Migrate test database
-        run: bun run --filter '@pagespace/db' db:migrate
-
       # PRODUCTION BUILD, NOT `next dev`. The app's own CSP has no `unsafe-eval` in script-src
       # (apps/web/src/middleware/security-headers.ts), and the dev bundler needs eval to
       # hydrate — so under `next dev` the page renders but never becomes interactive and every
@@ -674,6 +661,81 @@ jobs:
           # As the web image ships it (docker-images.yml, IMX-1.2): the Imago-styled sign-in
           # and edge pages, so spec 46 and every other spec run against the shipped pages.
           NEXT_PUBLIC_IMAGO_V3_AUTH: 'true'
+
+      # .next/cache is the build's own, and .next/standalone is the image's server, not `next start`'s.
+      # next.config.ts writes the PDF worker into public/ during the build.
+      - name: Pack the build
+        run: >-
+          tar --zstd -cf e2e-build.tar.zst
+          --exclude=apps/web/.next/cache --exclude=apps/web/.next/standalone
+          apps/web/.next apps/web/public/pdf.worker.min.mjs packages/*/dist
+
+      - name: Upload the build (for the shards)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-build
+          path: e2e-build.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  e2e-shard:
+    name: E2E shard (${{ matrix.shard }})
+    needs: [e2e-build]
+    # Keep Chromium and its native dependencies on a supported distribution.
+    runs-on: ubuntu-24.04
+
+    strategy:
+      # Every shard reports, so one failure does not hide another or cost the spec-coverage job
+      # the results of the rest.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pagespace_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env: *e2e-env
+
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - name: Setup Node.js (24 — the web/realtime runtime)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Download the build
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: e2e-build
+
+      - name: Unpack the build
+        run: tar --zstd -xf e2e-build.tar.zst && rm e2e-build.tar.zst
+
+      # Must run from the package: drizzle.config.ts resolves its migrations folder relative
+      # to the package directory, so a repo-root invocation finds no migrations and silently
+      # migrates nothing.
+      - name: Migrate test database
+        run: bun run --filter '@pagespace/db' db:migrate
 
       - name: Install Playwright browsers
         # Drops Google's Chrome apt source first — see the long comment on the
@@ -763,8 +825,11 @@ jobs:
 
       # Playwright starts the OpenRouter mock itself on :4998 via its `webServer` config.
       - name: Run browser e2e specs
-        run: bunx playwright test $E2E_SPECS
+        run: bunx playwright test $E2E_SPECS --shard="$E2E_SHARD/$SHARDS"
         working-directory: apps/e2e
+        env:
+          E2E_SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
 
       # Read back by the spec-coverage job below regardless of pass/fail — `if: always()` so a
       # spec failure (which would still leave passing specs on record) does not hide the whole
@@ -775,15 +840,15 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-json-results
-          path: apps/e2e/test-results/playwright-results.json
+          name: playwright-json-results-${{ matrix.shard }}
+          path: apps/e2e/test-results/playwright-results-${{ matrix.shard }}.json
           retention-days: 7
           if-no-files-found: warn
       - name: Upload Playwright report and traces
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             apps/e2e/playwright-report/
             apps/e2e/test-results/
@@ -796,6 +861,22 @@ jobs:
       - name: Server logs (on failure)
         if: failure()
         run: tail -n 200 /tmp/web.log /tmp/realtime.log /tmp/proxy.log /tmp/web-classic.log /tmp/proxy-classic.log /tmp/web-dev.log
+
+  # The one check to require. It passes only when every shard passed: a shard that failed, was
+  # cancelled, or never ran because the build failed leaves a result other than `success`, and
+  # `always()` keeps this job from being skipped along with it, which GitHub would count as a pass.
+  e2e:
+    name: E2E (agent-session user stories)
+    needs: [e2e-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every shard passed
+        env:
+          SHARDS: ${{ needs.e2e-shard.result }}
+        run: |
+          echo "E2E shards: $SHARDS"
+          [ "$SHARDS" = success ]
 
   lint:
     name: Lint & TypeScript Check
@@ -923,7 +1004,9 @@ jobs:
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         continue-on-error: true
         with:
-          name: playwright-json-results
+          pattern: playwright-json-results-*
+          path: apps/e2e/test-results
+          merge-multiple: true
 
       - name: Check spec ID coverage (from CI results)
         run: bun run scripts/check-spec-coverage.ts --offline

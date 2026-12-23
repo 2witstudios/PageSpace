@@ -32,9 +32,22 @@ export const hydrated = async (page: Page): Promise<void> => {
   await expect(page.locator('[data-section][data-hydrated]')).toHaveCount(1);
 };
 
-/** An imago address under the /imago basePath. */
-export const imagoPath = (driveId: string, section = ''): string =>
-  section === '' ? `/imago/${driveId}` : `/imago/${driveId}/${section}`;
+/**
+ * Imago's addresses. Specs take every Imago address from here and never spell one out, so that a
+ * change of address is a change to this block alone. `imagoHomePath` is the bare address, which
+ * forwards to a drive; the others take what follows their screen's root.
+ */
+const under = (root: string, rest: string): string => (rest === '' ? root : `${root}/${rest}`);
+
+export const imagoHomePath = '/imago';
+
+export const imagoPath = (driveId: string, section = ''): string => under(`/imago/${driveId}`, section);
+
+export const imagoAccountPath = (section = ''): string => under('/imago/account', section);
+
+export const imagoOrgPath = (orgId: string, section: string): string => under(`/imago/orgs/${orgId}`, section);
+
+export const imagoDmPath = (conversation = ''): string => under('/imago/dm', conversation);
 
 /** An Imago address that keeps the cross-drive sidebar open. */
 export const imagoAllDrivesPath = (driveId: string, section = ''): string =>
