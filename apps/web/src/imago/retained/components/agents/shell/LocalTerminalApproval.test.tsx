@@ -47,6 +47,7 @@ describe('LocalTerminalApproval', () => {
 
   test.each([
     ['someone who does not own the computer', async () => Response.json({ error: 'x', outcome: 'not_owner' }, { status: 403 }), 'Only this computer\'s owner can approve its terminals.'],
+    ['the owner, whose assistant lost the computer', async () => Response.json({ error: 'This assistant no longer has access.', outcome: 'denied' }, { status: 403 }), 'This assistant no longer has access.'],
     ['a question that has expired', async () => Response.json({ error: 'The request has expired', outcome: 'expired' }, { status: 410 }), 'The request has expired'],
     ['an answer that is not JSON', async () => new Response('Bad gateway', { status: 502 }), 'The approval did not go through.'],
     ['no network', async () => { throw new TypeError('Failed to fetch'); }, 'Failed to fetch'],

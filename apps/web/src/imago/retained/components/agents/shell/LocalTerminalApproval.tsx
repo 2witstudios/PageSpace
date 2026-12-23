@@ -43,8 +43,9 @@ export default function LocalTerminalApproval({ approval }: { approval: LocalTer
         body: JSON.stringify(decision === 'allow' ? { decision, scope: 'once' } : { decision }),
       });
       const body = (await response.json().catch(() => ({}))) as { outcome?: string; error?: string };
-      if (response.status === 403) throw new Error('Only this computer\'s owner can approve its terminals.');
-      if (body.outcome !== 'allowed' && body.outcome !== 'denied') throw new Error(body.error ?? 'The approval did not go through.');
+      // The route refuses the owner too, for reasons of its own that `error` explains.
+      if (body.outcome === 'not_owner') throw new Error('Only this computer\'s owner can approve its terminals.');
+      if (!response.ok || (body.outcome !== 'allowed' && body.outcome !== 'denied')) throw new Error(body.error ?? 'The approval did not go through.');
       setPhase({ kind: 'idle' });
     } catch (error) {
       setPhase({ kind: 'error', message: error instanceof Error ? error.message : String(error) });

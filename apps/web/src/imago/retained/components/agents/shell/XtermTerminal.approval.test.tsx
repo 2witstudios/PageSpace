@@ -65,4 +65,32 @@ describe('XtermTerminal approval', () => {
       expected: [[approval, null], null, 3, 0],
     });
   });
+
+  test.each([
+    ['the connection dropping and coming back, the question answered elsewhere meanwhile', ['disconnect', 'connect'], undefined],
+    ['the server closing this terminal to the viewer', ['shell:error'], { message: 'Shell access denied' }],
+    ['the terminal’s process ending', ['shell:closed'], { exitCode: 0 }],
+  ])('%s', async (given, events, payload) => {
+    const fake = fakeSocket();
+    let asked: unknown = null;
+    mount(<XtermTerminal socket={fake.socket} shellId="sh1" onApproval={(approval) => { asked = approval; }} />);
+    await act(() => vi.waitFor(() => { if (fake.connectionId() === undefined) throw new Error('not connected'); }));
+    const connectionId = fake.connectionId();
+    fake.server('shell:approval', { approval: { challengeId: 'ch1', envId: 'env1', expiresAt: 9 }, connectionId });
+    const before = asked !== null;
+    for (const event of events) fake.server(event, { ...payload, connectionId });
+    assert({ given, should: 'stop asking; a question still open is sent again', actual: [before, asked], expected: [true, null] });
+  });
+
+  test('a message that leaves the terminal running', async () => {
+    const fake = fakeSocket();
+    let asked: unknown = null;
+    mount(<XtermTerminal socket={fake.socket} shellId="sh1" onApproval={(approval) => { asked = approval; }} />);
+    await act(() => vi.waitFor(() => { if (fake.connectionId() === undefined) throw new Error('not connected'); }));
+    const connectionId = fake.connectionId();
+    const approval = { challengeId: 'ch1', envId: 'env1', expiresAt: 9 };
+    fake.server('shell:approval', { approval, connectionId });
+    fake.server('shell:error', { message: 'Paste too large', recoverable: true, connectionId });
+    assert({ given: 'a recoverable error while asking', should: 'keep asking', actual: asked, expected: approval });
+  });
 });

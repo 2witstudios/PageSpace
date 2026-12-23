@@ -275,6 +275,7 @@ export default function XtermTerminal({ socket, shellId, initialInput, onInitial
           // to unmount (teardown's own endEditing is now redundant, and stays
           // as a no-op safety net — the store deletes-if-present).
           useEditingStore.getState().endEditing(shellId);
+          onApprovalRef.current?.(null);
           terminal.writeln(`\r\n\x1b[90mProcess exited with code ${payload.exitCode}\x1b[0m`);
         };
         const handleApproval = (payload: { approval: { challengeId: string; envId: string; expiresAt: number } | null; connectionId?: string }) => {
@@ -295,6 +296,7 @@ export default function XtermTerminal({ socket, shellId, initialInput, onInitial
           }
           dead = true;
           useEditingStore.getState().endEditing(shellId);
+          onApprovalRef.current?.(null);
           terminal.writeln(`\r\n\x1b[31mError: ${payload.message}\x1b[0m`);
           onError?.(payload.message);
         };
@@ -338,6 +340,9 @@ export default function XtermTerminal({ socket, shellId, initialInput, onInitial
             outputSeen = false;
             clearTimeout(promptTimer);
             promptTimer = undefined;
+            // Its approval question may have been answered meanwhile, and a reattach only
+            // speaks of one that is still open: drop it, and let the server ask again.
+            onApprovalRef.current?.(null);
           }
           // `connect` also fires for the INITIAL connection when this shell
           // mounted while the socket was still down — that first bind is not a
