@@ -3,7 +3,7 @@ import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 
 const { fetchJSON, post, requested } = vi.hoisted(() => ({ fetchJSON: vi.fn(), post: vi.fn(), requested: { ids: [] as string[] } }));
 

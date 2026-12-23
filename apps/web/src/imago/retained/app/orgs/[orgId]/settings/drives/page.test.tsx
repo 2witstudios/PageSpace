@@ -4,7 +4,7 @@ import { assert } from 'riteway/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { SWRConfig } from 'swr';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 
 const { fetchJSON, post, owned } = vi.hoisted(() => ({ fetchJSON: vi.fn(), post: vi.fn(), owned: { names: ['Product'] } }));
 
