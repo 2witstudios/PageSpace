@@ -602,7 +602,11 @@ test('uploads a file through the retained palette and opens its specialized view
   const page = await open(browser, baseURL!, imagoPath(user.homeDriveId, 'files'));
   await page.getByRole('button', { name: 'New page', exact: true }).click();
   await page.getByRole('dialog', { name: 'Create new page' }).getByRole('option').filter({ hasText: 'File' }).first().click();
-  await page.locator('#retained-portals input[type="file"]').setInputFiles({ name: 'reuse-proof.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j3ioAAAAASUVORK5CYII=', 'base64') });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j3ioAAAAASUVORK5CYII=', 'base64');
+  // The app refuses bytes another user has already stored, so a retry, with its new user, needs its own.
+  // A PNG ends at its IEND chunk; readers ignore what follows.
+  const buffer = Buffer.concat([png, Buffer.from(user.id)]);
+  await page.locator('#retained-portals input[type="file"]').setInputFiles({ name: 'reuse-proof.png', mimeType: 'image/png', buffer });
   await page.getByRole('button', { name: 'Upload', exact: true }).click();
   await expect(page).toHaveURL(/\/files\/[^/]+$/, { timeout: 30_000 });
   await expect(page.locator('[data-slot="object"] img').first()).toBeVisible();
