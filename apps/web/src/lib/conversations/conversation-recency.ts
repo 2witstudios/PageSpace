@@ -60,6 +60,16 @@ export const recencyExpr = sql<Date | null>`GREATEST(
 )`;
 
 /**
+ * A selected `recencyExpr`, as the instant it is. The driver hands a computed
+ * expression back as Postgres' text (`"2026-07-28 12:00:00.123456"`), which is
+ * UTC but does not say so: sent to a browser as it is, `new Date()` reads it as
+ * local time and shows a chat from a minute ago as hours away. Columns get this
+ * from the schema; an expression has no column to get it from.
+ */
+export const recencyAt = (value: Date | string | null): Date | null =>
+  typeof value === 'string' ? new Date(`${value}+0000`) : value;
+
+/**
  * The sort/cursor key. NOT just `recencyExpr`: a brand-new conversation can
  * have zero messages yet — recency null — and still needs a sensible position
  * (its own creation time).

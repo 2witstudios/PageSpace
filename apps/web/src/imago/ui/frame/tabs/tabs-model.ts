@@ -23,11 +23,18 @@ export const TAB_HISTORY_LIMIT = 50;
 export const newTab = (id: string, path: string): Tab => ({ id, path, back: [], forward: [] });
 
 /**
+ * Whether an address is only a way in, replaced by the place it leads to (/c/<conversation>). A
+ * tab never records one, or the tab's Back would return to it and be sent on again.
+ */
+export const isWayIn = (path: string): boolean => /^\/c\/[^/?#]+(?:[?#]|$)/.test(path);
+
+/**
  * Whether a place opens a tab of its own: the middle's object does. The chat and a section
  * index load into the active tab like any other place, but with no tab to load into they
  * open none, so Imago can fill the middle with nothing open.
  */
 export const opensTab = (path: string): boolean => {
+  if (isWayIn(path)) return false;
   const stage = stageFor(path);
   // The Console's session rides its query, so its one address opens a tab its sessions share.
   return stage.object !== null || isConsole(stage);

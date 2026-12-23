@@ -166,6 +166,29 @@ describe('PhoneDocHead (IMC-11.3)', () => {
     });
   });
 
+  test('an open page the viewer can no longer open', async () => {
+    window.localStorage.setItem(tabsStorageKey('d1'), JSON.stringify([{ path: '/d1/files/plan' }, { path: '/d1/files/gone' }]));
+    const refusing = createApiClient({
+      fetch: async (input) => (input.includes('gone') ? Response.json({ error: 'Forbidden' }, { status: 403 }) : Response.json(PAGES['/api/pages/plan'])),
+      navigate: () => {},
+      location: () => ({ pathname: '/imago/d1' }),
+      refreshSession: async () => false,
+    });
+    const root = mount(
+      <ImagoSWRProvider client={refusing}>
+        <PhoneDocHead stage={stageFor(navigation.pathname)} pageId="plan" driveKey="d1" />
+      </ImagoSWRProvider>,
+    );
+    await settle(() => {
+      if (label(root, 'Page actions') === null) throw new Error('page not loaded');
+    });
+    press(root, '2 open pages');
+    await settle(() => {
+      if (rows(root).includes('Loading…')) throw new Error('rows not loaded');
+    });
+    assert({ given: 'a refused page among the open ones', should: 'say it was not found', actual: rows(root), expected: ['Q4 Launch Plan', 'Page not found'] });
+  });
+
   test('Close all leaves the empty line and the scrim dismisses the sheet', async () => {
     const root = render();
     await settle(() => {

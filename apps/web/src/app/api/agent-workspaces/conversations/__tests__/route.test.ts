@@ -403,6 +403,24 @@ describe('GET /api/agent-workspaces/conversations', () => {
       expect(body.conversations).toEqual([wire(GLOBAL_ROW)]);
     });
 
+    it('given includeAssistant, masks it instead: the row is listed whatever its drive, so it confirms nothing (IMX-4.6)', async () => {
+      mockResolveDriveMembership.mockResolvedValue('none');
+
+      const response = await GET(
+        new Request('http://localhost/api/agent-workspaces/conversations?driveId=drive-2&includeAssistant=1'),
+      );
+      const body = await response.json();
+
+      expect(mockListAllConversationsPaginated).toHaveBeenCalledWith(
+        { ownerId: 'user-1', driveId: 'drive-2', includeAssistant: true },
+        { limit: 20, cursor: undefined },
+      );
+      expect(body.conversations).toEqual([
+        wire({ ...SESSION_GLOBAL_ROW, workspaceId: null, driveId: null, sessionName: null, sessionEndedAt: null }),
+        wire(GLOBAL_ROW),
+      ]);
+    });
+
     it('keeps the row in full when driveId is scoped and access is NOT lost', async () => {
       mockResolveDriveMembership.mockResolvedValue('owner');
 

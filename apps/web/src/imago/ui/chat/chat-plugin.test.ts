@@ -221,7 +221,7 @@ describe('chatPlugin slice', () => {
       actual: [chatPlugin.resources(), Object.keys(chatPlugin.transactions).sort()],
       expected: [
         { streaming: null, streamingPhase: null, chatDraft: '', chatConversationId: null, chatAgent: null, chatAgentLost: null, chatNew: false, chatView: 'thread' },
-        ['endStreaming', 'loseAgent', 'openConversation', 'selectAgent', 'setChatDraft', 'setStreamingPhase', 'startNewChat', 'startStreaming', 'toggleChatHistory'],
+        ['endStreaming', 'loseAgent', 'openConversation', 'selectAgent', 'setChatDraft', 'setStreamingPhase', 'showChatThread', 'startNewChat', 'startStreaming', 'toggleChatHistory'],
       ],
     });
   });

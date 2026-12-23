@@ -12,11 +12,11 @@ type RowProps = { readonly path: string; readonly current: boolean; readonly onO
 
 /** A page row's title and type come from the page API, sharing the page view's cache. */
 function PageRow({ path, pageId, current, onOpen, onClose }: RowProps & { readonly pageId: string }) {
-  const { data } = useSWR<unknown>(pageKey(pageId));
+  const { data, error } = useSWR<unknown>(pageKey(pageId));
   const page = pageTabOf(data);
   const imago = useImagoPageId() === pageId;
   const look = page === null ? { icon: 'page' as const, hue: null } : pageTypeIcons[page.type];
-  return renderOpenPageRow({ path, title: page?.title ?? 'Loading…', icon: look.icon, hue: look.hue, imago, current, onOpen, onClose });
+  return renderOpenPageRow({ path, title: page?.title ?? (error === undefined ? 'Loading…' : 'Page not found'), icon: look.icon, hue: look.hue, imago, current, onOpen, onClose });
 }
 
 function Row(props: RowProps) {

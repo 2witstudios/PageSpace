@@ -477,9 +477,8 @@ function SessionList({
   const isLiveScopedDrive = driveId !== undefined && !trashedDriveIds.has(driveId);
 
   // Global mode's own "where" question: with no drive in the route there is
-  // nothing to spawn INTO, so the flow starts by picking one — the same
-  // `DrivePickerDialog` step `AgentsListHeader` takes, including the Global
-  // Assistant, which is a valid destination for a session and for nothing else.
+  // nothing to spawn INTO, so the flow starts by picking one in
+  // `DrivePickerDialog`, including the Global Assistant, which is a valid destination for a session and for nothing else.
   const [sessionDrivePickerOpen, setSessionDrivePickerOpen] = useState(false);
 
   const startNewSession = useCallback(() => {
@@ -503,10 +502,8 @@ function SessionList({
   // rather than diverting to drive creation, which is a different act that
   // never reaches an environment or a session.
   //
-  // Registered HERE, not in `AgentsListHeader`, because the header only renders
-  // in the list/empty state (it is gone inside an open session) while this
-  // sidebar is mounted on every Agents route. The header keeps its own
-  // `useSpawnSession` and registers no hotkey, so exactly one handler fires.
+  // Registered HERE because this sidebar is mounted on every Agents route, so
+  // exactly one handler fires.
   useEffect(() => {
     if (!canSpawn) return;
     const handler = (event: KeyboardEvent) => {

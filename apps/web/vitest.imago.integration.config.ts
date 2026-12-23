@@ -7,6 +7,8 @@ const repoRoot = path.resolve(__dirname, '../..');
 // excludes because they need a migrated Postgres at DATABASE_URL. They import
 // @pagespace/db and @pagespace/lib from source, as the tsconfig paths do.
 export default defineConfig({
+  // tsconfig keeps JSX for Next (jsx: preserve); tests compile it like Next does.
+  esbuild: { jsx: 'automatic' },
   test: {
     environment: 'node',
     include: ['src/imago/**/*.integration.test.{ts,tsx}', 'src/app/\\(imago\\)/**/*.integration.test.{ts,tsx}'],

@@ -6,6 +6,7 @@ import { usePathname } from '@/imago/routing/navigation';
 import { stageFor } from '../../frame/stage/stage';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
+import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import SidebarActivityTab from '@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab';
 import { renderIcon } from '../../components/icon/icon.render';
 import { headControlClass } from '../../frame/controls/controls-class';
@@ -55,7 +56,7 @@ function ConversationHistory({ agentId, activeId }: { readonly agentId: string |
       <ul role="list" className="m-0 flex min-h-0 flex-1 list-none flex-col gap-px overflow-y-auto px-2 pb-2">
         {rows.map((conversation) => (
           <li key={conversation.id} className="relative">
-            <button type="button" className={rowClass(conversation.id === activeId)} onClick={() => dispatch(transactions.openConversation, conversation.id)}>
+            <button type="button" className={rowClass(conversation.id === activeId)} onClick={() => { useRetainedChatSelection.getState().select(null); dispatch(transactions.openConversation, conversation.id); }}>
               {generating.has(conversation.id) ? <span className="size-live-dot flex-none rounded-round bg-accent" title="Still generating" /> : null}
               <span className="min-w-0 flex-1 truncate">{conversation.title}</span>
               <span className="flex-none text-xs text-ink-faint">{generating.has(conversation.id) ? 'Generating…' : ageLabel(conversation.updatedAt, now)}</span>

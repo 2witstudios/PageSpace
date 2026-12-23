@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { createElement } from 'react';
+import { createElement as h, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { click, mount as mountBare, unmountAll } from '@/imago/ui/test-support/dom';
+import { fakeRealtime } from '@/imago/ui/test-support/fake-realtime';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { getUiState } from '@/imago/ui/store/store';
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import type { TreePage } from '@/imago/retained/hooks/usePageTree';
@@ -72,7 +74,11 @@ vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({
   }),
 }));
 
+let realtime = fakeRealtime();
+const mount = (node: ReactNode) => mountBare(h(RealtimeProvider, { client: realtime.client, children: node }));
+
 beforeEach(() => {
+  realtime = fakeRealtime();
   window.history.replaceState(null, '', '/');
   useSettingsSubnavStore.setState({ open: true });
 });
@@ -133,7 +139,7 @@ describe('agentSettingsItems', () => {
 
 describe('AgentPage', () => {
   test('renders the 44px Agent views strip with Chat, History and settings tabs', () => {
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     assert({
       given: 'an agent page',
       should: 'render the Agent views toolbar with a tablist named Agent',
@@ -146,7 +152,7 @@ describe('AgentPage', () => {
   });
 
   test('offers Open in Agents and Start a new conversation in the strip', () => {
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     const toolbar = strip(container);
     assert({
       given: 'an agent page',
@@ -160,7 +166,7 @@ describe('AgentPage', () => {
   });
 
   test('opens on the Chat tab and selects the tab in the URL', () => {
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     const history = tabs(container)[1];
     if (history) click(history);
     assert({
@@ -175,7 +181,7 @@ describe('AgentPage', () => {
   });
 
   test('shows the Chat view with no conversation until one is picked', () => {
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     const chat = container.querySelector('[data-testid="retained-chat"]');
     assert({
       given: 'a fresh agent page on the Chat tab',
@@ -185,9 +191,26 @@ describe('AgentPage', () => {
     });
   });
 
+  test('an open conversation its owner stops sharing', () => {
+    const container = mount(h(AgentPage, props));
+    const shown = () => container.querySelector('[data-testid="retained-chat"]')?.getAttribute('data-conversation') ?? null;
+    click(tabs(container)[1]!);
+    click(Array.from(container.querySelectorAll<HTMLElement>('*')).filter((node) => node.textContent === 'What is still blocking the beta?').at(-1)!);
+    const opened = shown();
+    realtime.emit('access_revoked', { room: 'conv:c2', reason: 'conversation_unshared' });
+    const afterAnother = shown();
+    realtime.emit('access_revoked', { room: 'conv:c1', reason: 'conversation_unshared' });
+    assert({
+      given: 'another conversation unshared, then the open one',
+      should: 'keep the open conversation for the first, and return to a new chat for the second',
+      actual: [opened, afterAnother, shown()],
+      expected: ['c1', 'c1', null],
+    });
+  });
+
   test('lists conversations with title, preview, a Shared switch and Delete on the History tab', () => {
     window.history.replaceState(null, '', '/?tab=history');
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     const text = container.textContent ?? '';
     const shared = container.querySelector('button[role="switch"][aria-label="Share What is still blocking the beta?"]');
     const deleteButton = container.querySelector('button[aria-label="Delete Draft the waitlist email"]');
@@ -206,7 +229,7 @@ describe('AgentPage', () => {
 
   test('restores the tab named in the URL on mount', () => {
     window.history.replaceState(null, '', '/?tab=settings');
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     assert({
       given: 'a page address carrying tab=settings',
       should: 'open the Settings tab',
@@ -217,7 +240,7 @@ describe('AgentPage', () => {
 
   test('renders the seven category rows on the Settings tab', () => {
     window.history.replaceState(null, '', '/?tab=settings');
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     const text = container.textContent ?? '';
     assert({
       given: 'the Settings tab',
@@ -232,7 +255,7 @@ describe('AgentPage', () => {
 
   test('does not mount the chat on the Settings tab', () => {
     window.history.replaceState(null, '', '/?tab=settings');
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     assert({
       given: 'the Settings tab',
       should: 'not render the chat in the Settings view',
@@ -245,7 +268,7 @@ describe('AgentPage', () => {
 describe('AgentPage entry and the Imago column (IMC-3.11)', () => {
   test('leaves the Imago sidebar open', () => {
     dispatch(transactions.expandImago, undefined);
-    mount(createElement(AgentPage, props));
+    mount(h(AgentPage, props));
     assert({
       given: 'the viewer entering an agent page with Imago open',
       should: 'keep the sidebar docked',
@@ -255,7 +278,7 @@ describe('AgentPage entry and the Imago column (IMC-3.11)', () => {
   });
 
   test('keeps the middle chat isolated from the Imago column', () => {
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     assert({
       given: 'the Chat tab of an agent page',
       should: 'mount the chat isolated from the shared selection',
@@ -266,7 +289,7 @@ describe('AgentPage entry and the Imago column (IMC-3.11)', () => {
 
   test('leaves Imago folded when the viewer folded it before entering', () => {
     dispatch(transactions.collapseImago, undefined);
-    mount(createElement(AgentPage, props));
+    mount(h(AgentPage, props));
     assert({
       given: 'Imago folded by the viewer, then an agent page entered',
       should: 'not unfold it',
@@ -294,7 +317,7 @@ describe('AgentPage settings sub-nav', () => {
 
   test('renders a persistent Agent settings nav beside the Behavior form by default', () => {
     window.history.replaceState(null, '', '/?tab=settings');
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     assert({
       given: 'the Settings tab with no category in the URL',
       should: 'render the Agent settings nav with Behavior current and its form beside it',
@@ -309,7 +332,7 @@ describe('AgentPage settings sub-nav', () => {
 
   test('opens the category named in the URL', () => {
     window.history.replaceState(null, '', '/?tab=settings&category=tools');
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     assert({
       given: 'a page address carrying category=tools',
       should: 'mark the Tools row current and pass tools to the form',
@@ -324,7 +347,7 @@ describe('AgentPage settings sub-nav', () => {
 
   test('selecting a row shows that category and writes it to the URL', () => {
     window.history.replaceState(null, '', '/?tab=settings');
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     const access = navRows(container)[1];
     if (access) click(access);
     assert({
@@ -341,7 +364,7 @@ describe('AgentPage settings sub-nav', () => {
 
   test('selecting Scheduled shows the scheduled wakeups for this agent (SLP-1.4)', () => {
     window.history.replaceState(null, '', '/?tab=settings');
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     const scheduled = navRows(container)[5];
     if (scheduled) click(scheduled);
     assert({
@@ -358,7 +381,7 @@ describe('AgentPage settings sub-nav', () => {
 
   test('collapses to a Show settings menu button and back', () => {
     window.history.replaceState(null, '', '/?tab=settings');
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close settings menu"]');
     if (close) click(close);
     const collapsed = {

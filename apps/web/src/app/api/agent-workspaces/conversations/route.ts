@@ -1,5 +1,7 @@
 /**
  * GET ?driveId=<id> | (none = every drive) & limit & cursor
+ *     & includeAssistant=1 (with driveId: the requester's Global Assistant
+ *     conversations too, which belong to no drive)
  *   → `PastConversationsResponseDTO` — see `past-conversation-dto.ts`, the
  *     single declaration of this wire shape that the client imports too.
  *
@@ -51,6 +53,7 @@ function maskOrDrop(
   canViewPage: (agentPageId: string) => boolean,
   canAccessSessionDrive: (driveId: string) => boolean,
   scopedDriveId: string | undefined,
+  includeAssistant: boolean,
 ): PastConversationServerRow[] {
   if (row.type === 'page' && row.agentPageId !== null && !canViewPage(row.agentPageId)) {
     // Drive-scoped requests must DROP the row entirely, not just mask its
@@ -81,7 +84,9 @@ function maskOrDrop(
   // finding) by re-applying the exact fix this PR already established for
   // pages, to the one other row shape with the same shared-resource shape.
   if (row.type === 'global' && row.workspaceId !== null && row.driveId !== null && !canAccessSessionDrive(row.driveId)) {
-    if (scopedDriveId) return [];
+    // With `includeAssistant` every global row is listed whatever its drive, so
+    // its presence says nothing about the drive asked for and it is masked too.
+    if (scopedDriveId && !includeAssistant) return [];
     // Masking (not dropping) is safe unscoped: the global-assistant message
     // GET gates purely on `conversations.userId` — never session or drive
     // membership (`/api/ai/global/[id]/messages` route) — so the
@@ -109,6 +114,7 @@ async function getBatchDriveMembership(actor: AccessActor, driveIds: string[]): 
 async function fetchVisiblePage(
   actor: AccessActor,
   scopedDriveId: string | undefined,
+  includeAssistant: boolean,
   limit: number,
   initialCursor: string | undefined,
 ): Promise<{ conversations: PastConversationServerRow[]; hasMore: boolean; nextCursor: string | null }> {
@@ -117,7 +123,10 @@ async function fetchVisiblePage(
   let hasMore = true;
 
   for (let i = 0; i < MAX_INTERNAL_FETCHES && visible.length < limit && hasMore; i++) {
-    const result = await listAllConversationsPaginated({ ownerId: actor.userId, driveId: scopedDriveId }, { limit, cursor });
+    const result = await listAllConversationsPaginated(
+      { ownerId: actor.userId, driveId: scopedDriveId, ...(includeAssistant && { includeAssistant }) },
+      { limit, cursor },
+    );
     hasMore = result.pagination.hasMore;
     cursor = result.pagination.nextCursor ?? undefined;
 
@@ -139,7 +148,7 @@ async function fetchVisiblePage(
     const canAccessSessionDrive = (driveId: string) => driveMembership?.get(driveId) ?? false;
 
     for (const row of result.conversations) {
-      visible.push(...maskOrDrop(row, canViewPage, canAccessSessionDrive, scopedDriveId));
+      visible.push(...maskOrDrop(row, canViewPage, canAccessSessionDrive, scopedDriveId, includeAssistant));
     }
   }
 
@@ -176,6 +185,7 @@ export async function GET(request: Request) {
   const cursor = url.searchParams.get('cursor') || undefined;
 
   const scopedDriveId = driveId && driveId.length > 0 ? driveId : undefined;
+  const includeAssistant = scopedDriveId !== undefined && url.searchParams.get('includeAssistant') === '1';
 
   try {
     // App-admin status alone does not prove the requester can still see a
@@ -187,6 +197,7 @@ export async function GET(request: Request) {
     const { conversations, hasMore, nextCursor } = await fetchVisiblePage(
       actorFromAuth(auth),
       scopedDriveId,
+      includeAssistant,
       limit,
       cursor,
     );

@@ -16,6 +16,9 @@ import { useAgentConversations, useImagoAgents } from '@/imago/ui/chat/use-chat-
 import { imagoPageIdOf } from '@/imago/ui/chat/chat-agents/chat-agents';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import { SettingsSubnav } from '@/imago/ui/files/settings-subnav/settings-subnav';
+import { conversationRoom } from '@pagespace/lib/realtime/rooms';
+import type { AccessRevokedPayload } from '@pagespace/lib/realtime/kick-client';
+import { useSocketEvent } from '@/imago/realtime/realtime-provider';
 import { useScrollToMessage } from '@/imago/retained/hooks/useScrollToMessage';
 import type { PageTypeProps } from './shared';
 import { ChipsRow } from '@/imago/ui/chat/chips-row/chips-row';
@@ -258,6 +261,14 @@ export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
     },
     [select],
   );
+
+  // The shell says so and clears its messages; the page stops showing it.
+  useSocketEvent('access_revoked', (payload: Partial<AccessRevokedPayload> | null) => {
+    if (conversationId === null || payload?.reason !== 'conversation_unshared') return;
+    if (payload.room !== conversationRoom(conversationId)) return;
+    setConversationId(null);
+    setChatKey((key) => key + 1);
+  });
 
   const deleted = useCallback((id: string) => {
     setConversationId((current) => (current === id ? null : current));

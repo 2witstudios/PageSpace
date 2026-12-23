@@ -659,6 +659,17 @@ describe('stageFor() notifications (IMC-9.14)', () => {
   });
 });
 
+describe('stageFor() a link to a conversation (IMX-4.6)', () => {
+  test('/c/<conversation>', () => {
+    assert({
+      given: 'a conversation link, then shapes no route claims',
+      should: 'open it as the Console’s object over every drive with no pane, and read `c` as a drive never',
+      actual: [stageFor('/c/conv-1'), stageFor('/c').driveId, stageFor('/c/conv-1/x').driveId],
+      expected: [{ driveId: null, scopeDriveId: null, section: 'agents', list: 'closed', object: { kind: 'tool' } }, null, null],
+    });
+  });
+});
+
 describe('consoleStage()', () => {
   const console = stageFor('/drive-1/agents');
 

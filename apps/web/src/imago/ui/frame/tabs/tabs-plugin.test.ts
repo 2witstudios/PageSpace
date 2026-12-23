@@ -45,6 +45,17 @@ describe('tabsPlugin (IMC-1.5)', () => {
     });
   });
 
+  test('a conversation link is not a step of its own (IMX-4.6)', () => {
+    const link = syncTabs(first(), nav('/c/conv-1'));
+    const opened = syncTabs(link, nav('/home/agents?workspace=w1&c=conv-1&scope=all'));
+    assert({
+      given: 'a link to a conversation, then the Console session it leads to',
+      should: 'record only the Console, so Back returns to the page before the link',
+      actual: [paths(link), paths(opened), opened.resources.openTabs[0]?.back],
+      expected: [['/d1/files/pricing'], ['/home/agents?workspace=w1&c=conv-1&scope=all'], ['/d1/files/pricing']],
+    });
+  });
+
   test('a section index loads into the active tab as a step', () => {
     const next = syncTabs(first(), nav('/d1/files'));
     assert({
