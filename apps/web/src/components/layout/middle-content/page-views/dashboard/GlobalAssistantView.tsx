@@ -49,6 +49,7 @@ import { useLayoutStore } from '@/stores/useLayoutStore';
 import { useDriveStore } from '@/hooks/useDrive';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
+import { withQueuedBy } from '@/lib/ai/shared/queued-by';
 import { useOnboardingHandoffStore } from '@/stores/useOnboardingHandoffStore';
 import { useGlobalChatConversation } from '@/contexts/GlobalChatContext';
 import { usePageAgentDashboardStore, useRestoredDashboardAgent } from '@/stores/page-agents';
@@ -806,7 +807,7 @@ const GlobalAssistantView: React.FC = () => {
    * `handleSendMessage`, because that is wired directly to `onSend` and would
    * receive a click event in that position.
    */
-  const sendMessageWithText = async (text: string, options?: { clearComposer?: boolean }) => {
+  const sendMessageWithText = async (text: string, options?: { clearComposer?: boolean; queuedBy?: string }) => {
     const files = getFilesForSend();
     if ((!text.trim() && files.length === 0) || !currentConversationId) return;
 
@@ -838,11 +839,12 @@ const GlobalAssistantView: React.FC = () => {
     // immediately (optimistic) because the sender's own tab never receives its own
     // chat:user_message broadcast back — this is what makes the bubble appear the
     // same tick the user hits Send (leaf 5.2 acceptance).
-    const userMessage = buildUserMessage({
+    const composed = buildUserMessage({
       id: createId(),
       text: text.trim().length > 0 ? text : undefined,
       files: sendFiles,
     }) as UIMessage;
+    const userMessage = options?.queuedBy ? withQueuedBy(composed, options.queuedBy) : composed;
     conversationMessagesActions.addOptimisticSend(currentConversationId, userMessage);
 
     // wrapSend handles pendingSend registration and cleanup when streaming starts.
@@ -908,7 +910,7 @@ const GlobalAssistantView: React.FC = () => {
 
     void (async () => {
       try {
-        await sendMessageWithText(pending);
+        await sendMessageWithText(pending.text, { queuedBy: pending.userId });
       } catch {
         handoffSentRef.current = false;
         useOnboardingHandoffStore.getState().restore(pending);
@@ -917,7 +919,7 @@ const GlobalAssistantView: React.FC = () => {
     // sendMessageWithText is recreated every render; depending on it would
     // re-run this effect constantly. The ref + take-once claim are the guards.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingHandoffRequest, selectedAgent, globalConversationId]);
+  }, [pendingHandoffRequest, user?.id, selectedAgent, globalConversationId]);
 
   // renderedMessages (selector output), not useChat's raw `messages`: "answerable" is
   // decided by whether the ask_user part sits on the conversation's LAST message, and

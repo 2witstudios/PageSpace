@@ -460,3 +460,25 @@ describe('handleChatTurn — turn timing', () => {
     expect(endedLine('warn')).toBeUndefined();
   });
 });
+
+describe('a message that was queued', () => {
+  const queued = (queuedBy: string) => ({ ...USER, metadata: { queuedBy } });
+  const surfaces = [
+    ['page-chat', { chatId: 'page-1', conversationId: 'conv-1' }, runPageChatTurn],
+    ['global-messages', {}, runGlobalChatTurn],
+  ] as const;
+
+  it.each(surfaces)('is refused on %s when the session belongs to someone else, whichever shape carries it', async (surface, body, run) => {
+    for (const turn of [{ turn: { kind: 'user_message' }, messages: [queued('user-2')] }, { turn: { kind: 'user_message', message: queued('user-2') } }, { messages: [queued('user-2')] }]) {
+      const res = await handle(post({ ...body, ...turn }), { surface });
+      expect(res.status).toBe(409);
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each(surfaces)('runs on %s for the person who queued it', async (surface, body, run) => {
+    const res = await handle(post({ ...body, turn: { kind: 'user_message' }, messages: [queued('user-1')] }), { surface });
+    expect(res.status).toBe(200);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+});

@@ -9,6 +9,9 @@ import { buildUserMessage } from '@/lib/ai/streams/buildUserMessage';
 import { readPersistedQueuedSends } from '@/stores/conversationMessages/queuedSendsPersistence';
 import { conversationMessagesActions } from '@/hooks/conversationMessagesActions';
 import { isThenable } from '@/lib/ai/streams/isThenable';
+import { queuedByOf, withQueuedBy } from '@/lib/ai/shared/queued-by';
+import { currentPersonId } from '@/lib/auth/current-person';
+import { useAuthStore } from '@/stores/useAuthStore';
 import type { ChatSessionStatus } from './useChatSession';
 
 const EMPTY_QUEUED: UIMessage[] = [];
@@ -81,6 +84,11 @@ const CLAIM_FANOUT_WINDOW_MS = 5;
  *    Manual actions take precedence and the queue waits behind them: their
  *    turn's end event is the next drain trigger.
  *
+ * 5. WHO WROTE IT. A queued message carries its writer's id and is sent only
+ *    while that person is signed in; without a person it waits. The server
+ *    checks the same id against the session the request arrives with, which is
+ *    the one place that cannot be behind (`handle-chat-turn.ts`).
+ *
  * The drained message flows through the surface's OWN send path —
  * `addOptimisticSend` → `rollback(wrapSend(sendMessage(...)))` — so rollback,
  * handoff and promotion work unchanged, and `getOutboundMessages` composes it
@@ -128,10 +136,12 @@ export function useQueuedSends({
   /** Double-ESC: clear the queue AND suppress the drain the pending abort's terminal event would fire. */
   cancelPendingDrain: () => void;
 } {
+  const personId = useAuthStore((state) => state.user?.id ?? null);
   const queuedSends = useConversationMessagesStore(
-    useShallow((state) =>
-      conversationId ? state.queuedSendsByConversationId[conversationId] ?? EMPTY_QUEUED : EMPTY_QUEUED,
-    ),
+    useShallow((state) => {
+      const queue = conversationId && personId ? state.queuedSendsByConversationId[conversationId] : undefined;
+      return queue ? queue.filter((message) => queuedByOf(message) === personId) : EMPTY_QUEUED;
+    }),
   );
 
   // Ref mirrors for the end listener, which fires from a socket/SSE callback
@@ -172,6 +182,13 @@ export function useQueuedSends({
     // 4. A manual send/retry's TTFB window — the queue waits behind it.
     if (statusRef.current === 'submitted') return;
 
+    // 5. Only what the signed-in person wrote.
+    const person = currentPersonId();
+    if (!person) return;
+    const queue = conversationMessagesActions.getQueuedSends(endedConversationId);
+    const own = queue.filter((message) => queuedByOf(message) === person);
+    if (own.length < queue.length) conversationMessagesActions.setQueuedSends(endedConversationId, own);
+
     const next = conversationMessagesActions.shiftQueuedSend(endedConversationId);
     if (!next) return;
 
@@ -211,7 +228,7 @@ export function useQueuedSends({
     });
   }, [conversationId, tryDrain]);
 
-  // Restore on mount / conversation change, preserving persisted ids — then
+  // Restore on mount / conversation change / sign-in, preserving persisted ids — then
   // reconcile. The registry never replays an end that fired BEFORE this
   // subscription (the stream ended inside the reload window, or while this
   // surface was unmounted), so a restored queue with nothing live and no
@@ -219,10 +236,10 @@ export function useQueuedSends({
   // come. Draining here is the same trigger, synthesized once at mount: the
   // claim, live-stream and `submitted` guards all still apply.
   useEffect(() => {
-    if (!conversationId) return;
-    conversationMessagesActions.setQueuedSends(conversationId, readPersistedQueuedSends(conversationId));
+    if (!conversationId || !personId || currentPersonId() !== personId) return;
+    conversationMessagesActions.setQueuedSends(conversationId, readPersistedQueuedSends(conversationId, personId));
     tryDrain(conversationId);
-  }, [conversationId, tryDrain]);
+  }, [conversationId, personId, tryDrain]);
 
   // Unmount: release only the claim THIS instance took, so a remount starts
   // clean and a surface gone mid-turn cannot leave the drain wedged.
@@ -246,10 +263,11 @@ export function useQueuedSends({
     (text: string): boolean => {
       if (!conversationId) return false;
       const trimmed = text.trim();
-      if (!trimmed) return false;
+      const person = currentPersonId();
+      if (!trimmed || !person) return false;
       return conversationMessagesActions.enqueueQueuedSend(
         conversationId,
-        buildUserMessage({ id: createId(), text: trimmed }) as UIMessage,
+        withQueuedBy(buildUserMessage({ id: createId(), text: trimmed }) as UIMessage, person),
       );
     },
     [conversationId],
