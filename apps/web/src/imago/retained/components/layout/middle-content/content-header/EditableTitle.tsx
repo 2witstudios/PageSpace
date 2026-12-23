@@ -2,13 +2,13 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useSWRConfig } from 'swr';
-import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
+import { findNodeAndParent } from '@/lib/tree/tree-utils';
 import { usePageStore } from '@/hooks/usePage';
-import { Input } from '@/imago/retained/components/ui/input';
+import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
-import { usePageTree } from '@/imago/retained/hooks/usePageTree';
+import { usePageTree } from '@/hooks/usePageTree';
 import { useParams } from '@/imago/retained-adapters/navigation';
-import { patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { patch } from '@/lib/auth/auth-fetch';
 import { useTabsStore } from '@/stores/useTabsStore';
 
 /** The classic header's title, or the v3 in-body title (34–40px, the board's document h1). */

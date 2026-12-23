@@ -8,7 +8,7 @@ import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSur
 import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
 import { gridPanesOf } from '@/imago/retained/stores/agent-workspace/workspace-tree-view';
 import { useLatestRef } from '@/hooks/useLatestRef';
-import { useSessionRecord } from './useSessionRecord';
+import { useSessionRecord } from '@/components/agents/useSessionRecord';
 import AgentPanes from './panes/AgentPanes';
 
 /**

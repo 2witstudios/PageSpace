@@ -6,7 +6,7 @@ import { createPresentationDelivery } from '@/imago/retained/lib/ai/shared/prese
 import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
 vi.mock('@/imago/retained/hooks/conversationMessagesLoaders', () => ({ recoverCompletedReplyParts: vi.fn() }));
 
 const workspaceId = 'workspace';

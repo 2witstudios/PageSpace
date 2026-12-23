@@ -15,9 +15,9 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/imago/retained/components/ui/dialog";
-import { Button } from "@/imago/retained/components/ui/button";
-import { Label } from "@/imago/retained/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/imago/retained/components/ui/radio-group";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Loader2, Circle, Square } from "lucide-react";
 
 interface ImageCropperDialogProps {

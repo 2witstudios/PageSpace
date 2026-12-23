@@ -26,20 +26,20 @@ export { SearchResultsRenderer } from './SearchResultsRenderer';
 // Action renderers
 export { ActionResultRenderer } from './ActionResultRenderer';
 export { ActivityRenderer } from './ActivityRenderer';
-export { WebSearchRenderer } from './WebSearchRenderer';
+export { WebSearchRenderer } from '@/components/ai/shared/chat/tool-calls/WebSearchRenderer';
 export { WebFetchRenderer } from './WebFetchRenderer';
 
 // Member / agent / sheet / status renderers
-export { MemberListRenderer } from './MemberListRenderer';
+export { MemberListRenderer } from '@/components/ai/shared/chat/tool-calls/MemberListRenderer';
 export { AgentConfigRenderer } from './AgentConfigRenderer';
 export { SheetEditRenderer } from './SheetEditRenderer';
 export { SheetFormatRenderer } from './SheetFormatRenderer';
-export { TaskStatusRenderer } from './TaskStatusRenderer';
+export { TaskStatusRenderer } from '@/components/ai/shared/chat/tool-calls/TaskStatusRenderer';
 
 // Calendar renderers
 export { CalendarEventRenderer } from './calendar/CalendarEventRenderer';
 export { CalendarEventListRenderer } from './calendar/CalendarEventListRenderer';
-export { CalendarAvailabilityRenderer } from './calendar/CalendarAvailabilityRenderer';
+export { CalendarAvailabilityRenderer } from '@/components/ai/shared/chat/tool-calls/calendar/CalendarAvailabilityRenderer';
 
 // Workflow renderers
 export { WorkflowCard } from './workflow/WorkflowCard';

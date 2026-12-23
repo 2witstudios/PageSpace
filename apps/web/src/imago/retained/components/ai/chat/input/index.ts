@@ -19,7 +19,7 @@ export {
   QueueTray,
   queuedMessageText,
   type QueueTrayProps,
-} from './QueueTray';
+} from '@/components/ai/chat/input/QueueTray';
 
 export {
   ProviderModelSelector,

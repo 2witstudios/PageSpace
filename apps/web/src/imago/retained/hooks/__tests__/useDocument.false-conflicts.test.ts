@@ -11,14 +11,14 @@ import { renderHook, act } from '@testing-library/react';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import { useDirtyStore } from '@/stores/useDirtyStore';
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../useSocket', () => ({ useSocket: vi.fn(() => ({ id: 'socket-123' })) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
 import { toast } from 'sonner';
 import { onAccessSignal, type AccessSignal } from '@/imago/lib/access-signals';
 import { useDocument } from '../useDocument';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 
 const answer = (body: Record<string, unknown>, status = 200) =>
   ({ ok: status < 400, status, json: () => Promise.resolve(body) }) as Response;

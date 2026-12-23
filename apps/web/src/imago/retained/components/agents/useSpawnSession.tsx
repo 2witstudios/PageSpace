@@ -18,12 +18,12 @@ import {
   CommandList,
   CommandSeparator,
 } from '@/imago/retained/components/ui/command';
-import { ApiRequestError, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { ApiRequestError, post } from '@/lib/auth/auth-fetch';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
 import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
 import { useDriveEnvs, driveEnvsKey } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
-import { reportDriveEnvWriteFailure } from '@/imago/retained/hooks/drive-envs/drive-env-writes';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { reportDriveEnvWriteFailure } from '@/hooks/drive-envs/drive-env-writes';
+import { useDriveStore } from '@/hooks/useDrive';
 import { canManageDrive } from '@/imago/retained/hooks/usePermissions';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
 import { useEditingSession } from '@/stores/useEditingSession';

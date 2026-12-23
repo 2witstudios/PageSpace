@@ -5,16 +5,16 @@ import { formatDistanceToNowStrict } from 'date-fns';
 import { Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { OrgAuditCategory } from '@pagespace/lib/audit/org-audit-query-core';
-import { Avatar, AvatarFallback } from '@/imago/retained/components/ui/avatar';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
-import { OrgBadge } from '@/imago/retained/components/orgs/OrgBadge';
+import { OrgBadge } from '@/components/orgs/OrgBadge';
 import { OrgSettingsShell, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
-import { ApiRequestError, fetchJSON, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { orgKeys, type OrgDriveDirectoryEntry } from '@/imago/retained/lib/orgs/org-api';
-import { AUDIT_CATEGORY_LABELS, auditDetailLine, auditQueryString, auditSentence, type AuditFilters } from '@/imago/retained/lib/orgs/org-audit';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { ApiRequestError, fetchJSON, fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { orgKeys, type OrgDriveDirectoryEntry } from '@/lib/orgs/org-api';
+import { AUDIT_CATEGORY_LABELS, auditDetailLine, auditQueryString, auditSentence, type AuditFilters } from '@/lib/orgs/org-audit';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
 
 interface AuditEntry {
   timestamp: string;

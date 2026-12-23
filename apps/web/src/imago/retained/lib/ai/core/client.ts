@@ -11,6 +11,6 @@ export {
   reportAbortOutcome,
   reportAbortOutcomes,
   type AbortResult,
-} from './stream-abort-client';
+} from '@/lib/ai/core/stream-abort-client';
 
 export { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';

@@ -7,7 +7,7 @@ import {
   SuggestionProvider,
   useSuggestionContext,
 } from '@/imago/retained/components/providers/SuggestionProvider';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { MentionHighlightOverlay } from '@/imago/retained/components/ui/mention-highlight-overlay';
 import { useMentionOverlay } from '@/hooks/useMentionOverlay';
 import { useMessageTokens } from '@/imago/retained/hooks/useMessageTokens';

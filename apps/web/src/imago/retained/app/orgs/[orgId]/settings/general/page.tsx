@@ -3,18 +3,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { toast } from 'sonner';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Label } from '@/imago/retained/components/ui/label';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
 import { useEditingStore } from '@/stores/useEditingStore';
-import { OrgMark } from '@/imago/retained/components/orgs/OrgMark';
+import { OrgMark } from '@/components/orgs/OrgMark';
 import { OrgSettingsShell, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
-import { isOrgKey, orgKeys, patchOrganization, removeOrgAvatar, uploadOrgAvatar, type OrgMember } from '@/imago/retained/lib/orgs/org-api';
-import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
+import { isOrgKey, orgKeys, patchOrganization, removeOrgAvatar, uploadOrgAvatar, type OrgMember } from '@/lib/orgs/org-api';
+import { ApiRequestError } from '@/lib/auth/auth-fetch';
 import { ORG_AVATAR_MIME_TYPES } from '@pagespace/lib/organizations/org-avatar-core';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
 import { isValidOrgSlug } from '@/lib/orgs/org-slug';
 
 const EDITING_ID = 'org-general';

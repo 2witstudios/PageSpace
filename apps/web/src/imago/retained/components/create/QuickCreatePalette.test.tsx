@@ -25,14 +25,14 @@ vi.mock('swr', () => ({
   default: () => ({ data: [] }),
   useSWRConfig: () => ({ mutate: vi.fn() }),
 }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   post: spies.post,
   fetchWithAuth: vi.fn(),
 }));
-vi.mock('@/imago/retained/lib/upload/orchestrator', () => ({ uploadFileToS3: spies.uploadFileToS3 }));
+vi.mock('@/lib/upload/orchestrator', () => ({ uploadFileToS3: spies.uploadFileToS3 }));
 vi.mock('@/imago/retained/hooks/usePageNavigation', () => ({ usePageNavigation: () => ({ navigateToPage: spies.navigateToPage }) }));
-vi.mock('@/imago/retained/hooks/useBreadcrumbs', () => ({ useBreadcrumbs: () => ({ breadcrumbs: [] }) }));
-vi.mock('@/imago/retained/hooks/useDisplayPreferences', () => ({
+vi.mock('@/hooks/useBreadcrumbs', () => ({ useBreadcrumbs: () => ({ breadcrumbs: [] }) }));
+vi.mock('@/hooks/useDisplayPreferences', () => ({
   useDisplayPreferences: () => ({ preferences: { defaultMarkdownMode: false } }),
 }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));

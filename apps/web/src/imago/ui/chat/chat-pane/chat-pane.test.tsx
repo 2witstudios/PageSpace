@@ -22,7 +22,7 @@ vi.mock('@/imago/retained-adapters/retained-chat', () => ({ RetainedChat: (props
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock('@/imago/retained/components/ai/chat/input/ProviderModelSelector', () => ({ ProviderModelSelector: () => <div data-model-selector="" /> }));
 // The drive's tree names an agent's folder in its picker row.
-vi.mock('@/imago/retained/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [{ id: 'f-launch', title: 'Launch', children: [] }] }) }));
+vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [{ id: 'f-launch', title: 'Launch', children: [] }] }) }));
 const toasts = vi.hoisted(() => ({ said: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: toasts.said, error: toasts.said } }));
 const sourceRead = vi.hoisted(() => vi.fn());

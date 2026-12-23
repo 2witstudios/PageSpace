@@ -4,7 +4,7 @@ import { it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import React from 'react';
 
-vi.mock('@/imago/retained/stores/useAssistantSettingsStore', () => ({
+vi.mock('@/stores/useAssistantSettingsStore', () => ({
   useAssistantSettingsStore: (selector: (s: unknown) => unknown) =>
     selector({
       webSearchEnabled: false,
@@ -69,13 +69,13 @@ vi.mock('../ChatTextarea', () => ({
   ),
 }));
 
-vi.mock('../AttachButton', () => ({
+vi.mock('@/components/ai/chat/input/AttachButton', () => ({
   AttachButton: ({ disabled }: { disabled?: boolean }) => (
     <div data-testid="attach-button" data-disabled={String(disabled ?? false)} />
   ),
 }));
 
-vi.mock('../AttachmentPreviewStrip', () => ({
+vi.mock('@/components/ai/chat/input/AttachmentPreviewStrip', () => ({
   AttachmentPreviewStrip: () => null,
 }));
 

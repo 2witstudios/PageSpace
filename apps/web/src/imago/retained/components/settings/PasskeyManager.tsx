@@ -3,8 +3,8 @@
 import { useState, useCallback, useEffect } from 'react';
 import { startRegistration, browserSupportsWebAuthn } from '@simplewebauthn/browser';
 import useSWR, { useSWRConfig } from 'swr';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,7 +14,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
+} from '@/components/ui/alert-dialog';
 import {
   Dialog,
   DialogContent,
@@ -39,7 +39,7 @@ interface Passkey {
 }
 
 // Import fetchWithAuth for consistent auth handling across the app
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 
 const fetcher = async (url: string) => {
   const res = await fetchWithAuth(url);

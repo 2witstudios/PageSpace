@@ -3,12 +3,12 @@
 import React from 'react';
 import Link from '@/imago/retained-adapters/link';
 import { Layers } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import {
   Tooltip,
   TooltipTrigger,
   TooltipContent,
-} from '@/imago/retained/components/ui/tooltip';
+} from '@/components/ui/tooltip';
 import {
   type CommandSuggestionItem,
   scopeBadgeLabel,

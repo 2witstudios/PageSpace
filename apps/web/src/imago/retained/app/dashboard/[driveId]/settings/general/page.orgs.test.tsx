@@ -3,11 +3,11 @@ import { expect, test, vi } from 'vitest';
 import GeneralSettingsPage from './page';
 const state = vi.hoisted(() => ({ drives: [{ id: 'd1', name: 'Design', kind: 'STANDARD', ownerId: 'u1', orgId: 'o1', orgVisibility: 'OPEN', role: 'ADMIN', isOwned: false, isTrashed: false }], isLoading: false, fetchDrives: vi.fn(), updateDrive: vi.fn() }));
 vi.mock('@/imago/retained-adapters/navigation', async importOriginal => ({ ...(await importOriginal<typeof import('@/imago/retained-adapters/navigation')>()), useParams: () => ({ driveId: 'd1' }), useRouter: () => ({ push: vi.fn() }) }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({ useDriveStore: (select: (s: typeof state) => unknown) => select(state) }));
-vi.mock('@/imago/retained/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
+vi.mock('@/hooks/useDrive', () => ({ useDriveStore: (select: (s: typeof state) => unknown) => select(state) }));
+vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
 vi.mock('@/imago/retained/hooks/useDriveWallet', () => ({ useDriveWallet: () => ({ read: null, isLoading: false }) }));
 vi.mock('@/imago/ui/settings/imago-access/imago-access-section', () => ({ ImagoAccessSection: () => null }));
-vi.mock('@/imago/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ organizations: [{ id: 'o1', name: 'Team', slug: 'team', avatarUrl: null, role: 'ADMIN' }], orgById: (id: string) => id === 'o1' ? { id, name: 'Team', role: 'ADMIN' } : null }) }));
+vi.mock('@/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ organizations: [{ id: 'o1', name: 'Team', slug: 'team', avatarUrl: null, role: 'ADMIN' }], orgById: (id: string) => id === 'o1' ? { id, name: 'Team', role: 'ADMIN' } : null }) }));
 vi.mock('@/imago/retained/components/common/PagePickerPopover', () => ({ PagePickerPopover: () => null }));
 vi.mock('swr', () => ({
   useSWRConfig: () => ({ mutate: vi.fn() }),

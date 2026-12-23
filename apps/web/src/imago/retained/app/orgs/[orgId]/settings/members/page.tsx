@@ -6,8 +6,8 @@ import { formatDistanceToNowStrict } from 'date-fns';
 import { Mail, MoreHorizontal, Search, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { orgRoleAtLeast } from '@pagespace/lib/organizations/org-roles';
-import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,13 +17,13 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
+} from '@/components/ui/alert-dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/imago/retained/components/ui/dropdown-menu';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import { useOrgAdminRead, useOrgSeats } from '@/imago/retained/hooks/useOrgs';
-import { OrgBadge, OrgRoleBadge } from '@/imago/retained/components/orgs/OrgBadge';
+import { OrgBadge, OrgRoleBadge } from '@/components/orgs/OrgBadge';
 import { OrgSettingsShell, PausedWhileUnpaid, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
 import { InviteMembersDialog } from '@/imago/retained/components/orgs/InviteMembersDialog';
 import { SeatCapsCard } from '@/imago/retained/components/orgs/SeatCapsCard';
@@ -41,11 +41,11 @@ import {
   type OrgMember,
   type OrgMemberActivity,
   type OrgSeatCapsRead,
-} from '@/imago/retained/lib/orgs/org-api';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+} from '@/lib/orgs/org-api';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
 import { roleChangeAllowed } from '@/lib/orgs/org-lapse';
-import { filterMembers, guestAccessLine, inviteStatusLine, liveInvitations, memberTabCounts, seatCapsLabel, type MemberTab } from '@/imago/retained/lib/orgs/org-members';
-import { cn } from '@/imago/retained/lib/utils/index';
+import { filterMembers, guestAccessLine, inviteStatusLine, liveInvitations, memberTabCounts, seatCapsLabel, type MemberTab } from '@/lib/orgs/org-members';
+import { cn } from '@/lib/utils';
 
 const initials = (name: string | null, email: string | null) =>
   (name || email || '?').split(/[\s@]+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('');

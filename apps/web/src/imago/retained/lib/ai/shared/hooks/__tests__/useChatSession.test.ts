@@ -9,7 +9,7 @@ import type { UIMessage } from 'ai';
 const fetchWithAuth = vi.fn();
 const openStreamSession = vi.fn();
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
 }));
 
@@ -17,7 +17,7 @@ vi.mock('@/lib/ai/core/browser-session-id', () => ({
   getBrowserSessionId: () => 'session-A',
 }));
 
-vi.mock('@/imago/retained/lib/ai/streams/streamSessionRegistry', () => ({
+vi.mock('@/lib/ai/streams/streamSessionRegistry', () => ({
   openStreamSession: (descriptor: unknown) => openStreamSession(descriptor),
 }));
 

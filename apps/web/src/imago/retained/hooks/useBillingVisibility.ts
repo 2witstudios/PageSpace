@@ -1,6 +1,6 @@
 'use client';
 
-import { useCapacitor } from './useCapacitor';
+import { useCapacitor } from '@/hooks/useCapacitor';
 import { isBillingEnabled } from '@/lib/deployment-mode';
 import { isNativePluginAvailable } from '@/lib/capacitor-bridge';
 import { PAGESPACE_STORE_PLUGIN } from '@/lib/iap/apple-store-core';

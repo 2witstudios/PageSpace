@@ -2,7 +2,7 @@
 
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { FileText, Hash, CheckSquare, Bot, Folder, FileImage, Table, Code, File } from 'lucide-react';
-import type { LinkPreviewData } from '@/imago/retained/hooks/useLinkPreview';
+import type { LinkPreviewData } from '@/hooks/useLinkPreview';
 
 export function getPageTypeLabel(type: string): string {
   switch (type) {

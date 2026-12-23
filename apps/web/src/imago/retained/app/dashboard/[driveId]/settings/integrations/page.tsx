@@ -2,10 +2,10 @@
 
 import { useEffect } from 'react';
 import { useParams, useRouter } from '@/imago/retained-adapters/navigation';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Shield } from 'lucide-react';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { DriveIntegrations } from '@/imago/retained/components/settings/DriveIntegrations';
 import { IntegrationAuditLog } from '@/imago/retained/components/settings/IntegrationAuditLog';
 import { SettingsScreen } from '@/imago/ui/settings/settings-screen/settings-screen';

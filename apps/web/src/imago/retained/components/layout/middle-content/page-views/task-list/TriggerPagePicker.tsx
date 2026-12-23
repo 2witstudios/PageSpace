@@ -7,7 +7,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '@/imago/retained/components/ui/popover';
+} from '@/components/ui/popover';
 import {
   Command,
   CommandEmpty,
@@ -15,12 +15,12 @@ import {
   CommandItem,
   CommandList,
 } from '@/imago/retained/components/ui/command';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useEditingStore } from '@/stores/useEditingStore';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 
 interface PageSuggestion {
   id: string;

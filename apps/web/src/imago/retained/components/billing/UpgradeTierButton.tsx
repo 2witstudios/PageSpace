@@ -1,9 +1,9 @@
 'use client';
 
 import { useRouter } from '@/imago/retained-adapters/navigation';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { PLANS } from '@/imago/retained/lib/subscription/plans';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 
 interface UpgradeTierButtonProps {

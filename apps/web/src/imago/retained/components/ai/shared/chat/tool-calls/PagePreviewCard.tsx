@@ -1,6 +1,6 @@
 import useSWR from 'swr';
 import { getPageTypeDisplayName, PageType, pagePresentationPath, pagePresentationResult, type PagePreview } from '@pagespace/lib/client-safe';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import Link from '@/imago/retained-adapters/link';
 import { useRouteAddress } from '@/imago/ui/frame/drives/use-section-scope';
 import { presentationTabPath } from '@/imago/ui/frame/tabs/tabs-model';

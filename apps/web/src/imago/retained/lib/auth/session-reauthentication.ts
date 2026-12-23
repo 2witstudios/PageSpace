@@ -1,7 +1,7 @@
 'use client';
 
-import { fetchJSON, post } from '@/imago/retained/lib/auth/auth-fetch';
-import { attemptStepUp, runWebauthnStepUp } from '@/imago/retained/lib/auth/step-up-ceremony';
+import { fetchJSON, post } from '@/lib/auth/auth-fetch';
+import { attemptStepUp, runWebauthnStepUp } from '@/lib/auth/step-up-ceremony';
 import type { OrgSignInDenialCode } from '@/lib/auth/org-sign-in-denial';
 
 /**

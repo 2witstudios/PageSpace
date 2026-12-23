@@ -1,0 +1,1 @@
+- **Upgrading to Pro works again from inside Imago.** The card form could stay empty when you opened Plan from another page. Upgrade to Pro now loads the page afresh so the card fields appear, and keeps the promo code you entered.

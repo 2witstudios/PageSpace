@@ -4,11 +4,11 @@ import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/re
 import { ShareDialog } from "./ShareDialog"
 
 const orgState = vi.hoisted(() => ({ lapsed: false }))
-vi.mock("@/imago/retained/hooks/useOrgLapsed", () => ({
+vi.mock("@/hooks/useOrgLapsed", () => ({
   useOrgLapsed: () => orgState.lapsed,
   LAPSED_LOOSEN_NOTE: "Removing access and lowering roles still work.",
 }))
-vi.mock("@/imago/retained/hooks/useDrive", () => ({
+vi.mock("@/hooks/useDrive", () => ({
   useDriveStore: (selector: (state: { drives: { id: string; orgId: string }[] }) => unknown) => selector({ drives: [{ id: "studio", orgId: "northwind" }] }),
 }))
 
@@ -16,7 +16,7 @@ vi.mock("@/hooks/usePage", () => ({
   usePageStore: (selector: (state: { pageId: string }) => unknown) => selector({ pageId: "plan" }),
 }))
 
-vi.mock("@/imago/retained/hooks/usePageTree", () => ({
+vi.mock("@/hooks/usePageTree", () => ({
   usePageTree: () => ({
     tree: [{ id: "plan", title: "Q4 Launch Plan", type: "DOCUMENT", isPrivate: false, children: [] }],
   }),
@@ -39,7 +39,7 @@ vi.mock("@/imago/retained/hooks/usePermissions", () => ({
 
 vi.mock("@/hooks/useMobile", () => ({ useMobile: () => false }))
 
-vi.mock("@/imago/retained/hooks/usePageShareLink", () => ({
+vi.mock("@/hooks/usePageShareLink", () => ({
   usePageShareLink: () => ({
     links: [],
     isLoading: false,
@@ -51,7 +51,7 @@ vi.mock("@/imago/retained/hooks/usePageShareLink", () => ({
   }),
 }))
 
-vi.mock("@/imago/retained/lib/auth/auth-fetch", () => ({
+vi.mock("@/lib/auth/auth-fetch", () => ({
   fetchWithAuth: vi.fn(async (url: string) => ({
     ok: true,
     json: async () => {

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import PersonalizationSettingsPage from './page';
-import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 
 const pushMock = vi.fn();
@@ -18,7 +18,7 @@ vi.mock('@/imago/retained-adapters/navigation', () => ({
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
   patch: vi.fn(),
 }));

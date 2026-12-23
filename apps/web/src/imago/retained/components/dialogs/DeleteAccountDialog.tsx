@@ -9,13 +9,13 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/imago/retained/components/ui/alert-dialog";
-import { Input } from "@/imago/retained/components/ui/input";
-import { Label } from "@/imago/retained/components/ui/label";
-import { Alert, AlertDescription } from "@/imago/retained/components/ui/alert";
+} from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertTriangle } from "lucide-react";
-import { SignInWithAppleDeletionNotice, type AppleSignInRevocation } from "@/imago/retained/components/account/SignInWithAppleDeletionNotice";
-import { ApiRequestError, fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch";
+import { SignInWithAppleDeletionNotice, type AppleSignInRevocation } from "@/components/account/SignInWithAppleDeletionNotice";
+import { ApiRequestError, fetchWithAuth } from "@/lib/auth/auth-fetch";
 
 const APP_STORE_STATUS_TIMEOUT_MS = 10_000;
 

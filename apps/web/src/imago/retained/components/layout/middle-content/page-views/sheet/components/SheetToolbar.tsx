@@ -28,7 +28,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/imago/retained/components/ui/select';
+} from '@/components/ui/select';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,10 +37,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/imago/retained/components/ui/dropdown-menu';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import type { CellFormat, NumberFormatKind } from '@pagespace/lib/sheets/sheet';
 import type { FormatCommand } from '@/components/layout/middle-content/page-views/sheet/core/format-commands';
-import { SheetColorPicker } from './SheetColorPicker';
+import { SheetColorPicker } from '@/components/layout/middle-content/page-views/sheet/components/SheetColorPicker';
 
 const FONT_SIZES = [10, 11, 12, 14, 16, 18, 20, 24, 32] as const;
 

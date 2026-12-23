@@ -1,6 +1,6 @@
 import useSWR from 'swr';
 import { useEffect, useMemo, useRef } from 'react';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { type AgentInfo } from '@/imago/retained/stores/page-agents';
 

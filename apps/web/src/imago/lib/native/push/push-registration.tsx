@@ -4,7 +4,7 @@
 
 import { useEffect, useRef } from 'react';
 import { usePushNotifications } from './use-push-notifications';
-import { useCapacitor } from '@/imago/retained/hooks/useCapacitor';
+import { useCapacitor } from '@/hooks/useCapacitor';
 
 export function PushNotificationManager() {
   const {

@@ -23,7 +23,7 @@ vi.mock('../calendar/use-calendar-state', () => ({
     update: spies.update,
   }),
 }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({
+vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: (selector: (store: unknown) => unknown) =>
     selector({ drives: [{ id: 'd1', name: 'Studio' }], fetchDrives: vi.fn() }),
 }));

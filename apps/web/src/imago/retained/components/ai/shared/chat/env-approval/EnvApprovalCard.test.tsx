@@ -14,8 +14,8 @@ const { fetchWithAuth, openStreamSession } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
   openStreamSession: vi.fn(),
 }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
-vi.mock('@/imago/retained/lib/ai/streams/streamSessionRegistry', () => ({ openStreamSession }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
+vi.mock('@/lib/ai/streams/streamSessionRegistry', () => ({ openStreamSession }));
 
 const approval = {
   type: 'tool-request_env_approval',

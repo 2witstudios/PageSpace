@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   connectVoiceCall,
   type VoiceConnectDeps,
-} from './connect';
+} from '@/lib/ai/realtime/connect';
 import type { VoiceTarget } from '@/lib/ai/realtime/voice-target';
 import {
   CALL_OK,

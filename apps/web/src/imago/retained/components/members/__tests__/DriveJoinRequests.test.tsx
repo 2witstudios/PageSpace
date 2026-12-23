@@ -3,8 +3,8 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { OrgDriveDirectoryEntry } from '@/imago/retained/lib/orgs/org-api';
-import type { Drive } from '@/imago/retained/hooks/useDrive';
+import type { OrgDriveDirectoryEntry } from '@/lib/orgs/org-api';
+import type { Drive } from '@/hooks/useDrive';
 
 const mocks = vi.hoisted(() => ({
   role: 'MEMBER' as 'OWNER' | 'ADMIN' | 'MEMBER',
@@ -15,9 +15,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('@/imago/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: (id: string | null | undefined) => (id ? { id, role: mocks.role } : null) }) }));
-vi.mock('@/imago/retained/hooks/useOrgLapsed', () => ({ useOrgLapsed: () => mocks.lapsed, LAPSED_LOOSEN_NOTE: 'Paused while unpaid.' }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: (id: string | null | undefined) => (id ? { id, role: mocks.role } : null) }) }));
+vi.mock('@/hooks/useOrgLapsed', () => ({ useOrgLapsed: () => mocks.lapsed, LAPSED_LOOSEN_NOTE: 'Paused while unpaid.' }));
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchJSON: mocks.fetchJSON,
   fetchWithAuth: vi.fn(),
   post: vi.fn(),
@@ -39,7 +39,7 @@ vi.mock('../DriveMembers', () => ({ DriveMembers: ({ refreshKey }: { refreshKey?
 import { DriveJoinRequests } from '../DriveJoinRequests';
 import OrgDrivesPage from '@/imago/retained/app/orgs/[orgId]/drives/page';
 import MembersPage from '@/imago/retained/app/dashboard/[driveId]/members/page';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 
 const drive = (over: Partial<Drive>): Drive => ({
   id: 'd_fin', name: 'Finance', slug: 'finance', ownerId: 'u_lead', isTrashed: false, trashedAt: null,

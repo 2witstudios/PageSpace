@@ -22,7 +22,7 @@ vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
 const mockPatch = vi.fn();
 const mockDel = vi.fn();
 const mockFetchWithAuth = vi.fn();
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ patch: (...args: unknown[]) => mockPatch(...args), del: (...args: unknown[]) => mockDel(...args), fetchWithAuth: (...args: unknown[]) => mockFetchWithAuth(...args) }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ patch: (...args: unknown[]) => mockPatch(...args), del: (...args: unknown[]) => mockDel(...args), fetchWithAuth: (...args: unknown[]) => mockFetchWithAuth(...args) }));
 const mockPanel = vi.fn();
 vi.mock('@/imago/retained/components/agents/EnvActivityPanel', () => ({ EnvActivityPanel: (props: Record<string, unknown>) => { mockPanel(props); return <div data-testid="activity-panel" />; } }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));

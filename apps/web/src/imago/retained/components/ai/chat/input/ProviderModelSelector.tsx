@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { useSWRConfig } from 'swr';
-import { patch } from '@/imago/retained/lib/auth/auth-fetch';
-import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
+import { patch } from '@/lib/auth/auth-fetch';
+import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
 import type { ModelSettings } from '@/lib/ai/shared/chat-types';
 import { ProviderModelControls, type ProviderModelControlsProps } from './ProviderModelControls';
 

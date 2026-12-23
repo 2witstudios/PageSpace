@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { PageToolsMenu } from '../page-tools/page-tools';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 
 const state = vi.hoisted(() => ({
   client: { apiFetch: vi.fn(), apiStream: vi.fn() },

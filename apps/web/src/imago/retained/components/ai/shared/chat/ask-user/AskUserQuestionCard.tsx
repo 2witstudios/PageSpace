@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { HelpCircle, Check, ChevronLeft, ChevronRight } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Textarea } from '@/imago/retained/components/ui/textarea';
-import { cn } from '@/imago/retained/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
 import { useAskUserAnswerContext } from './AskUserAnswerContext';
 import type { AskUserInput, AskUserAnswer } from '@/lib/ai/tools/ask-user-tools';
 

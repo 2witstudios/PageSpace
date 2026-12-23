@@ -5,9 +5,9 @@
  * second era still exists.
  */
 export { VoiceNavTrigger, type VoiceNavTriggerProps } from './VoiceNavTrigger';
-export { VoiceCallBar, type VoiceCallBarProps } from './VoiceCallBar';
+export { VoiceCallBar, type VoiceCallBarProps } from '@/components/ai/voice/realtime/VoiceCallBar';
 export {
   VoiceCallBarForConversation,
   type VoiceCallBarForConversationProps,
-} from './VoiceCallBarForConversation';
+} from '@/components/ai/voice/realtime/VoiceCallBarForConversation';
 export { VoiceSessionBridge } from './VoiceSessionBridge';

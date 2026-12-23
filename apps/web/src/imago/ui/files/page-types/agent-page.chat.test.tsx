@@ -42,11 +42,11 @@ vi.mock('@/imago/retained/components/ai/chat/input/ProviderModelSelector', () =>
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/imago/retained-adapters/agent-settings', () => ({ AgentSettings: () => null }));
 vi.mock('@/imago/ui/chat/chips-row/chips-row', () => ({ ChipsRow: () => null }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: async () => Response.json({}),
 }));
 vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
-vi.mock('@/imago/retained/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
+vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
 vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
   useConversationSpend: () => ({ spend: { options: [] }, isPending: false }),
   useDriveSpend: () => ({ spend: { options: [] } }),

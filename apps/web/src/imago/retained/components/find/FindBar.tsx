@@ -7,8 +7,8 @@
 import React, { useEffect, useRef } from 'react';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { useFindStore } from '@/stores/useFindStore';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 
 export function FindBar() {
   const { isOpen, query, currentIndex, totalMatches, close, setQuery, next, prev } = useFindStore();

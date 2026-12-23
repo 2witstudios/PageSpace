@@ -1,12 +1,12 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
 import { Mail, Search, User } from 'lucide-react';
 import { useDebounce } from '@/hooks/useDebounce';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 
 interface SearchResult {
   userId: string;

@@ -15,7 +15,7 @@
 
 import React, { forwardRef, useImperativeHandle, useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { UIMessage } from 'ai';
-import { SkeletonMessageBubble } from '@/imago/retained/components/ui/skeleton';
+import { SkeletonMessageBubble } from '@/components/ui/skeleton';
 import { Loader2 } from 'lucide-react';
 import { MessageRenderer } from './MessageRenderer';
 import { synthesizeAssistantMessage } from '@/lib/ai/streams/synthesizeAssistantMessage';
@@ -31,7 +31,7 @@ import {
 } from '@/imago/retained/components/ai/ui/conversation';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { useChatPullToRefresh } from '@/hooks/useChatPullToRefresh';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { useChatColumnClass } from './chat-column';
 import { useRovingMessageFocus } from './useRovingMessageFocus';
 import type { PendingStream } from '@/stores/usePendingStreamsStore';

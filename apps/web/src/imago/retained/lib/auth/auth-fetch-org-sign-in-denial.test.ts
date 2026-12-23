@@ -21,7 +21,7 @@ const storageMock = {
   usesBearer: vi.fn().mockReturnValue(false),
   dispatchAuthEvent: vi.fn(),
 };
-vi.mock('@/imago/retained/lib/auth/platform-storage', () => ({ getPlatformStorage: () => storageMock }));
+vi.mock('@/lib/auth/platform-storage', () => ({ getPlatformStorage: () => storageMock }));
 
 const reporting = vi.hoisted(() => ({ report: vi.fn() }));
 vi.mock('@/stores/useOrgReauthStore', () => ({ useOrgReauthStore: { getState: () => reporting } }));
@@ -51,7 +51,7 @@ describe('fetchWithAuth reports org sign-in denials (D-OW-45)', () => {
 
   it('SEC-2 (partial) a 403 carrying a sign-in code opens the prompt, naming the org, and the caller still reads the response', async () => {
     answer = () => new Response(JSON.stringify({ error: 'x', code: 'org_strong_sign_in_required', orgId: 'org_nw' }), { status: 403 });
-    const { fetchWithAuth } = await import('./auth-fetch');
+    const { fetchWithAuth } = await import('@/lib/auth/auth-fetch');
 
     const response = await fetchWithAuth('/api/pages/p1');
 
@@ -62,7 +62,7 @@ describe('fetchWithAuth reports org sign-in denials (D-OW-45)', () => {
 
   it('an ordinary 403 opens nothing', async () => {
     answer = () => new Response(JSON.stringify({ error: 'nope', code: 'insufficient_role' }), { status: 403 });
-    const { fetchWithAuth } = await import('./auth-fetch');
+    const { fetchWithAuth } = await import('@/lib/auth/auth-fetch');
 
     await fetchWithAuth('/api/pages/p1');
 

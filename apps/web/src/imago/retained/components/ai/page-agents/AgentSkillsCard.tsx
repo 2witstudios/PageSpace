@@ -2,12 +2,12 @@
 
 import React, { useId } from 'react';
 import { BookOpen, Pin, PinOff } from 'lucide-react';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
-import { ScrollArea } from '@/imago/retained/components/ui/scroll-area';
-import { Switch } from '@/imago/retained/components/ui/switch';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Switch } from '@/components/ui/switch';
 import { MAX_PINNED_SKILLS } from '@pagespace/lib/commands/skill-access';
 import type { CommandScope } from '@pagespace/lib/commands/command-core';
 

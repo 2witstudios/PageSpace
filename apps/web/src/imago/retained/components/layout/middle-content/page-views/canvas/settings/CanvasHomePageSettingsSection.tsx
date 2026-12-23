@@ -4,10 +4,10 @@ import { useEffect } from 'react';
 import { useParams } from '@/imago/retained-adapters/navigation';
 import { toast } from 'sonner';
 import { Home, FileQuestion } from 'lucide-react';
-import { patch } from '@/imago/retained/lib/auth/auth-fetch';
-import { Button } from '@/imago/retained/components/ui/button';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { usePublishStatusStore } from '@/imago/retained/stores/usePublishStatusStore';
+import { patch } from '@/lib/auth/auth-fetch';
+import { Button } from '@/components/ui/button';
+import { useDriveStore } from '@/hooks/useDrive';
+import { usePublishStatusStore } from '@/stores/usePublishStatusStore';
 
 interface CanvasHomePageSettingsSectionProps {
   pageId: string;

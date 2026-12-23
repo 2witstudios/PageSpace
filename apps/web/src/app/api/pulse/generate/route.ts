@@ -539,7 +539,8 @@ export async function POST(req: Request) {
       .where(
         and(
           eq(userMentions.targetUserId, userId),
-          gte(userMentions.createdAt, fortyEightHoursAgo)
+          gte(userMentions.createdAt, fortyEightHoursAgo),
+          inArray(userMentions.sourcePageId, accessiblePagesList)
         )
       )
       .orderBy(desc(userMentions.createdAt))
@@ -567,7 +568,8 @@ export async function POST(req: Request) {
       .where(
         and(
           eq(pagePermissions.userId, userId),
-          gte(pagePermissions.grantedAt, fortyEightHoursAgo)
+          gte(pagePermissions.grantedAt, fortyEightHoursAgo),
+          inArray(pagePermissions.pageId, accessiblePagesList)
         )
       )
       .orderBy(desc(pagePermissions.grantedAt))

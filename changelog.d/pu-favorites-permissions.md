@@ -1,0 +1,1 @@
+- Favorites, and the mentions and shares in your Pulse summary, now follow page and drive permissions.

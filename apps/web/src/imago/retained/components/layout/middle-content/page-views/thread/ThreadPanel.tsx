@@ -25,8 +25,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
 import { Bell, BellOff, Check, X } from 'lucide-react';
-import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
 import { RichText, addHardLineBreaks } from '@/imago/retained/components/messages/RichText';
 import { MessageLinkPreviews } from '@/imago/retained/components/messages/MessageLinkPreviews';
 import { CommandExecutionIndicator } from '@/imago/retained/components/messages/CommandExecutionIndicator';
@@ -38,15 +38,15 @@ import { createId } from '@paralleldrive/cuid2';
 import { MessageInput } from '@/imago/retained/components/shared/MessageInput';
 import { MessageReactions, type Reaction } from '@/imago/retained/components/shared/MessageReactions';
 import { MessageHoverToolbar } from '@/imago/retained/components/shared/MessageHoverToolbar';
-import { fetchWithAuth, post, patch, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, post, patch, del } from '@/lib/auth/auth-fetch';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import { useThreadInboxStore } from '@/stores/useThreadInboxStore';
 import type { AttachmentMeta, FileRelation } from '@/lib/attachment-utils';
 import { useMobileKeyboard } from '@/imago/retained/hooks/useMobileKeyboard';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { useDraft } from '@/imago/retained/hooks/useDraft';
 import { buildDraftKey } from '@/lib/draft/draft';
-import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
+import { AgentBadge } from '@/components/shared/AgentBadge';
 
 export type ThreadSource = 'channel' | 'dm';
 

@@ -11,7 +11,7 @@ const session = vi.hoisted(() => ({
   stop: vi.fn(),
 }));
 
-vi.mock('@/imago/retained/contexts/VoiceSessionContext', () => ({
+vi.mock('@/contexts/VoiceSessionContext', () => ({
   useVoiceSession: () => session.state,
   useVoiceSessionControls: () => ({ start: session.start, stop: session.stop }),
 }));

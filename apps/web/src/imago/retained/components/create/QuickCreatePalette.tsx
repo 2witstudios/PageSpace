@@ -26,23 +26,23 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/imago/retained/components/ui/dialog';
-import { Popover, PopoverAnchor, PopoverContent } from '@/imago/retained/components/ui/popover';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { post, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { uploadFileToS3 } from '@/imago/retained/lib/upload/orchestrator';
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { post, fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { uploadFileToS3 } from '@/lib/upload/orchestrator';
 import { useUIStore } from '@/imago/retained/stores/useUIStore';
 import { useRouteAddress } from '@/imago/ui/frame/drives/use-section-scope';
 import { scopeDriveOf } from '@/imago/ui/frame/drives/section-scope';
 import { stageFor } from '@/imago/ui/frame/stage/stage';
 import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
-import { useBreadcrumbs } from '@/imago/retained/hooks/useBreadcrumbs';
-import { useDisplayPreferences } from '@/imago/retained/hooks/useDisplayPreferences';
+import { useBreadcrumbs } from '@/hooks/useBreadcrumbs';
+import { useDisplayPreferences } from '@/hooks/useDisplayPreferences';
 import { matchesKeyEvent, getEffectiveBinding } from '@/imago/retained/stores/useHotkeyStore';
 import { isEditingActive } from '@/stores/useEditingStore';
-import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
+import { findNodeAndParent } from '@/lib/tree/tree-utils';
 import { resolveSidebarVariant } from '@/imago/retained/components/layout/left-sidebar/sidebar-routes';
-import type { TreePage } from '@/imago/retained/hooks/usePageTree';
+import type { TreePage } from '@/hooks/usePageTree';
 import {
   PageType,
   Page,

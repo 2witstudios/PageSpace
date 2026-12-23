@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { usePageStore } from '@/hooks/usePage';
-import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Trash2, Shield, Users } from 'lucide-react';
 import { toast } from 'sonner';
-import { post, del, put, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { post, del, put, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import type { RoleGrant } from '@/imago/retained-adapters/ui-contracts';
 
 type User = {

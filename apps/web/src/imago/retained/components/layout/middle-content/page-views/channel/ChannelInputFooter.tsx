@@ -1,17 +1,17 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import {
   Tooltip,
   TooltipTrigger,
   TooltipContent,
-} from '@/imago/retained/components/ui/tooltip';
+} from '@/components/ui/tooltip';
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '@/imago/retained/components/ui/popover';
+} from '@/components/ui/popover';
 import {
   Bold,
   Italic,
@@ -21,10 +21,10 @@ import {
   Smile,
   AtSign,
 } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { EmojiPicker } from '@/imago/retained/components/ui/emoji-picker';
 import { MentionPicker } from '@/imago/retained/components/mentions/MentionPicker';
-import type { MentionSuggestion, MentionType } from '@/imago/retained/types/mentions';
+import type { MentionSuggestion, MentionType } from '@/types/mentions';
 
 export interface ChannelInputFooterProps {
   /** Callback when formatting button clicked */

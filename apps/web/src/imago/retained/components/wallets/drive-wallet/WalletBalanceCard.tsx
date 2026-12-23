@@ -5,12 +5,12 @@ import { toast } from 'sonner';
 import type { DriveWalletView, LeadWalletView, OrgAdminWalletView } from '@pagespace/lib/billing/wallet-views';
 import { fundedByCopy, spendMeterPercent, walletPeriodCopy, walletStatusCopy, type DriveWalletPanels } from '@pagespace/lib/billing/wallet-surface';
 import { Progress } from '@/imago/retained/components/ui/progress';
-import { Separator } from '@/imago/retained/components/ui/separator';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { patch, post } from '@/imago/retained/lib/auth/auth-fetch';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { CreditAmountField } from './CreditAmountField';
-import { WalletStatusBadge } from './WalletStatusBadge';
+import { Separator } from '@/components/ui/separator';
+import { Switch } from '@/components/ui/switch';
+import { patch, post } from '@/lib/auth/auth-fetch';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
+import { CreditAmountField } from '@/components/wallets/drive-wallet/CreditAmountField';
+import { WalletStatusBadge } from '@/components/wallets/drive-wallet/WalletStatusBadge';
 import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 interface WalletBalanceCardProps {

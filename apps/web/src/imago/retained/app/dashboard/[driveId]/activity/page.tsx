@@ -2,7 +2,7 @@
 
 import { useParams } from '@/imago/routing/navigation';
 import { Suspense } from 'react';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Skeleton } from '@/components/ui/skeleton';
 import { DriveActivityTimeline } from '@/imago/retained/components/activity/DriveActivityTimeline';
 import { useAllDrives } from '@/imago/ui/frame/drives/use-section-scope';
 

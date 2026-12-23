@@ -13,7 +13,7 @@ const patch = vi.hoisted(() => vi.fn());
 const del = vi.hoisted(() => vi.fn());
 const push = vi.hoisted(() => vi.fn());
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth, patch, del }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth, patch, del }));
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push }) }));
 
 const note = (id: string, type: string, extra: Partial<StoredNotification> = {}): StoredNotification => ({

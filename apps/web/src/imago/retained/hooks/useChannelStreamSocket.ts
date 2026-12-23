@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useSocket } from './useSocket';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
-import { useAuthStore } from '@/imago/retained/stores/useAuthStore';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { isOwnStream } from '@/lib/ai/streams/isOwnStream';
 import { isOwnTabEcho } from '@/lib/ai/streams/isOwnTabEcho';
 import {
@@ -13,7 +13,7 @@ import {
   reconcileChannelSessions,
   onStreamSessionEnd,
   type StreamSessionEnd,
-} from '@/imago/retained/lib/ai/streams/streamSessionRegistry';
+} from '@/lib/ai/streams/streamSessionRegistry';
 import {
   shouldRefreshOnReconnect,
   type ConnectionStatus,

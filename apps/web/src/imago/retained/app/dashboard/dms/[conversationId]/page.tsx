@@ -5,7 +5,7 @@ import { useParams } from '@/imago/retained-adapters/navigation';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useDraft } from '@/imago/retained/hooks/useDraft';
 import { buildDraftKey } from '@/lib/draft/draft';
-import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   Conversation,
   ConversationContent,
@@ -14,7 +14,7 @@ import {
 import { type ChannelInputRef } from '@/imago/retained/components/layout/middle-content/page-views/channel/ChannelInput';
 import { MessageInput } from '@/imago/retained/components/shared/MessageInput';
 import { MessageDropZone } from '@/imago/retained/components/layout/middle-content/page-views/channel/MessageDropZone';
-import type { FileAttachment } from '@/imago/retained/hooks/useAttachmentUpload';
+import type { FileAttachment } from '@/hooks/useAttachmentUpload';
 import { MessageAttachments } from '@/imago/retained/components/shared/MessageAttachments';
 import type { MessageAttachmentLike } from '@/lib/attachment-utils';
 import { createId } from '@paralleldrive/cuid2';
@@ -27,7 +27,7 @@ import type { AttachmentMeta } from '@/lib/attachment-utils';
 import useSWR from 'swr';
 import { toast } from 'sonner';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
-import { post, patch, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { post, patch, del, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { refetchNotificationsIfMarkedRead } from '@/imago/retained/stores/useNotificationStore';
 import { Check, MessageSquareText, X } from 'lucide-react';
 import MessageQuoteBlock from '@/imago/retained/components/messages/MessageQuoteBlock';
@@ -41,10 +41,10 @@ import { useMobile } from '@/hooks/useMobile';
 import { formatDistanceToNow } from 'date-fns';
 import { isFirstInGroup, formatMessageDate } from '@/lib/messages/grouping';
 import { MessageDateSeparator } from '@/components/messages/MessageDateSeparator';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import { unreadMarkerOf, type UnreadMarker } from '@/imago/retained/lib/messages/unread-divider';
-import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
+import { AgentBadge } from '@/components/shared/AgentBadge';
 
 interface MessageAttachmentBearing {
   conversationId?: string;

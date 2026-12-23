@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { Bot, Check, RotateCcw } from 'lucide-react';
 import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/imago/retained/components/ui/dialog';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Textarea } from '@/imago/retained/components/ui/textarea';
-import { cn } from '@/imago/retained/lib/utils/index';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
 import { isOnPrem } from '@/lib/deployment-mode';
 import {
   SCALE_CONTENT,

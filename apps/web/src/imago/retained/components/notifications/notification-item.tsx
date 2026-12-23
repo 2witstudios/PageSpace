@@ -4,8 +4,8 @@ import { formatDistanceToNow } from 'date-fns';
 import { X } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
 import { isConnectionRequest } from '@pagespace/lib/notifications/guards';
-import { Button } from '@/imago/retained/components/ui/button';
-import { cn } from '@/imago/retained/lib/utils';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import type { StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';
 import { getNotificationIcon } from './notification-icons';
 

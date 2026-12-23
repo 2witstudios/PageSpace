@@ -24,16 +24,16 @@ import EndSessionDialog from '@/imago/retained/components/agents/EndSessionDialo
 import { RenameDialog } from '@/imago/retained/components/dialogs/RenameDialog';
 import { useSpawnSession } from '@/imago/retained/components/agents/useSpawnSession';
 import DrivePickerDialog from '@/imago/retained/components/agents/DrivePickerDialog';
-import { Input } from '@/imago/retained/components/ui/input';
-import { cn } from '@/imago/retained/lib/utils';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 import CreateDriveDialog from './CreateDriveDialog';
-import { SidebarLoading, SidebarNotice } from './sidebar-states';
+import { SidebarLoading, SidebarNotice } from '@/components/layout/left-sidebar/sidebar-states';
 import { matchesKeyEvent, getEffectiveBinding } from '@/imago/retained/stores/useHotkeyStore';
 import { isEditingActive } from '@/stores/useEditingStore';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
 import { useTouchDevice } from '@/hooks/useTouchDevice';
-import { useDriveStore, type Drive } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore, type Drive } from '@/hooks/useDrive';
 import { canManageDrive } from '@/imago/retained/hooks/usePermissions';
 import { usePageAgents, type DriveWithAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
@@ -49,7 +49,7 @@ import {
 } from '@/imago/retained/stores/agent-workspace/workspace-tree-view';
 import type { WorkspaceNode } from '@pagespace/lib/agent-workspaces/workspace-node';
 import type { WorkspaceNodeTarget } from '@pagespace/lib/agent-workspaces/workspace-node-wire';
-import { fetchWithAuth, del, patch, post, ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, del, patch, post, ApiRequestError } from '@/lib/auth/auth-fetch';
 import {
   isAgentWorkspacesKey,
   isWorkspaceListingKey,
@@ -64,9 +64,9 @@ import { RowMenu, type RowMenuItem } from './RowMenu';
 import { DeleteDriveEnvDialog, DriveEnvNameDialog, EnrollmentCodeDialog, RebuildDriveEnvDialog, type DeleteEnvOutcome } from './DriveEnvDialogs';
 import type { LocalEnvEnrollmentIssue } from '@/components/agents/LocalEnvEnrollment';
 import { DevPreviewAffordance } from '@/imago/retained/components/dev-preview/DevPreviewAffordance';
-import { envDevPreviewPath } from '@/imago/retained/hooks/dev-preview/useDevPreviewStatus';
+import { envDevPreviewPath } from '@/hooks/dev-preview/useDevPreviewStatus';
 import { useDriveEnvs } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
-import { reportDriveEnvWriteFailure, type DriveEnvWriteOutcome } from '@/imago/retained/hooks/drive-envs/drive-env-writes';
+import { reportDriveEnvWriteFailure, type DriveEnvWriteOutcome } from '@/hooks/drive-envs/drive-env-writes';
 import type { DriveEnvStatus } from '@pagespace/lib/drive-envs/env-contract';
 import { focusDriveId, useFocus, type Focus } from '@/imago/retained/lib/dashboard/focus';
 

@@ -7,7 +7,7 @@ import { useDocument } from '@/imago/retained/hooks/useDocument';
 import DocumentConflictGate from '@/imago/retained/components/layout/middle-content/page-views/document/DocumentConflictGate';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import { useEditingStore } from '@/stores/useEditingStore';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { resolveDescriptionSeed } from '@/components/layout/middle-content/page-views/task-list/description-seed';
 
 const RichEditor = dynamic(() => import('@/imago/retained/components/editors/RichEditor'), { ssr: false });

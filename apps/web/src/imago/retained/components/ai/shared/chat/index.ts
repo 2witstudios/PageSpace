@@ -12,10 +12,10 @@ export { VirtualizedConversationList, type VirtualizedConversationListProps } fr
 export { MessageRenderer } from './MessageRenderer';
 export { CompactMessageRenderer } from './CompactMessageRenderer';
 export { StreamingMarkdown } from './StreamingMarkdown';
-export { TodoListMessage } from './TodoListMessage';
-export { CompactTodoListMessage } from './CompactTodoListMessage';
-export { MessageEditor } from './MessageEditor';
-export { DeleteMessageDialog } from './DeleteMessageDialog';
+export { TodoListMessage } from '@/components/ai/shared/chat/TodoListMessage';
+export { CompactTodoListMessage } from '@/components/ai/shared/chat/CompactTodoListMessage';
+export { MessageEditor } from '@/components/ai/shared/chat/MessageEditor';
+export { DeleteMessageDialog } from '@/components/ai/shared/chat/DeleteMessageDialog';
 export { UndoAiChangesDialog } from './UndoAiChangesDialog';
 
 // Tool call rendering

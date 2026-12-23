@@ -4,7 +4,7 @@ import { createPageSaveSerializer, isOwnUnconfirmedSave } from '@pagespace/lib/d
 import { isOlderContentRevision, useDocumentManagerStore, DocumentState } from '@/stores/useDocumentManagerStore';
 import { useDirtyStore } from '@/stores/useDirtyStore';
 import { toast } from 'sonner';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { signalAccess } from '@/imago/lib/access-signals';
 import { useSocket } from './useSocket';
 import {

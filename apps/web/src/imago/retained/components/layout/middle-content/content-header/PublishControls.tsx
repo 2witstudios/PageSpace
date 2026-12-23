@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from '@/imago/retained-adapters/navigation';
 import { Settings2 } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { usePublishStatusStore } from '@/imago/retained/stores/usePublishStatusStore';
+import { Button } from '@/components/ui/button';
+import { usePublishStatusStore } from '@/stores/usePublishStatusStore';
 import { PublishSettingsDialog, dialogSettingsOf } from './PublishSettingsDialog';
 import { usePublishActions } from './usePublishActions';
 

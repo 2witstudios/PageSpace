@@ -11,23 +11,23 @@ import { ActionResultRenderer } from './ActionResultRenderer';
 import { SearchResultsRenderer, type SearchResult } from './SearchResultsRenderer';
 import { AgentListRenderer, type AgentInfo } from './AgentListRenderer';
 import { ActivityRenderer, type ActivityItem } from './ActivityRenderer';
-import { WebSearchRenderer, type WebSearchResult } from './WebSearchRenderer';
-import { MemberListRenderer, type MemberInfo } from './MemberListRenderer';
+import { WebSearchRenderer, type WebSearchResult } from '@/components/ai/shared/chat/tool-calls/WebSearchRenderer';
+import { MemberListRenderer, type MemberInfo } from '@/components/ai/shared/chat/tool-calls/MemberListRenderer';
 import { SheetEditRenderer } from './SheetEditRenderer';
 import { SheetFormatRenderer } from './SheetFormatRenderer';
 import type { FormatOpInput, RegionInput, RuleInput } from '@/imago/retained-adapters/ui-contracts';
 import { AgentConfigRenderer, type AgentConfigData } from './AgentConfigRenderer';
-import { ModelListRenderer, type ModelListProvider } from './ModelListRenderer';
+import { ModelListRenderer, type ModelListProvider } from '@/components/ai/shared/chat/tool-calls/ModelListRenderer';
 import { WebFetchRenderer } from './WebFetchRenderer';
 import { HttpRequestRenderer, type HttpRequestToolOutput } from './HttpRequestRenderer';
-import { TaskStatusRenderer } from './TaskStatusRenderer';
+import { TaskStatusRenderer } from '@/components/ai/shared/chat/tool-calls/TaskStatusRenderer';
 import { CalendarEventRenderer, type CalendarEventData } from './calendar/CalendarEventRenderer';
 import { CalendarEventListRenderer } from './calendar/CalendarEventListRenderer';
-import { CalendarAvailabilityRenderer, type FreeSlot } from './calendar/CalendarAvailabilityRenderer';
+import { CalendarAvailabilityRenderer, type FreeSlot } from '@/components/ai/shared/chat/tool-calls/calendar/CalendarAvailabilityRenderer';
 import { WorkflowListRenderer } from './workflow/WorkflowListRenderer';
 import { WorkflowCard, type WorkflowData } from './workflow/WorkflowCard';
 import { PlanBindingRenderer } from '@/components/ai/shared/chat/tool-calls/PlanBindingRenderer';
-import { NotifyUserRenderer } from './NotifyUserRenderer';
+import { NotifyUserRenderer } from '@/components/ai/shared/chat/tool-calls/NotifyUserRenderer';
 
 /**
  * Tool-call renderer registry.

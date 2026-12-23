@@ -2,11 +2,11 @@
 
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Skeleton } from '@/components/ui/skeleton';
 import { MarketingLink } from '@/components/ui/MarketingLink';
-import { useAppleProducts } from '@/imago/retained/hooks/useAppleProducts';
+import { useAppleProducts } from '@/hooks/useAppleProducts';
 import { includedCreditsPhraseForCents } from '@/imago/retained/lib/subscription/credits';
 import type { PlanDefinition } from '@/imago/retained/lib/subscription/plans';
 import {
@@ -56,7 +56,7 @@ export function ApplePlanPanel({ plan, subscriptionTier, billingProvider, onChan
     setBusy('subscribe');
     setNotice(null);
     try {
-      const { purchaseAppleProduct } = await import('@/imago/retained/lib/iap/apple-store');
+      const { purchaseAppleProduct } = await import('@/lib/iap/apple-store');
       const result = await purchaseAppleProduct(pro.productId);
       setNotice(purchaseResultMessage(result));
       if (result.status === 'success') await onChanged();
@@ -71,7 +71,7 @@ export function ApplePlanPanel({ plan, subscriptionTier, billingProvider, onChan
     setBusy('restore');
     setNotice(null);
     try {
-      const { restoreApplePurchases } = await import('@/imago/retained/lib/iap/apple-store');
+      const { restoreApplePurchases } = await import('@/lib/iap/apple-store');
       const summary = await restoreApplePurchases();
       if (summary.applied > 0) {
         setNotice({ tone: 'success', text: 'Purchases restored.' });
@@ -93,7 +93,7 @@ export function ApplePlanPanel({ plan, subscriptionTier, billingProvider, onChan
   const manage = async () => {
     setBusy('manage');
     try {
-      const { manageAppleSubscriptions } = await import('@/imago/retained/lib/iap/apple-store');
+      const { manageAppleSubscriptions } = await import('@/lib/iap/apple-store');
       await manageAppleSubscriptions();
     } catch (err) {
       setNotice({ tone: 'error', text: errorText(err, 'Could not open subscription settings.') });

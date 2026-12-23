@@ -24,9 +24,9 @@
 
 import { Fragment, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { usePanelRef } from 'react-resizable-panels';
-import { cn } from '@/imago/retained/lib/utils';
-import { Button } from '@/imago/retained/components/ui/button';
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/imago/retained/components/ui/resizable';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import {
   childrenOf,

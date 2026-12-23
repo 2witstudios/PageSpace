@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { pointers } from '@/imago/ui/chat/chat-model/fixtures';
-import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
+import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
 import { useMCPStore } from '@/stores/useMCPStore';
 import { fakeWeb, type FakeRoute } from '@/imago/ui/test-support/fake-web';
 import { createInitialState } from '@/imago/ui/store/state';

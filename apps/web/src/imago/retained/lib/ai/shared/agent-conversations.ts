@@ -1,5 +1,5 @@
 import type { UIMessage } from 'ai';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';
 
 export interface AgentConversationSummary {

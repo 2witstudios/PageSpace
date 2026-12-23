@@ -9,11 +9,11 @@ import PageAgentSettingsTab, { type PageAgentSettingsTabRef } from './PageAgentS
 const { patch } = vi.hoisted(() => ({ patch: vi.fn() }));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(), patch }));
-vi.mock('@/imago/retained/lib/ai/shared/hooks/useModelSettings', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(), patch }));
+vi.mock('@/lib/ai/shared/hooks/useModelSettings', () => ({
   useModelSettings: () => ({ data: { chatModels: [] } }),
 }));
-vi.mock('@/imago/retained/lib/ai/shared/hooks/useAgentMembership', () => ({
+vi.mock('@/lib/ai/shared/hooks/useAgentMembership', () => ({
   useAgentMembership: () => ({ membership: null, membershipUserRole: 'MEMBER', driveRoles: [], updateRole: vi.fn(), isSaving: false }),
 }));
 vi.mock('@/imago/retained/hooks/drive-envs/useDriveEnvs', () => ({ useDriveEnvs: () => ({ envs: [], isLoading: false }) }));

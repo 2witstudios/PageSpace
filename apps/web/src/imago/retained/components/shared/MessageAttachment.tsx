@@ -7,7 +7,7 @@ import {
   DialogContent,
   DialogTitle,
 } from '@/imago/retained/components/ui/dialog';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import {
   type MessageWithAttachment,
   isImageAttachment,

@@ -1,4 +1,4 @@
-import { buildStatusConfig, getStatusOrder, isCompletedStatus, type TaskStatusConfig } from './task-list-types';
+import { buildStatusConfig, getStatusOrder, isCompletedStatus, type TaskStatusConfig } from '@/components/layout/middle-content/page-views/task-list/task-list-types';
 
 /** One status group of a task list: the board's "To do 4", "Done 4" headers. */
 export interface TaskStatusGroup<T extends { readonly status: string }> {

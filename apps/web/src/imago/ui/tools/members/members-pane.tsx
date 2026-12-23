@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { usePathname } from '@/imago/routing/navigation';
 import { useDriveJoinRequests } from '@/imago/retained/components/members/useDriveJoinRequests';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { renderToolPane, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
 import { membersVariantFor } from './members-variant';
 import { renderInvitePaneBody, renderMembersPaneBody, renderProfilePaneBody } from './members-pane.render';

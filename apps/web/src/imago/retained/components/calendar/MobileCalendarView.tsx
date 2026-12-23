@@ -13,9 +13,9 @@ import {
   endOfMonth,
   eachDayOfInterval,
 } from 'date-fns';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { ChevronDown, ListTodo, Plus, SlidersHorizontal } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import {
   Sheet,
   SheetContent,
@@ -29,10 +29,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/imago/retained/components/ui/dropdown-menu';
-import { MobileWeekStrip } from './MobileWeekStrip';
+import { MobileWeekStrip } from '@/components/calendar/MobileWeekStrip';
 import { MobileAgenda, type MobileAgendaHandle } from './MobileAgenda';
 import { MobileMonthPicker } from './MobileMonthPicker';
-import { CalendarSidebar } from './CalendarSidebar';
+import { CalendarSidebar } from '@/components/calendar/CalendarSidebar';
 import { useCalendarFilterStore } from '@/imago/retained/stores/useCalendarFilterStore';
 import {
   CalendarEvent,

@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlarmClock, Eye } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { wakeupTurnLabel } from '@/lib/wakeups/wakeup-display';
 import {
   WAKEUP_DATA_PART_TYPE,

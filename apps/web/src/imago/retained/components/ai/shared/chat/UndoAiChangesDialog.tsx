@@ -11,12 +11,12 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
-import { RadioGroup, RadioGroupItem } from '@/imago/retained/components/ui/radio-group';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
+} from '@/components/ui/alert-dialog';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
+import { fetchWithAuth, post } from '@/lib/auth/auth-fetch';
 import type { AiUndoPreview, UndoMode } from '@/imago/retained-adapters/ui-contracts';
 import { createClientLogger } from '@/lib/logging/client-logger';
 import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';

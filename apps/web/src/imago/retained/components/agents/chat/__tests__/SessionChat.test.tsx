@@ -36,8 +36,8 @@ vi.mock('@/imago/retained/components/ai/shared/chat/ChatMessagesArea', () => ({
 const imageState = vi.hoisted(() => ({ attachments: [] as ImageAttachment[], files: [] as FileUIPart[], remove: vi.fn() }));
 vi.mock('@/imago/retained-adapters/chat-attachments', () => ({ useChatAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, restoreFiles: vi.fn(), getFilesForSend: () => imageState.files }) }));
 // A pane's draft is classic's useDraft: localStorage here, with the server sync stubbed.
-vi.mock('@/imago/retained/lib/draft/draft.io', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/imago/retained/lib/draft/draft.io')>()),
+vi.mock('@/lib/draft/draft.io', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/draft/draft.io')>()),
   fetchDraft: vi.fn(async () => null),
   saveDraft: vi.fn(async () => {}),
   deleteDraft: vi.fn(async () => {}),
@@ -113,7 +113,7 @@ vi.mock('../useAssistantSessionChat', () => ({
 
 const assistantModel = vi.hoisted(() => ({ pageId: null as string | null, currentModel: 'claude-sonnet-5', loadSettings: vi.fn(async () => {}) }));
 vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoPageId: () => assistantModel.pageId }));
-vi.mock('@/imago/retained/stores/useAssistantSettingsStore', () => ({
+vi.mock('@/stores/useAssistantSettingsStore', () => ({
   useAssistantSettingsStore: (selector: (state: unknown) => unknown) => selector(assistantModel),
 }));
 

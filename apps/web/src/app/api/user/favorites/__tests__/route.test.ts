@@ -9,12 +9,18 @@ vi.mock('@/lib/auth', () => ({
   isAuthError: vi.fn((result: unknown) => result && typeof result === 'object' && 'error' in result),
 }));
 
+vi.mock('@/lib/auth/request-actor', () => ({ actorFromAuth: vi.fn(() => ({ kind: 'user', userId: 'user_123' })) }));
+vi.mock('@pagespace/lib/permissions/permissions', () => ({
+  getBatchPagePermissions: vi.fn(async (_actor: unknown, ids: string[]) =>
+    new Map(ids.map((id) => [id, { canView: true, canEdit: false, canShare: false, canDelete: false }]))),
+  getDriveIdsForUser: vi.fn(async () => []),
+  getUserDriveAccess: vi.fn(async () => true),
+}));
+
 vi.mock('@pagespace/db/db', () => ({
   db: {
     query: {
       favorites: { findMany: vi.fn(), findFirst: vi.fn() },
-      pages: { findFirst: vi.fn() },
-      drives: { findFirst: vi.fn() },
     },
     insert: vi.fn().mockReturnValue({
       values: vi.fn().mockReturnValue({
@@ -31,8 +37,6 @@ vi.mock('@pagespace/db/operators', () => ({
 }));
 vi.mock('@pagespace/db/schema/core', () => ({
   favorites: { userId: 'userId', id: 'id', pageId: 'pageId', driveId: 'driveId', position: 'position', createdAt: 'createdAt' },
-  pages: { id: 'id' },
-  drives: { id: 'id' },
 }));
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
@@ -89,7 +93,6 @@ describe('POST /api/user/favorites audit', () => {
     vi.clearAllMocks();
     mockAuth();
     vi.mocked(db.query.favorites.findFirst).mockResolvedValue(undefined);
-    vi.mocked(db.query.pages.findFirst).mockResolvedValue({ id: 'page-1' } as never);
   });
 
   it('logs write audit event on successful favorite creation', async () => {

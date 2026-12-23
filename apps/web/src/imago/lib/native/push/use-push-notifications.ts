@@ -4,9 +4,9 @@
 // accepted token is handed to sign-out through ../push-token.
 
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { useCapacitor } from '@/imago/retained/hooks/useCapacitor';
+import { useCapacitor } from '@/hooks/useCapacitor';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
-import { post, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { post, del } from '@/lib/auth/auth-fetch';
 import { getOrCreateDeviceId, getDeviceName } from '@/imago/retained/lib/analytics';
 import type { Platform } from '@/lib/capacitor-bridge';
 import { setRegisteredPushToken } from '../push-token';

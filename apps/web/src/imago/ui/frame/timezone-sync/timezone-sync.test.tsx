@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, render, waitFor } from '@testing-library/react';
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ put: vi.fn() }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ put: vi.fn() }));
 
-import { put } from '@/imago/retained/lib/auth/auth-fetch';
+import { put } from '@/lib/auth/auth-fetch';
 import { TimezoneSync } from './timezone-sync';
 
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;

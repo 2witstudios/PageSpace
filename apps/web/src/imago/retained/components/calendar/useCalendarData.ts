@@ -2,7 +2,7 @@
 
 import { useRef, useCallback, useMemo } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
-import { fetchWithAuth, post, patch, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, post, patch, del } from '@/lib/auth/auth-fetch';
 import { useCalendarSocket } from '@/imago/retained/hooks/useCalendarSocket';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { CalendarEvent, CalendarEventAttendee, RecurrenceRule, TaskWithDueDate } from '@/components/calendar/calendar-types';

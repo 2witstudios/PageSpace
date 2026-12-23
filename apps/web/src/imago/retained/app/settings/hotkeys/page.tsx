@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import {
   useHotkeyPreferences,
   updateHotkeyPreference,
@@ -12,7 +12,7 @@ import {
 } from '@/imago/retained/hooks/useHotkeyPreferences';
 import { HOTKEY_REGISTRY, HOTKEY_CATEGORIES, getHotkeysByCategory, type HotkeyCategory } from '@/lib/hotkeys/registry';
 import { getEffectiveBinding, resolvePlatformBinding, useHotkeyStore } from '@/imago/retained/stores/useHotkeyStore';
-import { HotkeyInput } from '@/imago/retained/components/settings/hotkeys/HotkeyInput';
+import { HotkeyInput } from '@/components/settings/hotkeys/HotkeyInput';
 import { RESERVED_BINDINGS, formatBindingForDisplay } from '@/lib/hotkeys/binding';
 import { useIsMac } from '@/hooks/useIsMac';
 import { toast } from 'sonner';

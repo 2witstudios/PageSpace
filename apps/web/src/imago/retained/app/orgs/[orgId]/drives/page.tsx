@@ -5,20 +5,20 @@ import { useEffect, useState } from 'react';
 import { useParams } from '@/imago/retained-adapters/navigation';
 import { Folder, Loader2, Lock } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { Textarea } from '@/imago/retained/components/ui/textarea';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Textarea } from '@/components/ui/textarea';
 import { DriveJoinRequests } from '@/imago/retained/components/members/DriveJoinRequests';
-import { OrgBadge } from '@/imago/retained/components/orgs/OrgBadge';
+import { OrgBadge } from '@/components/orgs/OrgBadge';
 import { OrgPageContainer, OrgPageHeader } from '@/imago/retained/components/orgs/OrgPageHeader';
 import { useOrg, useOrgDriveDirectory, useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { orgRoleAtLeast } from '@pagespace/lib/organizations/org-roles';
-import { requestToJoinDrive, type OrgDriveDirectoryEntry } from '@/imago/retained/lib/orgs/org-api';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { directoryAction, directorySections, VISIBILITY_COPY, type DirectorySection } from '@/imago/retained/lib/orgs/org-drives';
+import { requestToJoinDrive, type OrgDriveDirectoryEntry } from '@/lib/orgs/org-api';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
+import { directoryAction, directorySections, VISIBILITY_COPY, type DirectorySection } from '@/lib/orgs/org-drives';
 
 const SECTION_COPY: Record<DirectorySection['kind'], { title: string; description: (orgName: string) => string }> = {
   mine: { title: 'Your drives', description: () => 'Open drives, and drives you have joined.' },

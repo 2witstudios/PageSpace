@@ -21,7 +21,7 @@ vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.to
 vi.mock('@/imago/retained/lib/auth/session-reauthentication', () => ({
   reauthenticateCurrentSession: mocks.reauth,
 }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({
+vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: (select: (s: { fetchDrives: typeof mocks.fetchDrives }) => unknown) => select({ fetchDrives: mocks.fetchDrives }),
 }));
 

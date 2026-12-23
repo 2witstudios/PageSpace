@@ -5,7 +5,7 @@ import { act } from 'react';
 import { mount, unmountAll } from '../../test-support/dom';
 import { treeRow } from '../file-model/fixtures';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
-import type { TreePage } from '@/imago/retained/hooks/usePageTree';
+import type { TreePage } from '@/hooks/usePageTree';
 
 // The retained editor is a dynamic Monaco import; the strip is what these tests cover.
 vi.mock('next/dynamic', () => ({ default: () => () => null }));

@@ -12,8 +12,8 @@ vi.mock('@/imago/retained-adapters/navigation', async (original) => ({
   ...(await original<typeof import('@/imago/retained-adapters/navigation')>()),
   useParams: () => ({ orgId: 'org-1' }),
 }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', async (original) => ({
-  ...(await original<typeof import('@/imago/retained/lib/auth/auth-fetch')>()),
+vi.mock('@/lib/auth/auth-fetch', async (original) => ({
+  ...(await original<typeof import('@/lib/auth/auth-fetch')>()),
   fetchJSON,
   post,
 }));

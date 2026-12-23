@@ -15,7 +15,7 @@ import '@/imago/retained/test/setup';
 import { describe, test, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { SidebarLoading, SidebarNotice } from '../sidebar-states';
+import { SidebarLoading, SidebarNotice } from '@/components/layout/left-sidebar/sidebar-states';
 
 describe('SidebarNotice', () => {
   test('calls onAction with zero arguments, not the click event', async () => {

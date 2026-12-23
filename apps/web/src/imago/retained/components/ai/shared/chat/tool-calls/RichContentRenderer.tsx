@@ -3,7 +3,7 @@
 import React, { memo, useMemo } from 'react';
 import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 import { FileText, ExternalLink } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { stripLineNumbers, markdownToHtml, sanitizeHtmlAllowlist } from './content-utils';
 
 interface RichContentRendererProps {

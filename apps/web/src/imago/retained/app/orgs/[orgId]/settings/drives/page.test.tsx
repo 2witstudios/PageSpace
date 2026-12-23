@@ -9,12 +9,12 @@ import { useEditingStore } from '@/stores/useEditingStore';
 const { fetchJSON, post, owned } = vi.hoisted(() => ({ fetchJSON: vi.fn(), post: vi.fn(), owned: { names: ['Product'] } }));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', async (original) => ({
-  ...(await original<typeof import('@/imago/retained/lib/auth/auth-fetch')>()),
+vi.mock('@/lib/auth/auth-fetch', async (original) => ({
+  ...(await original<typeof import('@/lib/auth/auth-fetch')>()),
   fetchJSON,
   post,
 }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({
+vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: (select: (state: unknown) => unknown) => select({ drives: [], fetchDrives: vi.fn() }),
 }));
 vi.mock('@/imago/retained/components/orgs/OrgSettingsShell', () => ({

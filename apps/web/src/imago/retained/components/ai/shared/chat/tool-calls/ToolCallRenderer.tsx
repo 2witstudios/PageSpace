@@ -5,7 +5,7 @@ import {
   Tool,
   ToolContent,
   ToolHeader,
-} from '@/imago/retained/components/ai/ui/tool';
+} from '@/components/ai/ui/tool';
 import { PageAgentConversationRenderer } from '@/imago/retained/components/ai/page-agents';
 import { AssistantEnvironmentRecovery } from './AssistantEnvironmentRecovery';
 import { EnvApprovalCard } from '../env-approval/EnvApprovalCard';
@@ -15,7 +15,7 @@ import { GeneratedImageRenderer } from './GeneratedImageRenderer';
 import { TASK_TOOL_NAMES } from '@/components/ai/shared/chat/useAggregatedTasks';
 import { renderToolContent } from './registry';
 import { dispatchToolCall, resolveIntegrationToolLabel } from './tool-call-dispatch';
-import { TOOL_NAME_MAP, describeToolCall, formatToolName } from '@/imago/retained/lib/ai/tools/tool-labels';
+import { TOOL_NAME_MAP, describeToolCall, formatToolName } from '@/lib/ai/tools/tool-labels';
 
 // Re-exported from its new home so existing importers keep working. The table
 // moved to `lib/` because the voice reducer needs the same words and cannot

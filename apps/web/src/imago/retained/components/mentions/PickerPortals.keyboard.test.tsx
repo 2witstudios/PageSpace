@@ -10,7 +10,7 @@ vi.mock('./MentionPicker', () => ({
 vi.mock('@/imago/retained/components/commands/CommandPicker', () => ({
   CommandPickerPanel: () => <div data-testid="command-panel" />,
 }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(async () => ({ json: async () => [] })),
 }));
 
