@@ -28,7 +28,7 @@
  */
 
 import { create } from 'zustand';
-import { currentPersonId } from '@/lib/auth/current-person';
+import { currentPersonId, mayKeepFor } from '@/lib/auth/current-person';
 import { onPersonChange } from '@/lib/auth/session-end';
 
 const STORAGE_KEY = 'pagespace:onboarding:pendingRequest';
@@ -68,7 +68,7 @@ interface OnboardingHandoffState {
   setPendingRequest: (request: string) => void;
   /** Take the pending request, clearing it. Null if there is none, or if someone else asked; without a person it waits. */
   claim: () => PendingRequest | null;
-  /** Put a claimed request back after a failed send, so it is not lost. */
+  /** Put a claimed request back after a failed send, so it is not lost. Not once this page shows someone else. */
   restore: (request: PendingRequest) => void;
   /** Drop any pending request without sending it. */
   clear: () => void;
@@ -98,7 +98,9 @@ export const useOnboardingHandoffStore = create<OnboardingHandoffState>((set, ge
       return pending.userId === person ? pending : null;
     },
 
-    restore: keep,
+    restore: (request) => {
+      if (mayKeepFor(request.userId)) keep(request);
+    },
 
     clear: () => keep(null),
 

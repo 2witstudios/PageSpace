@@ -402,7 +402,7 @@ async function selectAndRunTurn({
   const queuedBy = intent.kind === 'user_message' ? queuedByOf(intent.message) : null;
   if (queuedBy !== null && queuedBy !== auth.userId) {
     (isPageSurface ? loggers.ai : loggers.api).warn('Chat turn refused: queued by another account');
-    return NextResponse.json({ error: 'This message was queued by another account.' }, { status: 409 });
+    return NextResponse.json({ error: 'queued_by_another_account' }, { status: 409 });
   }
 
   if (!isPageSurface) {

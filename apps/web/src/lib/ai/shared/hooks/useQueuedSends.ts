@@ -10,7 +10,7 @@ import { readPersistedQueuedSends } from '@/stores/conversationMessages/queuedSe
 import { conversationMessagesActions } from '@/hooks/conversationMessagesActions';
 import { isThenable } from '@/lib/ai/streams/isThenable';
 import { queuedByOf, withQueuedBy } from '@/lib/ai/shared/queued-by';
-import { currentPersonId } from '@/lib/auth/current-person';
+import { currentPersonId, mayKeepFor, useCurrentPersonId } from '@/lib/auth/current-person';
 import { useAuthStore } from '@/stores/useAuthStore';
 import type { ChatSessionStatus } from './useChatSession';
 
@@ -137,6 +137,7 @@ export function useQueuedSends({
   cancelPendingDrain: () => void;
 } {
   const personId = useAuthStore((state) => state.user?.id ?? null);
+  const senderId = useCurrentPersonId();
   const queuedSends = useConversationMessagesStore(
     useShallow((state) => {
       const queue = conversationId && personId ? state.queuedSendsByConversationId[conversationId] : undefined;
@@ -155,6 +156,8 @@ export function useQueuedSends({
   // The claim token THIS instance set, if any — only the taker's unmount
   // releases it; a co-mounted instance's mount must not.
   const tookClaimTokenRef = useRef<number | null>(null);
+  /** What this instance last restored, and for whom. */
+  const restoredRef = useRef<{ conversationId: string; senderId: string } | null>(null);
 
   const tryDrain = useCallback((endedConversationId: string, endedMessageId?: string): void => {
     // 1. Suppression (double-ESC): the pending drain is CANCELLED — consume
@@ -205,7 +208,8 @@ export function useQueuedSends({
     // terminal event drains it again instead of the queue wedging behind a
     // terminal that will never come.
     const onRejected = () => {
-      conversationMessagesActions.requeueQueuedSend(endedConversationId, next);
+      // Not once this page shows someone else: that change has already cleared the queue.
+      if (mayKeepFor(queuedByOf(next))) conversationMessagesActions.requeueQueuedSend(endedConversationId, next);
       if (drainClaims.get(endedConversationId)?.token === token) {
         drainClaims.delete(endedConversationId);
       }
@@ -235,11 +239,18 @@ export function useQueuedSends({
   // manual turn in flight would otherwise wait for a trigger that may never
   // come. Draining here is the same trigger, synthesized once at mount: the
   // claim, live-stream and `submitted` guards all still apply.
+  // The same person coming back to a page that stayed open keeps what is in memory:
+  // storage can hold less, as another tab on this chat writes its own list there.
   useEffect(() => {
-    if (!conversationId || !personId || currentPersonId() !== personId) return;
-    conversationMessagesActions.setQueuedSends(conversationId, readPersistedQueuedSends(conversationId, personId));
+    if (!conversationId || !senderId) return;
+    const restored = restoredRef.current;
+    const isBack = restored?.conversationId === conversationId && restored.senderId === senderId;
+    if (!isBack || conversationMessagesActions.getQueuedSends(conversationId).length === 0) {
+      conversationMessagesActions.setQueuedSends(conversationId, readPersistedQueuedSends(conversationId, senderId));
+    }
+    restoredRef.current = { conversationId, senderId };
     tryDrain(conversationId);
-  }, [conversationId, personId, tryDrain]);
+  }, [conversationId, senderId, tryDrain]);
 
   // Unmount: release only the claim THIS instance took, so a remount starts
   // clean and a surface gone mid-turn cannot leave the drain wedged.

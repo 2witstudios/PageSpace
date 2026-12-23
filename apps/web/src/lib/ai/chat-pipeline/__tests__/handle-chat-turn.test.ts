@@ -481,4 +481,38 @@ describe('a message that was queued', () => {
     expect(res.status).toBe(200);
     expect(run).toHaveBeenCalledTimes(1);
   });
+
+  // API, SDK, CLI and MCP callers, and tabs opened before messages named their writer.
+  it.each([
+    ['no metadata', {}],
+    ['other metadata', { metadata: { source: 'sdk' } }],
+    ['metadata that is not an object', { metadata: 'x' }],
+    ['null metadata', { metadata: null }],
+    ['a writer that is not an id', { metadata: { queuedBy: 7 } }],
+  ])('runs as before when it names no writer: %s', async (_label, extra) => {
+    const message = { ...USER, ...extra };
+    for (const auth of [SESSION_AUTH, MCP_AUTH]) {
+      for (const turn of [{ turn: { kind: 'user_message' }, messages: [message] }, { turn: { kind: 'user_message', message } }, { messages: [message] }]) {
+        runPageChatTurn.mockClear();
+        authenticateRequestWithOptions.mockResolvedValue(auth);
+        const res = await handle(post({ chatId: 'page-1', conversationId: 'conv-1', ...turn }), { surface: 'page-chat' });
+        expect(res.status).toBe(200);
+        expect(runPageChatTurn.mock.calls[0][0]).toMatchObject({ intent: { kind: 'user_message', message } });
+      }
+    }
+    authenticateRequestWithOptions.mockResolvedValue(SESSION_AUTH);
+    expect((await handle(post({ messages: [message] }), { surface: 'global-messages', urlConversationId: 'conv-1' })).status).toBe(200);
+  });
+
+  it('leaves the turns that carry no new message alone', async () => {
+    for (const turn of [{ kind: 'regenerate', userMessageId: 'm1' }, { kind: 'tool_answer', assistantMessageId: 'a1', results: [{ toolCallId: 't', output: 'yes' }] }]) {
+      expect((await handle(post({ chatId: 'page-1', conversationId: 'conv-1', turn }), { surface: 'page-chat' })).status).toBe(200);
+    }
+  });
+
+  it('checks the turn of a conversation reached without a chatId too', async () => {
+    getConversation.mockResolvedValue({ id: 'conv-1', type: 'global', userId: 'user-1' });
+    expect((await handle(post({ messages: [queued('user-2')], conversationId: 'conv-1' }), { surface: 'page-chat' })).status).toBe(409);
+    expect(runGlobalChatTurn).not.toHaveBeenCalled();
+  });
 });

@@ -16,6 +16,7 @@ import {
   readPersistedQueuedSends,
 } from '../queuedSendsPersistence';
 import { useConversationMessagesStore } from '@/stores/useConversationMessagesStore';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { withQueuedBy } from '@/lib/ai/shared/queued-by';
 
 const msg = (id: string, text = id): UIMessage => ({
@@ -137,6 +138,7 @@ describe('queuedSendsPersistence', () => {
 
   beforeEach(() => {
     window.localStorage.clear();
+    useAuthStore.setState({ user: { id: 'u1', name: 'Ada', email: null } });
   });
 
   afterEach(() => {
@@ -155,6 +157,15 @@ describe('queuedSendsPersistence', () => {
     expect(window.localStorage.getItem('pagespace:queued-sends:c1')).not.toBeNull();
     persistQueuedSends('c1', []);
     expect(window.localStorage.getItem('pagespace:queued-sends:c1')).toBeNull();
+    expect(readPersistedQueuedSends('c1', 'u1')).toEqual([]);
+  });
+
+  it('leaves what another account stored alone, whatever is written here', () => {
+    const theirs = withQueuedBy(msg('theirs'), 'u2');
+    window.localStorage.setItem('pagespace:queued-sends:c1', JSON.stringify([theirs, own('sent')]));
+    persistQueuedSends('c1', [own('q1')]);
+    persistQueuedSends('c1', []);
+    expect(readPersistedQueuedSends('c1', 'u2')).toEqual([theirs]);
     expect(readPersistedQueuedSends('c1', 'u1')).toEqual([]);
   });
 
