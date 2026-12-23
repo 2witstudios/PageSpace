@@ -41,6 +41,12 @@ describe('AdminSeeder', () => {
     expect(result).toEqual({ email: 'owner@acme.com', alreadyExisted: true })
   })
 
+  test('given an answer that is not a count, should fail instead of reporting an admin', async () => {
+    const { seeder } = setup('')
+
+    await expect(seeder.seed({ slug: 'acme', ownerEmail: 'owner@acme.com' })).rejects.toThrow('unexpected answer')
+  })
+
   test('given the database cannot be reached, should fail', async () => {
     const { runSql, seeder } = setup()
     runSql.mockRejectedValue(new Error('connection refused'))

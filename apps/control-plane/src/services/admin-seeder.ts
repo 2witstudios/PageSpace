@@ -67,6 +67,9 @@ export function createAdminSeeder(deps: AdminSeederDeps) {
         { id: createId(), email }
       )
 
+      if (inserted !== '0' && inserted !== '1') {
+        throw new Error(`Seeding the admin of "${input.slug}" gave an unexpected answer`)
+      }
       return { email, alreadyExisted: inserted === '0' }
     },
   }

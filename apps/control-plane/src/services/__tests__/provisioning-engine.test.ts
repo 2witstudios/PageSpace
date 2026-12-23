@@ -403,12 +403,12 @@ describe('ProvisioningEngine', () => {
 
     test('given health poll returns unhealthy, should update status to failed and not seed', async () => {
       const deps = makeDeps()
-      ;(deps.pollHealth as ReturnType<typeof vi.fn>).mockResolvedValue({ healthy: false })
+      ;(deps.pollHealth as ReturnType<typeof vi.fn>).mockResolvedValue({ healthy: false, reason: 'HTTP 503' })
       const engine = createProvisioningEngine(deps)
 
       await expect(
         engine.provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
-      ).rejects.toThrow()
+      ).rejects.toThrow('Health check failed: HTTP 503')
 
       expect(deps.repo.updateTenantStatus).toHaveBeenCalledWith('tenant-123', 'failed')
       expect(deps.seeder.seed).not.toHaveBeenCalled()

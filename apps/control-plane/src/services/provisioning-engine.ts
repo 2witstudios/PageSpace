@@ -25,7 +25,7 @@ export type ProvisioningDeps = {
   executor: ShellExecutor
   fs: FsLike
   seeder: AdminSeeder
-  pollHealth: (slug: string) => Promise<{ healthy: boolean }>
+  pollHealth: (slug: string) => Promise<{ healthy: boolean; reason?: string }>
   sendProvisioningEmail?: (data: ProvisioningEmailData) => Promise<void>
   tenantBaseDomain?: string
   /** How long Docker gets to finish what a failed `up` had started before the cleanup is checked. */
@@ -117,7 +117,7 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
         // Step 7: Poll health
         const healthResult = await pollHealth(request.slug)
         if (!healthResult.healthy) {
-          throw Object.assign(new Error('Health check failed: services not healthy'), { step: 'poll-health' })
+          throw Object.assign(new Error(`Health check failed: ${healthResult.reason ?? 'services not healthy'}`), { step: 'poll-health' })
         }
 
         // Step 8: Seed admin user
