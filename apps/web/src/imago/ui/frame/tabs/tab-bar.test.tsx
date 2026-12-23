@@ -54,6 +54,22 @@ beforeEach(() => {
 afterEach(unmountAll);
 
 describe('TabBar (IMC-1.5)', () => {
+  test('a tab on a page the viewer can no longer open', async () => {
+    window.localStorage.setItem(tabsStorageKey('d1'), JSON.stringify([{ path: '/d1/files/plan' }, { path: '/d1/files/gone' }]));
+    const refusing = createApiClient({
+      fetch: async (input) => (input.includes('gone') ? Response.json({ error: 'Forbidden' }, { status: 403 }) : Response.json(PAGES['/api/pages/plan'])),
+      navigate: () => {},
+      location: () => ({ pathname: '/imago/d1' }),
+      refreshSession: async () => false,
+    });
+    const root = mount(
+      <ImagoSWRProvider client={refusing}>
+        <TabBar stage={stageFor(navigation.pathname)} driveKey="d1" homeHref="/d1" />
+      </ImagoSWRProvider>,
+    );
+    await settle(() => expect(titles(root)).toEqual(['Q4 Launch Plan', 'Page not found']));
+  });
+
   test('cross-drive background tabs reopen with the browsing scope', async () => {
     navigation.pathname = '/d1/files/plan?scope=all';
     window.localStorage.removeItem(tabsStorageKey('d1'));

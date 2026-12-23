@@ -67,6 +67,16 @@ export function useSocketId(): () => string | undefined {
   return useCallback(() => realtime.socket().id, [realtime]);
 }
 
+/** Opens this tab's connection again, for a caller that knows why realtime closed it. */
+export function useReconnect(): () => void {
+  const realtime = useContext(RealtimeContext);
+  if (!realtime) throw new Error('useReconnect must be used inside <RealtimeProvider>');
+  return useCallback(() => {
+    const socket = realtime.socket();
+    if (!socket.connected) socket.connect();
+  }, [realtime]);
+}
+
 /** realtime's event for joining a drive's room (apps/realtime/src/index.ts). */
 export const JOIN_DRIVE = 'join_drive';
 
@@ -101,6 +111,9 @@ export type RoomEvents = { readonly join: string; readonly leave: string };
 
 /** A channel page's room, where its posts are broadcast as `new_message` (apps/realtime/src/index.ts). */
 export const CHANNEL_ROOM: RoomEvents = { join: 'join_channel', leave: 'leave_channel' };
+
+/** A page's activity room (apps/realtime/src/index.ts). Losing the page puts the viewer out of it. */
+export const PAGE_ACTIVITY_ROOM: RoomEvents = { join: 'join_activity_page', leave: 'leave_activity_page' };
 
 /** A DM conversation's room, where its messages are broadcast as `new_dm_message` (apps/realtime/src/index.ts). */
 export const DM_ROOM: RoomEvents = { join: 'join_dm_conversation', leave: 'leave_dm_conversation' };
