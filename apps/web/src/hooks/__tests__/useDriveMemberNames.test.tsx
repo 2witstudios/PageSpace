@@ -18,6 +18,10 @@ const body = {
 const wrapper = ({ children }: { children: ReactNode }) => (
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 60_000, shouldRetryOnError: false }}>{children}</SWRConfig>
 );
+/** An app whose SWR retries failures, almost at once. */
+const retrying = ({ children }: { children: ReactNode }) => (
+  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: true, errorRetryInterval: 1 }}>{children}</SWRConfig>
+);
 
 describe('useDriveMemberNames', () => {
   beforeEach(() => {
@@ -42,10 +46,15 @@ describe('useDriveMemberNames', () => {
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
   });
 
-  it('should give no names when the members cannot be read', async () => {
+  it('should give no names, and ask only once, when the members cannot be read', async () => {
     fetchWithAuth.mockResolvedValue(new Response(null, { status: 403 }));
-    const { result } = renderHook(() => useDriveMemberNames('d1'), { wrapper });
-    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
-    expect(result.current).toEqual({});
+    const { result } = renderHook(() => {
+      const names = useDriveMemberNames('d1');
+      return { names, error: useSWR('/api/drives/d1/members', null).error as Error | undefined };
+    }, { wrapper: retrying });
+    await waitFor(() => expect(result.current.error?.message).toContain('403'));
+    expect(result.current.names).toEqual({});
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
   });
 });

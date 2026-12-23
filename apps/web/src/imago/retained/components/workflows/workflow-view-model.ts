@@ -1,4 +1,4 @@
-import { runSkipReason } from '@pagespace/lib/billing/automation-run-record';
+import { runDeniedReason, runSkipReason } from '@pagespace/lib/billing/automation-run-record';
 import { getHumanReadableCron } from '@/lib/workflows/cron-utils';
 import type { Workflow, WorkflowLastRun } from './types';
 import type { WorkflowStep } from './WorkflowStepsEditor';
@@ -13,17 +13,21 @@ const LAST_RUN_LABELS: Readonly<Record<WorkflowLastRun['status'], string>> = {
   cancelled: 'Cancelled',
 };
 
+/** The run was refused before it started because nothing could pay for it (SPEND-6). */
+const wasSkipped = (lastRun: WorkflowLastRun | null): boolean =>
+  runSkipReason(lastRun?.error) !== null || runDeniedReason(lastRun?.error) !== null;
+
 /**
  * The badge text for a workflow's latest run; a workflow that never ran says so, and a run its
  * wallet could not pay for reads Skipped, whatever status it was stored with (SPEND-6).
  */
 export const lastRunLabel = (lastRun: WorkflowLastRun | null): string => {
   if (lastRun === null) return 'Never run';
-  return runSkipReason(lastRun.error) ? 'Skipped' : LAST_RUN_LABELS[lastRun.status];
+  return wasSkipped(lastRun) ? 'Skipped' : LAST_RUN_LABELS[lastRun.status];
 };
 
 export const lastRunTone = (lastRun: WorkflowLastRun | null): LastRunTone => {
-  if (runSkipReason(lastRun?.error)) return 'neutral';
+  if (wasSkipped(lastRun)) return 'neutral';
   switch (lastRun?.status) {
     case 'success':
       return 'success';

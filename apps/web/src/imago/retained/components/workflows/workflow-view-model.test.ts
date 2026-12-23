@@ -49,6 +49,16 @@ test('lastRunLabel() and lastRunTone() of a run its wallet could not pay for', (
   });
 });
 
+test('lastRunLabel() and lastRunTone() of a run refused without a named source', () => {
+  const denied = ['out_of_credits', 'daily_cap_exceeded'].map((reason) => ({ ...run('error'), error: `AI credit gate denied: ${reason}` }));
+  assert({
+    given: 'runs refused for too few credits and for the daily limit',
+    should: 'read Skipped, in the neutral colour, whatever status they were stored with',
+    actual: denied.map((lastRun) => [lastRunLabel(lastRun), lastRunTone(lastRun)]),
+    expected: [['Skipped', 'neutral'], ['Skipped', 'neutral']],
+  });
+});
+
 describe('relativeRunText()', () => {
   const now = new Date('2026-10-12T12:00:00.000Z');
 

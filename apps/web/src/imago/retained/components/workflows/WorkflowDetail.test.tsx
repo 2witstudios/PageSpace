@@ -156,6 +156,17 @@ describe('WorkflowDetailView, last run', () => {
   };
   const spendContext = { creatorNames: { u1: 'Jono' }, walletLabel: 'Product wallet', orgName: 'Northwind' };
 
+  test('a run refused without a named source', () => {
+    const denied = lastRun({ status: 'cancelled', error: 'AI credit gate denied: out_of_credits' });
+    const text = section({ workflow: { ...workflow, lastRun: denied }, spendContext });
+    assert({
+      given: 'a last run refused because too few credits were left',
+      should: 'say so, without the recorded error text',
+      actual: [text?.includes("Skipped: there weren't enough credits left to pay for it."), text?.includes('credit gate')],
+      expected: [true, false],
+    });
+  });
+
   test('a run its wallet could not pay for', () => {
     const skipped = lastRun({ status: 'cancelled', error: 'AI credit gate denied: source_refused (drive_wallet_empty)' });
     const text = section({ workflow: { ...workflow, lastRun: skipped }, spendContext });
