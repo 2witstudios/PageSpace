@@ -8,7 +8,7 @@ import { useCapacitor } from '@/imago/retained/hooks/useCapacitor';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { post, del } from '@/imago/retained/lib/auth/auth-fetch';
 import { getOrCreateDeviceId, getDeviceName } from '@/imago/retained/lib/analytics';
-import type { Platform } from '@/imago/retained/lib/capacitor-bridge';
+import type { Platform } from '@/lib/capacitor-bridge';
 import { setRegisteredPushToken } from '../push-token';
 
 /**

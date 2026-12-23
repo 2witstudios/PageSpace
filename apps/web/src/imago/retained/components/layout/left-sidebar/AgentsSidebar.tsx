@@ -29,10 +29,10 @@ import { cn } from '@/imago/retained/lib/utils';
 import CreateDriveDialog from './CreateDriveDialog';
 import { SidebarLoading, SidebarNotice } from './sidebar-states';
 import { matchesKeyEvent, getEffectiveBinding } from '@/imago/retained/stores/useHotkeyStore';
-import { isEditingActive } from '@/imago/retained/stores/useEditingStore';
+import { isEditingActive } from '@/stores/useEditingStore';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
-import { useTouchDevice } from '@/imago/retained/hooks/useTouchDevice';
+import { useTouchDevice } from '@/hooks/useTouchDevice';
 import { useDriveStore, type Drive } from '@/imago/retained/hooks/useDrive';
 import { canManageDrive } from '@/imago/retained/hooks/usePermissions';
 import { usePageAgents, type DriveWithAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
@@ -56,13 +56,13 @@ import {
   forgetWorkspaceInCache,
   forgetConversationInCache,
   restoreWorkspaceInCache,
-} from '@/imago/retained/components/agents/panes/workspace-conversations';
-import { decideClosePane } from '@/imago/retained/components/agents/panes/close-pane';
-import { buildSessionGroups, ASSISTANT_GROUP_KEY } from './session-groups';
+} from '@/components/agents/panes/workspace-conversations';
+import { decideClosePane } from '@/components/agents/panes/close-pane';
+import { buildSessionGroups, ASSISTANT_GROUP_KEY } from '@/components/layout/left-sidebar/session-groups';
 import { partitionSessionsByEnv, type EnvGroup } from './env-groups';
 import { RowMenu, type RowMenuItem } from './RowMenu';
 import { DeleteDriveEnvDialog, DriveEnvNameDialog, EnrollmentCodeDialog, RebuildDriveEnvDialog, type DeleteEnvOutcome } from './DriveEnvDialogs';
-import type { LocalEnvEnrollmentIssue } from '@/imago/retained/components/agents/LocalEnvEnrollment';
+import type { LocalEnvEnrollmentIssue } from '@/components/agents/LocalEnvEnrollment';
 import { DevPreviewAffordance } from '@/imago/retained/components/dev-preview/DevPreviewAffordance';
 import { envDevPreviewPath } from '@/imago/retained/hooks/dev-preview/useDevPreviewStatus';
 import { useDriveEnvs } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';

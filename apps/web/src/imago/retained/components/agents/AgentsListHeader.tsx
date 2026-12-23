@@ -15,7 +15,7 @@ import {
 import CreateDriveDialog from '@/imago/retained/components/layout/left-sidebar/CreateDriveDialog';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { useMobile } from '@/imago/retained/hooks/useMobile';
+import { useMobile } from '@/hooks/useMobile';
 import { usePageAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
 import { useUIStore } from '@/imago/retained/stores/useUIStore';
 import { useSpawnSession } from './useSpawnSession';

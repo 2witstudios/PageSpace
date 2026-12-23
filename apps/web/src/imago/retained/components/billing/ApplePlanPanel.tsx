@@ -5,7 +5,7 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '@/imago/retained/components/ui/button';
 import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { MarketingLink } from '@/imago/retained/components/ui/MarketingLink';
+import { MarketingLink } from '@/components/ui/MarketingLink';
 import { useAppleProducts } from '@/imago/retained/hooks/useAppleProducts';
 import { includedCreditsPhraseForCents } from '@/imago/retained/lib/subscription/credits';
 import type { PlanDefinition } from '@/imago/retained/lib/subscription/plans';
@@ -18,7 +18,7 @@ import {
   formatAppleProductPrice,
   purchaseResultMessage,
   type BillingProvider,
-} from '@/imago/retained/lib/iap/apple-store-core';
+} from '@/lib/iap/apple-store-core';
 
 interface ApplePlanPanelProps {
   /** The Pro plan definition (credit figures already patched from the server). */

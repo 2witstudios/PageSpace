@@ -12,7 +12,7 @@ vi.mock("@/imago/retained/hooks/useDrive", () => ({
   useDriveStore: (selector: (state: { drives: { id: string; orgId: string }[] }) => unknown) => selector({ drives: [{ id: "studio", orgId: "northwind" }] }),
 }))
 
-vi.mock("@/imago/retained/hooks/usePage", () => ({
+vi.mock("@/hooks/usePage", () => ({
   usePageStore: (selector: (state: { pageId: string }) => unknown) => selector({ pageId: "plan" }),
 }))
 
@@ -37,7 +37,7 @@ vi.mock("@/imago/retained/hooks/usePermissions", () => ({
   getPermissionErrorMessage: () => "You do not have permission",
 }))
 
-vi.mock("@/imago/retained/hooks/useMobile", () => ({ useMobile: () => false }))
+vi.mock("@/hooks/useMobile", () => ({ useMobile: () => false }))
 
 vi.mock("@/imago/retained/hooks/usePageShareLink", () => ({
   usePageShareLink: () => ({

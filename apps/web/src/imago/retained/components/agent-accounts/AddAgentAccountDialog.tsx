@@ -10,7 +10,7 @@ import { Checkbox } from '@/imago/retained/components/ui/checkbox';
 import { RadioGroup, RadioGroupItem } from '@/imago/retained/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
 import { ApiRequestError, post } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { agentAccountsUrl, type AgentAccountScope } from '@/imago/retained/hooks/useAgentAccounts';
 
 type Placement = 'bearer' | 'authorization' | 'header' | 'query';

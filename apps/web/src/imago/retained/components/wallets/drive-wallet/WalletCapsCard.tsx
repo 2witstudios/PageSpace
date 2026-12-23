@@ -14,7 +14,7 @@ import { Input } from '@/imago/retained/components/ui/input';
 import { Label } from '@/imago/retained/components/ui/label';
 import { del, fetchWithAuth, put } from '@/imago/retained/lib/auth/auth-fetch';
 import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 /** `GET /api/drives/[driveId]/wallet/caps` (WAL-7). */

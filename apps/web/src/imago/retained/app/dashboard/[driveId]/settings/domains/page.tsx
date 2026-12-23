@@ -19,7 +19,7 @@ import { selectPrimaryActiveDomain, isEligibleForPrimaryHost } from '@pagespace/
 import { PagePickerPopover } from '@/imago/retained/components/common/PagePickerPopover';
 import { UpgradeLink } from '@/imago/retained/components/billing/UpgradeLink';
 import { PageType } from '@pagespace/lib/utils/enums';
-import { isBillingEnabled } from '@/imago/retained/lib/deployment-mode';
+import { isBillingEnabled } from '@/lib/deployment-mode';
 import { SettingsScreen, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import {
   domainCountLabel,

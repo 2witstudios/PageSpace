@@ -1,4 +1,4 @@
-import type { LocationContext } from './chat-types';
+import type { LocationContext } from '@/lib/ai/shared/chat-types';
 import type { ContextRef } from './buildContextRef';
 
 /**

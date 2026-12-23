@@ -15,10 +15,10 @@ import {
   commandInsertsPlainText,
   isLeadingSlashTrigger,
   type CommandSuggestionItem,
-} from '@/imago/retained/lib/commands/command-picker-core';
-import { resolvePickerKeyAction } from '@/imago/retained/lib/commands/picker-keyboard';
+} from '@/lib/commands/command-picker-core';
+import { resolvePickerKeyAction } from '@/lib/commands/picker-keyboard';
 import { COMMAND_TOKEN_TYPE, type TrackedToken } from '@/imago/retained/lib/tokens/message-tokens';
-import { createClientLogger } from '@/imago/retained/lib/logging/client-logger';
+import { createClientLogger } from '@/lib/logging/client-logger';
 
 const logger = createClientLogger({ namespace: 'commands', component: 'use-command-suggestion' });
 

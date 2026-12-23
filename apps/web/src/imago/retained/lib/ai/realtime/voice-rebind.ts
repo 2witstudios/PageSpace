@@ -26,7 +26,7 @@
  * Pure: no I/O, no clock, no randomness, no module-level mutable state.
  */
 
-import type { VoiceTarget } from './voice-target';
+import type { VoiceTarget } from '@/lib/ai/realtime/voice-target';
 import type { VoiceBinding } from './voice-binding';
 
 /**

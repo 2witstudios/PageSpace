@@ -10,7 +10,7 @@ import type { AISpendRefusal } from '@/imago/retained/lib/ai/shared/aiErrorCause
 import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
 import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
 import { useDriveWallet } from '@/imago/retained/hooks/useDriveWallet';
-import { useSpendSurface } from './SpendSurface';
+import { useSpendSurface } from '@/components/wallets/SpendSurface';
 
 export interface SpendRefusalCardViewProps {
   refusal: AISpendRefusal;

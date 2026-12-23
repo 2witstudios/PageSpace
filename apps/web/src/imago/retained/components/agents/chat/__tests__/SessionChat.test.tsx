@@ -14,8 +14,8 @@ import { createInitialState } from '@/imago/ui/store/state';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { FileUIPart } from 'ai';
-import type { ImageAttachment } from '@/imago/retained/lib/ai/shared/hooks/useImageAttachments';
-import type { AgentInfo } from '@/imago/retained/types/agent';
+import type { ImageAttachment } from '@/lib/ai/shared/hooks/useImageAttachments';
+import type { AgentInfo } from '@/types/agent';
 import { useAskUserAnswerContext } from '@/imago/retained/components/ai/shared/chat/ask-user/AskUserAnswerContext';
 
 const chatState = vi.hoisted(() => ({
@@ -43,7 +43,7 @@ vi.mock('@/imago/retained/lib/draft/draft.io', async (importOriginal) => ({
   deleteDraft: vi.fn(async () => {}),
 }));
 // A pane's own attachments (classic's useImageAttachments) read the same fixture, so the composer wiring holds either way.
-vi.mock('@/imago/retained/lib/ai/shared/hooks/useImageAttachments', () => ({ useImageAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, restoreFiles: vi.fn(), getFilesForSend: () => imageState.files }) }));
+vi.mock('@/lib/ai/shared/hooks/useImageAttachments', () => ({ useImageAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, restoreFiles: vi.fn(), getFilesForSend: () => imageState.files }) }));
 const sidebarContent = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
 vi.mock('@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab', () => ({
   SidebarMessagesContent: (props: Record<string, unknown>) => {

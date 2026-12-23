@@ -14,7 +14,7 @@ vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
     constructor(message: string, readonly status: number, readonly body?: unknown) { super(message); }
   },
 }));
-vi.mock('@/imago/retained/stores/useEditingSession', () => ({ useEditingSession: vi.fn() }));
+vi.mock('@/stores/useEditingSession', () => ({ useEditingSession: vi.fn() }));
 
 function settings(defaultEnvironmentId: string | null): AssistantEnvironmentSettings {
   const base = { driveId: 'home', isHome: false, visibleToGlobalAssistant: true, createdAt: '2026-12-03T00:00:00.000Z' };

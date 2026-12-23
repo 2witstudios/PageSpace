@@ -29,7 +29,7 @@
  * Pure: no I/O, no clock, no randomness, no module-level mutable state.
  */
 
-import type { VoiceTarget } from './voice-target';
+import type { VoiceTarget } from '@/lib/ai/realtime/voice-target';
 
 /** Where the call's chrome renders, which is the same place the conversation renders. */
 export type VoiceSurface = 'dashboard' | 'sidebar';

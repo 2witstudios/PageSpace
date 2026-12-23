@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react"
-import type { SelectedPageInfo } from "@/imago/retained/stores/useMultiSelectStore"
+import type { SelectedPageInfo } from "@/stores/useMultiSelectStore"
 
 const h = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),

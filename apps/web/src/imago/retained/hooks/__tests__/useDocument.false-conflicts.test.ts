@@ -8,8 +8,8 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
-import { useDirtyStore } from '@/imago/retained/stores/useDirtyStore';
+import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
+import { useDirtyStore } from '@/stores/useDirtyStore';
 
 vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../useSocket', () => ({ useSocket: vi.fn(() => ({ id: 'socket-123' })) }));

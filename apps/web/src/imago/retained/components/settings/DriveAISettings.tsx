@@ -8,7 +8,7 @@ import { Textarea } from '@/imago/retained/components/ui/textarea';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 interface DriveAISettingsProps {

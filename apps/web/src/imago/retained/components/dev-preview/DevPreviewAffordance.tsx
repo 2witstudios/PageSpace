@@ -48,7 +48,7 @@
 import { Globe } from 'lucide-react';
 
 import { cn } from '@/imago/retained/lib/utils';
-import { useDevPreviewCapability } from '@/imago/retained/hooks/dev-preview/useDevPreviewCapability';
+import { useDevPreviewCapability } from '@/hooks/dev-preview/useDevPreviewCapability';
 import { useDevPreviewStatus } from '@/imago/retained/hooks/dev-preview/useDevPreviewStatus';
 import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';

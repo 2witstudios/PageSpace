@@ -8,7 +8,7 @@ import useSWR, { useSWRConfig } from 'swr';
 import type { OrgChangedPayload, WalletChangedPayload } from '@pagespace/lib/realtime/org-wallet-events';
 import { orgRoleAtLeast } from '@pagespace/lib/organizations/org-roles';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import {
   orgFetcher,
   orgKeys,

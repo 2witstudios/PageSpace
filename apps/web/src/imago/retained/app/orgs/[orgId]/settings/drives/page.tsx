@@ -15,7 +15,7 @@ import { Label } from '@/imago/retained/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { OrgBadge } from '@/imago/retained/components/orgs/OrgBadge';
 import { OrgSettingsShell, PausedWhileUnpaid, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
 import {
@@ -30,7 +30,7 @@ import {
 } from '@/imago/retained/lib/orgs/org-api';
 import { post } from '@/imago/retained/lib/auth/auth-fetch';
 import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { visibilityChangeAllowed } from '@/imago/retained/lib/orgs/org-lapse';
+import { visibilityChangeAllowed } from '@/lib/orgs/org-lapse';
 import { driveMembersLabel, movableDrives, VISIBILITY_COPY } from '@/imago/retained/lib/orgs/org-drives';
 import { formatBytes } from '@/imago/retained/lib/utils/utils';
 import { cn } from '@/imago/retained/lib/utils/index';

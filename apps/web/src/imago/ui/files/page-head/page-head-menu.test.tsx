@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { usePublishStatusStore } from '@/imago/retained/stores/usePublishStatusStore';
-import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
+import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 
 type PublishBody = { published: boolean; url?: string; available: boolean; canEdit: boolean; isStale?: boolean };
 

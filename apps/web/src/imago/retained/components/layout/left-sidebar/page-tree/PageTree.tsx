@@ -14,7 +14,7 @@ import { useUIStore } from "@/imago/retained/stores/useUIStore";
 import { useFileDrop } from "@/imago/retained/hooks/useFileDrop";
 import { cn } from "@/imago/retained/lib/utils";
 import { SortableTree } from "@/imago/retained/components/ui/sortable-tree";
-import { Projection, TreeItem } from "@/imago/retained/lib/tree/sortable-tree";
+import { Projection, TreeItem } from "@/lib/tree/sortable-tree";
 import { positionAt, stepMove, type PageMove } from "@/imago/retained/lib/tree/page-tree-move";
 import { PageTreeItem, DropPosition } from "./PageTreeItem";
 import { MultiSelectToolbar } from "./MultiSelectToolbar";

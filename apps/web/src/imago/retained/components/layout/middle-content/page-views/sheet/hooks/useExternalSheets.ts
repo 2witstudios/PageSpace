@@ -6,7 +6,7 @@ import {
 } from '@pagespace/lib/sheets/sheet';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import type { ExternalSheetState } from '../core/references';
+import type { ExternalSheetState } from '@/components/layout/middle-content/page-views/sheet/core/references';
 
 /**
  * Shell hook that loads the sheets referenced by `[[…]]` tokens. It prunes cache

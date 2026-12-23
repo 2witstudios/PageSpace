@@ -1,6 +1,6 @@
 import { useRef, useCallback, useEffect } from 'react';
 import useSWR from 'swr';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { fetchWithAuth, post, patch, del } from '@/imago/retained/lib/auth/auth-fetch';
 import type { Workflow } from '@/imago/retained/components/workflows/types';
 import { useSocket } from './useSocket';

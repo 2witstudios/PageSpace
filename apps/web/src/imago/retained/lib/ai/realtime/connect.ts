@@ -23,15 +23,15 @@
  */
 
 import { readSpendFallbackBody, type SpendFallbackNotice } from '@pagespace/lib/billing/spend-fallback';
-import { REALTIME_DATA_CHANNEL } from './session';
-import type { VoiceTarget } from './voice-target';
+import { REALTIME_DATA_CHANNEL } from '@/lib/ai/realtime/session';
+import type { VoiceTarget } from '@/lib/ai/realtime/voice-target';
 import { parseEvent } from '@pagespace/lib/realtime/voice-events';
 import type { VoiceLocationContext } from '@pagespace/lib/realtime/voice-bridge-contract';
 import {
   classifyMicFailure,
   getMicPermissionErrorMessage,
   type MicFailure,
-} from '@/imago/retained/lib/voice/mic-errors';
+} from '@/lib/voice/mic-errors';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 /** Our own route. The OpenAI endpoints are the server's business, not ours. */

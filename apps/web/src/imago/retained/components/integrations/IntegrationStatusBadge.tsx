@@ -1,7 +1,7 @@
 'use client';
 
 import { Badge } from '@/imago/retained/components/ui/badge';
-import type { ConnectionStatus } from '@/imago/retained/components/integrations/types';
+import type { ConnectionStatus } from '@/components/integrations/types';
 
 const statusConfig: Record<ConnectionStatus, { label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
   active: { label: 'Active', variant: 'default' },

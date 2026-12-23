@@ -11,6 +11,12 @@ including roots and source commit, is `reuse-source-manifest.json`. The copy scr
 preserves maintained adapter edits and inventories imports; it does not mount the
 classic dashboard. Current master remains the PR target.
 
+Copies are being folded back into their originals (IMX-3). A copy that matched its original, and
+whose imports all did too, is gone: Imago imports the original through `@/`. The table below still
+names each feature's classic path, whether or not a copy of it remains. `bun run styles:retained`
+follows Imago's imports and scans every original it reaches, so a folded component keeps its
+classes in the scoped stylesheet.
+
 | Feature | Existing source reused | Native Imago entry / boundary |
 | --- | --- | --- |
 | Document + toolbar + source mode | `components/layout/middle-content/page-views/document`, `components/editors` | `/:drive/files/:page`; permission-filtered `PageObject`, retained document editing-session/SWR guards |

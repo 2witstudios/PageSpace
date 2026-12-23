@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { imagoBrowserPath } from '@/imago/retained-adapters/navigation';
-import { startThirdPartyOAuth } from '@/imago/retained/lib/navigation/oauth-redirect';
+import { startThirdPartyOAuth } from '@/lib/navigation/oauth-redirect';
 import {
   Dialog,
   DialogContent,
@@ -24,7 +24,7 @@ import {
 import { Loader2, ShieldCheck, UserCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { post } from '@/imago/retained/lib/auth/auth-fetch';
-import type { SafeProvider } from './types';
+import type { SafeProvider } from '@/components/integrations/types';
 
 interface ConnectIntegrationDialogProps {
   provider: SafeProvider | null;

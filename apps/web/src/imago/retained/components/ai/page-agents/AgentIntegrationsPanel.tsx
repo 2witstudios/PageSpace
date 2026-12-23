@@ -14,7 +14,7 @@ import { useAgentGrants, useUserConnections, useDriveConnections } from '@/imago
 import { PageWebhooksDialog } from '@/imago/retained/components/shared/PageWebhooksDialog';
 import { IntegrationStatusBadge } from '@/imago/retained/components/integrations/IntegrationStatusBadge';
 import { post, put, del } from '@/imago/retained/lib/auth/auth-fetch';
-import type { SafeConnection, SafeGrant } from '@/imago/retained/components/integrations/types';
+import type { SafeConnection, SafeGrant } from '@/components/integrations/types';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
 import type { AgentGrantChangedPayload } from '@/imago/retained-adapters/ui-contracts';
 

@@ -52,7 +52,7 @@ vi.mock('@/imago/ui/chat/spend-strip/spend-strip', () => ({
     ? <button type="button" onClick={() => void onChooseDraftSource('wallet')}>Choose draft source</button>
     : null,
 }));
-vi.mock('@/imago/retained/lib/ai/shared/utils/image-resize', () => ({
+vi.mock('@/lib/ai/shared/utils/image-resize', () => ({
   MAX_IMAGES_PER_MESSAGE: 5,
   resizeImageForVision: async () => ({ dataUrl: 'data:image/png;base64,AA==', mediaType: 'image/png' }),
 }));

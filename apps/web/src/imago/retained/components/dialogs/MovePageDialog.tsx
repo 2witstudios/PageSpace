@@ -22,7 +22,7 @@ import { Loader2, FolderInput, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { useDriveStore, Drive } from "@/imago/retained/hooks/useDrive";
 import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch";
-import { SelectedPageInfo } from "@/imago/retained/stores/useMultiSelectStore";
+import { SelectedPageInfo } from "@/stores/useMultiSelectStore";
 import { cn } from "@/imago/retained/lib/utils";
 
 interface TreeNode {

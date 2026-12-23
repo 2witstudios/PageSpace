@@ -4,7 +4,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@/imago/retained/components/ui/collapsible";
+} from "@/components/ui/collapsible";
 import { cn } from "@/imago/retained/lib/utils/index";
 import type { ToolUIPart } from "ai";
 import {

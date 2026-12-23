@@ -20,7 +20,7 @@ import { useProviders, useUserConnections, useAvailableBuiltins, useGoogleCalend
 import { ConnectIntegrationDialog } from '@/imago/retained/components/integrations/ConnectIntegrationDialog';
 import { DisconnectWithAgentCount } from '@/imago/retained/components/integrations/DisconnectConfirmDialog';
 import { del, patch, post } from '@/imago/retained/lib/auth/auth-fetch';
-import type { SafeProvider, SafeConnection, ConnectionStatus } from '@/imago/retained/components/integrations/types';
+import type { SafeProvider, SafeConnection, ConnectionStatus } from '@/components/integrations/types';
 import {
   SettingsGroup,
   SettingsRow,

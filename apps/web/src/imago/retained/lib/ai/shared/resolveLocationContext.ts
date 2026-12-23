@@ -1,6 +1,6 @@
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { parseTabPath, getStaticTabMeta } from '@/imago/retained/lib/tabs/tab-title';
-import type { LocationContext } from './chat-types';
+import { parseTabPath, getStaticTabMeta } from '@/lib/tabs/tab-title';
+import type { LocationContext } from '@/lib/ai/shared/chat-types';
 
 export interface DriveEntry {
   id: string;

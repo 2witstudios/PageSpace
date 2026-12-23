@@ -35,11 +35,11 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from '@/imago/retained/components/ui/collapsible';
+} from '@/components/ui/collapsible';
 import { cn } from '@/imago/retained/lib/utils';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
-import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
+import { useEditingStore } from '@/stores/useEditingStore';
+import { useEditingSession } from '@/stores/useEditingSession';
 import { useAuthStore } from '@/imago/retained/stores/useAuthStore';
 import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
 import { Badge } from '@/imago/retained/components/ui/badge';
@@ -52,7 +52,7 @@ import {
   CommandList,
 } from '@/imago/retained/components/ui/command';
 import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
-import { AttendeeStatus, CalendarEvent, CalendarEventAttendee, RecurrenceRule, ATTENDEE_STATUS_CONFIG, EVENT_COLORS } from './calendar-types';
+import { AttendeeStatus, CalendarEvent, CalendarEventAttendee, RecurrenceRule, ATTENDEE_STATUS_CONFIG, EVENT_COLORS } from '@/components/calendar/calendar-types';
 import { TriggerPagePicker } from '@/imago/retained/components/layout/middle-content/page-views/task-list/TriggerPagePicker';
 import {
   AgentTriggerSection,

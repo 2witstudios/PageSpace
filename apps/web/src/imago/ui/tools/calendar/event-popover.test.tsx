@@ -2,7 +2,7 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '../../test-support/dom';
-import type { CalendarEvent } from '@/imago/retained/components/calendar/calendar-types';
+import type { CalendarEvent } from '@/components/calendar/calendar-types';
 import { attendeeRoleLabel, eventTimeLabel, minutesBefore } from './event-popover';
 
 const swrData = vi.hoisted(() => new Map<string, unknown>());

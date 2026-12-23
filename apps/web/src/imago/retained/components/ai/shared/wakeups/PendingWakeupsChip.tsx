@@ -3,8 +3,8 @@
 import React, { useState } from 'react';
 import { AlarmClock, Eye } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
-import { pendingWakeupsChipLabel } from '@/imago/retained/lib/wakeups/wakeup-display';
-import type { WakeupListItem } from '@/imago/retained/lib/wakeups/wakeup-shared';
+import { pendingWakeupsChipLabel } from '@/lib/wakeups/wakeup-display';
+import type { WakeupListItem } from '@/lib/wakeups/wakeup-shared';
 import { useWakeups } from './useWakeups';
 import { ScheduledWakeupRow } from './ScheduledWakeupRow';
 

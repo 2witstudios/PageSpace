@@ -11,7 +11,7 @@ import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { patch, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { useToastPreferences } from '@/imago/retained/hooks/useToastPreferences';
-import type { ToastNotificationLevel } from '@/imago/retained/lib/notifications/toast-eligible-types';
+import type { ToastNotificationLevel } from '@/lib/notifications/toast-eligible-types';
 import { AgentMessagesSection } from '@/imago/retained/components/settings/AgentMessagesSection';
 import {
   SettingsGroup,

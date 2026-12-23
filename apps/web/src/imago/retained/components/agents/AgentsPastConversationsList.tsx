@@ -14,10 +14,10 @@ import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSur
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { cn } from '@/imago/retained/lib/utils';
-import EmptyState from './EmptyState';
-import { resolveNavigationTarget, type ClaimableFallback } from './resolveNavigationTarget';
-import { classifySpawnRefusal, claimConflictWorkspaceId } from './spawn-refusal';
-import { isAgentWorkspacesKey } from './panes/workspace-conversations';
+import EmptyState from '@/components/agents/EmptyState';
+import { resolveNavigationTarget, type ClaimableFallback } from '@/components/agents/resolveNavigationTarget';
+import { classifySpawnRefusal, claimConflictWorkspaceId } from '@/components/agents/spawn-refusal';
+import { isAgentWorkspacesKey } from '@/components/agents/panes/workspace-conversations';
 // The row/response shapes come from the ONE shared declaration of this
 // endpoint's wire contract. This file used to keep its own `PastConversationDTO`
 // copy, which said `sessionId` where the server says `workspaceId` — see
@@ -25,7 +25,7 @@ import { isAgentWorkspacesKey } from './panes/workspace-conversations';
 import type {
   PastConversationDTO,
   PastConversationsResponseDTO,
-} from '@/imago/retained/lib/agent-workspaces/past-conversation-dto';
+} from '@/lib/agent-workspaces/past-conversation-dto';
 
 const PAGE_SIZE = 20;
 

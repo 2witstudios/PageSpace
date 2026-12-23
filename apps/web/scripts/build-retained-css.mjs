@@ -1,4 +1,5 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import postcss from 'postcss';
 import tailwind from '@tailwindcss/postcss';
@@ -26,7 +27,7 @@ css = withoutImagoExclusions;
 // classic does not have.
 css = css.replace('@source "../../../node_modules/streamdown/dist/*.js";\n', '');
 css = css.replaceAll('@source "../../../../packages/', '@source "../../../../../packages/');
-css = css.replace('../styles/tiptap.css', '../retained/styles/tiptap.css');
+css = css.replace('../styles/tiptap.css', '../../styles/tiptap.css');
 // Imago's global stylesheet already shares this treatment with Classic.
 css = css.replace('@import "../styles/scrollbars.css";\n', '');
 // Explicit scan of retained features, not the classic application shell.
@@ -42,6 +43,36 @@ css += `\n@source "${fromSource('src/imago/retained')}";\n@source "${fromSource(
 for (const dir of ['src/imago/retained', 'src/imago/retained-adapters']) {
   css += `@source not "${fromSource(dir)}/**/__tests__/**";\n@source not "${fromSource(dir)}/**/*.test.*";\n`;
 }
+// A retained copy that matched its original is gone, and Imago renders the original (IMX-3). Its
+// classes still have to be in this sheet, so every original Imago's code reaches is scanned too:
+// found by following imports, so no fold can leave a control unstyled.
+const srcRoot = path.join(appRoot, 'src');
+const imagoRoots = [path.join(srcRoot, 'imago'), path.join(srcRoot, 'app/(imago)')];
+const isTest = (file) => /\.test\.|[\\/]__tests__[\\/]/.test(file);
+const resolveImport = (from, spec) => {
+  const base = spec.startsWith('@/') ? path.join(srcRoot, spec.slice(2)) : path.resolve(path.dirname(from), spec);
+  return ['.tsx', '.ts', '/index.tsx', '/index.ts', ''].map((end) => base + end).find((file) => /\.tsx?$/.test(file) && existsSync(file));
+};
+/** The modules a file loads: `import type` is erased, so it brings no markup with it. */
+const importsOf = async (file) => {
+  const code = await readFile(file, 'utf8');
+  return [...code.matchAll(/^\s*(?:import|export)\s+(?!type\b)(?:[^'";]*?\sfrom\s*)?['"]((?:@\/|\.)[^'"]+)['"]|import\(\s*['"]((?:@\/|\.)[^'"]+)['"]\s*\)/gm)]
+    .map((match) => resolveImport(file, match[1] ?? match[2]))
+    .filter((found) => found !== undefined);
+};
+const listed = await Promise.all(
+  imagoRoots.map(async (root) => (await readdir(root, { recursive: true })).map((file) => path.join(root, file))),
+);
+const imagoFiles = listed
+  .flat()
+  .filter((file) => /\.tsx?$/.test(file) && !isTest(file));
+const seen = new Set(imagoFiles);
+for (const file of seen) for (const found of await importsOf(file)) seen.add(found);
+const originals = [...seen]
+  .filter((file) => !imagoRoots.some((root) => file.startsWith(root + path.sep)) && !isTest(file))
+  .map((file) => fromSource(path.relative(appRoot, file)))
+  .sort();
+for (const file of originals) css += `@source "${file}";\n`;
 css += `
 /* Inside Imago's phone frame (data-tier="phone"), as imago's own \`phone:\` variant: a retained
    surface restyles itself for the phone (the floating composer, Send, the viewer's bubbles), with

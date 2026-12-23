@@ -1,6 +1,6 @@
 import React from 'react';
 import { Loader2, AlertCircle, CheckCircle, Clock, XCircle, ChevronDown } from 'lucide-react';
-import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/imago/retained/components/ui/collapsible';
+import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible';
 import { Badge } from '@/imago/retained/components/ui/badge';
 import { StreamingMarkdown } from '@/imago/retained/components/ai/shared';
 import { cn } from '@/imago/retained/lib/utils';

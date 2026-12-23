@@ -11,7 +11,7 @@ import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { useVoiceBinding } from '@/imago/retained/hooks/voice/useVoiceBinding';
 import { useVoiceSession, useVoiceSessionControls } from '@/imago/retained/contexts/VoiceSessionContext';
 import { resolveLocationContext } from '@/imago/retained/lib/ai/shared/resolveLocationContext';
-import { toVoiceLocationContext } from '@/imago/retained/lib/ai/realtime/voice-location';
+import { toVoiceLocationContext } from '@/lib/ai/realtime/voice-location';
 import { describeCall, isCallLive } from '@/imago/retained/lib/ai/realtime/call-chrome';
 import type { VoiceSurface } from '@/imago/retained/lib/ai/realtime/voice-binding';
 

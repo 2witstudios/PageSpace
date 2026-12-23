@@ -13,7 +13,7 @@ import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import type { TreePage } from '@/imago/retained/hooks/usePageTree';
 import { usePageTree } from '@/imago/retained/hooks/usePageTree';
 import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { PagePickerPopover } from '@/imago/retained/components/common/PagePickerPopover';
 import { OrgDriveCard } from '@/imago/retained/components/drives/OrgDriveCard';
 import { toast } from 'sonner';

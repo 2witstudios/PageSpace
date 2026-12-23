@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { AlertTriangle, History, Loader2 } from 'lucide-react';
-import { createClientLogger } from '@/imago/retained/lib/logging/client-logger';
+import { createClientLogger } from '@/lib/logging/client-logger';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,7 +16,7 @@ import {
 import { Badge } from '@/imago/retained/components/ui/badge';
 import { Switch } from '@/imago/retained/components/ui/switch';
 import { Label } from '@/imago/retained/components/ui/label';
-import type { ActivityActionPreview, ActivityActionResult } from '@/imago/retained/types/activity-actions';
+import type { ActivityActionPreview, ActivityActionResult } from '@/types/activity-actions';
 
 const logger = createClientLogger({ namespace: 'rollback', component: 'RollbackConfirmDialog' });
 

@@ -6,7 +6,7 @@ import { orgRoleAtLeast } from '@pagespace/lib/organizations/org-roles';
 import type { OrgBillingNotice } from '@pagespace/lib/organizations/status-core';
 import { useOrg, useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
 import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { orgIsLapsed } from '@/imago/retained/lib/orgs/org-lapse';
+import { orgIsLapsed } from '@/lib/orgs/org-lapse';
 import type { OrgDetail, OrgRole } from '@/imago/retained/lib/orgs/org-api';
 import { OrgPageContainer, OrgPageHeader } from './OrgPageHeader';
 

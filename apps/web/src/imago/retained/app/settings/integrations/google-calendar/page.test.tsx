@@ -16,7 +16,7 @@ vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
 }));
 
-vi.mock('@/imago/retained/lib/navigation/oauth-redirect', () => ({
+vi.mock('@/lib/navigation/oauth-redirect', () => ({
   startThirdPartyOAuth: vi.fn(),
 }));
 

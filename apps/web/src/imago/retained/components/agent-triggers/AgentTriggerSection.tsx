@@ -15,7 +15,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from '@/imago/retained/components/ui/collapsible';
+} from '@/components/ui/collapsible';
 import { TriggerPagePicker } from '@/imago/retained/components/layout/middle-content/page-views/task-list/TriggerPagePicker';
 
 export const MAX_CONTEXT_PAGES = 10;

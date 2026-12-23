@@ -1,7 +1,7 @@
 import React, { useMemo, useEffect, useState } from 'react';
 import { Badge } from '@/imago/retained/components/ui/badge';
-import { getTaskStatusIcon } from './task-utils';
-import type { Task } from './useAggregatedTasks';
+import { getTaskStatusIcon } from '@/components/ai/shared/chat/task-utils';
+import type { Task } from '@/components/ai/shared/chat/useAggregatedTasks';
 
 interface TaskList {
   id: string;

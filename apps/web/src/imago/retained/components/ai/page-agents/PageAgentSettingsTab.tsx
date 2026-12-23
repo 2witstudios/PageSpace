@@ -17,7 +17,7 @@ import { ProviderModelControls } from '../chat/input/ProviderModelControls';
 import { getRoleColorClasses } from '@/imago/retained/lib/utils';
 import { AgentDrivesCard } from './AgentDrivesCard';
 import { SANDBOX_TOOL_NAMES } from '@/imago/retained/lib/ai/core/tool-filtering';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { useAgentMembership } from '@/imago/retained/lib/ai/shared/hooks/useAgentMembership';
 import { useDriveEnvs } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
 import { AgentIntegrationsPanel } from './AgentIntegrationsPanel';
@@ -28,7 +28,7 @@ import {
   AgentSettingsMenu,
   type AgentSettingsCategory,
   type AgentSettingsMenuItem,
-} from './AgentSettingsMenu';
+} from '@/components/ai/page-agents/AgentSettingsMenu';
 
 interface AgentConfig {
   systemPrompt: string;

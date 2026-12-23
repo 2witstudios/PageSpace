@@ -6,7 +6,7 @@ import type { UIMessage } from 'ai';
 import { expect, it, vi } from 'vitest';
 import { useAnswerAskUser } from '@/imago/retained/lib/ai/shared/hooks/useAnswerAskUser';
 import { useChatSession } from '@/imago/retained/lib/ai/shared/hooks/useChatSession';
-import { ADMISSION_ENVELOPE_CONTENT_TYPE, STREAM_MODE_DETACHED } from '@/imago/retained/lib/ai/core/detached-stream-mode';
+import { ADMISSION_ENVELOPE_CONTENT_TYPE, STREAM_MODE_DETACHED } from '@/lib/ai/core/detached-stream-mode';
 import { AskUserAnswerProvider } from '../ask-user/AskUserAnswerContext';
 import { EnvApprovalCard, RESTORED_UNREACHABLE_NOTICE } from './EnvApprovalCard';
 

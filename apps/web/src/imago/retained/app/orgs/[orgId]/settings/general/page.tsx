@@ -8,14 +8,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ima
 import { Input } from '@/imago/retained/components/ui/input';
 import { Label } from '@/imago/retained/components/ui/label';
 import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { OrgMark } from '@/imago/retained/components/orgs/OrgMark';
 import { OrgSettingsShell, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
 import { isOrgKey, orgKeys, patchOrganization, removeOrgAvatar, uploadOrgAvatar, type OrgMember } from '@/imago/retained/lib/orgs/org-api';
 import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
 import { ORG_AVATAR_MIME_TYPES } from '@pagespace/lib/organizations/org-avatar-core';
 import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { isValidOrgSlug } from '@/imago/retained/lib/orgs/org-slug';
+import { isValidOrgSlug } from '@/lib/orgs/org-slug';
 
 const EDITING_ID = 'org-general';
 const AVATAR_ACCEPT = ORG_AVATAR_MIME_TYPES.filter((type) => type !== 'image/jpg').join(',');

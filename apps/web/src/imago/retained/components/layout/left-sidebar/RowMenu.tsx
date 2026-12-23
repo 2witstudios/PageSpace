@@ -17,7 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/imago/retained/components/ui/dropdown-menu';
-import { useTouchDevice } from '@/imago/retained/hooks/useTouchDevice';
+import { useTouchDevice } from '@/hooks/useTouchDevice';
 import { cn } from '@/imago/retained/lib/utils';
 
 export interface RowMenuItem {

@@ -13,7 +13,7 @@ import { Textarea } from '@/imago/retained/components/ui/textarea';
 import { OrgBadge } from '@/imago/retained/components/orgs/OrgBadge';
 import { OrgPageContainer, OrgPageHeader } from '@/imago/retained/components/orgs/OrgPageHeader';
 import { useOrg, useOrgDriveDirectory, useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { requestToJoinDrive, type OrgDriveDirectoryEntry } from '@/imago/retained/lib/orgs/org-api';
 import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
 import { directoryAction, directorySections, VISIBILITY_COPY, type DirectorySection } from '@/imago/retained/lib/orgs/org-drives';

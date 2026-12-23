@@ -18,7 +18,7 @@ import {
   getAttachmentSize,
   formatFileSize,
   hasAttachment,
-} from '@/imago/retained/lib/attachment-utils';
+} from '@/lib/attachment-utils';
 
 interface MessageAttachmentProps {
   message: MessageWithAttachment;

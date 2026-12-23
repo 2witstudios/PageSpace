@@ -15,7 +15,7 @@ import { Input } from '@/imago/retained/components/ui/input';
 import { Label } from '@/imago/retained/components/ui/label';
 import { Switch } from '@/imago/retained/components/ui/switch';
 import { fetchJSON } from '@/imago/retained/lib/auth/auth-fetch';
-import { getHumanReadableCron } from '@/imago/retained/lib/workflows/cron-utils';
+import { getHumanReadableCron } from '@/lib/workflows/cron-utils';
 import { WorkflowStepsEditor, isStepsValid, type WorkflowStep } from './WorkflowStepsEditor';
 
 export type { WorkflowStep } from './WorkflowStepsEditor';
