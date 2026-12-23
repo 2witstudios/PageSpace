@@ -37,6 +37,9 @@ interface NotificationStore {
   cleanupSocketListeners: () => void;
 }
 
+/** One handler for on and off: `off` with no handler would also remove every other listener's. */
+const onNewNotification = (notification: Notification) => useNotificationStore.getState().addNotification(notification);
+
 export const useNotificationStore = create<NotificationStore>((set, get) => ({
   notifications: [],
   unreadCount: 0,
@@ -185,21 +188,15 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
   initializeSocketListeners: () => {
     const socket = useSocketStore.getState().getSocket();
     if (!socket) return;
-    
-    const { addNotification } = get();
-    
-    // Listen for new notifications
-    socket.on('notification:new', (notification: Notification) => {
-      console.log('New notification received:', notification);
-      addNotification(notification);
-    });
+
+    socket.on('notification:new', onNewNotification);
   },
   
   cleanupSocketListeners: () => {
     const socket = useSocketStore.getState().getSocket();
     if (!socket) return;
 
-    socket.off('notification:new');
+    socket.off('notification:new', onNewNotification);
   },
 }));
 

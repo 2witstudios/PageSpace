@@ -4,12 +4,13 @@ import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { orgSubscriptions, organizations } from '@pagespace/db/schema/organizations';
 import { notifications } from '@pagespace/db/schema/notifications';
+import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
 import { deleteUsers, hydrated, imagoPath, imagoUser, pathnameIs, signIn, type ImagoUser } from '../fixtures/imago.fixture';
 import { orgName, seedOrg } from '../fixtures/org.fixture';
 
 /**
  * Notifications in Imago (IMX-3.41): every notice the badge counts is listed, can be cleared and
- * opens its own screen, from the bell on the web and from a push tap on a phone. And the iOS app
+ * opens its own screen, from the bell and a pop-up card on the web and from a push tap on a phone. And the iOS app
  * offers no organization payment (IMX-3.40).
  */
 
@@ -34,8 +35,16 @@ const person = async (name: string): Promise<ImagoUser> => {
 
 type Row = Pick<typeof notifications.$inferInsert, 'type' | 'title'> & Partial<typeof notifications.$inferInsert>;
 
-const notify = async (userId: string, rows: readonly Row[]): Promise<void> => {
-  await db.insert(notifications).values(rows.map((row) => ({ message: `${row.title}: details`, ...row, userId })));
+const notify = (userId: string, rows: readonly Row[]) =>
+  db.insert(notifications).values(rows.map((row) => ({ message: `${row.title}: details`, ...row, userId }))).returning();
+
+/** Tells the person's open browsers about a stored notification, as web does when it stores one. */
+const announce = async (notification: typeof notifications.$inferSelect): Promise<void> => {
+  const body = JSON.stringify({ channelId: `notifications:${notification.userId}`, event: 'notification:new', payload: notification });
+  const sent = await fetch(`${process.env.INTERNAL_REALTIME_URL ?? 'http://127.0.0.1:3001'}/api/broadcast`, {
+    method: 'POST', headers: createSignedBroadcastHeaders(body), body,
+  });
+  expect(sent.ok).toBe(true);
 };
 
 const bell = (page: Page, unread: number) =>
@@ -137,6 +146,26 @@ test('wallet, automation, email and terms notices open their own screens from th
     await tapPush(page, user, { type, ...(driveId ? { driveId } : {}), ...(metadata as Record<string, unknown>) });
     await page.waitForURL(pathnameIs(opens));
   }
+});
+
+test('a pop-up card opens the same screen as the bell and marks the notice read', async ({ page }) => {
+  const user = await person('Card Reader');
+  await signIn(page, user, imagoPath(user.homeDriveId));
+  await hydrated(page);
+  const [alert] = await notify(user.id, [
+    { type: 'WALLET_CAP_ALERT', title: 'Spending cap reached', driveId: user.homeDriveId, metadata: { walletId: 'w', consumerId: user.id, window: 'daily', threshold: 100 } },
+  ]);
+  const card = page.getByTestId('notification-toast');
+  // Cards wait for the socket and the saved setting; announcing again only updates the one card.
+  await expect(async () => {
+    await announce(alert);
+    await expect(card).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(bell(page, 1)).toBeVisible();
+  await card.getByTestId('notification-toast-select').click();
+  await page.waitForURL(pathnameIs(imagoPath(user.homeDriveId, 'settings/wallet')));
+  await expect(bell(page, 0)).toBeVisible();
+  await expect(card).toHaveCount(0);
 });
 
 test('a connection request that cannot be accepted says so and stays', async ({ page }) => {

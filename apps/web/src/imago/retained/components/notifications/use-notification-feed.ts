@@ -22,7 +22,6 @@ export function useNotificationFeed() {
   const notifications = useNotificationStore((state) => state.notifications);
   const isLoading = useNotificationStore((state) => state.isLoading);
   const fetchNotifications = useNotificationStore((state) => state.fetchNotifications);
-  const handleNotificationRead = useNotificationStore((state) => state.handleNotificationRead);
   const handleMarkAllAsRead = useNotificationStore((state) => state.handleMarkAllAsRead);
   const handleDeleteNotification = useNotificationStore((state) => state.handleDeleteNotification);
   const updateNotification = useNotificationStore((state) => state.updateNotification);
@@ -41,11 +40,6 @@ export function useNotificationFeed() {
       cleanupSocketListeners();
     };
   }, [connectionStatus, fetchNotifications, initializeSocketListeners, cleanupSocketListeners]);
-
-  const markRead = async (id: string) => {
-    await handleNotificationRead(id);
-    revalidateCount();
-  };
 
   const markAll = async () => {
     await handleMarkAllAsRead();
@@ -85,7 +79,6 @@ export function useNotificationFeed() {
   return {
     notifications,
     isLoading,
-    markRead,
     markAll,
     dismiss,
     respond,

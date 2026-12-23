@@ -1,17 +1,14 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useRouter } from '@/imago/routing/navigation';
 import { CheckCheck, RefreshCw } from 'lucide-react';
 import { isConnectionRequest } from '@pagespace/lib/notifications/guards';
-import { openDestination } from '@/imago/lib/native/push/open-destination';
+import { useOpenNotification } from '@/imago/lib/notifications/open-notification';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   formatTypeLabel,
   groupForPage,
-  notificationDestination,
-  type StoredNotification,
 } from '@/imago/retained/lib/notifications/notification-groups';
 import { cn } from '@/lib/utils';
 import { NotificationItem } from './notification-item';
@@ -37,7 +34,7 @@ const emptyCopy = (filter: Filter, type: string | null): string => {
  * grouped rows, and Accept / Decline on connection requests.
  */
 export default function NotificationsPage() {
-  const router = useRouter();
+  const open = useOpenNotification();
   const feed = useNotificationFeed();
   const [filter, setFilter] = useState<Filter>('all');
   const [type, setType] = useState<string | null>(null);
@@ -49,13 +46,6 @@ export default function NotificationsPage() {
     (notification) => (filter === 'all' || !notification.isRead) && (type === null || notification.type === type),
   );
   const groups = groupForPage(visible);
-
-  const open = (notification: StoredNotification) => {
-    if (!notification.isRead) void feed.markRead(notification.id);
-    const destination = notificationDestination(notification);
-    if (destination === null) return;
-    openDestination(destination, router);
-  };
 
   return (
     <div className="flex h-full min-h-0 flex-col">

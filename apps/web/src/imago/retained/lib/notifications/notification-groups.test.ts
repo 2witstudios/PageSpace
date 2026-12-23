@@ -115,10 +115,11 @@ describe('notificationDestination()', () => {
       [note('c', 'WALLET_CAP_ALERT', NOW, { driveId: 'd1', metadata: { walletId: 'w1' } }), route('/d1/settings/wallet')],
       [note('d', 'WALLET_DEBT', NOW), route('/account/wallets')],
       [note('e', 'AUTOMATION_SKIPPED', NOW, { driveId: 'd1' }), route('/d1/workflows/view')],
+      [note('f', 'CONNECTION_REQUEST', NOW, { metadata: { connectionId: 'c1' } }), route('/account/connections')],
     ];
     assert({
-      given: 'a verify-email, an updated-terms, a drive wallet, a personal wallet and a skipped-automation notice',
-      should: 'open the account, the document, that wallet and the drive’s workflows, not just the drive',
+      given: 'a verify-email, an updated-terms, a drive wallet, a personal wallet, a skipped-automation and a connection notice',
+      should: 'open the account, the document, that wallet, the drive’s workflows and Connections, not just the drive',
       actual: cases.map(([notification]) => notificationDestination(notification)),
       expected: cases.map(([, expected]) => expected),
     });

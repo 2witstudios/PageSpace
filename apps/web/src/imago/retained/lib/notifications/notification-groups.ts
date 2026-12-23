@@ -74,6 +74,7 @@ export const groupForPage = (
 /** Types about one screen of their own, which a push tap already knows: one answer for both. */
 const OWN_SCREEN_TYPES: ReadonlySet<string> = new Set([
   'EMAIL_VERIFICATION_REQUIRED', 'TOS_PRIVACY_UPDATED', 'WALLET_CAP_ALERT', 'WALLET_DEBT', 'AUTOMATION_SKIPPED',
+  'CONNECTION_REQUEST', 'CONNECTION_ACCEPTED', 'CONNECTION_REJECTED',
 ]);
 
 /**

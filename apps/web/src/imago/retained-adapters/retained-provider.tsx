@@ -17,6 +17,7 @@ import { useParams } from '@/imago/routing/navigation';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { DesktopMcpSync } from '@/imago/lib/native/desktop/desktop-mcp';
 import { DesktopNotifications } from '@/imago/lib/native/desktop/desktop-notifications';
+import { NotificationToasts } from '@/imago/ui/frame/notification-toasts/notification-toasts';
 import { useAppleTransactionObserver } from '@/imago/retained/hooks/useAppleTransactionObserver';
 
 /** Retained feature providers only: never the classic Layout or global chat. */
@@ -56,6 +57,7 @@ export function RetainedProvider({ children, homeDriveId }: { children: ReactNod
       <StreamingBridge />
       <DesktopMcpSync />
       <DesktopNotifications />
+      <NotificationToasts />
       <div id="retained-portals" className={`retained-ui${dark ? ' dark' : ''}`}>
         <QuickCreatePalette homeDriveId={homeDriveId} />
         <Toaster />
