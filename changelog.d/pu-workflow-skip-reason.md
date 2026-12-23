@@ -1,0 +1,2 @@
+- **See when a workflow last ran, and why it was skipped.** In Imago, a workflow's screen now shows its last run. If the run was skipped because its wallet couldn't pay, it says why, such as "Skipped: Product wallet was empty.", and the workflow list says "Skipped" instead of "Cancelled".
+- **Workflows name their creator again.** Imago's workflow screen could say "As its creator" instead of the person's name.
