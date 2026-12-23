@@ -2,10 +2,12 @@
 import { act } from 'react';
 import { afterEach, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
+import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
 import { useDriveStore, type Drive } from '@/hooks/useDrive';
+import { useEditingStore } from '@/stores/useEditingStore';
 
-vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(), patch: vi.fn() }));
+const fake = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), patch: vi.fn() }));
+vi.mock('@/lib/auth/auth-fetch', () => fake);
 vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/imago/retained-adapters/navigation')>()),
   useParams: () => ({ driveId: 'd1' }),
@@ -31,21 +33,76 @@ const drive: Drive = {
 afterEach(() => {
   unmountAll();
   useDriveStore.getState().reset();
+  fake.patch.mockReset();
 });
 
-test('a drive name typed but not saved, when the drive list is read again', () => {
+const rename = (name: string) => act(() => useDriveStore.setState({ drives: [{ ...drive, name }] }));
+
+const open = () => {
   useDriveStore.setState({ drives: [drive], lastFetched: Date.now() });
   const root = mount(<GeneralSettingsPage />);
-  const field = [...root.querySelectorAll('input')].find((input) => input.value === 'Design');
-  if (field === undefined) throw new Error('the name field is missing');
+  const field = root.querySelector<HTMLInputElement>('#drive-name');
+  const save = [...root.querySelectorAll('button')].find((button) => button.textContent === 'Save');
+  if (field === null || save === undefined) throw new Error('the name field is missing');
+  return { field, save };
+};
+
+test('a drive name typed but not saved, when the drive list is read again', () => {
+  const { field } = open();
   act(() => typeInto(field, 'Design team'));
-  act(() => useDriveStore.setState({ drives: [{ ...drive, updatedAt: '2026-01-02T00:00:00.000Z' }] }));
+  rename('Design');
   const afterRefresh = field.value;
-  act(() => useDriveStore.setState({ drives: [{ ...drive, name: 'Brand' }] }));
+  rename('Brand');
   assert({
     given: 'the same name in the new list, then a rename made elsewhere',
-    should: 'keep what was typed for the first, and show the new name for the second',
+    should: 'keep what was typed both times',
     actual: { afterRefresh, afterRename: field.value },
-    expected: { afterRefresh: 'Design team', afterRename: 'Brand' },
+    expected: { afterRefresh: 'Design team', afterRename: 'Design team' },
+  });
+});
+
+test('a drive name nobody changed here, when the drive is renamed elsewhere', () => {
+  const { field, save } = open();
+  act(() => field.focus());
+  const editing = useEditingStore.getState().isAnyEditing();
+  rename('Brand');
+  act(() => save.click());
+  assert({
+    given: 'the field focused but not typed in, a rename elsewhere, then Save',
+    should: 'show the new name, and not write the old one back',
+    actual: { editing, shown: field.value, saveDisabled: save.disabled, sent: fake.patch.mock.calls },
+    expected: { editing: true, shown: 'Brand', saveDisabled: true, sent: [] },
+  });
+});
+
+test('saving a typed name', async () => {
+  const { field, save } = open();
+  fake.patch.mockResolvedValueOnce({});
+  act(() => typeInto(field, ' Design team '));
+  await act(async () => click(save));
+  const afterSave = { shown: field.value, stored: useDriveStore.getState().drives[0]?.name };
+  rename('Brand');
+  assert({
+    given: 'a new name saved, then a rename made elsewhere',
+    should: 'send the name only, show it at once, and follow later renames again',
+    actual: { sent: fake.patch.mock.calls, afterSave, afterRename: field.value },
+    expected: {
+      sent: [['/api/drives/d1', { name: 'Design team' }]],
+      afterSave: { shown: 'Design team', stored: 'Design team' },
+      afterRename: 'Brand',
+    },
+  });
+});
+
+test('a name that could not be saved', async () => {
+  const { field, save } = open();
+  fake.patch.mockRejectedValueOnce(new Error('offline'));
+  act(() => typeInto(field, 'Design team'));
+  await act(async () => click(save));
+  assert({
+    given: 'a refused save',
+    should: 'keep what was typed, ready to save again',
+    actual: { shown: field.value, saveDisabled: save.disabled },
+    expected: { shown: 'Design team', saveDisabled: false },
   });
 });

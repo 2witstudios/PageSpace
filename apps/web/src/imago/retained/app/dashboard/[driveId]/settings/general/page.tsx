@@ -67,7 +67,8 @@ export default function GeneralSettingsPage() {
   const updateDriveInStore = useDriveStore((state) => state.updateDrive);
   const { tree } = usePageTree(driveId);
 
-  const [name, setName] = useState('');
+  /** A name typed but not saved, and the drive it is for; null while the field shows the saved name. */
+  const [draft, setDraft] = useState<{ driveId: string; name: string } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isClearingHomePage, setIsClearingHomePage] = useState(false);
   const startEditing = useEditingStore((s) => s.startEditing);
@@ -86,11 +87,8 @@ export default function GeneralSettingsPage() {
   // A Home drive cannot be renamed: its guard's words stand where the field would be.
   const renameRefusal = drive ? homeDriveActionError(drive, 'rename') : null;
 
-  // Keyed on the name, not the drive: a refresh of the list must not undo a name typed but not saved.
-  const savedName = drive?.name;
-  useEffect(() => {
-    if (savedName !== undefined && !useEditingStore.getState().isAnyEditing()) setName(savedName);
-  }, [driveId, savedName]);
+  // Untouched, the field follows the drive: a rename made elsewhere shows here, and Save can't write the old name back.
+  const name = draft?.driveId === driveId ? draft.name : (drive?.name ?? '');
 
   const { data: membersData } = useSWR<MembersResponse>(
     drive ? `/api/drives/${driveId}/members` : null,
@@ -140,7 +138,9 @@ export default function GeneralSettingsPage() {
     setIsSaving(true);
     try {
       await patch(`/api/drives/${driveId}`, { name: nextName });
-      await fetchDrives();
+      updateDriveInStore(driveId, { name: nextName });
+      // Whatever was typed while it saved stays.
+      setDraft((current) => (current?.driveId === driveId && current.name.trim() === nextName ? null : current));
       toast.success('Drive renamed');
     } catch {
       toast.error('Failed to rename drive');
@@ -197,7 +197,7 @@ export default function GeneralSettingsPage() {
                 id="drive-name"
                 value={name}
                 disabled={renameRefusal !== null}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => setDraft(e.target.value === drive.name ? null : { driveId, name: e.target.value })}
                 onFocus={() => startEditing('drive-settings-rename', 'form', { componentName: 'GeneralSettingsPage' })}
                 onBlur={() => endEditing('drive-settings-rename')}
                 onKeyDown={(e) => e.key === 'Enter' && handleSave()}

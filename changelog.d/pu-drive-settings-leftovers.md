@@ -1,0 +1,2 @@
+- **Drive settings keep what you typed.** A drive refreshing in the background no longer clears text you haven't saved, and saving a drive's name no longer undoes a rename someone else just made.
+- **Your trash keeps its list after a reload.** Trashed drives no longer disappear from the Trash screen when the page is reloaded.

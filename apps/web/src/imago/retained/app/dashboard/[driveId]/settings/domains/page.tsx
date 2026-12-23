@@ -419,7 +419,7 @@ export default function DomainsSettingsPage() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && !drive) {
     return (
       <div className="container mx-auto px-4 py-10 sm:px-6 lg:px-10 max-w-2xl space-y-6">
         <Skeleton className="h-8 w-48" />
