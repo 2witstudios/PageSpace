@@ -1,4 +1,4 @@
-import { IMAGO_HOME_PATH } from '@pagespace/lib/imago/imago-routes';
+import { CLASSIC_HOME_PATH, IMAGO_HOME_PATH } from '@pagespace/lib/imago/imago-routes';
 import { isSafeNextPath, SIGNIN_NEXT_ALLOWED_PREFIXES } from './url-utils';
 
 export const DESKTOP_RETURN_KEY = 'pagespace:desktop-return';
@@ -18,7 +18,7 @@ const sessionStorageOrNull = (): ReturnStorage | null => {
 };
 
 /** The start address, old or new, whatever its query. */
-const isHome = (next: string): boolean => [IMAGO_HOME_PATH, '/dashboard'].includes(next.split(/[?#]/, 1)[0]);
+const isHome = (next: string): boolean => [IMAGO_HOME_PATH, CLASSIC_HOME_PATH].includes(next.split(/[?#]/, 1)[0]);
 
 /**
  * The desktop app signs in through the system browser, and when the sign-in is handed back it
