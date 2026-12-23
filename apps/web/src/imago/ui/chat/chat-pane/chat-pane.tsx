@@ -188,7 +188,7 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
     content: (
       <div className="flex min-h-0 flex-1 flex-col">
         {ground === 'dm' ? <DmGround /> : null}
-        {view === 'history' ? <ImagoHistory agentId={agentId} activeId={retainedSelection ? null : conversationId} /> : null}
+        {view === 'history' ? <ImagoHistory agentId={agentId} activeId={retainedSelection ? null : conversationId} onDelete={chatActions.askDelete} /> : null}
         {thread}
       </div>
     ),
