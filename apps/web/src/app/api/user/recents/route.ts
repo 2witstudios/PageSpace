@@ -6,6 +6,8 @@ import { userPageViews } from '@pagespace/db/schema/page-views';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
+import { getBatchPagePermissions } from '@pagespace/lib/permissions/permissions';
+import { actorFromAuth } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS = { allow: ['session'] as const };
 
@@ -60,7 +62,7 @@ export async function GET(req: Request) {
     const recentViews = await db.query.userPageViews.findMany({
       where: eq(userPageViews.userId, userId),
       orderBy: [desc(userPageViews.viewedAt)],
-      limit: limit * 2, // Fetch extra in case some pages are trashed
+      limit: limit * 2, // Fetch extra in case some pages are trashed or no longer the viewer's to see
       with: {
         page: {
           columns: {
@@ -83,7 +85,10 @@ export async function GET(req: Request) {
       },
     });
 
-    // Filter out trashed pages and drives, then limit
+    // Having opened a page once is not access to it now.
+    const permissions = await getBatchPagePermissions(actorFromAuth(auth), recentViews.map(view => view.pageId));
+
+    // Filter out trashed pages and drives and lost pages, then limit
     const recents: RecentPage[] = recentViews
       .filter(view => {
         if (!view.page) return false;
@@ -91,6 +96,7 @@ export async function GET(req: Request) {
         if (!view.page.drive) return false;
         if (view.page.drive.isTrashed) return false;
         if (!toPageType(view.page.type)) return false;
+        if (!permissions.get(view.page.id)?.canView) return false;
         return true;
       })
       .slice(0, limit)
