@@ -4,11 +4,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SWRConfig } from 'swr';
 import type { AssistantEnvironmentSettings, DriveEnvApprovalDTO } from '@pagespace/lib/drive-envs/env-contract';
-import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
+import { ApiRequestError } from '@/lib/auth/auth-fetch';
 import { AssistantEnvironments } from './assistant-environments';
 
 const api = vi.hoisted(() => ({ fetchJSON: vi.fn(), put: vi.fn(), del: vi.fn(), post: vi.fn(), patch: vi.fn() }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   ...api,
   ApiRequestError: class extends Error {
     constructor(message: string, readonly status: number, readonly body?: unknown) { super(message); }

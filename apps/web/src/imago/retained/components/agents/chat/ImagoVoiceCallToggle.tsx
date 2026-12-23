@@ -3,9 +3,9 @@
 import { useEffect, useRef } from 'react';
 import { AudioLines } from 'lucide-react';
 import { toast } from 'sonner';
-import { useVoiceSession, useVoiceSessionControls } from '@/imago/retained/contexts/VoiceSessionContext';
-import { agentTarget, isCallOnConversation } from '@/imago/retained/lib/ai/realtime/voice-binding';
-import { describeCall, isCallLive } from '@/imago/retained/lib/ai/realtime/call-chrome';
+import { useVoiceSession, useVoiceSessionControls } from '@/contexts/VoiceSessionContext';
+import { agentTarget, isCallOnConversation } from '@/lib/ai/realtime/voice-binding';
+import { describeCall, isCallLive } from '@/lib/ai/realtime/call-chrome';
 import { isOnPrem } from '@/lib/deployment-mode';
 
 /**

@@ -6,11 +6,11 @@ import useSWR from 'swr';
 import { format, formatDistanceToNow } from 'date-fns';
 import { BookOpen, Loader2, Moon } from 'lucide-react';
 import { toast } from 'sonner';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { ApiRequestError, fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ApiRequestError, fetchWithAuth, post } from '@/lib/auth/auth-fetch';
 
 type DreamStatus = 'running' | 'succeeded' | 'failed' | 'skipped';
 

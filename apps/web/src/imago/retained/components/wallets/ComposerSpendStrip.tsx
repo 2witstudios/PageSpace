@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import { composerStripModel } from '@pagespace/lib/billing/spend-surface';
-import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
 import type { SpendContext } from '@/stores/useSpendContextStore';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { SpendSourceIcon } from './SpendSourceIcon';
 import { SpendSourceOptionsPanel } from './SpendSourcePopover';
 

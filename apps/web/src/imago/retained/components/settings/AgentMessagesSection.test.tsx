@@ -4,9 +4,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { SWRConfig } from 'swr';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(), patch: vi.fn(), put: vi.fn() }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(), patch: vi.fn(), put: vi.fn() }));
 
-import { fetchWithAuth, patch, put } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, patch, put } from '@/lib/auth/auth-fetch';
 import { AgentMessagesSection, type AgentMessageSettingsView } from './AgentMessagesSection';
 
 const settings: AgentMessageSettingsView = {

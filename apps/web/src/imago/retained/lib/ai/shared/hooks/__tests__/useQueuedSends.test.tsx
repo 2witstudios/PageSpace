@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vite
 import { renderHook, act } from '@testing-library/react';
 import type { UIMessage } from 'ai';
 import { useQueuedSends } from '../useQueuedSends';
-import { completeStreamSession, openStreamSession, resetStreamSessionRegistry } from '@/imago/retained/lib/ai/streams/streamSessionRegistry';
+import { completeStreamSession, openStreamSession, resetStreamSessionRegistry } from '@/lib/ai/streams/streamSessionRegistry';
 import { usePendingStreamsStore } from '@/stores/usePendingStreamsStore';
 import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
 import { persistQueuedSends } from '@/stores/conversationMessages/queuedSendsPersistence';
@@ -22,7 +22,7 @@ import type { ChatSessionStatus } from '../useChatSession';
 const toast = vi.hoisted(() => ({ error: vi.fn(), info: vi.fn(), message: vi.fn(), warning: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
 
-vi.mock('@/imago/retained/lib/ai/core/stream-join-client', () => ({
+vi.mock('@/lib/ai/core/stream-join-client', () => ({
   consumeStreamJoin: vi.fn(() => Promise.resolve({})),
   StreamJoinError: class StreamJoinError extends Error {
     status?: number;

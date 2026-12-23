@@ -2,17 +2,17 @@
 
 import { useState, useMemo, useCallback } from "react";
 import { FileIcon } from "lucide-react";
-import { patch } from "@/imago/retained/lib/auth/auth-fetch";
-import { TreePage } from "@/imago/retained/hooks/usePageTree";
+import { patch } from "@/lib/auth/auth-fetch";
+import { TreePage } from "@/hooks/usePageTree";
 import { usePageTreeSocket } from "@/imago/retained/hooks/usePageTreeSocket";
-import { findNodeAndParent } from "@/imago/retained/lib/tree/tree-utils";
-import { Skeleton } from "@/imago/retained/components/ui/skeleton";
-import { PullToRefresh } from "@/imago/retained/components/ui/pull-to-refresh";
-import { CustomScrollArea } from "@/imago/retained/components/ui/custom-scroll-area";
+import { findNodeAndParent } from "@/lib/tree/tree-utils";
+import { Skeleton } from "@/components/ui/skeleton";
+import { PullToRefresh } from "@/components/ui/pull-to-refresh";
+import { CustomScrollArea } from "@/components/ui/custom-scroll-area";
 import { useTreeState } from "@/imago/retained/hooks/useUI";
 import { useUIStore } from "@/imago/retained/stores/useUIStore";
 import { useFileDrop } from "@/imago/retained/hooks/useFileDrop";
-import { cn } from "@/imago/retained/lib/utils";
+import { cn } from "@/lib/utils";
 import { SortableTree } from "@/imago/retained/components/ui/sortable-tree";
 import { Projection, TreeItem } from "@/lib/tree/sortable-tree";
 import { positionAt, stepMove, type PageMove } from "@/imago/retained/lib/tree/page-tree-move";

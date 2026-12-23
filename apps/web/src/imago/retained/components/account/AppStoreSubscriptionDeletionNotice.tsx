@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Info, Loader2 } from 'lucide-react';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import type { BillingProvider } from '@/lib/iap/apple-store-core';
 
@@ -42,7 +42,7 @@ export function AppStoreSubscriptionDeletionNotice() {
   const manage = async () => {
     setOpening(true);
     try {
-      const { manageAppleSubscriptions } = await import('@/imago/retained/lib/iap/apple-store');
+      const { manageAppleSubscriptions } = await import('@/lib/iap/apple-store');
       await manageAppleSubscriptions();
     } catch (err) {
       console.error('[AppStoreSubscriptionDeletionNotice] could not open Manage Subscriptions', err);

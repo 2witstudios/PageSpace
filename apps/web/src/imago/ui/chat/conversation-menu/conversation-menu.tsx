@@ -15,7 +15,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
+} from '@/components/ui/alert-dialog';
 import type { ObjectMenuGroups } from '../../components/object-menu/object-menu-model';
 import { dispatch, transactions } from '../../store/transactions';
 import { deleteConversation, renameConversation } from '../chat-api/chat-api';

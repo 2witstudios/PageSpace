@@ -2,12 +2,12 @@
 
 import { useState, type ReactNode } from 'react';
 import { Bot, KeyRound } from 'lucide-react';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
-import { useAuthStore } from '@/imago/retained/stores/useAuthStore';
-import { CopyValueButton } from './CopyValueButton';
-import { AgentClaimLink } from './AgentClaimLink';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { useAuthStore } from '@/stores/useAuthStore';
+import { CopyValueButton } from '@/components/agent-auth/CopyValueButton';
+import { AgentClaimLink } from '@/components/agent-auth/AgentClaimLink';
 import { RotateAgentSecretDialog } from './RotateAgentSecretDialog';
 
 function Row({ label, children }: { label: string; children: ReactNode }) {

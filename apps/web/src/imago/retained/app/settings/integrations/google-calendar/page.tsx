@@ -2,14 +2,14 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useRouter, useSearchParams, imagoBrowserPath } from "@/imago/retained-adapters/navigation";
-import { Button } from "@/imago/retained/components/ui/button";
-import { Alert, AlertDescription } from "@/imago/retained/components/ui/alert";
-import { Badge } from "@/imago/retained/components/ui/badge";
-import { Skeleton } from "@/imago/retained/components/ui/skeleton";
-import { Checkbox } from "@/imago/retained/components/ui/checkbox";
-import { Label } from "@/imago/retained/components/ui/label";
+import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { AlertCircle, RefreshCw, ExternalLink } from "lucide-react";
-import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch";
+import { fetchWithAuth } from "@/lib/auth/auth-fetch";
 import { toast } from "sonner";
 import { startThirdPartyOAuth } from "@/lib/navigation/oauth-redirect";
 import {

@@ -3,9 +3,9 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useRouter } from '@/imago/retained-adapters/navigation';
-import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { UserCheck, UserX, MessageSquare, MoreVertical, UserMinus, Ban, Mail } from 'lucide-react';
 import {
   DropdownMenu,
@@ -17,7 +17,7 @@ import useSWR, { useSWRConfig } from 'swr';
 import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
 import { VerificationRequiredAlert } from '@/imago/retained/components/VerificationRequiredAlert';
-import { post, patch, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { post, patch, del, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
 import { useNotificationStore } from '@/imago/retained/stores/useNotificationStore';
 import {

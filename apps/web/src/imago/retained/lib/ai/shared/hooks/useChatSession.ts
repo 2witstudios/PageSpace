@@ -75,9 +75,9 @@ import { createPresentationDelivery } from '@/imago/retained/lib/ai/shared/prese
 
 import { useCallback, useRef, useState } from 'react';
 import type { UIMessage } from 'ai';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';
-import { toErrorCause } from '@/imago/retained/lib/ai/shared/toErrorCause';
+import { toErrorCause } from '@/lib/ai/shared/toErrorCause';
 import { askUserAnswersComplete } from '@/imago/retained/lib/ai/shared/ask-user-client';
 import { readLegacyStreamStart } from '@/lib/ai/core/legacy-stream-start';
 import { readInlineReply } from '@/lib/ai/core/inline-reply';
@@ -89,7 +89,7 @@ import {
   STREAM_MODE_HEADER,
   readAdmissionEnvelope,
 } from '@/lib/ai/core/detached-stream-mode';
-import { openStreamSession } from '@/imago/retained/lib/ai/streams/streamSessionRegistry';
+import { openStreamSession } from '@/lib/ai/streams/streamSessionRegistry';
 import { isPausingToolPartType } from '@/imago/retained/lib/ai/tools/pausing-tools';
 import {
   regenerateTurnRequest,

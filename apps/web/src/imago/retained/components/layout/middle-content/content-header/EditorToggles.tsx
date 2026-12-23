@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect } from 'react';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { useDocumentStore } from '@/stores/useDocumentStore';
 import { useMobile } from '@/hooks/useMobile';
-import { useDisplayPreferences } from '@/imago/retained/hooks/useDisplayPreferences';
+import { useDisplayPreferences } from '@/hooks/useDisplayPreferences';
 
 export function EditorToggles() {
   const activeView = useDocumentStore((state) => state.activeView);

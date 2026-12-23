@@ -9,8 +9,8 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("sonner", () => ({ toast: h.toast }))
-vi.mock("@/imago/retained/lib/auth/auth-fetch", () => ({ fetchWithAuth: h.fetchWithAuth }))
-vi.mock("@/imago/retained/hooks/useDrive", () => {
+vi.mock("@/lib/auth/auth-fetch", () => ({ fetchWithAuth: h.fetchWithAuth }))
+vi.mock("@/hooks/useDrive", () => {
   const state = {
     drives: [{ id: "d1", name: "Studio", isOwned: true, role: "OWNER" }],
     fetchDrives: () => undefined,

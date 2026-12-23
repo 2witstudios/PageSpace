@@ -3,7 +3,7 @@
 import React, { memo, useMemo } from 'react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { CalendarDays, MapPin, Users, Repeat } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import {
   calendarEventHref,
   dayKey,

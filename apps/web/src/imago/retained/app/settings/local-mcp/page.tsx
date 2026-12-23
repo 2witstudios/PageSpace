@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
-import { Textarea } from '@/imago/retained/components/ui/textarea';
+import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Textarea } from '@/components/ui/textarea';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,7 +13,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
+} from '@/components/ui/alert-dialog';
 import { AlertTriangle, Play, Square, RotateCw, Trash2 } from 'lucide-react';
 import { useMCP } from '@/hooks/useMCP';
 import type { MCPServerStatus } from '@/types/mcp';

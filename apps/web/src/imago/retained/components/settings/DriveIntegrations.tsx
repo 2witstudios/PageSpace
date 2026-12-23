@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -9,16 +9,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/imago/retained/components/ui/dialog';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Skeleton } from '@/components/ui/skeleton';
 import { AlertCircle, Plug2, Plus } from 'lucide-react';
 import { SettingsSection, SettingsGroup } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { toast } from 'sonner';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
-import { useDriveConnections, useProviders, useConnectionGrantCount } from '@/imago/retained/hooks/useIntegrations';
-import { IntegrationStatusBadge } from '@/imago/retained/components/integrations/IntegrationStatusBadge';
+import { useDriveConnections, useProviders, useConnectionGrantCount } from '@/hooks/useIntegrations';
+import { IntegrationStatusBadge } from '@/components/integrations/IntegrationStatusBadge';
 import { ConnectIntegrationDialog } from '@/imago/retained/components/integrations/ConnectIntegrationDialog';
-import { DisconnectWithAgentCount } from '@/imago/retained/components/integrations/DisconnectConfirmDialog';
-import { del } from '@/imago/retained/lib/auth/auth-fetch';
+import { DisconnectWithAgentCount } from '@/components/integrations/DisconnectConfirmDialog';
+import { del } from '@/lib/auth/auth-fetch';
 import type { SafeProvider, SafeConnection } from '@/components/integrations/types';
 
 interface DriveIntegrationsProps {

@@ -2,11 +2,11 @@
 
 import { useEffect, useCallback, useRef, useState } from 'react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
-import { useAuthStore, authStoreHelpers } from '@/imago/retained/stores/useAuthStore';
+import { useAuthStore, authStoreHelpers } from '@/stores/useAuthStore';
 import { useTokenRefresh } from './useTokenRefresh';
-import { purgePendingSetups } from '@/imago/retained/lib/orgs/pending-setup';
+import { purgePendingSetups } from '@/lib/orgs/pending-setup';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
-import { post, clearSessionCache } from '@/imago/retained/lib/auth/auth-fetch';
+import { post, clearSessionCache } from '@/lib/auth/auth-fetch';
 import { setAppNavigator } from '@/lib/navigation/app-navigator';
 import { getOrCreateDeviceId, getDeviceName } from '@/imago/retained/lib/analytics';
 import type { SubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
@@ -78,7 +78,7 @@ export function useAuth(): {
       // device context must never block logout.
       let logoutBody: Record<string, unknown> = {};
       try {
-        const { getPlatformStorage } = await import('@/imago/retained/lib/auth/platform-storage');
+        const { getPlatformStorage } = await import('@/lib/auth/platform-storage');
         const storage = getPlatformStorage();
         const stored = await storage.getStoredSession();
         logoutBody = {
@@ -118,7 +118,7 @@ export function useAuth(): {
         try {
           const { hasNativeCapability } = await import('@/lib/capacitor-bridge');
           if (hasNativeCapability('secureStore')) {
-            const { getPlatformStorage } = await import('@/imago/retained/lib/auth/platform-storage');
+            const { getPlatformStorage } = await import('@/lib/auth/platform-storage');
             await getPlatformStorage().clearSession();
           }
         } catch (err) {
@@ -150,7 +150,7 @@ export function useAuth(): {
       }
 
       try {
-        const { useDriveStore } = await import('@/imago/retained/hooks/useDrive');
+        const { useDriveStore } = await import('@/hooks/useDrive');
         useDriveStore.getState().reset();
       } catch {
         // Non-critical

@@ -11,19 +11,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/imago/retained/components/ui/dialog';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Label } from '@/imago/retained/components/ui/label';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/imago/retained/components/ui/select';
+} from '@/components/ui/select';
 import { Loader2, ShieldCheck, UserCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { post } from '@/lib/auth/auth-fetch';
 import type { SafeProvider } from '@/components/integrations/types';
 
 interface ConnectIntegrationDialogProps {

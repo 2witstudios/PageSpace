@@ -8,7 +8,7 @@ import { AgentDreamsPanel, type AgentDreamsResponse } from './AgentDreamsPanel';
 const { fetchWithAuth, post } = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), post: vi.fn() }));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth,
   post,
   ApiRequestError: class ApiRequestError extends Error {},

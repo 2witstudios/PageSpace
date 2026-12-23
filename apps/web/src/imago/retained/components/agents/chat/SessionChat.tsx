@@ -23,14 +23,14 @@ import type { PresentationGrid } from '@pagespace/lib/client-safe';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { FileUIPart } from 'ai';
 import { Loader2 } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { ChatInput } from '@/imago/retained/components/ai/chat/input';
 import { UndoAiChangesDialog } from '@/imago/retained/components/ai/shared/chat';
 import { AskUserAnswerProvider } from '@/imago/retained/components/ai/shared/chat/ask-user/AskUserAnswerContext';
 import { ChatErrorBanner } from '@/imago/retained/components/ai/shared/chat/ChatErrorBanner';
 import { ChatMessagesArea } from '@/imago/retained/components/ai/shared/chat/ChatMessagesArea';
 import { useChatColumnClass } from '@/imago/retained/components/ai/shared/chat/chat-column';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { VoiceCallBarForConversation } from '@/imago/retained/components/ai/voice/realtime';
 import { ImagoVoiceCallToggle } from './ImagoVoiceCallToggle';
 import { Conversation, ConversationScrollButton } from '@/imago/retained/components/ai/ui/conversation';
@@ -50,7 +50,7 @@ import { SpendSurfaceProvider } from '@/components/wallets/SpendSurface';
 import { ComposerSpendStrip } from '@/imago/retained/components/wallets/ComposerSpendStrip';
 import { SpendStrip } from '@/imago/ui/chat/spend-strip/spend-strip';
 import { useAgentSessionChat, type UseAgentSessionChatReturn } from './useAgentSessionChat';
-import { PendingWakeupsChip } from '@/imago/retained/components/ai/shared/wakeups/PendingWakeupsChip';
+import { PendingWakeupsChip } from '@/components/ai/shared/wakeups/PendingWakeupsChip';
 
 export interface SessionChatProps {
   /** Set only by the grid that sends this turn. */

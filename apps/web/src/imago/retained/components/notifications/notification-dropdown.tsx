@@ -3,7 +3,7 @@
 import Link from '@/imago/routing/link';
 import { useRouter } from '@/imago/routing/navigation';
 import { Settings, X } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import {
   isShownNotification,
   groupForBell,

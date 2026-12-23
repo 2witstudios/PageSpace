@@ -2,9 +2,9 @@
 
 import React, { memo, useState } from 'react';
 import { KeyRound, ShieldCheck, ShieldAlert } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { post } from '@/imago/retained/lib/auth/auth-fetch';
-import { cn } from '@/imago/retained/lib/utils';
+import { Button } from '@/components/ui/button';
+import { post } from '@/lib/auth/auth-fetch';
+import { cn } from '@/lib/utils';
 
 /** The server-rendered approval subject (ADR 0004 §3.3) — derived from the canonical request, never model text. */
 export type HttpRequestApprovalSubject = {

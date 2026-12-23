@@ -2,9 +2,9 @@
 
 import React, { useState } from 'react';
 import { AlarmClock, Loader2, MessageSquare } from 'lucide-react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
-import { ScheduledWakeupRow } from '@/imago/retained/components/ai/shared/wakeups/ScheduledWakeupRow';
-import { useWakeups } from '@/imago/retained/components/ai/shared/wakeups/useWakeups';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ScheduledWakeupRow } from '@/components/ai/shared/wakeups/ScheduledWakeupRow';
+import { useWakeups } from '@/components/ai/shared/wakeups/useWakeups';
 import type { WakeupListItem } from '@/lib/wakeups/wakeup-shared';
 
 interface AgentScheduledPanelProps {

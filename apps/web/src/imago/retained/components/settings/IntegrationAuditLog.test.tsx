@@ -6,7 +6,7 @@ import { IntegrationAuditLog, auditQuery } from './IntegrationAuditLog';
 
 const spies = vi.hoisted(() => ({ useIntegrationAuditLogs: vi.fn(), useDriveConnections: vi.fn() }));
 
-vi.mock('@/imago/retained/hooks/useIntegrations', () => ({
+vi.mock('@/hooks/useIntegrations', () => ({
   useIntegrationAuditLogs: spies.useIntegrationAuditLogs,
   useDriveConnections: spies.useDriveConnections,
 }));

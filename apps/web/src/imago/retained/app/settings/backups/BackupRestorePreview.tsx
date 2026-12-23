@@ -2,8 +2,8 @@
 
 import useSWR from 'swr';
 import { Loader2 } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { Button } from '@/components/ui/button';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import type { RestoreDiff } from '@/imago/retained-adapters/ui-contracts';
 import { buildDiffSummary } from '@/imago/retained/components/BackupDiffPreview';
 import type { SerializedBackup } from './utils';

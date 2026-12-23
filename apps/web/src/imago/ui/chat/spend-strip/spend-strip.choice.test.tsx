@@ -14,7 +14,7 @@ vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
     { source: 'own_credits', walletId: 'own', label: 'Your credits', remainingCredits: '50', driveName: null, orgName: null },
   ], resolved: { kind: 'spend', source: 'drive_wallet', walletId: 'drive', fallbackApplied: false, fallbackFrom: null } } }),
 }));
-vi.mock('@/imago/retained/components/ui/popover', () => ({ Popover: ({ children }: { children: React.ReactNode }) => <>{children}</>, PopoverTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>, PopoverContent: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+vi.mock('@/components/ui/popover', () => ({ Popover: ({ children }: { children: React.ReactNode }) => <>{children}</>, PopoverTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>, PopoverContent: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/imago/retained/components/wallets/SpendSourcePopover', () => ({ SpendSourceOptionsPanel: ({ onChoose }: { onChoose?: (id: string) => Promise<void> }) => <button onClick={() => void onChoose?.('own')}>Use personal source</button> }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 test('choosing on an agent draft delegates only the selected wallet to its owning surface', async () => {

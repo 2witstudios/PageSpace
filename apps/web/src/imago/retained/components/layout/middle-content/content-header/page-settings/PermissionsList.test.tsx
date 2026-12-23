@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { render, screen, waitFor, cleanup } from "@testing-library/react"
-import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch"
+import { fetchWithAuth } from "@/lib/auth/auth-fetch"
 import { PermissionsList } from "./PermissionsList"
 
 vi.mock("@/hooks/usePage", () => ({
   usePageStore: (selector: (state: { pageId: string }) => unknown) => selector({ pageId: "plan" }),
 }))
 
-vi.mock("@/imago/retained/lib/auth/auth-fetch", () => ({
+vi.mock("@/lib/auth/auth-fetch", () => ({
   fetchWithAuth: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),

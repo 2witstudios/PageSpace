@@ -2,11 +2,11 @@
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import DocumentConflictGate from '@/imago/retained/components/layout/middle-content/page-views/document/DocumentConflictGate';
-import { TreePage, usePageTree } from '@/imago/retained/hooks/usePageTree';
+import { TreePage, usePageTree } from '@/hooks/usePageTree';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { toast } from 'sonner';
-import { PullToRefresh } from '@/imago/retained/components/ui/pull-to-refresh';
+import { PullToRefresh } from '@/components/ui/pull-to-refresh';
 import {
   SheetData,
   SheetExternalReferenceToken,
@@ -26,7 +26,7 @@ import { FloatingCellEditor } from './FloatingCellEditor';
 import { useSheetHistory } from '@/components/layout/middle-content/page-views/sheet/useSheetHistory';
 import { useSuggestion } from '@/imago/retained/hooks/useSuggestion';
 import { SuggestionProvider, useSuggestionContext } from '@/imago/retained/components/providers/SuggestionProvider';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useSheetFind } from '@/components/layout/middle-content/page-views/sheet/hooks/useSheetFind';
 import {
   clampSelection,
@@ -66,7 +66,7 @@ import { computeSelectionStats } from '@/components/layout/middle-content/page-v
 import { useSheetTouch } from '@/components/layout/middle-content/page-views/sheet/hooks/useSheetTouch';
 import { useAnnouncements } from '@/components/layout/middle-content/page-views/sheet/hooks/useAnnouncements';
 import { useSheetPermissions } from './hooks/useSheetPermissions';
-import { useExternalSheets } from './hooks/useExternalSheets';
+import { useExternalSheets } from '@/components/layout/middle-content/page-views/sheet/hooks/useExternalSheets';
 import { useSheetPersistence } from './hooks/useSheetPersistence';
 import { useSheetKeyboardShortcuts } from '@/components/layout/middle-content/page-views/sheet/hooks/useSheetKeyboardShortcuts';
 import { useEditingSession } from '@/stores/useEditingSession';
@@ -75,12 +75,12 @@ import { sheetTriggerPattern } from '@/components/layout/middle-content/page-vie
 import { SheetStatusBar } from './components/SheetStatusBar';
 import { SheetContextMenu } from './components/SheetContextMenu';
 import { ContextMenu, ContextMenuTrigger } from '@/imago/retained/components/ui/context-menu';
-import { SheetMobileActionSheet } from './components/SheetMobileActionSheet';
+import { SheetMobileActionSheet } from '@/components/layout/middle-content/page-views/sheet/components/SheetMobileActionSheet';
 import { SheetFormulaBar } from './components/SheetFormulaBar';
 import { SheetGrid } from './components/SheetGrid';
 import { SheetToolbar } from './components/SheetToolbar';
-import { SheetTabBar } from './components/SheetTabBar';
-import { SheetConditionalPanel } from './components/SheetConditionalPanel';
+import { SheetTabBar } from '@/components/layout/middle-content/page-views/sheet/components/SheetTabBar';
+import { SheetConditionalPanel } from '@/components/layout/middle-content/page-views/sheet/components/SheetConditionalPanel';
 import {
   addRule,
   defaultRuleRange,

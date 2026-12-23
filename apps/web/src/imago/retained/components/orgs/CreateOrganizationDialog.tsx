@@ -5,15 +5,15 @@ import { useRouter } from '@/imago/retained-adapters/navigation';
 import { useTheme } from '@/imago/retained-adapters/theme';
 import { Folder, Home, Info, Loader2 } from 'lucide-react';
 import { orgPlanQuote } from '@pagespace/lib/billing/org-plan-quote';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Textarea } from '@/imago/retained/components/ui/textarea';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { StripeProvider } from '@/imago/retained/components/billing/StripeProvider';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { useMyOrgs } from '@/imago/retained/hooks/useOrgs';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { isBillingEnabled } from '@/lib/deployment-mode';
@@ -25,9 +25,9 @@ import {
   orgKeys,
   startOrgSubscription,
   type OrgDetail,
-} from '@/imago/retained/lib/orgs/org-api';
-import { clearPendingSetup, loadPendingSetup, savePendingSetup } from '@/imago/retained/lib/orgs/pending-setup';
-import { runOrgSetup } from '@/imago/retained/lib/orgs/run-org-setup';
+} from '@/lib/orgs/org-api';
+import { clearPendingSetup, loadPendingSetup, savePendingSetup } from '@/lib/orgs/pending-setup';
+import { runOrgSetup } from '@/lib/orgs/run-org-setup';
 import {
   createOrgPlanNote,
   createOrgSeatCount,
@@ -36,8 +36,8 @@ import {
   nextStepAfterCreate,
   orgReadyForSetup,
   parseInviteEmails,
-} from '@/imago/retained/lib/orgs/create-org-flow';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+} from '@/lib/orgs/create-org-flow';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
 import { isValidOrgSlug, slugFromOrgName } from '@/lib/orgs/org-slug';
 import { OrgPaymentForm } from './OrgPaymentForm';
 

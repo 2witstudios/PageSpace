@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ImageOff } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@/imago/retained/components/ui/dialog';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { MessageAttachment, ZoomableImage } from './MessageAttachment';
 import {
   type MessageAttachmentLike,

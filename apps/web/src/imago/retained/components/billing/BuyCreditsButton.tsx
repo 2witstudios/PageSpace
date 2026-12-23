@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import { useRouter, usePathname } from '@/imago/retained-adapters/navigation';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@/imago/retained/components/ui/dropdown-menu';
 import { Coins, CreditCard, Loader2 } from 'lucide-react';
-import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { post } from '@/lib/auth/auth-fetch';
 import {
   CREDIT_PACK_LIST,
   centsFromCredits,
@@ -31,7 +31,7 @@ const TOPUP_MIN_CENTS = centsFromCredits(CREDIT_TOPUP_MIN_CREDITS);
 const TOPUP_MAX_CENTS = centsFromCredits(CREDIT_TOPUP_MAX_CREDITS);
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
-import { useAppleProducts } from '@/imago/retained/hooks/useAppleProducts';
+import { useAppleProducts } from '@/hooks/useAppleProducts';
 import { purchaseResultMessage } from '@/lib/iap/apple-store-core';
 
 interface BuyCreditsButtonProps {
@@ -260,7 +260,7 @@ function AppleBuyCreditsButton({
     setBuying(productId);
     setNotice(null);
     try {
-      const { purchaseAppleProduct } = await import('@/imago/retained/lib/iap/apple-store');
+      const { purchaseAppleProduct } = await import('@/lib/iap/apple-store');
       setNotice(purchaseResultMessage(await purchaseAppleProduct(productId)));
     } catch (err) {
       // e.g. a stale chunk after a deploy — the iOS shell loads the remote web app.

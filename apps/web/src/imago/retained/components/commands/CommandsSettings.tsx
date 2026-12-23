@@ -2,10 +2,10 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from '@/imago/retained-adapters/link';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/imago/retained/components/ui/tooltip';
+import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
+import { Badge } from '@/components/ui/badge';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,13 +21,13 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
+} from '@/components/ui/alert-dialog';
 import { Loader2, MoreHorizontal, Pencil, Trash2, Plus } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { toast } from 'sonner';
 import { useCommands } from '@/imago/retained/hooks/useCommands';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import {
   personalCommands,
   commandsForDrive,

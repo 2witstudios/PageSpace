@@ -10,7 +10,7 @@ import { renderIcon } from '../../components/icon/icon.render';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import PageTree from '@/imago/retained/components/layout/left-sidebar/page-tree/PageTree';
 import { useUIStore } from '@/imago/retained/stores/useUIStore';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { useTouchDevice } from '@/hooks/useTouchDevice';
 import { useFavorites } from '../favorites/favorites';
 import { ageLabel, drivePageHref, useRecents } from '../recents/recents';

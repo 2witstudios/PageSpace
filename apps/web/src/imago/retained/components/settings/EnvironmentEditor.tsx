@@ -34,9 +34,9 @@ import { useCallback, useMemo, useState } from 'react';
 import useSWR from 'swr';
 import { ChevronLeft, Laptop, Loader2, Pause, Play, ShieldOff } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -46,8 +46,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
-import { del, fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
+} from '@/components/ui/alert-dialog';
+import { del, fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
 import { useEditingSession } from '@/stores/useEditingSession';
 import { EnvActivityPanel } from '@/imago/retained/components/agents/EnvActivityPanel';
 import { intersectCapabilities } from '@pagespace/lib/env-bridge/intersect-capabilities';
@@ -57,7 +57,7 @@ import type { AccessLevel } from '@pagespace/lib/env-bridge/access-level';
 import type { AgentException } from '@pagespace/lib/env-bridge/agent-exceptions';
 import { AccessLevelControl, AgentExceptionsControl } from '@pagespace/lib/env-bridge/access-level-row';
 import type { DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';
-import { loadDriveAgents, reportRowMessage } from './access-level-controls';
+import { loadDriveAgents, reportRowMessage } from '@/components/settings/access-level-controls';
 
 const OP_LABEL: Record<GrantOp, string> = { exec: 'Run commands', fs_read: 'Read files', fs_write: 'Write files', pty_open: 'Terminal' };
 

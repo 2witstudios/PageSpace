@@ -12,10 +12,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/imago/retained/components/ui/dialog';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { fetchWithAuth, put, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { fetchWithAuth, put, del } from '@/lib/auth/auth-fetch';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { useEditingSession } from '@/stores/useEditingSession';
 import { AgentTriggerSection } from '@/imago/retained/components/agent-triggers/AgentTriggerSection';

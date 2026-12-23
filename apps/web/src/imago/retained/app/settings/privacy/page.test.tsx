@@ -14,7 +14,7 @@ const spies = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('@/imago/retained/hooks/useCapacitor', () => ({ useCapacitor: () => spies.native }));
+vi.mock('@/hooks/useCapacitor', () => ({ useCapacitor: () => spies.native }));
 vi.mock('@/imago/retained/stores/useConsentStore', () => ({
   useConsentStore: <T,>(selector: (s: unknown) => T): T =>
     selector({

@@ -6,9 +6,9 @@ import { render, screen } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import userEvent from '@testing-library/user-event';
 import { ProviderModelSelector } from '../ProviderModelSelector';
-import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(), patch: vi.fn() }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(), patch: vi.fn() }));
 
 beforeEach(() => vi.resetAllMocks());
 

@@ -5,7 +5,7 @@ import { createInitialState } from '@/imago/ui/store/state';
 import { setUiState, getUiState } from '@/imago/ui/store/store';
 import { useUIStore } from '@/imago/retained/stores/useUIStore';
 const drive = vi.hoisted(() => ({ permission: undefined as boolean | undefined, fetch: async () => {} }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({ useDriveStore: <T,>(selector: (state: { drives: { id: string; canCreatePages?: boolean }[]; fetchDrives: () => Promise<void> }) => T) => selector({ drives: [{ id: 'd1', canCreatePages: drive.permission }], fetchDrives: drive.fetch }) }));
+vi.mock('@/hooks/useDrive', () => ({ useDriveStore: <T,>(selector: (state: { drives: { id: string; canCreatePages?: boolean }[]; fetchDrives: () => Promise<void> }) => T) => selector({ drives: [{ id: 'd1', canCreatePages: drive.permission }], fetchDrives: drive.fetch }) }));
 vi.mock('@/imago/retained/components/layout/left-sidebar/page-tree/PageTree', () => ({ default: ({ driveId, searchQuery, roomyRows }: { driveId: string; searchQuery: string; roomyRows?: boolean }) => <div data-retained-tree={driveId} data-filter={searchQuery} data-roomy={String(roomyRows)} /> }));
 const pointer = vi.hoisted(() => ({ touch: false }));
 vi.mock('@/hooks/useTouchDevice', () => ({ useTouchDevice: () => pointer.touch }));

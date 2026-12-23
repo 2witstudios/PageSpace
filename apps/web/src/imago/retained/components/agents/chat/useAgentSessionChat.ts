@@ -40,7 +40,7 @@ import { buildContextRef } from '@/imago/retained/lib/ai/shared/buildContextRef'
 import { buildSessionChatRequestBody } from '@/imago/retained/lib/agents/build-session-chat-request';
 import { buildUserMessage } from '@/lib/ai/streams/buildUserMessage';
 import { rollbackOptimisticSendOnFailure } from '@/imago/retained/lib/ai/streams/rollbackOptimisticSendOnFailure';
-import { restoreDraftOnBodyTooLarge } from '@/imago/retained/lib/ai/shared/restoreDraftOnBodyTooLarge';
+import { restoreDraftOnBodyTooLarge } from '@/lib/ai/shared/restoreDraftOnBodyTooLarge';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 import { getOutboundMessages } from '@/imago/retained/hooks/outboundMessages';
 import {
@@ -60,7 +60,7 @@ import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useDesktopMcp, type McpComposerProps } from '@/imago/lib/native/desktop/desktop-mcp';
 import { useImagoPageId } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { useRouteAddress } from '@/imago/ui/frame/drives/use-section-scope';
-import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
+import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
 import type { PendingStream } from '@/stores/usePendingStreamsStore';
 
 export interface UseAgentSessionChatOptions {

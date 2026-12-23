@@ -1,5 +1,5 @@
 import useSWR from 'swr';
-import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import type { ToastNotificationLevel } from '@/lib/notifications/toast-eligible-types';
 

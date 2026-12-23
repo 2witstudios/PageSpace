@@ -11,7 +11,7 @@
 
 /** True when a new session cookie is now set. */
 export async function refreshBrowserSession(): Promise<boolean> {
-  const { refreshAuthSession } = await import('@/imago/retained/lib/auth/auth-fetch');
+  const { refreshAuthSession } = await import('@/lib/auth/auth-fetch');
   // allowSignOut: false — imago's client decides what a failed refresh does
   // (one navigation to sign-in that returns to this imago path). Letting
   // classic dispatch auth:expired too would start a second, competing exit.

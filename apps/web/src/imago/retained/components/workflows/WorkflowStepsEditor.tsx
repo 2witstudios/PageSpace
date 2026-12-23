@@ -2,18 +2,18 @@
 
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Trash2, Plus, Braces, Bot, Wrench } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Textarea } from '@/imago/retained/components/ui/textarea';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/imago/retained/components/ui/select';
+} from '@/components/ui/select';
 import {
   DropdownMenu,
   DropdownMenuContent,

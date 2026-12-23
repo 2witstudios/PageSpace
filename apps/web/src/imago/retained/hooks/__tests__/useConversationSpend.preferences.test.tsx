@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 // A fake socket whose handlers the tests fire directly: the same room the app subscribes to.
 const socketState = vi.hoisted(() => ({ handlers: new Map<string, (payload?: unknown) => void>() }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth, put: vi.fn() }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth, put: vi.fn() }));
 vi.mock('@/imago/retained/stores/useSocketStore', () => ({
   useSocketStore: (select: (s: { socket: unknown }) => unknown) => select({
     socket: {

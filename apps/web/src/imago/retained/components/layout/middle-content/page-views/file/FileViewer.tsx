@@ -1,14 +1,14 @@
 'use client';
 
-import { TreePage } from '@/imago/retained/hooks/usePageTree';
+import { TreePage } from '@/hooks/usePageTree';
 
 // Import specialized viewers
 import PDFViewer from './viewers/PDFViewer';
-import ImageViewer from './viewers/ImageViewer';
+import ImageViewer from '@/components/layout/middle-content/page-views/file/viewers/ImageViewer';
 import CodeViewer from './viewers/CodeViewer';
 import DocxViewer from './viewers/DocxViewer';
-import GenericFileViewer from './viewers/GenericFileViewer';
-import VideoViewer from './viewers/VideoViewer';
+import GenericFileViewer from '@/components/layout/middle-content/page-views/file/viewers/GenericFileViewer';
+import VideoViewer from '@/components/layout/middle-content/page-views/file/viewers/VideoViewer';
 
 interface FileViewerProps {
   page: TreePage;

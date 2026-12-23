@@ -20,12 +20,12 @@ import { useFavoritesSync } from "@/imago/retained/hooks/useFavorites";
 import { scopeDriveOf } from "@/imago/ui/frame/drives/section-scope";
 import { useRouteAddress } from "@/imago/ui/frame/drives/use-section-scope";
 import { stageFor } from "@/imago/ui/frame/stage/stage";
-import { useDriveStore, type Drive } from "@/imago/retained/hooks/useDrive";
-import { cn } from "@/imago/retained/lib/utils";
+import { useDriveStore, type Drive } from "@/hooks/useDrive";
+import { cn } from "@/lib/utils";
 
 import { useDrivePicker } from "./useDrivePicker";
-import { OrgMark } from "@/imago/retained/components/orgs/OrgMark";
-import { DriveMark, hasOwnDriveMark } from "@/imago/retained/components/drives/DriveMark";
+import { OrgMark } from "@/components/orgs/OrgMark";
+import { DriveMark, hasOwnDriveMark } from "@/components/drives/DriveMark";
 
 interface DriveSwitcherDialogProps {
   open: boolean;

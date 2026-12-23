@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   pluginAvailable: (_name: string): boolean => false,
 }));
 
-vi.mock('./useCapacitor', () => ({ useCapacitor: () => mocks.capacitor }));
+vi.mock('@/hooks/useCapacitor', () => ({ useCapacitor: () => mocks.capacitor }));
 vi.mock('@/lib/deployment-mode', () => ({ isBillingEnabled: () => mocks.billingEnabled }));
 vi.mock('@/lib/capacitor-bridge', () => ({ isNativePluginAvailable: (name: string) => mocks.pluginAvailable(name) }));
 

@@ -20,7 +20,7 @@
 
 import { useMemo } from 'react';
 import { Loader2 } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { useEnvActivity } from '@/imago/retained/hooks/drive-envs/useEnvActivity';
 import type { DriveEnvActivityDTO } from '@pagespace/lib/drive-envs/env-contract';
 

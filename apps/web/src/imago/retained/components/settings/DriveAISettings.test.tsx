@@ -9,7 +9,7 @@ import { DriveAISettings } from './DriveAISettings';
 const fetchWithAuth = vi.fn();
 const patch = vi.fn();
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   patch: (...args: unknown[]) => patch(...args),
 }));

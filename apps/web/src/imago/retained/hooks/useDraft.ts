@@ -9,7 +9,7 @@ import {
   fetchDraft,
   saveDraft,
   deleteDraft,
-} from '@/imago/retained/lib/draft/draft.io';
+} from '@/lib/draft/draft.io';
 
 const DEBOUNCE_MS = 400;
 

@@ -9,9 +9,9 @@ import {
   AlertCircle,
   CheckCircle,
 } from 'lucide-react';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { cn } from '@/imago/retained/lib/utils';
-import { patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
+import { patch } from '@/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 import type { Task, TaskList, ToolPart } from '@/components/ai/shared/chat/useAggregatedTasks';
 import { getNextTaskStatus } from '@/components/ai/shared/chat/useAggregatedTasks';

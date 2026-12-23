@@ -7,11 +7,11 @@ import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { buildAgentSelectionUrl, type AgentSelection } from '@/lib/agents/agent-selection';
 import { agentSelectionAddress } from '@/imago/retained/stores/agents/agent-selection-address';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { stillHere } from '@/imago/retained-adapters/still-here';
 import { claimPastConversation } from './claim-past-conversation';
 import { openWithoutSession } from './open-without-session';

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { createId } from '@paralleldrive/cuid2';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import {
   createAgentConversation,
   fetchMostRecentAgentConversation,

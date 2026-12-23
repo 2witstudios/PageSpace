@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { composeLine, type ComposedLine } from "@pagespace/lib/home-signals/composer";
 import type { HomeContext, Signal } from "@pagespace/lib/home-signals/types";
-import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch";
+import { fetchWithAuth } from "@/lib/auth/auth-fetch";
 import type { PulseResponse } from "@/imago/retained/types/pulse";
 import type { OrgContentSignInRequired } from "@/lib/auth/org-sign-in-denial";
 

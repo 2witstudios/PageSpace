@@ -10,7 +10,7 @@ import { getEffectiveBinding } from '@/imago/retained/stores/useHotkeyStore';
 import { DocumentTitle, FindStrip, FormattingStrip, editedAtOf, editedLabel, useFindShortcut } from './document-page';
 
 vi.mock('@/hooks/useMobile', () => ({ useMobile: () => false }));
-vi.mock('@/imago/retained/hooks/useDisplayPreferences', () => ({
+vi.mock('@/hooks/useDisplayPreferences', () => ({
   useDisplayPreferences: () => ({ preferences: { showCodeToggle: display.showCodeToggle, showTokenCounts: false, defaultMarkdownMode: false } }),
 }));
 vi.mock('@/imago/retained/components/layout/middle-content/content-header/EditableTitle', () => ({

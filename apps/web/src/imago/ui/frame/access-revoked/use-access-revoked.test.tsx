@@ -27,7 +27,7 @@ vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ replace: seam
 vi.mock('sonner', () => ({ toast: { error: seams.toast, success: seams.success } }));
 vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => ({ apiFetch: seams.apiFetch }) }));
 vi.mock('@/imago/retained/components/ai/shared/chat/copy-text', () => ({ copyText: seams.copy }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({
+vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: { getState: () => ({ removeDrive: seams.removeDrive }) },
 }));
 

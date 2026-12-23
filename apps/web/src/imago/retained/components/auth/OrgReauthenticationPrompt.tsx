@@ -4,9 +4,9 @@ import { useMemo, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { KeyRound, Loader2, Lock } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
-import { fetchJSON } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchJSON } from '@/lib/auth/auth-fetch';
 import {
   describeOrgSignInRequirement,
   strongestRequirement,
@@ -14,7 +14,7 @@ import {
 } from '@/lib/auth/org-sign-in-denial';
 import { reauthenticateCurrentSession } from '@/imago/retained/lib/auth/session-reauthentication';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 
 export interface LockedDrive {
   driveId: string;

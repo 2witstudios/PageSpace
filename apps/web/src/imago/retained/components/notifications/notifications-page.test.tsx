@@ -12,7 +12,7 @@ const patch = vi.hoisted(() => vi.fn());
 const del = vi.hoisted(() => vi.fn());
 const push = vi.hoisted(() => vi.fn());
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth, patch, del }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth, patch, del }));
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push }) }));
 
 // A fixed midday clock so "22 minutes ago" and the Today/Yesterday groups do not depend on when the suite runs.

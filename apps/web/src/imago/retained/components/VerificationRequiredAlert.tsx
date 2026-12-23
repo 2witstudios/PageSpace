@@ -1,7 +1,7 @@
 'use client';
 
-import { Alert, AlertDescription, AlertTitle } from '@/imago/retained/components/ui/alert';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { AlertCircle } from 'lucide-react';
 

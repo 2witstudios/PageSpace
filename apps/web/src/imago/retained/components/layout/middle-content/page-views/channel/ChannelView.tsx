@@ -4,8 +4,8 @@ import { useState, useEffect, useRef, useCallback, memo, useMemo, Fragment } fro
 import { toast } from 'sonner';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { usePermissions, getPermissionErrorMessage } from '@/imago/retained/hooks/usePermissions';
-import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
-import { MessageWithUser } from '@/imago/retained/hooks/usePageTree';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { MessageWithUser } from '@/hooks/usePageTree';
 import { RichText, addHardLineBreaks } from '@/imago/retained/components/messages/RichText';
 import { MessageLinkPreviews } from '@/imago/retained/components/messages/MessageLinkPreviews';
 import {
@@ -15,11 +15,11 @@ import {
 } from '@/imago/retained/components/ai/ui/conversation';
 import { type ChannelInputRef, type FileAttachment } from './ChannelInput';
 import { MessageInput } from '@/imago/retained/components/shared/MessageInput';
-import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
+import { AgentBadge } from '@/components/shared/AgentBadge';
 import { MessageDropZone } from './MessageDropZone';
 import { MessageReactions, type Reaction } from '@/imago/retained/components/shared/MessageReactions';
 import { MessageHoverToolbar } from '@/imago/retained/components/shared/MessageHoverToolbar';
-import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Lock, Check, X, MessageSquareText, Webhook } from 'lucide-react';
 import { PageWebhooksDialog } from '@/imago/retained/components/shared/PageWebhooksDialog';
 import { MessageAttachments } from '@/imago/retained/components/shared/MessageAttachments';
@@ -33,7 +33,7 @@ import { isCommandInertForMessage } from '@/lib/commands/command-chip-model';
 import { normalizeCommandExecutionList } from '@/imago/retained/lib/commands/execution-indicator-model';
 import type { QuotedMessageSnapshot } from '@pagespace/lib/services/quote-enrichment';
 import { buildThreadPreview } from '@pagespace/lib/services/preview';
-import { post, del, patch, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { post, del, patch, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import { refetchNotificationsIfMarkedRead } from '@/imago/retained/stores/useNotificationStore';
 import { useThreadPanelStore } from '@/stores/useThreadPanelStore';
@@ -47,7 +47,7 @@ import {
 import { isFirstInGroup, formatMessageDate } from '@/lib/messages/grouping';
 import { unreadBoundary } from './unread-boundary';
 import { MessageDateSeparator } from '@/components/messages/MessageDateSeparator';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { useFindStore } from '@/stores/useFindStore';
 import { useDraft } from '@/imago/retained/hooks/useDraft';
 import { buildDraftKey } from '@/lib/draft/draft';

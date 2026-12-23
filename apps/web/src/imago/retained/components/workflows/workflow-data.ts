@@ -1,5 +1,5 @@
 import useSWR from 'swr';
-import { fetchJSON } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchJSON } from '@/lib/auth/auth-fetch';
 import type { Workflow } from './types';
 
 const fetcher = <T,>(url: string) => fetchJSON<T>(url);

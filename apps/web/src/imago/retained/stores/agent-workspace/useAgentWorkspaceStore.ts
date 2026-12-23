@@ -32,7 +32,7 @@ import type {
   WorkspaceNodeSnapshotResponse,
   WorkspaceNodeTarget,
 } from '@pagespace/lib/agent-workspaces/workspace-node-wire';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useEditingStore } from '@/stores/useEditingStore';
 import {
   emptyWrite,

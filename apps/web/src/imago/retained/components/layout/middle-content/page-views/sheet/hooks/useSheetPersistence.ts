@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import { parseSheetContentSafe, sanitizeSheetData, type SheetData } from '@pagespace/lib/sheets/sheet';
 import { useDocument } from '@/imago/retained/hooks/useDocument';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import type { PageEventPayload } from '@/imago/retained-adapters/ui-contracts';
 import { shouldApplyServerContent } from '@/components/layout/middle-content/page-views/sheet/core/sync';
 

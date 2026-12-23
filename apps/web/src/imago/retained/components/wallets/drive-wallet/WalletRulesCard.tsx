@@ -4,11 +4,11 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import type { FallbackRule, SpendSourceKind } from '@pagespace/lib/billing/wallet-core';
 import type { LeadWalletView, OrgAdminWalletView } from '@pagespace/lib/billing/wallet-views';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { patch } from '@/imago/retained/lib/auth/auth-fetch';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { patch } from '@/lib/auth/auth-fetch';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
 import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 const UNSET = 'unset';

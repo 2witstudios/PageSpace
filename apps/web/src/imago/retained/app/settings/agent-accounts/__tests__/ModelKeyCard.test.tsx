@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   toast: { loading: vi.fn(() => 'toast_1'), success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => {
+vi.mock('@/lib/auth/auth-fetch', () => {
   class ApiRequestError extends Error {
     constructor(message: string, readonly status: number, readonly body?: unknown) {
       super(message);
@@ -26,8 +26,8 @@ vi.mock('@/imago/retained/lib/auth/auth-fetch', () => {
 });
 vi.mock('sonner', () => ({ toast: mocks.toast }));
 
-import { ModelKeyCard } from '../ModelKeyCard';
-import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
+import { ModelKeyCard } from '@/app/(classic)/settings/agent-accounts/ModelKeyCard';
+import { ApiRequestError } from '@/lib/auth/auth-fetch';
 
 const KEY = 'sk-or-v1-0123456789abcdef0123456789abcdef';
 

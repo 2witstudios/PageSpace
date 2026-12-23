@@ -9,7 +9,7 @@ import DriveBackupsPage, { backupMeta, runAtLabel, scheduleBody } from './page';
 
 const spies = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: spies.fetchWithAuth,
   post: spies.post,
   patch: spies.patch,
@@ -24,7 +24,7 @@ vi.mock('@/imago/retained-adapters/link', () => ({
     <a href={href} className={className}>{children}</a>
   ),
 }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({
+vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: (selector: (state: unknown) => unknown) =>
     selector({ drives: [{ id: 'd1', name: 'Studio', isOwned: true }], isLoading: false, fetchDrives: vi.fn() }),
 }));

@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { deriveBadgeCount } from '@pagespace/lib/notifications/derive-badge-count';
-import { useCapacitor } from '@/imago/retained/hooks/useCapacitor';
+import { useCapacitor } from '@/hooks/useCapacitor';
 import { useAppStateRecovery } from '@/hooks/useAppStateRecovery';
 import type { Platform } from '@/lib/capacitor-bridge';
 import { useNotificationCountState } from '@/imago/ui/frame/rail/notification-count';

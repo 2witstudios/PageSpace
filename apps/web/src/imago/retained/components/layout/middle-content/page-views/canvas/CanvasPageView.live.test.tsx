@@ -21,12 +21,12 @@ const socket = {
 const pageEvent = (name: string, event?: PageSignal) =>
   act(async () => { listeners.get(name)?.forEach((listener) => listener(event)); });
 const fetchPage = vi.hoisted(() => vi.fn<typeof fetch>());
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: fetchPage }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: fetchPage }));
 vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => socket }));
 vi.mock('@/imago/retained/components/ai/shared', () => ({
   ErrorBoundary: ({ children }: { children: React.ReactNode }) => children,
 }));
-vi.mock('@/imago/retained/stores/usePublishStatusStore', () => {
+vi.mock('@/stores/usePublishStatusStore', () => {
   const fetchStatus = () => undefined;
   return { usePublishStatusStore: (select: (state: { fetchStatus: typeof fetchStatus; statuses: Map<string, never> }) => unknown) =>
     select({ fetchStatus, statuses: new Map<string, never>() }) };

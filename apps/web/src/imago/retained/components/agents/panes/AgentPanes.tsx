@@ -51,7 +51,7 @@ import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 import type { Cache } from 'swr';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
-import { ApiRequestError, fetchWithAuth, post, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { ApiRequestError, fetchWithAuth, post, del } from '@/lib/auth/auth-fetch';
 import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
 import { useWorkspaceLayoutSync } from '@/imago/retained/stores/agent-workspace/useWorkspaceLayoutSync';
@@ -69,14 +69,14 @@ import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useConversationActiveStream } from '@/hooks/useActiveStream';
 import { AISelector } from '@/imago/retained/components/ai/shared';
 import { useConversations } from '@/imago/retained/lib/ai/shared/hooks/useConversations';
-import { useAgentConfig } from '@/imago/retained/lib/ai/shared/hooks/useAgentConfig';
+import { useAgentConfig } from '@/lib/ai/shared/hooks/useAgentConfig';
 import { useAgentSettingsSaveState } from '@/lib/ai/shared/hooks/useAgentSettingsSaveState';
 import { useProviderSettings } from '@/imago/retained/lib/ai/shared/hooks/useProviderSettings';
 import { PageAgentHistoryTab, PageAgentSettingsTab, type PageAgentSettingsTabRef } from '@/imago/retained/components/ai/page-agents';
 import { buildAgentSelectionUrl } from '@/lib/agents/agent-selection';
 import EndSessionDialog from '../EndSessionDialog';
-import { useResolvedAgent } from '../useResolvedAgent';
-import { useSessionRecord } from '../useSessionRecord';
+import { useResolvedAgent } from '@/components/agents/useResolvedAgent';
+import { useSessionRecord } from '@/components/agents/useSessionRecord';
 import SessionPanes from './SessionPanes';
 import PaneBar, {
   PaneChatTabStrip,
@@ -101,7 +101,7 @@ import {
 } from '@/components/agents/panes/workspace-conversations';
 import PaneChat from './PaneChat';
 import PagePaneView from './PagePaneView';
-import { PortsPane } from '@/imago/retained/components/dev-preview/PortsPane';
+import { PortsPane } from '@/components/dev-preview/PortsPane';
 import Shell from '../shell/Shell';
 
 export interface AgentPanesProps {

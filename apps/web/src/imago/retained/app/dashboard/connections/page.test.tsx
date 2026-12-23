@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import ConnectionsPage from './page';
-import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { post } from '@/lib/auth/auth-fetch';
 
 const swr = vi.hoisted(() => ({ data: {} as Record<string, unknown> }));
 
@@ -27,7 +27,7 @@ vi.mock('@/imago/retained/stores/useNotificationStore', () => ({
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   post: vi.fn(async () => ({})),
   patch: vi.fn(async () => ({})),
   del: vi.fn(async () => ({})),

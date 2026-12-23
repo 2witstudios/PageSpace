@@ -11,12 +11,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/imago/retained/components/ui/dialog';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Loader2, AlertCircle, ArrowUp, ArrowDown } from 'lucide-react';
-import { fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, post } from '@/lib/auth/auth-fetch';
 import type { PlanDefinition } from '@/imago/retained/lib/subscription/plans';
-import { PromoCodeInput, type AppliedPromo } from './PromoCodeInput';
+import { PromoCodeInput, type AppliedPromo } from '@/components/billing/PromoCodeInput';
 
 interface PlanChangeConfirmationProps {
   open: boolean;

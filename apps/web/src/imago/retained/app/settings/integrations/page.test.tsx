@@ -8,7 +8,7 @@ import {
   useGoogleCalendarStatus,
   useProviders,
   useUserConnections,
-} from '@/imago/retained/hooks/useIntegrations';
+} from '@/hooks/useIntegrations';
 
 vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: vi.fn() }));
 
@@ -19,7 +19,7 @@ vi.mock('@/imago/retained-adapters/navigation', () => ({
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-vi.mock('@/imago/retained/hooks/useIntegrations', () => ({
+vi.mock('@/hooks/useIntegrations', () => ({
   useProviders: vi.fn(),
   useUserConnections: vi.fn(),
   useAvailableBuiltins: vi.fn(),
@@ -30,11 +30,11 @@ vi.mock('@/imago/retained/components/integrations/ConnectIntegrationDialog', () 
   ConnectIntegrationDialog: () => null,
 }));
 
-vi.mock('@/imago/retained/components/integrations/DisconnectConfirmDialog', () => ({
+vi.mock('@/components/integrations/DisconnectConfirmDialog', () => ({
   DisconnectWithAgentCount: () => null,
 }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   del: vi.fn(async () => ({})),
   patch: vi.fn(async () => ({})),
   post: vi.fn(async () => ({})),

@@ -12,7 +12,7 @@ import {
   setMinutes,
 } from 'date-fns';
 import { Zap } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import {
   CalendarEvent,
   CalendarHandlers,

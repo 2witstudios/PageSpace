@@ -24,13 +24,13 @@ const spies = vi.hoisted(() => ({
   toastError: vi.fn(),
 }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: spies.fetchWithAuth,
   post: spies.post,
   patch: spies.patch,
   del: spies.del,
 }));
-vi.mock('@/imago/retained/stores/useAuthStore', () => ({
+vi.mock('@/stores/useAuthStore', () => ({
   useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'me' } }),
 }));
 vi.mock('sonner', () => ({ toast: { success: spies.toastSuccess, error: spies.toastError } }));

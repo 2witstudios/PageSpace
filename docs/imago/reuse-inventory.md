@@ -72,7 +72,7 @@ re-export it, and the retained one is a pure re-export, a maintained adapter wit
 binding, because Imago runs no model.
 
 `env-approval/retained-parity.test.ts` fails when the retained card differs from classic's in
-anything but what `scripts/port-classic.py` rewrites (the `@/` → `@/retained/` prefix and the
+anything but how a copy imports (`@/imago/retained/` for modules that still have a copy, and the
 `next/navigation`, `next/link` and `next-themes` adapters), or when either `env-approval-tools.ts` declares a
 schema of its own. Change both cards together (or the shared module, for a schema). The two
 `EnvApprovalCard.test.tsx` files are not copies: classic's tests the card, and the retained one

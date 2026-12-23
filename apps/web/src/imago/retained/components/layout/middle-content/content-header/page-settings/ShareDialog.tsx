@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { usePageStore } from '@/hooks/usePage';
-import { usePageTree } from '@/imago/retained/hooks/usePageTree';
-import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
+import { usePageTree } from '@/hooks/usePageTree';
+import { findNodeAndParent } from '@/lib/tree/tree-utils';
 import { useParams } from '@/imago/retained-adapters/navigation';
 import { usePermissions, getPermissionErrorMessage } from '@/imago/retained/hooks/usePermissions';
 import {
@@ -19,37 +19,37 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from '@/imago/retained/components/ui/tabs';
+} from '@/components/ui/tabs';
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
-} from '@/imago/retained/components/ui/tooltip';
+} from '@/components/ui/tooltip';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/imago/retained/components/ui/select';
-import { Button } from '@/imago/retained/components/ui/button';
+} from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
 import { Users, UserCog, Lock, Share2 } from 'lucide-react';
 import { useMobile } from '@/hooks/useMobile';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Switch } from '@/imago/retained/components/ui/switch';
+import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { PermissionsList } from './PermissionsList';
 import { toast } from 'sonner';
-import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
-import { post, put, fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { post, put, fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
 import { PageShareLinkSection } from './PageShareLinkSection';
 import { PageLinkSection } from './PageLinkSection';
 import type { DriveRole } from '@pagespace/lib/services/drive-role-service';
 import type { RoleGrant } from '@/imago/retained-adapters/ui-contracts';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/imago/retained/hooks/useOrgLapsed';
+import { useDriveStore } from '@/hooks/useDrive';
+import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/hooks/useOrgLapsed';
 
 interface ShareDialogProps {
   pageId?: string | null;

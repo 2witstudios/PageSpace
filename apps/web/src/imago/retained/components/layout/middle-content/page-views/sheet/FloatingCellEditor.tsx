@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { useSuggestion } from '@/imago/retained/hooks/useSuggestion';
 import { useSuggestionContext } from '@/imago/retained/components/providers/SuggestionProvider';
 import { MentionPickerPortal } from '@/imago/retained/components/mentions/MentionPickerPortal';

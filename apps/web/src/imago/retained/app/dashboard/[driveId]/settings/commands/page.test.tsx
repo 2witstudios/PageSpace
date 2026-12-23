@@ -9,7 +9,7 @@ const drive = vi.hoisted(() => ({ current: { id: 'd1', name: 'Studio', isOwned: 
 
 vi.mock('@/imago/retained-adapters/navigation', () => ({ useParams: () => ({ driveId: 'd1' }) }));
 vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' }, isLoading: false }) }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({
+vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: (selector: (state: Record<string, unknown>) => unknown) =>
     selector({ drives: [drive.current], isLoading: false, fetchDrives: () => undefined }),
 }));

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "@/imago/retained-adapters/navigation";
 import { toast } from "sonner";
-import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { post } from '@/lib/auth/auth-fetch';
 import { Drive } from '@pagespace/lib/types';
 import {
   Dialog,
@@ -13,12 +13,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/imago/retained/components/ui/dialog";
-import { Button } from "@/imago/retained/components/ui/button";
-import { Input } from "@/imago/retained/components/ui/input";
-import { Label } from "@/imago/retained/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/imago/retained/components/ui/select";
-import { useDriveStore } from "@/imago/retained/hooks/useDrive";
-import { useMyOrganizations } from "@/imago/retained/hooks/useMyOrganizations";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useDriveStore } from "@/hooks/useDrive";
+import { useMyOrganizations } from "@/hooks/useMyOrganizations";
 import { creatableOrgs, defaultDriveOwner, driveOrgContext } from "@/lib/drives/drive-owner-choice";
 
 interface CreateDriveDialogProps {

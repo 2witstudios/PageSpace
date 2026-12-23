@@ -46,7 +46,7 @@ vi.mock('@/imago/retained/hooks/useCommands', () => ({
     deleteCommand: vi.fn(),
   }),
 }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({
+vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: (select: (state: { drives: unknown[] }) => unknown) =>
     select({ drives: [{ id: 'd1', name: 'Studio' }] }),
 }));

@@ -1,6 +1,6 @@
 'use client';
 
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import type { SideQuestionState } from './useSideQuestion';
 
 export function SideQuestionCard({

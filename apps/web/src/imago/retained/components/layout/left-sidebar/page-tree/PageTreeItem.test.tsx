@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import type { TreePage } from '@/imago/retained/hooks/usePageTree';
+import type { TreePage } from '@/hooks/usePageTree';
 import { PageTreeItem, type PageTreeItemProps } from './PageTreeItem';
 
 vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({

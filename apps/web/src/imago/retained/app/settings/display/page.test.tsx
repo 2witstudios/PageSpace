@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import DisplaySettingsPage from './page';
-import { useDisplayPreferences } from '@/imago/retained/hooks/useDisplayPreferences';
+import { useDisplayPreferences } from '@/hooks/useDisplayPreferences';
 import { useThemePreference } from '@/imago/lib/theme/theme-provider';
 import type { ThemePreference } from '@/imago/lib/theme/theme-preference';
 
@@ -16,7 +16,7 @@ vi.mock('@/imago/retained-adapters/navigation', () => ({
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-vi.mock('@/imago/retained/hooks/useDisplayPreferences', () => ({
+vi.mock('@/hooks/useDisplayPreferences', () => ({
   useDisplayPreferences: vi.fn(),
 }));
 

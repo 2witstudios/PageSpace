@@ -3,23 +3,23 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter, useSearchParams } from '@/imago/retained-adapters/navigation';
 import { useSWRConfig } from 'swr';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Badge } from '@/imago/retained/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/imago/retained/components/ui/select';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+} from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Loader2, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
-import { useProviders, useUserConnections, useAvailableBuiltins, useGoogleCalendarStatus } from '@/imago/retained/hooks/useIntegrations';
+import { useProviders, useUserConnections, useAvailableBuiltins, useGoogleCalendarStatus } from '@/hooks/useIntegrations';
 import { ConnectIntegrationDialog } from '@/imago/retained/components/integrations/ConnectIntegrationDialog';
-import { DisconnectWithAgentCount } from '@/imago/retained/components/integrations/DisconnectConfirmDialog';
-import { del, patch, post } from '@/imago/retained/lib/auth/auth-fetch';
+import { DisconnectWithAgentCount } from '@/components/integrations/DisconnectConfirmDialog';
+import { del, patch, post } from '@/lib/auth/auth-fetch';
 import type { SafeProvider, SafeConnection, ConnectionStatus } from '@/components/integrations/types';
 import {
   SettingsGroup,

@@ -6,7 +6,7 @@ import SidebarActivityTab from './SidebarActivityTab';
 
 const api = vi.hoisted(() => ({ fetchJSON: vi.fn(), post: vi.fn() }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => api);
+vi.mock('@/lib/auth/auth-fetch', () => api);
 vi.mock('@/imago/retained/hooks/useActivitySocket', () => ({ useActivitySocket: () => undefined }));
 
 const versions: HistoryVersion[] = [

@@ -1,6 +1,6 @@
 import { isAssistantDefaultUnavailable } from '@pagespace/lib/drive-envs/env-contract';
 
-import { post, ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
+import { post, ApiRequestError } from '@/lib/auth/auth-fetch';
 import { classifySpawnRefusal, claimConflictWorkspaceId, type SpawnRefusal } from '@/components/agents/spawn-refusal';
 
 /** What came of asking for a past conversation's session. */
