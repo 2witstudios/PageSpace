@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 vi.mock('@/lib/auth', () => ({
+  getPrincipalBatchPagePermissions: vi.fn(),
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((result: unknown) => result && typeof result === 'object' && 'error' in result),
 }));
@@ -33,6 +34,7 @@ vi.mock('@pagespace/db/operators', () => {
     or: noop,
     isNull: noop,
     gte: noop,
+    notInArray: noop,
     count: () => ({ __op: 'count' }),
   };
 });
@@ -51,6 +53,8 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: { api: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() } },
 }));
 
+// Covered against a real Postgres in api/notifications/__tests__/page-permissions.integration.test.ts
+vi.mock('@pagespace/lib/notifications/notifications', () => ({ getClosedNoticeIds: vi.fn(async () => []) }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: vi.fn() }));
 
 vi.mock('@pagespace/lib/permissions/permissions', () => ({

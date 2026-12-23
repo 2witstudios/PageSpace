@@ -5,6 +5,7 @@ vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((result) => 'error' in result),
   canPrincipalEditPage: vi.fn(),
+  canPrincipalViewPage: vi.fn(),
 }));
 
 vi.mock('@pagespace/lib/audit/audit-log', () => ({
@@ -71,7 +72,7 @@ vi.mock('@pagespace/db/schema/tasks', () => ({ taskItems: {}, taskLists: {} }));
 vi.mock('@pagespace/db/schema/workflows', () => ({ workflows: { id: 'id', agentPageId: 'agentPageId', prompt: 'prompt', instructionPageId: 'instructionPageId', contextPageIds: 'contextPageIds' } }));
 vi.mock('@pagespace/db/schema/task-triggers', () => ({ taskTriggers: { id: 'id', taskItemId: 'taskItemId', triggerType: 'triggerType', workflowId: 'workflowId', isEnabled: 'isEnabled', nextRunAt: 'nextRunAt', lastFiredAt: 'lastFiredAt', lastFireError: 'lastFireError', createdAt: 'createdAt', updatedAt: 'updatedAt' } }));
 
-import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage, canPrincipalViewPage } from '@/lib/auth';
 import { db } from '@pagespace/db/db';
 import { createTaskTriggerWorkflow, recomputeTaskTriggerMetadata } from '@/lib/workflows/task-trigger-helpers';
 import { getUserTimezone } from '@/lib/ai/core/personalization-utils';
@@ -97,6 +98,7 @@ const mkParams = (extra: Record<string, string> = {}) => Promise.resolve({ taskI
 describe('Task triggers API', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(canPrincipalViewPage).mockResolvedValue(true);
     vi.mocked(isAuthError).mockImplementation(
       (r: unknown) => r != null && typeof r === 'object' && 'error' in r,
     );

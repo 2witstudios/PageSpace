@@ -21,11 +21,13 @@ import {
 } from '../completion-guard';
 import { db } from '@pagespace/db/db';
 
+const readAll = async (pageIds: string[]) => new Set(pageIds);
+
 function mockSubTasks(rows: Array<{ completedAt: Date | null }>) {
   vi.mocked(db.select).mockReturnValue({
     from: vi.fn().mockReturnValue({
       innerJoin: vi.fn().mockReturnValue({
-        where: vi.fn().mockResolvedValue(rows),
+        where: vi.fn().mockResolvedValue(rows.map((row, index) => ({ pageId: `sub-${index}`, ...row }))),
       }),
     }),
   } as never);
@@ -38,7 +40,7 @@ describe('assertSubTasksComplete', () => {
 
   it('resolves without error when there are no sub-tasks', async () => {
     mockSubTasks([]);
-    await expect(assertSubTasksComplete('task-page-1')).resolves.toBeUndefined();
+    await expect(assertSubTasksComplete('task-page-1', readAll)).resolves.toBeUndefined();
   });
 
   it('resolves without error when all sub-tasks are complete', async () => {
@@ -46,7 +48,7 @@ describe('assertSubTasksComplete', () => {
       { completedAt: new Date('2024-01-01') },
       { completedAt: new Date('2024-01-02') },
     ]);
-    await expect(assertSubTasksComplete('task-page-1')).resolves.toBeUndefined();
+    await expect(assertSubTasksComplete('task-page-1', readAll)).resolves.toBeUndefined();
   });
 
   it('throws SubtasksIncompleteError when one sub-task is incomplete', async () => {
@@ -54,7 +56,7 @@ describe('assertSubTasksComplete', () => {
       { completedAt: new Date('2024-01-01') },
       { completedAt: null },
     ]);
-    await expect(assertSubTasksComplete('task-page-1')).rejects.toThrow(SubtasksIncompleteError);
+    await expect(assertSubTasksComplete('task-page-1', readAll)).rejects.toThrow(SubtasksIncompleteError);
   });
 
   it('reports correct pending and total counts', async () => {
@@ -63,7 +65,7 @@ describe('assertSubTasksComplete', () => {
       { completedAt: null },
       { completedAt: null },
     ]);
-    const error = await assertSubTasksComplete('task-page-1').catch(e => e);
+    const error = await assertSubTasksComplete('task-page-1', readAll).catch(e => e);
     expect(error).toBeInstanceOf(SubtasksIncompleteError);
     expect(error.pending).toBe(2);
     expect(error.total).toBe(3);
@@ -71,7 +73,7 @@ describe('assertSubTasksComplete', () => {
 
   it('throws with all sub-tasks incomplete', async () => {
     mockSubTasks([{ completedAt: null }, { completedAt: null }]);
-    const error = await assertSubTasksComplete('task-page-1').catch(e => e);
+    const error = await assertSubTasksComplete('task-page-1', readAll).catch(e => e);
     expect(error).toBeInstanceOf(SubtasksIncompleteError);
     expect(error.pending).toBe(2);
     expect(error.total).toBe(2);
@@ -85,17 +87,17 @@ describe('checkSubTasksComplete', () => {
 
   it('returns null when all sub-tasks are complete', async () => {
     mockSubTasks([{ completedAt: new Date() }]);
-    await expect(checkSubTasksComplete('task-page-1')).resolves.toBeNull();
+    await expect(checkSubTasksComplete('task-page-1', readAll)).resolves.toBeNull();
   });
 
   it('returns null when there are no sub-tasks', async () => {
     mockSubTasks([]);
-    await expect(checkSubTasksComplete('task-page-1')).resolves.toBeNull();
+    await expect(checkSubTasksComplete('task-page-1', readAll)).resolves.toBeNull();
   });
 
   it('returns the canonical blocked payload when a sub-task is incomplete', async () => {
     mockSubTasks([{ completedAt: new Date() }, { completedAt: null }]);
-    await expect(checkSubTasksComplete('task-page-1')).resolves.toEqual({
+    await expect(checkSubTasksComplete('task-page-1', readAll)).resolves.toEqual({
       code: 'SUBTASKS_INCOMPLETE',
       error: 'Complete all sub-tasks first (1 of 2 remaining)',
       pending: 1,

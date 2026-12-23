@@ -7,6 +7,8 @@ vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((result) => 'error' in result),
   checkMCPPageScope: vi.fn().mockResolvedValue(null),
+  getPrincipalBatchPagePermissions: vi.fn(async (_auth: unknown, pageIds: string[]) =>
+    new Map(pageIds.map((id) => [id, { canView: true }]))),
   canPrincipalEditPage: async (auth: { userId: string }, pageId: string) => {
     const { canUserEditPage } = await import('@pagespace/lib/permissions/permissions');
     return canUserEditPage(credentialActor(auth.userId, null), pageId);
@@ -48,6 +50,7 @@ vi.mock('@pagespace/db/db', () => {
         taskLists: { findFirst: vi.fn() },
         pages: { findFirst: vi.fn() },
       },
+      select: vi.fn(() => ({ from: () => ({ where: async () => [{ pageId: 'task-page-1' }] }) })),
       transaction: vi.fn(async (callback) => {
         const tx = {};
         return callback(tx);
@@ -57,12 +60,14 @@ vi.mock('@pagespace/db/db', () => {
 });
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((a, b) => ({ op: 'eq', field: a, value: b })),
+  inArray: vi.fn(),
 }));
 vi.mock('@pagespace/db/schema/core', () => ({
   pages: { id: 'pages.id' },
 }));
 vi.mock('@pagespace/db/schema/tasks', () => ({
   taskLists: {},
+  taskItems: {},
 }));
 
 vi.mock('@/lib/websocket', () => ({

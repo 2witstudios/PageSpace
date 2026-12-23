@@ -354,6 +354,8 @@ export interface TaskCompletionGatedError {
 }
 
 const SUBTASKS_INCOMPLETE_PATTERN = /\((\d+) of (\d+) remaining\)/;
+/** Only sub-tasks on pages the caller cannot open are left, so the server counts none. */
+const HIDDEN_SUBTASKS_INCOMPLETE = 'Complete all sub-tasks first (some are on pages you cannot open)';
 
 /**
  * Detects the tasks.update "complete sub-tasks first" gate (422,
@@ -363,10 +365,12 @@ const SUBTASKS_INCOMPLETE_PATTERN = /\((\d+) of (\d+) remaining\)/;
  * (Phase 2) never retains the raw response body on `HttpError` (zero
  * trust — no oracle for server-echoed fields), so the counts baked into
  * the human-readable message are the only surviving structured data.
+ * `pending` is 0 when every open sub-task is on a page the caller cannot open.
  */
 export function classifyTaskCompletionGate(error: unknown): TaskCompletionGatedError | null {
   if (!isHttpError(error)) return null;
   if ((error as HttpError).status !== 422) return null;
+  if (error.message.includes(HIDDEN_SUBTASKS_INCOMPLETE)) return { pending: 0, total: 0 };
   const match = SUBTASKS_INCOMPLETE_PATTERN.exec(error.message);
   if (!match) return null;
   return { pending: Number(match[1]), total: Number(match[2]) };

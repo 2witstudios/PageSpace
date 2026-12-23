@@ -21,7 +21,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import { broadcastTaskEvent } from '@/lib/websocket';
 import type { ToolExecutionContext } from '../core/types';
-import { canActorManageDrive, driveDeniedByAppToken, canActorEditPage, toolActor } from './actor-permissions';
+import { canActorManageDrive, driveDeniedByAppToken, canActorEditPage, canActorViewPage, toolActor } from './actor-permissions';
 import { parseDateTime, normalizeTimezone } from '../core/timestamp-utils';
 import type { CalendarTriggerMetadata } from '@pagespace/db/schema/calendar-triggers';
 
@@ -294,6 +294,7 @@ Calling again with the same taskId + triggerType replaces the existing trigger (
       if (!(await canActorEditPage(ctx, taskListPageId))) {
         return { success: false, error: 'You do not have edit access to this task list.' };
       }
+      if (!(await canActorViewPage(ctx, task.pageId))) return { success: false, error: 'Task not found.' };
 
       if (triggerType === 'due_date' && !task.dueDate) {
         return { success: false, error: 'The task must have a due date set before a due_date trigger can be attached. Set the task\'s due date first via update_task.' };
@@ -366,6 +367,7 @@ Calling again with the same taskId + triggerType replaces the existing trigger (
       if (!(await canActorEditPage(ctx, taskListPageId))) {
         return { success: false, error: 'You do not have edit access to this task list.' };
       }
+      if (!(await canActorViewPage(ctx, task.pageId))) return { success: false, error: 'Task not found.' };
 
       await db.transaction(async (tx) => {
         await tx
