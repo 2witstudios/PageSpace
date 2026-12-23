@@ -63,6 +63,7 @@ export const buildMagicLinkPorts = (): MagicLinkPorts => ({
     platform,
     deviceId,
     deviceName,
+    shell,
     inviteToken,
   }) => {
     const { token, hash, tokenPrefix } = generateToken('ps_magic');
@@ -73,6 +74,7 @@ export const buildMagicLinkPorts = (): MagicLinkPorts => ({
       // Non-null whenever boundDevice is — that is what the predicate decides.
       metadataObj.deviceId = deviceId;
       if (deviceName) metadataObj.deviceName = deviceName;
+      if (boundDevice === 'desktop' && shell) metadataObj.shell = shell;
     }
     if (inviteToken) {
       metadataObj.inviteToken = inviteToken;

@@ -1,4 +1,5 @@
 import { desktopExchangePath } from '@/lib/auth/desktop-exchange';
+import { parseDesktopShell } from '@/lib/auth/desktop-shell';
 import { NextResponse } from 'next/server';
 import { z } from 'zod/v4';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -158,8 +159,9 @@ export async function GET(req: Request) {
     // supplementary handoff. If the link opens outside the desktop device, the
     // exchange code is ignored and the cookie session still works.
     if (result.handoff.kind === 'desktop') {
-      // Redirect to the edge page that triggers pagespace://auth-exchange client-side,
-      // carrying the page this browser would open if the person carries on here.
+      // Redirect to the edge page that opens the desktop app client-side, carrying the page
+      // this browser would open if the person carries on here. Which app to open is not in
+      // the address: the page asks the server what was recorded with the exchange code.
       const next = new URL(result.redirectPath, baseUrl);
       next.searchParams.set('auth', 'success');
       if (result.isNewUser) {
@@ -539,6 +541,7 @@ async function redeemMagicLink({
               provider: 'magic-link',
               userId,
               createdAt: Date.now(),
+              ...(handoffDevice.shell && { shell: handoffDevice.shell }),
             });
             handoff = { kind: 'desktop', deviceId: handoffDevice.deviceId, exchangeCode };
             break;
@@ -590,7 +593,10 @@ function normalizeDeviceMeta(parsed: MagicLinkMetadata | null): DeviceMagicLinkM
   if (!parsed?.deviceId) return null;
   const deviceName = parsed.deviceName !== undefined ? { deviceName: parsed.deviceName } : {};
   switch (parsed.platform) {
-    case 'desktop':
+    case 'desktop': {
+      const shell = parseDesktopShell(parsed.shell);
+      return { platform: 'desktop', deviceId: parsed.deviceId, ...deviceName, ...(shell && { shell }) };
+    }
     case 'ios':
     case 'android':
       return { platform: parsed.platform, deviceId: parsed.deviceId, ...deviceName };

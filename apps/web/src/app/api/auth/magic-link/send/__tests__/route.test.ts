@@ -560,6 +560,22 @@ describe('POST /api/auth/magic-link/send', () => {
       },
     );
 
+    const fromDesktop = (shell?: unknown) =>
+      POST(createMagicLinkRequest({ email: 'test@example.com', platform: 'desktop', deviceId: 'dev_1', deviceName: 'Mac', shell }));
+
+    it.each(['pagespace', 'coder'])('records that %s asked for the link', async (shell) => {
+      expect((await fromDesktop(shell)).status).toBe(200);
+      expect(pipeInner).toHaveBeenCalledWith(expect.objectContaining({ shell }));
+    });
+
+    it.each([undefined, 'evil', 'https://evil.com', null, ['coder']])(
+      'still sends the link, with no app recorded, when the app is %j',
+      async (shell) => {
+        expect((await fromDesktop(shell)).status).toBe(200);
+        expect(pipeInner.mock.calls[0][0]).not.toHaveProperty('shell');
+      },
+    );
+
     it('given platform web, needs no device fields', async () => {
       const request = createMagicLinkRequest({ email: 'test@example.com', platform: 'web' });
       const response = await POST(request);

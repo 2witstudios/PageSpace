@@ -23,9 +23,10 @@
 import { randomBytes } from 'crypto';
 import { hashToken } from './token-utils';
 import { db } from '@pagespace/db/db';
-import { sql } from '@pagespace/db/operators';
+import { and, eq, sql } from '@pagespace/db/operators';
 import { authHandoffTokens } from '@pagespace/db/schema/auth-handoff-tokens';
 import { loggers } from '../logging/logger-config';
+import type { DesktopAppShell } from './desktop-app-shell';
 
 const EXCHANGE_CODE_KIND = 'exchange-code';
 const EXCHANGE_CODE_TTL_SECONDS = 300; // 5 minutes
@@ -40,6 +41,8 @@ export interface ExchangeCodeData {
   provider: string;
   userId: string;
   createdAt: number;
+  /** The desktop app the code is for, when the flow recorded it. */
+  shell?: DesktopAppShell;
 }
 
 /**
@@ -135,4 +138,32 @@ export async function consumeExchangeCode(
     provider: parsed.provider,
   });
   return parsed;
+}
+
+/**
+ * The desktop app recorded with a live exchange code. Reads only that: the code stays unused,
+ * keeps its expiry, and none of its tokens leave the database.
+ *
+ * @returns The stored value, for the caller to check against its own list of apps, or
+ *          undefined when none was recorded or the code is not live. Never throws.
+ */
+export async function exchangeCodeShell(code: string | undefined): Promise<string | undefined> {
+  if (!code) return undefined;
+  try {
+    const [row] = await db
+      .select({ shell: sql<string | null>`${authHandoffTokens.payload}->>'shell'` })
+      .from(authHandoffTokens)
+      .where(
+        and(
+          eq(authHandoffTokens.tokenHash, hashToken(code)),
+          eq(authHandoffTokens.kind, EXCHANGE_CODE_KIND),
+          sql`${authHandoffTokens.expiresAt} > now()`,
+        ),
+      )
+      .limit(1);
+    return row?.shell ?? undefined;
+  } catch (error) {
+    loggers.auth.error('Cannot read which app an exchange code is for', error as Error);
+    return undefined;
+  }
 }

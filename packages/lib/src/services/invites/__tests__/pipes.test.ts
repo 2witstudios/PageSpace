@@ -488,6 +488,15 @@ describe('requestMagicLink', () => {
     );
   });
 
+  it('given the desktop app that asked, should store it with the token and keep it out of the email', async () => {
+    const ports = buildMagicLinkPorts();
+    await requestMagicLink(ports)(
+      baseMagicLinkInput({ platform: 'desktop', deviceId: 'dev_1', shell: 'coder' }),
+    );
+    expect(ports.createTokenAndPersist).toHaveBeenCalledWith(expect.objectContaining({ shell: 'coder' }));
+    expect(ports.sendMagicLinkEmail).toHaveBeenCalledWith(expect.not.objectContaining({ shell: 'coder' }));
+  });
+
   it('given a native platform, should forward it to sendMagicLinkEmail so the adapter can mint a universal link', async () => {
     const ports = buildMagicLinkPorts();
     await requestMagicLink(ports)(

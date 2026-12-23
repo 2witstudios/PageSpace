@@ -145,6 +145,7 @@ vi.mock('cookie', () => ({
 
 import { POST as sendPost } from '../send/route';
 import { GET as verifyGet, POST as verifyPost } from '../verify/route';
+import { createExchangeCode } from '@pagespace/lib/auth/exchange-codes';
 
 const buildSendRequest = (body: Record<string, unknown>) =>
   new Request('http://localhost/api/auth/magic-link/send', {
@@ -249,6 +250,44 @@ describe('magic-link round-trip — next honoured end-to-end', () => {
     const location = verifyResp.headers.get('Location')!;
     expect(location).toContain('/d');
     expect(location).not.toContain('evil.com');
+  });
+});
+
+describe('magic-link round-trip — the desktop app that asked', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('WEB_APP_URL', 'https://example.com');
+    loadUserAccountByEmailMock.mockResolvedValue({ id: 'user_test', suspendedAt: null });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ['coder', 'pagespace'],
+    ['pagespace', 'coder'],
+  ])('a link %s asked for stays its own, and the email says nothing a person could change to %s', async (shell, other) => {
+    let metadata: string | undefined;
+    dbInsertMock.mockReturnValueOnce({
+      values: vi.fn((row: { metadata?: string }) => {
+        metadata = row.metadata;
+        return Promise.resolve(undefined);
+      }),
+    });
+    await sendPost(
+      buildSendRequest({ email: 'user@example.com', tosAccepted: true, platform: 'desktop', deviceId: 'dev_1', deviceName: 'Mac', shell }),
+    );
+    const url = extractUrlFromEmailCall();
+    expect([...new URL(url).searchParams.keys()]).toEqual(['token']);
+
+    verifyMagicLinkTokenMock.mockResolvedValueOnce({
+      ok: true,
+      data: { userId: 'user_test', isNewUser: false, metadata },
+    });
+    const response = await verifyGet(new Request(`${url}&shell=${other}`));
+    expect(createExchangeCode).toHaveBeenCalledWith(expect.objectContaining({ shell }));
+    expect(response.headers.get('Location')).not.toContain('shell');
   });
 });
 

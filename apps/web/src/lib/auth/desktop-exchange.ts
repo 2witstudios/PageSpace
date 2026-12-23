@@ -1,11 +1,12 @@
-import { currentDesktopShell, desktopDeepLink } from '@/lib/auth/desktop-shell';
+import { currentDesktopShell, desktopDeepLink, desktopShellOrDefault } from '@/lib/auth/desktop-shell';
 import { isSafeReturnUrl } from '@/lib/auth/url-utils';
 import { authHomePath } from '@/lib/imago/auth-home';
 
 /**
  * The end of a magic-link sign-in that a desktop app started. The emailed link opens in the
  * system browser, which is signed in by cookie; the verify route sends it to this edge page,
- * which hands the one-time exchange code to the desktop app through its deep link.
+ * which hands the one-time exchange code to the desktop app through its deep link. Which app
+ * that is comes from the server's record of the code, never from the address.
  */
 export const DESKTOP_EXCHANGE_PATH = '/auth/desktop-exchange';
 
@@ -22,8 +23,8 @@ export function parseDesktopExchange(search: string): { readonly code: string | 
 
 export function buildDesktopExchangeDeepLink(
   exchangeCode: string,
+  shell: unknown,
   state?: string | null,
-  shell: unknown = currentDesktopShell(),
 ): string {
   const deepLinkUrl = new URL(desktopDeepLink(shell, 'auth-exchange'));
   deepLinkUrl.searchParams.set('code', exchangeCode);
@@ -36,12 +37,14 @@ export function buildDesktopExchangeDeepLink(
 }
 
 /**
- * The deep link that finishes the exchange, bound to a flow this desktop instance starts
- * when the page is open inside the app itself (finding L9). In a browser, or an older
- * desktop build, beginExchange is absent and the link carries no state: the main process
- * then falls back to its flow-in-progress gate (auth-exchange-state.ts).
+ * The deep link that finishes the exchange in the app that asked for the link (`shell`), bound
+ * to a flow this desktop instance starts when the page is open inside that app itself
+ * (finding L9). In a browser, or an older desktop build, beginExchange is absent and the link
+ * carries no state: the main process then falls back to its flow-in-progress gate
+ * (auth-exchange-state.ts).
  */
-export async function desktopExchangeDeepLink(code: string): Promise<string> {
-  const state = await window.electron?.auth?.beginExchange?.().catch(() => null);
-  return buildDesktopExchangeDeepLink(code, state);
+export async function desktopExchangeDeepLink(code: string, shell: unknown): Promise<string> {
+  const insideThatApp = desktopShellOrDefault(currentDesktopShell()) === desktopShellOrDefault(shell);
+  const state = insideThatApp ? await window.electron?.auth?.beginExchange?.().catch(() => null) : null;
+  return buildDesktopExchangeDeepLink(code, shell, state);
 }

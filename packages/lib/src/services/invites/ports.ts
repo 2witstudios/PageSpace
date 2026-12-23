@@ -1,3 +1,4 @@
+import type { DesktopAppShell } from '../../auth/desktop-app-shell';
 import type {
   AcceptedConnectionData,
   AcceptedInviteData,
@@ -68,6 +69,9 @@ export interface MagicLinkPorts {
     platform?: 'web' | 'desktop' | 'ios' | 'android';
     deviceId?: string;
     deviceName?: string;
+    // The desktop app that asked, stored with the token so the finished
+    // sign-in returns to it.
+    shell?: DesktopAppShell;
     // Invite token bound to this magic-link at mint time. Persisted in the
     // verification-token metadata so the verify route can consume the invite
     // server-side without trusting URL query params. The pipe forwards

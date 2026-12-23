@@ -15,6 +15,7 @@ import { authHandoffTokens } from '@pagespace/db/schema/auth-handoff-tokens';
 import {
   createExchangeCode,
   consumeExchangeCode,
+  exchangeCodeShell,
   type ExchangeCodeData,
 } from '../exchange-codes';
 import { hashToken } from '../token-utils';
@@ -105,6 +106,49 @@ describe('exchange-codes (Postgres-backed auth_handoff_tokens, kind=exchange-cod
         .from(authHandoffTokens)
         .where(eq(authHandoffTokens.tokenHash, hashToken(code)));
       expect(rows).toHaveLength(0);
+    });
+  });
+
+  describe('exchangeCodeShell: which app a code is for', () => {
+    it('names the recorded app, and leaves the code to be used once, unchanged', async () => {
+      if (!dbAvailable) return;
+      const code = await createExchangeCode(sampleData({ shell: 'coder' }));
+      const rowOf = () => db.select().from(authHandoffTokens).where(eq(authHandoffTokens.tokenHash, hashToken(code)));
+      const before = await rowOf();
+
+      expect(await exchangeCodeShell(code)).toBe('coder');
+      expect(await exchangeCodeShell(code)).toBe('coder');
+
+      expect(await rowOf()).toEqual(before);
+      expect(await consumeExchangeCode(code)).not.toBeNull();
+      expect(await consumeExchangeCode(code)).toBeNull();
+      expect(await exchangeCodeShell(code)).toBeUndefined();
+    });
+
+    it('names no app when none was recorded, or for a code that is unknown, expired or missing', async () => {
+      if (!dbAvailable) return;
+      expect(await exchangeCodeShell(await createExchangeCode(sampleData()))).toBeUndefined();
+      expect(await exchangeCodeShell('no-such-code')).toBeUndefined();
+      expect(await exchangeCodeShell('')).toBeUndefined();
+      await db.insert(authHandoffTokens).values({
+        tokenHash: hashToken('expired-coder-code'),
+        kind: 'exchange-code',
+        payload: sampleData({ shell: 'coder' }),
+        expiresAt: new Date(Date.now() - 60_000),
+      });
+      expect(await exchangeCodeShell('expired-coder-code')).toBeUndefined();
+    });
+
+    it('never throws: the page still opens the default app when Postgres fails', async () => {
+      if (!dbAvailable) return;
+      const spy = vi.spyOn(db, 'select').mockImplementation(() => {
+        throw new Error('simulated DB failure');
+      });
+      try {
+        expect(await exchangeCodeShell('abc')).toBeUndefined();
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 

@@ -15,6 +15,7 @@ import { eq, and, isNull } from '@pagespace/db/operators';
 import { verificationTokens } from '@pagespace/db/schema/auth';
 import { hashToken } from './token-utils';
 import { secureCompare } from './secure-compare';
+import type { DesktopAppShell } from './desktop-app-shell';
 
 // Re-exported from the pure-leaf constants module so the pure-core invites
 // pipe can import the default expiry without dragging the drizzle-touching
@@ -33,6 +34,8 @@ export interface DesktopMagicLinkMetadata {
   platform: 'desktop';
   deviceId: string;
   deviceName?: string;
+  /** The app that asked for the link. Absent on links sent by an older app. */
+  shell?: DesktopAppShell;
 }
 
 /**
@@ -66,6 +69,7 @@ export interface MagicLinkMetadata {
   platform?: MagicLinkDevicePlatform;
   deviceId?: string;
   deviceName?: string;
+  shell?: DesktopAppShell;
   inviteToken?: string;
 }
 

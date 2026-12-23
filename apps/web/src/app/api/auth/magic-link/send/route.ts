@@ -13,6 +13,7 @@ import { maskEmail } from '@pagespace/lib/audit/mask-email';
 import { secureCompare } from '@pagespace/lib/auth/secure-compare';
 import { validateLoginCSRFToken, getClientIP } from '@/lib/auth';
 import { isSafeNextPath, SIGNIN_NEXT_ALLOWED_PREFIXES } from '@/lib/auth/auth-helpers';
+import { DESKTOP_SHELLS } from '@/lib/auth/desktop-shell';
 import { INVITE_TOKEN_MAX_LENGTH } from '@/lib/auth/oauth-state';
 import { notAgentReservedEmail } from '@pagespace/lib/auth/agent/reserved-email';
 
@@ -28,6 +29,9 @@ const sendMagicLinkSchema = z.object({
   platform: z.enum(['web', 'desktop', 'ios', 'android']).optional(),
   deviceId: z.string().optional(),
   deviceName: z.string().optional(),
+  // Which desktop app asked. One this server doesn't know is dropped, not refused: the
+  // person still gets a link, and it opens PageSpace.
+  shell: z.enum(DESKTOP_SHELLS).optional().catch(undefined),
   next: z.string().min(1).max(2048).optional(),
   inviteToken: z.string().min(1).max(INVITE_TOKEN_MAX_LENGTH).optional(),
   tosAccepted: z.boolean(),
@@ -114,7 +118,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { email, platform, deviceId, deviceName, next, inviteToken, tosAccepted } =
+    const { email, platform, deviceId, deviceName, shell, next, inviteToken, tosAccepted } =
       validation.data;
     const normalizedEmail = email.toLowerCase().trim();
 
@@ -233,6 +237,7 @@ export async function POST(req: Request) {
         ...(platform && { platform }),
         ...(deviceId && { deviceId }),
         ...(deviceName && { deviceName }),
+        ...(shell && { shell }),
         ...(safeNext && { next: safeNext }),
         ...(safeInviteToken && { inviteToken: safeInviteToken }),
       });

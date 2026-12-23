@@ -202,6 +202,7 @@ export const requestMagicLink =
       ...(input.platform !== undefined && { platform: input.platform }),
       ...(input.deviceId !== undefined && { deviceId: input.deviceId }),
       ...(input.deviceName !== undefined && { deviceName: input.deviceName }),
+      ...(input.shell !== undefined && { shell: input.shell }),
       ...(input.inviteToken !== undefined && { inviteToken: input.inviteToken }),
     });
 

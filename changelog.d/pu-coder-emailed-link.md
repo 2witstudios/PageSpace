@@ -1,0 +1,1 @@
+- **Signing in to PageSpace Coder with an emailed link now opens Coder.** The link used to hand the sign-in to the PageSpace app, so Coder stayed on "Check your email".

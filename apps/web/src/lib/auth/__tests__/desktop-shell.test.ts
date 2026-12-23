@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   DESKTOP_SHELLS,
   desktopDeepLink,
+  desktopShellName,
+  desktopShellOrDefault,
   desktopShellScheme,
   parseDesktopShell,
 } from '../desktop-shell';
@@ -17,6 +19,13 @@ describe('parseDesktopShell', () => {
     for (const value of [undefined, null, '', 'web', 'ios', 'PAGESPACE', 42, {}, ['coder']]) {
       expect(parseDesktopShell(value)).toBeUndefined();
     }
+  });
+});
+
+describe('desktopShellOrDefault', () => {
+  it('keeps a known app and turns anything else into PageSpace', () => {
+    expect(desktopShellName(desktopShellOrDefault('coder'))).toBe('PageSpace Coder');
+    for (const value of [undefined, null, 'evil', ['coder']]) expect(desktopShellOrDefault(value)).toBe('pagespace');
   });
 });
 

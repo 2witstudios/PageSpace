@@ -183,6 +183,34 @@ describe('buildMagicLinkPorts.createTokenAndPersist', () => {
     });
   });
 
+  it('given a desktop app, records which one asked, so the finished sign-in returns there', async () => {
+    await buildMagicLinkPorts().createTokenAndPersist({
+      userId: 'u_1',
+      expiresAt: new Date('2026-05-07T00:00:00.000Z'),
+      platform: 'desktop',
+      deviceId: 'dev_1',
+      shell: 'coder',
+    });
+
+    const valuesCall = dbInsertMock.mock.results[0].value.values as ReturnType<typeof vi.fn>;
+    const inserted = valuesCall.mock.calls[0][0] as { metadata?: string };
+    expect(JSON.parse(inserted.metadata!)).toEqual({ platform: 'desktop', deviceId: 'dev_1', shell: 'coder' });
+  });
+
+  it('given a link no desktop app is bound to, records no app', async () => {
+    await buildMagicLinkPorts().createTokenAndPersist({
+      userId: 'u_1',
+      expiresAt: new Date('2026-05-07T00:00:00.000Z'),
+      platform: 'ios',
+      deviceId: 'dev_1',
+      shell: 'coder',
+    });
+
+    const valuesCall = dbInsertMock.mock.results[0].value.values as ReturnType<typeof vi.fn>;
+    const inserted = valuesCall.mock.calls[0][0] as { metadata?: string };
+    expect(JSON.parse(inserted.metadata!)).toEqual({ platform: 'ios', deviceId: 'dev_1' });
+  });
+
   it('given non-desktop platform with invite, omits desktop fields and keeps only inviteToken', async () => {
     const ports = buildMagicLinkPorts();
     await ports.createTokenAndPersist({

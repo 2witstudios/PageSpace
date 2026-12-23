@@ -190,6 +190,38 @@ describe('GET /api/auth/magic-link/verify - desktop platform', () => {
     }));
   });
 
+  describe('the app that asked for the link', () => {
+    const verifyWith = async (shell: unknown, url = 'http://localhost/api/auth/magic-link/verify?token=ps_magic_validtoken') => {
+      vi.mocked(verifyMagicLinkToken).mockResolvedValue({
+        ok: true,
+        data: {
+          userId: 'user-1',
+          isNewUser: false,
+          metadata: JSON.stringify({ platform: 'desktop', deviceId: 'dev-123', ...(shell !== undefined && { shell }) }),
+        },
+      });
+      const response = await GET(new Request(url));
+      return { response, stored: vi.mocked(createExchangeCode).mock.calls[0][0] };
+    };
+
+    it.each(['pagespace', 'coder'])('stores %s, as recorded with the token, with the exchange code', async (shell) => {
+      expect((await verifyWith(shell)).stored.shell).toBe(shell);
+    });
+
+    it.each([undefined, 'evil', 'javascript', null, { a: 1 }])('stores no app when the token says %j', async (shell) => {
+      expect((await verifyWith(shell)).stored).not.toHaveProperty('shell');
+    });
+
+    it('takes nothing from the link, and puts nothing about the app in the next address', async () => {
+      const { response, stored } = await verifyWith(
+        'coder',
+        'http://localhost/api/auth/magic-link/verify?token=ps_magic_validtoken&shell=pagespace&scheme=evil',
+      );
+      expect(stored.shell).toBe('coder');
+      expect([...handoffOf(response).url.searchParams.keys()]).toEqual(['code', 'next']);
+    });
+  });
+
   it('provisions Getting Started drive for new desktop users', async () => {
     vi.mocked(verifyMagicLinkToken).mockResolvedValue({
       ok: true,

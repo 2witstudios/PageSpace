@@ -22,6 +22,11 @@ const SCHEMES: Record<DesktopShell, string> = {
   coder: 'pagespace-coder',
 };
 
+const NAMES: Record<DesktopShell, string> = {
+  pagespace: 'PageSpace',
+  coder: 'PageSpace Coder',
+};
+
 export const DEFAULT_DESKTOP_SHELL: DesktopShell = 'pagespace';
 
 /** Narrow an untrusted value to a known shell, or `undefined` if it is not one. */
@@ -29,9 +34,19 @@ export function parseDesktopShell(value: unknown): DesktopShell | undefined {
   return DESKTOP_SHELLS.includes(value as DesktopShell) ? (value as DesktopShell) : undefined;
 }
 
+/** The shell to use for an untrusted value: a known one, or PageSpace. */
+export function desktopShellOrDefault(value: unknown): DesktopShell {
+  return parseDesktopShell(value) ?? DEFAULT_DESKTOP_SHELL;
+}
+
+/** The name people know the app by. */
+export function desktopShellName(shell: DesktopShell): string {
+  return NAMES[shell];
+}
+
 /** The protocol scheme, without a colon, for the given shell. */
 export function desktopShellScheme(shell: unknown): string {
-  return SCHEMES[parseDesktopShell(shell) ?? DEFAULT_DESKTOP_SHELL];
+  return SCHEMES[desktopShellOrDefault(shell)];
 }
 
 /**

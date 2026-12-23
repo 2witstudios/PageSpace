@@ -1,3 +1,5 @@
+import type { DesktopAppShell } from '../../auth/desktop-app-shell';
+
 export type Role = 'OWNER' | 'ADMIN' | 'MEMBER';
 
 export type Result<T, E> =
@@ -81,6 +83,9 @@ export interface RequestMagicLinkInput {
   platform?: 'web' | 'desktop' | 'ios' | 'android';
   deviceId?: string;
   deviceName?: string;
+  // The desktop app that asked for the link. The caller must have already
+  // checked it against the fixed list of apps.
+  shell?: DesktopAppShell;
   // Same-origin redirect target embedded in the verify URL. The caller must
   // have already validated against an allowlist; the pipe forwards verbatim
   // to the email-send port and never inspects it. Mutually exclusive with
