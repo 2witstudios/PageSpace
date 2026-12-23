@@ -1,6 +1,6 @@
 import { computeKeysToClear, computePrefixesToClear, ORG_SETUP_STORAGE_PREFIX } from './clear-user-stores-core';
 
-const LAST_USER_KEY = 'ps-last-user-id';
+export const LAST_USER_KEY = 'ps-last-user-id';
 
 type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> & Partial<Pick<Storage, 'key' | 'length'>>;
 

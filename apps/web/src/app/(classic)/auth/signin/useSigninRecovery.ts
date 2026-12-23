@@ -142,6 +142,8 @@ export function useSigninRecovery(
       if (cancelled) return;
       cancelled = true;
       navigationCookieRequest.abort();
+      // Nobody is signed in: reset the client now, not at the next sign-in. Open tabs are kept.
+      useAuthStore.getState().endSession();
       setRecovering(false);
     };
     const failsafeTimer = setTimeout(showForm, RECOVERY_FAILSAFE_TIMEOUT_MS);

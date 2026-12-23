@@ -39,7 +39,7 @@ test('shortcuts loaded under the Imago cache, when the person or the session cha
   act(runPersonChange);
   await settle();
   const newAnswer = bound();
-  act(runSessionEnd);
+  act(() => runSessionEnd(null));
   await settle();
   assert({
     given: 'a person change answered with the same bindings, one with other bindings, then the end of the session',

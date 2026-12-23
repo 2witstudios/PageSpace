@@ -48,8 +48,9 @@ vi.mock('@/lib/auth/platform-storage', () => ({
 }));
 
 let authFailedPermanently = false;
+const endSession = vi.fn();
 vi.mock('@/stores/useAuthStore', () => ({
-  useAuthStore: { getState: () => ({ authFailedPermanently }) },
+  useAuthStore: { getState: () => ({ authFailedPermanently, endSession }) },
 }));
 
 // check-me result via fetchWithAuth('/api/auth/me').
@@ -71,6 +72,7 @@ beforeEach(() => {
   fetchWithAuth.mockReset();
   refreshAuthSession.mockReset();
   getStoredSession.mockReset();
+  endSession.mockReset();
   getStoredSession.mockResolvedValue(null); // default: no device token
   storagePlatform = 'web';
   authFailedPermanently = false;
@@ -315,6 +317,7 @@ describe('useSigninRecovery', () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/d/deep'));
     // Stays in the recovering state through the navigation so the form never flashes.
     expect(result.current.recovering).toBe(true);
+    expect(endSession).not.toHaveBeenCalled();
   });
 
   it('defaults to /d when no next path is resolved', async () => {
@@ -345,6 +348,7 @@ describe('useSigninRecovery', () => {
 
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/d'));
     expect(refreshAuthSession).toHaveBeenCalledTimes(1);
+    expect(endSession).not.toHaveBeenCalled();
   });
 
   it('renders the form (no redirect) when the cookie is expired and there is no device token', async () => {
@@ -356,6 +360,8 @@ describe('useSigninRecovery', () => {
     await waitFor(() => expect(result.current.recovering).toBe(false));
     expect(replace).not.toHaveBeenCalled();
     expect(refreshAuthSession).not.toHaveBeenCalled();
+    // The client is reset with the session.
+    expect(endSession).toHaveBeenCalledTimes(1);
   });
 
   it('renders the form when the device-token refresh fails, without looping', async () => {
@@ -368,6 +374,7 @@ describe('useSigninRecovery', () => {
     await waitFor(() => expect(result.current.recovering).toBe(false));
     expect(replace).not.toHaveBeenCalled();
     expect(refreshAuthSession).toHaveBeenCalledTimes(1);
+    expect(endSession).toHaveBeenCalledTimes(1);
   });
 
   it('renders the form immediately when auth has permanently failed (no check-me, no loop)', async () => {
@@ -379,6 +386,7 @@ describe('useSigninRecovery', () => {
     await waitFor(() => expect(result.current.recovering).toBe(false));
     expect(fetchWithAuth).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
+    expect(endSession).toHaveBeenCalledTimes(1);
   });
 
   // ── D1 acceptance: native shells now run the SAME recovery machine ───────────────────────
