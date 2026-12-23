@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getUserNotifications, getUnreadNotificationCount } from '@pagespace/lib/notifications/notifications';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
-import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { authenticateRequestWithOptions, getPrincipalDriveIds, isAuthError } from '@/lib/auth';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: false };
@@ -28,8 +28,17 @@ export async function GET(req: Request) {
       return NextResponse.json({ count });
     }
 
-    const notifications = await getUserNotifications(userId, limit);
-    const unreadCount = await getUnreadNotificationCount(userId);
+    const [stored, unreadCount, driveIds] = await Promise.all([
+      getUserNotifications(userId, limit),
+      getUnreadNotificationCount(userId),
+      getPrincipalDriveIds(auth, { includeUnlisted: true }),
+    ]);
+    // A notification outlives its reader's access: name only the drives they can open now
+    const openDrives = new Set(driveIds);
+    const notifications = stored.map((notification) => ({
+      ...notification,
+      drive: notification.drive && openDrives.has(notification.drive.id) ? notification.drive : null,
+    }));
 
     auditRequest(req, { eventType: 'data.read', userId, resourceType: 'notification', resourceId: 'self' });
 

@@ -15,6 +15,7 @@ vi.mock('@pagespace/db/db', () => {
       users: { findFirst: vi.fn() },
       drives: { findFirst: vi.fn() },
       notifications: { findFirst: vi.fn() },
+      taskItems: { findFirst: vi.fn(async () => ({ pageId: 'task-page' })) },
     },
   };
   return { db: mockDb };
@@ -41,6 +42,11 @@ vi.mock('@pagespace/db/operators', () => ({
 vi.mock('@paralleldrive/cuid2', () => ({
   createId: vi.fn(() => 'mock-id-123'),
   init: vi.fn(() => vi.fn(() => 'test-cuid')),
+}));
+
+// Who can open the page is covered against a real Postgres in apps/web/src/app/api/notifications
+vi.mock('../../permissions/permissions', () => ({
+  getUsersWhoCanViewPage: vi.fn(async (_pageId: string, userIds: string[]) => new Set(userIds)),
 }));
 
 vi.mock('../../services/notification-email-service', () => ({

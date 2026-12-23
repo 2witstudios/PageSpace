@@ -1,0 +1,108 @@
+/** Notifications against a real Postgres: none names a page or drive its reader cannot open. */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { db } from '@pagespace/db/db';
+import { and, eq, inArray } from '@pagespace/db/operators';
+import { users } from '@pagespace/db/schema/auth';
+import { driveMembers } from '@pagespace/db/schema/members';
+import { notifications } from '@pagespace/db/schema/notifications';
+import { taskItems } from '@pagespace/db/schema/tasks';
+import { factories } from '@pagespace/db/test/factories';
+import { sessionService } from '@pagespace/lib/auth/session-service';
+import { createMentionNotification, createNotification, createTaskAssignedNotification } from '@pagespace/lib/notifications/notifications';
+import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
+import { ensureTestDb } from '@/test/ensure-test-db';
+import { applyPageMutation } from '@/services/api/page-mutation-service';
+import { GET } from '../route';
+
+// A page save keeps its old and new content in object storage, which this test does not run
+vi.mock('@pagespace/lib/services/page-content-store', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pagespace/lib/services/page-content-store')>()),
+  writePageContent: vi.fn(async () => ({ ref: 'test', size: 0 })),
+}));
+vi.mock('@pagespace/lib/services/page-version-service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pagespace/lib/services/page-version-service')>()),
+  createPageVersion: vi.fn(async () => ({ id: 'test' })),
+}));
+
+const seeded: string[] = [];
+let owner: { id: string };
+let member: { id: string };
+let driveId: string;
+
+beforeAll(ensureTestDb);
+afterAll(async () => {
+  if (seeded.length > 0) await db.delete(users).where(inArray(users.id, seeded));
+});
+beforeEach(async () => {
+  owner = await factories.createUser();
+  member = await factories.createUser();
+  seeded.push(owner.id, member.id);
+  driveId = (await factories.createDrive(owner.id, { name: 'Drive name' })).id;
+  await factories.createDriveMember(driveId, member.id, { role: 'MEMBER', acceptedAt: new Date() });
+});
+
+const messages = async () =>
+  (await db.select().from(notifications).where(eq(notifications.userId, member.id))).map((n) => n.message);
+
+describe('a mention', () => {
+  it('should notify only someone who can open the page', async () => {
+    const open = await factories.createPage(driveId, { title: 'Open page' });
+    const closed = await factories.createPage(driveId, { title: 'Private page', isPrivate: true });
+
+    await createMentionNotification(member.id, closed.id, owner.id);
+    await createMentionNotification(member.id, open.id, owner.id);
+
+    expect(await messages()).toEqual([expect.stringContaining('Open page')]);
+  });
+
+  it('should follow the same rule when it is saved in a page', async () => {
+    const save = async (title: string, isPrivate: boolean) => {
+      const page = await factories.createPage(driveId, { title, isPrivate, content: '' });
+      await applyPageMutation({
+        pageId: page.id, operation: 'update', updatedFields: ['content'], context: { userId: owner.id },
+        updates: { content: `Hey @[Member](${member.id}:user)` },
+      });
+    };
+
+    await save('Private page', true);
+    await save('Open page', false);
+
+    // Sent after the save answers
+    await vi.waitFor(async () => expect((await messages()).length).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(await messages()).toEqual([expect.stringContaining('Open page')]);
+  });
+});
+
+describe('a task assignment', () => {
+  const assign = async (options: { listPrivate?: boolean; taskPrivate?: boolean }) => {
+    const list = await factories.createPage(driveId, { title: 'List', type: 'TASK_LIST', isPrivate: options.listPrivate ?? false });
+    const page = await factories.createPage(driveId, { title: 'Task', type: 'TASK_LIST', parentId: list.id, isPrivate: options.taskPrivate ?? false });
+    const [task] = await db.insert(taskItems).values({ userId: owner.id, pageId: page.id, assigneeId: member.id }).returning();
+    await createTaskAssignedNotification(member.id, task.id, 'Task', list.id, owner.id);
+    return messages();
+  };
+
+  it('should notify an assignee who can open the task and its list', async () => {
+    expect(await assign({})).toEqual([expect.stringContaining('"Task"')]);
+  });
+
+  it.each([['task', { taskPrivate: true }], ['list', { listPrivate: true }]])('should not notify an assignee who cannot open the %s', async (_what, options) => {
+    expect(await assign(options)).toEqual([]);
+  });
+});
+
+describe('GET /api/notifications', () => {
+  it('should name a drive only while the reader can open it', async () => {
+    await createNotification({ userId: member.id, type: 'DRIVE_JOINED', title: 'Joined drive', message: 'Joined', driveId });
+    const read = async () => {
+      const token = await sessionService.createSession({ userId: member.id, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
+      const response = await GET(new Request('http://localhost/api/notifications', { headers: { cookie: `${COOKIE_CONFIG.session.name}=${token}` } }));
+      return ((await response.json()) as { notifications: { drive: { name: string } | null }[] }).notifications.map((n) => n.drive?.name ?? null);
+    };
+
+    expect(await read()).toEqual(['Drive name']);
+    await db.delete(driveMembers).where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, member.id)));
+    expect(await read()).toEqual([null]);
+  });
+});

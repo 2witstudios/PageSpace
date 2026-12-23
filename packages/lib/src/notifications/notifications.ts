@@ -3,6 +3,7 @@ import { eq, and, desc, count, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { notifications } from '@pagespace/db/schema/notifications';
+import { taskItems } from '@pagespace/db/schema/tasks';
 import { createId } from '@paralleldrive/cuid2';
 import { sendNotificationEmail } from '../services/notification-email-service';
 import { createSignedBroadcastHeaders } from '../auth/broadcast-auth';
@@ -10,6 +11,7 @@ import { sendPushNotification, type PushNotificationPayload } from './push-notif
 import { decryptUserRow } from '../auth/user-repository';
 import { decryptField } from '../encryption/field-crypto';
 import { withAgentMarker } from '../auth/agent/display-name';
+import { getUsersWhoCanViewPage } from '../permissions/permissions';
 
 // Export types and guards
 export * from './types';
@@ -53,6 +55,12 @@ async function broadcastNotification(userId: string, notification: unknown) {
   } catch (error) {
     console.error('Failed to broadcast notification:', error);
   }
+}
+
+/** Whether `userId` can open every page: a notification never names a page its reader cannot open. */
+async function canOpenPages(userId: string, pageIds: string[]): Promise<boolean> {
+  const viewers = await Promise.all(pageIds.map((pageId) => getUsersWhoCanViewPage(pageId, [userId])));
+  return viewers.every((ids) => ids.has(userId));
 }
 
 interface CreateNotificationParams {
@@ -518,7 +526,7 @@ export async function createOrUpdateMessageNotification(
 }
 
 /**
- * Creates a notification when a user is @mentioned in a page
+ * Creates a notification when a user is @mentioned in a page they can open
  */
 export async function createMentionNotification(
   targetUserId: string,
@@ -528,6 +536,7 @@ export async function createMentionNotification(
 ) {
   // Don't notify users who mention themselves
   if (targetUserId === triggeredByUserId) return null;
+  if (!(await canOpenPages(targetUserId, [pageId]))) return null;
 
   const page = await db.query.pages.findFirst({
     where: eq(pages.id, pageId),
@@ -572,7 +581,8 @@ export async function createMentionNotification(
 }
 
 /**
- * Creates a notification when a user is assigned to a task
+ * Creates a notification when a user is assigned to a task, if they can open the task and its list.
+ * Otherwise the task is in none of their task views either.
  */
 export async function createTaskAssignedNotification(
   targetUserId: string,
@@ -583,6 +593,9 @@ export async function createTaskAssignedNotification(
 ) {
   // Don't notify users who assign tasks to themselves
   if (targetUserId === triggeredByUserId) return null;
+
+  const task = await db.query.taskItems.findFirst({ where: eq(taskItems.id, taskId), columns: { pageId: true } });
+  if (!task?.pageId || !(await canOpenPages(targetUserId, [task.pageId, taskListPageId]))) return null;
 
   const taskListPage = await db.query.pages.findFirst({
     where: eq(pages.id, taskListPageId),
