@@ -1276,6 +1276,8 @@ body.keyboard-open {
 @source "../../components/marks/Mark.tsx";
 @source "../../components/members/InviteJoinChoice.tsx";
 @source "../../components/messages/MessageDateSeparator.tsx";
+@source "../../components/notifications/NotificationToast.tsx";
+@source "../../components/notifications/notificationIcons.tsx";
 @source "../../components/onboarding/onboarding-content.ts";
 @source "../../components/onboarding/onboarding-state.ts";
 @source "../../components/orgs/LeaveOrgDialog.tsx";

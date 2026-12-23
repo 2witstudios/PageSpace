@@ -2,9 +2,12 @@
 import { NextRequest } from 'next/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@pagespace/db/db';
-import { inArray } from '@pagespace/db/operators';
+import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { calendarEventDrives, calendarEvents, eventAttendees } from '@pagespace/db/schema/calendar';
+import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
+import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
+import { workflows } from '@pagespace/db/schema/workflows';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -111,5 +114,41 @@ describe('the drives an event is in', () => {
     expect(await read(member)).toContain('Drive name');
     expect(await read(member)).not.toContain('Other drive');
     expect(await read(invitee)).not.toMatch(/Drive name|Other drive/);
+  });
+});
+
+describe('the status of an event\'s agent trigger', () => {
+  const TOOLS = Object.entries(READERS).filter(([name]) => !name.startsWith('GET'));
+  let triggerId: string;
+
+  beforeEach(async () => {
+    const [workflow] = await db.insert(workflows).values({ driveId, createdBy: owner.id, name: 'Brief', prompt: 'Write it' }).returning();
+    const triggerAt = new Date('2027-01-11T09:00:00.000Z');
+    const [trigger] = await db.insert(calendarTriggers).values({ workflowId: workflow.id, calendarEventId: eventId, driveId, scheduledById: owner.id, triggerAt }).returning();
+    triggerId = trigger.id;
+    await db.insert(workflowRuns).values({ workflowId: workflow.id, sourceTable: 'calendarTriggers', sourceId: triggerId, status: 'error', startedAt: triggerAt });
+    await db.update(calendarEvents).set({ metadata: { isTrigger: true } }).where(eq(calendarEvents.id, eventId));
+  });
+
+  it.each(TOOLS)('%s should give it with the linked page, and leave both out when the page is closed', async (_name, { read }) => {
+    const scheduledWork = `"scheduledWork":{"triggerId":"${triggerId}","status":"error"}`;
+    expect(await read(owner)).toContain(scheduledWork);
+
+    const answer = await read(member);
+    expect(answer).toContain('"title":"Event"');
+    expect(answer).not.toMatch(/scheduledWork|Private page/);
+    expect(answer).not.toContain(triggerId);
+  });
+
+  it.each(TOOLS)('%s should give it for an event with no linked page', async (_name, { read }) => {
+    await db.update(calendarEvents).set({ pageId: null }).where(eq(calendarEvents.id, eventId));
+    expect(await read(member)).toContain('"status":"error"');
+  });
+
+  it.each(TOOLS)('%s should give nothing of an event the caller cannot see', async (_name, { read }) => {
+    await db.update(calendarEvents).set({ visibility: 'PRIVATE' }).where(eq(calendarEvents.id, eventId));
+    const answer = await read(member);
+    expect(answer).not.toMatch(/scheduledWork|"title":"Event"/);
+    expect(answer).not.toContain(triggerId);
   });
 });

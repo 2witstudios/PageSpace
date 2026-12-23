@@ -4,7 +4,6 @@ import { useState, type ReactNode } from 'react';
 import useSWR from 'swr';
 import { usePathname } from '@/imago/routing/navigation';
 import { stageFor } from '../../frame/stage/stage';
-import { useApiClient } from '@/imago/api/swr-provider';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import SidebarActivityTab from '@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab';
@@ -12,7 +11,8 @@ import { renderIcon } from '../../components/icon/icon.render';
 import { headControlClass } from '../../frame/controls/controls-class';
 import { dispatch, transactions } from '../../store/transactions';
 import { ageLabel } from '../../files/recents/recents';
-import { chatPaths, deleteConversation } from '../chat-api/chat-api';
+import { chatPaths } from '../chat-api/chat-api';
+import type { MenuConversation } from '../conversation-menu/conversation-menu';
 import { useAgentConversations } from '../use-chat-data/use-chat-data';
 import { matchingConversations, streamingConversationIds } from './imago-history-model';
 import { cn } from '../../cn';
@@ -31,13 +31,11 @@ const rowClass = (active: boolean): string =>
     active ? 'bg-accent-soft text-ink' : 'bg-transparent text-ink hover:bg-fill',
   );
 
-function ConversationHistory({ agentId, activeId }: { readonly agentId: string | null; readonly activeId: string | null }) {
-  const client = useApiClient();
-  const { conversations, revalidate } = useAgentConversations(agentId);
+function ConversationHistory({ agentId, activeId, onDelete }: ImagoHistoryProps) {
+  const { conversations } = useAgentConversations(agentId);
   const { data: streams } = useSWR<unknown>(chatPaths.activeStreams, { refreshInterval: 5000 });
   const generating = streamingConversationIds(streams);
   const [query, setQuery] = useState('');
-  const [confirming, setConfirming] = useState<string | null>(null);
   const now = new Date();
   const rows = matchingConversations(conversations ?? [], query);
   return (
@@ -61,30 +59,12 @@ function ConversationHistory({ agentId, activeId }: { readonly agentId: string |
               <span className="min-w-0 flex-1 truncate">{conversation.title}</span>
               <span className="flex-none text-xs text-ink-faint">{generating.has(conversation.id) ? 'Generating…' : ageLabel(conversation.updatedAt, now)}</span>
             </button>
-            {agentId === null ? null : confirming === conversation.id ? (
-              <span className="absolute top-1 right-2 flex items-center gap-1 rounded-md bg-surface-raised px-1 text-xs shadow-1">
-                Delete?
-                <button
-                  type="button"
-                  className="cursor-pointer border-0 bg-transparent px-1 text-xs text-status-danger"
-                  onClick={async () => {
-                    setConfirming(null);
-                    await deleteConversation(client, agentId, conversation.id);
-                    await revalidate();
-                  }}
-                >
-                  Delete
-                </button>
-                <button type="button" className="cursor-pointer border-0 bg-transparent px-1 text-xs text-ink-muted" onClick={() => setConfirming(null)}>
-                  Cancel
-                </button>
-              </span>
-            ) : (
+            {agentId === null ? null : (
               <button
                 type="button"
                 className={`${headControlClass} absolute top-1 right-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 touch:opacity-100`}
                 aria-label={`Delete ${conversation.title}`}
-                onClick={() => setConfirming(conversation.id)}
+                onClick={() => onDelete(conversation)}
               >
                 {renderIcon({ name: 'trash', size: 13 })}
               </button>
@@ -97,15 +77,20 @@ function ConversationHistory({ agentId, activeId }: { readonly agentId: string |
   );
 }
 
-export type ImagoHistoryProps = { readonly agentId: string | null; readonly activeId: string | null };
+export type ImagoHistoryProps = {
+  readonly agentId: string | null;
+  readonly activeId: string | null;
+  /** Delete pressed: the chat pane confirms it and leaves the chat if it is the open one. */
+  readonly onDelete: (conversation: MenuConversation) => void;
+};
 
 /**
  * Imago's History view (C-Chat-History), in place of the thread: History lists this agent's
- * conversations (the open one marked, "Generating…" on any still streaming, Delete with a
- * confirm); Activity is the open page's activity, classic's activity tab reused, where an AI
+ * conversations (the open one marked, "Generating…" on any still streaming, Delete
+ * confirmed by the chat pane); Activity is the open page's activity, classic's activity tab reused, where an AI
  * change offers Undo. Opening a conversation returns to the thread.
  */
-export function ImagoHistory({ agentId, activeId }: ImagoHistoryProps): ReactNode {
+export function ImagoHistory({ agentId, activeId, onDelete }: ImagoHistoryProps): ReactNode {
   const [view, setView] = useState<'history' | 'activity'>('history');
   // Activity is the open page's history; with no page open there is nothing to list.
   const stage = stageFor(usePathname() ?? '/');
@@ -121,7 +106,7 @@ export function ImagoHistory({ agentId, activeId }: ImagoHistoryProps): ReactNod
         </button>
       </div>
       {view === 'history' ? (
-        <ConversationHistory agentId={agentId} activeId={activeId} />
+        <ConversationHistory agentId={agentId} activeId={activeId} onDelete={onDelete} />
       ) : (
         <div className="min-h-0 flex-1">
           {openPageId === null ? (
