@@ -95,6 +95,17 @@ describe('ShellExecutor', () => {
       expect(typeof executor.exec).toBe('function')
     })
 
+    test('given a real command that outlives its timeout, should return a failure that says so', async () => {
+      const started = Date.now()
+
+      // Two commands, so that the shell starts sleep as its own child
+      const result = await createShellExecutor().exec('sleep 4 && echo done', { timeout: 100 })
+
+      expect(result.exitCode).not.toBe(0)
+      expect(result.stderr).toContain('timed out after 100 ms')
+      expect(Date.now() - started).toBeLessThan(3000)
+    })
+
     test('given createShellExecutor, should return an object with history array', () => {
       const executor = createShellExecutor()
 

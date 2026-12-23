@@ -161,13 +161,18 @@ test('losing one open document: told, returned to the list, which no longer name
   const watched = await asMember(browser, baseURL!, planPath(), [plan.id]);
   const { page } = watched;
   const list = page.locator('[data-slot="list"]');
-  await expect(list.getByText('Plan', { exact: true })).toBeVisible();
+  const recents = list.getByRole('group', { name: 'Recents', exact: true });
+  const pages = list.getByRole('group', { name: 'Pages', exact: true });
+  await expect(pages.getByText('Plan', { exact: true })).toBeVisible();
+  await expect(recents.getByText('Plan', { exact: true })).toBeVisible();
 
   await host.revokePage(plan.id);
 
   await says(page, 'You no longer have access to “Plan”');
   await page.waitForURL(pathnameIs(imagoPath(driveId, 'files')), { timeout: LIVE });
-  await expect(list.getByText('Notes', { exact: true })).toBeVisible();
+  await expect(pages.getByText('Notes', { exact: true })).toBeVisible();
+  await expect(pages.getByText('Plan', { exact: true })).toHaveCount(0);
+  await expect(recents.getByText('Plan', { exact: true })).toHaveCount(0);
   await expect(list.getByText('Plan', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Ship it.')).toHaveCount(0);
   await watched.neverReloaded();

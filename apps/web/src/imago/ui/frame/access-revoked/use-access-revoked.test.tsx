@@ -9,6 +9,7 @@ import { signalAccess } from '@/imago/lib/access-signals';
 import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { fakeRealtime } from '../../test-support/fake-realtime';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
+import { RECENTS } from '../../files/recents/recents';
 import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
 import { dispatch, transactions } from '../../store/transactions';
@@ -77,7 +78,7 @@ const settle = () => act(async () => { await new Promise((resolve) => setTimeout
 const open = async (pathname: string, views: readonly string[] = ['page-1']) => {
   const realtime = fakeRealtime();
   const stage = stageFor(pathname);
-  const lists = ['/api/drives', '/api/drives/drive-1/pages', '/api/user/favorites'];
+  const lists = ['/api/drives', '/api/drives/drive-1/pages', '/api/user/favorites', RECENTS];
   const seen: Record<string, unknown> = {};
   let refresh = async (): Promise<unknown> => undefined;
   const View = ({ path }: { path: string }): ReactElement | null => {
@@ -166,6 +167,12 @@ describe('useAccessRevoked()', () => {
       actual: [messages(), places(), view.shown('/api/drives'), view.shown('/api/pages/page-1')],
       expected: [[LOST_LAUNCH], [HOME_ADDRESS], [HOME], undefined],
     });
+    assert({
+      given: 'the same drive',
+      should: 'ask again for the lists that name pages of every drive',
+      actual: [view.shown('/api/user/favorites'), view.shown(RECENTS)],
+      expected: [[DIARY], [DIARY]],
+    });
     await view.revoke(removed('session:w1', { driveId: 'drive-1' }));
     assert({
       given: 'another of its rooms, later',
@@ -226,8 +233,8 @@ describe('useAccessRevoked()', () => {
     assert({
       given: 'the same page',
       should: 'drop it, and ask again for the lists that named it',
-      actual: [view.shown('/api/pages/page-1'), view.shown('/api/drives/drive-1/pages'), view.shown('/api/user/favorites')],
-      expected: [undefined, [NOTES], [NOTES, DIARY]],
+      actual: [view.shown('/api/pages/page-1'), view.shown('/api/drives/drive-1/pages'), view.shown('/api/user/favorites'), view.shown(RECENTS)],
+      expected: [undefined, [NOTES], [NOTES, DIARY], [NOTES, DIARY]],
     });
   });
 
