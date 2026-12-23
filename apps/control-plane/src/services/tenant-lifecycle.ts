@@ -1,5 +1,6 @@
 import type { ShellExecutor, ExecOptions, ExecResult } from './shell-executor'
 import type { Tenant, TenantRepo } from './types'
+import { hasExistingStack } from './existing-stack'
 import { canTransition, type TenantStatus } from '../validation/status-transitions'
 import { validateSlug } from '../validation/tenant-validation'
 
@@ -13,8 +14,63 @@ export type LifecycleDeps = {
 
 const APP_SERVICES = ['web', 'realtime', 'processor', 'cron']
 
+// Not left to `run`, which would replace a database container whose definition changed while the old
+// version is still using it.
+const START_DATABASES = 'up -d --no-recreate --wait postgres postgres-admin'
+const RUN_MIGRATE = 'run --rm --no-deps -T migrate'
+
+// Migration 0256 deletes the old session layout, which a script on an earlier release has to copy
+// first (UPGRADE.md, "Minimum upgrade path"). True while 0256 is pending on a database with tables.
+const BEFORE_0256_SQL =
+  `SELECT to_regclass('public.users') IS NOT NULL AND (to_regclass('public.agent_workspace_nodes') IS NULL ` +
+  `OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' ` +
+  `AND table_name = 'conversations' AND column_name = 'workspaceId'))`
+const CHECK_BEFORE_0256 =
+  `exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"' sh "${BEFORE_0256_SQL}"`
+
+// Migration 0411 stops, changing nothing, when an assistant session's owner has no Home drive.
+// Matches the raised text, not the migration's own SQL, which a different failure can print.
+// Keep these commands and checks in step with infrastructure/scripts/tenant-stack.sh.
+const MISSING_HOME_DRIVES = /agent_workspaces drive backfill \(0411\): \d+ agent_workspaces row/
+
+// The remedy from infrastructure/UPGRADE.md. Without the key the script exits 0 but writes
+// activity-log entries that cannot be corrected, so it must not start.
+const RUN_HOME_DRIVE_BACKFILL =
+  `${RUN_MIGRATE} sh -c '[ -n "$ENCRYPTION_KEY" ] || ` +
+  `{ echo "ENCRYPTION_KEY does not reach the migrate service: update docker-compose.tenant.yml and check .env" >&2; exit 1; }; ` +
+  `exec bun scripts/backfill-imago-agents.ts'`
+
+// The only parts of a migrate container's output that are kept. A Postgres error's detail can hold a
+// row's values, such as an email address, and this is stored, logged and returned by the API.
+const SAFE_OUTPUT = [
+  /Applying: [0-9a-f]+\.\.\. \(\d+\)/g,
+  /\b(?:code|constraint|table|column): '[\w.$-]+'/g,
+  /user \w+: FAILED — .*/g, // the backfill names users by id and errors by class only
+  /Follow docs\/[\w-]+\.md and set BILLING_CUTOVER_OFFLINE=true/g,
+  /ENCRYPTION_KEY does not reach the migrate service[^\n]*/g,
+]
+
+function describeMigrateOutput(output: string): string {
+  const parts = SAFE_OUTPUT.flatMap((pattern) => (output.match(pattern) ?? []).slice(-5))
+  if (MISSING_HOME_DRIVES.test(output)) parts.push('0411 found sessions whose owner has no Home drive')
+  return [...new Set(parts), 'run the migrate service by hand for the full output'].join('; ')
+}
+
+/** An upgrade that stopped part-way. The message can hold Compose output; publicMessage is safe for API callers. */
+export class UpgradeError extends Error {
+  readonly publicMessage: string
+
+  constructor(readonly step: string, cause: Error, servicesUntouched: boolean) {
+    super(cause.message)
+    this.publicMessage = servicesUntouched
+      ? `Upgrade stopped at ${step}. No service was recreated, so what was running still is.`
+      : `Upgrade stopped at ${step}. The tenant may be running a mix of old and new services.`
+  }
+}
+
 export function createTenantLifecycle(deps: LifecycleDeps) {
   const { repo, executor, pollHealth, composePath, basePath } = deps
+  const upgrading = new Set<string>()
 
   async function requireTenant(slug: string): Promise<Tenant> {
     const slugResult = validateSlug(slug)
@@ -42,6 +98,30 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
       throw new Error(`${step} failed (exit ${result.exitCode}): ${result.stderr}`)
     }
     return result
+  }
+
+  /** Bun prints a failing script's error on stdout, not stderr, so both are kept. */
+  async function runInMigrate(slug: string, action: string, options: ExecOptions) {
+    const { exitCode, stdout, stderr } = await executor.exec(composeCmd(slug, action), options)
+    return { exitCode, output: `${stderr}\n${stdout}`.trim() }
+  }
+
+  async function migrateDatabase(slug: string, options: ExecOptions): Promise<void> {
+    let step = 'upgrade-migrate'
+    let result = await runInMigrate(slug, RUN_MIGRATE, options)
+
+    if (result.exitCode !== 0 && MISSING_HOME_DRIVES.test(result.output)) {
+      step = 'upgrade-backfill-home-drives'
+      result = await runInMigrate(slug, RUN_HOME_DRIVE_BACKFILL, options)
+      if (result.exitCode === 0) {
+        step = 'upgrade-migrate'
+        result = await runInMigrate(slug, RUN_MIGRATE, options)
+      }
+    }
+
+    if (result.exitCode !== 0) {
+      throw new Error(`${step} failed (exit ${result.exitCode}): ${describeMigrateOutput(result.output)}`)
+    }
   }
 
   return {
@@ -81,19 +161,44 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
 
     async upgrade(slug: string, imageTag: string) {
       const tenant = await requireTenant(slug)
+      // A caller that times out and retries must not start a second migration beside the first
+      if (upgrading.has(slug)) {
+        throw new Error(`Upgrade conflict: tenant "${slug}" is already being upgraded`)
+      }
+      upgrading.add(slug)
+      const options = { cwd: basePath, env: { IMAGE_TAG: imageTag } }
+      let step = 'pull'
 
-      await execOrFail(
-        composeCmd(slug, 'pull web realtime processor cron'),
-        'upgrade-pull',
-        { cwd: basePath, env: { IMAGE_TAG: imageTag } }
-      )
+      try {
+        // migrate too: `run` uses a cached image if the tag already exists on this host
+        await execOrFail(composeCmd(slug, 'pull migrate web realtime processor cron'), 'upgrade-pull', options)
 
-      for (const service of ['processor', 'web', 'realtime', 'cron']) {
-        await execOrFail(
-          composeCmd(slug, `up -d --no-deps ${service}`),
-          `upgrade-recreate-${service}`,
-          { cwd: basePath, env: { IMAGE_TAG: imageTag } }
-        )
+        step = 'start-databases'
+        await execOrFail(composeCmd(slug, START_DATABASES), 'upgrade-start-databases', options)
+
+        step = 'check-database'
+        const before0256 = await execOrFail(composeCmd(slug, CHECK_BEFORE_0256), 'upgrade-check-database', options)
+        if (before0256.stdout.trim() !== 'f') {
+          throw new Error('Migration 0256 is pending and would delete the session layout. See "Minimum upgrade path" in infrastructure/UPGRADE.md')
+        }
+
+        step = 'migrate'
+        await migrateDatabase(slug, options)
+
+        for (const service of ['processor', 'web', 'realtime', 'cron']) {
+          step = `recreate-${service}`
+          await execOrFail(composeCmd(slug, `up -d --no-deps ${service}`), `upgrade-recreate-${service}`, options)
+        }
+      } catch (error) {
+        const failure = new UpgradeError(step, error as Error, !step.startsWith('recreate-'))
+        try {
+          await repo.recordEvent(tenant.id, 'upgrade_failed', { slug, imageTag, step, error: failure.message })
+        } catch (recordError) {
+          console.error(`Could not record the failed upgrade of tenant "${slug}":`, recordError)
+        }
+        throw failure
+      } finally {
+        upgrading.delete(slug)
       }
 
       await repo.recordEvent(tenant.id, 'upgraded', { slug, imageTag })
@@ -103,7 +208,16 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
       const tenant = await requireTenant(slug)
       requireTransition(tenant, 'destroying')
 
+      // A failed provision normally cleaned up after itself, so there is no database to back up
+      const alreadyGone = tenant.status === 'failed' && !(await hasExistingStack(executor, slug, basePath))
+
       await repo.updateTenantStatus(tenant.id, 'destroying')
+
+      if (alreadyGone) {
+        await repo.updateTenantStatus(tenant.id, 'destroyed')
+        await repo.recordEvent(tenant.id, 'destroyed', { slug })
+        return
+      }
 
       await execOrFail(
         `${composeCmd(slug, 'exec -T postgres pg_dump -U pagespace -d pagespace')} > ${basePath}/${slug}/backup.sql`,

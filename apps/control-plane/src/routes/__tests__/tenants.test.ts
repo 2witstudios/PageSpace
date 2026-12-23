@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { UpgradeError } from '../../services/tenant-lifecycle'
 import { createApp } from '../../app'
 
 const API_KEY = 'test-api-key-secret'
@@ -496,6 +497,27 @@ describe('tenant routes', () => {
       })
 
       expect(response.statusCode).toBe(404)
+    })
+
+    it('given a failed migration, should return 500 with the step and none of the command output', async () => {
+      const mocks = makeMocks()
+      mocks.lifecycle.upgrade.mockRejectedValue(
+        new UpgradeError('migrate', new Error('relation "secret_table" already exists'), true)
+      )
+
+      const { app } = buildApp(mocks)
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/tenants/acme-corp/upgrade',
+        headers: authHeaders(),
+        payload: { imageTag: 'v2.0.0' },
+      })
+
+      expect(response.statusCode).toBe(500)
+      expect(response.json().error).toBe(
+        'Upgrade stopped at migrate. No service was recreated, so what was running still is.'
+      )
     })
   })
 
