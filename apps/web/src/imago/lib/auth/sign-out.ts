@@ -75,6 +75,8 @@ const readWithin = async (device: DeviceSession): Promise<DeviceCredentials | nu
  * user asked to leave, and sign-in is where a still-valid session is noticed.
  */
 export async function signOut({ fetch, navigate, device, unregisterPush }: SignOutIO): Promise<void> {
+  // First: from here on the session can end on screen at any moment.
+  leaveWithoutReturn();
   try {
     const stored = await readWithin(device);
     await unregisterPush().catch(() => undefined);
@@ -92,8 +94,6 @@ export async function signOut({ fetch, navigate, device, unregisterPush }: SignO
   } catch {
     // Nothing to recover: the cleanup and landing below happen either way.
   } finally {
-    // Before the device forgets the session: on desktop that alone ends it on screen.
-    leaveWithoutReturn();
     await device.clear().catch(() => undefined);
     purgePendingSetups();
     useOrgReauthStore.getState().dismiss();
