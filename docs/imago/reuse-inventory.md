@@ -32,7 +32,7 @@ classic dashboard. Current master remains the PR target.
 | Agent page configuration | `components/ai/page-agents/PageAgentSettingsTab` | AI_CHAT object configuration + Chat action; save only after editable permission |
 | Agent sessions/environments/terminals | `components/agents/AgentsSurface` | `/:drive/agents` (on Home, every drive's sessions); source PaneChat becomes a selector for the one shell chat |
 | Account and integrations | `app/settings`, `app/dashboard/connections`, `components/settings` | `/account/*`; original on-prem/billing/native gates preserved; Storage redirects to unified Usage |
-| Drive configuration and roster | `app/dashboard/[driveId]/settings`, `members`, `components/settings/RoleEditor` | `/:drive/settings/*`, `/:drive/members/*`. Join requests (`components/members/DriveJoinRequests`, IMX-3.18) are ahead of the original, which no route opens any more: keep Imago's copy when phase 3 folds the copies back |
+| Drive configuration and roster | `app/dashboard/[driveId]/settings`, `members`, `components/settings/RoleEditor` | `/:drive/settings/*`, `/:drive/members/*`. Join requests (`components/members/DriveJoinRequests`, IMX-3.18) are ahead of the original on purpose: it opens only where Imago is not served (`IMAGO_ENABLED=false`) and stays as it is until phase 4 deletes classic. Keep Imago's copy when phase 3 folds the copies back |
 | Calendar, activity and trash | Original drive/user routes and corresponding components | Native rail overflow, Home's every-drive Calendar and Activity, and `/account/trash` |
 
 ## Maintained adapters
