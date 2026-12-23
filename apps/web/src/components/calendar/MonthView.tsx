@@ -73,21 +73,25 @@ export function MonthView({ currentDate, events, tasks, handlers, driveColorMap,
   };
 
   return (
-    <div className="flex flex-col h-full">
+    // The weekday row scrolls with the weeks, so a scrollbar narrows both and their columns stay aligned
+    <div data-calendar-scroller className="flex flex-col h-full overflow-auto">
       {/* Weekday headers */}
-      <div className="grid grid-cols-7 border-b bg-muted/30">
-        {WEEKDAYS.map((day) => (
-          <div
-            key={day}
-            className="px-2 py-2 text-center text-sm font-medium text-muted-foreground"
-          >
-            {day}
-          </div>
-        ))}
+      <div className="sticky top-0 z-10 shrink-0 bg-background">
+        <div className="grid grid-cols-7 border-b bg-muted/30">
+          {WEEKDAYS.map((day) => (
+            <div
+              key={day}
+              data-calendar-heading
+              className="px-2 py-2 text-center text-sm font-medium text-muted-foreground"
+            >
+              {day}
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Calendar grid */}
-      <div className="flex-1 flex flex-col overflow-auto">
+      <div className="flex-1 flex flex-col">
         {weeks.map((week, weekIndex) => (
           <div key={weekIndex} className="flex-1 min-h-24 grid grid-cols-7 border-b last:border-b-0">
             {week.map((day) => {
@@ -105,6 +109,7 @@ export function MonthView({ currentDate, events, tasks, handlers, driveColorMap,
               return (
                 <div
                   key={day.toISOString()}
+                  data-calendar-column
                   className={cn(
                     'min-h-24 border-r last:border-r-0 p-1 cursor-pointer transition-colors hover:bg-muted/30',
                     !isCurrentMonth && 'bg-muted/10',
