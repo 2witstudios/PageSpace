@@ -184,14 +184,16 @@ async function fetchTriggerInfoForEvents(
     .select({
       id: calendarTriggers.id,
       calendarEventId: calendarTriggers.calendarEventId,
-      latestRunStatus: sql<string | null>`(
+      // Nested: Drizzle drops table names from columns held directly in a single-table select, and
+      // the run would then be compared with its own id.
+      latestRunStatus: sql<string | null>`${sql`(
         SELECT ${workflowRuns.status}
         FROM ${workflowRuns}
         WHERE ${workflowRuns.sourceTable} = 'calendarTriggers'
           AND ${workflowRuns.sourceId} = ${calendarTriggers.id}
         ORDER BY ${workflowRuns.startedAt} DESC
         LIMIT 1
-      )`,
+      )`}`,
     })
     .from(calendarTriggers)
     .where(inArray(calendarTriggers.calendarEventId, triggerEventIds));

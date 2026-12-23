@@ -1,0 +1,2 @@
+- Deleting the open chat from Imago's History now opens a new chat, and a delete that fails says so. Before, the deleted chat stayed open and a failure was silent.
+- Asked about a calendar event with an agent trigger, an agent now sees how its last run went. Before, it always said pending.
