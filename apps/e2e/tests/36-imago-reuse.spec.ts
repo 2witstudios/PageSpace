@@ -12,7 +12,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { sessions } from '@pagespace/db/schema/sessions';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { and } from '@pagespace/db/operators';
-import { imagoUser, freshBrowser, signIn, hydrated, deleteUsers, imagoAllDrivesPath, imagoPath, watchSocket, type ImagoUser } from '../fixtures/imago.fixture';
+import { addressIs, imagoUser, freshBrowser, signIn, hydrated, deleteUsers, imagoAllDrivesPath, imagoPath, watchSocket, imagoAccountPath, imagoDmPath, pathnameIs, type ImagoUser } from '../fixtures/imago.fixture';
 
 let user: ImagoUser;
 const extraUsers: string[] = [];
@@ -89,7 +89,7 @@ test('resolves an object by its actual drive, retaining one shell and one chat',
   await hydrated(page);
   await page.evaluate(() => { document.documentElement.dataset.shellProof = 'kept'; });
   await page.getByRole('complementary', { name: 'Imago', exact: true }).getByRole('link', { name: '@Cross-drive object', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/imago/${other.id}/files/${crossDrivePage.id}$`));
+  await expect(page).toHaveURL(addressIs(imagoPath(other.id, `files/${crossDrivePage.id}`)));
   await expect(page.locator('.retained-ui .tiptap').first()).toContainText('Resolved in its own drive.');
   await expect(page.locator('aside[aria-label="Imago"]')).toHaveCount(1);
   await expect(page.locator('[data-section]')).toHaveCount(1);
@@ -114,7 +114,7 @@ test('settings and typed object views stay in Imago', async ({ browser, baseURL 
     await expect(page.getByText('Open in classic', { exact: true })).toHaveCount(0);
   }
   // The account's own address is its nav alone beside Imago; Overview opens from the nav.
-  await page.goto('/imago/account/overview');
+  await page.goto(imagoAccountPath('overview'));
   // The account overview (v3 settings screen): its single h1 is the account's name.
   await expect(page.getByRole('heading', { level: 1, name: user.name, exact: true })).toBeVisible();
   for (const title of ['Drives', 'Storage', 'Connections', 'Personalization']) {
@@ -284,7 +284,7 @@ test('IMG-SET built-in Imago settings use the Home page, user credentials and en
   await manage.focus();
   await page.keyboard.press('Enter');
   // IMX-1.4: credentials are managed inside Imago, never in classic's /settings.
-  await expect(page).toHaveURL(/\/imago\/account\/agent-accounts(?:$|\?)/, { timeout: 30_000 });
+  await expect(page).toHaveURL(pathnameIs(imagoAccountPath('agent-accounts')), { timeout: 30_000 });
   await expect(page.getByRole('heading', { name: 'Agent Accounts', exact: true })).toBeVisible();
 });
 
@@ -544,14 +544,14 @@ test('mention and command pickers insert references and keep native navigation',
   // Built-in commands remain available even without personal commands, so
   // exercise Commands settings through its actual retained navigation card.
   await composer.fill('');
-  await page.goto('/imago/account');
+  await page.goto(imagoAccountPath());
   await hydrated(page);
   // v3's account nav and its card both link here; the nav row's name is exactly "Commands".
   const settingsLink = page.getByRole('link', { name: 'Commands', exact: true });
   await expect(settingsLink).toBeVisible();
   await page.evaluate(() => { document.documentElement.dataset.pickerShellProof = 'kept'; });
   await settingsLink.click();
-  await expect(page).toHaveURL(/\/imago\/account\/commands$/);
+  await expect(page).toHaveURL(addressIs(imagoAccountPath('commands')));
   expect(await page.evaluate(() => document.documentElement.dataset.pickerShellProof)).toBe('kept');
   await expect(chat).toHaveCount(1);
   const editorPage = await factories.createPage(user.homeDriveId, { type: 'DOCUMENT', title: 'Editor mention proof', content: '<p>Insert a reference: </p>' });
@@ -872,13 +872,14 @@ test('task agent triggers save, survive reload and remove through the retained d
 test('direct messaging creates a destination and sends through native conversation controls', async ({ browser, baseURL }) => {
   const recipient = await imagoUser('Reuse recipient'); extraUsers.push(recipient.id);
   await factories.createDriveMember(user.homeDriveId, recipient.id, { role: 'MEMBER' });
-  const page = await open(browser, baseURL!, '/imago/dm/new');
+  const page = await open(browser, baseURL!, imagoDmPath('new'));
   const object = page.locator('[data-slot="object"]');
   // C-DM-New (IMC-4.7): search people, pick the row, then "Message <first name>".
   await object.getByRole('textbox', { name: 'Search people' }).fill('Reuse recipient');
   await object.getByRole('option').filter({ hasText: 'Reuse recipient' }).click();
   await object.getByRole('button', { name: 'Message Reuse', exact: true }).click();
-  await expect(page).toHaveURL(/\/imago\/dm\/[^/]+$/);
+  // The new conversation's own address, not the "new" screen it was started from.
+  await expect(page).toHaveURL(({ pathname, search }) => new RegExp(`^${imagoDmPath('(?!new$)[^/?]+')}$`).test(`${pathname}${search}`));
   const input = object.getByRole('combobox');
   await expect(input).toBeEditable();
   const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.includes('/api/messages/'));
