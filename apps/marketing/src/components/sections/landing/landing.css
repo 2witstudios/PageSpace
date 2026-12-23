@@ -7,6 +7,9 @@
  * the app's globals.css and already flip in dark mode.
  */
 
+/* The hero window's width as a length, so a browser can divide it: tan(atan2(a, b)) is a / b. */
+@property --hero-w { syntax: "<length>"; inherits: true; initial-value: 0px; }
+
 .lp {
   --r-md: calc(var(--radius) - 2px);
   --r-lg: var(--radius);
@@ -192,19 +195,21 @@
 
   /* The product, drawn by components/imago; this only sizes, lifts and scales it.
      --win-w and --win-h are the window's own size, --phone-* the iPhone's place in
-     it, all in the app's pixels. ScaledAppWindow sets --fit, the scale. */
+     it, all in the app's pixels. --fit is the scale, worked out here rather than in
+     script, so the server's HTML is already the finished picture. */
   & .hero-window { position: relative; isolation: isolate; min-width: 0; container-type: inline-size;
+    --win-w: 1100; --win-h: 760; --phone-x: 428; --phone-y: 440;
     --phone-w: 296; --phone-h: 604; --phone-hang: calc(var(--phone-y) + var(--phone-h) - var(--win-h)); }
-  & .appwin { width: 100%; height: calc(var(--win-h) * 1px); border-radius: calc(16px / var(--fit, 1)); }
-  & .appwin-outer { min-width: 0; min-height: 0; aspect-ratio: var(--win-w) / var(--win-h); overflow: hidden; border-radius: 16px; box-shadow: 0 0 0 1px color-mix(in oklab, var(--border), transparent 40%), var(--shadow-elevated); }
-  /* once it fits, nothing is left to clip and the phone may hang out */
-  & .appwin-outer[data-fitted] { overflow: visible; }
-  & .appwin-inner { position: relative; width: calc(var(--win-w) * 1px); transform: scale(var(--fit, 1)); transform-origin: top left; }
+  & .appwin { width: 100%; height: calc(var(--win-h) * 1px); border-radius: calc(16px / var(--fit)); }
+  & .appwin-outer { --hero-w: 100cqw; --fit: tan(atan2(var(--hero-w), calc(var(--win-w) * 1px))); min-width: 0; min-height: 0; aspect-ratio: var(--win-w) / var(--win-h); border-radius: 16px; box-shadow: 0 0 0 1px color-mix(in oklab, var(--border), transparent 40%), var(--shadow-elevated); }
+  & .appwin-inner { position: relative; width: calc(var(--win-w) * 1px); transform: scale(var(--fit)); transform-origin: top left; }
 
   /* The iPhone stands in front of the window's lower edge, on the document's empty
      foot and up against Imago's column: the corner itself is the composer's. What
      hangs below the window makes the row the App Store line sits in. */
-  & .hero-phone { position: absolute; left: calc(var(--phone-x) * 1px); top: calc(var(--phone-y) * 1px); z-index: 2; width: calc(var(--phone-w) * 1px); height: calc(var(--phone-h) * 1px); filter: drop-shadow(0 26px 40px rgb(0 0 0 / 0.35)); }
+  & .hero-phone { position: absolute; left: calc(var(--phone-x) * 1px); top: calc(var(--phone-y) * 1px); z-index: 2; width: calc(var(--phone-w) * 1px); height: calc(var(--phone-h) * 1px); }
+  /* A shadow of the phone's outline: a drop-shadow filter would repaint all of it on every frame of the entrance. */
+  & .hero-phone::before { content: ""; position: absolute; inset: 4px 6px; border-radius: 44px; box-shadow: 0 26px 60px rgb(0 0 0 / 0.4); }
   & .hero-phone-screen { position: absolute; overflow: hidden; border-radius: 37px; }
   /* 1320/1470 of the phone's width, over the 402px its screen is laid out at */
   & .hero-phone-screen > .imw { transform: scale(calc(var(--phone-w) * 1320 / 1470 / 402)); transform-origin: top left; }
@@ -460,7 +465,7 @@
 }
 /* The window is at its smallest here: hang the phone lower, so the App Store card
    still fits between the window and the phone's foot. */
-@media (min-width: 1100px) and (max-width: 1279px) {
+@media (min-width: 1100px) and (max-width: 1279.98px) {
   .lp .hero-window { --phone-y: 470; }
 }
 
@@ -472,10 +477,10 @@
   .lp .tlist { grid-template-columns: 1fr 1fr; }
 }
 
-/* Stacked under the copy, the window is laid out a step narrower than the app
-   would be, so its text stays readable on a tablet. */
-@media (min-width: 701px) and (max-width: 1099px) {
-  .lp .hero-window { --win-w: 1100; --win-h: 760; --phone-x: 428; --phone-y: 440; }
+/* A tablet's window is laid out narrower still, so its text stays readable. The
+   app itself would lay the chat over the page at these widths. */
+@media (max-width: 899.98px) {
+  .lp .hero-window { --win-w: 960; --phone-x: 288; --phone-y: 500; }
 }
 
 /* A phone gets Imago's phone layout at its own size, not a shrunken desktop. */
@@ -487,10 +492,6 @@
   .lp .hero-app { min-height: 0; padding: 16px 0 0; }
   .lp .hero-app > div { padding: 16px; }
 }
-
-/* HeroDemo is a behaviour wrapper, never a box — display:contents keeps the
-   window's layout exactly as it was before it was wrapped. */
-.lp .hero-demo { display: contents; }
 
 @media (max-width: 600px) {
   .lp .hero-in { padding: 0 16px; }
@@ -593,14 +594,12 @@
 .lp .hero-cta { animation-delay: 760ms; }
 
 .lp .appwin-outer,
-.lp .hero-app,
-.lp .hero-phone {
+.lp .hero-app {
   animation: lp-land 1150ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   animation-delay: 900ms;
 }
-/* the phone lands just after the window it stands in front of */
-.lp .hero-app,
-.lp .hero-phone { animation-delay: 1150ms; }
+/* the App Store card lands just after the window and the phone, which arrive as one */
+.lp .hero-app { animation-delay: 1150ms; }
 
 @media (prefers-reduced-motion: reduce) {
   /* Every resting state is already the finished state, so dropping the
@@ -613,8 +612,7 @@
   .lp .hero-sub,
   .lp .hero-cta,
   .lp .appwin-outer,
-  .lp .hero-app,
-  .lp .hero-phone {
+  .lp .hero-app {
     animation: none;
   }
 }

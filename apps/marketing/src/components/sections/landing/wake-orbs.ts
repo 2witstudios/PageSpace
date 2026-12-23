@@ -25,7 +25,6 @@ export function wakeOrbs(root: HTMLElement): () => void {
     if (event.animationName === "imw-orb-flow" && event.target instanceof HTMLElement) delete event.target.dataset.awake;
   };
 
-  // display: contents has no box to enter, but its children's events still pass through it.
   const enter = (event: PointerEvent) => {
     if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) void wake();
   };

@@ -3,7 +3,6 @@ import { ArrowRight } from "lucide-react";
 import { APP_URL } from "@/lib/metadata";
 import { AppStoreBadge } from "../AppStoreBadge";
 import { ImagoWindow, type ImagoTab, type ImagoTurn } from "../imago/ImagoWindow";
-import { ScaledAppWindow } from "./landing/ScaledAppWindow";
 import { HeroPhone } from "./landing/HeroPhone";
 import { HeroDemo } from "./landing/HeroDemo";
 import { HeroBackdrop } from "./landing/HeroBackdrop";
@@ -65,8 +64,8 @@ export function HeroSection() {
         </div>
 
         <div className="hero-window">
-          <ScaledAppWindow>
-            <HeroDemo>
+          <div className="appwin-outer">
+            <HeroDemo className="appwin-inner">
               <ImagoWindow
                 className="appwin"
                 label="PageSpace: a Launch Plan document open beside a chat with Imago, which has read the spec, written the plan and created the tasks."
@@ -95,7 +94,7 @@ export function HeroSection() {
               </ImagoWindow>
               <HeroPhone />
             </HeroDemo>
-          </ScaledAppWindow>
+          </div>
           <div className="hero-app">
             <div>
               <p>The same chat on your iPhone and iPad.</p>
