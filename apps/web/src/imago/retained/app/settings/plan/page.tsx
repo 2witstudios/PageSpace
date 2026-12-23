@@ -6,7 +6,7 @@ import { useSWRConfig } from 'swr';
 import { useTheme } from '@/imago/retained-adapters/theme';
 import { Button } from '@/imago/retained/components/ui/button';
 import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
-import { XCircle, Loader2 } from 'lucide-react';
+import { XCircle, Loader2, X } from 'lucide-react';
 import { fetchWithAuth, post, getCachedCSRFToken } from '@/imago/retained/lib/auth/auth-fetch';
 import { StripeProvider } from '@/imago/retained/components/billing/StripeProvider';
 import { EmbeddedCheckoutForm } from '@/imago/retained/components/billing/EmbeddedCheckoutForm';
@@ -91,6 +91,8 @@ function PlanPageContent() {
   const [applyingPromo, setApplyingPromo] = useState(false);
   // Promo entered in the page header; applied to the subscription when Pro checkout starts.
   const [pendingPromo, setPendingPromo] = useState<AppliedPromo | null>(null);
+  // It came in the address (resumeUpgrade), so the header's own field does not know about it.
+  const [promoFromAddress, setPromoFromAddress] = useState(false);
   const { balance } = useCreditBalance();
 
   // Plan change dialog state
@@ -220,7 +222,6 @@ function PlanPageContent() {
       // The card form only loads on a document served without COEP, and moving here inside Imago
       // keeps the previous page's: load this page afresh, which starts the checkout (below).
       if (!documentAllowsPaymentElement()) {
-        setCheckoutLoading(true);
         window.location.assign(paymentRouteFor({ kind: 'upgrade', promoCode: pendingPromo?.code }));
         return;
       }
@@ -296,7 +297,10 @@ function PlanPageContent() {
       { code: promoCode, priceId: plan.stripePriceId },
     ).catch((): PromoCheck => ({ valid: false, error: 'Failed to validate promotion code' }));
     if (valid && promotionCodeId && coupon && discount) {
-      return startCheckout(plan, { code: promoCode, promotionCodeId, coupon, discount });
+      const promo = { code: promoCode, promotionCodeId, coupon, discount };
+      setPendingPromo(promo);
+      setPromoFromAddress(true);
+      return startCheckout(plan, promo);
     }
     setCheckoutLoading(false);
     setError(refusal || 'Invalid promotion code');
@@ -475,11 +479,26 @@ function PlanPageContent() {
 
   const promoField = (
     <div role="group" aria-label="Promo code" className="w-72">
-      <PromoCodeInput
-        priceId={proPriceId}
-        onPromoApplied={setPendingPromo}
-        disabled={!proPriceId || checkoutPlan !== null}
-      />
+      {promoFromAddress && pendingPromo ? (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-1 text-sm">
+          <span><span className="font-medium">{pendingPromo.code}</span> · {pendingPromo.discount.savingsFormatted} off</span>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Remove promotion code"
+            disabled={checkoutPlan !== null}
+            onClick={() => { setPendingPromo(null); setPromoFromAddress(false); }}
+          >
+            <X className="size-4" aria-hidden />
+          </Button>
+        </div>
+      ) : (
+        <PromoCodeInput
+          priceId={proPriceId}
+          onPromoApplied={setPendingPromo}
+          disabled={!proPriceId || checkoutPlan !== null}
+        />
+      )}
     </div>
   );
 

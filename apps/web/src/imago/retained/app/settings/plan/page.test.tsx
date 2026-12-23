@@ -100,7 +100,7 @@ vi.mock('@/imago/retained-adapters/theme', () => ({
 }));
 
 vi.mock('@/imago/retained/components/billing/EmbeddedCheckoutForm', () => ({
-  EmbeddedCheckoutForm: () => null,
+  EmbeddedCheckoutForm: ({ onCancel }: { onCancel: () => void }) => <button type="button" onClick={onCancel}>Cancel</button>,
 }));
 
 vi.mock('@/imago/retained/components/billing/StripeProvider', () => ({
@@ -376,10 +376,16 @@ describe('PlanPage (/account/plan)', () => {
       assert({
         given: 'Upgrade to Pro on a document that blocks Stripe frames',
         should: 'load the plan page afresh with the promo code, and start nothing at Stripe yet',
-        actual: { opened: assignMock.mock.calls, posts: postedUrls() },
+        actual: {
+          opened: assignMock.mock.calls,
+          posts: postedUrls(),
+          // The browser's Back button can restore this page exactly as it was left.
+          usable: screen.getByRole('button', { name: 'Upgrade to Pro' }).hasAttribute('disabled') === false,
+        },
         expected: {
           opened: [['/imago/account/plan?upgrade=pro&promo=SAVE20']],
           posts: ['/api/stripe/validate-promo-code'],
+          usable: true,
         },
       });
     });
@@ -397,6 +403,31 @@ describe('PlanPage (/account/plan)', () => {
           replaced: [['/settings/plan']],
           opened: [],
         },
+      });
+    });
+
+    test('cancelling after that full load, then upgrading again', async () => {
+      state.query = 'upgrade=pro&promo=SAVE20';
+      await renderPlan();
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+      const promo = screen.getByRole('group', { name: 'Promo code' });
+      const shown = within(promo).queryByText(/SAVE20/) !== null;
+      postMock.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Upgrade to Pro' }));
+      await screen.findByText('Complete your subscription');
+      assert({
+        given: 'a cancelled checkout whose promo code came in the address',
+        should: 'still show the code and apply it to the next checkout',
+        actual: { shown, applied: postedUrls().includes('/api/stripe/apply-promo') },
+        expected: { shown: true, applied: true },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(within(promo).getByRole('button', { name: 'Remove promotion code' }));
+      assert({
+        given: 'that code removed',
+        should: 'offer the empty promo field again',
+        actual: within(promo).queryByPlaceholderText('Enter promo code') !== null,
+        expected: true,
       });
     });
 

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { shouldDisableCOEP } from '@/middleware/security-headers';
 import { isPaymentElementRoute, paymentRouteFor } from './payment-routes';
 
 describe('Imago payment documents', () => {
@@ -16,5 +17,12 @@ describe('Imago payment documents', () => {
     expect(isPaymentElementRoute('/imago/account/organizations')).toBe(true);
     expect(isPaymentElementRoute('/imago/orgs/o1/settings/billing')).toBe(true);
     expect(isPaymentElementRoute('/imago/orgs/o1/settings/members')).toBe(false);
+  });
+
+  test('every address a payment opens at is served without COEP', () => {
+    for (const address of [paymentRouteFor({ kind: 'upgrade' }), paymentRouteFor({ kind: 'create_org' }), paymentRouteFor({ kind: 'reactivate', orgId: 'o1' })]) {
+      const { pathname } = new URL(address, 'https://pagespace.test');
+      expect([pathname, isPaymentElementRoute(pathname), shouldDisableCOEP(pathname)]).toEqual([pathname, true, true]);
+    }
   });
 });

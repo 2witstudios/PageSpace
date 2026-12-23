@@ -1,8 +1,9 @@
 /**
- * The routes that mount Stripe's Payment Element (UI-6). They are the only pages that skip
- * Cross-Origin-Embedder-Policy (the js.stripe.com frames do not load under COEP credentialless),
- * so the list is path-exact: Settings (the create-organization dialog), your own Plan page
- * (Upgrade to Pro) and an org's Plan & seats page (Reactivate). Pure; the middleware and the client share it.
+ * The routes that mount Stripe's Payment Element (UI-6), path-exact: Settings (the
+ * create-organization dialog), your own Plan page (Upgrade to Pro) and an org's Plan & seats page
+ * (Reactivate). The js.stripe.com frames do not load under COEP credentialless, so the middleware
+ * must serve each without it: its own list is IMAGO_STRIPE_ROUTES in middleware/security-headers.ts,
+ * and the test here checks that it covers these.
  *
  * COEP belongs to the DOCUMENT, so a client-side navigation into one of these routes keeps the
  * previous page's COEP. Surfaces elsewhere therefore open payment with a full page load to
