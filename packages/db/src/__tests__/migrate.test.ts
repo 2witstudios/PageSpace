@@ -30,7 +30,9 @@ vi.mock('drizzle-orm', () => ({
 // Mock the migration pool (db.ts's getMigrationPool) so no real PG pool is created
 const mockPoolEnd = vi.fn().mockResolvedValue(undefined);
 const mockPoolQuery = vi.fn();
-const mockGetMigrationPool = vi.fn(() => ({ end: mockPoolEnd, query: mockPoolQuery }));
+// The lock query and the billing checks share one connection; `acquired` answers the lock
+const mockClient = { query: mockPoolQuery, on: vi.fn(), release: vi.fn() };
+const mockGetMigrationPool = vi.fn(() => ({ end: mockPoolEnd, connect: async () => mockClient }));
 
 vi.mock('../db', () => ({
   getMigrationPool: mockGetMigrationPool,
@@ -60,7 +62,7 @@ describe('migrate.ts', () => {
     consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    mockPoolQuery.mockResolvedValue({ rows: [{ present: false }] });
+    mockPoolQuery.mockResolvedValue({ rows: [{ acquired: true, present: false }] });
     // Default: no existing migrations in DB
     mockExecute.mockResolvedValue({ rows: [] });
     // Default: no pending migrations
@@ -95,7 +97,7 @@ describe('migrate.ts', () => {
 
   it('refuses a legacy billing database unless the offline cutover is explicit', async () => {
     vi.stubEnv('BILLING_CUTOVER_OFFLINE', '');
-    mockPoolQuery.mockResolvedValue({ rows: [{ present: true }] });
+    mockPoolQuery.mockResolvedValue({ rows: [{ acquired: true, present: true }] });
     await import('../migrate');
     await vi.waitFor(() => expect(processExitSpy).toHaveBeenCalledWith(1));
     expect(mockTransaction).not.toHaveBeenCalled();
@@ -104,7 +106,7 @@ describe('migrate.ts', () => {
 
   it('migrates a legacy billing database after the offline cutover is explicit', async () => {
     vi.stubEnv('BILLING_CUTOVER_OFFLINE', 'true');
-    mockPoolQuery.mockResolvedValue({ rows: [{ present: true }] });
+    mockPoolQuery.mockResolvedValue({ rows: [{ acquired: true, present: true }] });
     mockReadMigrationFiles.mockReturnValue([
       { sql: ['ALTER TABLE test;'], folderMillis: 1000, hash: 'offline' },
     ]);

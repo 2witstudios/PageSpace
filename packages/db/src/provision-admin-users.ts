@@ -4,6 +4,7 @@ import {
   resolveAdminMigrateDecision,
   type AdminMigrateEnv,
 } from './admin-db-mode';
+import { withMigrationLock } from './migration-lock';
 import {
   planAdminLoginUsers,
   buildLoginUserStatements,
@@ -46,12 +47,15 @@ export async function provisionAdminLoginUsers(
 
   const pool = new Pool(decision.poolConfig);
   try {
-    for (const entry of plan.provision) {
-      for (const statement of buildLoginUserStatements(entry)) {
-        await pool.query(statement);
+    // Two runs changing the same role at once fail with "tuple concurrently updated"
+    await withMigrationLock(pool, log, async (client) => {
+      for (const entry of plan.provision) {
+        for (const statement of buildLoginUserStatements(entry)) {
+          await client.query(statement);
+        }
+        log(`Provisioned ${entry.user} (granted: ${entry.roles.join(', ')})`);
       }
-      log(`Provisioned ${entry.user} (granted: ${entry.roles.join(', ')})`);
-    }
+    });
   } finally {
     await pool.end();
   }

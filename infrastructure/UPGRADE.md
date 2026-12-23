@@ -25,6 +25,9 @@ migrations, then recreate the processor, web, realtime and cron.
   the same command again. The control plane records an `upgrade_failed` event
   naming the step and error code (`GET /api/tenants/<slug>`). It leaves out the rest,
   which can hold personal data; run the `migrate` service by hand to see it.
+- **Two migration runs on one tenant take turns.** The second waits for the first, says so in its
+  output, and finds the migrations applied. This holds however they were started, as long as both
+  use a `migrate` image from this release or later.
 - **It refuses a stack that still has migration `0256` pending,** because `0256`
   deletes the old session layout. Follow "Minimum upgrade path"
   (`0255` → `0256`) below, by hand.
