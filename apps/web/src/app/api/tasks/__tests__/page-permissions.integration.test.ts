@@ -2,11 +2,14 @@
  * GET /api/tasks and get_assigned_tasks against a real Postgres, with a real session and the real
  * permission rules: a task is listed when its viewer can open both the task's page and its list.
  */
+import { createId } from '@paralleldrive/cuid2';
+import { NextRequest } from 'next/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
-import { users } from '@pagespace/db/schema/auth';
+import { and, eq, inArray } from '@pagespace/db/operators';
+import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { pages } from '@pagespace/db/schema/core';
+import { driveMembers, mcpTokenDrives } from '@pagespace/db/schema/members';
 import { taskItems } from '@pagespace/db/schema/tasks';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -15,6 +18,7 @@ import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { ensureTestDb } from '@/test/ensure-test-db';
+import { GET as getDrivePages } from '../../drives/[driveId]/pages/route';
 import { GET } from '../route';
 
 const seeded: string[] = [];
@@ -46,19 +50,31 @@ const task = async (listId: string, title: string, isPrivate = false) => {
   return page.id;
 };
 
-const listed = async (viewer: { id: string }, query: string) => {
+const requestAs = async (viewer: { id: string }, path: string) => {
   const token = await sessionService.createSession({ userId: viewer.id, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
-  const response = await GET(new Request(`http://localhost/api/tasks?${query}`, { headers: { cookie: `${COOKIE_CONFIG.session.name}=${token}` } }));
+  return new NextRequest(`http://localhost${path}`, { headers: { cookie: `${COOKIE_CONFIG.session.name}=${token}` } });
+};
+
+const listed = async (viewer: { id: string }, query: string) => {
+  const response = await GET(await requestAs(viewer, `/api/tasks?${query}`));
   expect(response.status).toBe(200);
   const body = (await response.json()) as { tasks: { title: string; taskListPageTitle: string }[]; pagination: { total: number } };
   expect(body.pagination.total).toBe(body.tasks.length);
   return body.tasks.map((t) => `${t.taskListPageTitle}/${t.title}`).sort();
 };
 
-const assignedToAgent = async (viewer: { id: string }) => {
+const drivePageTitles = async (viewer: { id: string }) => {
+  const response = await getDrivePages(await requestAs(viewer, `/api/drives/${driveId}/pages`), { params: Promise.resolve({ driveId }) });
+  expect(response.status).toBe(200);
+  type Node = { title: string; children?: Node[] };
+  const titles = (nodes: Node[]): string[] => nodes.flatMap((n) => [n.title, ...titles(n.children ?? [])]);
+  return titles((await response.json()) as Node[]);
+};
+
+const assignedToAgent = async (viewer: { id: string }, key: Partial<ToolExecutionContext> = {}) => {
   const result = await pageSpaceTools.get_assigned_tasks.execute!(
     { agentId, includeCompleted: false },
-    { toolCallId: 'c', messages: [], experimental_context: { userId: viewer.id, accessActor: credentialActor(viewer.id, null) } as ToolExecutionContext },
+    { toolCallId: 'c', messages: [], experimental_context: { userId: viewer.id, accessActor: credentialActor(viewer.id, null), ...key } as ToolExecutionContext },
   ) as { tasks: { title: string }[]; summary: { total: number } };
   expect(result.summary.total).toBe(result.tasks.length);
   return result.tasks.map((t) => t.title).sort();
@@ -121,5 +137,41 @@ describe('tasks follow page permissions', () => {
     await db.update(pages).set({ isTrashed: true }).where(eq(pages.id, trashed));
 
     expect(await assignedToAgent(owner)).toEqual([]);
+  });
+
+  it('given a list or task the member is explicitly denied, every reader should leave it out', async () => {
+    const open = await list('Open');
+    await task(open, 'Visible');
+    const deniedTask = await task(open, 'Denied task');
+    const deniedList = await list('Denied list');
+    await task(deniedList, 'In a denied list');
+    for (const id of [deniedTask, deniedList]) await factories.createPagePermission(id, member.id, { canView: false });
+
+    expect(await listed(member, QUERIES['a drive, all assignees']())).toEqual(['Open/Visible']);
+    expect(await assignedToAgent(member)).toEqual(['Visible']);
+    const drivePages = await drivePageTitles(member);
+    expect(drivePages).toContain('Visible');
+    expect(drivePages).not.toContain('Denied task');
+  });
+
+  it('given a drive-scoped key whose owner left the drive, get_assigned_tasks should list nothing from it', async () => {
+    const agentDrive = await factories.createDrive(member.id);
+    agentId = (await factories.createPage(agentDrive.id, { title: 'Agent', type: 'AI_CHAT' })).id;
+    const shared = await list('Shared');
+    const sharedTask = await task(shared, 'Visible');
+    // Page grants outlive the membership
+    for (const id of [shared, sharedTask]) await factories.createPagePermission(id, member.id);
+
+    const [token] = await db.insert(mcpTokens)
+      .values({ userId: member.id, tokenHash: createId(), tokenPrefix: 'mcp_test', name: 'Key', isScoped: true })
+      .returning();
+    const mcpAllowedDriveIds = [driveId, agentDrive.id];
+    await db.insert(mcpTokenDrives).values(mcpAllowedDriveIds.map((id) => ({ tokenId: token.id, driveId: id })));
+    const key = { mcpTokenId: token.id, mcpAllowedDriveIds };
+    expect(await assignedToAgent(member, key)).toEqual(['Visible']);
+
+    await db.delete(driveMembers).where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, member.id)));
+
+    expect(await assignedToAgent(member, key)).toEqual([]);
   });
 });

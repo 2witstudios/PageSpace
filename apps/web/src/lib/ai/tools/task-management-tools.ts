@@ -7,7 +7,7 @@ import { taskLists, taskItems, taskStatusConfigs } from '@pagespace/db/schema/ta
 import { seedInheritedTaskStatusConfigs } from '@/services/api/task-sync-service';
 import type { ToolExecutionContext } from '../core/types';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
-import { canActorViewPage, getActorAccessiblePagesInDrive } from './actor-permissions';
+import { canActorAccessDrive, canActorViewPage, getActorAccessiblePagesInDrive } from './actor-permissions';
 import { canActorEditPage } from './actor-permissions';
 import { PageType } from '@pagespace/lib/utils/enums';
 import {
@@ -648,9 +648,13 @@ This helps agents understand their responsibilities and coordinate work with oth
             .filter((id): id is string => !!id && (!driveId || id === driveId))
         )];
 
-        // The pages the actor can view, one listing per drive
+        // The pages the actor can view, one listing per drive. The drive check also refuses a scoped key whose owner left.
         const accessiblePages = await Promise.all(
-          taskDriveIds.map((taskDriveId) => getActorAccessiblePagesInDrive(context as ToolExecutionContext, taskDriveId))
+          taskDriveIds.map(async (taskDriveId) =>
+            (await canActorAccessDrive(context as ToolExecutionContext, taskDriveId))
+              ? getActorAccessiblePagesInDrive(context as ToolExecutionContext, taskDriveId)
+              : []
+          )
         );
         const accessiblePageIds = new Set(accessiblePages.flat().map(p => p.id));
 

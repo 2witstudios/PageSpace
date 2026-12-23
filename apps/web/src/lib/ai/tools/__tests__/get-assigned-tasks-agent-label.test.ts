@@ -19,6 +19,7 @@ vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn(), and: vi.fn(), desc: vi.fn(), asc: vi.fn(), isNull: vi.fn(), inArray: vi.fn(), sql: vi.fn(),
 }));
 vi.mock('../actor-permissions', () => ({
+  canActorAccessDrive: vi.fn(async () => true),
   canActorViewPage: vi.fn(async () => true),
   getActorAccessiblePagesInDrive: vi.fn(async () => ['list', 'p-t1', 'p-t2'].map((id) => ({ id }))),
   canActorEditPage: vi.fn(async () => true),
