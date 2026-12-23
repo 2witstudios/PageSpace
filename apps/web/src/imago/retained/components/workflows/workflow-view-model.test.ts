@@ -31,11 +31,31 @@ describe('lastRunLabel() and lastRunTone()', () => {
       expected: [
         'Never run', 'neutral',
         'Success', 'success',
-        'Error', 'danger',
+        'Failed', 'danger',
         'Running', 'running',
         'Cancelled', 'neutral',
       ],
     });
+  });
+});
+
+test('lastRunLabel() and lastRunTone() of a run its wallet could not pay for', () => {
+  const skipped = { ...run('cancelled'), error: 'AI credit gate denied: source_refused (drive_wallet_empty)' };
+  assert({
+    given: 'a cancelled run whose error records why its wallet could not pay',
+    should: 'read Skipped, in the neutral colour',
+    actual: [lastRunLabel(skipped), lastRunTone(skipped)],
+    expected: ['Skipped', 'neutral'],
+  });
+});
+
+test('lastRunLabel() and lastRunTone() of a run refused without a named source', () => {
+  const denied = ['out_of_credits', 'daily_cap_exceeded'].map((reason) => ({ ...run('error'), error: `AI credit gate denied: ${reason}` }));
+  assert({
+    given: 'runs refused for too few credits and for the daily limit',
+    should: 'read Skipped, in the neutral colour, whatever status they were stored with',
+    actual: denied.map((lastRun) => [lastRunLabel(lastRun), lastRunTone(lastRun)]),
+    expected: [['Skipped', 'neutral'], ['Skipped', 'neutral']],
   });
 });
 
