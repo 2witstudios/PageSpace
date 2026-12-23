@@ -40,8 +40,10 @@ export const fakeRealtime = () => {
           listeners.get(event)?.add(listener);
           return socket;
         },
-        off: (event, listener) => {
-          listeners.get(event)?.delete(listener);
+        // As in socket.io, `off` without a listener removes every one for the event.
+        off: (event: string, listener?: Listener) => {
+          if (listener === undefined) listeners.delete(event);
+          else listeners.get(event)?.delete(listener);
           return socket;
         },
         connect: () => socket,
