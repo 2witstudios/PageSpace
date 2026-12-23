@@ -53,11 +53,13 @@ const resolveImport = (from, spec) => {
   const base = spec.startsWith('@/') ? path.join(srcRoot, spec.slice(2)) : path.resolve(path.dirname(from), spec);
   return ['.tsx', '.ts', '/index.tsx', '/index.ts', ''].map((end) => base + end).find((file) => /\.tsx?$/.test(file) && existsSync(file));
 };
+const STATIC_IMPORT = /^\s*(?:import|export)\s+(?!type\b)(?:[^'";]*?\sfrom\s*)?['"]((?:@\/|\.)[^'"]+)['"]/gm;
+const DYNAMIC_IMPORT = /import\(\s*['"]((?:@\/|\.)[^'"]+)['"]\s*\)/g;
 /** The modules a file loads: `import type` is erased, so it brings no markup with it. */
 const importsOf = async (file) => {
   const code = await readFile(file, 'utf8');
-  return [...code.matchAll(/^\s*(?:import|export)\s+(?!type\b)(?:[^'";]*?\sfrom\s*)?['"]((?:@\/|\.)[^'"]+)['"]|import\(\s*['"]((?:@\/|\.)[^'"]+)['"]\s*\)/gm)]
-    .map((match) => resolveImport(file, match[1] ?? match[2]))
+  return [...code.matchAll(STATIC_IMPORT), ...code.matchAll(DYNAMIC_IMPORT)]
+    .map((match) => resolveImport(file, match[1]))
     .filter((found) => found !== undefined);
 };
 const listed = await Promise.all(
