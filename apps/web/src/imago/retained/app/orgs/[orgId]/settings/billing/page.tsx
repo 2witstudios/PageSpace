@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/imago/retained/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
+import { ORG_PLAN_MANAGED_TEXT } from '@/lib/iap/apple-store-core';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import { useOrgAdminRead, useOrgSeats, useOrgWalletRealtime } from '@/imago/retained/hooks/useOrgs';
 import { OrgBadge } from '@/components/orgs/OrgBadge';
@@ -250,10 +251,12 @@ function BillingBody({ orgId, orgName, role, notice }: OrgSettingsContext) {
 }
 
 export default function OrgBillingPage() {
-  const { showBilling } = useBillingVisibility();
+  const { showBilling, channel } = useBillingVisibility();
+  // Org plans are web-only (Guideline 3.1.3(c)): the iOS app states it, with no CTA.
+  const unavailable = channel === 'apple' ? ORG_PLAN_MANAGED_TEXT : 'Billing is not available here.';
   return (
     <OrgSettingsShell title="Plan & seats" description={(orgName) => `${orgName} is billed separately from your personal plan.`}>
-      {(ctx) => (showBilling ? <BillingBody {...ctx} /> : <p className="text-muted-foreground">Billing is not available here.</p>)}
+      {(ctx) => (showBilling ? <BillingBody {...ctx} /> : <p className="text-muted-foreground">{unavailable}</p>)}
     </OrgSettingsShell>
   );
 }
