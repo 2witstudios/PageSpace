@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { db } from '@pagespace/db/db'
@@ -10,6 +11,11 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
 const AUTH_OPTIONS_READ = { allow: ['session'] as const };
+
+const addFavoriteSchema = z.object({
+  itemType: z.enum(['page', 'drive']),
+  itemId: z.string().min(1).max(255),
+});
 
 export type FavoriteItem = {
   id: string;
@@ -121,16 +127,11 @@ export async function POST(req: Request) {
   auditRequest(req, { eventType: 'data.write', userId, resourceType: 'favorites', resourceId: 'self' });
 
   try {
-    const body = await req.json();
-    const { itemType, itemId } = body as { itemType: 'page' | 'drive'; itemId: string };
-
-    if (!itemType || !itemId) {
-      return NextResponse.json({ error: 'itemType and itemId are required' }, { status: 400 });
+    const parsed = addFavoriteSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'itemType must be "page" or "drive", and itemId is required' }, { status: 400 });
     }
-
-    if (itemType !== 'page' && itemType !== 'drive') {
-      return NextResponse.json({ error: 'itemType must be "page" or "drive"' }, { status: 400 });
-    }
+    const { itemType, itemId } = parsed.data;
 
     // One answer for no access and for no such item.
     const actor = actorFromAuth(auth);

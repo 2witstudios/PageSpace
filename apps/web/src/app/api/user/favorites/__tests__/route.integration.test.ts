@@ -58,10 +58,11 @@ beforeEach(async () => {
 });
 
 const page = (title: string, isPrivate = false) => factories.createPage(driveId, { title, type: 'DOCUMENT', isPrivate });
-const add = async (who: Person, itemType: 'page' | 'drive', itemId: string) => {
-  const response = await POST(new Request(URL, { method: 'POST', headers: who.headers, body: JSON.stringify({ itemType, itemId }) }));
+const send = async (who: Person, body: unknown) => {
+  const response = await POST(new Request(URL, { method: 'POST', headers: who.headers, body: JSON.stringify(body) }));
   return { status: response.status, body: (await response.json()) as { error?: string } };
 };
+const add = (who: Person, itemType: 'page' | 'drive', itemId: string) => send(who, { itemType, itemId });
 const listed = async (who: Person) => {
   const response = await GET(new Request(URL, { headers: who.headers }));
   expect(response.status).toBe(200);
@@ -86,6 +87,15 @@ describe('/api/user/favorites — real Postgres', () => {
     expect(await add(outsider, 'drive', driveId)).toEqual(await add(outsider, 'drive', 'no-such-drive'));
     expect((await add(member, 'page', hidden.id)).status).toBe(404);
     expect(await db.select().from(favorites).where(inArray(favorites.userId, [member.id, outsider.id]))).toEqual([]);
+  });
+
+  it('given a request that names no item properly, should refuse it with 400 and add nothing', async () => {
+    const plan = await page('Plan');
+    const itemIds = [undefined, '', 7, [plan.id], { id: plan.id }, 'x'.repeat(300)];
+    for (const body of [...itemIds.map((itemId) => ({ itemType: 'page', itemId })), { itemType: 'folder', itemId: plan.id }, { itemId: plan.id }, null]) {
+      expect([body, (await send(member, body)).status]).toEqual([body, 400]);
+    }
+    expect(await db.select().from(favorites).where(eq(favorites.userId, member.id))).toEqual([]);
   });
 
   it('given a favorite page whose access was removed, should leave it out, renamed or not', async () => {
