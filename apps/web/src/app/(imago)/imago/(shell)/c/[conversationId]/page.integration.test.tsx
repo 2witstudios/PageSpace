@@ -15,6 +15,8 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/imago/lib/auth/get-viewer', () => ({ getViewer }));
 const getHomeDrive = vi.hoisted(() => vi.fn());
 vi.mock('@pagespace/lib/services/drive-service', () => ({ getHomeDrive }));
+const provisionHomeDriveIfNeeded = vi.hoisted(() => vi.fn());
+vi.mock('@pagespace/lib/onboarding/home-drive', () => ({ provisionHomeDriveIfNeeded }));
 vi.mock('@/imago/ui/tools/agents/open-conversation', () => ({ OpenConversation: () => null }));
 
 const { default: ConversationLink } = await import('./page');
@@ -65,6 +67,14 @@ describe('/imago/c/<conversation>', () => {
         { homeDriveId: 'home-1', conversationId: mine, agent: null, otherwise: '/' },
         { homeDriveId: 'home-1', conversationId: agents, agent: { pageId: page.id, driveId: page.driveId }, otherwise: '/' },
       ],
+    });
+    getHomeDrive.mockResolvedValueOnce(null);
+    provisionHomeDriveIfNeeded.mockResolvedValue({ driveId: 'home-new', created: true });
+    assert({
+      given: 'a viewer with no Home drive yet',
+      should: 'give them one and still open the conversation',
+      actual: [await visit(mine), provisionHomeDriveIfNeeded.mock.calls],
+      expected: [{ homeDriveId: 'home-new', conversationId: mine, agent: null, otherwise: '/' }, [[viewer.id]]],
     });
     assert({
       given: 'an id that is missing, somebody else’s, deleted, an API one, or with an agent they can no longer see',

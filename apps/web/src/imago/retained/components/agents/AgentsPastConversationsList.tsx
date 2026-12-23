@@ -12,6 +12,7 @@ import { buildAgentSelectionUrl, type AgentSelection } from '@/imago/retained/li
 import { agentSelectionAddress } from '@/imago/retained/stores/agents/agent-selection-address';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { stillHere } from '@/imago/retained-adapters/still-here';
 import { claimPastConversation } from './claim-past-conversation';
 import { openWithoutSession } from './open-without-session';
 import { resolveNavigationTarget } from './resolveNavigationTarget';
@@ -129,6 +130,7 @@ export default function AgentsPastConversationsList({ driveId }: { driveId?: str
       case 'claimable': {
         if (claimingId) return;
         setClaimingId(target.conversationId);
+        const here = stillHere();
         const outcome = await claimPastConversation({
           conversationId: target.conversationId,
           driveId: target.driveId ?? undefined,
@@ -137,9 +139,9 @@ export default function AgentsPastConversationsList({ driveId }: { driveId?: str
         // The sessions list and the panes read this same shared listing, and
         // neither has seen a session this claim (or another tab's) just made.
         if (outcome.kind === 'opened') void mutate(isAgentWorkspacesKey);
-        // Use Home for this session was asked for from its toast, wherever the viewer is.
-        if (!mounted.current && !useHomeForSession) return;
         setClaimingId(null);
+        // Use Home for this session is pressed in its toast, which outlives the list.
+        if (!here() || (!mounted.current && !useHomeForSession)) return;
         switch (outcome.kind) {
           case 'opened': {
             const opened = { sessionId: outcome.sessionId, conversationId: target.conversationId, agentId: target.agentPageId };

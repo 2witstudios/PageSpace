@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { isPlainId } from '@pagespace/lib/imago/imago-routes';
+import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { getViewer } from '@/imago/lib/auth/get-viewer';
 import { findOwnConversation } from '@/imago/lib/own-conversation';
@@ -24,12 +25,12 @@ export default async function ConversationLink({ params, searchParams }: Props):
   const conversation = await findOwnConversation(viewer.actor, conversationId);
   if (conversation === null) redirect(otherwise);
   const home = await getHomeDrive(viewer.userId);
-  // The index gives such a viewer their Home drive.
-  if (home === null) redirect('/');
+  // No Home yet: give it here, as /imago does, so the link still opens its conversation.
+  const homeDriveId = home?.id ?? (await provisionHomeDriveIfNeeded(viewer.userId)).driveId;
   return (
     <OpenConversation
       key={conversationId}
-      homeDriveId={home.id}
+      homeDriveId={homeDriveId}
       conversationId={conversationId}
       agent={conversation.agent}
       otherwise={otherwise}

@@ -39,6 +39,7 @@ export function ChatHistory({ drawer = false, onPick, scope }: ChatHistoryProps 
   const chatConversationId = useUiState(selectConversation);
   const chatNew = useUiState(selectNew);
   const activeId = shownConversationId({ chatConversationId, chatNew }, conversations?.[0]?.id ?? null);
+  const overriding = useRetainedChatSelection((state) => state.selection !== null);
   // "Search chats" filters what has loaded: the conversations route has no search yet
   // (needs-api — conversation title search).
   const [filter, setFilter] = useSidebarControl(`chat:${chosenAgent?.id ?? 'imago'}:filter`, '');
@@ -86,7 +87,8 @@ export function ChatHistory({ drawer = false, onPick, scope }: ChatHistoryProps 
       {renderChatHistory({
     list,
     scope,
-    activeId,
+    // A conversation opened from the Console is shown over this list's own.
+    activeId: overriding ? null : activeId,
     selectConversation: (conversationId) => { useRetainedChatSelection.getState().select(null); dispatch(transactions.openConversation, conversationId); onPick?.(); },
     startNewChat: () => { useRetainedChatSelection.getState().select(null); dispatch(transactions.startNewChat, undefined); onPick?.(); },
     hide: () => dispatch(transactions.collapseSection, 'chat'),

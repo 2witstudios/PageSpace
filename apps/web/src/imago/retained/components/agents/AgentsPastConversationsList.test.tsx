@@ -125,6 +125,7 @@ afterEach(cleanup);
 beforeEach(() => {
   useRetainedChatSelection.getState().select(null);
   setUiState(createInitialState());
+  window.history.replaceState({}, '', '/');
   vi.clearAllMocks();
   useAgentSurfaceStore.setState({
     driveId: null,
@@ -359,6 +360,38 @@ describe('AgentsPastConversationsList', () => {
     mockToastError.mock.calls[0][1].action.onClick();
 
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith(address));
+    expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
+  });
+
+  test('Use Home for this session, then leaving before it opens, stays where the viewer went', async () => {
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
+    mockPost.mockRejectedValueOnce(new ApiRequestError('Down', 503, { reason: ASSISTANT_DEFAULT_UNAVAILABLE }));
+    renderList();
+    await userEvent.setup().click(await screen.findByText('Global Assistant chat'));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+    cleanup();
+    let land!: (value: unknown) => void;
+    mockPost.mockReturnValue(new Promise((resolve) => (land = resolve)));
+    mockToastError.mock.calls[0][1].action.onClick();
+    window.history.pushState({}, '', '/imago/drive-1/files');
+    land({ session: { workspaceId: 'ses-home' }, conversationId: 'conv-global' });
+
+    await waitFor(() => expect(mockMutate).toHaveBeenCalledWith(isAgentWorkspacesKey));
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
+  });
+
+  test('closing the phone drawer while a row opens leaves the viewer where they are', async () => {
+    dispatch(transactions.openPhoneDrawer, undefined);
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
+    let land!: (value: unknown) => void;
+    mockPost.mockReturnValue(new Promise((resolve) => (land = resolve)));
+    renderList();
+    await userEvent.setup().click(await screen.findByText('Global Assistant chat'));
+    dispatch(transactions.closePhoneDrawer, undefined);
+    land({ session: { workspaceId: 'ses-new' }, conversationId: 'conv-global' });
+
+    await waitFor(() => expect(mockMutate).toHaveBeenCalledWith(isAgentWorkspacesKey));
     expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
   });
 
