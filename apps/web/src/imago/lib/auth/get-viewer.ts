@@ -1,7 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
-// Next's own redirect(): sign-in is outside /imago.
+// Next's own redirect(): sign-in is outside Imago.
 import { redirect } from 'next/navigation';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor, type AccessActor } from '@pagespace/lib/permissions/access-actor';

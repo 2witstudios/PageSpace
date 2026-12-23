@@ -7,7 +7,7 @@ import type { ObjectMenuGroups } from '../../components/object-menu/object-menu-
 export type MessageMenuState = {
   readonly kind: 'channel' | 'dm';
   readonly name: string;
-  /** basePath-relative: Link adds /imago. */
+  /** Imago's own path: Link makes it an address. */
   readonly href: string;
   readonly unreadCount: number;
   /** A new tab shares the session: false in the native app, where it would be Safari, signed out. */

@@ -15,7 +15,7 @@ describe('classifyReportUrl', () => {
     expect(result).toEqual({ kind: 'publish_subdomain', host: 'acme.pagespace.site', url: 'https://acme.pagespace.site/about' });
   });
 
-  it.each(['/docs/api', '/guides/dashboard', '/developers/API/auth'])('accepts an ordinary page named like an app route: %s', (path) => {
+  it.each(['/docs/api', '/guides/dashboard', '/developers/API/auth', '/d/about', '/imago/story'])('accepts an ordinary page named like an app route: %s', (path) => {
     expect(classifyReportUrl(`https://acme.pagespace.site${path}`, HOST)?.kind).toBe('publish_subdomain');
   });
 
@@ -47,6 +47,9 @@ describe('classifyReportUrl', () => {
     ['an IPv6 literal', 'https://[::1]/'],
     ['a single-label host', 'https://localhost/'],
     ['an app path, not published content', 'https://acme.pagespace.site/dashboard/d1/p1'],
+    ['a page’s address in the app', 'https://acme.pagespace.site/d/d1/files/p1'],
+    ['a page’s address in the app behind a double slash', 'https://acme.pagespace.site//d/d1/messages/p1'],
+    ['a page’s earlier address in the app', 'https://acme.pagespace.site/imago/d1/files/p1'],
     ['an API path', 'https://acme.pagespace.site/api/avatar/u1/a.png'],
     ['an API path behind a double slash', 'https://acme.pagespace.site//api/avatar/u1/a.png'],
     ['a storage key anywhere in the path', `https://acme.pagespace.site/q/files/${'a'.repeat(64)}/original`],

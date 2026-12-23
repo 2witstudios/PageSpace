@@ -27,7 +27,7 @@ export default async function ConversationLink({ params, searchParams }: Props):
   if (conversation === null) redirect(otherwise);
   const home = await getHomeDrive(viewer.userId);
   if (home === null) {
-    // No Home yet: give it here, as /imago does, then load the address again in full. The shell
+    // No Home yet: give it here, as /d does, then load the address again in full. The shell
     // around this page was drawn without a Home, and a redirect followed inside Imago keeps it.
     await provisionHomeDriveIfNeeded(viewer.userId);
     return <LoadInFull address={`/c/${encodeURIComponent(conversationId)}${otherwise === '/' ? '' : `?drive=${drive}`}`} />;

@@ -50,6 +50,8 @@ const ALLOWED: readonly (readonly [where: string, why: string])[] = [
   ['apps/web/src/lib/editor/tiptap-mention-config.tsx', STORED],
   ['packages/editor/src/page-mention-node.ts', STORED],
   ['packages/lib/src/publish/neutralize-dashboard-links.ts', STORED],
+  ['packages/lib/src/links/page-address.ts', STORED],
+  ['packages/lib/src/content-safety/reports.ts', 'The app’s own addresses, which no published site serves: a report about one is refused.'],
   ['apps/web/src/lib/ai/skills/bodies/canvas-websites.ts', STORED],
   ['apps/web/src/lib/ai/skills/bodies/website-or-form.ts', STORED],
   ['apps/web/src/lib/ai/core/inline-instructions.ts', STORED],
@@ -71,13 +73,18 @@ const root = path.resolve(__dirname, '../../../../../..');
 /** The old address where a link can start: in a string, or a quote inside markup; alone or after our origin (`${appUrl}`). */
 const OLD_ADDRESS = /(?:^|[\s"'(`])(?:\$\{…\}|https?:\/\/(?!github\.com\/)[^/\s"']+)?\/(?:imago|dashboard|settings)(?=[/?#"'`)\s.,:]|$)/;
 
+/** The same names among the choices of a pattern: `/(?:dashboard|api)/`. */
+const OLD_NAME_IN_GROUP = /\/[+*?]?\((?:\?[:=!])?(?:[^()]*\|)?(?:imago|dashboard|settings)(?=[|)/(])/;
+
+const isOldAddress = (text: string): boolean => OLD_ADDRESS.test(text) || OLD_NAME_IN_GROUP.test(text);
+
 const sources = (): readonly string[] =>
   execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'apps', 'packages'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     .split('\n')
     .filter((file) => /\.(?:tsx?|mts|cts|html)$/.test(file) && !/\.(?:test|spec)\.[a-z]+$|__tests__\/|\.d\.ts$|^apps\/e2e\/|test-support\//.test(file));
 
 const oldAddressesIn = (file: string, source: string): string[] => {
-  if (file.endsWith('.html')) return source.split('\n').filter((line) => OLD_ADDRESS.test(line)).map((line) => line.trim());
+  if (file.endsWith('.html')) return source.split('\n').filter(isOldAddress).map((line) => line.trim());
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isImportTypeNode(node)) return;
@@ -88,7 +95,7 @@ const oldAddressesIn = (file: string, source: string): string[] => {
         : ts.isRegularExpressionLiteral(node)
           ? node.text.replaceAll('\\/', '/').replace(/^\/\^?/, '')
           : null;
-    if (text !== null && OLD_ADDRESS.test(text)) found.push(text);
+    if (text !== null && isOldAddress(text)) found.push(text);
     ts.forEachChild(node, visit);
   };
   visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false));
@@ -97,7 +104,7 @@ const oldAddressesIn = (file: string, source: string): string[] => {
 
 const findings = sources().flatMap((file) => {
   const source = readFileSync(path.join(root, file), 'utf8');
-  if (!/\/(?:imago|dashboard|settings)|\\\/(?:imago|dashboard|settings)/.test(source)) return [];
+  if (!/[/|(:](?:imago|dashboard|settings)/.test(source)) return [];
   return oldAddressesIn(file, source).map((address) => ({ file, address }));
 });
 
@@ -122,6 +129,8 @@ describe('the reader', () => {
     ['a link in markup', "const html = '<a href=\"/settings/plan\">';", 1],
     ['the bare address', "go('/imago')", 1],
     ['a pattern', 'const p = /^\\/dashboard\\//;', 1],
+    ['a choice in a pattern', 'const p = /^\\/+(?:api|dashboard)(?:\\/|$)/i;', 1],
+    ['a choice in a pattern’s source', "new RegExp('\\\\/(?:dashboard(?=\\\\/)|d)')", 1],
     ['an import', "import x from '/imago/x';", 0],
     ['a module path', "import('@/imago/ui/x')", 0],
     ['an org’s own settings, another site’s', 'go(`/orgs/${id}/settings/x`, "https://github.com/settings/apps")', 0],
