@@ -39,6 +39,16 @@ describe('lastRunLabel() and lastRunTone()', () => {
   });
 });
 
+test('lastRunLabel() and lastRunTone() of a run its wallet could not pay for', () => {
+  const skipped = { ...run('cancelled'), error: 'AI credit gate denied: source_refused (drive_wallet_empty)' };
+  assert({
+    given: 'a cancelled run whose error records why its wallet could not pay',
+    should: 'read Skipped, in the neutral colour',
+    actual: [lastRunLabel(skipped), lastRunTone(skipped)],
+    expected: ['Skipped', 'neutral'],
+  });
+});
+
 describe('relativeRunText()', () => {
   const now = new Date('2026-10-12T12:00:00.000Z');
 
