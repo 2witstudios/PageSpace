@@ -1,3 +1,4 @@
+import { INVITE_ERROR_PARAM } from '@/lib/auth/invite-error';
 import type { Section, Stage } from '../stage/stage';
 
 const scopedSections = ['chat', 'files', 'messages', 'tasks', 'calendar', 'agents', 'activity'] as const;
@@ -16,9 +17,10 @@ export const scopeDriveOf = (stage: Stage): string | null =>
   stage.scopeDriveId === undefined ? stage.driveId : stage.scopeDriveId;
 
 export const addressWithSearch = (pathname: string, search: string): string => {
-  // Close Page's one-time marker never belongs to the browser's saved tab address or scope.
+  // One-time markers (Close Page's, and why an invite failed) never belong to a saved tab address or scope.
   const params = new URLSearchParams(search);
   params.delete(CLOSE_PAGE_INTENT);
+  params.delete(INVITE_ERROR_PARAM);
   const query = params.toString();
   return query === '' ? pathname : `${pathname}?${query}`;
 };
