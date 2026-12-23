@@ -51,7 +51,7 @@ const ALLOWED: readonly (readonly [where: string, why: string])[] = [
   ['packages/editor/src/page-mention-node.ts', STORED],
   ['packages/lib/src/publish/neutralize-dashboard-links.ts', STORED],
   ['packages/lib/src/links/page-address.ts', STORED],
-  ['packages/lib/src/content-safety/reports.ts', 'The app’s own addresses, which no published site serves: a report about one is refused.'],
+  ['packages/lib/src/content-safety/reports.ts', 'The app’s own addresses. A report about one is refused before any lookup.'],
   ['apps/web/src/lib/ai/skills/bodies/canvas-websites.ts', STORED],
   ['apps/web/src/lib/ai/skills/bodies/website-or-form.ts', STORED],
   ['apps/web/src/lib/ai/core/inline-instructions.ts', STORED],

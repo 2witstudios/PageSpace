@@ -1,3 +1,2 @@
 - **PageSpace has shorter addresses.** Home is now `/d`, a drive is `/d/<drive>`, and your account, messages and organizations are at `/account`, `/dm` and `/orgs`. Old `/imago`, `/dashboard` and `/settings` links, including those in bookmarks and past emails, open the same screen at its new address.
 - **Self-hosted servers: `IMAGO_ENABLED` no longer does anything.** `false` no longer keeps a server on the classic interface. Read `infrastructure/UPGRADE.md` before you upgrade a server that was using it.
-- **The desktop app returns to where you were after you sign in.** If your session ends while a page is open, signing in again opens that page instead of your home screen.
