@@ -312,7 +312,7 @@ describe('TenantLifecycle', () => {
     test('given a failed migration, should recreate nothing and record why', async () => {
       const { deps, seen, upgrade } = runUpgrade((action) =>
         action === MIGRATE ? { 
-          stdout: "Applying: abc12345... (1766000000000)\nerror: duplicate\n code: '23505',\n detail: 'Key (email)=(person@example.com) is duplicated.',\n constraint: 'users_email_unique'",
+          stdout: "Applying: abc12345... (1766000000000)\nError: Gave up waiting for the migration lock \"pagespace-migrations\" after 600 s\nerror: duplicate\n code: '23505',\n detail: 'Key (email)=(person@example.com) is duplicated.',\n constraint: 'users_email_unique'",
           stderr: 'exited with code 1',
           exitCode: 1,
         } : OK
@@ -330,6 +330,7 @@ describe('TenantLifecycle', () => {
       const { message } = error as UpgradeError
       expect(message).toContain('abc12345')
       expect(message).toContain("code: '23505'; constraint: 'users_email_unique'")
+      expect(message).toContain('Gave up waiting for the migration lock "pagespace-migrations" after 600 s')
       expect(message).not.toContain('person@example.com')
     })
 

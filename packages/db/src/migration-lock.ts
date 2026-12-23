@@ -1,5 +1,15 @@
 import type { Pool, PoolClient } from 'pg';
 
+const LOCK_NAME = 'pagespace-migrations';
+
+/**
+ * Real deploys migrate in about 3 minutes. scripts/deploy/run-fly-migration.sh gives up after 15, so
+ * this has to be shorter for its message to be seen.
+ */
+const MAX_WAIT_MS = 10 * 60_000;
+
+const LOCK_NOT_AVAILABLE = '55P03';
+
 /**
  * Runs `work` while no other migration run uses the same database (IMX-3.24): for example
  * `tenant-stack.sh upgrade` beside the control plane, or an upgrade repeated while the first one still
@@ -9,22 +19,34 @@ import type { Pool, PoolClient } from 'pg';
  * with the same SQL share one, so a run cannot tell half-way which of them another run applied.
  *
  * `work` must do everything on the client it is given. That connection holds the lock, so if it drops,
- * the work stops with it, and a crash never leaves the lock behind.
+ * the work stops with it, and a crash never leaves the lock behind. It has to be a direct connection:
+ * a transaction pooler would hand the lock's session to someone else.
  */
 export async function withMigrationLock<T>(
   pool: Pick<Pool, 'connect'>,
   log: (message: string) => void,
   work: (client: PoolClient) => Promise<T>,
+  maxWaitMs = MAX_WAIT_MS,
 ): Promise<T> {
   const client = await pool.connect();
   // Without a listener a dropped connection ends the process before the failed query is reported
   client.on('error', () => {});
   try {
-    const key = `hashtext('pagespace-migrations')`;
+    const key = `hashtext('${LOCK_NAME}')`;
     const { rows } = await client.query<{ acquired: boolean }>(`SELECT pg_try_advisory_lock(${key}) AS acquired`);
     if (!rows[0]?.acquired) {
       log('Another migration run is using this database, waiting for it...');
-      await client.query(`SELECT pg_advisory_lock(${key})`);
+      await client.query(`SET lock_timeout = ${maxWaitMs}`);
+      try {
+        await client.query(`SELECT pg_advisory_lock(${key})`);
+      } catch (error) {
+        if ((error as { code?: string }).code !== LOCK_NOT_AVAILABLE) throw error;
+        throw new Error(
+          `Gave up waiting for the migration lock "${LOCK_NAME}" after ${maxWaitMs / 1000} s: another migration ` +
+          'run on this database still holds it. This step changed nothing. Run it again once that one has ended.',
+        );
+      }
+      await client.query('RESET lock_timeout'); // the migrations themselves run without one
     }
     return await work(client);
   } finally {

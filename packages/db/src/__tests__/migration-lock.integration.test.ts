@@ -4,9 +4,12 @@
  *
  * Uses its own journal and tables, so it needs any Postgres, migrated or not.
  */
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 import { withMigrationLock } from '../migration-lock';
 import { runMigrations } from '../migration-runner';
 import { requireDbUrl } from '../test/require-db';
@@ -64,6 +67,61 @@ describe.skipIf(!url)('two migration runs at the same time', () => {
     await Promise.all(runs.map((r) => r.done));
 
     expect(runs.flatMap((r) => r.log).join('\n')).toContain('Another migration run is using this database, waiting for it');
+  });
+
+  it('should give up after the time limit, naming the lock, and change nothing', async () => {
+    const holder = new Pool({ connectionString: url, max: 1 });
+    const waiter = new Pool({ connectionString: url, max: 1 });
+    pools.push(holder, waiter);
+    const work = vi.fn();
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => { finish = resolve; });
+    const started = vi.fn();
+    const holding = withMigrationLock(holder, () => {}, () => { started(); return finished; });
+    await vi.waitFor(() => expect(started).toHaveBeenCalled(), { interval: 5 });
+
+    await expect(withMigrationLock(waiter, () => {}, work, 100))
+      .rejects.toThrow(/Gave up waiting for the migration lock "pagespace-migrations" after 0.1 s/);
+    expect(work).not.toHaveBeenCalled();
+
+    finish();
+    await holding;
+  });
+
+  it('should not leave its waiting limit on for the migrations themselves', async () => {
+    const lockTimeout = async (client: PoolClient) => (await client.query('SHOW lock_timeout')).rows[0].lock_timeout;
+    const [a, b] = [new Pool({ connectionString: url, max: 1 }), new Pool({ connectionString: url, max: 1 })];
+    pools.push(a, b);
+
+    const seen = await Promise.all([a, b].map((pool) => withMigrationLock(pool, () => {}, lockTimeout)));
+
+    expect(seen).toEqual(['0', '0']);
+  });
+
+  it('should let the waiting run take over when the process of the other one is killed', async () => {
+    const lockModule = fileURLToPath(new URL('../migration-lock.ts', import.meta.url));
+    const script = `
+      const { Pool } = require('pg');
+      const { withMigrationLock } = require(${JSON.stringify(lockModule)});
+      withMigrationLock(new Pool({ connectionString: process.env.DATABASE_URL }), () => {}, async () => {
+        console.log('holding');
+        await new Promise((resolve) => setTimeout(resolve, 60_000));
+      });`;
+    const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=commonjs', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+      await Promise.race([
+        once(child.stdout, 'data'),
+        once(child, 'exit').then(() => { throw new Error('the holding process ended early'); }),
+      ]);
+      const second = run();
+      await vi.waitFor(() => expect(second.log.join()).toContain('waiting for it'), { interval: 5 });
+      child.kill('SIGKILL');
+      await second.done;
+    } finally {
+      child.kill('SIGKILL');
+    }
+
+    expect(await applied()).toEqual([2, 2, 3]);
   });
 
   it('should let the waiting run take over when the other one fails', async () => {
