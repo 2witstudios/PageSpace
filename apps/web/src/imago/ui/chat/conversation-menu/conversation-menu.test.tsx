@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ObjectMenu } from '../../components/object-menu/object-menu';
+import { createInitialState } from '../../store/state';
+import { getUiState, setUiState } from '../../store/store';
 
 const state = vi.hoisted(() => ({
   client: { apiFetch: vi.fn(async () => ({})) },
@@ -44,6 +46,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   state.selection = null;
+  setUiState(createInitialState());
 });
 
 describe('useConversationMenu() (IMX-6.5)', () => {
@@ -86,6 +89,19 @@ describe('useConversationMenu() (IMX-6.5)', () => {
     const view = await choose('Delete', { activeId: 'c1' });
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     view.rerender(<Harness activeId="c3" />);
+    answer({});
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith('Chat deleted.'));
+    expect(state.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('leaves alone a chat picked after its list was closed', async () => {
+    let answer = (_: object) => {};
+    state.client.apiFetch.mockReturnValueOnce(new Promise<object>((resolve) => { answer = resolve; }));
+    const view = await choose('Delete', { activeId: 'c1' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    view.unmount();
+    const { resources } = getUiState();
+    setUiState({ ...getUiState(), resources: { ...resources, chatConversationId: 'c3' } });
     answer({});
     await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith('Chat deleted.'));
     expect(state.dispatch).not.toHaveBeenCalled();
