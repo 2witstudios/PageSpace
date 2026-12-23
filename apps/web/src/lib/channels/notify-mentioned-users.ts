@@ -1,4 +1,5 @@
 import { expandMentionsToUserIds } from './expand-group-mentions';
+import { getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 import { createMentionNotification } from '@pagespace/lib/notifications/notifications';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 
@@ -17,18 +18,23 @@ export async function notifyMentionedUsers(opts: {
     const candidates = mentionedIds.filter((id) => id !== triggeredByUserId);
     if (candidates.length === 0) return;
 
-    // createMentionNotification leaves out anyone who cannot open the page
+    // Who may be notified is an audience question about third parties, not an access decision for a caller.
+    const viewers = await getUsersWhoCanViewPage(pageId, candidates);
+    const viewChecks = candidates.map((id) => ({ id, canView: viewers.has(id) }));
+
     await Promise.all(
-      candidates.map((id) =>
-        createMentionNotification(
-          id,
-          pageId,
-          triggeredByUserId,
-          mentionerNameOverride ? { mentionerNameOverride } : undefined
-        ).catch((err) =>
-          logger.error('Failed to send agent mention notification', err as Error)
+      viewChecks
+        .filter((e) => e.canView)
+        .map((e) =>
+          createMentionNotification(
+            e.id,
+            pageId,
+            triggeredByUserId,
+            mentionerNameOverride ? { mentionerNameOverride } : undefined
+          ).catch((err) =>
+            logger.error('Failed to send agent mention notification', err as Error)
+          )
         )
-      )
     );
   } catch (err) {
     logger.error('Failed to resolve agent mention targets', err as Error);

@@ -82,6 +82,8 @@ import { actorFromAuth } from '../../auth/request-actor';
  */
 import { ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
 import { userMessageSaveRefusal, userMessageSource } from './user-message-save-refusal';
+// Mention-notification RECIPIENTS are an audience (third parties), so they resolve through getUsersWhoCanViewPage.
+import { getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { createAIProvider, updateUserProviderSettings, createProviderErrorResponse, isProviderError, type ProviderRequest } from '@/lib/ai/core/provider-factory';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
@@ -1120,15 +1122,19 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         } });
 
         // Fire mention notifications for @user, @everyone, @role mentions in AI chat pages.
-        // createMentionNotification leaves out anyone who cannot open the page.
+        // Gate each recipient on view permission to prevent leaking page metadata.
         if (page?.driveId) {
           expandMentionsToUserIds(messageContent, page.driveId)
             .then(async (notifyIds) => {
+              const candidates = notifyIds.filter((id) => id !== userId);
+              if (candidates.length === 0) return;
+              const viewers = await getUsersWhoCanViewPage(chatId!, candidates);
+              const viewChecks = candidates.map((id) => ({ id, canView: viewers.has(id) }));
               await Promise.allSettled(
-                notifyIds
-                  .filter((id) => id !== userId)
-                  .map((id) =>
-                    createMentionNotification(id, chatId!, userId!).catch((err) =>
+                viewChecks
+                  .filter((e) => e.canView)
+                  .map((e) =>
+                    createMentionNotification(e.id, chatId!, userId!).catch((err) =>
                       loggers.ai.error('AI Chat: Failed to send mention notification', err as Error)
                     )
                   )
