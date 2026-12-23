@@ -68,13 +68,13 @@ describe('/imago/c/<conversation>', () => {
         { homeDriveId: 'home-1', conversationId: agents, agent: { pageId: page.id, driveId: page.driveId }, otherwise: '/' },
       ],
     });
-    getHomeDrive.mockResolvedValueOnce(null);
+    getHomeDrive.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
     provisionHomeDriveIfNeeded.mockResolvedValue({ driveId: 'home-new', created: true });
     assert({
       given: 'a viewer with no Home drive yet',
-      should: 'give them one and still open the conversation',
-      actual: [await visit(mine), provisionHomeDriveIfNeeded.mock.calls],
-      expected: [{ homeDriveId: 'home-new', conversationId: mine, agent: null, otherwise: '/' }, [[viewer.id]]],
+      should: 'give them one and ask for the same address again, so the shell has it too',
+      actual: [await visit(mine), await visit(mine, 'drive-1'), provisionHomeDriveIfNeeded.mock.calls],
+      expected: [`/imago/c/${mine}`, `/imago/c/${mine}?drive=drive-1`, [[viewer.id], [viewer.id]]],
     });
     assert({
       given: 'an id that is missing, somebody else’s, deleted, an API one, or with an agent they can no longer see',

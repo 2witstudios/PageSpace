@@ -25,12 +25,16 @@ export default async function ConversationLink({ params, searchParams }: Props):
   const conversation = await findOwnConversation(viewer.actor, conversationId);
   if (conversation === null) redirect(otherwise);
   const home = await getHomeDrive(viewer.userId);
-  // No Home yet: give it here, as /imago does, so the link still opens its conversation.
-  const homeDriveId = home?.id ?? (await provisionHomeDriveIfNeeded(viewer.userId)).driveId;
+  if (home === null) {
+    // No Home yet: give it here, as /imago does, then ask again, so the shell around this page,
+    // which was drawn without a Home, has it too.
+    await provisionHomeDriveIfNeeded(viewer.userId);
+    redirect(`/c/${encodeURIComponent(conversationId)}${otherwise === '/' ? '' : `?drive=${drive}`}`);
+  }
   return (
     <OpenConversation
       key={conversationId}
-      homeDriveId={homeDriveId}
+      homeDriveId={home.id}
       conversationId={conversationId}
       agent={conversation.agent}
       otherwise={otherwise}

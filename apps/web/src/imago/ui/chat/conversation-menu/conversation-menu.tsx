@@ -36,14 +36,14 @@ export type ConversationMenu = {
 
 /**
  * Rename and Delete for the chat agent's conversations (IMX-6.5): Rename asks for the title,
- * Delete asks to confirm. Either refreshes the history; deleting the chat on screen opens a new one.
+ * Delete asks to confirm. Either refreshes the history; deleting the pane's chat opens a new one.
  */
 export function useConversationMenu({
   agentId,
   activeId,
 }: {
   readonly agentId: string | null;
-  /** The chat the pane shows, if any. */
+  /** The pane's own chat, if any; a conversation from the Console may be shown over it. */
   readonly activeId: string | null;
 }): ConversationMenu {
   const client = useApiClient();
@@ -68,10 +68,11 @@ export function useConversationMenu({
     if (agentId === null) return;
     try {
       await deleteConversation(client, agentId, conversation.id);
-      if (conversation.id === activeId) {
-        useRetainedChatSelection.getState().select(null);
-        dispatch(transactions.startNewChat, undefined);
-      }
+      // A conversation opened from the Console may be shown over the pane's own chat: only
+      // deleting that one takes it away.
+      const { selection, select } = useRetainedChatSelection.getState();
+      if (selection?.conversationId === conversation.id) select(null);
+      if (conversation.id === activeId) dispatch(transactions.startNewChat, undefined);
       await revalidate();
       toast.success('Chat deleted.');
     } catch {
