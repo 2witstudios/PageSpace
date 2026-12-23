@@ -17,7 +17,9 @@ export type Banner = {
 export const bannerPriority = {
   offline: 90,
   conflict: 80,
+  // Never both: a person verifies an email, an agent gets claimed.
   verifyEmail: 60,
+  agentFunding: 60,
 } as const;
 
 /**
