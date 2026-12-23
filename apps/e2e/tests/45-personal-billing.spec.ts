@@ -101,10 +101,13 @@ for (const { surface, accountPath, origin } of [
   { surface: 'Classic', accountPath: '/settings', origin: CLASSIC_ORIGIN },
   { surface: 'Imago', accountPath: '/account', origin: IMAGO_ORIGIN },
 ]) test.describe(surface, () => {
-  // Where Imago is served, classic's /settings redirects to it (IMX-4.5).
+  // Only the classic server still answers /settings itself (IMX-4.1).
   test.use({ baseURL: origin });
   const planPath = `${accountPath}/plan`;
   const usagePath = `${accountPath}/usage`;
+  // Stripe sends both back to Imago, a checkout that classic started included.
+  const planReturnPath = '/account/plan';
+  const usageReturnPath = '/account/usage';
 
   test(`${surface} stays signed in through a Free-to-Pro purchase and can cancel and resume renewal`, async ({ baseURL, buyer, eventIds, page, request }) => {
     test.setTimeout(90_000);
@@ -334,7 +337,7 @@ for (const { surface, accountPath, origin } of [
 
     // The hosted page initiates the navigation, just as Stripe does after payment.
     await page.evaluate((returnUrl: string) => { window.location.assign(returnUrl); }, session.success_url);
-    await expect(page).toHaveURL(new URL(`${usagePath}?credits=pending`, baseURL).href);
+    await expect(page).toHaveURL(new URL(`${usageReturnPath}?credits=pending`, baseURL).href);
     await expect(page.getByText(/Credits appear after payment is confirmed/)).toBeVisible();
     const visibleBalance = JSON.parse((await browserGet(page, '/api/credits')).body);
     expect(visibleBalance).toMatchObject({ subscriptionTier: 'free', topup: { remaining: before + paidCents } });
@@ -351,8 +354,8 @@ for (const { surface, accountPath, origin } of [
     const topupBefore = (await getBalance(buyer.id))?.topupRemainingCents ?? 0;
 
     for (const { flow, path, query } of [
-      { flow: 'plan', path: planPath, query: 'checkout' },
-      { flow: 'credits', path: usagePath, query: 'credits' },
+      { flow: 'plan', path: planReturnPath, query: 'checkout' },
+      { flow: 'credits', path: usageReturnPath, query: 'credits' },
     ]) {
       for (const state of ['failed', 'pending']) {
         const returnUrl = new URL('/api/stripe/return', baseURL);
