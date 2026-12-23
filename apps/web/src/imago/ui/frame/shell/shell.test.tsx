@@ -1053,9 +1053,9 @@ describe('Shell', () => {
     fetching.mockRestore();
     assert({
       given: 'a drive tool open when realtime says the viewer was removed from the drive',
-      should: 'have joined the drive’s room to hear it, and go to the root',
+      should: 'have joined the drive’s room to hear it, and go to the Home drive, which keeps the shell and its messages up',
       actual: [joined, replace.mock.calls],
-      expected: [true, [['/']]],
+      expected: [true, [['/home-1?scope=all']]],
     });
   });
 });

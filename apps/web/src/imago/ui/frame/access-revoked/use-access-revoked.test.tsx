@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 import { act, createElement as h, type ReactElement } from 'react';
 import useSWR, { SWRConfig } from 'swr';
+import useSWRInfinite from 'swr/infinite';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { ApiError } from '@/imago/api/errors';
 import { signalAccess } from '@/imago/lib/access-signals';
 import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { fakeRealtime } from '../../test-support/fake-realtime';
+import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
+import { createInitialState } from '../../store/state';
+import { getUiState, setUiState } from '../../store/store';
+import { dispatch, transactions } from '../../store/transactions';
 import { mount, unmountAll } from '../../test-support/dom';
 import { stageFor } from '../stage/stage';
 
@@ -77,10 +82,17 @@ const open = async (pathname: string, views: readonly string[] = ['page-1']) => 
     useAccessRevoked(stage, 'home-1');
     return null;
   };
+  // The lists that cross drives or page through the server, as the chat column and Tasks read them.
+  const reads = { conversations: 0, tasks: 0 };
+  const Lists = () => {
+    useSWRInfinite((page: number) => (page === 0 ? ['imago:agent-conversations', 'agent-1', page] : null), async () => ++reads.conversations);
+    useSWR(['imago:drive-tasks', { driveId: null }, 'first'], async () => ++reads.tasks);
+    return null;
+  };
   const paths = [...lists, ...views.map((id) => `/api/pages/${id}`)];
   mount(
     h(SWRConfig, { value: { provider: () => new Map(), use: [trackOpenPages], fetcher: seams.apiFetch, dedupingInterval: 0, shouldRetryOnError: false } },
-      h(RealtimeProvider, { client: realtime.client, children: [h(Probe, { key: 'shell' }), ...paths.map((path) => h(View, { path, key: path }))] })),
+      h(RealtimeProvider, { client: realtime.client, children: [h(Probe, { key: 'shell' }), h(Lists, { key: 'lists' }), ...paths.map((path) => h(View, { path, key: path }))] })),
   );
   await settle();
   server.asked = [];
@@ -89,7 +101,7 @@ const open = async (pathname: string, views: readonly string[] = ['page-1']) => 
     await settle();
   };
   const rooms = () => realtime.live().flatMap((socket) => socket.emitted).map(([event, id]) => `${String(event)} ${String(id)}`);
-  return { revoke, realtime, rooms, shown: (path: string) => seen[path] };
+  return { revoke, realtime, rooms, reads, shown: (path: string) => seen[path] };
 };
 
 const type = (pageId: string, content: string) => {
@@ -104,6 +116,9 @@ const places = () => seams.replace.mock.calls.map(([href]) => href);
 const removed = (room: string, metadata: object) => ({ room, reason: 'member_removed', metadata });
 const pageRevoked = (room = 'page-1', pageId = 'page-1') => ({ room, reason: 'permission_revoked', metadata: { pageId } });
 
+/** Inside the shell. The bare root is not: going there takes the shell down, and every message with it. */
+const HOME_ADDRESS = '/home-1?scope=all';
+
 const LOST_LAUNCH = 'You no longer have access to “Launch”';
 const LOST_PLAN = 'You no longer have access to “Plan”';
 
@@ -112,6 +127,8 @@ beforeEach(() => {
   seams.apiFetch.mockImplementation(answer);
   Object.assign(server, { drives: [HOME, LAUNCH], pages: PAGES, failure: null, asked: [] });
   useDocumentManagerStore.getState().clearAllDocuments();
+  setUiState(createInitialState());
+  useRetainedChatSelection.getState().select(null);
 });
 afterEach(unmountAll);
 
@@ -136,9 +153,9 @@ describe('useAccessRevoked()', () => {
     );
     assert({
       given: 'one event per room for a drive the viewer was removed from',
-      should: 'say so once, naming the drive, go to the root once, and drop it from the list and the screen',
+      should: 'say so once, naming the drive, go to the Home drive once, and drop it from the list and the screen',
       actual: [messages(), places(), view.shown('/api/drives'), view.shown('/api/pages/page-1')],
-      expected: [[LOST_LAUNCH], ['/'], [HOME], undefined],
+      expected: [[LOST_LAUNCH], [HOME_ADDRESS], [HOME], undefined],
     });
     await view.revoke(removed('session:w1', { driveId: 'drive-1' }));
     assert({
@@ -157,7 +174,7 @@ describe('useAccessRevoked()', () => {
       given: 'a removal that names only a page',
       should: 'treat it as losing the drive that page is in',
       actual: [messages(), places()],
-      expected: [[LOST_LAUNCH], ['/']],
+      expected: [[LOST_LAUNCH], [HOME_ADDRESS]],
     });
   });
 
@@ -211,9 +228,9 @@ describe('useAccessRevoked()', () => {
     await view.revoke(pageRevoked());
     assert({
       given: 'a page grant that was also the viewer’s way in to the drive',
-      should: 'go to the root, not to a drive they cannot open',
+      should: 'go to the Home drive, not to a drive they cannot open',
       actual: [messages(), places()],
-      expected: [[LOST_LAUNCH], ['/']],
+      expected: [[LOST_LAUNCH], [HOME_ADDRESS]],
     });
   });
 
@@ -348,7 +365,7 @@ describe('useAccessRevoked()', () => {
       given: 'a drive taken away while the connection was down',
       should: 'find it on reconnecting',
       actual: [messages(), places()],
-      expected: [[LOST_LAUNCH], ['/']],
+      expected: [[LOST_LAUNCH], [HOME_ADDRESS]],
     });
   });
 
@@ -386,6 +403,57 @@ describe('useAccessRevoked()', () => {
       should: 'say so, clear its messages, and keep the page and the other conversation',
       actual: [messages(), messagesOf('c1'), messagesOf('c2'), places()],
       expected: [['This conversation is no longer shared with you'], 0, 1, []],
+    });
+  });
+
+  test('the unshared conversation open in the chat column', async () => {
+    const column = () => {
+      const { chatConversationId, chatNew } = getUiState().resources;
+      return { chatConversationId, chatNew, selected: useRetainedChatSelection.getState().selection?.conversationId ?? null };
+    };
+    const select = (conversationId: string) =>
+      useRetainedChatSelection.getState().select({ sessionId: null, conversationId, agentId: 'agent-1', driveId: 'drive-1', isReadOnly: true });
+    const view = await open('/drive-1/files/page-1');
+    act(() => { dispatch(transactions.openConversation, 'c2'); select('c2'); });
+    await view.revoke({ room: 'conv:c1', reason: 'conversation_unshared' });
+    assert({
+      given: 'another conversation unshared',
+      should: 'leave the column where it is, and read the conversation lists again',
+      actual: [column(), view.reads.conversations],
+      expected: [{ chatConversationId: 'c2', chatNew: false, selected: 'c2' }, 2],
+    });
+    await view.revoke({ room: 'conv:c2', reason: 'conversation_unshared' });
+    assert({
+      given: 'the conversation in the column unshared',
+      should: 'open a new chat, so the next message is not sent to it',
+      actual: column(),
+      expected: { chatConversationId: null, chatNew: true, selected: null },
+    });
+  });
+
+  test('a lost drive in the chat column and the lists that cross drives', async () => {
+    const view = await open('/drive-1/files/page-1');
+    act(() => useRetainedChatSelection.getState().select({ sessionId: 's1', conversationId: 'c1', agentId: 'agent-1', driveId: 'drive-1', isReadOnly: false }));
+    takeDrive('drive-1');
+    await view.revoke(removed('drive:drive-1', { driveId: 'drive-1' }));
+    assert({
+      given: 'a chat of the lost drive in the column',
+      should: 'let go of it, and ask again for the conversations (whose refusal drops the agent) and everyone’s tasks',
+      actual: [useRetainedChatSelection.getState().selection, view.reads],
+      expected: [null, { conversations: 2, tasks: 2 }],
+    });
+  });
+
+  test('a lost agent page in the chat column', async () => {
+    const view = await open('/drive-1/files/page-1');
+    act(() => useRetainedChatSelection.getState().select({ sessionId: null, conversationId: 'c1', agentId: 'page-1', driveId: 'drive-1', isReadOnly: false }));
+    takePage('page-1');
+    await view.revoke(pageRevoked());
+    assert({
+      given: 'a chat with the agent whose page was lost',
+      should: 'let go of it, and ask again for the conversations',
+      actual: [useRetainedChatSelection.getState().selection, view.reads.conversations],
+      expected: [null, 2],
     });
   });
 

@@ -10,13 +10,17 @@ import { PAGE_ACTIVITY_ROOM, useDriveRoom, useReconnect, useRooms, useSocketEven
 import { copyText } from '@/imago/retained/components/ai/shared/chat/copy-text';
 import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useRetainedChatSelection, type RetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import { useRouter } from '@/imago/routing/navigation';
 import { conversationRoom } from '@pagespace/lib/realtime/rooms';
+import { getUiState } from '../../store/store';
+import { dispatch, transactions } from '../../store/transactions';
 import { permissionsPath } from '../../files/document-edit/document-api';
 import { FAVORITES } from '../../files/favorites/favorites';
 import { pageKey } from '../../files/page-object/page-object';
 import { RECENTS } from '../../files/recents/recents';
 import { DRIVES } from '../drives/drives';
+import { withAllDrives } from '../drives/section-scope';
 import type { Stage } from '../stage/stage';
 import { sectionPath } from '../tabs/tabs-model';
 import { useOpenPageIds } from './open-pages';
@@ -48,9 +52,15 @@ const isAbout = (key: Arguments, id: string): boolean => {
   return Array.isArray(key) && key.some((part: unknown) => part === id || (typeof part === 'string' && isAbout(part, id)));
 };
 
+const MIXED_LISTS: ReadonlySet<unknown> = new Set(['imago:channels', 'imago:drive-tasks', 'imago:task-view-counts']);
+
 /** Lists that name pages of every drive. */
 const isMixedList = (key: Arguments): boolean =>
-  key === FAVORITES || key === RECENTS || (Array.isArray(key) && key[0] === 'imago:channels');
+  key === FAVORITES || key === RECENTS || (Array.isArray(key) && MIXED_LISTS.has(key[0]));
+
+/** An agent's conversations, loaded page by page: SWR keeps such a list under its own key, which a filter never sees. */
+const isConversationList = (cacheKey: string): boolean =>
+  cacheKey.startsWith('$inf$') && cacheKey.includes('"imago:agent-conversations"');
 
 /**
  * Whether the server refused the page itself. A refusal with a code asks something of the viewer
@@ -58,6 +68,14 @@ const isMixedList = (key: Arguments): boolean =>
  */
 const isRefusal = (error: unknown): error is ApiError =>
   error instanceof ApiError && error.code === null && (error.status === 403 || error.status === 404);
+
+/**
+ * Where someone goes when the drive they were in is gone: Home, the address the root redirects to.
+ * Not the root itself, which is outside the shell's layout: going there takes the shell down, and
+ * with it the messages, the only copy of any unsaved text among them.
+ */
+const homeAddress = (homeDriveId: string | null): string =>
+  homeDriveId === null ? '/' : withAllDrives(`/${encodeURIComponent(homeDriveId)}`, true);
 
 /** Says that a page's text was not saved, and stays until it is dismissed or the text is copied. */
 const sayUnsaved = (pageId: string, name: string | null, text: string | null, why?: string) => {
@@ -125,6 +143,16 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
     lostSinceConnect.current = true;
   };
 
+  /**
+   * Lets go of the chat in Imago's column if it is one of the lost ones, and reads the conversation
+   * lists again. A chosen agent goes with them: the chat pane drops the one whose list is refused.
+   */
+  const releaseChats = (isLost: (chat: RetainedChatSelection) => boolean) => {
+    const { selection, select } = useRetainedChatSelection.getState();
+    if (selection !== null && isLost(selection)) select(null);
+    for (const key of [...cache.keys()]) if (isConversationList(key)) void mutate(key);
+  };
+
   /** One question at a time per drive or page: the events for its other rooms join the one being asked. */
   const once = (id: string, ask: () => Promise<void>): Promise<void> => {
     const asked = checking.current.get(id);
@@ -151,12 +179,14 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
     for (const pageId of new Set([...latest.current.openPageIds, ...unsavedPageIds()])) {
       if (driveOf(pageId) === driveId) releaseDocument(pageId);
     }
-    if (latest.current.stage.driveId === driveId) router.replace('/');
+    const { stage: open, homeDriveId: home } = latest.current;
+    if (open.driveId === driveId) router.replace(homeAddress(home));
     void mutate(
       (key) => key !== DRIVES && (isAbout(key, driveId) || (typeof key === 'string' && textOf(loaded(key), 'driveId') === driveId)),
       undefined,
     );
     void mutate(isMixedList);
+    releaseChats((chat) => chat.driveId === driveId);
     useDriveStore.getState().removeDrive(driveId);
   };
 
@@ -183,6 +213,7 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
     void mutate((key) => isAbout(key, pageId), undefined);
     // No page event follows a revoked grant, so the lists that name the page are asked for again.
     void mutate((key) => isMixedList(key) || (driveId !== null && !isAbout(key, pageId) && isAbout(key, driveId)));
+    releaseChats((chat) => chat.agentId === pageId);
   };
 
   const checkPage = (pageId: string): Promise<void> =>
@@ -243,6 +274,9 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
       store.applyLoad(conversationId, store.startLoad(conversationId), [], { hasMore: false, nextCursor: null });
     }
     void mutate((key) => isAbout(key, conversationId), undefined, { revalidate: false });
+    // A message sent now would go to a conversation the viewer cannot reach.
+    if (getUiState().resources.chatConversationId === conversationId) dispatch(transactions.startNewChat, undefined);
+    releaseChats((chat) => chat.conversationId === conversationId);
   };
 
   useSocketEvent('access_revoked', (payload: unknown) => {
