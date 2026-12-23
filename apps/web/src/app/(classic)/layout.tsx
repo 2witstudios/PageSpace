@@ -120,7 +120,7 @@ export default async function RootLayout({
             __html: `__webpack_nonce__ = ${JSON.stringify(nonce)};`,
           }}
         />
-        {/* Register service worker for offline support (skip in Electron — persistent
+        {/* Register the service worker, which keeps the app's icons (skip in Electron — persistent
             profile + cache-first strategy causes stale chunks after web deploys) */}
         <script
           nonce={nonce}
@@ -156,6 +156,16 @@ export default async function RootLayout({
                   }
                 }
 
+                // The worker does this too (sw.js, whose cache name this keeps). Here for a browser
+                // that still runs an earlier one, which stored more than public files.
+                async function deleteOldCaches() {
+                  if (!('caches' in window)) return;
+                  const names = await caches.keys();
+                  await Promise.all(names.map(function(name) {
+                    return name.startsWith('pagespace-') && name !== 'pagespace-static-v4' ? caches.delete(name) : null;
+                  }));
+                }
+
                 function setupServiceWorker() {
                   var isDesktop = !!(window.electron && window.electron.isDesktop);
 
@@ -164,6 +174,7 @@ export default async function RootLayout({
                     return;
                   }
 
+                  deleteOldCaches().catch(function() {});
                   navigator.serviceWorker.register('/sw.js').catch(function(err) {
                     console.log('ServiceWorker registration failed:', err);
                   });
