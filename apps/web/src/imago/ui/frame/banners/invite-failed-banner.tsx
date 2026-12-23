@@ -1,10 +1,27 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { useSearchParams } from '@/imago/routing/navigation';
 import { INVITE_ERROR_PARAM, inviteErrorMessage } from '@/lib/auth/invite-error';
-import { bannerActionClass } from './banner-slot.render';
+import { bannerActionClass, renderBannerSlot } from './banner-slot.render';
 import { bannerPriority, type Banner } from './banner-registry';
+
+// Kept outside the component: the shell starts as desktop and becomes a phone once it knows its
+// size, which mounts the banner again after the reason has left the address.
+let shown: string | null = null;
+const listeners = new Set<() => void>();
+const subscribe = (notify: () => void) => {
+  listeners.add(notify);
+  return () => {
+    listeners.delete(notify);
+  };
+};
+const show = (message: string | null): void => {
+  shown = message;
+  listeners.forEach((notify) => notify());
+};
+const getShown = (): string | null => shown;
+const nothingOnServer = (): null => null;
 
 /**
  * Why an invite could not be used, for someone who has just signed in with one. The reason is taken
@@ -12,15 +29,16 @@ import { bannerPriority, type Banner } from './banner-registry';
  */
 export function useInviteFailedBanner(): Banner | null {
   const code = useSearchParams()?.get(INVITE_ERROR_PARAM) ?? null;
-  const [message, setMessage] = useState(() => inviteErrorMessage(code));
+  const message = useSyncExternalStore(subscribe, getShown, nothingOnServer);
 
   useEffect(() => {
     if (code === null) return;
     const known = inviteErrorMessage(code);
-    if (known !== null) setMessage(known);
+    if (known !== null) show(known);
     const address = new URL(window.location.href);
     address.searchParams.delete(INVITE_ERROR_PARAM);
-    window.history.replaceState(window.history.state, '', address);
+    // Null, not history.state: Next skips its own state, and useSearchParams would keep the reason.
+    window.history.replaceState(null, '', address);
   }, [code]);
 
   if (message === null) return null;
@@ -30,9 +48,14 @@ export function useInviteFailedBanner(): Banner | null {
     tone: 'warning',
     message,
     actions: (
-      <button type="button" className={bannerActionClass} onClick={() => setMessage(null)}>
+      <button type="button" className={bannerActionClass} onClick={() => show(null)}>
         Dismiss
       </button>
     ),
   };
+}
+
+/** Phones have no AppBanner. An invite is often opened on one, so the shell shows this there alone. */
+export function PhoneInviteFailedBanner() {
+  return renderBannerSlot(useInviteFailedBanner());
 }

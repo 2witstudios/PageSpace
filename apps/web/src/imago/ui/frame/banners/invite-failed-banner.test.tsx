@@ -4,7 +4,7 @@ import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '../../test-support/dom';
 import { renderBannerSlot } from './banner-slot.render';
-import { useInviteFailedBanner } from './invite-failed-banner';
+import { PhoneInviteFailedBanner, useInviteFailedBanner } from './invite-failed-banner';
 
 vi.mock('@/imago/routing/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
 
@@ -25,14 +25,17 @@ describe('useInviteFailedBanner()', () => {
     const container = open('/d/home?scope=all&inviteError=TOKEN_EXPIRED');
     const said = banner(container)?.textContent?.includes('That invite has expired.');
     const address = window.location.pathname + window.location.search;
-    const dismiss = container.querySelector('button');
+    unmountAll();
+    const again = mount(<PhoneInviteFailedBanner />);
+    const kept = banner(again) !== null;
+    const dismiss = again.querySelector('button');
     if (dismiss) click(dismiss);
 
     assert({
-      given: 'an expired invite, then Dismiss',
-      should: 'say so, take the reason off the address, and go away when dismissed',
-      actual: [said, address, banner(container)],
-      expected: [true, '/d/home?scope=all', null],
+      given: 'an expired invite, the shell turning into a phone, then Dismiss',
+      should: 'say so, take the reason off the address, stay on the phone, and go away when dismissed',
+      actual: [said, address, kept, banner(again)],
+      expected: [true, '/d/home?scope=all', true, null],
     });
   });
 

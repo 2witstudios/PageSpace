@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { cn } from '../../cn';
 import type { Banner, BannerTone } from './banner-registry';
 
-/** The 36px strip above the tab bar: the control height token, a hairline under it, no shadow. */
-const bannerClass = 'flex h-control flex-none items-center gap-3 overflow-hidden border-b px-4 text-xs';
+/** The 36px strip above the tab bar: the control height token, a hairline under it, no shadow. On a phone it grows to fit the whole message. */
+const bannerClass = 'flex h-control flex-none items-center gap-3 overflow-hidden border-b px-4 text-xs phone:h-auto phone:min-h-control phone:py-2';
 
 const toneClass: Readonly<Record<BannerTone, string>> = {
   warning: 'border-status-warning/30 bg-status-warning/10 text-status-warning-ink',
@@ -20,7 +20,7 @@ export function renderBannerSlot(banner: Banner | null): ReactNode {
   if (banner === null) return null;
   return (
     <div role="status" data-slot="banner" data-banner={banner.id} data-tone={banner.tone} className={cn(bannerClass, toneClass[banner.tone])}>
-      <span className="min-w-0 flex-1 truncate">{banner.message}</span>
+      <span className="min-w-0 flex-1 truncate phone:whitespace-normal">{banner.message}</span>
       {banner.actions === undefined ? null : <span className="flex flex-none items-center gap-1">{banner.actions}</span>}
     </div>
   );
