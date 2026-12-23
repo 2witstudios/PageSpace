@@ -1,0 +1,1 @@
+- **Images always appear when you open them.** An image file that loaded very quickly could stay hidden behind the loading spinner until you reloaded the page.

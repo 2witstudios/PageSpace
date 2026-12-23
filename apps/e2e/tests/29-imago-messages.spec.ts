@@ -6,6 +6,8 @@ import {
   freshBrowser,
   hydrated,
   imagoAllDrivesPath,
+  imagoDmPath,
+  imagoHomePath,
   imagoPath,
   imagoUser,
   pathnameIs,
@@ -149,7 +151,7 @@ test('All drives keeps two drives’ channels in view through open, reload, and 
   const personal = await factories.createPage(poster.homeDriveId, { type: 'CHANNEL', title: 'personal', isPrivate: true });
   const { page } = await open(browser, baseURL);
   await signIn(page, poster, imagoPath(poster.homeDriveId));
-  await page.goto('/imago');
+  await page.goto(imagoHomePath);
   await hydrated(page);
   await railLink(page, 'Messages').click();
 
@@ -200,7 +202,7 @@ test('a DM round-trips a message both ways', async ({ browser, baseURL }) => {
   // Chromium (which trusts 127.0.0.1) sends them — so only the browser's own fetch is the
   // signed-in path on the CI origin.
   const mine = await open(browser, baseURL);
-  await signIn(mine.page, poster, '/imago/dm');
+  await signIn(mine.page, poster, imagoDmPath());
   const started = await mine.page.evaluate(async (recipientId) => {
     const { csrfToken } = (await (await fetch('/api/auth/csrf')).json()) as { csrfToken: string };
     const response = await fetch('/api/messages/conversations', {
@@ -212,7 +214,7 @@ test('a DM round-trips a message both ways', async ({ browser, baseURL }) => {
   }, reader.id);
   expect(started.status, started.body).toBe(200);
   const { conversation } = JSON.parse(started.body) as { conversation: { id: string } };
-  const dm = `/imago/dm/${conversation.id}`;
+  const dm = imagoDmPath(conversation.id);
 
   // The reader opens it, empty, named for the poster.
   const theirs = await open(browser, baseURL);
