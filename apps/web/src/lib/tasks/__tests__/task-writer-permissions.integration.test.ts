@@ -109,6 +109,13 @@ describe('a position', () => {
     expect(await titlesInOrder()).toEqual(['Hidden 1', 'Hidden 2', 'C', 'B', 'A']);
   });
 
+  it.each(Object.entries(MOVERS))('%s should leave the list as it is when the task is already there', async (_name, move) => {
+    await move(task.A.taskId, 0);
+    expect(await titlesInOrder()).toEqual(['Hidden 1', 'A', 'Hidden 2', 'B', 'C']);
+    await move(task.B.taskId, 1);
+    expect(await titlesInOrder()).toEqual(['Hidden 1', 'A', 'Hidden 2', 'B', 'C']);
+  });
+
   const ADDERS: Record<string, (position: number) => Promise<unknown>> = {
     'POST': async (position) =>
       expect((await addTask(await requestAs(member, 'POST', { title: 'New', position }), { params: Promise.resolve({ pageId: listId }) })).status).toBe(201),

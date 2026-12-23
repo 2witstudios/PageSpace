@@ -845,7 +845,9 @@ export async function reorderTaskPeers(
     ))
     .orderBy(asc(pages.position), asc(pages.id));
 
-  const { targetIndex, index } = await resolveVisibleSlot(peers.map(p => p.id), task.pageId, position, readViewable);
+  const { targetIndex, index, unmoved } = await resolveVisibleSlot(peers.map(p => p.id), task.pageId, position, readViewable);
+  const current = peers.find(p => p.id === task.pageId);
+  if (unmoved && current) return { index, position: current.position };
   const plan = computeTaskMovePosition({
     peers: peers.map(p => ({ id: p.id, position: p.position })),
     movedId: task.pageId,
@@ -868,7 +870,7 @@ export async function reorderTaskPeers(
       operation: 'move',
       updates: { position: plan.position },
       updatedFields: ['position'],
-      expectedRevision: peers.find(p => p.id === task.pageId)?.revision,
+      expectedRevision: current?.revision,
       context: {
         userId: actor.userId,
         actorEmail: actorInfo.actorEmail,

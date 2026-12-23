@@ -49,7 +49,7 @@ A task **cannot be marked done while it still has incomplete sub-tasks** (non-tr
 { "success": false, "code": "SUBTASKS_INCOMPLETE", "error": "...", "pending": N, "total": M }
 \`\`\`
 
-**Do not retry the same call — it is deterministic and will fail again.** Instead: tell the user that {pending} of {total} sub-tasks remain, and either complete/delete those sub-tasks first (recursively — they have the same guard) or leave the parent open. Leaf tasks with no sub-tasks always pass.
+**Do not retry the same call — it is deterministic and will fail again.** Instead: tell the user what \`error\` says, and either complete/delete those sub-tasks first (recursively — they have the same guard) or leave the parent open. Leaf tasks with no sub-tasks always pass.
 
 Completing a task (from a not-completed state) also cancels any pending due-date trigger on it and fires its completion trigger, if one exists.
 

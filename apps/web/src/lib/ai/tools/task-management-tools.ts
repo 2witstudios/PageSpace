@@ -60,7 +60,7 @@ Status:
 - To create a new custom status slug first, call create_task_status before this tool
 
 Completion:
-- A task cannot be marked done while it still has incomplete sub-tasks. When this tool returns { success: false, code: "SUBTASKS_INCOMPLETE" }, do not retry — tell the user that {pending} of {total} sub-tasks remain and must be completed first.
+- A task cannot be marked done while it still has incomplete sub-tasks. When this tool returns { success: false, code: "SUBTASKS_INCOMPLETE" }, do not retry — tell the user what its error field says.
 
 Assignment:
 - Use assigneeIds array to assign multiple users and/or agents
