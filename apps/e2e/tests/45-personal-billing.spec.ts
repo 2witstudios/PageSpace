@@ -8,7 +8,7 @@ import { stripeEvents } from '@pagespace/db/schema/subscriptions';
 import { CREDIT_PACKS, centsFromDollars, creditPackPriceCents, tierAllowanceCents, tierListPriceCents } from '@pagespace/lib/billing/money-model';
 import { looksEncrypted } from '@pagespace/lib/encryption/field-crypto';
 import { encryptUserPii, getPiiIndexKey } from '@pagespace/lib/encryption/user-crypto';
-import { deleteUsers, hydrated, imagoUser, pathnameIs, signIn, imagoAccountPath, type ImagoUser } from '../fixtures/imago.fixture';
+import { deleteUsers, hydrated, imagoUser, pathnameIs, signIn, imagoAccountPath, imagoHomePath, type ImagoUser } from '../fixtures/imago.fixture';
 import { getBalance } from '../support/db';
 import { browserGet } from '../fixtures/browser-api.fixture';
 import { CLASSIC_ORIGIN, IMAGO_ORIGIN } from '../support/origins';
@@ -388,7 +388,7 @@ test('Imago opens the card form in a document that allows Stripe frames, when th
     }));
     const isolation: (string | undefined)[] = [];
     page.on('response', response => {
-      if (response.request().isNavigationRequest() && new URL(response.url()).pathname.startsWith(imagoAccountPath())) {
+      if (response.request().isNavigationRequest() && new URL(response.url()).pathname.startsWith(`${imagoHomePath}/`)) {
         isolation.push(response.headers()['cross-origin-embedder-policy']);
       }
     });

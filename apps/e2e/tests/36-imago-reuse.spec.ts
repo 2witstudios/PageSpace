@@ -12,7 +12,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { sessions } from '@pagespace/db/schema/sessions';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { and } from '@pagespace/db/operators';
-import { imagoUser, freshBrowser, signIn, hydrated, deleteUsers, imagoAllDrivesPath, imagoPath, watchSocket, imagoAccountPath, imagoDmPath, pathnameIs, type ImagoUser } from '../fixtures/imago.fixture';
+import { addressIs, imagoUser, freshBrowser, signIn, hydrated, deleteUsers, imagoAllDrivesPath, imagoPath, watchSocket, imagoAccountPath, imagoDmPath, pathnameIs, type ImagoUser } from '../fixtures/imago.fixture';
 
 let user: ImagoUser;
 const extraUsers: string[] = [];
@@ -89,7 +89,7 @@ test('resolves an object by its actual drive, retaining one shell and one chat',
   await hydrated(page);
   await page.evaluate(() => { document.documentElement.dataset.shellProof = 'kept'; });
   await page.getByRole('complementary', { name: 'Imago', exact: true }).getByRole('link', { name: '@Cross-drive object', exact: true }).click();
-  await expect(page).toHaveURL(pathnameIs(imagoPath(other.id, `files/${crossDrivePage.id}`)));
+  await expect(page).toHaveURL(addressIs(imagoPath(other.id, `files/${crossDrivePage.id}`)));
   await expect(page.locator('.retained-ui .tiptap').first()).toContainText('Resolved in its own drive.');
   await expect(page.locator('aside[aria-label="Imago"]')).toHaveCount(1);
   await expect(page.locator('[data-section]')).toHaveCount(1);
@@ -551,7 +551,7 @@ test('mention and command pickers insert references and keep native navigation',
   await expect(settingsLink).toBeVisible();
   await page.evaluate(() => { document.documentElement.dataset.pickerShellProof = 'kept'; });
   await settingsLink.click();
-  await expect(page).toHaveURL(pathnameIs(imagoAccountPath('commands')));
+  await expect(page).toHaveURL(addressIs(imagoAccountPath('commands')));
   expect(await page.evaluate(() => document.documentElement.dataset.pickerShellProof)).toBe('kept');
   await expect(chat).toHaveCount(1);
   const editorPage = await factories.createPage(user.homeDriveId, { type: 'DOCUMENT', title: 'Editor mention proof', content: '<p>Insert a reference: </p>' });
@@ -873,7 +873,7 @@ test('direct messaging creates a destination and sends through native conversati
   await object.getByRole('option').filter({ hasText: 'Reuse recipient' }).click();
   await object.getByRole('button', { name: 'Message Reuse', exact: true }).click();
   // The new conversation's own address, not the "new" screen it was started from.
-  await expect(page).toHaveURL((url) => url.pathname.startsWith(`${imagoDmPath()}/`) && url.pathname !== imagoDmPath('new'));
+  await expect(page).toHaveURL(({ pathname, search }) => new RegExp(`^${imagoDmPath('(?!new$)[^/?]+')}$`).test(`${pathname}${search}`));
   const input = object.getByRole('combobox');
   await expect(input).toBeEditable();
   const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.includes('/api/messages/'));
