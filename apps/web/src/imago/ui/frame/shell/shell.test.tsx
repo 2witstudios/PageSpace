@@ -285,18 +285,6 @@ afterEach(() => {
 });
 
 describe('Shell', () => {
-  test('losing the open drive leaves it', () => {
-    navigate('/drive-1/members');
-    const joined = realtime.live().flatMap((socket) => socket.emitted).some(([event, id]) => event === 'join_drive' && id === 'drive-1');
-    realtime.emit('access_revoked', { room: 'drive:drive-1', reason: 'member_removed', metadata: { driveId: 'drive-1' } });
-    assert({
-      given: 'a drive tool open when realtime says the viewer was removed from the drive',
-      should: 'have joined the drive’s room to hear it, and go to the root',
-      actual: [joined, replace.mock.calls],
-      expected: [true, [['/']]],
-    });
-  });
-
   test('a drive tool fills the list with its pane and names the object for the tool', () => {
     navigate('/drive-1/members');
     assert({
@@ -1051,6 +1039,23 @@ describe('Shell', () => {
         ],
         true,
       ],
+    });
+  });
+
+  // Last: it leaves the shared cache without the drive every other test is on.
+  test('losing the open drive leaves it', async () => {
+    // The server's list no longer has the drive.
+    const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(initialDrives.filter((drive) => drive.id !== 'drive-1')));
+    navigate('/drive-1/members');
+    const joined = realtime.live().flatMap((socket) => socket.emitted).some(([event, id]) => event === 'join_drive' && id === 'drive-1');
+    realtime.emit('access_revoked', { room: 'drive:drive-1', reason: 'member_removed', metadata: { driveId: 'drive-1' } });
+    await act(() => vi.waitFor(() => expect(replace).toHaveBeenCalled()));
+    fetching.mockRestore();
+    assert({
+      given: 'a drive tool open when realtime says the viewer was removed from the drive',
+      should: 'have joined the drive’s room to hear it, and go to the root',
+      actual: [joined, replace.mock.calls],
+      expected: [true, [['/']]],
     });
   });
 });

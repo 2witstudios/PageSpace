@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement, createElement as h, type ReactNode } from 'react';
+import { createElement as h, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount as mountBare, unmountAll } from '@/imago/ui/test-support/dom';
@@ -55,7 +55,7 @@ describe('AgentPage deep link (SLP-2.1)', () => {
     nav.search = 'conversationId=c-linked&messageId=m-target&tab=history';
     window.history.replaceState(null, '', `/p/a1?${nav.search}`);
 
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     const params = new URL(window.location.href).searchParams;
@@ -75,7 +75,7 @@ describe('AgentPage deep link (SLP-2.1)', () => {
 
   test('without a link, opens a new conversation as before', () => {
     window.history.replaceState(null, '', '/p/a1');
-    const container = mount(createElement(AgentPage, props));
+    const container = mount(h(AgentPage, props));
     assert({
       given: 'no deep link',
       should: 'leave the chat on no particular conversation',

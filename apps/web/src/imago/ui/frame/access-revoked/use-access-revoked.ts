@@ -1,21 +1,32 @@
 'use client';
 
-import { useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useSWRConfig, type Arguments } from 'swr';
 import { toast } from 'sonner';
 import { useApiClient } from '@/imago/api/swr-provider';
-import { useSocketEvent } from '@/imago/realtime/realtime-provider';
+import { ApiError } from '@/imago/api/errors';
+import { onAccessSignal } from '@/imago/lib/access-signals';
+import { PAGE_ACTIVITY_ROOM, useDriveRoom, useReconnect, useRooms, useSocketEvent } from '@/imago/realtime/realtime-provider';
+import { copyText } from '@/imago/retained/components/ai/shared/chat/copy-text';
 import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { useRouter } from '@/imago/routing/navigation';
 import { conversationRoom } from '@pagespace/lib/realtime/rooms';
+import { permissionsPath } from '../../files/document-edit/document-api';
+import { FAVORITES } from '../../files/favorites/favorites';
 import { pageKey } from '../../files/page-object/page-object';
+import { RECENTS } from '../../files/recents/recents';
 import { DRIVES } from '../drives/drives';
 import type { Stage } from '../stage/stage';
 import { sectionPath } from '../tabs/tabs-model';
+import { useOpenPageIds } from './open-pages';
+import { copyableText, discardDocument, unsavedDocument, unsavedPageIds } from './unsaved-text';
 
 /** What every conversation's room name starts with. */
 const CONVERSATION_ROOM = conversationRoom('');
+
+/** How long to wait before reconnecting after realtime closed the connection over a lost page. */
+export const REJOIN_DELAY_MS = 2000;
 
 type Entry = Readonly<Record<string, unknown>>;
 
@@ -26,82 +37,212 @@ const textOf = (value: unknown, field: string): string | null => {
   return typeof text === 'string' && text !== '' ? text : null;
 };
 
+const entryOf = (list: unknown, id: string): unknown =>
+  Array.isArray(list) ? list.find((entry: unknown) => textOf(entry, 'id') === id) : undefined;
+
+const quoted = (name: string | null, fallback: string): string => (name === null ? fallback : `“${name}”`);
+
 /** Whether a cache key is about `id`: a segment or a query value of its path, or a part of its tuple. */
 const isAbout = (key: Arguments, id: string): boolean => {
   if (typeof key === 'string') return key.split(/[/?&=]/).includes(encodeURIComponent(id));
   return Array.isArray(key) && key.some((part: unknown) => part === id || (typeof part === 'string' && isAbout(part, id)));
 };
 
-const say = (name: string | null, fallback: string, id: string) =>
-  toast.error(`You no longer have access to ${name === null ? fallback : `“${name}”`}`, { id: `access-revoked:${id}` });
+/** Lists that name pages of every drive. */
+const isMixedList = (key: Arguments): boolean =>
+  key === FAVORITES || key === RECENTS || (Array.isArray(key) && key[0] === 'imago:channels');
+
+/**
+ * Whether the server refused the page itself. A refusal with a code asks something of the viewer
+ * first (an organization's sign-in), and any other failure says nothing about access.
+ */
+const isRefusal = (error: unknown): error is ApiError =>
+  error instanceof ApiError && error.code === null && (error.status === 403 || error.status === 404);
+
+/** Says that a page's text was not saved, and stays until it is dismissed or the text is copied. */
+const sayUnsaved = (pageId: string, name: string | null, text: string | null, why?: string) => {
+  const id = `unsaved:${pageId}`;
+  toast.error(`Your last changes to ${quoted(name, 'this page')} weren’t saved`, {
+    id,
+    description: why,
+    duration: Infinity,
+    closeButton: true,
+    ...(text === null ? {} : {
+      action: {
+        label: 'Copy text',
+        onClick: (event) => {
+          // Pressing it would close the message; it closes once the text is safely copied.
+          event.preventDefault();
+          void copyText(text).then((copied) => {
+            if (copied) toast.success('Text copied', { id, duration: 4000, action: undefined, description: undefined });
+            else toast.error('The text could not be copied. Try again.', { id: `${id}:copy` });
+          });
+        },
+      },
+    }),
+  });
+};
 
 /**
  * What the shell does when the viewer loses a drive, a page or a shared conversation: says so,
- * drops what was loaded of it and leaves the screen that showed it. Realtime sends one
- * `access_revoked` per room the viewer was put out of, in any order, so one loss arrives several
- * times. For an unshared conversation the agent page goes back to a new chat itself, since only
- * it knows which one it shows.
+ * drops what was loaded of it, leaves the screen that showed it, and offers back any text it
+ * could not save. It covers every page on screen or in a tab, a Console pane's included.
+ *
+ * Four things can tell it: realtime's `access_revoked`, a reconnect (which may have missed one),
+ * a refused load and a refused save. None of them says what the viewer still has (a grant can go
+ * while another remains), so each only prompts a question, and the server's answer decides.
+ * Realtime sends one event per room the viewer was put out of, in any order, so one loss is
+ * reported several times and handled once. For an unshared conversation the agent page goes back
+ * to a new chat itself, since only it knows which one it shows.
  */
 export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void {
   const router = useRouter();
   const client = useApiClient();
+  const reconnect = useReconnect();
   const { cache, mutate } = useSWRConfig();
+  const openPageIds = useOpenPageIds();
+  // Realtime tells only the rooms a tab is in: the open drive's, and each open page's. The
+  // activity room, because realtime refuses it quietly where the page's own closes the connection.
+  useDriveRoom(stage.driveId);
+  useRooms(PAGE_ACTIVITY_ROOM, openPageIds);
+
   // Losses already handled. One counts again only once the drive or page has been loaded again.
   const lost = useRef(new Set<string>());
-  const checking = useRef(new Set<string>());
-  const latest = useRef({ stage, homeDriveId });
-  latest.current = { stage, homeDriveId };
+  const checking = useRef(new Map<string, Promise<void>>());
+  const refusedSaves = useRef(new Set<string>());
+  const lostSinceConnect = useRef(false);
+  const latest = useRef({ stage, homeDriveId, openPageIds });
+  latest.current = { stage, homeDriveId, openPageIds };
 
   const loaded = (key: string): unknown => cache.get(key)?.data;
-  const drop = (id: string, alsoOf: (data: unknown) => boolean = () => false) =>
-    mutate(
-      (key) => key !== DRIVES && (isAbout(key, id) || (typeof key === 'string' && alsoOf(loaded(key)))),
-      undefined,
-      { revalidate: false },
-    );
+  const driveOf = (pageId: string): string | null => {
+    const { object, driveId } = latest.current.stage;
+    return textOf(loaded(pageKey(pageId)), 'driveId') ?? (object?.kind === 'page' && object.pageId === pageId ? driveId : null);
+  };
+  const isHandled = (id: string, entry: unknown) => entry === undefined && lost.current.has(id);
+  const markLost = (id: string) => {
+    lost.current.add(id);
+    lostSinceConnect.current = true;
+  };
+
+  /** One question at a time per drive or page: the events for its other rooms join the one being asked. */
+  const once = (id: string, ask: () => Promise<void>): Promise<void> => {
+    const asked = checking.current.get(id);
+    if (asked) return asked;
+    const asking = ask().finally(() => checking.current.delete(id));
+    checking.current.set(id, asking);
+    return asking;
+  };
+
+  /** Lets go of a page's document, offering back what the server never got. */
+  const releaseDocument = (pageId: string) => {
+    const unsaved = unsavedDocument(pageId);
+    if (unsaved !== null) {
+      const page = loaded(pageKey(pageId));
+      sayUnsaved(pageId, textOf(page, 'title'), copyableText(unsaved, textOf(page, 'type')));
+    }
+    discardDocument(pageId);
+  };
 
   const loseDrive = (driveId: string) => {
-    const drives = loaded(DRIVES);
-    const entry = Array.isArray(drives) ? drives.find((drive: unknown) => textOf(drive, 'id') === driveId) : undefined;
-    if (entry === undefined && lost.current.has(driveId)) return;
-    lost.current.add(driveId);
-    say(textOf(entry, 'name'), 'this drive', driveId);
-    if (latest.current.stage.driveId === driveId) router.replace('/');
-    void drop(driveId, (data) => textOf(data, 'driveId') === driveId);
-    useDriveStore.getState().removeDrive(driveId);
-    void mutate(
-      DRIVES,
-      (current: unknown) => (Array.isArray(current) ? current.filter((drive: unknown) => textOf(drive, 'id') !== driveId) : current),
-    );
-  };
-
-  const losePage = async (pageId: string) => {
-    if (checking.current.has(pageId)) return;
-    if (lost.current.has(pageId) && loaded(pageKey(pageId)) === undefined) return;
-    checking.current.add(pageId);
-    try {
-      // The event says a grant went, not that it was the only one: the server says what is left.
-      await client.apiFetch(pageKey(pageId));
-    } catch {
-      lost.current.add(pageId);
-      say(textOf(loaded(pageKey(pageId)), 'title'), 'this page', pageId);
-      const { stage: open, homeDriveId: home } = latest.current;
-      if (open.object?.kind === 'page' && open.object.pageId === pageId) router.replace(sectionPath(open, home));
-      void drop(pageId);
-      void mutate(DRIVES);
-    } finally {
-      checking.current.delete(pageId);
+    markLost(driveId);
+    const name = quoted(textOf(entryOf(loaded(DRIVES), driveId), 'name'), 'this drive');
+    toast.error(`You no longer have access to ${name}`, { id: `access-revoked:${driveId}` });
+    for (const pageId of new Set([...latest.current.openPageIds, ...unsavedPageIds()])) {
+      if (driveOf(pageId) === driveId) releaseDocument(pageId);
     }
+    if (latest.current.stage.driveId === driveId) router.replace('/');
+    void mutate(
+      (key) => key !== DRIVES && (isAbout(key, driveId) || (typeof key === 'string' && textOf(loaded(key), 'driveId') === driveId)),
+      undefined,
+    );
+    void mutate(isMixedList);
+    useDriveStore.getState().removeDrive(driveId);
   };
 
-  // Only its owner may read an unshared conversation (canAccessConversation), so there is nothing to check.
+  /** Asks which drives the viewer has, handles each of `driveIds` that is gone, and returns those. */
+  const checkDrives = async (driveIds: readonly string[]): Promise<readonly string[]> => {
+    const drives = await client.apiFetch<unknown>(DRIVES).catch(() => undefined);
+    if (!Array.isArray(drives)) return [];
+    const gone = driveIds.filter((id) => entryOf(drives, id) === undefined);
+    for (const id of gone) if (!isHandled(id, entryOf(loaded(DRIVES), id))) loseDrive(id);
+    void mutate(DRIVES, drives, { revalidate: false });
+    return gone;
+  };
+
+  const losePage = (pageId: string, driveId: string | null, status: number) => {
+    markLost(pageId);
+    const name = textOf(loaded(pageKey(pageId)), 'title');
+    toast.error(
+      status === 404 ? `${name === null ? 'This page' : quoted(name, '')} is no longer available` : `You no longer have access to ${quoted(name, 'this page')}`,
+      { id: `access-revoked:${pageId}` },
+    );
+    releaseDocument(pageId);
+    const { stage: open, homeDriveId: home } = latest.current;
+    if (open.object?.kind === 'page' && open.object.pageId === pageId) router.replace(sectionPath(open, home));
+    void mutate((key) => isAbout(key, pageId), undefined);
+    // No page event follows a revoked grant, so the lists that name the page are asked for again.
+    void mutate((key) => isMixedList(key) || (driveId !== null && !isAbout(key, pageId) && isAbout(key, driveId)));
+  };
+
+  const checkPage = (pageId: string): Promise<void> =>
+    once(pageId, async () => {
+      if (isHandled(pageId, loaded(pageKey(pageId)))) return;
+      const driveId = driveOf(pageId);
+      try {
+        await client.apiFetch(pageKey(pageId));
+      } catch (error) {
+        if (!isRefusal(error)) return;
+        // The page may have been all the viewer had of its drive, or the drive may be what went.
+        const gone = driveId === null ? [] : await checkDrives([driveId]);
+        if (gone.length === 0) losePage(pageId, driveId, error.status);
+        return;
+      } finally {
+        if (refusedSaves.current.delete(pageId)) {
+          const unsaved = unsavedDocument(pageId);
+          const page = loaded(pageKey(pageId));
+          // Still readable: the text stays on screen, where it was typed.
+          if (unsaved !== null) sayUnsaved(pageId, textOf(page, 'title'), copyableText(unsaved, textOf(page, 'type')), 'The server refused them.');
+        }
+      }
+      // What the viewer may do there can have changed, even though they can still read it.
+      void mutate(permissionsPath(pageId));
+    });
+
+  /** Asks about every page that is open or holds unsaved text, through the light permissions route. */
+  const checkPages = async (among: (pageId: string) => boolean = () => true) => {
+    const ids = [...new Set([...latest.current.openPageIds, ...unsavedPageIds()])].filter(
+      (id) => loaded(pageKey(id)) !== undefined && among(id),
+    );
+    await Promise.all(ids.map(async (id) => {
+      const rights = await client.apiFetch<unknown>(permissionsPath(id)).catch(() => undefined);
+      if (isRecord(rights) && rights.canView === false) await checkPage(id);
+    }));
+  };
+
+  const checkDrive = (driveId: string): Promise<void> =>
+    once(driveId, async () => {
+      if (isHandled(driveId, entryOf(loaded(DRIVES), driveId))) return;
+      const gone = await checkDrives([driveId]);
+      // Out as a member, but still let in to a page or two: the others are gone.
+      if (gone.length === 0) await checkPages((id) => driveOf(id) === driveId);
+    });
+
+  const checkAll = (): Promise<void> =>
+    once('all', async () => {
+      const drives = [latest.current.stage.driveId, ...latest.current.openPageIds.map(driveOf), ...unsavedPageIds().map(driveOf)];
+      await checkDrives([...new Set(drives)].filter((id) => id !== null));
+      await checkPages();
+    });
+
+  // Only its owner may read an unshared conversation (canAccessConversation), so there is nothing to ask.
   const loseConversation = (conversationId: string) => {
     toast.error('This conversation is no longer shared with you', { id: `access-revoked:${conversationId}` });
     const store = useConversationMessagesStore.getState();
     if (store.hasEntry(conversationId)) {
       store.applyLoad(conversationId, store.startLoad(conversationId), [], { hasMore: false, nextCursor: null });
     }
-    void drop(conversationId);
+    void mutate((key) => isAbout(key, conversationId), undefined, { revalidate: false });
   };
 
   useSocketEvent('access_revoked', (payload: unknown) => {
@@ -112,15 +253,38 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
       return;
     }
     const pageId = textOf(payload.metadata, 'pageId');
-    if (payload.reason !== 'member_removed') {
-      if (pageId !== null) void losePage(pageId);
-      return;
-    }
-    const { object, driveId: openDriveId } = latest.current.stage;
-    const driveId =
-      textOf(payload.metadata, 'driveId') ??
-      (pageId === null ? null : textOf(loaded(pageKey(pageId)), 'driveId')) ??
-      (object?.kind === 'page' && object.pageId === pageId ? openDriveId : null);
-    if (driveId !== null) loseDrive(driveId);
+    const driveId = textOf(payload.metadata, 'driveId') ?? (payload.reason === 'member_removed' && pageId !== null ? driveOf(pageId) : null);
+    if (driveId !== null) void checkDrive(driveId);
+    else if (pageId !== null) void checkPage(pageId);
   });
+
+  // Anything taken away while the connection was down sent its event to nobody.
+  const dropped = useRef(false);
+  const rejoin = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useSocketEvent('connect', () => {
+    if (!dropped.current) return;
+    dropped.current = false;
+    lostSinceConnect.current = false;
+    void checkAll();
+  });
+  useSocketEvent('disconnect', (reason: unknown) => {
+    dropped.current = true;
+    // Realtime closes the connection of a view that rejoins a channel it lost, and socket.io does
+    // not retry that. Once the view is gone, everything else still needs the connection.
+    if (reason !== 'io server disconnect') return;
+    void checkAll().then(() => {
+      if (!lostSinceConnect.current) return;
+      clearTimeout(rejoin.current);
+      rejoin.current = setTimeout(reconnect, REJOIN_DELAY_MS);
+    });
+  });
+  useEffect(() => () => clearTimeout(rejoin.current), []);
+
+  const onSignal = useRef(checkPage);
+  onSignal.current = checkPage;
+  const refused = useCallback((pageId: string, saving: boolean) => {
+    if (saving) refusedSaves.current.add(pageId);
+    void onSignal.current(pageId);
+  }, []);
+  useEffect(() => onAccessSignal(({ kind, pageId }) => refused(pageId, kind === 'save-refused')), [refused]);
 }
