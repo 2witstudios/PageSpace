@@ -106,18 +106,21 @@ export function CopyPageDialog({
     fetchTree();
   }, [selectedDriveId]);
 
-  // Reset state when dialog opens/closes
+  // Reset when the dialog opens, not when the drive list is read again: that would undo the choice made so far.
   useEffect(() => {
     if (isOpen) {
-      // Set default drive to first available
-      if (availableDrives.length > 0) {
-        setSelectedDriveId(availableDrives[0].id);
-      }
-      setSelectedParentId(null);
+      setSelectedDriveId("");
       setIncludeChildren(true);
-      setExpandedNodes(new Set());
     }
-  }, [isOpen, availableDrives]);
+  }, [isOpen]);
+
+  // Nothing chosen yet, or the chosen drive is gone: the first available
+  useEffect(() => {
+    if (!isOpen || availableDrives.some((d: Drive) => d.id === selectedDriveId)) return;
+    setSelectedDriveId(availableDrives[0]?.id ?? "");
+    setSelectedParentId(null);
+    setExpandedNodes(new Set());
+  }, [isOpen, availableDrives, selectedDriveId]);
 
   const toggleExpanded = useCallback((nodeId: string) => {
     setExpandedNodes((prev) => {

@@ -1,17 +1,21 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { seedUser, type SeededUser } from '../support/db';
+import { factories } from '@pagespace/db/test/factories';
 import { authedContext } from '../fixtures/chat.fixture';
 import {
   DESKTOP_VIEWPORT,
   expectSameDocument,
   markDocument,
+  openDriveAgent,
   openDrivePicker,
   orgName,
   seedOrg,
   seedOrgDrive,
   seedOrgDriveWallet,
+  visit,
   type SeededOrg,
 } from '../fixtures/org.fixture';
+import { imagoAccountPath, imagoOrgPath, imagoPath } from '../fixtures/imago.fixture';
 
 /**
  * X-4: "Realtime events for membership, visibility, and wallet state so sidebar, picker, and chip
@@ -78,7 +82,7 @@ async function openWindow(browser: Parameters<typeof authedContext>[0], user: Se
  */
 async function watch(page: Page, path: string): Promise<void> {
   const socket = page.waitForEvent('websocket', { timeout: 60_000 });
-  await page.goto(path);
+  await visit(page, path);
   await socket;
 }
 
@@ -86,14 +90,14 @@ test.describe('X-4 membership, visibility and wallet state reach another member\
   test('membership: the Owner renames the org and makes the Member an Admin; the Member\'s Account Settings follow live', async ({ browser, baseURL }) => {
     const w = await seedLiveWorld();
     const member = await openWindow(browser, w.marcus, baseURL!);
-    await watch(member, '/settings');
-    const row = member.locator(`a[href="/orgs/${w.org.orgId}/settings"]`);
+    await watch(member, imagoAccountPath('organizations'));
+    const row = member.locator(`a[href="${imagoOrgPath(w.org.orgId, 'settings')}"]`);
     await expect(row).toContainText(w.org.name);
     await expect(row).toContainText('Member');
     await markDocument(member);
 
     const owner = await openWindow(browser, w.jono, baseURL!);
-    await owner.goto(`/orgs/${w.org.orgId}/settings/general`);
+    await visit(owner, imagoOrgPath(w.org.orgId, 'settings/general'));
     const renamed = orgName('Northwind Industries');
     const name = owner.getByLabel('Name', { exact: true });
     await expect(name).toHaveValue(w.org.name);
@@ -104,7 +108,7 @@ test.describe('X-4 membership, visibility and wallet state reach another member\
     await expect(row).toContainText(renamed, { timeout: LIVE_MS });
     await expectSameDocument(member);
 
-    await owner.goto(`/orgs/${w.org.orgId}/settings/members`);
+    await visit(owner, imagoOrgPath(w.org.orgId, 'settings/members'));
     await owner.getByRole('combobox', { name: 'Org role for Marcus Oyelaran' }).click();
     await owner.getByRole('option', { name: 'Admin' }).click();
     await expect(owner.getByText('Marcus Oyelaran is now an Admin')).toBeVisible();
@@ -117,7 +121,7 @@ test.describe('X-4 membership, visibility and wallet state reach another member\
   test('visibility: the Owner opens a Private drive; it appears under the org in the Member\'s sidebar drive picker live', async ({ browser, baseURL }) => {
     const w = await seedLiveWorld();
     const member = await openWindow(browser, w.marcus, baseURL!);
-    await watch(member, `/dashboard/${w.productId}`);
+    await watch(member, imagoPath(w.productId, 'files'));
     const picker = await openDrivePicker(member, 'Product');
     const orgGroup = picker.locator('[cmdk-group]').filter({ has: member.getByTestId('picker-group-org').filter({ hasText: w.org.name }) });
     await expect(orgGroup.getByRole('option', { name: /^Product/ })).toBeVisible();
@@ -125,7 +129,7 @@ test.describe('X-4 membership, visibility and wallet state reach another member\
     await markDocument(member);
 
     const owner = await openWindow(browser, w.jono, baseURL!);
-    await owner.goto(`/dashboard/${w.financeId}/settings/general`);
+    await visit(owner, imagoPath(w.financeId, 'settings/general'));
     const visibility = owner.getByTestId('org-drive-card').getByRole('radiogroup', { name: 'Visibility' });
     await expect(visibility.getByRole('radio', { name: /^Private/ })).toHaveAttribute('aria-checked', 'true');
     await visibility.getByRole('radio', { name: /^Open/ }).click();
@@ -139,13 +143,17 @@ test.describe('X-4 membership, visibility and wallet state reach another member\
   test('wallet state: the Owner pauses the drive wallet; the Member\'s spending-from chip turns to Paused live', async ({ browser, baseURL }) => {
     const w = await seedLiveWorld();
     const member = await openWindow(browser, w.marcus, baseURL!);
-    await watch(member, `/dashboard/${w.productId}`);
-    const chip = member.locator('header').getByTestId('spend-source-chip');
+    const agentTitle = 'Product helper';
+    await factories.createPage(w.productId, { type: 'AI_CHAT', title: agentTitle });
+    const socket = member.waitForEvent('websocket', { timeout: 60_000 });
+    const column = await openDriveAgent(member, w.productId, agentTitle);
+    await socket;
+    const chip = column.locator('header').getByTestId('spend-source-chip');
     await expect(chip).toHaveAttribute('aria-label', /^Spending from Product wallet: ([\d,]+ credits|No cap)$/, { timeout: 30_000 });
     await markDocument(member);
 
     const owner = await openWindow(browser, w.jono, baseURL!);
-    await owner.goto(`/dashboard/${w.productId}/settings/wallet`);
+    await visit(owner, imagoPath(w.productId, 'settings/wallet'));
     const pause = owner.getByRole('switch', { name: 'Pause spending' });
     await expect(pause).toHaveAttribute('aria-checked', 'false');
     await pause.click();

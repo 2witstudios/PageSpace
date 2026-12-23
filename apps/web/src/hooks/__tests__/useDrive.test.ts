@@ -47,6 +47,7 @@ describe('useDriveStore', () => {
       currentDriveId: null,
       isLoading: false,
       lastFetched: 0,
+      withTrash: false,
     });
     mockLocalStorage.clear();
     vi.clearAllMocks();
@@ -75,6 +76,79 @@ describe('useDriveStore', () => {
     it('given store is created, should have lastFetched at 0', () => {
       const { lastFetched } = useDriveStore.getState();
       expect(lastFetched).toBe(0);
+    });
+  });
+
+  describe('refreshDrives', () => {
+    const answerWith = (drives: Drive[]) => ({ ok: true, json: () => Promise.resolve(drives) });
+
+    it('given a loaded list, should replace it without ever setting isLoading', async () => {
+      useDriveStore.setState({ drives: [createMockDrive()], lastFetched: Date.now() });
+      const next = [createMockDrive({ name: 'Renamed' })];
+      mockFetchWithAuth.mockResolvedValue(answerWith(next));
+      const loading: boolean[] = [];
+      const stop = useDriveStore.subscribe((state) => loading.push(state.isLoading));
+
+      await useDriveStore.getState().refreshDrives();
+      stop();
+
+      expect(useDriveStore.getState().drives).toEqual(next);
+      expect(loading).not.toContain(true);
+    });
+
+    it('given nothing loaded yet, should leave the list to its first load', async () => {
+      await useDriveStore.getState().refreshDrives();
+      expect(mockFetchWithAuth).not.toHaveBeenCalled();
+    });
+
+    it('given a first load still under way, should read again and keep the newer answer', async () => {
+      let answerLoad: (value: unknown) => void = () => {};
+      mockFetchWithAuth.mockReturnValueOnce(new Promise((resolve) => { answerLoad = resolve; }));
+      const load = useDriveStore.getState().fetchDrives();
+      const withNew = [createMockDrive(), createMockDrive()];
+      mockFetchWithAuth.mockResolvedValueOnce(answerWith(withNew));
+      await useDriveStore.getState().refreshDrives();
+      answerLoad(answerWith([withNew[0]]));
+      await load;
+
+      expect(useDriveStore.getState().drives).toEqual(withNew);
+      expect(useDriveStore.getState().isLoading).toBe(false);
+    });
+
+    it('given a failed read, should keep the list', async () => {
+      const drives = [createMockDrive()];
+      useDriveStore.setState({ drives, lastFetched: 1 });
+      mockFetchWithAuth.mockResolvedValue({ ok: false });
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      await useDriveStore.getState().refreshDrives();
+      quiet.mockRestore();
+
+      expect(useDriveStore.getState().drives).toEqual(drives);
+    });
+
+    it('given the trash is still loading or empty, should ask for the trashed drives too', async () => {
+      useDriveStore.setState({ drives: [createMockDrive()], lastFetched: 1 });
+      mockFetchWithAuth.mockResolvedValue(answerWith([createMockDrive()]));
+      const trash = useDriveStore.getState().fetchDrives(true, true);
+      await useDriveStore.getState().refreshDrives();
+      await trash;
+
+      expect(mockFetchWithAuth.mock.calls).toEqual([['/api/drives?includeTrash=true'], ['/api/drives?includeTrash=true']]);
+    });
+
+    it('given a refresh that answers after a later load, should keep the later list', async () => {
+      useDriveStore.setState({ drives: [createMockDrive()], lastFetched: 1 });
+      let answerRefresh: (value: unknown) => void = () => {};
+      mockFetchWithAuth.mockReturnValueOnce(new Promise((resolve) => { answerRefresh = resolve; }));
+      const refresh = useDriveStore.getState().refreshDrives();
+      const withTrashed = [createMockDrive({ isTrashed: true })];
+      mockFetchWithAuth.mockResolvedValueOnce(answerWith(withTrashed));
+      await useDriveStore.getState().fetchDrives(true, true);
+      answerRefresh(answerWith([]));
+      await refresh;
+
+      expect(useDriveStore.getState().drives).toEqual(withTrashed);
     });
   });
 
