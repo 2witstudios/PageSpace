@@ -91,10 +91,15 @@ vi.mock('@/lib/workflows/task-trigger-helpers', () => ({
   disableTaskTriggers: vi.fn(),
 }));
 
+vi.mock('../actor-permissions', async (load) => ({
+  ...(await load<typeof import('../actor-permissions')>()),
+  viewableByActor: () => async (pageIds: string[]) => new Set(pageIds),
+}));
 vi.mock('@pagespace/lib/permissions/permissions', () => ({
   explainSignInRefusal: vi.fn().mockResolvedValue(null),
   canUserEditPage: vi.fn(),
   canUserViewPage: vi.fn(),
+  getUserAccessLevel: vi.fn(async () => ({ canView: true, canEdit: true, canShare: false, canDelete: false })),
   getUserDriveAccess: vi.fn(),
 }));
 vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({

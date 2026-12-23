@@ -193,7 +193,7 @@ Agent Triggers:
         }
         // Completion guard: cannot mark a task done while it has incomplete sub-tasks
         if (updateData.completedAt instanceof Date && existingTask.pageId) {
-          const blocked = await checkSubTasksComplete(existingTask.pageId);
+          const blocked = await checkSubTasksComplete(existingTask.pageId, viewableByActor(context as ToolExecutionContext));
           if (blocked) return toToolFailure(blocked);
         }
 
@@ -366,8 +366,6 @@ Agent Triggers:
           taskId: resultTask.id,
           userId,
           taskListPageId: taskList.pageId,
-          title: resultTitle,
-          note,
         });
 
         return await buildTaskListResponse({
@@ -502,14 +500,13 @@ The position is clamped to the valid range. Returns the refreshed task list refl
           aiProvider: ctx.aiProvider,
           aiModel: ctx.aiModel,
           aiConversationId: ctx.conversationId,
-        });
+        }, viewableByActor(ctx));
         const resultTitle = existingTask.page?.title ?? '';
         // Broadcast so collaborators/other clients see the reorder, matching update_task.
         await broadcastTaskUpdated({
           taskId,
           userId,
           taskListPageId: taskList.pageId,
-          title: resultTitle,
         });
         return await buildTaskListResponse({
           context: context as ToolExecutionContext,

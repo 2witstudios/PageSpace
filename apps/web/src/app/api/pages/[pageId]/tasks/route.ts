@@ -14,6 +14,7 @@ import { getActorInfo, logPageActivity } from '@pagespace/lib/monitoring/activit
 import { createTaskAssignedNotification } from '@pagespace/lib/notifications/notifications';
 import { computeHasContent } from './task-utils';
 import { parseTaskDateInput, isStartAfterDue, START_AFTER_DUE_ERROR } from '@/lib/tasks/task-dates';
+import { resolveVisibleSlot } from '@/lib/tasks/visible-slot';
 import { hideAgentTitles } from '@/lib/tasks/hide-agent-titles';
 import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 import { getSubTaskCountsByPageId } from '@/lib/tasks/subtask-counts';
@@ -525,8 +526,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
     const taskListPeers = await db
       .select({ id: pages.id, position: pages.position })
       .from(pages)
-      .where(and(eq(pages.parentId, pageId), eq(pages.type, 'TASK_LIST'), eq(pages.isTrashed, false)));
-    const plan = computeTaskMovePosition({ peers: taskListPeers, movedId: newTaskPageId, targetIndex: position });
+      .where(and(eq(pages.parentId, pageId), eq(pages.type, 'TASK_LIST'), eq(pages.isTrashed, false)))
+      .orderBy(asc(pages.position), asc(pages.id));
+    const { targetIndex } = await resolveVisibleSlot(taskListPeers.map(p => p.id), newTaskPageId, position, viewableByPrincipal(auth));
+    const plan = computeTaskMovePosition({ peers: taskListPeers, movedId: newTaskPageId, targetIndex });
     if (plan.kind === 'single') {
       initialPagePosition = plan.position;
     } else {
@@ -728,11 +731,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
       taskListId: taskList.id,
       userId,
       pageId,
-      data: {
-        title: createdTitle,
-        priority: result.task.priority,
-        pageId: result.page.id,
-      },
+      // Names nothing: the room can hold people who cannot open the task, and clients refetch
+      data: { id: result.task.id, pageId: result.page.id },
     }),
     broadcastPageEvent(
       createPageEventPayload(taskListPage.driveId, result.page.id, 'created', {

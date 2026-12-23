@@ -970,14 +970,18 @@ export const calendarReadTools = {
       const hasAccess = await canAccessEvent(userId, event, ctx as ToolExecutionContext);
       if (!hasAccess) return { success: false, error: 'You do not have access to this event.' };
 
-      const drives = await listEventDrives(eventId);
+      const listed = await listEventDrives(eventId);
+      const open = new Set(await openDriveIds(ctx as ToolExecutionContext));
+      const drives = listed.filter((drive) => open.has(drive.driveId));
 
       return {
         success: true,
         data: { eventId, drives },
         summary:
-          drives.length === 0
+          listed.length === 0
             ? 'This is a personal event not shared with any drive.'
+            : drives.length === 0
+            ? 'You cannot open any drive this event is in.'
             : `Event is visible in ${drives.length} drive(s): ${drives.map((d) => d.driveName).join(', ')}`,
         nextSteps:
           drives.length > 0

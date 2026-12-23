@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@pagespace/db/db';
 import { inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
-import { calendarEvents, eventAttendees } from '@pagespace/db/schema/calendar';
+import { calendarEventDrives, calendarEvents, eventAttendees } from '@pagespace/db/schema/calendar';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -12,6 +12,7 @@ import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { ensureTestDb } from '@/test/ensure-test-db';
+import { GET as getEventDrives } from '../[eventId]/drives/route';
 import { GET as getEvent } from '../[eventId]/route';
 import { GET as listEvents } from '../route';
 
@@ -92,5 +93,23 @@ describe.each(Object.entries(READERS))('%s', (_name, { read, namesDrive }) => {
     const answer = await read(invitee);
     expect(answer).toContain('"title":"Event"');
     expect(answer).not.toContain('Drive name');
+  });
+});
+
+describe('the drives an event is in', () => {
+  const READ_DRIVES: Record<string, (viewer: { id: string }) => Promise<string>> = {
+    'GET /api/calendar/events/[eventId]/drives': async (viewer) =>
+      (await getEventDrives(await requestAs(viewer, `/api/calendar/events/${eventId}/drives`), { params: Promise.resolve({ eventId }) })).text(),
+    'list_event_drives': async (viewer) => JSON.stringify(await pageSpaceTools.list_event_drives.execute!({ eventId }, toolOptions(viewer))),
+  };
+
+  it.each(Object.entries(READ_DRIVES))('%s should name only drives the viewer can open', async (_name, read) => {
+    const other = await factories.createDrive(owner.id, { name: 'Other drive' });
+    await db.insert(calendarEventDrives).values({ eventId, driveId: other.id, sharedBy: owner.id });
+
+    expect(await read(owner)).toMatch(/Drive name.*Other drive/s);
+    expect(await read(member)).toContain('Drive name');
+    expect(await read(member)).not.toContain('Other drive');
+    expect(await read(invitee)).not.toMatch(/Drive name|Other drive/);
   });
 });

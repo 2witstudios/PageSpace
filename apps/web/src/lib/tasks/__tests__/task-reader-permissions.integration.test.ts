@@ -6,16 +6,18 @@ import { NextRequest } from 'next/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
-import { users } from '@pagespace/db/schema/auth';
+import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { pages } from '@pagespace/db/schema/core';
 import { taskAssignees, taskItems, taskLists } from '@pagespace/db/schema/tasks';
 import { factories } from '@pagespace/db/test/factories';
+import { generateToken } from '@pagespace/lib/auth/token-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { ensureTestDb } from '@/test/ensure-test-db';
+import { POST as postDocument } from '@/app/api/mcp/documents/route';
 import { GET as getOwnTask } from '@/app/api/pages/[pageId]/task/route';
 import { GET as getListTasks } from '@/app/api/pages/[pageId]/tasks/route';
 import { GET as getAllTasks } from '@/app/api/tasks/route';
@@ -82,6 +84,16 @@ const READERS: Record<string, (viewer: { id: string }) => Promise<ReadTask[]>> =
     const response = await getAllTasks(await requestAs(viewer, `/api/tasks?context=drive&driveId=${driveId}&showAllAssignees=true`));
     const { tasks } = (await response.json()) as { tasks: (ReadTask & { taskListPageId: string })[] };
     return tasks.filter((t) => t.taskListPageId === listId);
+  },
+  'POST /api/mcp/documents': async (viewer) => {
+    const { token, hash, tokenPrefix } = generateToken('mcp');
+    await db.insert(mcpTokens).values({ userId: viewer.id, tokenHash: hash, tokenPrefix, name: 'Key' });
+    const response = await postDocument(new NextRequest('http://localhost/api/mcp/documents', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: JSON.stringify({ operation: 'read', pageId: listId }),
+    }));
+    return ((await response.json()) as { tasks: ReadTask[] }).tasks;
   },
   'read_page': async (viewer) => {
     const result = await pageSpaceTools.read_page.execute!({ title: 'List', pageId: listId }, toolOptions(viewer)) as { tasks: ReadTask[]; progress: { total: number } };

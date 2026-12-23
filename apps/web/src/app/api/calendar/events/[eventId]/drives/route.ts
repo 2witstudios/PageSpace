@@ -5,7 +5,7 @@ import { eq, and } from '@pagespace/db/operators';
 import { calendarEvents } from '@pagespace/db/schema/calendar';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
-import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, getPrincipalDriveIds } from '@/lib/auth';
 import {
   isUserMemberOfAnyEventDrive,
   shareEventWithDrive,
@@ -60,8 +60,11 @@ export async function GET(
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    const drives = await listEventDrives(eventId);
-    return NextResponse.json({ drives });
+    const [drives, openDriveIds] = await Promise.all([
+      listEventDrives(eventId),
+      getPrincipalDriveIds(auth, { includeUnlisted: true }),
+    ]);
+    return NextResponse.json({ drives: drives.filter((drive) => openDriveIds.includes(drive.driveId)) });
   } catch (error) {
     loggers.api.error('Error listing event drives:', error as Error);
     return NextResponse.json({ error: 'Failed to list event drives' }, { status: 500 });

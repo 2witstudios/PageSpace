@@ -4,7 +4,7 @@ import { eq, and } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { taskItems, taskLists, taskStatusConfigs, taskAssignees } from '@pagespace/db/schema/tasks';
 import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope } from '@/lib/auth';
-import { canPrincipalEditPage } from '@/lib/auth'
+import { canPrincipalEditPage, canPrincipalViewPage } from '@/lib/auth'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
@@ -64,7 +64,8 @@ export async function PATCH(
     },
   });
 
-  if (!existingTask || existingTask.page?.parentId !== pageId) {
+  // Editing the list does not open its tasks: each is a page of its own
+  if (!existingTask || existingTask.page?.parentId !== pageId || !(await canPrincipalViewPage(auth, existingTask.pageId))) {
     return NextResponse.json({ error: 'Task not found' }, { status: 404 });
   }
 
@@ -277,7 +278,7 @@ export async function PATCH(
 
   // Completion guard: cannot mark a task done while it has incomplete sub-tasks
   if (updates.completedAt instanceof Date && existingTask.pageId) {
-    const blocked = await checkSubTasksComplete(existingTask.pageId);
+    const blocked = await checkSubTasksComplete(existingTask.pageId, viewableByPrincipal(auth));
     if (blocked) {
       return NextResponse.json(blocked, { status: SUBTASKS_INCOMPLETE_STATUS });
     }
@@ -416,7 +417,7 @@ export async function PATCH(
   // Clamp to a slot in the list and move the task's page, matching the reorder_task
   // tool. The write lands on pages.position — the single ordering rail (#2143).
   if (position !== undefined) {
-    await reorderTaskPeers(pageId, taskId, position, { userId });
+    await reorderTaskPeers(pageId, taskId, position, { userId }, viewableByPrincipal(auth));
   }
 
   // Create the agent trigger workflow after the transaction commits, mirroring update_task.
@@ -526,7 +527,9 @@ export async function PATCH(
       taskListId: taskList?.id,
       userId,
       pageId,
-      data: responseBody,
+      // Names nothing: the room can hold people who cannot open the task or its agent, and clients
+      // refetch. `updatedAt` is how a tab knows its own write.
+      data: { id: taskId, updatedAt: taskWithRelations.updatedAt },
     }),
   ];
 
@@ -593,7 +596,8 @@ export async function DELETE(
     },
   });
 
-  if (!existingTask || existingTask.page?.parentId !== pageId) {
+  // Editing the list does not open its tasks: each is a page of its own
+  if (!existingTask || existingTask.page?.parentId !== pageId || !(await canPrincipalViewPage(auth, existingTask.pageId))) {
     return NextResponse.json({ error: 'Task not found' }, { status: 404 });
   }
 

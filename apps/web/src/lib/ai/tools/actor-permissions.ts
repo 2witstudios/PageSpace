@@ -611,15 +611,25 @@ export async function getActorAccessiblePagesInDrive(
     });
 }
 
-/** Which pages the actor can view, with one listing for each of their drives. */
-export const viewableByActor = (context: ToolExecutionContext): ReadViewablePages => async (pageIds) => {
-  if (pageIds.length === 0) return new Set();
-  const rows = await db.selectDistinct({ driveId: pages.driveId }).from(pages).where(inArray(pages.id, pageIds));
-  const listed = await Promise.all(rows.map(async ({ driveId }) =>
+/** Which pages the actor can view. Each drive is listed once and kept, so make a new one for each read. */
+export const viewableByActor = (context: ToolExecutionContext): ReadViewablePages => {
+  const listDrive = async (driveId: string): Promise<ReadonlySet<string>> => {
     // The drive check also refuses a scoped key whose owner left the drive
-    (await canActorAccessDrive(context, driveId)) ? getActorAccessiblePagesInDrive(context, driveId) : []));
-  const accessible = new Set(listed.flat().map((page) => page.id));
-  return new Set(pageIds.filter((id) => accessible.has(id)));
+    const listed = (await canActorAccessDrive(context, driveId)) ? await getActorAccessiblePagesInDrive(context, driveId) : [];
+    return new Set(listed.map((page) => page.id));
+  };
+  const drives = new Map<string, Promise<ReadonlySet<string>>>();
+
+  return async (pageIds) => {
+    if (pageIds.length === 0) return new Set();
+    const rows = await db.selectDistinct({ driveId: pages.driveId }).from(pages).where(inArray(pages.id, pageIds));
+    const listed = await Promise.all(rows.map(({ driveId }) => {
+      const drive = drives.get(driveId) ?? listDrive(driveId);
+      drives.set(driveId, drive);
+      return drive;
+    }));
+    return new Set(pageIds.filter((id) => listed.some((drive) => drive.has(id))));
+  };
 };
 
 /**

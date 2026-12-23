@@ -113,8 +113,8 @@ export async function GET(
       // a finished task as open and offers to complete it again.
     : [];
 
-  // This page's own children, so the header honours the same sub-task
-  // completion guard the rows do instead of discovering it via a 422.
+  // This page's own children that the reader can open, so the header can hold back
+  // completion as the rows do. A sub-task they cannot open still answers 422.
   const subTasks = (await getSubTaskCountsByPageId([pageId], viewableByPrincipal(auth))).get(pageId);
 
   auditRequest(req, {
