@@ -304,3 +304,23 @@ test('sign-out clears pending organization authentication denials before navigat
     expect(useOrgReauthStore.getState().denials).toEqual([]);
   } });
 });
+
+test('a screen that asks for sign-in while signing out does not ask to come back', async () => {
+  vi.resetModules();
+  const { signOut: freshSignOut } = await import('./sign-out');
+  const { signinRouteFromHere } = await import('@/lib/auth/resolve-signin-next');
+  vi.stubGlobal('window', { location: { pathname: '/account/display', search: '' } });
+  const asked: string[] = [signinRouteFromHere()];
+  const io = recorder(async () => Response.json({}), {
+    // On desktop, forgetting the session is what tells the open screen it has ended.
+    device: { ...emptyDevice, clear: async () => { asked.push(signinRouteFromHere()); } },
+  });
+  await freshSignOut({ ...io, navigate: () => asked.push(signinRouteFromHere()) });
+  vi.unstubAllGlobals();
+  assert({
+    given: 'an account screen open while its person signs out',
+    should: 'offer the way back only until they chose to leave',
+    actual: asked,
+    expected: ['/auth/signin?next=%2Faccount%2Fdisplay', '/auth/signin', '/auth/signin'],
+  });
+});

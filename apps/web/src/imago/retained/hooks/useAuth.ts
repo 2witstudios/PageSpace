@@ -5,6 +5,7 @@ import { useRouter } from '@/imago/retained-adapters/navigation';
 import { useAuthStore, authStoreHelpers } from '@/stores/useAuthStore';
 import { useTokenRefresh } from './useTokenRefresh';
 import { purgePendingSetups } from '@/lib/orgs/pending-setup';
+import { leaveWithoutReturn } from '@/lib/auth/resolve-signin-next';
 import { forgetOpenTabs } from '@/lib/auth/session-end';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 import { post, clearSessionCache } from '@/lib/auth/auth-fetch';
@@ -94,6 +95,8 @@ export function useAuth(): {
     } catch (error) {
       console.error('Logout error:', error);
     } finally {
+      // Before the session is cleared: on desktop that alone ends it on screen.
+      leaveWithoutReturn();
       if (typeof window !== 'undefined' && window.electron?.isDesktop) {
         try {
           await window.electron.auth.clearAuth();

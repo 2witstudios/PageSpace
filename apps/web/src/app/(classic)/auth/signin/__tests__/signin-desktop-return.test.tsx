@@ -22,6 +22,7 @@ vi.mock('@/components/auth', async (importOriginal) => ({
 }));
 
 import { DESKTOP_RETURN_TTL_MS, rememberDesktopReturn, takeDesktopReturn } from '@/lib/auth/desktop-return';
+import { leaveWithoutReturn, signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
 import SignInPage from '../page';
 
 const SCREEN = '/d/drive/files/page';
@@ -76,5 +77,13 @@ describe('sign-in page in the desktop app', () => {
     state.desktop = false;
     render(<SignInPage />);
     expect(takeDesktopReturn('ana')).toBeNull();
+  });
+
+  it('ends a sign-out, in a browser too, so a later expiry offers its way back again', () => {
+    state.desktop = false;
+    leaveWithoutReturn();
+    render(<SignInPage />);
+    window.history.replaceState(null, '', SCREEN);
+    expect(signinRouteFromHere()).toBe(`/auth/signin?next=${encodeURIComponent(SCREEN)}`);
   });
 });

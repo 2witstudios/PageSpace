@@ -107,6 +107,21 @@ export function buildSigninRoute(currentPath: string | null | undefined): string
   return next ? `${SIGNIN_PATH}?next=${encodeURIComponent(next)}` : SIGNIN_PATH;
 }
 
-/** `buildSigninRoute` from the screen the browser is on. For leaving because the session is gone, not for signing out. */
+let signingOut = false;
+
+/**
+ * Call when the person chooses to sign out, before the session is ended. Ending it makes the open
+ * screen ask for sign-in too, and that must not bring the next sign-in back here.
+ */
+export const leaveWithoutReturn = (): void => {
+  signingOut = true;
+};
+
+/** The sign-in form is up, so that sign-out is over. For the ways out that don't load a page. */
+export const arrivedAtSignin = (): void => {
+  signingOut = false;
+};
+
+/** `buildSigninRoute` from the screen the browser is on: plain once the person has chosen to sign out. */
 export const signinRouteFromHere = (): string =>
-  buildSigninRoute(`${window.location.pathname}${window.location.search}`);
+  signingOut ? SIGNIN_PATH : buildSigninRoute(`${window.location.pathname}${window.location.search}`);

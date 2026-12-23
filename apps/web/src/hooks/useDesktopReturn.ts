@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { rememberDesktopReturn } from '@/lib/auth/desktop-return';
 import { isDesktopPlatform } from '@/lib/desktop-auth';
+import { arrivedAtSignin } from '@/lib/auth/resolve-signin-next';
 
 /**
  * The desktop app always comes back from a sign-in at its start address. While the sign-in form is
@@ -10,6 +11,7 @@ import { isDesktopPlatform } from '@/lib/desktop-auth';
  * screen itself, so it leaves nothing.
  */
 export function useDesktopReturn(nextPath: string | undefined, recovering: boolean): void {
+  useEffect(arrivedAtSignin, []);
   useEffect(() => {
     if (!isDesktopPlatform()) return;
     const save = () => rememberDesktopReturn(recovering ? undefined : nextPath);
