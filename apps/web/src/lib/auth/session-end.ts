@@ -2,6 +2,7 @@
  * One place for what the client forgets when a session ends or a different person signs in. A store that
  * keeps a person's data registers its reset here, and nothing else has to know the list.
  */
+import { conversationState } from '@/lib/ai/core/conversation-state';
 import { clearStoresIfUserChanged, removeKeysWithPrefixes } from './clear-user-stores';
 
 /** Persisted lists that name things. Removed by key too: a store this page never loaded has no reset to run. */
@@ -98,12 +99,16 @@ export function rememberPerson(userId: string | null): void {
 
 export function runPersonChange(): void {
   turn += 1;
+  // Here and not in the stores that keep them: a page that never loads those stores must forget them too.
+  conversationState.setActiveAgentId(null);
+  conversationState.setActiveConversationId(null);
   runAll(personResets);
 }
 
 /**
  * Call before a person is written to the auth store, whichever request named them: resets the stores if they are new.
- * `restoredUserId` is who the auth store holds now, which after a page load is who it restored.
+ * `restoredUserId` is who the auth store holds now, which after a page load is who it restored. What this browser tab
+ * remembers wins over it: another tab can have stored someone else since, while what is open here is still the first person's.
  */
 export function noticePerson(userId: string, restoredUserId: string | null): void {
   // On the server this module is shared by every request.

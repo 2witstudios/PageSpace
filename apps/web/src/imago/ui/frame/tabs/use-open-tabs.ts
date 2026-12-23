@@ -12,7 +12,12 @@ import { useHomeDriveId } from '../drives/home-drive-context';
 import { closeOtherTabs, closeTabsToRight, moveTab, pinTab, unpinTab, type Closed } from './tabs-menu-model';
 import { closeTab, createTabId, imagoPathOf, popDirection, sectionPath, serializeTabs, tabsStorageKey, type Tab } from './tabs-model';
 
-onPersonChange(() => void dispatch(transactions.setTabs, []));
+// The frame's store outlives a sign-in on the same page: the tabs, the chat and unsaved edits are not the next person's.
+onPersonChange(() => {
+  dispatch(transactions.setTabs, []);
+  dispatch(transactions.resetChat, undefined);
+  dispatch(transactions.dropDocumentDrafts, undefined);
+});
 
 const selectTabs = (state: UiState) => state.resources.openTabs;
 const selectActive = (state: UiState) => state.resources.activeTab;

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { onPersonChange } from '@/lib/auth/session-end';
 import { mergeDrafts, shouldPersist } from '@/lib/draft/draft';
 import {
   readLocal,
@@ -23,6 +24,12 @@ export const useDraft = (contextKey: string) => {
   // that is stale and must not put sent text back.
   const editedRef = useRef(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Goes up when someone else signs in: what was typed is not theirs, and must not be saved for them.
+  const [person, setPerson] = useState(0);
+  useEffect(() => onPersonChange(() => {
+    clearTimeout(debounceRef.current);
+    setPerson((n) => n + 1);
+  }), []);
 
   // On mount (or key change): fetch from server for cross-device restore.
   // localStorage value wins if already present; server fills the gap otherwise.
@@ -43,7 +50,7 @@ export const useDraft = (contextKey: string) => {
     return () => {
       current = false;
     };
-  }, [contextKey]);
+  }, [contextKey, person]);
 
   const setDraft = useCallback(
     (next: string | ((current: string) => string)) => {

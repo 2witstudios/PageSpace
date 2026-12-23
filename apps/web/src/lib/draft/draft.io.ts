@@ -1,6 +1,5 @@
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
-
-const LS_PREFIX = 'draft:';
+import { DRAFT_STORAGE_PREFIX as LS_PREFIX } from '@/lib/auth/clear-user-stores-core';
 
 export const readLocal = (key: string): string =>
   (typeof window !== 'undefined' && localStorage.getItem(`${LS_PREFIX}${key}`)) || '';

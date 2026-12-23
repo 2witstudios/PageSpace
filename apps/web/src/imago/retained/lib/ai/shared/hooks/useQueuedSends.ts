@@ -240,7 +240,8 @@ export function useQueuedSends({
   // come. Draining here is the same trigger, synthesized once at mount: the
   // claim, live-stream and `submitted` guards all still apply.
   // The same person coming back to a page that stayed open keeps what is in memory:
-  // storage can hold less, as another tab on this chat writes its own list there.
+  // storage can hold less, as another tab on this chat writes its own list there. A message that
+  // tab restored and sent meanwhile is still in memory here, so it can go out twice (IMX-3.65).
   useEffect(() => {
     if (!conversationId || !senderId) return;
     const restored = restoredRef.current;
