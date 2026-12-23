@@ -116,6 +116,22 @@ describe('the keyboard in the iOS app', () => {
     });
   });
 
+  test('the frame and the root’s marks in one paint', () => {
+    inApp('ios');
+    const { result } = renderHook(() => useKeyboardFrame());
+    // Fired outside act, as the native bridge does: whatever React puts off has not happened yet.
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+    window.dispatchEvent(Object.assign(new Event('keyboardWillShow'), { keyboardHeight: 345 }));
+    const actual = [document.documentElement.hasAttribute('data-keyboard'), result.current];
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    assert({
+      given: 'the keyboard starting to open',
+      should: 'have resized the frame by the time the event returns, as the root’s marks are',
+      actual,
+      expected: [true, { top: 0, height: 611 }],
+    });
+  });
+
   test('the keyboard changes height', () => {
     inApp('ios');
     const { result } = renderHook(() => useKeyboardFrame());

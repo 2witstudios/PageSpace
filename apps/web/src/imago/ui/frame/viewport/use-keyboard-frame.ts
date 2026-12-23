@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { followKeyboardViewport, readKeyboardViewport } from '@/imago/lib/native/keyboard-viewport';
 import { keyboardFrameBox, keyboardRootVars, sameFrameBox, type KeyboardFrameBox, type KeyboardRootVars } from './keyboard-frame';
 
@@ -40,7 +41,9 @@ export function useKeyboardFrame(): KeyboardFrameBox | null {
       publish(root, keyboardRootVars(layoutHeight, next));
       setBox((was) => (sameFrameBox(was, next) ? was : next));
     };
-    const unfollow = followKeyboardViewport(measure);
+    // The root's marks move the page at once; the frame must move in the same paint. Left to React's
+    // own time, the composer gave up its room for the home indicator first and dipped for a frame.
+    const unfollow = followKeyboardViewport(() => flushSync(measure));
     measure();
     return () => {
       unfollow();
