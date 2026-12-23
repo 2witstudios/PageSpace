@@ -17,6 +17,8 @@ export type Banner = {
 export const bannerPriority = {
   offline: 90,
   conflict: 80,
+  // Above verify-email: it is about what the person just did, and can be dismissed.
+  inviteFailed: 70,
   verifyEmail: 60,
 } as const;
 

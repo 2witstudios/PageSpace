@@ -3,17 +3,19 @@
 import { useRouter } from '@/imago/routing/navigation';
 import { bannerActionClass, renderBannerSlot } from './banner-slot.render';
 import { bannerPriority, pickBanner, type Banner } from './banner-registry';
+import { useInviteFailedBanner } from './invite-failed-banner';
 import { useOnline } from './use-online';
 import { useVerifyEmailBanner } from './verify-email-banner';
 
 /**
  * The shell's banner slot. It gathers every banner that applies right now and shows the highest
- * priority one: offline and verify-email are live; the conflict banner stays inside its document
+ * priority one: offline, failed invites and verify-email are live; the conflict banner stays inside its document
  * view, and the org-lapse banners join here with the orgs branch.
  */
 export function AppBanner() {
   const online = useOnline();
   const router = useRouter();
+  const inviteFailed = useInviteFailedBanner();
   const verify = useVerifyEmailBanner();
   const offline: Banner | null = online
     ? null
@@ -33,5 +35,5 @@ export function AppBanner() {
           </button>
         ),
       };
-  return renderBannerSlot(pickBanner([offline, verify]));
+  return renderBannerSlot(pickBanner([offline, inviteFailed, verify]));
 }
