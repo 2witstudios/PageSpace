@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { buildAgentSelectionUrl, type AgentSelection } from '@/imago/retained/lib/agents/agent-selection';
+import { agentSelectionAddress } from '@/imago/retained/stores/agents/agent-selection-address';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { claimPastConversation } from './claim-past-conversation';
@@ -62,6 +64,13 @@ function rowSubtitle(row: PastConversationDTO, showDrive: boolean, driveName: st
 
 const CANNOT_OPEN = "This conversation can't be opened here.";
 
+/** The Console the viewer is in now, as addresses for the router: it has no scope once its pane has gone. */
+function consoleAddress(): (selection: AgentSelection) => string {
+  const { driveId, consolePath } = useAgentSurfaceStore.getState();
+  return (selection) =>
+    agentSelectionAddress(buildAgentSelectionUrl({ driveId, ...selection }), driveId, `/imago${consolePath ?? '/'}`).slice('/imago'.length);
+}
+
 const pagerClass =
   'flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-40 disabled:hover:text-muted-foreground';
 
@@ -108,7 +117,7 @@ export default function AgentsPastConversationsList({ driveId }: { driveId?: str
     return () => { mounted.current = false; };
   }, []);
 
-  const handleRowClick = async (row: PastConversationDTO, useHomeForSession = false) => {
+  const handleRowClick = async (row: PastConversationDTO, useHomeForSession = false, addressOf = consoleAddress()) => {
     const target = resolveNavigationTarget(row, driveId);
     switch (target.kind) {
       case 'pane':
@@ -132,17 +141,17 @@ export default function AgentsPastConversationsList({ driveId }: { driveId?: str
         if (!mounted.current && !useHomeForSession) return;
         setClaimingId(null);
         switch (outcome.kind) {
-          case 'opened':
-            selectConversation({
-              sessionId: outcome.sessionId,
-              conversationId: target.conversationId,
-              agentId: target.agentPageId,
-            });
+          case 'opened': {
+            const opened = { sessionId: outcome.sessionId, conversationId: target.conversationId, agentId: target.agentPageId };
+            // Selecting writes to the page that is open; from anywhere else, go to the Console.
+            if (mounted.current) selectConversation(opened);
+            else router.push(addressOf(opened));
             return;
+          }
           case 'default-unavailable':
             toast.error('Your default environment is unavailable', {
               description: 'Open the conversation again to retry.',
-              action: { label: 'Use Home for this session', onClick: () => void handleRowClick(row, true) },
+              action: { label: 'Use Home for this session', onClick: () => void handleRowClick(row, true, addressOf) },
             });
             return;
           case 'gone':

@@ -74,7 +74,8 @@ const ORG_SETTINGS_PAGES: ReadonlySet<string> = new Set([
  */
 const CONVERSATION_PARAM = 'c';
 const GLOBAL_CONVERSATION_PARAMS: readonly string[] = [CONVERSATION_PARAM, 'messageId'];
-const isPlainId = (id: string | null | undefined): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
+/** Whether this could be an id: it is one plain address segment, never `..`. */
+export const isPlainId = (id: string | null | undefined): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
 const isChatHome = (segments: readonly string[]): boolean =>
   segments.length === 0 ||
   (segments.length === 1 && isPlainSegment(segments[0]) && segments[0] !== 'dms' && !ACCOUNT_SECTIONS.has(segments[0]));

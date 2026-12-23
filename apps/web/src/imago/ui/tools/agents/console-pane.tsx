@@ -2,6 +2,7 @@
 
 import { useEffect, type ReactNode } from 'react';
 import { renderToolPane, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
+import { uncoverStage } from '@/imago/retained-adapters/open-in-imago-chat';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import AgentsPastConversationsList from '@/imago/retained/components/agents/AgentsPastConversationsList';
 import AgentsSidebar from '@/imago/retained/components/layout/left-sidebar/AgentsSidebar';
@@ -9,7 +10,6 @@ import { ALL_DRIVES } from '@/imago/retained/lib/dashboard/focus';
 import { parseAgentSelection } from '@/imago/retained/lib/agents/agent-selection';
 import { useSearchParams } from '@/imago/routing/navigation';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
-import { dispatch, transactions } from '../../store/transactions';
 
 /**
  * The Console's pane (C-Drive-Agents): classic's Agents sidebar reused as it is. The drive's
@@ -39,8 +39,7 @@ export function ConsolePane({ driveId, scope: scopeSwitch = null, allDrives = fa
     () =>
       useAgentSurfaceStore.subscribe((state, previous) => {
         if (state.driveId !== previous.driveId || state.consolePath !== previous.consolePath) return;
-        dispatch(transactions.closePaneSheet, undefined);
-        dispatch(transactions.closePhoneDrawer, undefined);
+        uncoverStage();
       }),
     [],
   );

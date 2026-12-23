@@ -80,6 +80,9 @@ export const chatPlugin = {
     /** History in Imago's head swaps the column body to its History view, and back. */
     toggleChatHistory: (state: UiState): UiState =>
       withResources(state, { chatView: state.resources.chatView === 'history' ? 'thread' : 'history' }),
+    /** The thread, whatever it shows: a conversation chosen outside the pane is opened in it. */
+    showChatThread: (state: UiState): UiState =>
+      state.resources.chatView === 'thread' ? state : withResources(state, { chatView: 'thread' }),
     /** Talks to another agent (null: Imago) in its latest conversation, leaving a new chat; the draft stays. */
     selectAgent: (state: UiState, chatAgent: ChatAgent | null): UiState =>
       sameAgent(state.resources.chatAgent, chatAgent) && state.resources.chatAgentLost === null

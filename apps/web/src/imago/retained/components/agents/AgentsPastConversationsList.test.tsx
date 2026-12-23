@@ -41,6 +41,10 @@ vi.mock('sonner', () => ({ toast: { error: mockToastError, info: mockToastInfo }
 import AgentsPastConversationsList from './AgentsPastConversationsList';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
+import { ASSISTANT_DEFAULT_UNAVAILABLE } from '@pagespace/lib/drive-envs/env-contract';
+import { getUiState, setUiState } from '@/imago/ui/store/store';
+import { createInitialState } from '@/imago/ui/store/state';
+import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
 import { isAgentWorkspacesKey } from './panes/workspace-conversations';
 import type { PastConversationDTO } from '@/imago/retained/lib/agent-workspaces/past-conversation-dto';
@@ -120,9 +124,11 @@ afterEach(cleanup);
 
 beforeEach(() => {
   useRetainedChatSelection.getState().select(null);
+  setUiState(createInitialState());
   vi.clearAllMocks();
   useAgentSurfaceStore.setState({
     driveId: null,
+    consolePath: null,
     selectedSessionId: null,
     selectedConversationId: null,
     selectedAgentId: null,
@@ -321,6 +327,38 @@ describe('AgentsPastConversationsList', () => {
     land({ session: { workspaceId: 'ses-new' }, conversationId: 'conv-global' });
 
     await waitFor(() => expect(mockMutate).toHaveBeenCalledWith(isAgentWorkspacesKey));
+    expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
+  });
+
+  test('a Global Assistant row opens on the thread, with the drawer closed, over the chat already there', async () => {
+    dispatch(transactions.toggleChatHistory, undefined);
+    dispatch(transactions.openPhoneDrawer, undefined);
+    expect(getUiState().resources).toMatchObject({ chatView: 'history', phoneDrawerOpen: true });
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
+    mockPost.mockRejectedValue(new ApiRequestError('That conversation already belongs to a session', 409));
+    renderList();
+    await userEvent.setup().click(await screen.findByText('Global Assistant chat'));
+
+    await waitFor(() => expect(getUiState().resources).toMatchObject({ chatView: 'thread', phoneDrawerOpen: false }));
+  });
+
+  test.each([
+    [null, '/home/agents', '/home/agents?workspace=ses-home&c=conv-global&scope=all'],
+    ['drive-1', '/drive-1/agents', '/drive-1/agents?workspace=ses-home&c=conv-global'],
+  ])('Use Home for this session, asked after leaving the Console (drive %s), goes back to it', async (driveId, consolePath, address) => {
+    useAgentSurfaceStore.setState({ driveId, consolePath });
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
+    mockPost.mockRejectedValueOnce(new ApiRequestError('Down', 503, { reason: ASSISTANT_DEFAULT_UNAVAILABLE }));
+    const list = renderList(driveId ?? undefined);
+    await userEvent.setup().click(await screen.findByText('Global Assistant chat'));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+    list.unmount();
+    useAgentSurfaceStore.setState({ consolePath: null });
+
+    mockPost.mockResolvedValue({ session: { workspaceId: 'ses-home' }, conversationId: 'conv-global' });
+    mockToastError.mock.calls[0][1].action.onClick();
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(address));
     expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
   });
 

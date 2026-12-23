@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { isPlainId } from '@pagespace/lib/imago/imago-routes';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { getViewer } from '@/imago/lib/auth/get-viewer';
 import { findOwnConversation } from '@/imago/lib/own-conversation';
@@ -19,7 +20,7 @@ type Props = {
 export default async function ConversationLink({ params, searchParams }: Props): Promise<ReactNode> {
   const viewer = await getViewer();
   const [{ conversationId }, { drive }] = await Promise.all([params, searchParams]);
-  const otherwise = typeof drive === 'string' && drive !== '' ? `/${encodeURIComponent(drive)}` : '/';
+  const otherwise = typeof drive === 'string' && isPlainId(drive) ? `/${drive}` : '/';
   const conversation = await findOwnConversation(viewer.actor, conversationId);
   if (conversation === null) redirect(otherwise);
   const home = await getHomeDrive(viewer.userId);

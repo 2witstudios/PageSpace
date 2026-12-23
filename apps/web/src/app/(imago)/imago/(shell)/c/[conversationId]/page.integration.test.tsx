@@ -73,10 +73,10 @@ describe('/imago/c/<conversation>', () => {
       expected: ['/imago', '/imago', '/imago', '/imago', '/imago'],
     });
     assert({
-      given: 'somebody else’s and a missing conversation on a drive’s link, and a drive that is no drive',
-      should: 'open the drive the link named, always inside Imago',
-      actual: [await visit(theirs, 'drive-1'), await visit(createId(), 'drive-1'), await visit(theirs, '//evil.example')],
-      expected: ['/imago/drive-1', '/imago/drive-1', '/imago/%2F%2Fevil.example'],
+      given: 'somebody else’s and a missing conversation on a drive’s link, and drives that are no ids',
+      should: 'open the drive the link named, and Home when it names none',
+      actual: [await visit(theirs, 'drive-1'), await visit(createId(), 'drive-1'), await visit(theirs, '//evil.example'), await visit(theirs, '..')],
+      expected: ['/imago/drive-1', '/imago/drive-1', '/imago', '/imago'],
     });
   });
 });

@@ -1,6 +1,6 @@
 import { toast } from 'sonner';
 
-import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
+import { openInImagoChat, uncoverStage } from '@/imago/retained-adapters/open-in-imago-chat';
 import type { ClaimableFallback } from './resolveNavigationTarget';
 import type { SpawnRefusal } from './spawn-refusal';
 
@@ -17,11 +17,13 @@ export function openWithoutSession(fallback: ClaimableFallback, refusal: SpawnRe
   if (refusal.kind === 'quota') {
     toast.error('Opened without a session', { description: refusal.message });
   }
+  // The address may be the one already open (a phone's drawer over that chat).
+  if (fallback.kind !== 'unavailable') uncoverStage();
   switch (fallback.kind) {
     case 'page':
       return `/dashboard/${fallback.driveId}/${fallback.pageId}?conversationId=${encodeURIComponent(fallback.conversationId)}`;
     case 'global':
-      useRetainedChatSelection.getState().select({
+      openInImagoChat({
         sessionId: null, conversationId: fallback.conversationId, agentId: null, driveId: fallback.driveId, isReadOnly: false,
       });
       return fallback.driveId ? `/dashboard/${fallback.driveId}` : '/dashboard';
