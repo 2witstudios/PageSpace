@@ -97,6 +97,12 @@ describe('buildPostNativeAuthRedirect', () => {
     expect(buildPostNativeAuthRedirect({ isNewUser: true, returnUrl: '/s/tok-abc' })).toBe('/s/tok-abc');
   });
 
+  it('carries the reason an invite could not be used, wherever the person lands', () => {
+    expect(buildPostNativeAuthRedirect({ inviteError: 'TOKEN_EXPIRED' })).toBe('/d?inviteError=TOKEN_EXPIRED');
+    expect(buildPostNativeAuthRedirect({ isNewUser: true, inviteError: 'TOKEN_EXPIRED' })).toBe('/d?welcome=true&inviteError=TOKEN_EXPIRED');
+    expect(buildPostNativeAuthRedirect({ inviteError: 'made up' })).toBe('/d');
+  });
+
   it('invite-consumed drive wins over returnUrl', () => {
     expect(buildPostNativeAuthRedirect({ invitedDriveId: 'drive-123', returnUrl: '/s/tok-abc' }))
       .toBe('/d/drive-123?invited=1');

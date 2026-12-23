@@ -21,6 +21,7 @@ import { appendSessionCookie } from '@/lib/auth/cookie-config';
 import { resolveGoogleAvatarImage } from '@/lib/auth/google-avatar';
 import { authRepository } from '@/lib/repositories/auth-repository';
 import { resolveOAuthAccount } from '@/lib/auth/oauth-account-resolver';
+import { withInviteError } from '@/lib/auth/invite-error';
 import { INVITE_TOKEN_MAX_LENGTH } from '@/lib/auth/oauth-state';
 import {
   consumeAllInvitesForEmail,
@@ -336,6 +337,8 @@ export async function POST(req: Request) {
       redirectTo = `/account/connections?connection_requested=1`;
     } else if (invitedDriveId) {
       redirectTo = `/d/${invitedDriveId}?invited=1`;
+    } else {
+      redirectTo = withInviteError(redirectTo, inviteError);
     }
 
     const headers = new Headers();
