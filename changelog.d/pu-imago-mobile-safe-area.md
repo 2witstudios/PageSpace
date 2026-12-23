@@ -1,0 +1,1 @@
+- **Imago: the chat reaches the bottom of the phone screen.** On an iPhone, the chat box's shadow and the conversation behind it no longer stop in a hard line above the home indicator, in Imago's chat and on agent pages. The box also sits a little lower, just clear of the indicator.
