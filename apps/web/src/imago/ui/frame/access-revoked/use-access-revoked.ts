@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
-import { useSWRConfig, type Arguments } from 'swr';
+import useSWR, { useSWRConfig, type Arguments } from 'swr';
 import { toast } from 'sonner';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { ApiError } from '@/imago/api/errors';
@@ -142,8 +142,22 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
   const askAgain = useRef(new Set<string>());
   const refusedSaves = useRef(new Set<string>());
   const lostSinceConnect = useRef(false);
-  const latest = useRef({ stage, homeDriveId, openPageIds });
-  latest.current = { stage, homeDriveId, openPageIds };
+  const { data: drives } = useSWR<unknown>(DRIVES);
+  const latest = useRef({ stage, homeDriveId, openPageIds, drives });
+  latest.current = { stage, homeDriveId, openPageIds, drives };
+
+  // The list can be read again, without a drive, before the event about that drive arrives: its
+  // name has to outlast the list. And a drive that is listed again can be lost again.
+  const driveNames = useRef(new Map<string, string | null>());
+  useEffect(() => {
+    if (!Array.isArray(drives)) return;
+    for (const drive of drives as readonly unknown[]) {
+      const id = textOf(drive, 'id');
+      if (id === null) continue;
+      driveNames.current.set(id, textOf(drive, 'name'));
+      lost.current.delete(id);
+    }
+  }, [drives]);
 
   const loaded = (key: string): unknown => cache.get(key)?.data;
   const driveOf = (pageId: string): string | null => {
@@ -196,8 +210,9 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
     discardDocument(pageId);
   };
 
-  const loseDrive = (driveId: string, name: string | null, loss: Loss) => {
+  const loseDrive = (driveId: string, loss: Loss) => {
     markLost(driveId);
+    const name = driveNames.current.get(driveId) ?? null;
     toast.error(lossMessage(name, loss, 'drive'), { id: `access-revoked:${driveId}` });
     for (const pageId of new Set([...latest.current.openPageIds, ...unsavedPageIds()])) {
       if (driveOf(pageId) === driveId) releaseDocument(pageId);
@@ -227,8 +242,7 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
    * only the drive's own answer tells that from a loss. A drive in the trash still answers.
    */
   const checkDrives = async (driveIds: readonly string[]): Promise<readonly string[]> => {
-    // Read first: a deleted drive also has the list read again, which can drop its name meanwhile.
-    const before = loaded(DRIVES);
+    const before = latest.current.drives;
     const drives = await client.apiFetch<unknown>(DRIVES).catch(() => undefined);
     if (!Array.isArray(drives)) return [];
     const missing = driveIds.filter((id) => entryOf(drives, id) === undefined);
@@ -243,7 +257,7 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
     }));
     // One that is missing but not gone stays listed, so the shell keeps showing it.
     const held = missing.filter((id) => !losses.has(id)).map((id) => entryOf(before, id)).filter((entry) => entry !== undefined);
-    for (const [id, loss] of losses) if (!isHandled(id, entryOf(loaded(DRIVES), id))) loseDrive(id, textOf(entryOf(before, id), 'name'), loss);
+    for (const [id, loss] of losses) if (!isHandled(id, entryOf(loaded(DRIVES), id))) loseDrive(id, loss);
     void mutate(DRIVES, [...drives, ...held], { revalidate: false });
     return [...losses.keys()];
   };

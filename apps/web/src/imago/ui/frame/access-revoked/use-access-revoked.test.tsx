@@ -337,6 +337,31 @@ describe('useAccessRevoked()', () => {
     });
   });
 
+  test('a drive lost again after coming back, its list already read again', async () => {
+    const view = await open('/drive-1/files/page-1');
+    const trash = async () => {
+      server.drives = [HOME];
+      server.trashed = [{ ...LAUNCH, isTrashed: true }];
+      // The list is read again before the event arrives, as a deleted drive's is.
+      await view.refreshDrives();
+      type('page-1', '<p>More</p>');
+      await view.revoke(removed('drive:drive-1', { driveId: 'drive-1' }));
+      const said = [messages()[0], places()];
+      vi.clearAllMocks();
+      return said;
+    };
+    const first = await trash();
+    server.drives = [HOME, LAUNCH];
+    await view.refreshDrives();
+    const second = await trash();
+    assert({
+      given: 'a drive trashed, restored and trashed again',
+      should: 'name it and leave it both times',
+      actual: [first, second],
+      expected: [['“Launch” is no longer available', [HOME_ADDRESS]], ['“Launch” is no longer available', [HOME_ADDRESS]]],
+    });
+  });
+
   test('one drive lost and another waiting for a sign-in', async () => {
     const DOCS = { id: 'drive-2', name: 'Docs', kind: 'STANDARD' };
     const SPEC = { id: 'page-3', title: 'Spec', type: 'DOCUMENT', driveId: 'drive-2' };
