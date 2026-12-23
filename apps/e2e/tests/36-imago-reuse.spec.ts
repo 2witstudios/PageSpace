@@ -641,6 +641,8 @@ test('the Console multiplexes chats in its panes and drive configuration remains
   await expect(sessionInput).toBeEditable();
   const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/ai/chat');
   await sessionInput.fill('A real workspace conversation turn');
+  // Sending waits until the chat knows who pays (JOURNEYS-2); Enter before then does nothing.
+  await expect(page.locator('[data-slot="object"]').getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
   await sessionInput.press('Enter');
   const admitted = await sent;
   expect(admitted.ok()).toBe(true);
