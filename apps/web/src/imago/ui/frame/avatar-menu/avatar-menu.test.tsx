@@ -202,6 +202,28 @@ describe('AvatarMenu', () => {
     });
   });
 
+  test('an unclaimed agent', async () => {
+    const fake = fakeWeb({
+      [`GET ${ME}`]: () => Response.json({ id: 'agent-1', name: 'Helper', email: 'agent-1@example.com', emailVerified: null, accountType: 'agent', agent: { ownerUserId: null } }),
+      'GET /api/credits': () => Response.json({ ...CREDITS_BODY, billedTo: null }),
+    });
+    const container = mount(
+      <ImagoSWRProvider client={fake.client}>
+        <AvatarMenu />
+      </ImagoSWRProvider>,
+    );
+    await settle(() => {
+      if (!container.textContent?.includes('Helper') || !container.textContent?.includes('612 credits')) throw new Error('not loaded');
+    });
+
+    assert({
+      given: 'an agent no human pays for yet, on a server that sells credits',
+      should: 'offer neither Buy credits nor Billing',
+      actual: [container.textContent?.includes('Buy credits'), rowsOf(container).some((row) => row?.startsWith('Billing'))],
+      expected: [false, false],
+    });
+  });
+
   test('Log out', () => {
     const container = mount(<AvatarMenu />);
     const button = [...container.querySelectorAll('button')].find((element) => element.textContent === 'Log out');

@@ -12,7 +12,7 @@ vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   useBillingVisibility: () => ({ channel: state.channel, showBilling: state.channel === 'stripe', showPurchases: state.channel !== 'none' }),
 }));
 vi.mock('@/imago/retained/components/billing/BuyCreditsButton', () => ({ BuyCreditsButton: () => <button type="button">Buy credits</button> }));
-vi.mock('@/imago/retained/components/billing/UpgradeTierButton', () => ({ UpgradeTierButton: () => null }));
+vi.mock('@/imago/retained/components/billing/UpgradeTierButton', () => ({ UpgradeTierButton: ({ isFree }: { isFree: boolean }) => (isFree && state.channel !== 'none' ? <button type="button">Upgrade</button> : null) }));
 
 const { CreditBalanceCard } = await import('./CreditBalanceCard');
 
@@ -91,6 +91,19 @@ describe('CreditBalanceCard', () => {
       should: 'show the total with no next grant and no top-up note',
       actual: [shown.includes('40 credits'), shown.includes('more on'), shown.includes('from top-ups')],
       expected: [true, false, false],
+    });
+  });
+
+  test('a claimed agent', () => {
+    const free = { subscriptionTier: 'free' as const, spendable: 400, topup: { remaining: 0 }, monthly: { remaining: 400, allowance: 1000, periodEnd: null } };
+    const own = text(balance(free));
+    const owners = text(balance({ ...free, billedTo: { userId: 'owner-1', name: 'Grace Hopper' } }));
+
+    assert({
+      given: 'a free balance of one’s own, and the same balance billed to an owner',
+      should: 'offer to buy and upgrade only on the first, and name the owner on the second',
+      actual: [/Buy credits/.test(own) && /Upgrade/.test(own), /buy|upgrade/i.test(owners), owners.includes('Billed to Grace Hopper')],
+      expected: [true, false, true],
     });
   });
 

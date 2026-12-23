@@ -29,17 +29,20 @@ export function CreditBalanceCard() {
   const isFree = balance?.subscriptionTier === 'free';
   // The allowance less any debt, paid tiers only: the same promise the account menu makes.
   const nextGrant = nextGrantOf(balance);
-  const copy = creditBalanceCopy({ isFree, canPurchase: showPurchases });
+  // A claimed AI agent sees its owner's balance: it is told whose, and offered nothing to buy.
+  const billedTo = balance?.billedTo ?? null;
+  const canPurchase = showPurchases && billedTo === null;
+  const copy = creditBalanceCopy({ isFree, canPurchase });
 
   return (
     <SettingsSection
       title="Credit balance"
       description={copy.description}
       actions={
-        balance ? (
+        balance && billedTo === null ? (
           <div className="flex items-center gap-2">
             <UpgradeTierButton isFree={isFree} className="flex" />
-            {showPurchases && <BuyCreditsButton variant="default" size="default" />}
+            {canPurchase && <BuyCreditsButton variant="default" size="default" />}
           </div>
         ) : undefined
       }
@@ -66,6 +69,7 @@ export function CreditBalanceCard() {
             <span className="text-sm text-muted-foreground">credits</span>
           </div>
           <div className="space-y-0.5 text-sm text-muted-foreground">
+            {billedTo && <div>Billed to {billedTo.name || 'your owner'}</div>}
             {nextGrant && (
               <div>
                 {formatWholeCredits(nextGrant.cents)} more on {nextGrant.on}
