@@ -393,6 +393,49 @@ describe.each([['classic', useFavorites], ['Imago', useRetainedFavorites]])('%s 
     }
   });
 
+  it('should keep a favorite on screen while it is being added, although an older answer lacks it and no read follows', async () => {
+    const { reading, finish } = slowRead();
+    let saved!: () => void;
+    vi.mocked(post).mockReturnValueOnce(new Promise<never>((resolve) => { saved = () => resolve(undefined as never); }));
+    vi.mocked(fetchWithAuth).mockRejectedValue(new Error('offline'));
+    const adding = store.getState().addFavorite('page-2');
+    finish([kept]);
+    await reading;
+    expect(store.getState().isFavorite('page-2')).toBe(true);
+    saved();
+    await adding;
+    expect(store.getState().isFavorite('page-2')).toBe(true);
+  });
+
+  it('should keep a removed favorite away when an older answer still has it and no read follows', async () => {
+    const { reading, finish } = slowRead();
+    let saved!: () => void;
+    vi.mocked(del).mockReturnValueOnce(new Promise<never>((resolve) => { saved = () => resolve(undefined as never); }));
+    vi.mocked(fetchWithAuth).mockRejectedValue(new Error('offline'));
+    const removing = store.getState().removeFavorite('page-123');
+    finish([kept]);
+    await reading;
+    expect(store.getState().isFavorite('page-123')).toBe(false);
+    saved();
+    await removing;
+    expect(store.getState()).toMatchObject({ favorites: [], pageIds: new Set() });
+  });
+
+  it('should bring a favorite back once when it could not be removed, and show it in later answers', async () => {
+    const { reading, finish } = slowRead();
+    let refuse!: () => void;
+    vi.mocked(del).mockReturnValueOnce(new Promise<never>((_resolve, reject) => { refuse = () => reject(new Error('offline')); }));
+    const removing = store.getState().removeFavorite('page-123');
+    finish([kept, added]);
+    await reading;
+    refuse();
+    await expect(removing).rejects.toThrow('offline');
+    expect(store.getState().favorites.map(({ id }) => id).sort()).toEqual(['fav-1', 'fav-2']);
+    vi.mocked(fetchWithAuth).mockResolvedValue(answer([kept, added]));
+    await store.getState().fetchFavorites();
+    expect(store.getState().favorites).toEqual([kept, added]);
+  });
+
   it('should answer everyone who asks during a read with that one read', async () => {
     const { reading, finish } = slowRead();
     const second = store.getState().fetchFavorites();

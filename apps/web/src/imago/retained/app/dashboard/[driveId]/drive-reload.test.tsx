@@ -5,6 +5,7 @@ import { assert } from 'riteway/vitest';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { useDriveStore, type Drive } from '@/hooks/useDrive';
+import { useAuthStore } from '@/stores/useAuthStore';
 
 vi.mock('@/lib/auth/auth-fetch', () => {
   const waiting = () => new Promise(() => {});
@@ -27,7 +28,10 @@ const drive: Drive = {
   createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
 };
 
-beforeEach(() => useDriveStore.setState({ drives: [drive], lastFetched: Date.now(), isLoading: false }));
+beforeEach(() => {
+  useDriveStore.setState({ drives: [drive], lastFetched: Date.now(), isLoading: false });
+  useAuthStore.setState({ user: { id: 'u1', name: 'Ada', email: null }, isAuthenticated: true, isLoading: false, hasHydrated: true, lastAuthCheck: Date.now() });
+});
 afterEach(() => {
   unmountAll();
   useDriveStore.getState().reset();
@@ -41,6 +45,7 @@ const PAGES: ReadonlyArray<readonly [string, () => Promise<{ default: ComponentT
   ['Roles', () => import('./settings/roles/page')],
   ['Integrations', () => import('./settings/integrations/page')],
   ['Domains', () => import('./settings/domains/page')],
+  ['Commands', () => import('./settings/commands/page')],
   ['Backups', () => import('./settings/backups/page')],
   ['Danger zone', () => import('./settings/danger/page')],
 ];

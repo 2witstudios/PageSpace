@@ -28,7 +28,7 @@ export default function DriveCommandsSettingsPage() {
   // Every member can read this route; owners/admins can author (spec §4.1).
   const canManage = canManageDriveCommands(drive);
 
-  if (authLoading || isLoading || !user) {
+  if (authLoading || (isLoading && !drive) || !user) {
     return (
       <div className="container mx-auto max-w-2xl px-4 py-10 sm:px-6 lg:px-10">
         <Skeleton className="mb-2 h-8 w-48" />

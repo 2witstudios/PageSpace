@@ -5,7 +5,10 @@ import { getPlatformStorage } from '@/lib/auth/platform-storage';
 import { sessionGuard } from '@/lib/auth/session-end';
 import { useAuthStore } from '@/stores/useAuthStore';
 
-/** Resets the client on the sign-up page once the server says there is no session, as the sign-in page does. */
+/**
+ * Resets the client on the sign-up page once the server says there is no session. The sign-in page first tries to renew
+ * one; this page doesn't, on purpose: whoever signs up here may be someone else. The open tabs stay for the same person.
+ */
 export function useResetWithoutSession(): void {
   useEffect(() => {
     const request = new AbortController();

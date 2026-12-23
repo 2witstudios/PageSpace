@@ -34,6 +34,7 @@ afterEach(() => {
   unmountAll();
   useDriveStore.getState().reset();
   fake.patch.mockReset();
+  fake.fetchWithAuth.mockReset();
 });
 
 const rename = (name: string) => act(() => useDriveStore.setState({ drives: [{ ...drive, name }] }));
@@ -104,5 +105,55 @@ test('a name that could not be saved', async () => {
     should: 'keep what was typed, ready to save again',
     actual: { shown: field.value, saveDisabled: save.disabled },
     expected: { shown: 'Design team', saveDisabled: false },
+  });
+});
+
+test('the old name typed back while a rename is saving', async () => {
+  const { field, save } = open();
+  let saved = () => {};
+  fake.patch.mockReturnValueOnce(new Promise<void>((resolve) => { saved = resolve; }));
+  act(() => typeInto(field, 'Brand'));
+  act(() => click(save));
+  act(() => typeInto(field, 'Design'));
+  await act(async () => saved());
+  assert({
+    given: 'the old name typed again before the rename was saved',
+    should: 'keep it, ready to save',
+    actual: { shown: field.value, stored: useDriveStore.getState().drives[0]?.name, saveDisabled: save.disabled },
+    expected: { shown: 'Design', stored: 'Brand', saveDisabled: false },
+  });
+});
+
+test('only a space typed after the name', () => {
+  const { field, save } = open();
+  act(() => field.focus());
+  act(() => typeInto(field, 'Design '));
+  act(() => field.blur());
+  rename('Brand');
+  assert({
+    given: 'the field left, then a rename made elsewhere',
+    should: 'follow the rename, with nothing to save',
+    actual: { shown: field.value, saveDisabled: save.disabled },
+    expected: { shown: 'Brand', saveDisabled: true },
+  });
+});
+
+test('a list read sent before a rename was saved', async () => {
+  const { field, save } = open();
+  const answers: Array<(name: string) => void> = [];
+  fake.fetchWithAuth.mockImplementation(() => new Promise((resolve) => {
+    answers.push((name) => resolve({ ok: true, json: async () => [{ ...drive, name }] }));
+  }));
+  fake.patch.mockResolvedValueOnce({});
+  act(() => void useDriveStore.getState().refreshDrives());
+  act(() => typeInto(field, 'Brand'));
+  await act(async () => click(save));
+  await act(async () => answers[1]?.('Brand'));
+  await act(async () => answers[0]?.('Design'));
+  assert({
+    given: 'its answer, with the old name, after the rename',
+    should: 'show the new name',
+    actual: { reads: answers.length, shown: field.value },
+    expected: { reads: 2, shown: 'Brand' },
   });
 });

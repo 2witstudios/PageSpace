@@ -193,6 +193,11 @@ export const useAuthStore = create<AuthState>()(
         } catch (error) {
           // Storage can be full or blocked. The state itself is set by then, and the rest of the reset must still run.
           console.error('Failed to store the ended session', error);
+          try {
+            window.localStorage.removeItem('auth-storage');
+          } catch {
+            // Blocked storage kept nothing either.
+          }
         }
         runSessionEnd(state.user?.id ?? null);
       },

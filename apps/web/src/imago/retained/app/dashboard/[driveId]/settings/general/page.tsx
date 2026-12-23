@@ -64,6 +64,7 @@ export default function GeneralSettingsPage() {
   const drives = useDriveStore((state) => state.drives);
   const isLoading = useDriveStore((state) => state.isLoading);
   const fetchDrives = useDriveStore((state) => state.fetchDrives);
+  const refreshDrives = useDriveStore((state) => state.refreshDrives);
   const updateDriveInStore = useDriveStore((state) => state.updateDrive);
   const { tree } = usePageTree(driveId);
 
@@ -142,6 +143,8 @@ export default function GeneralSettingsPage() {
       // Whatever was typed while it saved stays.
       setDraft((current) => (current?.driveId === driveId && current.name.trim() === nextName ? null : current));
       toast.success('Drive renamed');
+      // A list read sent before the rename can still answer with the old name.
+      void refreshDrives();
     } catch {
       toast.error('Failed to rename drive');
     } finally {
@@ -197,9 +200,12 @@ export default function GeneralSettingsPage() {
                 id="drive-name"
                 value={name}
                 disabled={renameRefusal !== null}
-                onChange={(e) => setDraft(e.target.value === drive.name ? null : { driveId, name: e.target.value })}
+                onChange={(e) => setDraft(!isSaving && e.target.value === drive.name ? null : { driveId, name: e.target.value })}
                 onFocus={() => startEditing('drive-settings-rename', 'form', { componentName: 'GeneralSettingsPage' })}
-                onBlur={() => endEditing('drive-settings-rename')}
+                onBlur={() => {
+                  endEditing('drive-settings-rename');
+                  if (!isSaving && !nameDirty) setDraft(null);
+                }}
                 onKeyDown={(e) => e.key === 'Enter' && handleSave()}
                 placeholder="Drive name"
               />
