@@ -1,0 +1,1 @@
+- An agent's settings in Imago now have a Skills section under Tools: choose which skills the agent may use and which are pinned into every turn. Choices saved in the classic app show up there.

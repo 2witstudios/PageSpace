@@ -1,0 +1,181 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { assert } from 'riteway/vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef, forwardRef, useState } from 'react';
+import type { ComponentProps } from 'react';
+import PageAgentSettingsTab, { type PageAgentSettingsTabRef } from './PageAgentSettingsTab';
+
+const { patch } = vi.hoisted(() => ({ patch: vi.fn() }));
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(), patch }));
+vi.mock('@/imago/retained/lib/ai/shared/hooks/useModelSettings', () => ({
+  useModelSettings: () => ({ data: { chatModels: [] } }),
+}));
+vi.mock('@/imago/retained/lib/ai/shared/hooks/useAgentMembership', () => ({
+  useAgentMembership: () => ({ membership: null, membershipUserRole: 'MEMBER', driveRoles: [], updateRole: vi.fn(), isSaving: false }),
+}));
+vi.mock('@/imago/retained/hooks/drive-envs/useDriveEnvs', () => ({
+  useDriveEnvs: () => ({ envs: [], isLoading: false }),
+}));
+vi.mock('./AgentDrivesCard', () => ({ AgentDrivesCard: () => null }));
+vi.mock('./AgentIntegrationsPanel', () => ({ AgentIntegrationsPanel: () => null }));
+
+type Config = NonNullable<ComponentProps<typeof PageAgentSettingsTab>['config']>;
+
+const saved: Config = {
+  systemPrompt: '',
+  enabledTools: [],
+  availableTools: [],
+  aiProvider: 'openai',
+  aiModel: 'openai/gpt-6-luna',
+  enabledSkills: ['alpha', 'beta'],
+  pinnedSkills: ['beta'],
+  availableSkills: ['alpha', 'beta', 'gamma'].map((name) => ({ name, description: `${name} playbook`, scope: 'drive' as const })),
+};
+
+const Host = forwardRef<PageAgentSettingsTabRef, { initial: Config; onDirtyChange: (dirty: boolean) => void }>(
+  ({ initial, onDirtyChange }, ref) => {
+    const [config, setConfig] = useState(initial);
+    return (
+      <PageAgentSettingsTab
+        ref={ref}
+        pageId="agent-1"
+        driveId="drive-1"
+        category="tools"
+        config={config}
+        onConfigUpdate={(next) => setConfig((current) => (typeof next === 'function' ? next(current) : next))}
+        onConfigRevalidate={() => undefined}
+        selectedProvider="openai"
+        selectedModel="openai/gpt-6-luna"
+        onProviderChange={() => undefined}
+        onModelChange={() => undefined}
+        onDirtyChange={onDirtyChange}
+      />
+    );
+  },
+);
+Host.displayName = 'Host';
+
+const open = (initial: Config = saved) => {
+  const form = createRef<PageAgentSettingsTabRef>();
+  const onDirtyChange = vi.fn();
+  render(<Host ref={form} initial={initial} onDirtyChange={onDirtyChange} />);
+  return { form, isDirty: () => onDirtyChange.mock.lastCall?.[0] === true };
+};
+
+const limit = () => screen.getByRole('switch', { name: 'Only selected skills' });
+
+/** What the Skills section shows: the ticked skills (null when not limited) and the pinned ones. */
+const shown = () => ({
+  ticked: limit().getAttribute('aria-checked') === 'true'
+    ? screen.getAllByRole('checkbox', { name: /^Allow / }).filter((box) => box.getAttribute('aria-checked') === 'true').map((box) => box.getAttribute('aria-label')?.replace('Allow ', ''))
+    : null,
+  pinned: screen.queryAllByRole('button', { name: /^Unpin / }).map((button) => button.getAttribute('aria-label')?.replace('Unpin ', '')),
+});
+
+const save = async (form: { current: PageAgentSettingsTabRef | null }) => {
+  act(() => form.current?.submitForm());
+  await waitFor(() => {
+    if (patch.mock.calls.length === 0) throw new Error('not saved yet');
+  });
+  return patch.mock.calls[0];
+};
+
+beforeEach(() => {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  patch.mockReset();
+  patch.mockResolvedValue({});
+});
+afterEach(cleanup);
+
+describe('PageAgentSettingsTab — Skills (IMX-3.17)', () => {
+  test('shows the saved choices', () => {
+    const { isDirty } = open();
+    assert({
+      given: 'an agent limited to two skills, one of them pinned',
+      should: 'show those choices with nothing unsaved',
+      actual: { ...shown(), dirty: isDirty() },
+      expected: { ticked: ['alpha', 'beta'], pinned: ['beta'], dirty: false },
+    });
+  });
+
+  test('saves which skills the agent may use, and only that', async () => {
+    const { form, isDirty } = open();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Allow gamma' }));
+    const dirty = isDirty();
+    assert({
+      given: 'a third skill ticked and saved',
+      should: 'mark the form unsaved and send only the new list of skills',
+      actual: { dirty, sent: await save(form) },
+      expected: { dirty: true, sent: ['/api/pages/agent-1/agent-config', { enabledSkills: ['alpha', 'beta', 'gamma'] }] },
+    });
+  });
+
+  test('saves a pin, and only that', async () => {
+    const { form } = open();
+    fireEvent.click(screen.getByRole('button', { name: 'Pin alpha' }));
+    assert({
+      given: 'a skill pinned and saved',
+      should: 'send only the pinned skills',
+      actual: await save(form),
+      expected: ['/api/pages/agent-1/agent-config', { pinnedSkills: ['beta', 'alpha'] }],
+    });
+  });
+
+  test('unticking a pinned skill also drops its pin', async () => {
+    const { form } = open();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Allow beta' }));
+    assert({
+      given: 'a pinned skill unticked and saved',
+      should: 'send both lists without it',
+      actual: (await save(form))[1],
+      expected: { enabledSkills: ['alpha'], pinnedSkills: [] },
+    });
+  });
+
+  test('lifting the limit saves null', async () => {
+    const { form } = open();
+    fireEvent.click(limit());
+    assert({
+      given: 'the limit switched off and saved',
+      should: 'send null, which allows every skill',
+      actual: (await save(form))[1],
+      expected: { enabledSkills: null },
+    });
+  });
+
+  test('limiting starts from every skill the agent can use today', () => {
+    open({ ...saved, enabledSkills: null, pinnedSkills: [] });
+    const before = shown();
+    fireEvent.click(limit());
+    assert({
+      given: 'an agent with no limit, then the limit switched on',
+      should: 'start with every skill ticked',
+      actual: { before: before.ticked, after: shown().ticked },
+      expected: { before: null, after: ['alpha', 'beta', 'gamma'] },
+    });
+  });
+
+  test('Discard brings the saved choices back', () => {
+    const { form, isDirty } = open();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Allow beta' }));
+    const edited = shown();
+    act(() => form.current?.discardChanges());
+    assert({
+      given: 'an unticked skill, then Discard',
+      should: 'show the saved skills and pins with nothing unsaved',
+      actual: { edited, after: shown(), dirty: isDirty() },
+      expected: {
+        edited: { ticked: ['alpha'], pinned: [] },
+        after: { ticked: ['alpha', 'beta'], pinned: ['beta'] },
+        dirty: false,
+      },
+    });
+  });
+});

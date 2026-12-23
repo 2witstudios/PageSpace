@@ -43,7 +43,7 @@ const CATEGORY_PARAM = 'category';
 const AGENT_SETTINGS_ITEMS: readonly AgentSettingsMenuItem[] = [
   { key: 'behavior', title: 'Behavior', description: 'Model, instructions, identity, workspace context', icon: Bot },
   { key: 'access', title: 'Access', description: 'Drive membership and reachable drives', icon: Shield },
-  { key: 'tools', title: 'Tools', description: 'Sandbox, default tools, exposure', icon: Wrench },
+  { key: 'tools', title: 'Tools', description: 'Sandbox, default tools, skills, exposure', icon: Wrench },
   { key: 'integrations', title: 'Integrations', description: 'Integration tools and webhooks', icon: Cable },
   { key: 'accounts', title: 'Accounts', description: 'API keys it can use unseen', icon: KeyRound },
   { key: 'scheduled', title: 'Scheduled', description: 'Wakeups and watches it set for you', icon: AlarmClock },
