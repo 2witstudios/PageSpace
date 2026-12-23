@@ -21,7 +21,7 @@ import { pageKey } from '../../files/page-object/page-object';
 import { RECENTS } from '../../files/recents/recents';
 import { DRIVES } from '../drives/drives';
 import { withAllDrives } from '../drives/section-scope';
-import type { Stage } from '../stage/stage';
+import { stageFor, type Stage } from '../stage/stage';
 import { sectionPath } from '../tabs/tabs-model';
 import { useOpenPageIds } from './open-pages';
 import { copyableText, discardDocument, unsavedDocument, unsavedPageIds } from './unsaved-text';
@@ -43,6 +43,8 @@ const textOf = (value: unknown, field: string): string | null => {
 
 const entryOf = (list: unknown, id: string): unknown =>
   Array.isArray(list) ? list.find((entry: unknown) => textOf(entry, 'id') === id) : undefined;
+
+const driveKey = (driveId: string): string => `/api/drives/${encodeURIComponent(driveId)}`;
 
 const quoted = (name: string | null, fallback: string): string => (name === null ? fallback : `“${name}”`);
 
@@ -127,6 +129,7 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
   // Losses already handled. One counts again only once the drive or page has been loaded again.
   const lost = useRef(new Set<string>());
   const checking = useRef(new Map<string, Promise<void>>());
+  const askAgain = useRef(new Set<string>());
   const refusedSaves = useRef(new Set<string>());
   const lostSinceConnect = useRef(false);
   const latest = useRef({ stage, homeDriveId, openPageIds });
@@ -153,11 +156,22 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
     for (const key of [...cache.keys()]) if (isConversationList(key)) void mutate(key);
   };
 
-  /** One question at a time per drive or page: the events for its other rooms join the one being asked. */
+  /**
+   * One question at a time per drive or page. Events that arrive meanwhile share one more, asked
+   * after it: the server may have answered the first before what they report took effect.
+   */
   const once = (id: string, ask: () => Promise<void>): Promise<void> => {
     const asked = checking.current.get(id);
-    if (asked) return asked;
-    const asking = ask().finally(() => checking.current.delete(id));
+    if (asked) {
+      askAgain.current.add(id);
+      return asked;
+    }
+    const asking = (async () => {
+      do {
+        askAgain.current.delete(id);
+        await ask();
+      } while (askAgain.current.has(id));
+    })().finally(() => checking.current.delete(id));
     checking.current.set(id, asking);
     return asking;
   };
@@ -187,16 +201,33 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
     );
     void mutate(isMixedList);
     releaseChats((chat) => chat.driveId === driveId);
+    closeTabs((tab) => tab.driveId === driveId);
     useDriveStore.getState().removeDrive(driveId);
   };
 
-  /** Asks which drives the viewer has, handles each of `driveIds` that is gone, and returns those. */
+  /** Closes the tabs on what was lost; the place on screen moves by its own navigation. */
+  const closeTabs = (isLost: (tab: Stage) => boolean) => {
+    const { openTabs } = getUiState().resources;
+    const kept = openTabs.filter((tab) => !isLost(stageFor(tab.path)));
+    if (kept.length < openTabs.length) dispatch(transactions.setTabs, kept);
+  };
+
+  /**
+   * Asks which drives the viewer has, handles each of `driveIds` that is gone, and returns those.
+   * The list also leaves out a drive whose organization wants a new sign-in, without saying so;
+   * only the drive's own answer tells that from a loss.
+   */
   const checkDrives = async (driveIds: readonly string[]): Promise<readonly string[]> => {
     const drives = await client.apiFetch<unknown>(DRIVES).catch(() => undefined);
     if (!Array.isArray(drives)) return [];
-    const gone = driveIds.filter((id) => entryOf(drives, id) === undefined);
+    const missing = driveIds.filter((id) => entryOf(drives, id) === undefined);
+    const refused = await Promise.all(
+      missing.map((id) => client.apiFetch(driveKey(id)).then(() => false, isRefusal)),
+    );
+    const gone = missing.filter((_, index) => refused[index]);
     for (const id of gone) if (!isHandled(id, entryOf(loaded(DRIVES), id))) loseDrive(id);
-    void mutate(DRIVES, drives, { revalidate: false });
+    // One that is missing but not gone stays listed, so the shell keeps showing it.
+    if (gone.length === missing.length) void mutate(DRIVES, drives, { revalidate: false });
     return gone;
   };
 
@@ -214,6 +245,7 @@ export function useAccessRevoked(stage: Stage, homeDriveId: string | null): void
     // No page event follows a revoked grant, so the lists that name the page are asked for again.
     void mutate((key) => isMixedList(key) || (driveId !== null && !isAbout(key, pageId) && isAbout(key, driveId)));
     releaseChats((chat) => chat.agentId === pageId);
+    closeTabs((tab) => tab.object?.kind === 'page' && tab.object.pageId === pageId);
   };
 
   const checkPage = (pageId: string): Promise<void> =>

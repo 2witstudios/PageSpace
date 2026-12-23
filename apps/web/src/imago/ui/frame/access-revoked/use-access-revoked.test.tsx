@@ -44,13 +44,18 @@ const DIARY = { id: 'page-9', title: 'Diary', type: 'DOCUMENT', driveId: 'home-1
 const PAGES = [PLAN, NOTES, DIARY];
 
 /** The server: what the viewer has now. Every question the hook asks is answered from here. */
-const server = { drives: [HOME, LAUNCH], pages: PAGES, failure: null as Error | null, asked: [] as string[] };
+const server = { drives: [HOME, LAUNCH], pages: PAGES, failure: null as Error | null, driveFailure: null as Error | null, asked: [] as string[] };
 
 const answer = async (path: string): Promise<unknown> => {
   server.asked.push(path);
   if (server.failure) throw server.failure;
   if (path === '/api/drives') return server.drives;
   const [, , , id, sub] = path.split('/');
+  if (path.startsWith('/api/drives/') && sub === undefined) {
+    const drive = server.drives.find((entry) => entry.id === id);
+    if (drive === undefined) throw server.driveFailure ?? new ApiError({ status: 403, code: null, message: 'Access denied' });
+    return drive;
+  }
   if (path.startsWith('/api/drives/')) return server.pages.filter((page) => page.driveId === id);
   if (path.startsWith('/api/user/')) return server.pages;
   const page = server.pages.find((entry) => entry.id === id);
@@ -125,7 +130,7 @@ const LOST_PLAN = 'You no longer have access to “Plan”';
 beforeEach(() => {
   vi.clearAllMocks();
   seams.apiFetch.mockImplementation(answer);
-  Object.assign(server, { drives: [HOME, LAUNCH], pages: PAGES, failure: null, asked: [] });
+  Object.assign(server, { drives: [HOME, LAUNCH], pages: PAGES, failure: null, driveFailure: null, asked: [] });
   useDocumentManagerStore.getState().clearAllDocuments();
   setUiState(createInitialState());
   useRetainedChatSelection.getState().select(null);
@@ -270,6 +275,62 @@ describe('useAccessRevoked()', () => {
       should: 'not take it for lost access',
       actual: [messages(), places(), view.shown('/api/pages/page-1')],
       expected: [[], [], PLAN],
+    });
+  });
+
+  test.each([
+    ['an organization asking for a sign-in', new ApiError({ status: 403, code: 'org_reauthentication_required', message: 'Sign in' })],
+    ['a server error', new ApiError({ status: 500, code: null, message: 'Oops' })],
+  ])('a drive missing from the list because of %s', async (given, failure) => {
+    const view = await open('/drive-1/files/page-1');
+    type('page-1', '<p>More</p>');
+    // The list leaves out a drive whose organization wants a new sign-in, and says nothing of it.
+    server.drives = [HOME];
+    server.driveFailure = failure;
+    view.realtime.emit('disconnect', 'transport close');
+    view.realtime.emit('connect');
+    await settle();
+    await view.revoke(removed('drive:drive-1', { driveId: 'drive-1' }));
+    assert({
+      given,
+      should: 'not take it for lost access: the page, its unsaved text and the place stay',
+      actual: [messages(), places(), view.shown('/api/pages/page-1'), useDocumentManagerStore.getState().documents.get('page-1')?.isDirty],
+      expected: [[], [], PLAN, true],
+    });
+  });
+
+  test('the tabs of what was lost', async () => {
+    const paths = ['/home-1/files/page-9', '/drive-1/files/page-1', '/drive-1/files/page-2', '/drive-1/agents'];
+    const tabs = () => getUiState().resources.openTabs.map((tab) => tab.path);
+    const view = await open('/home-1/files/page-9', ['page-1', 'page-2', 'page-9']);
+    act(() => dispatch(transactions.setTabs, paths.map((path) => ({ id: path, path, back: [], forward: [] }))));
+    takePage('page-1');
+    await view.revoke(pageRevoked());
+    assert({
+      given: 'a lost page open in a background tab',
+      should: 'close that tab only',
+      actual: tabs(),
+      expected: ['/home-1/files/page-9', '/drive-1/files/page-2', '/drive-1/agents'],
+    });
+    takeDrive('drive-1');
+    await view.revoke(removed('drive:drive-1', { driveId: 'drive-1' }));
+    assert({ given: 'then its drive lost', should: 'close the rest of its tabs', actual: tabs(), expected: ['/home-1/files/page-9'] });
+  });
+
+  test('a second revocation while the first is being checked', async () => {
+    const view = await open('/drive-1/files/page-1');
+    let answerFirst = (_page: unknown): void => {};
+    seams.apiFetch.mockImplementationOnce(() => new Promise((resolve) => { answerFirst = resolve; }));
+    await view.revoke(pageRevoked());
+    takePage('page-1');
+    await view.revoke(pageRevoked());
+    answerFirst(PLAN);
+    await settle();
+    assert({
+      given: 'an answer that was given before the second one took effect',
+      should: 'ask again, and find the page lost',
+      actual: [messages(), places()],
+      expected: [[LOST_PLAN], ['/drive-1/files']],
     });
   });
 

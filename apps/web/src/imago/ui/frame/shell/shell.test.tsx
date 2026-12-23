@@ -1044,8 +1044,11 @@ describe('Shell', () => {
 
   // Last: it leaves the shared cache without the drive every other test is on.
   test('losing the open drive leaves it', async () => {
-    // The server's list no longer has the drive.
-    const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(initialDrives.filter((drive) => drive.id !== 'drive-1')));
+    // The server's list no longer has the drive, and asked for it by name it refuses.
+    const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      String(input).includes('/api/drives/drive-1')
+        ? Response.json({ error: 'Access denied' }, { status: 403 })
+        : Response.json(initialDrives.filter((drive) => drive.id !== 'drive-1')));
     navigate('/drive-1/members');
     const joined = realtime.live().flatMap((socket) => socket.emitted).some(([event, id]) => event === 'join_drive' && id === 'drive-1');
     realtime.emit('access_revoked', { room: 'drive:drive-1', reason: 'member_removed', metadata: { driveId: 'drive-1' } });

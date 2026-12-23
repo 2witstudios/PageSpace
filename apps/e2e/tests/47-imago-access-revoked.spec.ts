@@ -154,11 +154,14 @@ test('losing a page open in a background tab: told, and the open page stays', as
   await page.locator('[data-slot="list"]').getByText('Plan', { exact: true }).click({ modifiers: ['ControlOrMeta'] });
   const tabs = page.locator('[data-tab-path]');
   await expect(tabs.filter({ hasText: 'Plan' })).toHaveCount(1);
+  const before = await tabs.count();
   await page.waitForTimeout(1_000);
 
   await host.revokePage(plan.id);
 
   await says(page, 'You no longer have access to “Plan”');
+  // Closed, not left behind under another name.
+  await expect(tabs).toHaveCount(before - 1);
   await expect(tabs.filter({ hasText: 'Plan' })).toHaveCount(0);
   await expect(page.getByText('Kept.')).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/files/${notes.id}`));
