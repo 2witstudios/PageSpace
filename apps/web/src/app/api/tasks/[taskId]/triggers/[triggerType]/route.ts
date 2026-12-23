@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage, canPrincipalViewPage } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { db } from '@pagespace/db/db';
 import { eq, and } from '@pagespace/db/operators';
@@ -58,6 +58,9 @@ export async function DELETE(
   const canEdit = await canPrincipalEditPage(auth, taskListPageId);
   if (!canEdit) {
     return deniedResponse(actorFromAuth(auth), taskListPageId, NextResponse.json({ error: 'Forbidden' }, { status: 403 }));
+  }
+  if (!(await canPrincipalViewPage(auth, task.pageId))) {
+    return NextResponse.json({ error: 'Task not found' }, { status: 404 });
   }
 
   await db

@@ -6,7 +6,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { pages } from '@pagespace/db/schema/core';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { createAgentPage, getBalance, getLedger, setBalance } from '../support/db';
-import { freshBrowser, hydrated, imagoPath, imagoUser, signIn, type ImagoUser } from '../fixtures/imago.fixture';
+import { addressIs, freshBrowser, hydrated, imagoPath, imagoUser, signIn, imagoAccountPath, imagoOrgPath, type ImagoUser } from '../fixtures/imago.fixture';
 import { browserGet } from '../fixtures/browser-api.fixture';
 import { orgName, seedOrg, seedOrgDrive, seedOrgDriveWallet } from '../fixtures/org.fixture';
 
@@ -36,24 +36,24 @@ async function world() {
 
 test('UI-2 (partial) UI-9 (partial) a user without org memberships has Wallets and only the Create organization affordance', async ({ browser, baseURL }) => {
   const user = await viewer('Native personal owner');
-  const page = await open(browser, baseURL!, user, '/imago/account');
+  const page = await open(browser, baseURL!, user, imagoAccountPath());
   await expect(page.getByRole('link', { name: 'Organizations', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Create organization/ }).first()).toBeVisible();
   await page.getByRole('link', { name: /^Wallets/ }).first().click();
-  await expect(page).toHaveURL(/\/imago\/account\/wallets$/);
+  await expect(page).toHaveURL(addressIs(imagoAccountPath('wallets')));
   await expect(page.getByRole('heading', { name: 'Wallets', exact: true })).toBeVisible();
   await expect(page.getByText('Open in classic', { exact: true })).toHaveCount(0);
 });
 
 test('UI-1 (partial) UI-2 (partial) UI-9 (partial) org hub and drive wallet destinations remain under the native shell', async ({ browser, baseURL }) => {
   const w = await world();
-  const page = await open(browser, baseURL!, w.user, '/imago/account/organizations');
+  const page = await open(browser, baseURL!, w.user, imagoAccountPath('organizations'));
   await page.getByRole('link').filter({ hasText: w.org.name }).click();
-  await expect(page).toHaveURL(new RegExp(`/imago/orgs/${w.org.orgId}/settings$`));
+  await expect(page).toHaveURL(addressIs(imagoOrgPath(w.org.orgId, 'settings')));
   await expect(page.getByRole('heading', { name: 'Organization Settings', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: `Switch workspace: ${w.org.name}`, exact: true })).toBeVisible();
   for (const suffix of ['general', 'members', 'drives', 'policies', 'security', 'audit', 'billing', 'attention', 'danger']) {
-    await page.goto(`/imago/orgs/${w.org.orgId}/settings/${suffix}`);
+    await page.goto(imagoOrgPath(w.org.orgId, `settings/${suffix}`));
     await hydrated(page);
     await expect(page.getByText('Open in classic', { exact: true })).toHaveCount(0);
     await expect(page.locator('h1')).toHaveCount(1);
