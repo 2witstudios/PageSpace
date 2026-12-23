@@ -59,7 +59,7 @@ const destination = async (session?: string): Promise<string | { thrown: unknown
   return { thrown: 'rendered instead of redirecting' };
 };
 
-describe('/imago', () => {
+describe('/d', () => {
   let userId: string;
 
   const insertDrive = async (kind: 'HOME' | 'STANDARD', ownerId = userId): Promise<string> => {
@@ -108,7 +108,7 @@ describe('/imago', () => {
       given: 'a signed-in viewer who owns a standard drive and a Home drive',
       should: 'send them to the Home drive’s chat, provisioning nothing',
       actual: [await destination(await signIn()), provisioned.calls],
-      expected: [`/imago/${homeId}?scope=all`, []],
+      expected: [`/d/${homeId}?scope=all`, []],
     });
   });
 
@@ -123,7 +123,7 @@ describe('/imago', () => {
       assert({
         given: 'a viewer with no Home drive while another user has one',
         should: 'provision the viewer’s own Home and open it, never the other user’s, never classic',
-        actual: [outcome === `/imago/${own?.id}?scope=all`, outcome === `/imago/${othersHome}?scope=all`, provisioned.calls],
+        actual: [outcome === `/d/${own?.id}?scope=all`, outcome === `/d/${othersHome}?scope=all`, provisioned.calls],
         expected: [true, false, [userId]],
       });
     } finally {
@@ -138,9 +138,9 @@ describe('/imago', () => {
 
     assert({
       given: 'no session cookie',
-      should: 'send the viewer to sign-in and back to /imago',
+      should: 'send the viewer to sign-in and back to /d',
       actual: location && [location.origin, location.pathname, location.searchParams.get('next')],
-      expected: ['https://relative.invalid', '/auth/signin', '/imago'],
+      expected: ['https://relative.invalid', '/auth/signin', '/d'],
     });
   });
 });

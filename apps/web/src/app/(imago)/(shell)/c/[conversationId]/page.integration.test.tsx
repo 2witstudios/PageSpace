@@ -39,7 +39,7 @@ const conversation = async (userId: string, type: string, contextId: string | nu
   return id;
 };
 
-describe('/imago/c/<conversation>', () => {
+describe('/c/<conversation>', () => {
   beforeEach(() => { getHomeDrive.mockResolvedValue({ id: 'home-1' }); });
   afterAll(async () => {
     for (const id of owned) await db.delete(users).where(eq(users.id, id));
@@ -81,13 +81,13 @@ describe('/imago/c/<conversation>', () => {
       given: 'an id that is missing, somebody else’s, deleted, an API one, or with an agent they can no longer see',
       should: 'open Home, the same answer for each',
       actual: [await visit(createId()), await visit(theirs), await visit(deleted), await visit(api), await visit(lost)],
-      expected: ['/imago', '/imago', '/imago', '/imago', '/imago'],
+      expected: ['/d', '/d', '/d', '/d', '/d'],
     });
     assert({
       given: 'somebody else’s and a missing conversation on a drive’s link, and drives that are no ids',
       should: 'open the drive the link named, and Home when it names none',
       actual: [await visit(theirs, 'drive-1'), await visit(createId(), 'drive-1'), await visit(theirs, '//evil.example'), await visit(theirs, '..')],
-      expected: ['/imago/drive-1', '/imago/drive-1', '/imago', '/imago'],
+      expected: ['/d/drive-1', '/d/drive-1', '/d', '/d'],
     });
   });
 });

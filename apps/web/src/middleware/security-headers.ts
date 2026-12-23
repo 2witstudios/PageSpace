@@ -375,7 +375,6 @@ const IMAGO_STRIPE_ROUTES: readonly RegExp[] = [
   /^\/orgs\/[^/]+\/settings\/billing$/,
 ];
 
-
 /**
  * Routes that skip COEP: auth, Imago's Stripe pages (only where Stripe is used), and classic's
  * (plan, billing, and Settings for create-organization).
