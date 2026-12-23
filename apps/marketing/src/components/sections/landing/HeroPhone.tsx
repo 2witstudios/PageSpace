@@ -7,11 +7,11 @@ const TURNS: ImagoTurn[] = [
   { said: "Is onboarding on track?", reply: "Yes. Maya closed the last design task an hour ago." },
   {
     said: "What’s left before Tuesday?",
-    reply: "Three things. Sam has the announcement, Maya has onboarding, and the support brief is yours.",
+    reply: "Three things. Sam has the announcement, Maya has onboarding, and briefing support is yours.",
   },
   {
     said: "Move mine to Monday.",
-    calls: [{ tool: "Update Task", target: "Support brief" }],
+    calls: [{ tool: "updateTask", target: "Brief support" }],
     reply: "Moved. It’s due Monday morning.",
   },
 ];
@@ -20,8 +20,9 @@ const { src, width, height, screen } = FRAME.iphone;
 const pct = (part: number, whole: number) => `${(part / whole) * 100}%`;
 
 /**
- * Imago on an iPhone, standing in front of the hero window's corner. Apple's
- * bezel is used as supplied; landing.css sizes the phone and scales the screen.
+ * Imago on an iPhone, standing in front of the hero window. Apple's bezel is used
+ * as supplied; landing.css places the phone in the window's own pixels, so the two
+ * scale as one picture.
  */
 export function HeroPhone() {
   return (
@@ -32,11 +33,12 @@ export function HeroPhone() {
       >
         <ImagoPhone
           label="The same Imago chat in PageSpace on an iPhone, where Imago has just moved a task to Monday."
+          drive="Acme"
           turns={TURNS}
-          placeholder="Ask Imago…"
+          placeholder="Ask anything…"
         />
       </div>
-      <Image src={src} alt="" width={width} height={height} sizes="190px" className="hero-phone-bezel" />
+      <Image src={src} alt="" width={width} height={height} sizes="(min-width: 1440px) 230px, 190px" className="hero-phone-bezel" />
     </div>
   );
 }

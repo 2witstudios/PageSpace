@@ -72,8 +72,10 @@ function HomeschoolAppPreview() {
   return (
     <div className="mx-auto mt-16 max-w-6xl rounded-2xl shadow-2xl md:mt-24">
       <ImagoWindow
+        className="imw-zoomed"
         label="A week’s lesson plan open in PageSpace, with the family’s pages on the left and a chat with Imago on the right, which has added books and copywork to the plan."
-        drive="H"
+        drive="Homeschool"
+        edited="Edited just now"
         user="MJ"
         tasksCount={2}
         tabs={[
@@ -93,8 +95,8 @@ function HomeschoolAppPreview() {
           {
             said: "Emma loves the Boston Tea Party. Can you suggest some living books and a copywork passage?",
             calls: [
-              { tool: "Read Page", target: "Living Books List" },
-              { tool: "Edit Document", target: "Week 14" },
+              { tool: "read", target: "Living Books List" },
+              { tool: "replace", target: "Week 14" },
             ],
             reply: (
               <>
@@ -104,7 +106,7 @@ function HomeschoolAppPreview() {
             ),
           },
         ]}
-        placeholder="Ask about this page…"
+        placeholder="Ask about Week 14: American…"
       >
         <div className="imw-doc-title">Week 14: The American Revolution</div>
         <p>Emma has been asking great questions, and the Boston Tea Party really grabbed her. We&rsquo;ll follow her interest and spend extra time there.</p>
@@ -358,8 +360,8 @@ function AITutorMock() {
         {
           said: "Emma got really into the Boston Tea Party. Can you suggest some living books and a copywork passage?",
           calls: [
-            { tool: "Read Page", target: "Morning Basket" },
-            { tool: "Read Page", target: "Week 14" },
+            { tool: "read", target: "Morning Basket" },
+            { tool: "read", target: "Week 14" },
           ],
           reply: (
             <>
@@ -371,11 +373,11 @@ function AITutorMock() {
         },
         {
           said: "Perfect. Add those to this week’s plan.",
-          calls: [{ tool: "Edit Document", target: "Week 14" }],
+          calls: [{ tool: "replace", target: "Week 14" }],
           reply: "Done. The books are under Books, and the copywork is in Tuesday’s plan.",
         },
       ]}
-      placeholder="Ask about this page…"
+      placeholder="Ask anything…"
     />
   );
 }

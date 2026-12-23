@@ -1,9 +1,10 @@
 "use client";
 
-import { useLayoutEffect, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, type ReactNode } from "react";
 import { useAnimate } from "motion/react";
 import { shouldRewindHeroDemo } from "./hero-demo-rewind";
 import { heroDemoTimeline } from "./hero-demo-timeline";
+import { wakeOrbs } from "./wake-orbs";
 
 /**
  * Plays the Imago run the hero window already depicts.
@@ -106,6 +107,10 @@ export function HeroDemo({ children }: { children: ReactNode }) {
       }
     };
   }, [scope, animate]);
+
+  useEffect(() => {
+    if (scope.current) return wakeOrbs(scope.current);
+  }, [scope]);
 
   return (
     <div ref={scope} className="hero-demo" data-demo="idle">

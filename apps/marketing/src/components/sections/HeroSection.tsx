@@ -2,21 +2,15 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { APP_URL } from "@/lib/metadata";
 import { AppStoreBadge } from "../AppStoreBadge";
-import { ImagoWindow, type ImagoFace, type ImagoTab, type ImagoTurn } from "../imago/ImagoWindow";
+import { ImagoWindow, type ImagoTab, type ImagoTurn } from "../imago/ImagoWindow";
 import { ScaledAppWindow } from "./landing/ScaledAppWindow";
 import { HeroPhone } from "./landing/HeroPhone";
 import { HeroDemo } from "./landing/HeroDemo";
 import { HeroBackdrop } from "./landing/HeroBackdrop";
 
 const TABS: ImagoTab[] = [
-  { type: "doc", title: "Spec" },
   { type: "doc", title: "Launch Plan", active: true },
-  { type: "channel", title: "product-launch" },
-];
-
-const FACES: ImagoFace[] = [
-  { initials: "SK", color: "oklch(0.86 0.07 150)" },
-  { initials: "MR", color: "oklch(0.87 0.07 60)" },
+  { type: "tasks", title: "Launch Tasks" },
 ];
 
 /* The earlier turn is what makes this one continuous chat rather than a prompt
@@ -29,12 +23,11 @@ const TURNS: ImagoTurn[] = [
   {
     said: "Prep next week’s launch from the spec.",
     calls: [
-      { tool: "Read Page", target: "Spec" },
-      { tool: "Edit Document", target: "Launch Plan" },
-      { tool: "Create Task", target: "Launch Tasks" },
-      { tool: "Edit Sheet", target: "Budget" },
+      { tool: "read", target: "Spec" },
+      { tool: "replace", target: "Launch Plan" },
+      { tool: "createTask", target: "Brief support" },
     ],
-    reply: "Done. The plan is on this page, the team’s tasks are in Launch Tasks, and the budget balances.",
+    reply: "Done. The plan is on this page and the team’s tasks are in Launch Tasks.",
   },
 ];
 
@@ -76,32 +69,31 @@ export function HeroSection() {
             <HeroDemo>
               <ImagoWindow
                 className="appwin"
-                label="PageSpace: a Launch Plan document open beside a chat with Imago, which has read the spec, written the plan, created the tasks and updated the budget."
-                drive="A"
+                label="PageSpace: a Launch Plan document open beside a chat with Imago, which has read the spec, written the plan and created the tasks."
+                drive="Acme"
                 user="JD"
                 unread={3}
                 tasksCount={6}
                 tabs={TABS}
                 path={["Product Launch", "Launch Plan"]}
-                faces={FACES}
                 turns={TURNS}
-                placeholder="Ask about this page…"
+                edited="Edited just now"
+                placeholder="Ask about Launch Plan…"
                 live
               >
                 <div className="imw-doc-title" data-demo-part="doc">Launch Plan</div>
                 <p data-demo-part="doc">
-                  Everything for Tuesday&rsquo;s launch: owners, timeline, and the checklist the team runs from. Imago
+                  Everything for Tuesday&rsquo;s launch: the timeline, and the checklist the team runs from. Imago
                   drafted this from the Spec.
                 </p>
                 <div className="imw-doc-heading" data-demo-part="doc">Launch week</div>
                 <ul data-demo-part="doc">
-                  <li>Finalize positioning and the announcement copy</li>
-                  <li>Ship the redesigned onboarding and measure activation</li>
-                  <li>Publish the launch post, send the email, and brief support</li>
+                  <li>Finalize the announcement copy</li>
+                  <li>Ship the redesigned onboarding</li>
+                  <li>Publish the post and brief support</li>
                 </ul>
-                <div className="imw-doc-heading" data-demo-part="doc">Owners</div>
-                <p data-demo-part="doc">Sam has the announcement, Maya has onboarding, and Jordan runs support on the day.</p>
               </ImagoWindow>
+              <HeroPhone />
             </HeroDemo>
           </ScaledAppWindow>
           <div className="hero-app">
@@ -110,7 +102,6 @@ export function HeroSection() {
               <AppStoreBadge />
             </div>
           </div>
-          <HeroPhone />
         </div>
       </div>
     </section>
