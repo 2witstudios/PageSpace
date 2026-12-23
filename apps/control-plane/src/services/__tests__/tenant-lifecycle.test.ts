@@ -428,7 +428,17 @@ describe('TenantLifecycle', () => {
       await expect(lifecycle.upgrade('acme', 'v1.2.3')).rejects.toThrow('upgrade-pull failed')
     })
 
-    test('given a destroyed tenant, should throw not found', async () => {
+    test.each(['destroyed', 'destroying', 'suspended', 'failed', 'provisioning'])(
+      'given a %s tenant, should refuse without starting anything',
+      async (status) => {
+        const deps = makeDeps({ repo: makeMockRepo(makeTenant({ status })) })
+
+        await expect(createTenantLifecycle(deps).upgrade('acme', 'v1.2.3')).rejects.toThrow(`is ${status}, not active`)
+        expect(deps.executor.exec).not.toHaveBeenCalled()
+      }
+    )
+
+    test('given a nonexistent tenant, should throw not found', async () => {
       const deps = makeDeps({
         repo: {
           ...makeMockRepo(),
@@ -562,6 +572,33 @@ describe('TenantLifecycle', () => {
       expect(commands.some((c) => c.includes('pg_dump'))).toBe(backsUp)
       expect(commands.some((c) => c.includes('down --volumes'))).toBe(backsUp)
       expect(deps.repo.updateTenantStatus).toHaveBeenLastCalledWith('tenant-123', 'destroyed')
+    })
+
+    test('given a failed tenant with volumes but no running database, should remove them without a backup', async () => {
+      const deps = makeDeps({ repo: makeMockRepo(makeTenant({ status: 'failed' })) })
+      const commands: string[] = []
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>).mockImplementation(async (cmd: string) => {
+        commands.push(cmd)
+        if (cmd.includes('pg_dump')) return { stdout: '', stderr: 'not running', exitCode: 1 }
+        return { stdout: cmd.startsWith('docker ps') ? 'ps-acme_file_storage' : '', stderr: '', exitCode: 0 }
+      })
+
+      await createTenantLifecycle(deps).destroy('acme')
+
+      expect(commands.some((c) => c.includes('pg_dump'))).toBe(false)
+      expect(commands.at(-1)).toContain('down --volumes')
+      expect(deps.repo.updateTenantStatus).toHaveBeenLastCalledWith('tenant-123', 'destroyed')
+    })
+
+    test('given an upgrade is running, should refuse to destroy the tenant under it', async () => {
+      const deps = makeDeps()
+      const lifecycle = createTenantLifecycle(deps)
+
+      const upgrade = lifecycle.upgrade('acme', 'v1.2.3')
+      expect(lifecycle.isBusy('acme')).toBe(true)
+      await expect(lifecycle.destroy('acme')).rejects.toThrow('conflict')
+      await upgrade
+      expect(lifecycle.isBusy('acme')).toBe(false)
     })
 
     test('given a suspended tenant, should be destroyable', async () => {

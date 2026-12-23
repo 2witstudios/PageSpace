@@ -21,11 +21,12 @@ type BillingRepo = {
 export type BillingRouteDeps = {
   stripe: StripeCheckout
   repo: BillingRepo
+  stackExists(slug: string): Promise<boolean>
   priceMap: Record<string, string>
 }
 
 export async function billingRoutes(app: FastifyInstance, deps: BillingRouteDeps) {
-  const { stripe, repo, priceMap } = deps
+  const { stripe, repo, stackExists, priceMap } = deps
 
   // POST /api/billing/checkout — create Stripe checkout session
   app.post('/api/billing/checkout', async (request: FastifyRequest, reply: FastifyReply) => {
@@ -61,6 +62,16 @@ export async function billingRoutes(app: FastifyInstance, deps: BillingRouteDeps
     const existing = await repo.getTenantBySlug(slug)
     if (existing) {
       return reply.status(409).send({ error: `Tenant slug "${slug}" is already taken` })
+    }
+
+    // Provisioning would refuse this slug, but only after the customer has paid
+    try {
+      if (await stackExists(slug)) {
+        return reply.status(409).send({ error: `Tenant slug "${slug}" is already taken` })
+      }
+    } catch (error) {
+      request.log.error({ err: error, slug }, 'could not check Docker for an existing stack')
+      return reply.status(500).send({ error: 'Internal server error' })
     }
 
     try {
