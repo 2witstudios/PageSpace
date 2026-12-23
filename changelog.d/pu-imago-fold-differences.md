@@ -1,0 +1,1 @@
+- The message for running out of AI credits now has the same wording everywhere: more arrive with your next monthly allowance.
