@@ -54,7 +54,7 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
     basePath, scriptsPath, composePath,
   } = deps
 
-  const stackExists = (slug: string) => hasExistingStack(executor, slug, basePath)
+  const stackExists = (slug: string) => hasExistingStack(executor, slug)
 
   return {
     /** For callers that do not wait for provision() and have to answer now. */

@@ -219,7 +219,7 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
       requireTransition(tenant, 'destroying')
 
       // A failed provision normally cleaned up after itself, so there is no database to back up
-      const alreadyGone = tenant.status === 'failed' && !(await hasExistingStack(executor, slug, basePath))
+      const alreadyGone = tenant.status === 'failed' && !(await hasExistingStack(executor, slug))
 
       // What a failed cleanup left may not include a running database, and then there is nothing to back up
       const noDatabase = tenant.status === 'failed' && !alreadyGone &&
