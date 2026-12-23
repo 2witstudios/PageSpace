@@ -48,7 +48,7 @@ export type ClassifiedReportUrl = {
   url: string;
 };
 
-// Paths a published site never serves: the app's own routes at the root, and raw storage keys ANYWHERE in the
+// Refused before any lookup: the app's own routes at the root, and raw storage keys ANYWHERE in the
 // path (the target resolver matches storage-key shapes anywhere). `api` or `dashboard` deeper in a path is an
 // ordinary page name (`/docs/api`); a crafted `/x/api/avatar/<id>/` is stopped by the intake instead, which only
 // accepts a target that belongs to the site's own drive, and a user or avatar never does.

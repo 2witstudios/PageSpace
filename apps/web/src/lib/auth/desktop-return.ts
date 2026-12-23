@@ -1,0 +1,55 @@
+import { IMAGO_HOME_PATH } from '@pagespace/lib/imago/imago-routes';
+import { isSafeNextPath, SIGNIN_NEXT_ALLOWED_PREFIXES } from './url-utils';
+
+export const DESKTOP_RETURN_KEY = 'pagespace:desktop-return';
+// Longer than an emailed link lives, so a slow sign-in still finds its way back.
+export const DESKTOP_RETURN_TTL_MS = 15 * 60 * 1000;
+
+type ReturnStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+const sessionStorageOrNull = (): ReturnStorage | null => {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The desktop app signs in through the system browser, and when the sign-in is handed back it
+ * opens its start address, whatever screen was asked for. Sign-in leaves that screen here, in the
+ * window's own storage, for the first signed-in screen to pick up. Home needs no going back to, so
+ * it only clears an old one, as no screen does.
+ */
+export function rememberDesktopReturn(
+  next: string | undefined,
+  storage: ReturnStorage | null = sessionStorageOrNull(),
+  now: number = Date.now(),
+): void {
+  try {
+    if (!next || next === IMAGO_HOME_PATH) storage?.removeItem(DESKTOP_RETURN_KEY);
+    // No fragment: it can hold a step-up grant, which must not linger in storage.
+    else storage?.setItem(DESKTOP_RETURN_KEY, JSON.stringify({ next: next.split('#', 1)[0], at: now }));
+  } catch {
+    // Nowhere to keep it: sign-in still works, and ends at the start address.
+  }
+}
+
+/** The screen to go back to, once. Null when there is none, or it is too old or not one of ours. */
+export function takeDesktopReturn(
+  storage: ReturnStorage | null = sessionStorageOrNull(),
+  now: number = Date.now(),
+): string | null {
+  try {
+    const raw = storage?.getItem(DESKTOP_RETURN_KEY);
+    if (!raw) return null;
+    storage?.removeItem(DESKTOP_RETURN_KEY);
+    const saved: unknown = JSON.parse(raw);
+    if (typeof saved !== 'object' || saved === null) return null;
+    const { next, at } = saved as { next?: unknown; at?: unknown };
+    if (typeof next !== 'string' || typeof at !== 'number' || now - at > DESKTOP_RETURN_TTL_MS) return null;
+    return isSafeNextPath({ path: next, allowedPrefixes: SIGNIN_NEXT_ALLOWED_PREFIXES }) ? next : null;
+  } catch {
+    return null;
+  }
+}

@@ -156,6 +156,13 @@ export function publishSubdomainOf(host: string): string | null {
   return label.length > 0 && !label.includes('.') ? label : null;
 }
 
+/** The page a URL names as an address in the app. On a published site, look up what the site published first. */
+async function resolvePageAddress(url: URL): Promise<ResolvedTarget | null> {
+  const address = url.pathname.match(PAGE_ADDRESS);
+  const loaded = address ? await loadPage(address[2]) : null;
+  return loaded ? finish({ targetType: 'page', targetId: loaded.page.id, ...loaded }) : null;
+}
+
 async function resolveUrl(url: URL): Promise<ResolvedTarget | null> {
   const asset = url.pathname.match(ASSET_PATH) ?? url.pathname.match(STORAGE_KEY);
   if (asset) return finish({ targetType: 'content_hash', targetId: asset[1].toLowerCase(), contentHash: asset[1].toLowerCase() });
@@ -167,16 +174,10 @@ async function resolveUrl(url: URL): Promise<ResolvedTarget | null> {
   }
 
   // A published site: the host is a registered custom domain, or `<subdomain>.<publish host>`.
-  const host = url.hostname.toLowerCase();
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
   const subdomain = publishSubdomainOf(host);
   const owner = await resolvePrefixOwner(subdomain ?? host);
-  if (!owner) {
-    // Not a published site, so it may be a page's address in the app. On a site, `/d/<x>/files/<y>` is
-    // whatever the site published there.
-    const address = subdomain === null ? url.pathname.match(PAGE_ADDRESS) : null;
-    const loaded = address ? await loadPage(address[2]) : null;
-    return loaded ? finish({ targetType: 'page', targetId: loaded.page.id, ...loaded }) : null;
-  }
+  if (!owner) return subdomain === null ? resolvePageAddress(url) : null;
   const drive = await loadDrive(owner.driveId);
   if (!drive) return null;
 
@@ -204,6 +205,11 @@ async function resolveUrl(url: URL): Promise<ResolvedTarget | null> {
     pageId = row?.pageId ?? null;
   }
   const loaded = pageId ? await loadPage(pageId) : null;
+  if (!loaded && owner.kind === 'platform_domain') {
+    // Our own domain serves the app beside what is published on it, so an unpublished path may be the app's.
+    const inApp = await resolvePageAddress(url);
+    if (inApp) return inApp;
+  }
   // The target is what the URL resolved to — its page, or failing that its drive.
   // The URL itself is never stored or returned: it is a link to the content.
   return loaded

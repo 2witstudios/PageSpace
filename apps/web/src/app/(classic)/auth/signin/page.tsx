@@ -21,6 +21,8 @@ import { useAuthCSRF } from "@/hooks/useAuthCSRF";
 import { useOAuthSignIn } from "@/hooks/useOAuthSignIn";
 import { isOnPrem } from "@/lib/deployment-mode";
 import { resolveSigninNext } from "@/lib/auth/resolve-signin-next";
+import { rememberDesktopReturn } from "@/lib/auth/desktop-return";
+import { isDesktopPlatform } from "@/lib/desktop-auth";
 import { getPreferredBrowserName } from "@/lib/auth/browser-detection";
 import { useConsentStore } from "@/stores/useConsentStore";
 import { useInAppBrowserNotice } from "@/hooks/useInAppBrowserNotice";
@@ -88,6 +90,12 @@ function SignInForm() {
   // Starting recovery before then would redirect a recovered user to the default dashboard
   // instead of the page they originally opened.
   const { recovering } = useSigninRecovery(nextPath, browserPath !== null);
+
+  // The desktop app always comes back from a sign-in at its start address. Keep the screen that
+  // was asked for, so the first signed-in screen can go on to it (ReturnAfterSignIn).
+  useEffect(() => {
+    if (!recovering && isDesktopPlatform()) rememberDesktopReturn(nextPath);
+  }, [recovering, nextPath]);
 
   const {
     handleGoogleSignIn,
