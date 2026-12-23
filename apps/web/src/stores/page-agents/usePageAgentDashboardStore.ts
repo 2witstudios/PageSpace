@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { create } from 'zustand';
 import { createId } from '@paralleldrive/cuid2';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
@@ -60,9 +61,6 @@ interface AgentState {
 }
 
 const IDLE_IDENTITY: ConversationIdentityState = { status: 'idle' };
-
-/** Whether a view asked for the selection to be restored: it asks once, when it mounts. */
-let restoreAsked = false;
 
 export const usePageAgentDashboardStore = create<AgentState>()((set, get) => {
   // Every conversation-identity transition funnels through the shared pure
@@ -153,7 +151,6 @@ export const usePageAgentDashboardStore = create<AgentState>()((set, get) => {
     // Don't re-initialize if already done
     if (get().isInitialized) return;
 
-    restoreAsked = true;
     const sameSession = sessionGuard();
     try {
       const urlParams = new URLSearchParams(window.location.search);
@@ -381,11 +378,14 @@ const forgetSelection = () => {
     conversationAgentId: null,
   });
 };
-onSessionEnd(() => {
-  forgetSelection();
-  restoreAsked = false;
-});
-onPersonChange(() => {
-  forgetSelection();
-  if (restoreAsked) void usePageAgentDashboardStore.getState().initializeFromUrlOrCookie();
-});
+onSessionEnd(forgetSelection);
+onPersonChange(forgetSelection);
+
+/** Restores the selected agent from the address or the cookie, and again if the person changes while the view is open. */
+export function useRestoredDashboardAgent(): void {
+  const restore = usePageAgentDashboardStore((state) => state.initializeFromUrlOrCookie);
+  useEffect(() => {
+    void restore();
+    return onPersonChange(() => void restore());
+  }, [restore]);
+}

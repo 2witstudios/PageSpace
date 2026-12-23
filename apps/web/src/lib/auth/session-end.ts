@@ -2,7 +2,7 @@
  * One place for what the client forgets when a session ends or a different person signs in. A store that
  * keeps a person's data registers its reset here, and nothing else has to know the list.
  */
-import { removeKeysWithPrefixes } from './clear-user-stores';
+import { clearStoresIfUserChanged, removeKeysWithPrefixes } from './clear-user-stores';
 
 /** Persisted lists that name things. Removed by key too: a store this page never loaded has no reset to run. */
 const LIST_KEYS = ['drive-storage', 'favorites-storage', 'pagespace:sidebar:selectedAgentData'] as const;
@@ -13,6 +13,8 @@ const sessionResets = new Set<() => void>();
 const personResets = new Set<() => void>();
 /** Goes up whenever the session ends or its person changes. */
 let turn = 0;
+/** Who this page last showed. Kept when the session ends, to tell the same person coming back from another. */
+let shownUserId: string | null = null;
 
 /** Runs whenever a session ends, a session that expired included. Answers a function that takes it back. */
 export function onSessionEnd(reset: () => void): () => void {
@@ -59,6 +61,15 @@ export function runSessionEnd(): void {
 export function runPersonChange(): void {
   turn += 1;
   runAll(personResets);
+}
+
+/** Call before a person is written to the auth store, whichever request named them: resets the stores if they are new. */
+export function noticePerson(userId: string): void {
+  // On the server this module is shared by every request.
+  if (typeof window === 'undefined') return;
+  const changed = clearStoresIfUserChanged(userId, undefined, shownUserId);
+  shownUserId = userId;
+  if (changed) runPersonChange();
 }
 
 /** Signing out closes the open tabs too; an expired session keeps them for whoever comes back. */

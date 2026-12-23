@@ -1,17 +1,20 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), post: vi.fn(), del: vi.fn(), clearCSRFToken: vi.fn(), refreshAuthSession: vi.fn(), clearSessionCache: vi.fn() }));
 vi.mock('@/lib/auth/auth-fetch', () => api);
 
 import { useDriveStore } from '@/hooks/useDrive';
-import { useFavorites } from '@/hooks/useFavorites';
-import { useFavorites as useRetainedFavorites } from '@/imago/retained/hooks/useFavorites';
+import { useFavorites, useFavoritesSync } from '@/hooks/useFavorites';
+import { useTokenRefresh } from '@/hooks/useTokenRefresh';
+import { useTokenRefresh as useRetainedTokenRefresh } from '@/imago/retained/hooks/useTokenRefresh';
+import { useFavorites as useRetainedFavorites, useFavoritesSync as useRetainedFavoritesSync } from '@/imago/retained/hooks/useFavorites';
 import { useSidebarAgentStore } from '@/hooks/page-agents/usePageAgentSidebarState';
 import { useSidebarAgentStore as useRetainedSidebarAgentStore } from '@/imago/retained/hooks/page-agents/usePageAgentSidebarState';
 import { signOut } from '@/imago/lib/auth/sign-out';
 import { onPersonChange, onSessionEnd, runPersonChange, runSessionEnd } from '@/lib/auth/session-end';
-import { usePageAgentDashboardStore } from '@/stores/page-agents/usePageAgentDashboardStore';
+import { usePageAgentDashboardStore, useRestoredDashboardAgent } from '@/stores/page-agents/usePageAgentDashboardStore';
 import { usePageAgentDashboardStore as useRetainedDashboardStore } from '@/imago/retained/stores/page-agents/usePageAgentDashboardStore';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useHotkeyStore } from '@/stores/useHotkeyStore';
@@ -246,6 +249,14 @@ describe('when a session ends', () => {
     expect(useDriveStore.getState().drives).toEqual([]);
   });
 
+  it('should reset the stores when too many attempts lock the session out', async () => {
+    useDriveStore.setState({ drives: DRIVES });
+    useAuthStore.setState({ authAttemptTimestamps: Array.from({ length: 5 }, () => Date.now()) });
+    await useAuthStore.getState().loadSession(true);
+    expect(useDriveStore.getState().drives).toEqual([]);
+    useAuthStore.setState({ authFailedPermanently: false });
+  });
+
   it('should leave the next session alone when the desktop app answers late that nothing is stored', async () => {
     let answer!: (session: null) => void;
     const getSession = vi.fn(() => new Promise<null>((resolve) => { answer = resolve; }));
@@ -300,7 +311,8 @@ describe('when a different person signs in to the same page', () => {
   });
 
   it('should keep it all when the same person comes back', async () => {
-    localStorage.setItem('ps-last-user-id', 'u1');
+    useAuthStore.getState().setUser({ id: 'u1', name: 'First', email: null });
+    endSession();
     useTabsStore.setState({ tabs: [], activeTabId: null });
     useTabsStore.getState().createTab({ path: '/dashboard/d1' });
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'u1', name: 'First' }) } as never);
@@ -308,15 +320,33 @@ describe('when a different person signs in to the same page', () => {
     expect(useTabsStore.getState().tabs).toHaveLength(1);
   });
 
-  it('should also reset when another browser tab stored the new account first', async () => {
-    localStorage.setItem('ps-last-user-id', 'u2');
+  /** This page showed the first person; the second then signed in in another browser tab, which stored their id. */
+  const changeInAnotherTab = () => {
     useAuthStore.getState().setUser({ id: 'u1', name: 'First', email: null });
+    localStorage.setItem('ps-last-user-id', 'u2');
+    localStorage.setItem('imago:tabs:d1', 'Plans');
     useTabsStore.getState().createTab({ path: '/dashboard/d1' });
-    api.fetchWithAuth.mockResolvedValue({ ok: true, json: async () => [] });
+    api.fetchWithAuth.mockImplementation(async (url: string) => ({ ok: true, json: async () => (url === '/api/auth/me' ? { id: 'u2', name: 'Second' } : []) }));
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'u2', name: 'Second' }) } as never);
-    await useAuthStore.getState().loadSession(true);
-    expect(useTabsStore.getState().tabs).toEqual([]);
+  };
+  const refreshWith = (hook: typeof useTokenRefresh) => async () => {
+    api.refreshAuthSession.mockResolvedValue({ success: true, shouldLogout: false });
+    const { result, unmount } = renderHook(() => hook());
+    await act(async () => { await result.current.refreshToken(); });
+    unmount();
+  };
+
+  it.each([
+    ['a session load', () => useAuthStore.getState().loadSession(true)],
+    ['a session load after the session ended', () => { endSession(); return useAuthStore.getState().loadSession(true); }],
+    ['a token refresh', refreshWith(useTokenRefresh)],
+    ["Imago's token refresh", refreshWith(useRetainedTokenRefresh)],
+  ])('should also reset when another browser tab stored the new account first, and %s finds out', async (_name, find) => {
+    changeInAnotherTab();
+    await find();
     expect(useAuthStore.getState().user?.id).toBe('u2');
+    expect(useTabsStore.getState().tabs).toEqual([]);
+    expect(localStorage.getItem('imago:tabs:d1')).toBeNull();
   });
 
   it('should keep the current drive, which follows the address', () => {
@@ -326,23 +356,33 @@ describe('when a different person signs in to the same page', () => {
     expect(useDriveStore.getState()).toMatchObject({ drives: [], currentDriveId: 'd2' });
   });
 
-  it.each([['classic', useFavorites], ['Imago', useRetainedFavorites]])('should drop %s favorites asked for before the change', async (_name, store) => {
-    const { response, answer } = answerLater();
-    api.fetchWithAuth.mockReturnValue(response);
-    const reading = store.getState().fetchFavorites();
-    runPersonChange();
-    answer({ favorites: [FAVORITE] });
-    await reading;
-    expect(store.getState()).toMatchObject({ favorites: [], isSynced: false, isLoading: false });
-  });
+  it.each([['classic', useFavorites, useFavoritesSync], ['Imago', useRetainedFavorites, useRetainedFavoritesSync]])(
+    'should drop %s favorites asked for before the change, and read them again',
+    async (_name, store, useSync) => {
+      const first = answerLater();
+      api.fetchWithAuth.mockReturnValueOnce(first.response);
+      const { unmount } = renderHook(() => useSync());
+      const theirs = { ...FAVORITE, id: 'f2' };
+      api.fetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({ favorites: [theirs] }) });
+      await act(async () => {
+        runPersonChange();
+        first.answer({ favorites: [FAVORITE] });
+      });
+      await vi.waitFor(() => expect(store.getState()).toMatchObject({ favorites: [theirs], isSynced: true, isLoading: false }));
+      unmount();
+    },
+  );
 
-  it("should restore the dashboard's agent again when a view had asked for it", async () => {
-    api.fetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({ agentsByDrive: [{ agents: [{ id: 'a2', title: 'Second agent' }] }] }) });
+  it("should restore the dashboard's agent again only while its view is open", async () => {
+    const theirs = { ok: true, json: async () => ({ agentsByDrive: [{ agents: [{ id: 'a2', title: 'Second agent' }] }] }) };
+    api.fetchWithAuth.mockResolvedValue(theirs);
     window.history.replaceState({}, '', '/dashboard?agent=a2');
-    const restoring = usePageAgentDashboardStore.getState().initializeFromUrlOrCookie();
-    runPersonChange();
-    await restoring;
+    const { unmount } = renderHook(() => useRestoredDashboardAgent());
+    await act(async () => runPersonChange());
     await vi.waitFor(() => expect(usePageAgentDashboardStore.getState()).toMatchObject({ selectedAgent: { id: 'a2' }, isInitialized: true }));
+    unmount();
+    await act(async () => runPersonChange());
+    expect(usePageAgentDashboardStore.getState()).toMatchObject({ selectedAgent: null, isInitialized: false });
     window.history.replaceState({}, '', '/');
   });
 

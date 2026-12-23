@@ -261,8 +261,12 @@ export const useFavorites = create<FavoritesState>()(
 
 const forgetFavorites = () => useFavorites.setState({ favorites: [], pageIds: new Set(), driveIds: new Set(), isLoading: false, isSynced: false });
 onSessionEnd(forgetFavorites);
-// useFavoritesSync reads the new person's favorites as soon as isSynced drops.
-onPersonChange(forgetFavorites);
+onPersonChange(() => {
+  const { isLoading, isSynced, fetchFavorites } = useFavorites.getState();
+  forgetFavorites();
+  // A read still under way is dropped, and useFavoritesSync only asks again when isSynced changes.
+  if (isLoading || isSynced) void fetchFavorites();
+});
 
 /**
  * Keeps the favorites store in sync with the server.

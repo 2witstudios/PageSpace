@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { runPersonChange, runSessionEnd, sessionGuard } from '@/lib/auth/session-end';
+import { noticePerson, runSessionEnd, sessionGuard } from '@/lib/auth/session-end';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { navigateInApp } from '@/lib/navigation/app-navigator';
 import { buildSigninRoute } from '@/lib/auth/resolve-signin-next';
@@ -108,6 +108,7 @@ export const useAuthStore = create<AuthState>()(
 
       // Actions
       setUser: (user) => {
+        if (user) noticePerson(user.id);
         set((state) => ({
           user,
           isAuthenticated: !!user,
@@ -278,6 +279,7 @@ export const useAuthStore = create<AuthState>()(
         );
         if (recentAttempts.length >= AUTH_LOOP_THRESHOLD) {
           console.error('[AUTH_STORE] Auth loop detected! 5+ auth attempts in 10 seconds - breaking loop');
+          runSessionEnd();
           set({
             user: null,
             isAuthenticated: false,
@@ -442,13 +444,9 @@ export const useAuthStore = create<AuthState>()(
             if (response.ok) {
               const userData = await response.json();
 
-              // Clear persisted stores if a different user is now authenticated
-              const { clearStoresIfUserChanged } = await import('@/lib/auth/clear-user-stores');
               if (!sameSession()) return;
               const currentUser = get().user;
-              // Another browser tab may have stored the new id already, so what this page last showed counts too.
-              const storedChange = clearStoresIfUserChanged(userData.id);
-              if (storedChange || (currentUser && currentUser.id !== userData.id)) runPersonChange();
+              noticePerson(userData.id);
 
               // Check if user data actually changed (prevent unnecessary re-renders)
               const hasChanged = !currentUser ||

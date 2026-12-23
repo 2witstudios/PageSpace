@@ -51,7 +51,7 @@ import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
 import { useOnboardingHandoffStore } from '@/stores/useOnboardingHandoffStore';
 import { useGlobalChatConversation } from '@/contexts/GlobalChatContext';
-import { usePageAgentDashboardStore } from '@/stores/page-agents';
+import { usePageAgentDashboardStore, useRestoredDashboardAgent } from '@/stores/page-agents';
 import { VoiceCallBarForConversation } from '@/components/ai/voice/realtime';
 import { useVoiceRebindStore } from '@/stores/useVoiceRebindStore';
 import { useDisplayPreferences } from '@/hooks/useDisplayPreferences';
@@ -130,7 +130,6 @@ const GlobalAssistantView: React.FC = () => {
   // conversation identity; messages come from the shared conversation cache below.
   const selectedAgent = usePageAgentDashboardStore((state) => state.selectedAgent);
   const selectAgent = usePageAgentDashboardStore((state) => state.selectAgent);
-  const initializeFromUrlOrCookie = usePageAgentDashboardStore((state) => state.initializeFromUrlOrCookie);
   const agentConversationId = usePageAgentDashboardStore((state) => state.conversationId);
   const agentIsLoading = usePageAgentDashboardStore((state) => state.isConversationLoading);
   const createAgentConversation = usePageAgentDashboardStore((state) => state.createNewConversation);
@@ -239,9 +238,7 @@ const GlobalAssistantView: React.FC = () => {
   // ============================================
 
   // Initialize agent store from URL/cookie
-  useEffect(() => {
-    initializeFromUrlOrCookie();
-  }, [initializeFromUrlOrCookie]);
+  useRestoredDashboardAgent();
 
   // Load drives
   useEffect(() => {

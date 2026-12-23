@@ -61,9 +61,6 @@ interface AgentState {
 
 const IDLE_IDENTITY: ConversationIdentityState = { status: 'idle' };
 
-/** Whether a view asked for the selection to be restored: it asks once, when it mounts. */
-let restoreAsked = false;
-
 export const usePageAgentDashboardStore = create<AgentState>()((set, get) => {
   // Every conversation-identity transition funnels through the shared pure
   // reducer, so a stale async result can never clobber a newer one — a
@@ -153,7 +150,6 @@ export const usePageAgentDashboardStore = create<AgentState>()((set, get) => {
     // Don't re-initialize if already done
     if (get().isInitialized) return;
 
-    restoreAsked = true;
     const sameSession = sessionGuard();
     try {
       const urlParams = new URLSearchParams(window.location.search);
@@ -381,11 +377,5 @@ const forgetSelection = () => {
     conversationAgentId: null,
   });
 };
-onSessionEnd(() => {
-  forgetSelection();
-  restoreAsked = false;
-});
-onPersonChange(() => {
-  forgetSelection();
-  if (restoreAsked) void usePageAgentDashboardStore.getState().initializeFromUrlOrCookie();
-});
+onSessionEnd(forgetSelection);
+onPersonChange(forgetSelection);
