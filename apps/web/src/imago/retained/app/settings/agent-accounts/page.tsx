@@ -4,7 +4,7 @@ import Link from '@/imago/retained-adapters/link';
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AgentAccountsPanel } from '@/imago/retained/components/agent-accounts/AgentAccountsPanel';
-import { ModelKeyCard } from '@/app/(classic)/settings/agent-accounts/ModelKeyCard';
+import { ModelKeyCard } from '@/components/settings/ModelKeyCard';
 
 /**
  * Personal settings → Agent Accounts: API keys, Google and SSH accounts, and website logins the

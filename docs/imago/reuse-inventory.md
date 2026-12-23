@@ -64,8 +64,8 @@ classes in the scoped stylesheet.
 ## Approval card parity (LEN-40)
 
 The local-environment approval card (`components/ai/shared/chat/env-approval/EnvApprovalCard.tsx`)
-stays a retained copy, deliberately: it is built on each app's own Button, Badge, auth fetch and
-ask-user context, and sharing it would mean rewriting it against injected I/O. Its wire contract is
+stays a retained copy for now. Both cards use the same Button, Badge and auth fetch; what still
+differs is the ask-user context and the tools module, of which Imago has its own copies. Its wire contract is
 not copied. The tool name, schemas, scopes, output bounds, click response and route messages live
 once in `@pagespace/lib/env-bridge/approval-wire`. Both apps' `lib/ai/tools/env-approval-tools.ts`
 re-export it, and the retained one is a pure re-export, a maintained adapter with no `tool()`
@@ -84,10 +84,10 @@ classic's chat, or when the card moves to a shared, injected-I/O component like
 
 Drive **Environments** and account **Claimed agents** (IMX-4.5) add retained copies, an exception to
 ADR 0013 §8: they were the only two classic pages with no Imago screen, and classic is no longer
-reachable. The copies are `components/settings/{EnvironmentsManager,EnvironmentEditor}`,
-`components/settings/access-level-controls`, `components/settings/agents/OwnedAgentsPanel`,
-`components/agent-auth/*`, `components/account/AppStoreSubscriptionDeletionNotice` and
-`components/auth/OrgContentWithheldNotice`. End condition:
+reachable. The copies left are `components/settings/{EnvironmentsManager,EnvironmentEditor}`,
+`components/settings/agents/OwnedAgentsPanel`,
+`components/agent-auth/{AgentIdentityCard,RotateAgentSecretDialog}` and
+`components/account/AppStoreSubscriptionDeletionNotice`. End condition:
 they fold back into their originals with the rest (IMX-3.4 to 3.9).
 
 ## Static inventory checks

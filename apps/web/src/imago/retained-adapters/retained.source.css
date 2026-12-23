@@ -1170,7 +1170,6 @@ body.keyboard-open {
 @source not "../retained/**/*.test.*";
 @source not "./**/__tests__/**";
 @source not "./**/*.test.*";
-@source "../../app/(classic)/settings/agent-accounts/ModelKeyCard.tsx";
 @source "../../app/api/auth/_shared/handoffBridgeRoutes.ts";
 @source "../../components/account/SignInWithAppleDeletionNotice.tsx";
 @source "../../components/activity/RollbackConfirmDialog.tsx";
@@ -1283,6 +1282,7 @@ body.keyboard-open {
 @source "../../components/orgs/OrgBadge.tsx";
 @source "../../components/orgs/OrgMark.tsx";
 @source "../../components/orgs/PendingSetupCard.tsx";
+@source "../../components/settings/ModelKeyCard.tsx";
 @source "../../components/settings/access-level-controls.ts";
 @source "../../components/settings/hotkeys/HotkeyInput.tsx";
 @source "../../components/shared/AgentBadge.tsx";
