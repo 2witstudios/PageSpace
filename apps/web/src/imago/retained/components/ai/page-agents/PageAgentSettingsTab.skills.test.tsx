@@ -39,6 +39,8 @@ const saved: Config = {
   availableSkills: ['alpha', 'beta', 'gamma'].map((name) => ({ name, description: `${name} playbook`, scope: 'drive' as const })),
 };
 
+const TOOLS = { availableTools: [{ name: 'read_sheet', description: 'Read a sheet' }], enabledSkills: null, pinnedSkills: [] };
+
 const Host = forwardRef<PageAgentSettingsTabRef, { initial: Config; onDirtyChange: (dirty: boolean) => void }>(
   ({ initial, onDirtyChange }, ref) => {
     const [config, setConfig] = useState(initial);
@@ -240,23 +242,29 @@ describe('PageAgentSettingsTab — Skills (IMX-3.17)', () => {
     });
   });
 
-  test('ways back to no tool limit', async () => {
-    const tools = { availableTools: [{ name: 'read_sheet', description: 'Read a sheet' }], enabledSkills: null, pinnedSkills: [] };
-    const unlimited = open({ ...saved, ...tools, enabledTools: null });
-    const box = () => screen.getByRole('checkbox', { name: 'read_sheet' });
-    fireEvent.click(box());
-    const ticked = unlimited.isDirty();
-    fireEvent.click(box());
-    const unticked = unlimited.isDirty();
-    cleanup();
-    const { form } = open({ ...saved, ...tools, enabledTools: ['read_sheet'] });
+  test.each([['a list', ['read_sheet']], ['no tools', []]])('No Limit on an agent saved with %s', async (given, enabledTools) => {
+    const { form } = open({ ...saved, ...TOOLS, enabledTools });
     fireEvent.click(screen.getByRole('button', { name: 'No Limit' }));
+    assert({ given, should: 'send no limit', actual: (await save(form))[1], expected: { enabledTools: null } });
+  });
+
+  test('every tool deselected, then one ticked and unticked', async () => {
+    const { form } = open({ ...saved, ...TOOLS, enabledTools: null });
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect All' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'read_sheet' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'read_sheet' }));
     assert({
-      given: 'a tick taken back on an agent with no limit, then No Limit pressed on one with a list',
-      should: 'leave the first unchanged, and send null for the second',
-      actual: { ticked, unticked, sent: (await save(form))[1] },
-      expected: { ticked: true, unticked: false, sent: { enabledTools: null } },
+      given: 'an agent saved with no limit',
+      should: 'send no tools, the last choice made',
+      actual: (await save(form))[1],
+      expected: { enabledTools: [] },
     });
+  });
+
+  test('the skills limit switched off on an agent saved with no skills', async () => {
+    const { form } = open({ ...saved, enabledSkills: [], pinnedSkills: [] });
+    fireEvent.click(limit());
+    assert({ given: 'an empty list of skills', should: 'send no limit', actual: (await save(form))[1], expected: { enabledSkills: null } });
   });
 
   test('Imago’s own settings', () => {
