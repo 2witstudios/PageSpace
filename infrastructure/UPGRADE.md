@@ -36,6 +36,7 @@ migrations, then recreate the processor, web, realtime and cron.
 - **If migration `0411` stops on missing Home drives,** the upgrade creates them
   and migrates again by itself; see
   [Every agent session has a drive](#2026-12--every-agent-session-has-a-drive-imx-50-migration-0411).
+- The control plane upgrades only an `active` tenant. Resume a suspended one first.
 - Neither runs the other manual steps below. Do those first, starting with the
   new `docker-compose.tenant.yml`. Where a release has a step between migrating
   and starting web, upgrade by hand.

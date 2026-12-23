@@ -51,10 +51,11 @@ export function createApp({ logger = false, repo, provisioningEngine, lifecycle,
     }
   }
 
-  if (repo && stripe?.checkout && stripe.billingPortal) {
+  if (repo && provisioningEngine && stripe?.checkout && stripe.billingPortal) {
     app.register(billingRoutes, {
       stripe: stripe as Required<Pick<StripeClient, 'checkout' | 'billingPortal'>>,
       repo,
+      stackExists: provisioningEngine.stackExists,
       priceMap: priceMap ?? {},
     })
   }

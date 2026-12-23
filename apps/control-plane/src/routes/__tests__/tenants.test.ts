@@ -51,9 +51,11 @@ function makeMocks() {
       getRecentEvents: vi.fn().mockResolvedValue([]),
     },
     provisioningEngine: {
+      stackExists: vi.fn().mockResolvedValue(false),
       provision: vi.fn(),
     },
     lifecycle: {
+      isBusy: vi.fn().mockReturnValue(false),
       suspend: vi.fn(),
       resume: vi.fn(),
       upgrade: vi.fn(),
@@ -155,6 +157,28 @@ describe('tenant routes', () => {
 
       expect(response.statusCode).toBe(409)
       expect(response.json().error).toMatch(/already exists/i)
+    })
+
+    it.each([
+      ['already has a stack', async () => true, 409, /ps-acme-corp/],
+      ['cannot be asked', async () => { throw new Error('docker: not found') }, 500, /^Internal server error$/],
+    ])('given Docker %s for the slug, should answer without provisioning', async (_case, answer, status, error) => {
+      const mocks = makeMocks()
+      mocks.repo.getTenantBySlug.mockResolvedValue(null)
+      mocks.provisioningEngine.stackExists.mockImplementation(answer)
+
+      const { app } = buildApp(mocks)
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/tenants',
+        headers: authHeaders(),
+        payload: { slug: 'acme-corp', name: 'Acme Corp', ownerEmail: 'admin@acme.com', tier: 'pro' },
+      })
+
+      expect(response.statusCode).toBe(status)
+      expect(response.json().error).toMatch(error)
+      expect(mocks.provisioningEngine.provision).not.toHaveBeenCalled()
     })
 
     it('given missing required fields, should return 400', async () => {
@@ -525,6 +549,23 @@ describe('tenant routes', () => {
   // DELETE /api/tenants/:slug — async destruction
   // ──────────────────────────────────────────────
   describe('DELETE /api/tenants/:slug', () => {
+    it('given another operation is running, should return 409 and not destroy', async () => {
+      const mocks = makeMocks()
+      mocks.repo.getTenantBySlug.mockResolvedValue(makeTenant({ status: 'active' }))
+      mocks.lifecycle.isBusy.mockReturnValue(true)
+
+      const { app } = buildApp(mocks)
+
+      const response = await app.inject({
+        method: 'DELETE',
+        url: '/api/tenants/acme-corp',
+        headers: authHeaders(),
+      })
+
+      expect(response.statusCode).toBe(409)
+      expect(mocks.lifecycle.destroy).not.toHaveBeenCalled()
+    })
+
     it('given an active tenant, should validate, fire-and-forget destroy, return 202', async () => {
       const mocks = makeMocks()
       mocks.repo.getTenantBySlug.mockResolvedValue(makeTenant({ status: 'active' }))
