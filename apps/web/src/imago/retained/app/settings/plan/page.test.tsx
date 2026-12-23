@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   billingHidden: false,
   channel: 'stripe' as 'stripe' | 'apple' | 'none',
   query: '',
+  paymentDocument: true,
 }));
 
 const apple = vi.hoisted(() => ({
@@ -30,6 +31,11 @@ vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/imago/retained-adapters/navigation')>()),
   useRouter: () => ({ push: pushMock, replace: replaceMock, refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(state.query),
+}));
+
+vi.mock('@/imago/retained/lib/orgs/payment-routes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/imago/retained/lib/orgs/payment-routes')>()),
+  documentAllowsPaymentElement: () => state.paymentDocument,
 }));
 
 vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
@@ -140,6 +146,7 @@ beforeEach(() => {
   state.billingHidden = false;
   state.channel = 'stripe';
   state.query = '';
+  state.paymentDocument = true;
   respondWithTier('pro');
 });
 
@@ -327,6 +334,107 @@ describe('PlanPage (/account/plan)', () => {
         should: 'apply the promo to the new subscription through /api/stripe/apply-promo',
         actual: postMock.mock.calls.find(([url]) => url === '/api/stripe/apply-promo')?.[1],
         expected: { subscriptionId: 'sub_1', promotionCodeId: 'promo_1' },
+      });
+    });
+  });
+
+  describe('card form on a document that allows Stripe frames', () => {
+    const realLocation = window.location;
+    const assignMock = vi.fn();
+    const validPromo = {
+      valid: true,
+      promotionCodeId: 'promo_1',
+      coupon: { id: 'c1', name: null, percentOff: 20, amountOff: null, currency: null, duration: 'once', durationInMonths: null },
+      discount: { originalAmount: 1500, discountedAmount: 1200, savings: 300, savingsFormatted: '20%' },
+    };
+    const postedUrls = () => postMock.mock.calls.map(([url]) => url);
+    const answerPosts = (promo: object) => postMock.mockImplementation(async (url: string) => {
+      if (url === '/api/stripe/validate-promo-code') return promo as never;
+      if (url === '/api/stripe/create-subscription') return { clientSecret: 'cs_1', subscriptionId: 'sub_1' } as never;
+      if (url === '/api/stripe/apply-promo') return { success: true, subscriptionId: 'sub_2', clientSecret: 'cs_2' } as never;
+      return {} as never;
+    });
+
+    beforeEach(() => {
+      state.tier = 'free';
+      respondWithTier('free');
+      answerPosts(validPromo);
+      Object.defineProperty(window, 'location', { configurable: true, value: { assign: assignMock, origin: realLocation.origin } });
+    });
+    afterEach(() => {
+      Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
+    });
+
+    test('reached from another Imago page', async () => {
+      state.paymentDocument = false;
+      await renderPlan();
+      const promo = screen.getByRole('group', { name: 'Promo code' });
+      fireEvent.change(within(promo).getByPlaceholderText('Enter promo code'), { target: { value: 'SAVE20' } });
+      fireEvent.click(within(promo).getByRole('button', { name: 'Apply' }));
+      await within(promo).findByText('SAVE20');
+      fireEvent.click(screen.getByRole('button', { name: 'Upgrade to Pro' }));
+      assert({
+        given: 'Upgrade to Pro on a document that blocks Stripe frames',
+        should: 'load the plan page afresh with the promo code, and start nothing at Stripe yet',
+        actual: { opened: assignMock.mock.calls, posts: postedUrls() },
+        expected: {
+          opened: [['/imago/account/plan?upgrade=pro&promo=SAVE20']],
+          posts: ['/api/stripe/validate-promo-code'],
+        },
+      });
+    });
+
+    test('arriving by that full load', async () => {
+      state.query = 'upgrade=pro&promo=SAVE20';
+      await renderPlan();
+      await screen.findByText('Complete your subscription');
+      assert({
+        given: 'the upgrade address with a promo code',
+        should: 'check the code, start checkout once with it, clean the address and not load again',
+        actual: { posts: postedUrls(), replaced: replaceMock.mock.calls, opened: assignMock.mock.calls },
+        expected: {
+          posts: ['/api/stripe/validate-promo-code', '/api/stripe/customer', '/api/stripe/create-subscription', '/api/stripe/apply-promo'],
+          replaced: [['/settings/plan']],
+          opened: [],
+        },
+      });
+    });
+
+    test('arriving with a promo code that no longer works', async () => {
+      state.query = 'upgrade=pro&promo=SAVE20';
+      answerPosts({ valid: false, error: 'This promotion code has expired' });
+      await renderPlan();
+      await screen.findByText('This promotion code has expired');
+      assert({
+        given: 'a promo code the server refuses',
+        should: 'say so and not start checkout at the full price',
+        actual: postedUrls(),
+        expected: ['/api/stripe/validate-promo-code'],
+      });
+    });
+
+    test('the upgrade address opened by someone already on Pro', async () => {
+      state.query = 'upgrade=pro';
+      state.tier = 'pro';
+      respondWithTier('pro');
+      await renderPlan();
+      assert({
+        given: 'a paid plan',
+        should: 'start no second checkout',
+        actual: postedUrls(),
+        expected: [],
+      });
+    });
+
+    test('the upgrade address on the Apple channel', async () => {
+      state.query = 'upgrade=pro';
+      state.channel = 'apple';
+      await renderPlan();
+      assert({
+        given: 'the iOS app, which sells through the App Store',
+        should: 'start nothing at Stripe',
+        actual: postedUrls(),
+        expected: [],
       });
     });
   });
