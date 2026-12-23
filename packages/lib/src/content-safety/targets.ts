@@ -166,17 +166,17 @@ async function resolveUrl(url: URL): Promise<ResolvedTarget | null> {
     return user ? finish({ targetType: 'avatar', targetId: user.id, user }) : null;
   }
 
-  const dashboard = url.pathname.match(PAGE_ADDRESS);
-  if (dashboard) {
-    const loaded = await loadPage(dashboard[2]);
-    if (loaded) return finish({ targetType: 'page', targetId: loaded.page.id, ...loaded });
-  }
-
   // A published site: the host is a registered custom domain, or `<subdomain>.<publish host>`.
   const host = url.hostname.toLowerCase();
   const subdomain = publishSubdomainOf(host);
-  const owner = subdomain !== null ? await resolvePrefixOwner(subdomain) : await resolvePrefixOwner(host);
-  if (!owner) return null;
+  const owner = await resolvePrefixOwner(subdomain ?? host);
+  if (!owner) {
+    // Not a published site, so it may be a page's address in the app. On a site, `/d/<x>/files/<y>` is
+    // whatever the site published there.
+    const address = subdomain === null ? url.pathname.match(PAGE_ADDRESS) : null;
+    const loaded = address ? await loadPage(address[2]) : null;
+    return loaded ? finish({ targetType: 'page', targetId: loaded.page.id, ...loaded }) : null;
+  }
   const drive = await loadDrive(owner.driveId);
   if (!drive) return null;
 

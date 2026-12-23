@@ -10,7 +10,7 @@ import { db } from '@pagespace/db/db';
 import { eq, inArray, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { contentBlocks, contentCases } from '@pagespace/db/schema/content-safety';
-import { drives } from '@pagespace/db/schema/core';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { filePages, files } from '@pagespace/db/schema/storage';
@@ -476,6 +476,22 @@ describe('takedown database edge — real Postgres', () => {
     it.each(['dashboard/DRIVE/PAGE', 'imago/DRIVE/files/PAGE', 'd/DRIVE/files/PAGE'])('resolves a page’s address in the app: /%s', async (address) => {
       const path = address.replace('DRIVE', driveId).replace('PAGE', filePageId);
       expect(await resolveTakedownTarget(`https://pagespace.ai/${path}`)).toMatchObject({ targetType: 'page', targetId: filePageId, drive: { id: driveId } });
+    });
+
+    // A site may publish a page at any path, one shaped like an app address included. Read as an app
+    // address, it would file a report about the published page against the other page it names.
+    it.each(['imago/x/files/PAGE', 'd/x/files/PAGE', 'dashboard/x/PAGE'])('resolves a page published at /%s to that page, not the one its path names', async (shape) => {
+      const published = await factories.createPage(driveId, { title: 'Published', type: 'CANVAS' });
+      const path = shape.replace('PAGE', filePageId);
+      await db.insert(publishedPages).values({ driveId, pageId: published.id, path, artifactKey: `k/${published.id}` });
+      try {
+        for (const host of [`${SITE}.pagespace.site`, DOMAIN]) {
+          expect(await resolveTakedownTarget(`https://${host}/${path}`)).toMatchObject({ targetType: 'page', targetId: published.id });
+        }
+      } finally {
+        await db.delete(publishedPages).where(eq(publishedPages.pageId, published.id));
+        await db.delete(pages).where(eq(pages.id, published.id));
+      }
     });
 
     it('resolves a published URL with no matching page to its drive', async () => {

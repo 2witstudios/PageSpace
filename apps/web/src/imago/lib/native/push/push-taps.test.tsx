@@ -65,7 +65,7 @@ describe('PushTapHandler', () => {
     await tap({ type: 'NEW_DIRECT_MESSAGE', conversationId: 'c1', notificationId: 'n1' });
     assert({
       given: 'a tap on a direct-message push',
-      should: 'mark it read and open the conversation through Imago’s router (/imago/dm/c1), not classic’s /dashboard',
+      should: 'mark it read and open the conversation through Imago’s router (/dm/c1), not classic’s /dashboard',
       actual: [spies.read.mock.calls, spies.push.mock.calls, spies.assign.mock.calls.length],
       expected: [[['n1']], [['/dm/c1']], 0],
     });
