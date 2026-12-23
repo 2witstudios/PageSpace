@@ -117,6 +117,12 @@ describe('GET /api/pages/[pageId]/webhooks/[id]/triggers', () => {
     expect(findManyArg.where).toEqual({ eq: ['webhookTriggers.pageWebhookId', 'wh-1'] });
   });
 
+  it('words the stored error and never returns the raw text', async () => {
+    mockTriggerFindMany.mockResolvedValue([{ id: 't-1', lastFireError: 'rate_limited' }, { id: 't-2', lastFireError: 'Failed query: select 1 params: abc' }]);
+    const { triggers } = await (await GET(makeRequest('GET'), PARAMS)).json();
+    expect(triggers.map((t: { lastFireError: string }) => t.lastFireError)).toEqual(['Too many deliveries arrived at once.', "This run didn't finish because something went wrong."]);
+  });
+
   it('scopes the webhook lookup to the URL page (blocks cross-page access)', async () => {
     await GET(makeRequest('GET'), PARAMS);
     // findWebhookWithDrive must AND the webhook id with pageId — without the

@@ -160,10 +160,12 @@ export function PasskeySignupButton({
 
       toast.success('Account created successfully!');
 
+      // With an invite, the server's address says where it led, or why it failed (as PasskeyLoginButton).
+      const targetUrl = inviteToken ? verifyData.redirectUrl : (nextPath ?? verifyData.redirectUrl);
       if (onSuccess) {
-        onSuccess(nextPath ?? verifyData.redirectUrl);
+        onSuccess(targetUrl);
       } else {
-        window.location.href = nextPath ?? verifyData.redirectUrl;
+        window.location.href = targetUrl;
       }
     } catch (err) {
       if (err instanceof Error) {

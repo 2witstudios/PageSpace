@@ -13,6 +13,7 @@ import { broadcastTaskEvent } from '@/lib/websocket';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { publicTrigger } from '@/lib/workflows/run-error-text';
 
 const logger = loggers.api.child({ module: 'task-triggers-api' });
 
@@ -118,7 +119,7 @@ export async function GET(request: Request, context: { params: Promise<{ taskId:
     details: { count: rows.length },
   });
 
-  return NextResponse.json({ triggers: rows });
+  return NextResponse.json({ triggers: rows.map(publicTrigger) });
 }
 
 // PUT /api/tasks/[taskId]/triggers — upsert a single trigger for this task
@@ -235,5 +236,5 @@ export async function PUT(request: Request, context: { params: Promise<{ taskId:
     data: { id: taskId, triggerType },
   });
 
-  return NextResponse.json({ trigger: saved }, { status: 200 });
+  return NextResponse.json({ trigger: publicTrigger(saved) }, { status: 200 });
 }
