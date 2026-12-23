@@ -8,7 +8,7 @@ import { stripeEvents } from '@pagespace/db/schema/subscriptions';
 import { CREDIT_PACKS, centsFromDollars, creditPackPriceCents, tierAllowanceCents, tierListPriceCents } from '@pagespace/lib/billing/money-model';
 import { looksEncrypted } from '@pagespace/lib/encryption/field-crypto';
 import { encryptUserPii, getPiiIndexKey } from '@pagespace/lib/encryption/user-crypto';
-import { deleteUsers, imagoUser, signIn, type ImagoUser } from '../fixtures/imago.fixture';
+import { deleteUsers, hydrated, imagoUser, pathnameIs, signIn, type ImagoUser } from '../fixtures/imago.fixture';
 import { getBalance } from '../support/db';
 import { browserGet } from '../fixtures/browser-api.fixture';
 import { CLASSIC_ORIGIN, IMAGO_ORIGIN } from '../support/origins';
@@ -373,4 +373,34 @@ for (const { surface, accountPath, origin } of [
     const balance = JSON.parse((await browserGet(page, '/api/credits')).body);
     expect(balance.topup.remaining).toBe(topupBefore);
   });
+});
+
+// Stripe's frames do not load in a document served with COEP, and a move inside Imago keeps the
+// document it started from, so Upgrade has to load the plan page afresh.
+test('Imago opens the card form in a document that allows Stripe frames, when the plan page was reached from inside Imago', async ({ browser, buyer }) => {
+  assertLocalBilling(IMAGO_ORIGIN);
+  const context = await browser.newContext({ baseURL: IMAGO_ORIGIN, serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    await page.route('https://js.stripe.com/**', route => route.fulfill({
+      contentType: 'application/javascript',
+      body: stripeBrowserScript,
+    }));
+    const isolation: (string | undefined)[] = [];
+    page.on('response', response => {
+      if (response.request().isNavigationRequest() && new URL(response.url()).pathname.startsWith('/imago/')) {
+        isolation.push(response.headers()['cross-origin-embedder-policy']);
+      }
+    });
+    await signInForBilling(page, buyer, '/imago/account');
+    await hydrated(page);
+    await page.getByRole('link', { name: /^Plan/ }).first().click();
+    await page.waitForURL(pathnameIs('/imago/account/plan'));
+    await page.getByRole('button', { name: 'Upgrade to Pro', exact: true }).click();
+    await expect(page.getByText('Test payment method')).toBeVisible();
+    expect(isolation, 'the account page, then a fresh plan page without COEP').toEqual(['credentialless', undefined]);
+    expect(new URL(page.url()).search, 'a reload does not start another checkout').toBe('');
+  } finally {
+    await context.close();
+  }
 });
