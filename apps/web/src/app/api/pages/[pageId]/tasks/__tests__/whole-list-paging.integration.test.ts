@@ -28,6 +28,8 @@ vi.mock('@/lib/auth', () => ({
   checkMCPPageScope: vi.fn(async () => null),
   canPrincipalViewPage: vi.fn(async () => true),
   canPrincipalEditPage: vi.fn(async () => true),
+  getPrincipalBatchPagePermissions: vi.fn(async (_auth: unknown, pageIds: string[]) =>
+    new Map(pageIds.map((id) => [id, { canView: true }]))),
 }));
 vi.mock('@/lib/websocket', () => ({
   broadcastTaskEvent: vi.fn(),

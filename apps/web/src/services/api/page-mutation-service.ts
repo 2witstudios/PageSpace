@@ -106,7 +106,7 @@ export interface ApplyPageMutationResult {
   contentRefAfter: string | null;
   contentFormatBefore: PageContentFormat;
   contentFormatAfter: PageContentFormat;
-  /** Deferred workflow trigger — callers that pass their own `tx` must invoke this after commit. Ignored if undefined. */
+  /** Workflow triggers and mention notifications: callers that pass their own `tx` must invoke this after commit. Ignored if undefined. */
   deferredTrigger?: DeferredWorkflowTrigger;
 }
 
@@ -551,23 +551,22 @@ export async function applyPageMutation({
     await db.transaction(async (transaction) => {
       await applyMutationInTx(transaction);
     });
-    // Fire workflow trigger after self-managed transaction commits
-    deferredTrigger?.();
-    deferredTrigger = undefined;
   }
 
-  // Send notifications for newly mentioned users after transaction commits (fire-and-forget)
-  if (mentionsResult) {
-    const result = mentionsResult as SyncMentionsResult;
-    if (result.mentionedByUserId && result.newlyMentionedUserIds.length > 0) {
-      for (const targetUserId of result.newlyMentionedUserIds) {
-        createMentionNotification(targetUserId, result.sourcePageId, result.mentionedByUserId)
-          .catch((error: unknown) => {
-            loggers.api.error('Failed to send mention notification:', error as Error);
-          });
-      }
+  const fireWorkflows = deferredTrigger;
+  const afterCommit = () => {
+    fireWorkflows?.();
+    // Whether to notify depends on who can open the page as committed (fire-and-forget)
+    const { mentionedByUserId, newlyMentionedUserIds = [], sourcePageId = pageId } = mentionsResult ?? {};
+    if (!mentionedByUserId) return;
+    for (const targetUserId of newlyMentionedUserIds) {
+      createMentionNotification(targetUserId, sourcePageId, mentionedByUserId)
+        .catch((error: unknown) => {
+          loggers.api.error('Failed to send mention notification:', error as Error);
+        });
     }
-  }
+  };
+  if (!tx) afterCommit();
 
   return {
     pageId,
@@ -580,6 +579,6 @@ export async function applyPageMutation({
     contentRefAfter: contentRefAfter ?? null,
     contentFormatBefore,
     contentFormatAfter,
-    deferredTrigger,
+    deferredTrigger: tx ? afterCommit : undefined,
   };
 }

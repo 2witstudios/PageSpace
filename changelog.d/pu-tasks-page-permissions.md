@@ -1,0 +1,1 @@
+- **Task views follow page permissions for every caller.** The task dashboard, the calendar's tasks and an agent's assigned tasks list a task when you can open both the task and its list. Page lists and search follow the same page permissions.

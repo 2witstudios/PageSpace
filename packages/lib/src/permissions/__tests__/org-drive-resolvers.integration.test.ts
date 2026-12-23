@@ -16,7 +16,7 @@ import { and, eq } from '@pagespace/db/operators';
 import { orgMembers } from '@pagespace/db/schema/organizations';
 import { resetAuditDbBindingForTests } from '../../audit/audit-db-binding';
 import { resetDefaultSecurityAuditForTests, securityAudit } from '../../audit/security-audit';
-import { getUserAccessLevel } from '../permissions';
+import { getGrantedViewablePages, getUserAccessLevel } from '../permissions';
 import { getScopedDriveAccessLevel } from '../app-permissions';
 import {
   getDriveAccess,
@@ -128,6 +128,8 @@ describe('org access in the human drive resolvers (integration)', () => {
       expect(await getUserAccessLevel(credentialActor(person.id, null), f.pages.researchPage.id)).toEqual(full);
     }
 
+    // A count made for someone (a device badge) is not them opening anything, though org power decides it.
+    expect([...await getGrantedViewablePages(f.people.priya.id, [f.pages.financePrivatePage.id])]).toEqual([f.pages.financePrivatePage.id]);
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(await auditRowsFor([f.drives.product.id, f.drives.research.id, f.drives.finance.id])).toEqual([]);
 

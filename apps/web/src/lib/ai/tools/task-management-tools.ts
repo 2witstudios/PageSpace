@@ -7,7 +7,7 @@ import { taskLists, taskItems, taskStatusConfigs } from '@pagespace/db/schema/ta
 import { seedInheritedTaskStatusConfigs } from '@/services/api/task-sync-service';
 import type { ToolExecutionContext } from '../core/types';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
-import { canActorViewPage, canActorAccessDrive } from './actor-permissions';
+import { canActorViewPage, viewableByActor } from './actor-permissions';
 import { canActorEditPage } from './actor-permissions';
 import { PageType } from '@pagespace/lib/utils/enums';
 import {
@@ -60,7 +60,7 @@ Status:
 - To create a new custom status slug first, call create_task_status before this tool
 
 Completion:
-- A task cannot be marked done while it still has incomplete sub-tasks. When this tool returns { success: false, code: "SUBTASKS_INCOMPLETE" }, do not retry — tell the user that {pending} of {total} sub-tasks remain and must be completed first.
+- A task cannot be marked done while it still has incomplete sub-tasks. When this tool returns { success: false, code: "SUBTASKS_INCOMPLETE" }, do not retry — tell the user what its error field says.
 
 Assignment:
 - Use assigneeIds array to assign multiple users and/or agents
@@ -193,7 +193,7 @@ Agent Triggers:
         }
         // Completion guard: cannot mark a task done while it has incomplete sub-tasks
         if (updateData.completedAt instanceof Date && existingTask.pageId) {
-          const blocked = await checkSubTasksComplete(existingTask.pageId);
+          const blocked = await checkSubTasksComplete(existingTask.pageId, viewableByActor(context as ToolExecutionContext));
           if (blocked) return toToolFailure(blocked);
         }
 
@@ -366,11 +366,10 @@ Agent Triggers:
           taskId: resultTask.id,
           userId,
           taskListPageId: taskList.pageId,
-          title: resultTitle,
-          note,
         });
 
         return await buildTaskListResponse({
+          context: context as ToolExecutionContext,
           action: 'updated',
           parentPageId: taskList.pageId!,
           taskListId: taskList.id,
@@ -501,16 +500,16 @@ The position is clamped to the valid range. Returns the refreshed task list refl
           aiProvider: ctx.aiProvider,
           aiModel: ctx.aiModel,
           aiConversationId: ctx.conversationId,
-        });
+        }, viewableByActor(ctx));
         const resultTitle = existingTask.page?.title ?? '';
         // Broadcast so collaborators/other clients see the reorder, matching update_task.
         await broadcastTaskUpdated({
           taskId,
           userId,
           taskListPageId: taskList.pageId,
-          title: resultTitle,
         });
         return await buildTaskListResponse({
+          context: context as ToolExecutionContext,
           action: 'updated',
           parentPageId: taskList.pageId!,
           taskListId: taskList.id,
@@ -641,35 +640,16 @@ This helps agents understand their responsibilities and coordinate work with oth
         const taskListPageInfoMap = new Map(taskListPagesInfo.map(p => [p.id, p]));
         const taskListByPageId = new Map(taskListsInfo.map(tl => [tl.pageId, tl]));
 
-        // Get unique drive IDs from tasks and check permissions
-        const taskDriveIds = [...new Set(
-          taskListPageIds
-            .map(id => taskListPageInfoMap.get(id)?.driveId)
-            .filter((id): id is string => !!id)
-        )];
-
-        // Check drive access in parallel for security
-        const driveAccessResults = await Promise.all(
-          taskDriveIds.map(async (taskDriveId) => ({
-            driveId: taskDriveId,
-            hasAccess: await canActorAccessDrive(context as ToolExecutionContext, taskDriveId),
-          }))
+        const tasksAskedFor = tasks.filter(task =>
+          task.page?.parentId && (!driveId || taskListPageInfoMap.get(task.page.parentId)?.driveId === driveId));
+        const viewablePageIds = await viewableByActor(context as ToolExecutionContext)(
+          [...new Set(tasksAskedFor.flatMap(task => [task.page!.id, task.page!.parentId!]))],
         );
 
-        const accessibleDriveIds = new Set(
-          driveAccessResults.filter(r => r.hasAccess).map(r => r.driveId)
-        );
-
-        // Filter out tasks with trashed pages, inaccessible drives, and optionally by driveId
-        const matchingTasks = tasks.filter(task => {
-          if (task.page?.isTrashed) return false;
-          const parentId = task.page?.parentId;
-          const taskDriveId = parentId ? taskListPageInfoMap.get(parentId)?.driveId : undefined;
-          // Security: only include tasks from drives the user can access
-          if (taskDriveId && !accessibleDriveIds.has(taskDriveId)) return false;
-          // Optional driveId filter from params
-          if (driveId && taskDriveId !== driveId) return false;
-          return true;
+        // Keep tasks whose page and list the actor can view, as GET /api/tasks does
+        const matchingTasks = tasksAskedFor.filter(task => {
+          if (!task.page?.parentId || task.page.isTrashed) return false;
+          return viewablePageIds.has(task.page.id) && viewablePageIds.has(task.page.parentId);
         });
 
         // Decrypt after filtering — none of the filters read PII, so skip crypto work for dropped rows

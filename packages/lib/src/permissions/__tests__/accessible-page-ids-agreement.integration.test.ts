@@ -1,6 +1,7 @@
 /**
  * Integration test: `accessiblePageIds` (the `accessible_page_ids_for_user`
- * Postgres function) must agree with `getUserAccessLevel` for every page.
+ * Postgres function) and both drive listings must agree with
+ * `getUserAccessLevel` for every page.
  *
  * Requires a running Postgres database with the latest migrations applied.
  * Run via:
@@ -27,7 +28,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { driveRoles } from '@pagespace/db/schema/members';
 import { createId } from '@paralleldrive/cuid2';
 import { accessiblePageIds } from '../accessible-page-ids';
-import { getUserAccessLevel } from '../permissions';
+import { getUserAccessLevel, getUserAccessiblePagesInDrive, getUserAccessiblePagesInDriveWithDetails } from '../permissions';
 import { credentialActor } from '../access-actor';
 
 const seededUserIds: string[] = [];
@@ -57,8 +58,8 @@ const AGREEMENT_TIMEOUT_MS = 30_000;
 const ON = { canView: true, canEdit: false, canShare: false };
 const OFF = { canView: false, canEdit: false, canShare: false };
 
-describe('accessible_page_ids_for_user agrees with getUserAccessLevel (integration)', () => {
-  it('returns exactly the pages getUserAccessLevel lets each user view', async () => {
+describe('accessible_page_ids_for_user and the drive listings agree with getUserAccessLevel (integration)', () => {
+  it('return exactly the pages getUserAccessLevel lets each user view', async () => {
     const owner = await seedUser();
     const drive = await factories.createDrive(owner.id);
     const open = await factories.createPage(drive.id);
@@ -109,6 +110,14 @@ describe('accessible_page_ids_for_user agrees with getUserAccessLevel (integrati
         setup: async (u) => {
           await factories.createDriveMember(drive.id, u);
           await factories.createPagePermission(open.id, u, { canView: false });
+        },
+      },
+      {
+        label: 'member, role grant overridden by explicit deny',
+        setup: async (u) => {
+          await factories.createDriveMember(drive.id, u, { customRoleId: await role({ [open.id]: ON, [privatePage.id]: ON }, ON) });
+          await factories.createPagePermission(open.id, u, { canView: false });
+          await factories.createPagePermission(privatePage.id, u, { canView: false });
         },
       },
       {
@@ -172,6 +181,12 @@ describe('accessible_page_ids_for_user agrees with getUserAccessLevel (integrati
       }
 
       expect(sqlInDrive, c.label).toEqual(fromTs.sort());
+
+      const actor = credentialActor(userId, null);
+      const listedIds = await getUserAccessiblePagesInDrive(actor, drive.id);
+      const listedPages = await getUserAccessiblePagesInDriveWithDetails(actor, drive.id);
+      expect(listedIds.sort(), `${c.label}, listed ids`).toEqual(fromTs);
+      expect(listedPages.map((page) => page.id).sort(), `${c.label}, listed pages`).toEqual(fromTs);
     }
   }, AGREEMENT_TIMEOUT_MS);
 });

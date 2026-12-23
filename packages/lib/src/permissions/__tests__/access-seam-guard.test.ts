@@ -147,5 +147,9 @@ describe('SEC-2 (partial) SEC-3 (partial) the org sign-in seam is structural (D-
     expect(importersOf('getGrantedAccessLevel', /permissions\/permissions$/)).toEqual([
       'apps/web/src/app/api/drives/[driveId]/permissions-tree/route.ts',
     ]);
+    // Which stored notifications a person sees and is counted, device badges included, where no credential is presented.
+    expect(importersOf('getGrantedViewablePages', /permissions\/permissions$/)).toEqual([
+      'packages/lib/src/notifications/closed-notices.ts',
+    ]);
   });
 });

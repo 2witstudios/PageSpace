@@ -86,6 +86,7 @@ vi.mock('@pagespace/lib/permissions/permissions', () => ({
 vi.mock('../actor-permissions', () => ({
   toolActor: (ctx: { userId: string; accessActor?: unknown }) => ctx.accessActor ?? { via: 'credential', userId: ctx.userId, authentication: null },
   canActorEditPage: mockCanActorEditPage,
+  canActorViewPage: vi.fn(async () => true),
   canActorManageDrive: mockCanActorManageDrive,
   driveDeniedByAppToken: mockDriveDeniedByAppToken,
 }));
