@@ -18,6 +18,8 @@ import { getRoleColorClasses } from '@/imago/retained/lib/utils';
 import { AgentDrivesCard } from './AgentDrivesCard';
 import { SANDBOX_TOOL_NAMES } from '@/imago/retained/lib/ai/core/tool-filtering';
 import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { imagoPageIdOf } from '@/imago/ui/chat/chat-agents/chat-agents';
+import { useImagoAgents } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { useAgentMembership } from '@/imago/retained/lib/ai/shared/hooks/useAgentMembership';
 import { useDriveEnvs } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
 import { AgentIntegrationsPanel } from './AgentIntegrationsPanel';
@@ -237,6 +239,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   // panes). A host with its own sub-nav passes `category` and this is unused.
   const [drilledCategory, setDrilledCategory] = useState<AgentSettingsCategory | null>(null);
   const isDrillIn = category === undefined;
+  const { agents: imagoAgents } = useImagoAgents();
   const activeCategory = isDrillIn ? drilledCategory : category;
   const settingsMenuRef = useRef<HTMLDivElement>(null);
   const isInitialCategoryRender = useRef(true);
@@ -1080,15 +1083,17 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
           </CardContent>
         </Card>
 
-        {/* Skills. Imago's own page never gets here: AgentSettings gives it another Tools view. */}
-        <AgentSkillsCard
-          availableSkills={config?.availableSkills ?? []}
-          enabledSkills={enabledSkills ?? null}
-          pinnedSkills={pinnedSkills ?? []}
-          enabledTools={enabledTools}
-          onEnabledSkillsChange={(next) => setValue('enabledSkills', next, { shouldDirty: true })}
-          onPinnedSkillsChange={(next) => setValue('pinnedSkills', next, { shouldDirty: true })}
-        />
+        {/* Skills: Imago always has every skill, so its own settings (a Console pane) offer no choice. */}
+        {imagoAgents !== undefined && imagoPageIdOf(imagoAgents) !== pageId && (
+          <AgentSkillsCard
+            availableSkills={config?.availableSkills ?? []}
+            enabledSkills={enabledSkills ?? null}
+            pinnedSkills={pinnedSkills ?? []}
+            enabledTools={enabledTools}
+            onEnabledSkillsChange={(next) => setValue('enabledSkills', next, { shouldDirty: true })}
+            onPinnedSkillsChange={(next) => setValue('pinnedSkills', next, { shouldDirty: true })}
+          />
+        )}
 
         {/* Tool Exposure Mode */}
         <Card>

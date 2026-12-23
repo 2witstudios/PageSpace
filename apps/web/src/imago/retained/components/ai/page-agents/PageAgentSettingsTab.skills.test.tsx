@@ -6,7 +6,10 @@ import { createRef, forwardRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import PageAgentSettingsTab, { type PageAgentSettingsTabRef } from './PageAgentSettingsTab';
 
-const { patch } = vi.hoisted(() => ({ patch: vi.fn() }));
+const { patch, imago } = vi.hoisted(() => ({
+  patch: vi.fn(),
+  imago: { agents: undefined as { key: string; pageId: string }[] | undefined },
+}));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(), patch }));
@@ -19,6 +22,7 @@ vi.mock('@/imago/retained/lib/ai/shared/hooks/useAgentMembership', () => ({
 vi.mock('@/imago/retained/hooks/drive-envs/useDriveEnvs', () => ({
   useDriveEnvs: () => ({ envs: [], isLoading: false }),
 }));
+vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoAgents: () => imago }));
 vi.mock('./AgentDrivesCard', () => ({ AgentDrivesCard: () => null }));
 vi.mock('./AgentIntegrationsPanel', () => ({ AgentIntegrationsPanel: () => null }));
 
@@ -89,6 +93,7 @@ beforeEach(() => {
     unobserve() {}
     disconnect() {}
   };
+  imago.agents = [{ key: 'imago', pageId: 'imago-page' }];
   patch.mockReset();
   patch.mockResolvedValue({});
 });
@@ -159,6 +164,34 @@ describe('PageAgentSettingsTab — Skills (IMX-3.17)', () => {
       should: 'start with every skill ticked',
       actual: { before: before.ticked, after: shown().ticked },
       expected: { before: null, after: ['alpha', 'beta', 'gamma'] },
+    });
+  });
+
+  test('a pinned skill the viewer cannot see', async () => {
+    const { form } = open({ ...saved, enabledSkills: null, pinnedSkills: ['gone', 'beta'] });
+    const before = shown().pinned;
+    fireEvent.click(screen.getByRole('button', { name: 'Unpin gone' }));
+    assert({
+      given: 'a pin whose skill was removed, or is someone else’s, then unpinned and saved',
+      should: 'show it so it can be unpinned, and send the pins without it',
+      actual: { before, sent: (await save(form))[1] },
+      expected: { before: ['beta', 'gone'], sent: { pinnedSkills: ['beta'] } },
+    });
+  });
+
+  test('Imago’s own settings', () => {
+    const offered = () => screen.queryByRole('switch', { name: 'Only selected skills' }) !== null;
+    imago.agents = [{ key: 'imago', pageId: 'agent-1' }];
+    open();
+    const forImago = offered();
+    cleanup();
+    imago.agents = undefined;
+    open();
+    assert({
+      given: 'Imago’s own page, then a page not yet known to be another agent’s',
+      should: 'offer no choice of skills: Imago always has every one',
+      actual: { forImago, unknown: offered() },
+      expected: { forImago: false, unknown: false },
     });
   });
 
