@@ -1261,6 +1261,11 @@
       "import": "./dist/encryption/legacy-ciphertext-reencrypt.js",
       "require": "./dist/encryption/legacy-ciphertext-reencrypt.js"
     },
+    "./auth/desktop-app-shell": {
+      "types": "./dist/auth/desktop-app-shell.d.ts",
+      "import": "./dist/auth/desktop-app-shell.js",
+      "require": "./dist/auth/desktop-app-shell.js"
+    },
     "./auth/device-auth-utils": {
       "types": "./dist/auth/device-auth-utils.d.ts",
       "import": "./dist/auth/device-auth-utils.js",
@@ -4023,6 +4028,9 @@
       ],
       "encryption/legacy-ciphertext-reencrypt": [
         "./dist/encryption/legacy-ciphertext-reencrypt.d.ts"
+      ],
+      "auth/desktop-app-shell": [
+        "./dist/auth/desktop-app-shell.d.ts"
       ],
       "auth/device-auth-utils": [
         "./dist/auth/device-auth-utils.d.ts"

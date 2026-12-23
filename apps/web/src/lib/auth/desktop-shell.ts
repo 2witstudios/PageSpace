@@ -1,3 +1,5 @@
+import { DESKTOP_APP_SHELLS, type DesktopAppShell } from '@pagespace/lib/auth/desktop-app-shell';
+
 /**
  * Which desktop app a native auth flow should hand back to.
  *
@@ -13,9 +15,9 @@
  * to PageSpace, which is the behaviour that predates the second app.
  */
 
-export const DESKTOP_SHELLS = ['pagespace', 'coder'] as const;
+export const DESKTOP_SHELLS = DESKTOP_APP_SHELLS;
 
-export type DesktopShell = (typeof DESKTOP_SHELLS)[number];
+export type DesktopShell = DesktopAppShell;
 
 const SCHEMES: Record<DesktopShell, string> = {
   pagespace: 'pagespace',

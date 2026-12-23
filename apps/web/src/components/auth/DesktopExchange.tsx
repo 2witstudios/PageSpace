@@ -45,7 +45,7 @@ export function DesktopExchange({ shell }: { shell: DesktopShell }) {
         lines={[
           handingOff
             ? `Return to the ${desktopShellName(shell)} desktop app. You can close this window.`
-            : 'This page finishes a sign-in from the PageSpace desktop app. If the app is still waiting, ask it for a new link.',
+            : 'This page finishes a sign-in from a PageSpace desktop app. If the app is still waiting, ask it for a new link.',
         ]}
         action={
           <Button asChild className={cn('w-full', authPrimaryClass())}>

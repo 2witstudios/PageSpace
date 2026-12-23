@@ -58,6 +58,8 @@ describe('the desktop-exchange page', () => {
     expect(deepLink).not.toHaveBeenCalled();
     expect(screen.queryByText('You’re signed in')).toBeNull();
     expect(screen.getByText('Nothing to finish here')).toBeTruthy();
+    // A reload after either app's hand-off lands here, so it names neither.
+    expect(screen.getByText(/from a PageSpace desktop app/)).toBeTruthy();
   });
 
   it('opens and names the app the server recorded with the code', async () => {
