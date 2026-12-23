@@ -31,6 +31,7 @@ vi.mock('@/imago/retained/lib/realtime/workspace-nodes-listener', () => ({ Works
 vi.mock('@/contexts/VoiceSessionContext', () => ({ VoiceSessionProvider: passthrough }));
 vi.mock('@/imago/retained/components/ai/voice/realtime', () => ({ VoiceSessionBridge: nothing }));
 vi.mock('./chat-attachments', () => ({ ChatAttachmentsProvider: passthrough }));
+vi.mock('@/imago/ui/frame/notification-toasts/notification-toasts', () => ({ NotificationToasts: nothing }));
 
 vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }));
 
