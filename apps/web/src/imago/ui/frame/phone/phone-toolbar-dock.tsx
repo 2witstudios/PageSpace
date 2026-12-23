@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { followKeyboardViewport, readKeyboardViewport } from '@/imago/lib/native/keyboard-viewport';
 import { cn } from '../../cn';
 import { usePhone } from '../viewport/use-viewport-tier';
 import { isEditingTarget, isToolbarLayer, keyboardInset } from './phone-toolbar-dock-model';
@@ -27,7 +28,7 @@ const keepEditorFocus = (event: MouseEvent<HTMLDivElement>): void => {
 
 /**
  * Tracks whether the page is being edited (focus in its editor, on the toolbar, or in a toolbar
- * menu) and how far the on-screen keyboard covers the bottom, from `visualViewport`.
+ * menu) and how far the on-screen keyboard covers the bottom (keyboard-viewport.ts).
  */
 function useToolbarDock(enabled: boolean) {
   const ref = useRef<HTMLDivElement>(null);
@@ -58,14 +59,14 @@ function useToolbarDock(enabled: boolean) {
   // from no keyboard again once the edit ends.
   useLayoutEffect(() => {
     if (!enabled || !editing) return;
-    const viewport = window.visualViewport ?? null;
-    const measure = () => setInset(keyboardInset(document.documentElement.clientHeight, viewport));
+    const measure = () => {
+      const { layoutHeight, viewport } = readKeyboardViewport();
+      setInset(keyboardInset(layoutHeight, viewport));
+    };
+    const unfollow = followKeyboardViewport(measure);
     measure();
-    viewport?.addEventListener('resize', measure);
-    viewport?.addEventListener('scroll', measure);
     return () => {
-      viewport?.removeEventListener('resize', measure);
-      viewport?.removeEventListener('scroll', measure);
+      unfollow();
       setInset(0);
     };
   }, [enabled, editing]);

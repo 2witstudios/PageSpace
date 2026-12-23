@@ -1,0 +1,2 @@
+- **The keyboard no longer covers what you type in the iOS app.** In Imago, the message box, the formatting bar, and dialogs with fields now sit right above the keyboard and move with it. A chat you were reading at the end stays at the end, and tapping low in a document scrolls that line into view. No app update is needed.
+- **The message box looks right on older iPhones.** On iOS 26.3 and earlier its text sat too far left, and the box did not grow as you typed.

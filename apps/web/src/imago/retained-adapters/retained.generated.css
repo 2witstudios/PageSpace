@@ -9819,6 +9819,178 @@
     }
   }
 }
+@layer utilities {
+  :where(.retained-ui textarea).visible {
+    visibility: visible;
+  }
+  :where(.retained-ui textarea).sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border-width: 0;
+  }
+  :where(.retained-ui textarea).relative {
+    position: relative;
+  }
+  :where(.retained-ui textarea).box-border {
+    box-sizing: border-box;
+  }
+  :where(.retained-ui textarea).block {
+    display: block;
+  }
+  :where(.retained-ui textarea).field-sizing-content {
+    field-sizing: content;
+  }
+  :where(.retained-ui textarea).max-h-48 {
+    max-height: calc(var(--spacing) * 48);
+  }
+  :where(.retained-ui textarea).min-h-\[36px\] {
+    min-height: 36px;
+  }
+  :where(.retained-ui textarea).w-full {
+    width: 100%;
+  }
+  :where(.retained-ui textarea).min-w-0 {
+    min-width: calc(var(--spacing) * 0);
+  }
+  :where(.retained-ui textarea).flex-1 {
+    flex: 1;
+  }
+  :where(.retained-ui textarea).resize-none {
+    resize: none;
+  }
+  :where(.retained-ui textarea).overflow-auto {
+    overflow: auto;
+  }
+  :where(.retained-ui textarea).overflow-hidden {
+    overflow: hidden;
+  }
+  :where(.retained-ui textarea).rounded-md {
+    border-radius: calc(var(--radius) - 2px);
+  }
+  :where(.retained-ui textarea).border-0 {
+    border-style: var(--tw-border-style);
+    border-width: 0px;
+  }
+  :where(.retained-ui textarea).bg-transparent {
+    background-color: transparent;
+  }
+  :where(.retained-ui textarea).px-2\.5 {
+    padding-inline: calc(var(--spacing) * 2.5);
+  }
+  :where(.retained-ui textarea).px-3 {
+    padding-inline: calc(var(--spacing) * 3);
+  }
+  :where(.retained-ui textarea).py-2 {
+    padding-block: calc(var(--spacing) * 2);
+  }
+  :where(.retained-ui textarea).text-chat {
+    font-size: var(--text-chat);
+  }
+  :where(.retained-ui textarea).leading-relaxed {
+    --tw-leading: var(--leading-relaxed);
+    line-height: var(--leading-relaxed);
+  }
+  :where(.retained-ui textarea).break-words {
+    overflow-wrap: break-word;
+  }
+  :where(.retained-ui textarea).whitespace-pre-wrap {
+    white-space: pre-wrap;
+  }
+  :where(.retained-ui textarea).text-foreground {
+    color: var(--foreground);
+  }
+  :where(.retained-ui textarea).text-transparent {
+    color: transparent;
+  }
+  :where(.retained-ui textarea).caret-foreground {
+    caret-color: var(--foreground);
+  }
+  :where(.retained-ui textarea).outline-none {
+    --tw-outline-style: none;
+    outline-style: none;
+  }
+  :where(.retained-ui textarea).\[font-kerning\:none\] {
+    font-kerning: none;
+  }
+  :where(.retained-ui textarea).\[font-variant-ligatures\:none\] {
+    font-variant-ligatures: none;
+  }
+  :where(.retained-ui textarea).selection\:bg-primary\/25 {
+    & *::selection {
+      background-color: var(--primary);
+      @supports (color: color-mix(in lab, red, red)) {
+        background-color: color-mix(in oklab, var(--primary) 25%, transparent);
+      }
+    }
+    &::selection {
+      background-color: var(--primary);
+      @supports (color: color-mix(in lab, red, red)) {
+        background-color: color-mix(in oklab, var(--primary) 25%, transparent);
+      }
+    }
+  }
+  :where(.retained-ui textarea).selection\:text-transparent {
+    & *::selection {
+      color: transparent;
+    }
+    &::selection {
+      color: transparent;
+    }
+  }
+  :where(.retained-ui textarea).placeholder\:text-muted-foreground {
+    &::placeholder {
+      color: var(--muted-foreground);
+    }
+  }
+  :where(.retained-ui textarea).focus-visible\:shadow-none {
+    &:focus-visible {
+      --tw-shadow: 0 0 #0000;
+      box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+    }
+  }
+  :where(.retained-ui textarea).disabled\:cursor-not-allowed {
+    &:disabled {
+      cursor: not-allowed;
+    }
+  }
+  :where(.retained-ui textarea).disabled\:opacity-50 {
+    &:disabled {
+      opacity: 50%;
+    }
+  }
+  :where(.retained-ui textarea).dark\:shadow-xs {
+    &:is(.dark *) {
+      --tw-shadow: 0 1px 2px 0 var(--tw-shadow-color, rgb(0 0 0 / 0.05));
+      box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+    }
+  }
+  :where(.retained-ui textarea).forced-colors\:caret-\[CanvasText\] {
+    @media (forced-colors: active) {
+      caret-color: CanvasText;
+    }
+  }
+  :where(.retained-ui textarea).forced-colors\:forced-color-adjust-none {
+    @media (forced-colors: active) {
+      forced-color-adjust: none;
+    }
+  }
+  :where(.retained-ui textarea).forced-colors\:selection\:bg-\[color-mix\(in_srgb\,Highlight_35\%\,transparent\)\] {
+    @media (forced-colors: active) {
+      & *::selection {
+        background-color: color-mix(in srgb,Highlight 35%,transparent);
+      }
+      &::selection {
+        background-color: color-mix(in srgb,Highlight 35%,transparent);
+      }
+    }
+  }
+}
 @scope (.retained-ui) {
   :scope {
     --font-sans: var(--font-body);

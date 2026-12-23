@@ -8,6 +8,27 @@ import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
 import { WorkspaceReadingPosition } from './use-workspace-reading-position';
 
+/**
+ * A reader at the end of the thread stays there when the thread gets shorter: the keyboard opening,
+ * the composer growing. StickToBottom follows only its content's size, never its own.
+ */
+export const HoldEnd = () => {
+  const { scrollRef, state } = useStickToBottomContext();
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || typeof ResizeObserver === 'undefined') return;
+    let height = scroller.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const shorter = scroller.clientHeight < height;
+      height = scroller.clientHeight;
+      if (shorter && height > 0 && state.isAtBottom) scroller.scrollTop = scroller.scrollHeight;
+    });
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [scrollRef, state]);
+  return null;
+};
+
 export type ConversationProps = ComponentProps<typeof StickToBottom> & { readingConversationId?: string };
 
 export const Conversation = ({ className, children, readingConversationId, ...props }: ConversationProps) => (
@@ -26,12 +47,13 @@ export const Conversation = ({ className, children, readingConversationId, ...pr
     role="log"
     {...props}
   >
-    {readingConversationId ? (context) => (
+    {(context) => (
       <>
-        <WorkspaceReadingPosition key={readingConversationId} />
+        <HoldEnd />
+        {readingConversationId && <WorkspaceReadingPosition key={readingConversationId} />}
         {typeof children === 'function' ? children(context) : children}
       </>
-    ) : children}
+    )}
   </StickToBottom>
 );
 

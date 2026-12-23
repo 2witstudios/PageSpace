@@ -221,12 +221,21 @@
   }
 }
 /* A retained surface (a thread reply, a sheet's footer) pads by its own --safe-bottom-offset, which
-   classic zeroes only under body.keyboard-open. Imago reads the keyboard from visualViewport and
-   marks the root data-keyboard instead (useKeyboardFrame): the keyboard covers the home indicator,
+   classic zeroes only under body.keyboard-open. Imago reads the keyboard itself (keyboard-viewport.ts)
+   and marks the root data-keyboard instead (useKeyboardFrame): the keyboard covers the home indicator,
    so the offset would only leave a gap above it. Every .retained-ui defines its own copy, so the
    override names it. */
 :root[data-keyboard] .retained-ui {
   --safe-bottom-offset: 0px;
+}
+/* The iOS app says where its keyboard will end as it starts to move, so what ends at the keyboard
+   (the frame, a sheet or dialog, the formatting dock) slides with it on iOS's own curve. Marked
+   only while it moves: a rotation or a resized window still lands at once. Safari reports its
+   keyboard once it has stopped, so nothing is marked there. */
+:root[data-keyboard-moving] :is([data-tier], [role='dialog'], [data-phone-toolbar]) {
+  transition-property: top, bottom, height, max-height;
+  transition-duration: 250ms;
+  transition-timing-function: cubic-bezier(0.38, 0.7, 0.125, 1);
 }
 /* A layer fixed over the visible screen: from the visible top down to the on-screen keyboard. Fixed
    is measured in the layout viewport, which the iOS keyboard does not shrink, so `inset-0` would run

@@ -38,8 +38,8 @@ export const metadata: Metadata = {
 // them (the phone shell pads itself by them). No maximum-scale: users must be able to zoom any
 // page. iOS focus zoom is avoided instead by 16px text fields on touch screens (globals.css).
 // interactive-widget=resizes-content lets the on-screen keyboard shrink the layout viewport, so
-// 100dvh ends at the keyboard in Chrome and Firefox on Android. iOS (Safari and the Capacitor app)
-// ignores it; there the shell follows visualViewport instead (useKeyboardFrame).
+// 100dvh ends at the keyboard in Chrome and Firefox on Android. iOS ignores it: there the
+// shell follows visualViewport in Safari and the keyboard plugin in the app (useKeyboardFrame).
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,

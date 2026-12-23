@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useState } from 'react';
+import { followKeyboardViewport, readKeyboardViewport } from '@/imago/lib/native/keyboard-viewport';
 import { keyboardFrameBox, keyboardRootVars, sameFrameBox, type KeyboardFrameBox, type KeyboardRootVars } from './keyboard-frame';
 
 const ROOT_VARS: readonly (keyof KeyboardRootVars)[] = ['--visual-viewport-top', '--visual-viewport-height', '--keyboard-inset'];
@@ -22,32 +23,28 @@ const publish = (root: HTMLElement, vars: KeyboardRootVars | null) => {
 
 /**
  * The frame's box while the on-screen keyboard is up (keyboardFrameBox), followed through
- * `visualViewport` as the keyboard opens, resizes, pans and closes; null with no keyboard. Every
+ * keyboard-viewport.ts as the keyboard opens, resizes, pans and closes; null with no keyboard. Every
  * tier follows it: an iPad, a landscape iPhone and Split View keep the layout viewport under their
  * keyboard just as a phone does. The same measure is published on the root (keyboardRootVars) for
- * the overlays outside the frame. This is the one place Imago reads the keyboard: nothing else
- * should add its height again.
+ * the overlays outside the frame. Nothing inside the frame
+ * should add the keyboard's height again.
  */
 export function useKeyboardFrame(): KeyboardFrameBox | null {
   const [box, setBox] = useState<KeyboardFrameBox | null>(null);
 
   // Measured before paint, so the frame never shows a frame's worth under the keyboard.
   useLayoutEffect(() => {
-    const viewport = window.visualViewport ?? null;
-    if (viewport === null) return;
     const root = document.documentElement;
     const measure = () => {
-      const layoutHeight = root.clientHeight;
+      const { layoutHeight, viewport } = readKeyboardViewport();
       const next = keyboardFrameBox(layoutHeight, viewport);
       publish(root, keyboardRootVars(layoutHeight, next));
       setBox((was) => (sameFrameBox(was, next) ? was : next));
     };
+    const unfollow = followKeyboardViewport(measure);
     measure();
-    viewport.addEventListener('resize', measure);
-    viewport.addEventListener('scroll', measure);
     return () => {
-      viewport.removeEventListener('resize', measure);
-      viewport.removeEventListener('scroll', measure);
+      unfollow();
       publish(root, null);
       setBox(null);
     };
