@@ -43,13 +43,14 @@ export const everyoneCount = (counts: RosterCounts): number =>
 
 /**
  * The pane's group rows, in board order, each with its live count. People asking to join come first,
- * and only while somebody is: `joinRequests` is 0 for a viewer who cannot answer them.
+ * and only while somebody is: `joinRequests` is 0 for a viewer who cannot answer them, and null when
+ * they could not be read, so the row still leads to the screen that says so.
  */
-export function memberGroups(counts: RosterCounts | undefined, joinRequests = 0): readonly MemberGroup[] {
+export function memberGroups(counts: RosterCounts | undefined, joinRequests: number | null = 0): readonly MemberGroup[] {
   const count = (value: (roster: RosterCounts) => number | undefined): number | undefined =>
     counts === undefined ? undefined : value(counts);
   return [
-    ...(joinRequests > 0 ? [{ id: 'requests' as const, label: 'Join requests', count: joinRequests, anchor: '#join-requests' }] : []),
+    ...(joinRequests !== 0 ? [{ id: 'requests' as const, label: 'Join requests', count: joinRequests ?? undefined, anchor: '#join-requests' }] : []),
     { id: 'everyone', label: 'Everyone', count: count(everyoneCount), anchor: '#everyone' },
     { id: 'people', label: 'People', count: count((c) => c.people), anchor: '#people' },
     { id: 'guests', label: 'Guests', count: count((c) => c.guests), anchor: '#page-link-guests' },

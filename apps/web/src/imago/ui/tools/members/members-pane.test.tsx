@@ -10,13 +10,13 @@ import { membersPaths } from './members-api';
 
 vi.mock('@/imago/realtime/realtime-provider', () => ({ useSocketEvent: () => undefined }));
 
-const joining = vi.hoisted(() => ({ requests: [] as { id: string }[] }));
+const joining = vi.hoisted(() => ({ requests: [] as { id: string }[], error: undefined as unknown }));
 vi.mock('@/imago/retained/components/members/useDriveJoinRequests', () => ({ useDriveJoinRequests: () => joining }));
 
 const nav = vi.hoisted(() => ({ pathname: '/d1/members' }));
 vi.mock('@/imago/routing/navigation', () => ({ usePathname: () => nav.pathname }));
 
-afterEach(() => { unmountAll(); joining.requests = []; });
+afterEach(() => { unmountAll(); joining.requests = []; joining.error = undefined; });
 
 const D = 'd1';
 
@@ -102,6 +102,20 @@ describe('MembersPane', () => {
       should: 'put them first, jumping to where they are answered',
       actual: rows(container)[0],
       expected: { label: 'Join requests', count: '2', href: '/d1/members/all#join-requests' },
+    });
+  });
+
+  test('join requests that could not be read', async () => {
+    joining.error = new Error('down');
+    const { container } = show(fullRoutes());
+    await settle(() => {
+      if (rows(container).length === 0) throw new Error('not yet');
+    });
+    assert({
+      given: 'a viewer who may answer requests, and a failed read of them',
+      should: 'keep the row, with no count, leading to the screen that says so',
+      actual: rows(container)[0],
+      expected: { label: 'Join requests', count: '', href: '/d1/members/all#join-requests' },
     });
   });
 

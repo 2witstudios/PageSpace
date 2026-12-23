@@ -6,21 +6,36 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components
 import { Button } from '@/imago/retained/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
 import { useOrgLapsed, LAPSED_LOOSEN_NOTE } from '@/imago/retained/hooks/useOrgLapsed';
-import type { Drive } from '@/imago/retained/hooks/useDrive';
 import { answerDriveJoinRequest, type DriveJoinRequestView } from '@/imago/retained/lib/orgs/org-api';
 import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { useDriveJoinRequests } from './useDriveJoinRequests';
+import { useDriveJoinRequests, type JoinRequestDrive } from './useDriveJoinRequests';
 
 /**
  * Join requests on a Restricted org drive (DRV-6), for whoever answers them: the drive lead and
  * the org Owner and Admins. Nothing renders, and nothing is fetched, for anyone else. Approving
  * admits the person through the org membership sync (their sidebar updates live); while the org is
  * unpaid approving is paused and declining still works (D-OW-33).
+ *
+ * `viewerId` leaves out the viewer's own request, which somebody else must answer. `onAdmitted` runs
+ * after an approval: the server tells only the person admitted, not the approver's open lists.
  */
-export function DriveJoinRequests({ drive }: { drive: Drive }) {
+export function DriveJoinRequests({ drive, viewerId, onAdmitted }: {
+  drive: JoinRequestDrive & { name: string };
+  viewerId?: string;
+  onAdmitted?: () => void;
+}) {
   const lapsed = useOrgLapsed(drive.orgId);
-  const { requests, revalidate } = useDriveJoinRequests(drive);
+  const { requests: pending, error, revalidate } = useDriveJoinRequests(drive);
+  const requests = pending.filter((request) => request.userId !== viewerId);
   const [busy, setBusy] = useState<string | null>(null);
+  if (error !== undefined) {
+    return (
+      <div role="alert" className="mb-6 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <span>{orgErrorMessage(error, `The join requests for ${drive.name} could not be loaded.`)}</span>
+        <Button size="sm" variant="ghost" onClick={() => void revalidate()}>Try again</Button>
+      </div>
+    );
+  }
   if (requests.length === 0) return null;
 
   const answer = async (request: DriveJoinRequestView, decision: 'approve' | 'deny') => {
@@ -29,17 +44,18 @@ export function DriveJoinRequests({ drive }: { drive: Drive }) {
     try {
       await answerDriveJoinRequest(drive.id, request.id, decision);
       toast.success(decision === 'approve' ? `${who} joined ${drive.name}` : `Declined ${who}'s request`);
+      if (decision === 'approve') onAdmitted?.();
     } catch (error) {
       toast.error(orgErrorMessage(error, 'The request could not be answered.'));
     } finally {
       // After a refusal too: somebody else may have answered it first.
-      revalidate();
+      await revalidate();
       setBusy(null);
     }
   };
 
   return (
-    <Card id="join-requests" className="mb-6">
+    <Card className="mb-6">
       <CardHeader>
         <CardTitle>Join requests</CardTitle>
         <CardDescription>

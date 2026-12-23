@@ -21,7 +21,7 @@ export function MembersPane({ driveId, ...chrome }: ToolPaneProps): ReactNode {
   const overview = variant.kind === 'overview';
   const roster = useMembersRoster(driveId, overview);
   const drive = useDriveStore((state) => state.drives.find((each) => each.id === driveId));
-  const { requests } = useDriveJoinRequests(overview ? drive : undefined);
+  const { requests, error: requestsError } = useDriveJoinRequests(overview ? drive : undefined);
   const directory = useMembersDirectory(driveId, !overview);
 
   if (variant.kind === 'overview') {
@@ -31,7 +31,7 @@ export function MembersPane({ driveId, ...chrome }: ToolPaneProps): ReactNode {
       label: 'Member groups',
       children: renderMembersPaneBody({
         driveId,
-        groups: roster.roster === undefined && roster.error === undefined ? undefined : memberGroups(roster.roster, requests.length),
+        groups: roster.roster === undefined && roster.error === undefined ? undefined : memberGroups(roster.roster, requestsError === undefined ? requests.length : null),
         error: roster.error !== undefined,
         retry: roster.retry,
       }),
