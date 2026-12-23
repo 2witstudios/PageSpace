@@ -13,13 +13,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/imago/retained/components/ui/dialog";
-import { Button } from "@/imago/retained/components/ui/button";
-import { Textarea } from "@/imago/retained/components/ui/textarea";
-import { Label } from "@/imago/retained/components/ui/label";
-import { Alert, AlertDescription } from "@/imago/retained/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useApiClient } from "@/imago/api/swr-provider";
 import { MessageSquare, Upload, X, Info } from "lucide-react";
-import { cn } from "@/imago/retained/lib/utils/index";
+import { cn } from "@/lib/utils";
 
 export const FEEDBACK_ENDPOINT = "/api/feedback";
 

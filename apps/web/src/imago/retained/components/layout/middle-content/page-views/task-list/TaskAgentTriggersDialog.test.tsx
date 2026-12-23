@@ -29,7 +29,7 @@ const spies = vi.hoisted(() => ({
   del: vi.fn(),
 }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: spies.fetchWithAuth,
   put: spies.put,
   del: spies.del,

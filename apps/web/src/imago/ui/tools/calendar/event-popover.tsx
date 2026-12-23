@@ -3,7 +3,7 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import useSWR from 'swr';
 import { format } from 'date-fns';
-import type { AttendeeStatus, CalendarEvent, CalendarEventAttendee } from '@/imago/retained/components/calendar/calendar-types';
+import type { AttendeeStatus, CalendarEvent, CalendarEventAttendee } from '@/components/calendar/calendar-types';
 import { renderIcon } from '../../components/icon/icon.render';
 import { AgentMark } from '../../components/agent-mark/agent-mark';
 import { fetchCalendarJson } from './calendar-fetch';

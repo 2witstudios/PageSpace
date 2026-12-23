@@ -1,4 +1,4 @@
-import { isThenable } from './isThenable';
+import { isThenable } from '@/lib/ai/streams/isThenable';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 
 /**

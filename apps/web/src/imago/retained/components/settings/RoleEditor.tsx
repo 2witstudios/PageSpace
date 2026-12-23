@@ -1,18 +1,18 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Textarea } from '@/imago/retained/components/ui/textarea';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from 'sonner';
-import { post, patch } from '@/imago/retained/lib/auth/auth-fetch';
-import { ROLE_COLORS } from '@/imago/retained/lib/utils';
+import { post, patch } from '@/lib/auth/auth-fetch';
+import { ROLE_COLORS } from '@/lib/utils';
 import { PermissionsGrid } from '@/imago/retained/components/members/PermissionsGrid';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/imago/retained/hooks/useOrgLapsed';
+import { useDriveStore } from '@/hooks/useDrive';
+import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/hooks/useOrgLapsed';
 import { roleGrantWidens } from '@pagespace/lib/organizations/loosening-core';
 
 interface Role {

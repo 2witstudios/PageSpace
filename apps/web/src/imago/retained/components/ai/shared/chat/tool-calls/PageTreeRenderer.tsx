@@ -3,7 +3,7 @@
 import React, { memo, useState, useMemo, useEffect, useCallback } from 'react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { ChevronRight, FolderTree, ExternalLink } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { PageTypeIcon } from '@/imago/retained/components/common/PageTypeIcon';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { isFolderPage } from '@pagespace/lib/content/page-types.config';

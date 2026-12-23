@@ -1,8 +1,8 @@
 'use client';
 
 import { SlashSquare } from 'lucide-react';
-import { Tooltip, TooltipTrigger, TooltipContent } from '@/imago/retained/components/ui/tooltip';
-import { cn } from '@/imago/retained/lib/utils';
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 import { buildExecutionIndicatorViewModel } from '@/imago/retained/lib/commands/execution-indicator-model';
 
 /**

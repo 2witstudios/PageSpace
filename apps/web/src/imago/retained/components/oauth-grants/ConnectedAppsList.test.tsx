@@ -6,9 +6,9 @@ import { ConnectedAppsList } from './ConnectedAppsList';
 
 const spies = vi.hoisted(() => ({ useOAuthGrants: vi.fn() }));
 
-vi.mock('@/imago/retained/hooks/useOAuthGrants', () => ({ useOAuthGrants: spies.useOAuthGrants }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ del: vi.fn() }));
-vi.mock('@/imago/retained/lib/auth/step-up-ceremony', () => ({
+vi.mock('@/hooks/useOAuthGrants', () => ({ useOAuthGrants: spies.useOAuthGrants }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ del: vi.fn() }));
+vi.mock('@/lib/auth/step-up-ceremony', () => ({
   attemptStepUp: vi.fn(),
   readStepUpTokenFromHash: vi.fn(() => null),
   stripStepUpTokenFromHash: vi.fn(() => ''),

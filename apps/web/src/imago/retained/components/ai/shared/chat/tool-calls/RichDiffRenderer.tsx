@@ -3,7 +3,7 @@
 import React, { memo, useMemo } from 'react';
 import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 import { FileEdit, ExternalLink, Plus, Minus, MoreHorizontal } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { stripLineNumbers, markdownToHtml, sanitizeHtmlAllowlist, DIFF_STYLES } from './content-utils';
 
 /**

@@ -4,23 +4,23 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { Bot, Check, RotateCcw } from 'lucide-react';
 import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/imago/retained/components/ui/dialog';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Textarea } from '@/imago/retained/components/ui/textarea';
-import { cn } from '@/imago/retained/lib/utils/index';
-import { isOnPrem } from '@/imago/retained/lib/deployment-mode';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
+import { isOnPrem } from '@/lib/deployment-mode';
 import {
   SCALE_CONTENT,
   SCALE_OPTIONS,
   UNSURE_PROMPT,
   getExamples,
   getScaleLabel,
-} from './onboarding-content';
+} from '@/components/onboarding/onboarding-content';
 import {
   STEP_COUNT,
   canAdvance,
   initialOnboardingState,
   onboardingReducer,
-} from './onboarding-state';
+} from '@/components/onboarding/onboarding-state';
 
 interface OnboardingModalProps {
   open: boolean;

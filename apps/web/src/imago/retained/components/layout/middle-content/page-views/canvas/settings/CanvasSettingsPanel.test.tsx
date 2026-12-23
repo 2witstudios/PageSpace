@@ -16,7 +16,7 @@ vi.mock('@/imago/retained-adapters/navigation', () => ({
 vi.mock('./CanvasPublishSettingsSection', () => ({
   CanvasPublishSettingsSection: () => <div data-testid="section">Publish section</div>,
 }));
-vi.mock('./CanvasAppearanceSettingsSection', () => ({
+vi.mock('@/components/layout/middle-content/page-views/canvas/settings/CanvasAppearanceSettingsSection', () => ({
   CanvasAppearanceSettingsSection: () => <div data-testid="section">Appearance section</div>,
 }));
 vi.mock('./CanvasHomePageSettingsSection', () => ({

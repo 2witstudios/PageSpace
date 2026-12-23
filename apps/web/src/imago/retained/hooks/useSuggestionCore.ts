@@ -1,6 +1,6 @@
 import { useCallback, useRef } from 'react';
-import { MentionSuggestion, MentionType } from '@/imago/retained/types/mentions';
-import { suggestionApi, SuggestionApiError } from '@/imago/retained/services/suggestionService';
+import { MentionSuggestion, MentionType } from '@/types/mentions';
+import { suggestionApi, SuggestionApiError } from '@/services/suggestionService';
 import { useSuggestionContext } from '@/imago/retained/components/providers/SuggestionProvider';
 
 export interface SuggestionState {

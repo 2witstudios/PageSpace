@@ -1,5 +1,5 @@
-import { useDirtyStore } from '@/imago/retained/stores/useDirtyStore';
-import { useDocumentManagerStore, type DocumentState } from '@/imago/retained/stores/useDocumentManagerStore';
+import { useDirtyStore } from '@/stores/useDirtyStore';
+import { useDocumentManagerStore, type DocumentState } from '@/stores/useDocumentManagerStore';
 
 /** Elements that end a line when a document is read as plain text. */
 const BLOCKS = 'p, div, h1, h2, h3, h4, h5, h6, li, tr, pre, blockquote';

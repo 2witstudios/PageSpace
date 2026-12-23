@@ -9,7 +9,7 @@ import { onAccessSignal } from '@/imago/lib/access-signals';
 import { PAGE_ACTIVITY_ROOM, useDriveRoom, useReconnect, useRooms, useSocketEvent } from '@/imago/realtime/realtime-provider';
 import { copyText } from '@/imago/retained/components/ai/shared/chat/copy-text';
 import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { useRetainedChatSelection, type RetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import { useRouter } from '@/imago/routing/navigation';
 import { conversationRoom } from '@pagespace/lib/realtime/rooms';

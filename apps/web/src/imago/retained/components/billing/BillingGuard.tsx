@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
-import { getBillingRedirect, shouldRedirectFromBillingSurface, type BillingSurface } from '@/imago/retained/lib/billing';
+import { getBillingRedirect, shouldRedirectFromBillingSurface, type BillingSurface } from '@/lib/billing';
 
 interface BillingGuardProps {
   children: React.ReactNode;

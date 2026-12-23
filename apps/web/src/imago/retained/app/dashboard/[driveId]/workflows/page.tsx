@@ -2,8 +2,8 @@
 
 import { useEffect, Suspense } from 'react';
 import { useParams } from '@/imago/retained-adapters/navigation';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useDriveStore } from '@/hooks/useDrive';
 import { WorkflowDetail } from '@/imago/retained/components/workflows/WorkflowDetail';
 
 function WorkflowsContent() {

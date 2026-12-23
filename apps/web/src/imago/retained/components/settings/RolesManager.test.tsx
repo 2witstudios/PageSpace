@@ -3,10 +3,10 @@ import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
-import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
 import { RolesManager } from './RolesManager';
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
   post: vi.fn(async () => ({})),
   patch: vi.fn(async () => ({})),

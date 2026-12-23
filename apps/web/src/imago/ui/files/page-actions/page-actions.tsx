@@ -12,9 +12,9 @@ import { menuCheckClass, popoverContentClass } from '../../components/popover/po
 import { objectMenuItemClass, objectMenuSeparatorClass } from '../../components/object-menu/object-menu-class';
 import { ObjectMenuTrigger } from '../../components/object-menu/object-menu';
 import { useRowMenuState } from '../../components/object-menu/object-menu-row';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { useMultiSelectStore } from '@/imago/retained/stores/useMultiSelectStore';
-import { isNativeApp } from '@/imago/retained/lib/capacitor-bridge';
+import { useDriveStore } from '@/hooks/useDrive';
+import { useMultiSelectStore } from '@/stores/useMultiSelectStore';
+import { isNativeApp } from '@/lib/capacitor-bridge';
 import { isPageTypeValue, type PageTypeValue } from '@pagespace/lib/utils/enums';
 import { FAVORITES, favoritesOf } from '../favorites/favorites';
 import { drivePageHref } from '../recents/recents';

@@ -5,7 +5,7 @@ import { assert } from 'riteway/vitest';
 import { mount as mountBare, unmountAll } from '@/imago/ui/test-support/dom';
 import { fakeRealtime } from '@/imago/ui/test-support/fake-realtime';
 import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
-import type { TreePage } from '@/imago/retained/hooks/usePageTree';
+import type { TreePage } from '@/hooks/usePageTree';
 import { AgentPage } from './agent-page';
 
 const nav = vi.hoisted(() => ({ search: '' }));

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount, press, unmountAll, typeInto, click } from '@/imago/ui/test-support/dom';
-import { useFindStore } from '@/imago/retained/stores/useFindStore';
+import { useFindStore } from '@/stores/useFindStore';
 import { FindBar } from './FindBar';
 
 const openWithMatches = (query: string, totalMatches: number) =>

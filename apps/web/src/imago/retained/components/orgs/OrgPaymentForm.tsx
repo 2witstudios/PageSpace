@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import { PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
 import { AlertCircle, Loader2 } from 'lucide-react';
-import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 
 /**
  * Confirms an org subscription's open invoice with the Stripe Payment Element (D-OW-30: a card at

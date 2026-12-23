@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { ASK_USER_TOOL_NAME, askUserOutputSchema } from './ask-user-tools';
+import { ASK_USER_TOOL_NAME, askUserOutputSchema } from '@/lib/ai/tools/ask-user-tools';
 import { REQUEST_ENV_APPROVAL_TOOL_NAME, requestEnvApprovalOutputSchema } from './env-approval-tools';
 
 /**

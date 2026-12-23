@@ -5,7 +5,7 @@
 // and the account overview) call this, so they cannot drift apart again.
 
 import { getBrowserApiClient } from '@/imago/api/client';
-import { getPlatformStorage, type PlatformStorage } from '@/imago/retained/lib/auth/platform-storage';
+import { getPlatformStorage, type PlatformStorage } from '@/lib/auth/platform-storage';
 import { signOut, type DeviceSession } from './sign-out';
 import { unregisterPushToken } from './unregister-push';
 

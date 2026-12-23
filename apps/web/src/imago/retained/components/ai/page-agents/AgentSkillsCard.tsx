@@ -2,12 +2,12 @@
 
 import React, { useId } from 'react';
 import { BookOpen, Pin, PinOff } from 'lucide-react';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
-import { ScrollArea } from '@/imago/retained/components/ui/scroll-area';
-import { Switch } from '@/imago/retained/components/ui/switch';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Switch } from '@/components/ui/switch';
 import { MAX_PINNED_SKILLS } from '@pagespace/lib/commands/skill-access';
 import type { CommandScope } from '@pagespace/lib/commands/command-core';
 
@@ -24,8 +24,11 @@ export interface AgentSkillsCardProps {
   /** null = every skill the agent's tools support. */
   enabledSkills: readonly string[] | null;
   pinnedSkills: readonly string[];
-  /** The agent's tool selection; [] = not limited (unrestricted). */
-  enabledTools: readonly string[];
+  /** The skills and pins last saved: one the viewer cannot see keeps its row, and its pin button, until the next save. */
+  savedSkills: readonly string[];
+  savedPins: readonly string[];
+  /** The agent's tool selection; null = every tool, [] = none. */
+  enabledTools: readonly string[] | null;
   onEnabledSkillsChange: (next: string[] | null) => void;
   onPinnedSkillsChange: (next: string[]) => void;
 }
@@ -39,9 +42,9 @@ const SCOPE_LABEL: Record<CommandScope, string> = {
 /** Whether the agent's tools support a skill. Pure. */
 export function skillSupportedByTools(
   skill: Pick<SelectableSkillOption, 'requiredTools'>,
-  enabledTools: readonly string[]
+  enabledTools: readonly string[] | null
 ): boolean {
-  if (!skill.requiredTools || enabledTools.length === 0) return true;
+  if (!skill.requiredTools || enabledTools === null) return true;
   return skill.requiredTools.some((tool) => enabledTools.includes(tool));
 }
 
@@ -71,20 +74,23 @@ export function toggleSkill(
   };
 }
 
-/** Saved names with no skill to show: deleted, renamed, or another editor's personal skill. Pure. */
+/** Names, last saved or in the form, with no skill to show: deleted, renamed, or another editor's personal skill. Pure. */
 export function unavailableSkills(
   availableSkills: readonly Pick<SelectableSkillOption, 'name'>[],
   enabledSkills: readonly string[] | null,
-  pinnedSkills: readonly string[]
+  pinnedSkills: readonly string[],
+  savedSkills: readonly string[] = []
 ): string[] {
   const available = new Set(availableSkills.map((skill) => skill.name));
-  return [...new Set([...pinnedSkills, ...(enabledSkills ?? [])])].filter((name) => !available.has(name));
+  return [...new Set([...savedSkills, ...pinnedSkills, ...(enabledSkills ?? [])])].filter((name) => !available.has(name));
 }
 
 export function AgentSkillsCard({
   availableSkills,
   enabledSkills,
   pinnedSkills,
+  savedSkills,
+  savedPins,
   enabledTools,
   onEnabledSkillsChange,
   onPinnedSkillsChange,
@@ -93,7 +99,7 @@ export function AgentSkillsCard({
   const limited = enabledSkills !== null;
   const isAllowed = (name: string) => enabledSkills === null || enabledSkills.includes(name);
   const pinsFull = pinnedSkills.length >= MAX_PINNED_SKILLS;
-  const unavailable = unavailableSkills(availableSkills, enabledSkills, pinnedSkills);
+  const unavailable = unavailableSkills(availableSkills, enabledSkills, pinnedSkills, [...savedPins, ...savedSkills]);
 
   const setLimited = (next: boolean) => {
     if (!next) {
@@ -104,7 +110,7 @@ export function AgentSkillsCard({
     // until the owner unticks something.
     onEnabledSkillsChange([
       ...availableSkills.filter((skill) => skillSupportedByTools(skill, enabledTools)).map((skill) => skill.name),
-      ...unavailable,
+      ...unavailableSkills(availableSkills, null, pinnedSkills),
     ]);
   };
 
@@ -220,17 +226,18 @@ export function AgentSkillsCard({
                       It may have been removed, or be someone else&apos;s personal skill.
                     </p>
                   </div>
-                  {pinnedSkills.includes(name) && (
+                  {(pinnedSkills.includes(name) || savedPins.includes(name)) && (
                     <Button
                       type="button"
-                      variant="secondary"
+                      variant={pinnedSkills.includes(name) ? 'secondary' : 'ghost'}
                       size="sm"
+                      disabled={!pinnedSkills.includes(name) && (pinsFull || !isAllowed(name))}
                       onClick={() => onPinnedSkillsChange(togglePin(pinnedSkills, name))}
-                      aria-pressed
-                      aria-label={`Unpin ${name}`}
-                      title="Unpin"
+                      aria-pressed={pinnedSkills.includes(name)}
+                      aria-label={pinnedSkills.includes(name) ? `Unpin ${name}` : `Pin ${name}`}
+                      title={pinnedSkills.includes(name) ? 'Unpin' : 'Pin: load every turn'}
                     >
-                      <PinOff className="h-4 w-4" />
+                      {pinnedSkills.includes(name) ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
                     </Button>
                   )}
                 </div>

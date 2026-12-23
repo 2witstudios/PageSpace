@@ -1,7 +1,7 @@
 'use client';
 import { useEffect } from 'react';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
-import { usePendingStreamsStore } from '@/imago/retained/stores/usePendingStreamsStore';
+import { useEditingStore } from '@/stores/useEditingStore';
+import { usePendingStreamsStore } from '@/stores/usePendingStreamsStore';
 import type { StreamingPhase } from '@/imago/ui/chat/chat-plugin';
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
 

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { isNativeApp } from '@/imago/retained/lib/capacitor-bridge';
+import { isNativeApp } from '@/lib/capacitor-bridge';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { SWITCH_NOTICE, showsNotice } from './switch-notice-model';
 import { renderSwitchNotice } from './switch-notice.render';

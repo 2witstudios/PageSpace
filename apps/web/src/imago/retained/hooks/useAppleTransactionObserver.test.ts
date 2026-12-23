@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('./useBillingVisibility', () => ({ useBillingVisibility: () => ({ channel: mocks.channel }) }));
-vi.mock('@/imago/retained/lib/iap/apple-store', () => ({ startAppleTransactionObserver: mocks.start }));
+vi.mock('@/lib/iap/apple-store', () => ({ startAppleTransactionObserver: mocks.start }));
 
 import { useAppleTransactionObserver } from './useAppleTransactionObserver';
 

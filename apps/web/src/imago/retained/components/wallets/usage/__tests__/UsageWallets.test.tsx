@@ -7,7 +7,7 @@ import type { MyWallets } from '@pagespace/lib/services/drive-wallet-service';
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 const put = vi.hoisted(() => vi.fn(async () => ({})));
 const fetchWithAuth = vi.hoisted(() => vi.fn(async () => ({ ok: true, json: async () => ({ alwaysOwnCredits: false, alwaysOwnCreditsInDrive: null }) })));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', async (importOriginal) => ({ ...(await importOriginal<object>()), put, fetchWithAuth }));
+vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => ({ ...(await importOriginal<object>()), put, fetchWithAuth }));
 const state = vi.hoisted(() => ({ wallets: null as MyWallets | null, refresh: vi.fn(async () => undefined) }));
 vi.mock('@/imago/retained/hooks/useMyWallets', () => ({ useMyWallets: () => ({ wallets: state.wallets, isLoading: false, refresh: state.refresh }) }));
 const credit = vi.hoisted(() => {
@@ -15,7 +15,7 @@ const credit = vi.hoisted(() => {
   return { pro, balance: pro as Record<string, unknown> };
 });
 vi.mock('@/imago/retained/hooks/useCreditBalance', () => ({ useCreditBalance: () => ({ balance: credit.balance }) }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({
+vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: (select: (s: unknown) => unknown) => select({
     drives: [
       { id: 'd-product', name: 'Product', orgId: 'o-northwind', isOwned: false, isTrashed: false },
@@ -26,7 +26,7 @@ vi.mock('@/imago/retained/hooks/useDrive', () => ({
     ],
   }),
 }));
-vi.mock('@/imago/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: (id: string | null) => (id === 'o-northwind' ? { name: 'Northwind Labs' } : null) }) }));
+vi.mock('@/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: (id: string | null) => (id === 'o-northwind' ? { name: 'Northwind Labs' } : null) }) }));
 
 import { UsageWallets } from '../UsageWallets';
 

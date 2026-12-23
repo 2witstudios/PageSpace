@@ -48,9 +48,9 @@ import {
   SquareSplitVertical,
   X,
 } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
-import type { AgentSettingsSaveState } from '@/imago/retained/lib/ai/shared/hooks/useAgentSettingsSaveState';
-import { Button } from '@/imago/retained/components/ui/button';
+import { cn } from '@/lib/utils';
+import type { AgentSettingsSaveState } from '@/lib/ai/shared/hooks/useAgentSettingsSaveState';
+import { Button } from '@/components/ui/button';
 
 export default function PaneBar({
   isActive,

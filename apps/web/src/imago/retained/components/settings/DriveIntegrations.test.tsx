@@ -28,15 +28,15 @@ const GRANTS: Record<string, number> = { c1: 2, c2: 1 };
 
 const spies = vi.hoisted(() => ({ useDriveConnections: vi.fn(), useProviders: vi.fn(), useConnectionGrantCount: vi.fn() }));
 
-vi.mock('@/imago/retained/hooks/useIntegrations', () => ({
+vi.mock('@/hooks/useIntegrations', () => ({
   useDriveConnections: spies.useDriveConnections,
   useProviders: spies.useProviders,
   useConnectionGrantCount: spies.useConnectionGrantCount,
 }));
 vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { role: 'user' } }) }));
 vi.mock('@/imago/retained/components/integrations/ConnectIntegrationDialog', () => ({ ConnectIntegrationDialog: () => null }));
-vi.mock('@/imago/retained/components/integrations/DisconnectConfirmDialog', () => ({ DisconnectWithAgentCount: () => null }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ del: vi.fn() }));
+vi.mock('@/components/integrations/DisconnectConfirmDialog', () => ({ DisconnectWithAgentCount: () => null }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ del: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 afterEach(unmountAll);

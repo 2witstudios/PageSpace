@@ -1,11 +1,11 @@
 import { ReactRenderer } from '@tiptap/react';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { MentionSuggestion, PageMentionData } from '@/imago/retained/types/mentions';
+import { useDriveStore } from '@/hooks/useDrive';
+import { MentionSuggestion, PageMentionData } from '@/types/mentions';
 import tippy, { Instance } from 'tippy.js';
 import React, { forwardRef, useEffect, useImperativeHandle, useState } from 'react';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { cn } from '@/imago/retained/lib/utils';
-import { Tabs, TabsList, TabsTrigger } from '@/imago/retained/components/ui/tabs';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { cn } from '@/lib/utils';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { TAB_TYPES, type TabType } from '@/imago/retained/components/mentions/MentionPicker';
 import { PageMentionNode, getMentionAttrs } from '@pagespace/editor/page-mention-node';
 

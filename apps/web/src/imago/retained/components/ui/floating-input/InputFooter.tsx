@@ -1,14 +1,14 @@
 'use client';
 
 import React from 'react';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import {
   Tooltip,
   TooltipTrigger,
   TooltipContent,
-} from '@/imago/retained/components/ui/tooltip';
+} from '@/components/ui/tooltip';
 import { Mic, MicOff } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { ProviderModelSelector } from '@/imago/retained/components/ai/chat/input/ProviderModelSelector';
 import { ToolsPopover } from './ToolsPopover';
 

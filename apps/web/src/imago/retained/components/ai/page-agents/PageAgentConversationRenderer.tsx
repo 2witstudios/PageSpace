@@ -1,9 +1,9 @@
 import React from 'react';
 import { Loader2, AlertCircle, CheckCircle, Clock, XCircle, ChevronDown } from 'lucide-react';
-import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/imago/retained/components/ui/collapsible';
-import { Badge } from '@/imago/retained/components/ui/badge';
+import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible';
+import { Badge } from '@/components/ui/badge';
 import { StreamingMarkdown } from '@/imago/retained/components/ai/shared';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { getUserFacingModelName } from '@/imago/retained/lib/ai/core/ai-providers-config';
 
 type TaskStatus = 'pending' | 'in_progress' | 'completed' | 'error';

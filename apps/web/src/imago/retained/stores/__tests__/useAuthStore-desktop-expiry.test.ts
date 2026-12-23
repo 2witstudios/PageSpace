@@ -6,14 +6,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   clearCSRFToken: vi.fn(),
   refreshAuthSession: vi.fn(),
   clearSessionCache: vi.fn(),
 }));
-vi.mock('@/imago/retained/lib/navigation/app-navigator', () => ({ navigateInApp: vi.fn() }));
+vi.mock('@/lib/navigation/app-navigator', () => ({ navigateInApp: vi.fn() }));
 
-import { authStoreHelpers } from '../useAuthStore';
+import { authStoreHelpers } from '@/stores/useAuthStore';
 
 const clearAuth = vi.fn(async () => undefined);
 

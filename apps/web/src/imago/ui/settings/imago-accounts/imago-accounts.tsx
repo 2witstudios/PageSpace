@@ -3,7 +3,7 @@
 import Link from '@/imago/routing/link';
 import useSWR from 'swr';
 import type { SafeAccount } from '@pagespace/lib/agent-accounts/to-safe-account';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 type ImagoAccount = Pick<SafeAccount, 'id' | 'name' | 'ownerKind' | 'allowedOrigins'>;

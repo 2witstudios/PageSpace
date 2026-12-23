@@ -3,7 +3,7 @@
 import { useTheme } from '@/imago/retained-adapters/theme';
 import { useEffect, useState } from 'react';
 import type { ITheme } from '@xterm/xterm';
-import { getCssVar, resolveColor, withAlpha, THEME_FALLBACK } from '@/imago/retained/lib/theme/css-color-resolution';
+import { getCssVar, resolveColor, withAlpha, THEME_FALLBACK } from '@/lib/theme/css-color-resolution';
 
 /**
  * Curated, low-contrast ANSI palettes — no ANSI-color design tokens exist in

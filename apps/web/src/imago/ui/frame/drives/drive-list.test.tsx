@@ -20,7 +20,7 @@ vi.mock('swr', () => ({
   useSWRConfig: () => ({ mutate: state.mutate }),
 }));
 vi.mock('@/imago/retained/hooks/useFavorites', () => ({ useFavorites: { getState: () => state.store } }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({ useDriveStore: { getState: () => state.drives } }));
+vi.mock('@/hooks/useDrive', () => ({ useDriveStore: { getState: () => state.drives } }));
 vi.mock('@/imago/retained/components/dialogs/RenameDialog', () => ({
   RenameDialog: ({ isOpen, onRename }: { isOpen: boolean; onRename: (name: string) => void }) =>
     isOpen ? (

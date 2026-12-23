@@ -8,14 +8,14 @@ import { fakeWeb } from '../../test-support/fake-web';
 
 type FakeDrive = { id: string; isOwned: boolean; role: string };
 const drives = vi.hoisted(() => ({ answer: vi.fn() }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: drives.answer }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: drives.answer }));
 vi.mock('@/imago/retained/components/settings/EnvironmentsManager', () => ({
   EnvironmentsManager: ({ driveId, canAdminister }: { driveId: string; canAdminister: boolean }) => (
     <p>{`environments of ${driveId}, administer ${canAdminister}`}</p>
   ),
 }));
 
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { DriveEnvironments } from './drive-environments';
 
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });

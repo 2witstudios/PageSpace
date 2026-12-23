@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import type { TreePage } from '@/imago/retained/hooks/usePageTree';
+import type { TreePage } from '@/hooks/usePageTree';
 import FileView from './file-view';
 const state = vi.hoisted(() => ({ tree: [] as TreePage[], isLoading: false, isError: false, retry: vi.fn() }));
-vi.mock('@/imago/retained/hooks/usePageTree', () => ({ usePageTree: () => state }));
+vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => state }));
 vi.mock('@/imago/retained/components/layout/middle-content/page-views/file/FileViewer', () => ({ default: ({ page }: { page: TreePage }) => <span role="img" aria-label={page.originalFileName} data-mime={page.mimeType} /> }));
 afterEach(() => { cleanup(); state.tree = []; state.isLoading = false; state.isError = false; });
 it('uses the matching authorized nested file metadata, rather than the generic page DTO', () => {

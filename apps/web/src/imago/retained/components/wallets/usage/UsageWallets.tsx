@@ -7,23 +7,23 @@ import { Building2, Coins, Folder, HandCoins } from 'lucide-react';
 import { spendFromRowCopy, spendMeterPercent } from '@pagespace/lib/billing/wallet-surface';
 import { effectiveDefaultSpendSource } from '@pagespace/lib/billing/spend-target';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/imago/retained/components/ui/dropdown-menu';
 import { Progress } from '@/imago/retained/components/ui/progress';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { fetchWithAuth, put } from '@/imago/retained/lib/auth/auth-fetch';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
+import { fetchWithAuth, put } from '@/lib/auth/auth-fetch';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
 import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
 import { nextGrantOf } from '@/imago/lib/credits/next-grant';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
+import { useDriveStore } from '@/hooks/useDrive';
+import { useMyOrganizations } from '@/hooks/useMyOrganizations';
 import { useMyWallets, type MyWallets } from '@/imago/retained/hooks/useMyWallets';
 import { formatCreditCount } from '@/imago/retained/lib/subscription/credits';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
-import { WalletStatusBadge } from '../drive-wallet/WalletStatusBadge';
+import { WalletStatusBadge } from '@/components/wallets/drive-wallet/WalletStatusBadge';
 
 /**
  * The body of Settings › Usage › Wallets (Spec UI-10; canvas v9 UsageWallets). Each row carries

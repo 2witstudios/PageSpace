@@ -7,14 +7,14 @@ import {
   SuggestionProvider,
   useSuggestionContext,
 } from '@/imago/retained/components/providers/SuggestionProvider';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { MentionHighlightOverlay } from '@/imago/retained/components/ui/mention-highlight-overlay';
-import { useMentionOverlay } from '@/imago/retained/hooks/useMentionOverlay';
+import { useMentionOverlay } from '@/hooks/useMentionOverlay';
 import { useMessageTokens } from '@/imago/retained/hooks/useMessageTokens';
 import { useEnterToSend } from '@/imago/retained/hooks/useEnterToSend';
 import { useCommandSuggestion } from '@/imago/retained/hooks/useCommandSuggestion';
 import { CommandPickerPortal } from '@/imago/retained/components/commands/CommandPickerPortal';
-import { commandResultsAnnouncement } from '@/imago/retained/lib/commands/command-picker-core';
+import { commandResultsAnnouncement } from '@/lib/commands/command-picker-core';
 
 // Typography classes applied to both the textarea and the mention overlay.
 // They must stay in sync — mismatched line-height causes the overlay text to

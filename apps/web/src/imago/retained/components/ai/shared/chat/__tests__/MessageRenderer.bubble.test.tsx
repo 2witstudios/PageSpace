@@ -3,7 +3,7 @@ import '@/imago/retained/test/setup';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Dialog, DialogContent, DialogTitle } from '@/imago/retained/components/ui/dialog';
 import { useState } from 'react';
 import { MessageRenderer } from '../MessageRenderer';

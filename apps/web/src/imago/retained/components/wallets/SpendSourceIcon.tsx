@@ -1,6 +1,6 @@
 import { Building2, Coins, Folder, PauseCircle, Wallet } from 'lucide-react';
 import type { SpendSourceKind } from '@pagespace/lib/billing/wallet-core';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 
 /**
  * The icon that names a source's KIND on the chip, strip and popover (canvas v9 SpendSource):

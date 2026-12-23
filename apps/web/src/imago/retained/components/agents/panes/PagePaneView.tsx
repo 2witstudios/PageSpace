@@ -21,9 +21,9 @@ import dynamic from 'next/dynamic';
 import useSWR from 'swr';
 import type { ComponentType, ReactNode } from 'react';
 import { getPageTypeComponent, isPaneablePageType } from '@pagespace/lib/content/page-types.config';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import type { TreePage } from '@/imago/retained/hooks/usePageTree';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import type { TreePage } from '@/hooks/usePageTree';
+import { Skeleton } from '@/components/ui/skeleton';
 
 export interface PagePaneViewProps {
   pageId: string;

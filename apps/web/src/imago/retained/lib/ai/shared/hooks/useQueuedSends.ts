@@ -3,12 +3,12 @@ import { useShallow } from 'zustand/react/shallow';
 import { createId } from '@paralleldrive/cuid2';
 import type { UIMessage } from 'ai';
 import { useConversationMessagesStore, MAX_QUEUED_SENDS } from '@/imago/retained/stores/useConversationMessagesStore';
-import { onStreamSessionEnd } from '@/imago/retained/lib/ai/streams/streamSessionRegistry';
-import { usePendingStreamsStore } from '@/imago/retained/stores/usePendingStreamsStore';
-import { buildUserMessage } from '@/imago/retained/lib/ai/streams/buildUserMessage';
-import { readPersistedQueuedSends } from '@/imago/retained/stores/conversationMessages/queuedSendsPersistence';
+import { onStreamSessionEnd } from '@/lib/ai/streams/streamSessionRegistry';
+import { usePendingStreamsStore } from '@/stores/usePendingStreamsStore';
+import { buildUserMessage } from '@/lib/ai/streams/buildUserMessage';
+import { readPersistedQueuedSends } from '@/stores/conversationMessages/queuedSendsPersistence';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
-import { isThenable } from '@/imago/retained/lib/ai/streams/isThenable';
+import { isThenable } from '@/lib/ai/streams/isThenable';
 import type { ChatSessionStatus } from './useChatSession';
 
 const EMPTY_QUEUED: UIMessage[] = [];

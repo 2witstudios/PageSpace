@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
 vi.mock('sonner', () => ({ toast: state.toast }));
 vi.mock('swr', () => ({ default: () => ({ data: state.tree }), useSWRConfig: () => ({ mutate: state.mutate }) }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ patch: state.patch, del: state.del }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ patch: state.patch, del: state.del }));
 vi.mock('@/imago/retained/stores/useUIStore', () => ({ useUIStore: { getState: () => ({ openQuickCreate: state.openQuickCreate }) } }));
 vi.mock('../page-object/page-object', () => ({
   usePage: () => ({ data: state.page }),

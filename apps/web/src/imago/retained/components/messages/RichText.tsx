@@ -1,13 +1,13 @@
 'use client';
 
 import { memo, useMemo, useState, useRef, useEffect, useCallback, AnchorHTMLAttributes, HTMLAttributes, TableHTMLAttributes, ReactNode, MouseEvent } from 'react';
-import { Tooltip, TooltipTrigger, TooltipContent } from '@/imago/retained/components/ui/tooltip';
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { Streamdown, defaultRemarkPlugins } from 'streamdown';
 import { useRouter } from '@/imago/retained-adapters/navigation';
-import { isInternalUrl, openExternalUrl } from '@/imago/retained/lib/navigation/app-navigation';
+import { isInternalUrl, openExternalUrl } from '@/lib/navigation/app-navigation';
 import { CheckIcon, CopyIcon } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
-import { preprocessCommandTokens } from '@/imago/retained/lib/commands/command-chip-model';
+import { cn } from '@/lib/utils';
+import { preprocessCommandTokens } from '@/lib/commands/command-chip-model';
 import { CommandChip } from './CommandChip';
 
 interface RouterLike {

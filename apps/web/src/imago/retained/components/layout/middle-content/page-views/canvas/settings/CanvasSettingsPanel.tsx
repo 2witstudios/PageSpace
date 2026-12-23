@@ -4,7 +4,7 @@ import { useCallback } from 'react';
 import { usePathname, useRouter, useSearchParams } from '@/imago/retained-adapters/navigation';
 import { SettingsSubnav } from '@/imago/ui/files/settings-subnav/settings-subnav';
 import { CanvasPublishSettingsSection } from './CanvasPublishSettingsSection';
-import { CanvasAppearanceSettingsSection } from './CanvasAppearanceSettingsSection';
+import { CanvasAppearanceSettingsSection } from '@/components/layout/middle-content/page-views/canvas/settings/CanvasAppearanceSettingsSection';
 import { CanvasHomePageSettingsSection } from './CanvasHomePageSettingsSection';
 import CanvasFormsSettingsSection from './CanvasFormsSettingsSection';
 

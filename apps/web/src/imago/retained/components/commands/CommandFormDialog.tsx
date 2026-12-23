@@ -26,19 +26,19 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Textarea } from '@/imago/retained/components/ui/textarea';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { Label } from '@/imago/retained/components/ui/label';
+} from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
+import { Label } from '@/components/ui/label';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { useBreakpoint } from '@/imago/retained/hooks/useBreakpoint';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { EntryPagePicker, type EntryPageSelection } from './EntryPagePicker';
-import type { CommandItem } from '@/imago/retained/lib/commands/command-list-core';
-import { shadowedDriveNames } from '@/imago/retained/lib/commands/command-list-core';
+import type { CommandItem } from '@/lib/commands/command-list-core';
+import { shadowedDriveNames } from '@/lib/commands/command-list-core';
 import {
   normalizeTriggerInput,
   computeFormErrors,
@@ -52,7 +52,7 @@ import {
   type CommandFormScope,
   type CommandPayloadValues,
   type CreateCommandPayload,
-} from '@/imago/retained/lib/commands/command-form-core';
+} from '@/lib/commands/command-form-core';
 import { COMMAND_DESCRIPTION_MAX_LENGTH } from '@pagespace/lib/commands/command-core';
 
 interface CommandFormDialogProps {

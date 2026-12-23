@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { useSWRConfig } from 'swr';
 import { useApiClient } from '@/imago/api/swr-provider';
-import type { TreePage } from '@/imago/retained/hooks/usePageTree';
+import type { TreePage } from '@/hooks/usePageTree';
 import { driveTreeKey } from '../page-head/page-head-dialogs-model';
 import { RECENTS } from '../recents/recents';
 

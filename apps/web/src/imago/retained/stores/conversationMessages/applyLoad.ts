@@ -1,7 +1,7 @@
 import type { UIMessage } from 'ai';
 import type { ConversationMessagesById } from './seedEmpty';
 import { replayPendingMutations } from './replayPendingMutations';
-import { nextWatermark } from '@/imago/retained/lib/realtime/conversation-apply';
+import { nextWatermark } from '@/lib/realtime/conversation-apply';
 
 export interface ApplyLoadEvent {
   conversationId: string;

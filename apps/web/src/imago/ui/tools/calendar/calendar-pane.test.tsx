@@ -16,7 +16,7 @@ vi.mock('swr', () => ({
 vi.mock('./use-calendar-state', () => ({
   useCalendarState: () => ({ state: { view: 'week', date: new Date(2026, 9, 12), eventId: null, compose: false }, update: vi.fn() }),
 }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({
+vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: (selector: (store: unknown) => unknown) =>
     selector({ drives: [{ id: 'drv_1', name: 'Studio' }, { id: 'drv_2', name: 'Ops' }], fetchDrives: () => undefined }),
 }));

@@ -6,7 +6,7 @@ import type { UIMessage } from 'ai';
 import { expect, it, vi } from 'vitest';
 import { useAnswerAskUser } from '@/imago/retained/lib/ai/shared/hooks/useAnswerAskUser';
 import { useChatSession } from '@/imago/retained/lib/ai/shared/hooks/useChatSession';
-import { ADMISSION_ENVELOPE_CONTENT_TYPE, STREAM_MODE_DETACHED } from '@/imago/retained/lib/ai/core/detached-stream-mode';
+import { ADMISSION_ENVELOPE_CONTENT_TYPE, STREAM_MODE_DETACHED } from '@/lib/ai/core/detached-stream-mode';
 import { AskUserAnswerProvider } from '../ask-user/AskUserAnswerContext';
 import { EnvApprovalCard, RESTORED_UNREACHABLE_NOTICE } from './EnvApprovalCard';
 
@@ -14,8 +14,8 @@ const { fetchWithAuth, openStreamSession } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
   openStreamSession: vi.fn(),
 }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
-vi.mock('@/imago/retained/lib/ai/streams/streamSessionRegistry', () => ({ openStreamSession }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
+vi.mock('@/lib/ai/streams/streamSessionRegistry', () => ({ openStreamSession }));
 
 const approval = {
   type: 'tool-request_env_approval',

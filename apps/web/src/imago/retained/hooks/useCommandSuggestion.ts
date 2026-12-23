@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { positioningService, type Position } from '@/imago/retained/services/positioningService';
 import {
   evaluateSlashTrigger,
@@ -15,10 +15,10 @@ import {
   commandInsertsPlainText,
   isLeadingSlashTrigger,
   type CommandSuggestionItem,
-} from '@/imago/retained/lib/commands/command-picker-core';
-import { resolvePickerKeyAction } from '@/imago/retained/lib/commands/picker-keyboard';
+} from '@/lib/commands/command-picker-core';
+import { resolvePickerKeyAction } from '@/lib/commands/picker-keyboard';
 import { COMMAND_TOKEN_TYPE, type TrackedToken } from '@/imago/retained/lib/tokens/message-tokens';
-import { createClientLogger } from '@/imago/retained/lib/logging/client-logger';
+import { createClientLogger } from '@/lib/logging/client-logger';
 
 const logger = createClientLogger({ namespace: 'commands', component: 'use-command-suggestion' });
 

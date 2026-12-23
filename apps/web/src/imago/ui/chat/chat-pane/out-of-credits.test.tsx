@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '../../test-support/dom';
-import { useChatErrorStore } from '@/imago/retained/stores/useChatErrorStore';
-import type { AIErrorCause } from '@/imago/retained/lib/ai/shared/aiErrorCause';
+import { useChatErrorStore } from '@/stores/useChatErrorStore';
+import type { AIErrorCause } from '@/lib/ai/shared/aiErrorCause';
 import { monthlyCreditsPhrase } from '@/imago/retained/lib/subscription/credits';
 import { OUT_OF_CREDITS_COPY, OutOfCreditsAlert, PLAN_HREF, UPGRADE_TO_PRO_LABEL } from './out-of-credits';
 

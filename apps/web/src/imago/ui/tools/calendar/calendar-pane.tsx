@@ -3,11 +3,11 @@
 import { useEffect, type ReactNode } from 'react';
 import useSWR from 'swr';
 import { differenceInMinutes, format } from 'date-fns';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { useCalendarFilterStore } from '@/imago/retained/stores/useCalendarFilterStore';
 import { useHydrated } from '../../frame/shell/use-hydrated';
-import { isOnPrem } from '@/imago/retained/lib/deployment-mode';
-import { getDriveCalendarColor, getEventColors } from '@/imago/retained/components/calendar/calendar-types';
+import { isOnPrem } from '@/lib/deployment-mode';
+import { getDriveCalendarColor, getEventColors } from '@/components/calendar/calendar-types';
 import { renderIcon } from '../../components/icon/icon.render';
 import { renderToolPane, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
 import { calendarEventTypes } from './calendar-event-types';

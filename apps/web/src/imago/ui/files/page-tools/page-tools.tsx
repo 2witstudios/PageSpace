@@ -11,7 +11,7 @@ import {
   useContentModeConversion,
   type ContentMode,
 } from '@/imago/retained/components/layout/middle-content/content-header/useContentModeConversion';
-import { usePublishStatusStore } from '@/imago/retained/stores/usePublishStatusStore';
+import { usePublishStatusStore } from '@/stores/usePublishStatusStore';
 import { isPublishablePageType } from '@pagespace/lib/content/page-types.config';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { pageKey, usePage } from '../page-object/page-object';

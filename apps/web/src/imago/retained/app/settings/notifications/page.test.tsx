@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import NotificationsSettingsPage from './page';
-import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
 import { useToastPreferences } from '@/imago/retained/hooks/useToastPreferences';
-import type { ToastNotificationLevel } from '@/imago/retained/lib/notifications/toast-eligible-types';
+import type { ToastNotificationLevel } from '@/lib/notifications/toast-eligible-types';
 
 vi.mock('@/imago/retained/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'u1', email: 'jono@studio.example' }, isLoading: false }),
@@ -17,7 +17,7 @@ vi.mock('@/imago/retained-adapters/navigation', () => ({
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
   patch: vi.fn(),
   put: vi.fn(),

@@ -13,21 +13,21 @@ import { type Editor } from '@tiptap/react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { toast } from 'sonner';
 import useSWRInfinite from 'swr/infinite';
-import { useDebounce } from '@/imago/retained/hooks/useDebounce';
+import { useDebounce } from '@/hooks/useDebounce';
 import { useSWRConfig } from 'swr';
 import { formatDistanceToNow } from 'date-fns';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { usePermissions, canManageDrive } from '@/imago/retained/hooks/usePermissions';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
-import { useFindStore } from '@/imago/retained/stores/useFindStore';
-import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
+import { useDriveStore } from '@/hooks/useDrive';
+import { useEditingStore } from '@/stores/useEditingStore';
+import { useFindStore } from '@/stores/useFindStore';
+import { useEditingSession } from '@/stores/useEditingSession';
 import { useLayoutStore } from '@/imago/retained/stores/useLayoutStore';
 import { useTaskListPageFilter } from './useTaskListPageFilter';
 import { groupTasksByStatus, type TaskStatusGroup } from './task-groups';
 import type { TaskListPageFilter } from '@/imago/retained/stores/useLayoutStore';
-import { TreePage } from '@/imago/retained/hooks/usePageTree';
-import { fetchWithAuth, post, patch, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { TreePage } from '@/hooks/usePageTree';
+import { fetchWithAuth, post, patch, del } from '@/lib/auth/auth-fetch';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import type { TaskEventPayload } from '@/imago/retained-adapters/ui-contracts';
 import {
@@ -37,10 +37,10 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@/imago/retained/components/ui/table';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+} from '@/components/ui/table';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -74,13 +74,13 @@ import {
   arrayMove,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { TaskKanbanView } from './TaskKanbanView';
 import { TaskListDescriptionContent } from './TaskListDescription';
 import { TaskListHeader } from './TaskListHeader';
-import { selfTaskKey } from './useSelfTask';
+import { selfTaskKey } from '@/components/layout/middle-content/page-views/task-list/useSelfTask';
 import Toolbar from '@/imago/retained/components/editors/Toolbar';
-import { TASK_TABLE_COLUMN_COUNT } from './table-columns';
+import { TASK_TABLE_COLUMN_COUNT } from '@/components/layout/middle-content/page-views/task-list/table-columns';
 import { TaskRowGroup } from './TaskRowGroup';
 import { TaskTreeProvider } from './task-tree-context';
 import {
@@ -89,7 +89,7 @@ import {
   toggleNodePath,
   expandNodePath,
   type TaskNodePath,
-} from './task-tree-core';
+} from '@/components/layout/middle-content/page-views/task-list/task-tree-core';
 import {
   Sheet,
   SheetContent,
@@ -97,14 +97,14 @@ import {
   SheetTitle,
   SheetDescription,
 } from '@/imago/retained/components/ui/sheet';
-import { TaskCompactRow } from '@/imago/retained/components/tasks/TaskCompactRow';
+import { TaskCompactRow } from '@/components/tasks/TaskCompactRow';
 import { TaskDetailSheet } from '@/imago/retained/components/tasks/TaskDetailSheet';
 import { TaskFilterButton } from '@/imago/retained/components/tasks/TaskFilterSheet';
-import { toDashboardTask } from './to-dashboard-task';
+import { toDashboardTask } from '@/components/layout/middle-content/page-views/task-list/to-dashboard-task';
 import { StatusConfigManager } from './StatusConfigManager';
 import { TaskAgentTriggersDialog } from './TaskAgentTriggersDialog';
 import { TaskListWorkflowsDialog } from './TaskListWorkflowsDialog';
-import { SubTaskProgress } from './SubTaskProgress';
+import { SubTaskProgress } from '@/components/layout/middle-content/page-views/task-list/SubTaskProgress';
 import {
   formatTaskProgress,
   summarizeTaskProgress,
@@ -117,15 +117,15 @@ import {
   LocatedTaskHandlers,
   bindTaskHandlersToList,
   isCompletedStatus,
-} from './task-list-types';
+} from '@/components/layout/middle-content/page-views/task-list/task-list-types';
 import {
   resolveToggleStatus,
   blockedByOpenSubTasks,
   blockedStatusTransition,
   subTasksBlockedMessage,
   applySubTaskCountsToPages,
-} from '@/imago/retained/lib/tasks/task-cache-core';
-import { useTaskWriteMachinery, useTaskWriter } from '@/imago/retained/lib/tasks/task-write-machinery';
+} from '@/lib/tasks/task-cache-core';
+import { useTaskWriteMachinery, useTaskWriter } from '@/lib/tasks/task-write-machinery';
 
 /**
  * What a page type's own strip may drive. Passed to `renderTools` so the v3 strip can
