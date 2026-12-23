@@ -23,7 +23,8 @@ function makeMockRepo(tenant = makeTenant()) {
 
 function makeMockExecutor() {
   return {
-    exec: vi.fn().mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
+    // 'f' is psql's answer to the upgrade's database check
+    exec: vi.fn().mockResolvedValue({ stdout: 'f', stderr: '', exitCode: 0 }),
     history: [] as Array<{ command: string; exitCode: number }>,
   }
 }
@@ -283,15 +284,21 @@ describe('TenantLifecycle', () => {
       const seen: string[] = []
       ;(deps.executor.exec as ReturnType<typeof vi.fn>).mockImplementation(async (cmd: string) => {
         const action = cmd.split('--env-file /data/tenants/acme/.env ')[1]
-        const result = answer(action, seen)
+        let result = answer(action, seen)
+        if (result === OK && action.startsWith('exec -T postgres')) result = { ...OK, stdout: 'f\n' }
         seen.push(action)
         return result
       })
       return { deps, seen, upgrade: createTenantLifecycle(deps).upgrade('acme', 'v1.2.3') }
     }
 
-    const MIGRATE = 'run --rm -T migrate'
-    const PULL = 'pull migrate web realtime processor cron'
+    const MIGRATE = 'run --rm --no-deps -T migrate'
+    const CHECK = expect.stringContaining('exec -T postgres sh -c')
+    const READY = [
+      'pull migrate web realtime processor cron',
+      'up -d --no-recreate --wait postgres postgres-admin',
+      CHECK,
+    ]
     const RECREATE = ['processor', 'web', 'realtime', 'cron'].map((s) => `up -d --no-deps ${s}`)
 
     test('given an upgrade, should pull the migrate image and migrate before recreating any service', async () => {
@@ -299,23 +306,31 @@ describe('TenantLifecycle', () => {
 
       await upgrade
 
-      expect(seen).toEqual([PULL, MIGRATE, ...RECREATE])
+      expect(seen).toEqual([...READY, MIGRATE, ...RECREATE])
     })
 
     test('given a failed migration, should recreate nothing and record why', async () => {
       const { deps, seen, upgrade } = runUpgrade((action) =>
-        action === MIGRATE ? { stdout: 'column already exists', stderr: 'exited with code 1', exitCode: 1 } : OK
+        action === MIGRATE ? { 
+          stdout: "Applying: abc12345... (1766000000000)\nerror: duplicate\n code: '23505',\n detail: 'Key (email)=(person@example.com) is duplicated.',\n constraint: 'users_email_unique'",
+          stderr: 'exited with code 1',
+          exitCode: 1,
+        } : OK
       )
 
       const error = await upgrade.catch((e: unknown) => e)
 
       expect(error).toBeInstanceOf(UpgradeError)
       expect((error as UpgradeError).publicMessage).toContain('No service was recreated')
-      expect(seen).toEqual([PULL, MIGRATE])
+      expect(seen).toEqual([...READY, MIGRATE])
       expect(deps.repo.recordEvent).toHaveBeenCalledTimes(1)
       expect(deps.repo.recordEvent).toHaveBeenCalledWith('tenant-123', 'upgrade_failed', {
-        slug: 'acme', imageTag: 'v1.2.3', step: 'migrate', error: expect.stringContaining('column already exists'),
+        slug: 'acme', imageTag: 'v1.2.3', step: 'migrate', error: expect.any(String),
       })
+      const { message } = error as UpgradeError
+      expect(message).toContain('abc12345')
+      expect(message).toContain("code: '23505'; constraint: 'users_email_unique'")
+      expect(message).not.toContain('person@example.com')
     })
 
     test('given a tenant migration 0411 stops on, should create the Home drives, migrate again and finish', async () => {
@@ -326,26 +341,37 @@ describe('TenantLifecycle', () => {
       await upgrade
 
       expect(seen).toEqual([
-        PULL, MIGRATE, expect.stringContaining('exec bun scripts/backfill-imago-agents.ts'), MIGRATE, ...RECREATE,
+        ...READY, MIGRATE, expect.stringContaining('exec bun scripts/backfill-imago-agents.ts'), MIGRATE, ...RECREATE,
       ])
-      expect(seen[2]).toContain('[ -n "$ENCRYPTION_KEY" ] ||')
+      expect(seen[4]).toContain('[ -n "$ENCRYPTION_KEY" ] ||')
     })
 
     test('given the Home drive backfill fails, should not migrate again or recreate anything', async () => {
       const { seen, upgrade } = runUpgrade((action) => {
         if (action === MIGRATE) return STOPPED_ON_0411
-        return action.includes('backfill') ? { stdout: 'failed: 1', stderr: '', exitCode: 1 } : OK
+        return action.includes('backfill') ? { stdout: '', stderr: 'user u1: FAILED — Error 40001', exitCode: 1 } : OK
       })
 
-      await expect(upgrade).rejects.toThrow('upgrade-backfill-home-drives failed (exit 1): failed: 1')
-      expect(seen).toHaveLength(3)
+      await expect(upgrade).rejects.toThrow('upgrade-backfill-home-drives failed (exit 1): user u1: FAILED — Error 40001')
+      expect(seen).toHaveLength(5)
     })
 
     test('given 0411 still stops after the backfill, should stop instead of looping', async () => {
       const { seen, upgrade } = runUpgrade((action) => (action === MIGRATE ? STOPPED_ON_0411 : OK))
 
       await expect(upgrade).rejects.toThrow('upgrade-migrate failed')
-      expect(seen).toHaveLength(4)
+      expect(seen).toHaveLength(6)
+    })
+
+    test('given another failure that prints the SQL of 0411, should not run the backfill', async () => {
+      const { seen, upgrade } = runUpgrade((action) =>
+        action === MIGRATE
+          ? { stdout: 'agent_workspaces drive backfill (0411): % agent_workspaces row(s)', stderr: '', exitCode: 1 }
+          : OK
+      )
+
+      await expect(upgrade).rejects.toThrow('upgrade-migrate failed')
+      expect(seen).toEqual([...READY, MIGRATE])
     })
 
     test('given a service cannot be recreated, should not claim the running services are unchanged', async () => {
@@ -357,17 +383,37 @@ describe('TenantLifecycle', () => {
 
       expect(error.step).toBe('recreate-web')
       expect(error.publicMessage).toContain('mix of old and new')
-      expect(seen).toHaveLength(4)
+      expect(seen).toHaveLength(6)
+    })
+
+    test('given migration 0256 is still pending, should refuse before migrating', async () => {
+      const { seen, upgrade } = runUpgrade((action) =>
+        action.startsWith('exec -T postgres') ? { ...OK, stdout: 't\n' } : OK
+      )
+
+      await expect(upgrade).rejects.toThrow('0256 is pending')
+      expect(seen).toEqual(READY)
+    })
+
+    test('given an upgrade is already running, should refuse a second one and allow one afterwards', async () => {
+      const { deps } = runUpgrade(() => OK)
+      const lifecycle = createTenantLifecycle(deps)
+
+      const first = lifecycle.upgrade('acme', 'v1.2.3')
+      await expect(lifecycle.upgrade('acme', 'v1.2.3')).rejects.toThrow('conflict')
+      await first
+
+      await expect(lifecycle.upgrade('acme', 'v1.2.3')).resolves.toBeUndefined()
     })
 
     test('given the failure cannot be recorded, should still report the upgrade error', async () => {
       const log = vi.spyOn(console, 'error').mockImplementation(() => {})
       const { deps, upgrade } = runUpgrade((action) =>
-        action === MIGRATE ? { stdout: '', stderr: 'bad sql', exitCode: 1 } : OK
+        action === MIGRATE ? { stdout: '', stderr: "code: '42601'", exitCode: 1 } : OK
       )
       ;(deps.repo.recordEvent as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('db down'))
 
-      await expect(upgrade).rejects.toThrow('bad sql')
+      await expect(upgrade).rejects.toThrow('42601')
       expect(log).toHaveBeenCalledWith(expect.stringContaining('acme'), expect.any(Error))
       log.mockRestore()
     })
@@ -501,6 +547,21 @@ describe('TenantLifecycle', () => {
       const lifecycle = createTenantLifecycle(deps)
 
       await expect(lifecycle.destroy('acme')).rejects.toThrow('destroy failed')
+    })
+
+    test.each([
+      ['nothing left in Docker', '', false],
+      ['containers or volumes left', 'ps-acme_postgres_data\n', true],
+    ])('given a failed tenant with %s, should back up only what exists', async (_case, stdout, backsUp) => {
+      const deps = makeDeps({ repo: makeMockRepo(makeTenant({ status: 'failed' })) })
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>).mockResolvedValue({ stdout, stderr: '', exitCode: 0 })
+
+      await createTenantLifecycle(deps).destroy('acme')
+
+      const commands = (deps.executor.exec as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0] as string)
+      expect(commands.some((c) => c.includes('pg_dump'))).toBe(backsUp)
+      expect(commands.some((c) => c.includes('down --volumes'))).toBe(backsUp)
+      expect(deps.repo.updateTenantStatus).toHaveBeenLastCalledWith('tenant-123', 'destroyed')
     })
 
     test('given a suspended tenant, should be destroyable', async () => {

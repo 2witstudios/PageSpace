@@ -22,7 +22,16 @@ migrations, then recreate the processor, web, realtime and cron.
 - **If a migration fails, no service is recreated.** What was running keeps
   running. Migrations before the failed one stay applied. Fix the cause and run
   the same command again. The control plane records an `upgrade_failed` event
-  with the migration's output (`GET /api/tenants/<slug>`).
+  naming the step and error code (`GET /api/tenants/<slug>`). It leaves out the rest,
+  which can hold personal data; run the `migrate` service by hand to see it.
+- **It refuses a stack that still has migration `0256` pending,** because `0256`
+  deletes the old session layout. Follow "Minimum upgrade path"
+  (`0255` → `0256`) below, by hand.
+- **Afterwards, set `IMAGE_TAG=<tag>` in the tenant's `.env`.** The tag you pass
+  is used once. A later `docker compose up` or `tenant-stack.sh up` reads `.env`,
+  and an older tag there would start old code on the migrated database.
+- It leaves the database containers as they are, even if the new compose file
+  changes them. The next `up` applies that.
 - **If migration `0411` stops on missing Home drives,** the upgrade creates them
   and migrates again by itself; see
   [Every agent session has a drive](#2026-12--every-agent-session-has-a-drive-imx-50-migration-0411).

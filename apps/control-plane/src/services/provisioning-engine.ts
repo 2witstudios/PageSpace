@@ -1,5 +1,6 @@
 import type { ShellExecutor } from './shell-executor'
 import type { TenantRepo } from './types'
+import { hasExistingStack } from './existing-stack'
 import { validateSlug } from '../validation/tenant-validation'
 
 type FsLike = {
@@ -67,6 +68,17 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
         throw new Error(`Tenant slug "${request.slug}" conflict: already exists`)
       }
 
+      // A stack started by hand has no tenant record. Provisioning over it would replace its .env, and
+      // the cleanup below would delete its data. Refused before a record exists, because deleting that
+      // record would delete the stack too. POST /api/tenants does not wait for this, so it is logged.
+      if (await hasExistingStack(executor, request.slug, basePath)) {
+        const conflict = new Error(
+          `Tenant slug "${request.slug}" conflict: Docker already has containers or volumes for ps-${request.slug}`
+        )
+        console.error('Provisioning refused:', conflict)
+        throw conflict
+      }
+
       // Step 3: Create tenant record with provisioning status
       const tenant = await repo.createTenant({
         slug: request.slug,
@@ -77,7 +89,7 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
 
       const tenantDir = `${basePath}/${request.slug}`
       const composeCmd = `docker compose -p ps-${request.slug} -f ${composePath} --env-file ${tenantDir}/.env`
-      let composeStarted = false
+      let needsCleanup = false
 
       try {
         // Step 4: Generate env file via shell script
@@ -94,7 +106,7 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
         await fs.writeFile(`${tenantDir}/.env`, envResult.stdout)
 
         // Step 6: Docker compose up
-        composeStarted = true
+        needsCleanup = true
         const composeResult = await executor.exec(`${composeCmd} up -d`, { cwd: basePath })
         if (composeResult.exitCode !== 0) {
           throw Object.assign(new Error(`Docker compose up failed: ${composeResult.stderr}`), { step: 'compose-up' })
@@ -118,6 +130,9 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
           ownerEmail: request.ownerEmail,
           databaseUrl,
         })
+
+        // The tenant works from here on: a record that cannot be written must not delete it
+        needsCleanup = false
 
         // Step 9: Send provisioning email (fire-and-forget — must not fail provisioning)
         try {
@@ -153,7 +168,7 @@ export function createProvisioningEngine(deps: ProvisioningDeps) {
           // Best-effort status update
         }
 
-        if (composeStarted) {
+        if (needsCleanup) {
           try {
             const cleanup = await executor.exec(`${composeCmd} down --volumes`, { cwd: basePath })
             if (cleanup.exitCode !== 0) {

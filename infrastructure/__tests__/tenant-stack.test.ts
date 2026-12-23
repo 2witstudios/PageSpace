@@ -61,9 +61,14 @@ describe('tenant-stack.sh', () => {
   });
 
   describe('upgrade', () => {
-    const MIGRATE = 'run --rm -T migrate';
+    const MIGRATE = 'run --rm --no-deps -T migrate';
+    const READY = [
+      'pull',
+      'up -d --no-recreate --wait postgres postgres-admin',
+      expect.stringContaining('exec -T postgres sh -c'),
+    ];
     const RECREATE = ['processor', 'web', 'realtime', 'cron'].map((s) => `up -d --no-deps ${s}`);
-    const STOPPED_ON_0411 = 'agent_workspaces drive backfill (0411): 1 row(s) have no drive';
+    const STOPPED_ON_0411 = 'agent_workspaces drive backfill (0411): 1 agent_workspaces row(s) have no drive';
 
     /**
      * Runs `upgrade` against a stand-in docker that logs each compose action. `stub` is the shell it
@@ -82,6 +87,7 @@ action="\${action#* --env-file /x/.env }"
 printf '%s\\n' "$IMAGE_TAG|$action" >> '${log}'
 runs="$(grep -cxF -- "$IMAGE_TAG|$action" '${log}')"
 ${stub}
+[[ "$action" == 'exec -T postgres'* ]] && echo f
 exit 0
 `,
           { mode: 0o755 },
@@ -111,13 +117,13 @@ exit 0
     it('given an upgrade, should migrate after pulling and before recreating any service', () => {
       const { code, actions } = upgrade('');
       expect(code).toBe(0);
-      expect(actions).toEqual(['pull', MIGRATE, ...RECREATE]);
+      expect(actions).toEqual([...READY, MIGRATE, ...RECREATE]);
     });
 
     it('given a failed migration, should exit 1 without recreating any service', () => {
       const { code, actions, stderr } = upgrade(`[[ "$action" == '${MIGRATE}' ]] && exit 3`);
       expect(code).toBe(1);
-      expect(actions).toEqual(['pull', MIGRATE]);
+      expect(actions).toEqual([...READY, MIGRATE]);
       expect(stderr).toContain('No service was recreated');
     });
 
@@ -127,9 +133,9 @@ exit 0
       );
       expect(code).toBe(0);
       expect(actions).toEqual([
-        'pull', MIGRATE, expect.stringContaining('exec bun scripts/backfill-imago-agents.ts'), MIGRATE, ...RECREATE,
+        ...READY, MIGRATE, expect.stringContaining('exec bun scripts/backfill-imago-agents.ts'), MIGRATE, ...RECREATE,
       ]);
-      expect(actions[2]).toContain('[ -n "$ENCRYPTION_KEY" ] ||');
+      expect(actions[4]).toContain('[ -n "$ENCRYPTION_KEY" ] ||');
     });
 
     it('given the Home drive backfill fails, should exit 1 without migrating again', () => {
@@ -137,25 +143,42 @@ exit 0
         `[[ "$action" == '${MIGRATE}' ]] && { echo '${STOPPED_ON_0411}'; exit 1; }; [[ "$action" == *backfill* ]] && exit 1`,
       );
       expect(code).toBe(1);
-      expect(actions).toHaveLength(3);
+      expect(actions).toHaveLength(5);
     });
 
     it('given 0411 still stops after the backfill, should exit 1 instead of looping', () => {
       const { code, actions } = upgrade(`[[ "$action" == '${MIGRATE}' ]] && { echo '${STOPPED_ON_0411}'; exit 1; }`);
       expect(code).toBe(1);
-      expect(actions).toHaveLength(4);
+      expect(actions).toHaveLength(6);
+    });
+
+    it('given migration 0256 is still pending, should exit 1 before migrating', () => {
+      const { code, actions, stderr } = upgrade(`[[ "$action" == 'exec -T postgres'* ]] && { echo t; exit 0; }`);
+      expect(code).toBe(1);
+      expect(actions).toEqual(READY);
+      expect(stderr).toContain('0256 is pending');
+    });
+
+    it('given another failure that prints the SQL of 0411, should not run the backfill', () => {
+      const { code, actions } = upgrade(
+        `[[ "$action" == '${MIGRATE}' ]] && { echo 'agent_workspaces drive backfill (0411): % agent_workspaces row(s)'; exit 1; }`,
+      );
+      expect(code).toBe(1);
+      expect(actions).toEqual([...READY, MIGRATE]);
     });
 
     it('given the 0411 migration, should look for text the migration really raises, in both upgrade paths', () => {
       const root = resolve(__dirname, '../..');
-      const marker = 'agent_workspaces drive backfill (0411)';
-      for (const file of [
-        'packages/db/drizzle/0411_agent_workspaces_drive_backfill.sql',
-        'infrastructure/scripts/tenant-stack.sh',
-        'apps/control-plane/src/services/tenant-lifecycle.ts',
-      ]) {
-        expect(readFileSync(join(root, file), 'utf-8')).toContain(marker);
-      }
+      const read = (file: string) => readFileSync(join(root, file), 'utf-8');
+      expect(read('packages/db/drizzle/0411_agent_workspaces_drive_backfill.sql')).toContain(
+        "RAISE EXCEPTION 'agent_workspaces drive backfill (0411): % agent_workspaces row",
+      );
+      expect(read('infrastructure/scripts/tenant-stack.sh')).toContain(
+        'agent_workspaces drive backfill \\(0411\\): [0-9]+ agent_workspaces row',
+      );
+      expect(read('apps/control-plane/src/services/tenant-lifecycle.ts')).toContain(
+        'agent_workspaces drive backfill \\(0411\\): \\d+ agent_workspaces row',
+      );
     });
   });
 
