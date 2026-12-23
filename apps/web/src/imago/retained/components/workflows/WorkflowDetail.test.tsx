@@ -145,3 +145,68 @@ test('workflow detail names the creator and source wallet', () => {
   const html = renderToString(<WorkflowDetailView {...props()} spendContext={{ creatorNames: { u1: 'Jono' }, walletLabel: 'Product wallet', orgName: 'Northwind' }} />).replaceAll('<!-- -->', '');
   assert({ given: 'a workflow spending in an organization drive', should: 'name its creator and drive wallet', actual: { creator: html.includes('Created by Jono'), wallet: html.includes('Product wallet') }, expected: { creator: true, wallet: true } });
 });
+
+describe('WorkflowDetailView, last run', () => {
+  const lastRun = (over: Partial<NonNullable<Workflow['lastRun']>>) =>
+    ({ status: 'success' as const, startedAt: '2026-10-12T15:00:00.000Z', endedAt: null, error: null, durationMs: null, ...over });
+  const section = (overrides: Partial<WorkflowDetailViewProps>) => {
+    const node = document.createElement('div');
+    node.innerHTML = renderToString(<WorkflowDetailView {...props(overrides)} />);
+    return node.querySelector('[aria-label="Last run"]')?.textContent ?? null;
+  };
+  const spendContext = { creatorNames: { u1: 'Jono' }, walletLabel: 'Product wallet', orgName: 'Northwind' };
+
+  test('a run refused without a named source', () => {
+    const denied = lastRun({ status: 'cancelled', error: 'AI credit gate denied: out_of_credits' });
+    const text = section({ workflow: { ...workflow, lastRun: denied }, spendContext });
+    assert({
+      given: 'a last run refused because too few credits were left',
+      should: 'say so, without the recorded error text',
+      actual: [text?.includes("Skipped: there weren't enough credits left to pay for it."), text?.includes('credit gate')],
+      expected: [true, false],
+    });
+  });
+
+  test('a run its wallet could not pay for', () => {
+    const skipped = lastRun({ status: 'cancelled', error: 'AI credit gate denied: source_refused (drive_wallet_empty)' });
+    const text = section({ workflow: { ...workflow, lastRun: skipped }, spendContext });
+    assert({
+      given: 'a last run skipped because the drive wallet was empty',
+      should: 'say when, and which wallet was empty, without the recorded error text',
+      actual: [text?.includes('Skipped: Product wallet was empty.'), text?.includes('2 hours ago'), text?.includes('Cancelled'), text?.includes('credit gate')],
+      expected: [true, true, false, false],
+    });
+  });
+
+  test('a skipped run before the wallet is known', () => {
+    const skipped = lastRun({ status: 'cancelled', error: 'AI credit gate denied: source_refused (creator_departed)' });
+    const text = section({ workflow: { ...workflow, lastRun: skipped } });
+    assert({
+      given: 'a skipped run and no spend context yet',
+      should: 'still say it was skipped and why',
+      actual: text?.includes('Skipped: Jono is no longer in this drive, so nothing runs as them.'),
+      expected: true,
+    });
+  });
+
+  test('a run that succeeded, and one that failed', () => {
+    assert({
+      given: 'a last run that succeeded, and one that failed with an error',
+      should: 'name each outcome, and show the failure’s error',
+      actual: [
+        section({ workflow: { ...workflow, lastRun: lastRun({}) } })?.includes('Success'),
+        section({ workflow: { ...workflow, lastRun: lastRun({ status: 'error', error: 'Its agent no longer exists.' }) } })?.match(/Failed|Its agent no longer exists\./g),
+      ],
+      expected: [true, ['Failed', 'Its agent no longer exists.']],
+    });
+  });
+
+  test('a workflow that never ran', () => {
+    assert({
+      given: 'a workflow with no runs',
+      should: 'show no last run',
+      actual: section({ workflow: { ...workflow, lastRun: null } }),
+      expected: null,
+    });
+  });
+});

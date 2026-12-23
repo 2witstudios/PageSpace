@@ -28,6 +28,7 @@ import { PasskeyManager } from "@/imago/retained/components/settings/PasskeyMana
 import { AgentIdentityCard } from "@/imago/retained/components/agent-auth/AgentIdentityCard";
 import { AppStoreSubscriptionDeletionNotice } from "@/imago/retained/components/account/AppStoreSubscriptionDeletionNotice";
 import { SettingsScreen, SettingsSection } from "@/imago/ui/settings/settings-screen/settings-screen";
+import { ME, profileFrom } from "@/imago/ui/frame/avatar-menu/profile";
 
 
 const fetcher = async (url: string) => {
@@ -60,6 +61,9 @@ export default function AccountPage() {
     user ? '/api/account/verification-status' : null,
     fetcher
   );
+  // The strip's rule: not an AI agent, and only where the server can send the email.
+  const { data: me } = useSWR<unknown>(ME);
+  const { mustVerifyEmail } = profileFrom(me);
 
   // Profile form state
   const [name, setName] = useState("");
@@ -506,7 +510,7 @@ export default function AccountPage() {
               required
             />
             {/* Unverified email: the classic resend stays as a conditional row. */}
-            {!accountDataLoading && !accountDataError && accountData && !accountData.emailVerified && (
+            {!accountDataLoading && !accountDataError && accountData && !accountData.emailVerified && mustVerifyEmail && (
               verificationEmailSent ? (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <CheckCircle2 className="h-4 w-4 text-green-600" />

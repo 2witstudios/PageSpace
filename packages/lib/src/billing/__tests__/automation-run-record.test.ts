@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { creditDeniedError, runSkipReason, automationRunState } from '../automation-run-record';
+import { creditDeniedError, runDeniedReason, runSkipReason, automationRunState } from '../automation-run-record';
 
 describe('the run record of a refused automation', () => {
   it('SPEND-6 (partial) the denied-run text reads back to the gate reason it was written from', () => {
@@ -16,6 +16,22 @@ describe('the run record of a refused automation', () => {
     expect(runSkipReason(null)).toBeNull();
     expect(runSkipReason('AI credit gate denied: source_refused (drop table)')).toBeNull();
     expect(runSkipReason('AI credit gate denied: source_refused (not_a_reason)')).toBeNull();
+  });
+});
+
+describe('runDeniedReason: a run the gate refused without naming a source', () => {
+  it('SPEND-6 (partial) a denial with no refusal reads back to its gate reason', () => {
+    for (const reason of ['out_of_credits', 'daily_cap_exceeded', 'too_many_in_flight', 'needs_init', 'requires_funding'] as const) {
+      expect(runDeniedReason(creditDeniedError(reason))).toBe(reason);
+    }
+  });
+
+  it('SPEND-6 (partial) a named refusal, an unknown reason or any other error is not one', () => {
+    expect(runDeniedReason('AI credit gate denied: source_refused (drive_wallet_empty)')).toBeNull();
+    expect(runDeniedReason('AI credit gate denied: ok')).toBeNull();
+    expect(runDeniedReason('AI credit gate denied: toString')).toBeNull();
+    expect(runDeniedReason('Model timed out')).toBeNull();
+    expect(runDeniedReason(null)).toBeNull();
   });
 });
 

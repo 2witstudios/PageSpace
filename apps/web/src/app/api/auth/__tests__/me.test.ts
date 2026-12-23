@@ -141,12 +141,12 @@ describe('GET /api/auth/me', () => {
   });
 
   describe('account type (ADR 0008)', () => {
-    it('given a human session, should return exactly today\'s fields plus accountType human and no agent block', async () => {
+    it('given a human session, should return exactly today\'s fields plus accountType human, whether email can be sent, and no agent block', async () => {
       const response = await GET(createRequest());
       const body = await response.json();
 
       expect(Object.keys(body)).toEqual([
-        'id', 'name', 'email', 'image', 'role', 'emailVerified', 'subscriptionTier', 'accountType',
+        'id', 'name', 'email', 'image', 'role', 'emailVerified', 'subscriptionTier', 'accountType', 'canSendVerificationEmail',
       ]);
       expect(body.accountType).toBe('human');
       expect(getAgentIdentitySummary).not.toHaveBeenCalled();

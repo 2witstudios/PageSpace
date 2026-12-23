@@ -19,7 +19,7 @@ const settle = (check: () => void): Promise<void> => act(() => vi.waitFor(check,
 
 const web = (verified: boolean, resend: () => Response | Promise<Response> = () => Response.json({ message: 'sent' })) =>
   fakeWeb({
-    'GET /api/auth/me': () => Response.json({ id: 'u', name: 'Ada', email: 'ada@example.com', emailVerified: verified }),
+    'GET /api/auth/me': () => Response.json({ id: 'u', name: 'Ada', email: 'ada@example.com', emailVerified: verified ? '2026-01-02T03:04:05.000Z' : null, canSendVerificationEmail: true }),
     [`POST ${RESEND_VERIFICATION}`]: resend,
   });
 
@@ -164,7 +164,7 @@ describe('useVerifyEmailBanner()', () => {
 
   test('the sent copy omits the address when the profile has none', async () => {
     const fake = fakeWeb({
-      'GET /api/auth/me': () => Response.json({ id: 'u', name: 'Ada', emailVerified: false }),
+      'GET /api/auth/me': () => Response.json({ id: 'u', name: 'Ada', emailVerified: null, canSendVerificationEmail: true }),
       [`POST ${RESEND_VERIFICATION}`]: () => Response.json({ message: 'sent' }),
     });
     const container = mount(

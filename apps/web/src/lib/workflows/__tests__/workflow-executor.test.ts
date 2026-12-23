@@ -205,6 +205,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 }));
 
 import { executeWorkflow, type WorkflowExecutionInput } from '../workflow-executor';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { generateText } from 'ai';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
 import { messageRepository } from '@/lib/repositories/message-repository';
@@ -1092,6 +1093,17 @@ describe('executeWorkflow', () => {
     expect(generateText).not.toHaveBeenCalled();
     // No finalize update happens because no run was claimed.
     expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  test('logs a failed run by its id, never with its error, which can hold page titles or query values', async () => {
+    setupSelectChain([{ ...mockAgent, isTrashed: true }], [mockDrive]);
+
+    const result = await executeWorkflow(createInputFixture());
+
+    expect(result.success).toBe(false);
+    const calls = vi.mocked(loggers.api.error).mock.calls.filter(([message]) => message === 'Workflow run failed');
+    expect(calls).toHaveLength(1);
+    expect(Object.keys(calls[0][1] as object)).toEqual(['runId']);
   });
 
   test('surfaces a finalizeError on the result when the end-of-run UPDATE fails', async () => {

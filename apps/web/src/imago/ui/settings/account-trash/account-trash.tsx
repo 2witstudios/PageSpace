@@ -119,6 +119,8 @@ export function AccountTrash({ viewerId }: { readonly viewerId: string }) {
 
   useEffect(() => {
     void fetchDrives(true, true);
+    // Only this screen wants trashed drives: once it is left, the next refresh drops them.
+    return () => { useDriveStore.setState({ withTrash: false }); };
   }, [fetchDrives]);
 
   const trashed = useMemo(() => trashedDrivesOf(drives, viewerId), [drives, viewerId]);
