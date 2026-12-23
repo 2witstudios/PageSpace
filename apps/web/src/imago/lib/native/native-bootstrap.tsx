@@ -13,14 +13,14 @@ import { useNativeBadgeSync } from './badge/use-native-badge-sync';
  * tapped links (DeepLinkHandler), so the not-found page opens them too, and the pre-paint stamps
  * (data-pointer, capacitor-ios). The keyboard is read on demand (keyboard-state). The Apple in-app purchase observer is not here: Imago's billing owns it.
  */
-export function NativeBootstrap({ children }: { readonly children: ReactNode }) {
+export function NativeBootstrap({ accountId, children }: { readonly accountId: string; readonly children: ReactNode }) {
   useNativeBadgeSync();
   return (
     <>
       {children}
       <PushNotificationManager />
       <PushTapHandler />
-      <ReturnAfterSignIn />
+      <ReturnAfterSignIn accountId={accountId} />
     </>
   );
 }

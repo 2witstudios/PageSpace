@@ -19,7 +19,7 @@ afterEach(() => {
 describe('NativeBootstrap', () => {
   test('mounts what classic’s layouts mount for the native app', () => {
     const view = render(
-      <NativeBootstrap>
+      <NativeBootstrap accountId="ana">
         <p>page</p>
       </NativeBootstrap>,
     );

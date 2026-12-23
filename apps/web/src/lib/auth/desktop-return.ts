@@ -2,6 +2,8 @@ import { IMAGO_HOME_PATH } from '@pagespace/lib/imago/imago-routes';
 import { isSafeNextPath, SIGNIN_NEXT_ALLOWED_PREFIXES } from './url-utils';
 
 export const DESKTOP_RETURN_KEY = 'pagespace:desktop-return';
+/** The account last signed in here, so the next one to sign in is never taken to its screen. */
+const DESKTOP_ACCOUNT_KEY = 'pagespace:desktop-account';
 // Longer than an emailed link lives, so a slow sign-in still finds its way back.
 export const DESKTOP_RETURN_TTL_MS = 15 * 60 * 1000;
 
@@ -35,15 +37,22 @@ export function rememberDesktopReturn(
   }
 }
 
-/** The screen to go back to, once. Null when there is none, or it is too old or not one of ours. */
+/**
+ * Called by each signed-in screen with its account. The screen to go back to, once: null when there
+ * is none, it is too old, it is not one sign-in may open, or another account was here before.
+ */
 export function takeDesktopReturn(
+  accountId: string,
   storage: ReturnStorage | null = sessionStorageOrNull(),
   now: number = Date.now(),
 ): string | null {
   try {
-    const raw = storage?.getItem(DESKTOP_RETURN_KEY);
-    if (!raw) return null;
-    storage?.removeItem(DESKTOP_RETURN_KEY);
+    if (!storage) return null;
+    const sameAccount = storage.getItem(DESKTOP_ACCOUNT_KEY) === accountId;
+    const raw = storage.getItem(DESKTOP_RETURN_KEY);
+    storage.removeItem(DESKTOP_RETURN_KEY);
+    storage.setItem(DESKTOP_ACCOUNT_KEY, accountId);
+    if (!raw || !sameAccount) return null;
     const saved: unknown = JSON.parse(raw);
     if (typeof saved !== 'object' || saved === null) return null;
     const { next, at } = saved as { next?: unknown; at?: unknown };

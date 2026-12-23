@@ -29,23 +29,24 @@ const SCREEN = '/d/drive/files/page';
 describe('sign-in page in the desktop app', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    takeDesktopReturn('ana');
     Object.assign(state, { desktop: true, recovering: false, query: `next=${encodeURIComponent(SCREEN)}` });
   });
 
   it('keeps the screen that was asked for', () => {
     render(<SignInPage />);
-    expect(takeDesktopReturn()).toBe(SCREEN);
+    expect(takeDesktopReturn('ana')).toBe(SCREEN);
   });
 
   it('keeps nothing while the session may still be recovered, which goes there itself', () => {
     state.recovering = true;
     render(<SignInPage />);
-    expect(takeDesktopReturn()).toBeNull();
+    expect(takeDesktopReturn('ana')).toBeNull();
   });
 
   it('keeps nothing in a browser, whose sign-in goes there itself', () => {
     state.desktop = false;
     render(<SignInPage />);
-    expect(takeDesktopReturn()).toBeNull();
+    expect(takeDesktopReturn('ana')).toBeNull();
   });
 });
