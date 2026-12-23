@@ -2,11 +2,7 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "target": "ES2018",
-    "lib": [
-      "dom",
-      "dom.iterable",
-      "esnext"
-    ],
+    "lib": ["dom", "dom.iterable", "esnext"],
     "allowJs": true,
     "skipLibCheck": true,
     "strict": true,
@@ -25,36 +21,14 @@
       }
     ],
     "paths": {
-      "@/*": [
-        "apps/web/src/*"
-      ],
-      "@pagespace/browser-worker/*": [
-        "packages/browser-worker/src/*"
-      ],
-      "@pagespace/editor/*": [
-        "packages/editor/src/*"
-      ],
-      "@pagespace/lib/*": [
-        "packages/lib/src/*"
-      ],
-      "@pagespace/*": [
-        "packages/*/src"
-      ]
+      "@/*": ["apps/web/src/*"],
+      "@pagespace/browser-worker/*": ["packages/browser-worker/src/*"],
+      "@pagespace/editor/*": ["packages/editor/src/*"],
+      "@pagespace/lib/*": ["packages/lib/src/*"],
+      "@pagespace/*": ["packages/*/src"]
     },
     "baseUrl": "../.."
   },
-  "include": [
-    "**/*.ts",
-    "**/*.tsx",
-    "../../types/**/*.d.ts",
-    ".next/types/**/*.ts",
-    "next-env.d.ts",
-    ".next-dev/types/**/*.ts"
-  ],
-  "exclude": [
-    "node_modules",
-    "vitest.config.ts",
-    "vitest.imago.config.ts",
-    "vitest.imago.integration.config.ts"
-  ]
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts", "../../types/**/*.d.ts"],
+  "exclude": ["node_modules", "vitest.config.ts", "vitest.imago.config.ts", "vitest.imago.integration.config.ts"]
 }
