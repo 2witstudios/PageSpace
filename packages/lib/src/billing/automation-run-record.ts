@@ -33,6 +33,30 @@ export function runSkipReason(error: string | null | undefined): RefusalReason |
   return KNOWN_REASONS.find((reason) => reason === recorded) ?? null;
 }
 
+/** Why the gate refused a run without naming a source: every denial but `source_refused`. */
+export type DeniedReason = Exclude<GateReason, 'unlimited' | 'ok' | 'source_refused'>;
+
+/** Keyed, so a new gate reason does not compile until it is read back here too. */
+const DENIED_REASONS: Record<DeniedReason, true> = {
+  out_of_credits: true,
+  daily_cap_exceeded: true,
+  too_many_in_flight: true,
+  needs_init: true,
+  requires_funding: true,
+};
+
+const isDeniedReason = (reason: string): reason is DeniedReason => Object.prototype.hasOwnProperty.call(DENIED_REASONS, reason);
+
+/**
+ * The gate reason of a denial that named no source, or null. A wallet that is nearly empty is
+ * refused this way: it passes the source check and then falls short of the reserve.
+ */
+export function runDeniedReason(error: string | null | undefined): DeniedReason | null {
+  if (!error?.startsWith(PREFIX)) return null;
+  const recorded = error.slice(PREFIX.length);
+  return isDeniedReason(recorded) ? recorded : null;
+}
+
 export type AutomationRunState =
   | { kind: 'owner_left' }
   | { kind: 'skipped'; reason: RefusalReason | SkipReason }

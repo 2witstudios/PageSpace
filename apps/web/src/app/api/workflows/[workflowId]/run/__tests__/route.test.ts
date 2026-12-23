@@ -317,7 +317,7 @@ describe('POST /api/workflows/[workflowId]/run', () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.success).toBe(false);
-    expect(body.error).toBe('Agent crashed');
+    expect(body.error).toBe("This run didn't finish because something went wrong.");
   });
 
   describe('credit gate', () => {

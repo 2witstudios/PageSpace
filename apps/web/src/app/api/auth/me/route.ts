@@ -4,6 +4,7 @@ import { authRepository } from '@/lib/repositories/auth-repository';
 import { isExternalHttpUrl } from '@/lib/auth/google-avatar';
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 import { getAgentIdentitySummary } from '@pagespace/lib/services/agent-identities';
+import { canSendEmail } from '@pagespace/lib/services/email-service';
 
 // Session (browser) and OAuth (CLI `pagespace login` identity confirmation,
 // ADR 0003) both resolve identity the same way; `mcp_*` tokens are scoped
@@ -53,6 +54,8 @@ export async function GET(req: Request) {
     // ADR 0008 Decision 1 — additive: every existing field above is unchanged,
     // and the CLI's `confirm-identity` parser ignores keys it does not declare.
     accountType: user.accountType,
+    // Without it, a client would ask people to verify an email this deployment can never send.
+    canSendVerificationEmail: canSendEmail(),
   };
 
   if (user.accountType !== 'agent') {

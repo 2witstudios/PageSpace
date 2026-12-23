@@ -40,7 +40,8 @@ vi.mock('@/imago/retained/stores/useSocketStore', () => ({
   useSocketStore: (select: (store: typeof live.store) => unknown) => select(live.store),
 }));
 
-const { AvatarMenu, ME, profileFrom } = await import('./avatar-menu');
+const { AvatarMenu } = await import('./avatar-menu');
+const { ME, profileFrom } = await import('./profile');
 
 const settle = (check: () => void): Promise<void> => act(() => vi.waitFor(check, { timeout: 1000, interval: 5 }));
 
@@ -55,10 +56,10 @@ const CREDITS_BODY = {
   reserved: 0,
 };
 
-const web = (verified: boolean) =>
+const web = (verified: boolean, credits: Record<string, unknown> = CREDITS_BODY) =>
   fakeWeb({
-    [`GET ${ME}`]: () => Response.json({ id: 'user-1', name: 'Ada Lovelace', email: 'ada@example.com', image: '/api/avatar/user-1.png', emailVerified: verified }),
-    'GET /api/credits': () => Response.json(CREDITS_BODY),
+    [`GET ${ME}`]: () => Response.json({ id: 'user-1', name: 'Ada Lovelace', email: 'ada@example.com', image: '/api/avatar/user-1.png', emailVerified: verified ? '2026-01-02T03:04:05.000Z' : null, canSendVerificationEmail: true }),
+    'GET /api/credits': () => Response.json(credits),
   });
 
 const rowsOf = (container: HTMLElement) =>
@@ -102,7 +103,7 @@ describe('AvatarMenu', () => {
 
   test('Verify Email resends the verification mail and closes the menu', async () => {
     const fake = fakeWeb({
-      [`GET ${ME}`]: () => Response.json({ id: 'user-1', name: 'Ada Lovelace', email: 'ada@example.com', emailVerified: false }),
+      [`GET ${ME}`]: () => Response.json({ id: 'user-1', name: 'Ada Lovelace', email: 'ada@example.com', emailVerified: null, canSendVerificationEmail: true }),
       'GET /api/credits': () => Response.json(CREDITS_BODY),
       'POST /api/auth/resend-verification': () => Response.json({ message: 'sent' }),
     });
@@ -179,6 +180,51 @@ describe('AvatarMenu', () => {
     });
   });
 
+  test('a claimed agent, after a push', async () => {
+    const container = mount(
+      <ImagoSWRProvider client={web(true, { ...CREDITS_BODY, billedTo: { userId: 'owner-1', name: 'Grace Hopper' } }).client}>
+        <AvatarMenu />
+      </ImagoSWRProvider>,
+    );
+    await settle(() => {
+      if (!container.textContent?.includes('612 credits')) throw new Error('not loaded');
+    });
+    const { subscriptionTier: _tier, ...pushed } = { ...CREDITS_BODY, monthly: { ...CREDITS_BODY.monthly, remaining: 5980 }, spendable: 5980 };
+    act(() => live.emit('credits:updated', pushed));
+    await settle(() => {
+      if (!container.textContent?.includes('598 credits')) throw new Error('not updated');
+    });
+
+    assert({
+      given: 'a balance billed to an owner, then a push, which never says whose balance it is',
+      should: 'still name the owner and offer no purchase',
+      actual: container.querySelector('[data-credits-card]')?.textContent?.replace(/\s+/g, ' ').trim(),
+      expected: 'CreditsPro598 credits900 more on Nov 3Billed to Grace Hopper',
+    });
+  });
+
+  test('an unclaimed agent', async () => {
+    const fake = fakeWeb({
+      [`GET ${ME}`]: () => Response.json({ id: 'agent-1', name: 'Helper', email: 'agent-1@example.com', emailVerified: null, accountType: 'agent', agent: { ownerUserId: null } }),
+      'GET /api/credits': () => Response.json({ ...CREDITS_BODY, billedTo: null }),
+    });
+    const container = mount(
+      <ImagoSWRProvider client={fake.client}>
+        <AvatarMenu />
+      </ImagoSWRProvider>,
+    );
+    await settle(() => {
+      if (!container.textContent?.includes('Helper') || !container.textContent?.includes('612 credits')) throw new Error('not loaded');
+    });
+
+    assert({
+      given: 'an agent no human pays for yet, on a server that sells credits',
+      should: 'offer neither Buy credits nor Billing',
+      actual: [container.textContent?.includes('Buy credits'), rowsOf(container).some((row) => row?.startsWith('Billing'))],
+      expected: [false, false],
+    });
+  });
+
   test('Log out', () => {
     const container = mount(<AvatarMenu />);
     const button = [...container.querySelectorAll('button')].find((element) => element.textContent === 'Log out');
@@ -197,20 +243,30 @@ describe('AvatarMenu', () => {
 describe('profileFrom()', () => {
   test('what /api/auth/me says', () => {
     assert({
-      given: 'a name, an email and a same-origin picture; an off-site picture; a blank name; and an error body',
-      should: 'keep only a non-empty name, the email, a same-origin path and the verified flag',
+      given: 'a name, an email and a same-origin picture; an off-site picture; a blank name; and no body',
+      should: 'keep only a non-empty name, the email and a same-origin path',
       actual: [
-        profileFrom({ name: 'Ada', email: 'ada@x.io', image: '/a.png', emailVerified: false }),
+        profileFrom({ name: 'Ada', email: 'ada@x.io', image: '/a.png' }),
         profileFrom({ name: 'Ada', image: 'https://evil.example/a.png' }),
         profileFrom({ name: ' ', image: '//evil.example/a.png' }),
         profileFrom(undefined),
       ],
       expected: [
-        { name: 'Ada', email: 'ada@x.io', image: '/a.png', emailVerified: false },
-        { name: 'Ada', email: null, image: null, emailVerified: null },
-        { name: null, email: null, image: null, emailVerified: null },
-        { name: null, email: null, image: null, emailVerified: null },
+        { name: 'Ada', email: 'ada@x.io', image: '/a.png', mustVerifyEmail: false, agent: null },
+        { name: 'Ada', email: null, image: null, mustVerifyEmail: false, agent: null },
+        { name: null, email: null, image: null, mustVerifyEmail: false, agent: null },
+        { name: null, email: null, image: null, mustVerifyEmail: false, agent: null },
       ],
+    });
+  });
+
+  test('an AI agent', () => {
+    const agent = (ownerUserId: string | null) => profileFrom({ accountType: 'agent', emailVerified: null, canSendVerificationEmail: true, agent: { ownerUserId } });
+    assert({
+      given: 'an unclaimed and a claimed agent, neither with a verified email',
+      should: 'say which is claimed, and ask neither to verify: an agent has no inbox',
+      actual: [agent(null), agent('owner-1')].map(({ agent: status, mustVerifyEmail }) => [status, mustVerifyEmail]),
+      expected: [[{ claimed: false }, false], [{ claimed: true }, false]],
     });
   });
 });
