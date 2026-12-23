@@ -9,7 +9,7 @@ import { cn } from '@/imago/retained/lib/utils';
 import {
   buildCommandChipViewModel,
   type CommandChipResolution,
-} from '@/lib/commands/command-chip-model';
+} from '@/imago/retained/lib/commands/command-chip-model';
 
 interface CommandChipProps {
   commandId: string;

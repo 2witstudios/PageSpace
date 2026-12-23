@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { usePageStore } from '@/hooks/usePage';
+import { usePageStore } from '@/imago/retained/hooks/usePage';
 import { usePageTree } from '@/imago/retained/hooks/usePageTree';
 import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
 import { useParams } from '@/imago/retained-adapters/navigation';
@@ -35,7 +35,7 @@ import {
 } from '@/imago/retained/components/ui/select';
 import { Button } from '@/imago/retained/components/ui/button';
 import { Users, UserCog, Lock, Share2 } from 'lucide-react';
-import { useMobile } from '@/hooks/useMobile';
+import { useMobile } from '@/imago/retained/hooks/useMobile';
 import { Input } from '@/imago/retained/components/ui/input';
 import { Checkbox } from '@/imago/retained/components/ui/checkbox';
 import { Label } from '@/imago/retained/components/ui/label';

@@ -48,7 +48,7 @@ import {
   AlertDialogTitle,
 } from '@/imago/retained/components/ui/alert-dialog';
 import { del, fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingSession } from '@/stores/useEditingSession';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
 import { EnvActivityPanel } from '@/imago/retained/components/agents/EnvActivityPanel';
 import { intersectCapabilities } from '@pagespace/lib/env-bridge/intersect-capabilities';
 import { DESKTOP_PERMISSION_GUIDANCE } from '@pagespace/lib/env-bridge/desktop-pairing';

@@ -1,10 +1,10 @@
 import { keepAuthor } from './keepAuthor';
 import type { UIMessage } from 'ai';
-import { applyMessageEdit } from '@/lib/ai/streams/applyMessageEdit';
-import { applyMessageDelete } from '@/lib/ai/streams/applyMessageDelete';
+import { applyMessageEdit } from '@/imago/retained/lib/ai/streams/applyMessageEdit';
+import { applyMessageDelete } from '@/imago/retained/lib/ai/streams/applyMessageDelete';
 import { applyAskUserAnswer } from '@/imago/retained/lib/ai/streams/applyAskUserAnswer';
 import type { PendingMutation } from './seedEmpty';
-import { UNVERSIONED_REV } from '@/lib/realtime/conversation-apply';
+import { UNVERSIONED_REV } from '@/imago/retained/lib/realtime/conversation-apply';
 
 /**
  * A mutation the snapshot demonstrably already contains: the snapshot was read

@@ -25,6 +25,9 @@ export interface ShellExecutor {
   history: HistoryEntry[]
 }
 
+// Node kills the command at its limit, 1 MiB by default, which a long migration could pass
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
+
 export function createShellExecutor(): ShellExecutor {
   const history: HistoryEntry[] = []
 
@@ -35,6 +38,7 @@ export function createShellExecutor(): ShellExecutor {
         cpExec(command, {
           cwd: options.cwd,
           timeout: options.timeout,
+          maxBuffer: MAX_OUTPUT_BYTES,
           env: options.env ? { ...process.env, ...options.env } : undefined,
         }, (error, stdout, stderr) => {
           const exitCode = error ? (error.code ?? 1) : 0
@@ -50,6 +54,7 @@ export function createShellExecutor(): ShellExecutor {
         cpExecFile(program, args, {
           cwd: options.cwd,
           timeout: options.timeout,
+          maxBuffer: MAX_OUTPUT_BYTES,
           env: options.env ? { ...process.env, ...options.env } : undefined,
         }, (error, stdout, stderr) => {
           const exitCode = error ? (error.code as number ?? 1) : 0

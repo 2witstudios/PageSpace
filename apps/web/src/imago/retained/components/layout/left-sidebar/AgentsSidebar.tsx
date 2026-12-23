@@ -29,10 +29,10 @@ import { cn } from '@/imago/retained/lib/utils';
 import CreateDriveDialog from './CreateDriveDialog';
 import { SidebarLoading, SidebarNotice } from './sidebar-states';
 import { matchesKeyEvent, getEffectiveBinding } from '@/imago/retained/stores/useHotkeyStore';
-import { isEditingActive } from '@/stores/useEditingStore';
+import { isEditingActive } from '@/imago/retained/stores/useEditingStore';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
-import { useTouchDevice } from '@/hooks/useTouchDevice';
+import { useTouchDevice } from '@/imago/retained/hooks/useTouchDevice';
 import { useDriveStore, type Drive } from '@/imago/retained/hooks/useDrive';
 import { canManageDrive } from '@/imago/retained/hooks/usePermissions';
 import { usePageAgents, type DriveWithAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
@@ -56,13 +56,13 @@ import {
   forgetWorkspaceInCache,
   forgetConversationInCache,
   restoreWorkspaceInCache,
-} from '@/components/agents/panes/workspace-conversations';
-import { decideClosePane } from '@/components/agents/panes/close-pane';
-import { buildSessionGroups, ASSISTANT_GROUP_KEY } from '@/components/layout/left-sidebar/session-groups';
+} from '@/imago/retained/components/agents/panes/workspace-conversations';
+import { decideClosePane } from '@/imago/retained/components/agents/panes/close-pane';
+import { buildSessionGroups, ASSISTANT_GROUP_KEY } from './session-groups';
 import { partitionSessionsByEnv, type EnvGroup } from './env-groups';
 import { RowMenu, type RowMenuItem } from './RowMenu';
 import { DeleteDriveEnvDialog, DriveEnvNameDialog, EnrollmentCodeDialog, RebuildDriveEnvDialog, type DeleteEnvOutcome } from './DriveEnvDialogs';
-import type { LocalEnvEnrollmentIssue } from '@/components/agents/LocalEnvEnrollment';
+import type { LocalEnvEnrollmentIssue } from '@/imago/retained/components/agents/LocalEnvEnrollment';
 import { DevPreviewAffordance } from '@/imago/retained/components/dev-preview/DevPreviewAffordance';
 import { envDevPreviewPath } from '@/imago/retained/hooks/dev-preview/useDevPreviewStatus';
 import { useDriveEnvs } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
@@ -477,9 +477,8 @@ function SessionList({
   const isLiveScopedDrive = driveId !== undefined && !trashedDriveIds.has(driveId);
 
   // Global mode's own "where" question: with no drive in the route there is
-  // nothing to spawn INTO, so the flow starts by picking one — the same
-  // `DrivePickerDialog` step `AgentsListHeader` takes, including the Global
-  // Assistant, which is a valid destination for a session and for nothing else.
+  // nothing to spawn INTO, so the flow starts by picking one in
+  // `DrivePickerDialog`, including the Global Assistant, which is a valid destination for a session and for nothing else.
   const [sessionDrivePickerOpen, setSessionDrivePickerOpen] = useState(false);
 
   const startNewSession = useCallback(() => {
@@ -503,10 +502,8 @@ function SessionList({
   // rather than diverting to drive creation, which is a different act that
   // never reaches an environment or a session.
   //
-  // Registered HERE, not in `AgentsListHeader`, because the header only renders
-  // in the list/empty state (it is gone inside an open session) while this
-  // sidebar is mounted on every Agents route. The header keeps its own
-  // `useSpawnSession` and registers no hotkey, so exactly one handler fires.
+  // Registered HERE because this sidebar is mounted on every Agents route, so
+  // exactly one handler fires.
   useEffect(() => {
     if (!canSpawn) return;
     const handler = (event: KeyboardEvent) => {

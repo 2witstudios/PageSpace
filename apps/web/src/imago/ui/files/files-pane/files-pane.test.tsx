@@ -8,7 +8,7 @@ const drive = vi.hoisted(() => ({ permission: undefined as boolean | undefined, 
 vi.mock('@/imago/retained/hooks/useDrive', () => ({ useDriveStore: <T,>(selector: (state: { drives: { id: string; canCreatePages?: boolean }[]; fetchDrives: () => Promise<void> }) => T) => selector({ drives: [{ id: 'd1', canCreatePages: drive.permission }], fetchDrives: drive.fetch }) }));
 vi.mock('@/imago/retained/components/layout/left-sidebar/page-tree/PageTree', () => ({ default: ({ driveId, searchQuery, roomyRows }: { driveId: string; searchQuery: string; roomyRows?: boolean }) => <div data-retained-tree={driveId} data-filter={searchQuery} data-roomy={String(roomyRows)} /> }));
 const pointer = vi.hoisted(() => ({ touch: false }));
-vi.mock('@/hooks/useTouchDevice', () => ({ useTouchDevice: () => pointer.touch }));
+vi.mock('@/imago/retained/hooks/useTouchDevice', () => ({ useTouchDevice: () => pointer.touch }));
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: import('react').ReactNode }) => children }));
 const { FilesPane } = await import('./files-pane');
 beforeEach(() => { pointer.touch = false; drive.permission = undefined; setUiState(createInitialState()); useUIStore.getState().closeQuickCreate(); });

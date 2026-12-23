@@ -16,7 +16,7 @@ import Link from "@/imago/retained-adapters/link";
 import type { ComposedLine, SignalIconName } from "@pagespace/lib/home-signals/composer";
 import { cn } from "@/imago/retained/lib/utils";
 import { OrgContentWithheldNotice } from "@/imago/retained/components/auth/OrgContentWithheldNotice";
-import type { OrgContentSignInRequired } from "@/lib/auth/org-sign-in-denial";
+import type { OrgContentSignInRequired } from "@/imago/retained/lib/auth/org-sign-in-denial";
 
 // Keyed by SignalIconName (not a bare string) so a new icon NAME introduced
 // in composer.ts's SIGNAL_ICON — the actual value domain ComposedLine.icon

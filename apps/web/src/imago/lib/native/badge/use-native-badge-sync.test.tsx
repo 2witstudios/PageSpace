@@ -16,8 +16,8 @@ const spies = vi.hoisted(() => ({
 vi.mock('@capawesome/capacitor-badge', () => ({ Badge: { set: spies.set, checkPermissions: spies.checkPermissions } }));
 vi.mock('@/imago/retained/hooks/useCapacitor', () => ({ useCapacitor: () => spies.capacitor }));
 // Resume through the web visibilitychange path: jsdom has no Capacitor bridge to fire appStateChange.
-vi.mock('@/lib/capacitor-bridge', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/capacitor-bridge')>()),
+vi.mock('@/imago/retained/lib/capacitor-bridge', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/imago/retained/lib/capacitor-bridge')>()),
   isCapacitorApp: () => false,
 }));
 vi.mock('@/imago/realtime/realtime-provider', () => ({ useSocketEvent: () => undefined }));

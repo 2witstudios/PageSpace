@@ -18,8 +18,8 @@ import { Badge } from '@/imago/retained/components/ui/badge';
 import { Switch } from '@/imago/retained/components/ui/switch';
 import { fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
 import type { AiUndoPreview, UndoMode } from '@/imago/retained-adapters/ui-contracts';
-import { createClientLogger } from '@/lib/logging/client-logger';
-import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';
+import { createClientLogger } from '@/imago/retained/lib/logging/client-logger';
+import { getBrowserSessionId } from '@/imago/retained/lib/ai/core/browser-session-id';
 
 const logger = createClientLogger({ namespace: 'rollback', component: 'UndoAiChangesDialog' });
 

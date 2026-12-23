@@ -13,7 +13,7 @@ import {
 import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { AlertTriangle } from 'lucide-react';
 import { useConnectionGrantCount } from '@/imago/retained/hooks/useIntegrations';
-import type { SafeConnection } from '@/components/integrations/types';
+import type { SafeConnection } from '@/imago/retained/components/integrations/types';
 
 interface DisconnectConfirmDialogProps {
   open: boolean;

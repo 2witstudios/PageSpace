@@ -21,7 +21,7 @@
 
 import { toast } from 'sonner';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import type { AbortCode } from '@/lib/ai/core/stream-abort-decisions';
+import type { AbortCode } from '@/imago/retained/lib/ai/core/stream-abort-decisions';
 
 /**
  * What the server says happened.

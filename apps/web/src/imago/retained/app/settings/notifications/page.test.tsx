@@ -5,7 +5,7 @@ import { SWRConfig } from 'swr';
 import NotificationsSettingsPage from './page';
 import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
 import { useToastPreferences } from '@/imago/retained/hooks/useToastPreferences';
-import type { ToastNotificationLevel } from '@/lib/notifications/toast-eligible-types';
+import type { ToastNotificationLevel } from '@/imago/retained/lib/notifications/toast-eligible-types';
 
 vi.mock('@/imago/retained/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'u1', email: 'jono@studio.example' }, isLoading: false }),

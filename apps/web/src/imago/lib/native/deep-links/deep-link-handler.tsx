@@ -2,8 +2,8 @@
 
 import { useEffect } from 'react';
 import { deepLinkKey, deepLinkStorage, markDeepLinkHandled, wasDeepLinkHandled } from '@pagespace/lib/imago/handled-deep-links';
-import { isCapacitorApp } from '@/lib/capacitor-bridge';
-import { openExternalUrl } from '@/lib/navigation/app-navigation';
+import { isCapacitorApp } from '@/imago/retained/lib/capacitor-bridge';
+import { openExternalUrl } from '@/imago/retained/lib/navigation/app-navigation';
 import { resolveDeepLink } from './deep-links';
 
 /**

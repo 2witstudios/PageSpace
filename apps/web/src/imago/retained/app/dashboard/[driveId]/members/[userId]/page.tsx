@@ -28,7 +28,7 @@ import { Label } from '@/imago/retained/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
 import { patch, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { getRoleColorClasses } from '@/imago/retained/lib/utils';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/imago/retained/hooks/useOrgLapsed';
 import { memberAccessWidens, pageFlagsWiden, type MemberAccess } from '@pagespace/lib/organizations/loosening-core';

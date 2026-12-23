@@ -11,10 +11,10 @@ import { AttachmentPreviewStrip } from './AttachmentPreviewStrip';
 import { QueueTray } from './QueueTray';
 import { InputFooter } from '@/imago/retained/components/ui/floating-input';
 import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
-import { isImageGenerationAllowed } from '@/lib/ai/core/image-gen-access';
-import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
+import { isImageGenerationAllowed } from '@/imago/retained/lib/ai/core/image-gen-access';
+import { useSpeechRecognition } from '@/imago/retained/hooks/useSpeechRecognition';
 import { useMobileKeyboard } from '@/imago/retained/hooks/useMobileKeyboard';
-import type { ImageAttachment } from '@/lib/ai/shared/hooks/useImageAttachments';
+import type { ImageAttachment } from '@/imago/retained/lib/ai/shared/hooks/useImageAttachments';
 import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
 
 /**

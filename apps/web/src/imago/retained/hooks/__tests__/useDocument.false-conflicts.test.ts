@@ -8,13 +8,15 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
-import { useDirtyStore } from '@/stores/useDirtyStore';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
+import { useDirtyStore } from '@/imago/retained/stores/useDirtyStore';
 
 vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../useSocket', () => ({ useSocket: vi.fn(() => ({ id: 'socket-123' })) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
+import { toast } from 'sonner';
+import { onAccessSignal, type AccessSignal } from '@/imago/lib/access-signals';
 import { useDocument } from '../useDocument';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
@@ -458,6 +460,30 @@ describe('useDocument false conflicts', () => {
       expect(patchBodies()).toHaveLength(1);
       expect(hasConflict(pageId)).toBe(true);
       expect(stored(pageId)?.content).toBe('more of my text');
+    });
+  });
+
+  describe('a save the server refuses', () => {
+    const save = async (status: number, body: Record<string, unknown>) => {
+      const signals: AccessSignal[] = [];
+      const stop = onAccessSignal((signal) => signals.push(signal));
+      vi.mocked(toast.error).mockClear();
+      vi.mocked(fetchWithAuth).mockResolvedValueOnce(answer(body, status));
+      open(pageId, '<p>Saved</p>', 1);
+      const { result } = renderHook(() => useDocument(pageId));
+      type(result, '<p>More</p>');
+      await act(async () => { await result.current.forceSave().catch(() => undefined); });
+      stop();
+      return { signals, said: vi.mocked(toast.error).mock.calls.length, dirty: stored(pageId)?.isDirty };
+    };
+
+    it('leaves a lost page or a lost right to edit for the shell to explain, keeping the text', async () => {
+      expect(await save(403, { error: 'Forbidden' })).toEqual({ signals: [{ kind: 'save-refused', pageId }], said: 0, dirty: true });
+    });
+
+    it('explains any other failure itself', async () => {
+      expect(await save(500, { error: 'Oops' })).toEqual({ signals: [], said: 1, dirty: true });
+      expect(await save(403, { error: 'Sign in', code: 'org_reauthentication_required' })).toEqual({ signals: [], said: 1, dirty: true });
     });
   });
 });

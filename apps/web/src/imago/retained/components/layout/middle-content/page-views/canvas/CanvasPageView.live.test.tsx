@@ -2,7 +2,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
 import CanvasPageView from './CanvasPageView';
 
 const pageId = 'live-canvas';

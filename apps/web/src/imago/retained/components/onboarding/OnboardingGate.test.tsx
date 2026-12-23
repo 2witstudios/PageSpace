@@ -12,7 +12,7 @@ import { getUiState, setUiState } from '@/imago/ui/store/store';
 import { OnboardingGate } from './OnboardingGate';
 
 const deployment = vi.hoisted(() => ({ onPrem: false }));
-vi.mock('@/lib/deployment-mode', () => ({ isOnPrem: () => deployment.onPrem }));
+vi.mock('@/imago/retained/lib/deployment-mode', () => ({ isOnPrem: () => deployment.onPrem }));
 
 const settle = async () => {
   await act(async () => {

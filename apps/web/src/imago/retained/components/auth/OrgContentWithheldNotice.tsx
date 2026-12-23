@@ -3,8 +3,8 @@
 import { KeyRound, Lock } from 'lucide-react';
 import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { Button } from '@/imago/retained/components/ui/button';
-import type { OrgContentSignInRequired } from '@/lib/auth/org-sign-in-denial';
-import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
+import type { OrgContentSignInRequired } from '@/imago/retained/lib/auth/org-sign-in-denial';
+import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
 import { cn } from '@/imago/retained/lib/utils';
 
 export interface OrgContentWithheldNoticeProps {

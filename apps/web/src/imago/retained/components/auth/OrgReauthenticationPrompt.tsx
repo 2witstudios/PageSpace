@@ -11,9 +11,9 @@ import {
   describeOrgSignInRequirement,
   strongestRequirement,
   type OrgSignInDenialCode,
-} from '@/lib/auth/org-sign-in-denial';
+} from '@/imago/retained/lib/auth/org-sign-in-denial';
 import { reauthenticateCurrentSession } from '@/imago/retained/lib/auth/session-reauthentication';
-import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
+import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 
 export interface LockedDrive {

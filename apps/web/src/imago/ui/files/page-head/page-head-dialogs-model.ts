@@ -1,4 +1,4 @@
-import type { SelectedPageInfo } from '@/stores/useMultiSelectStore';
+import type { SelectedPageInfo } from '@/imago/retained/stores/useMultiSelectStore';
 
 type TreeNode = { readonly id: string; readonly children?: readonly TreeNode[] };
 

@@ -16,7 +16,7 @@ import { patch, post, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-
 import { useAuthStore } from "@/imago/retained/stores/useAuthStore";
 import { DeleteAccountDialog, ownedOrganizationsFrom } from "@/imago/retained/components/dialogs/DeleteAccountDialog";
 import type { AppleSignInRevocation } from "@/imago/retained/components/account/SignInWithAppleDeletionNotice";
-import { postDeletionDestination } from "@/lib/account/post-deletion-destination";
+import { postDeletionDestination } from "@/imago/retained/lib/account/post-deletion-destination";
 import { DriveOwnershipDialog } from "@/imago/retained/components/dialogs/DriveOwnershipDialog";
 import { ImageCropperDialog } from "@/imago/retained/components/dialogs/ImageCropperDialog";
 import { DeviceList } from "@/imago/retained/components/devices/DeviceList";

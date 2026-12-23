@@ -8,7 +8,7 @@ import { EditorToggles } from '@/imago/retained/components/layout/middle-content
 import Toolbar from '@/imago/retained/components/editors/Toolbar';
 import type { DocumentToolbarState } from '@/imago/retained/components/layout/middle-content/page-views/document/DocumentView';
 import { FindBar } from '@/imago/retained/components/find/FindBar';
-import { useFindStore } from '@/stores/useFindStore';
+import { useFindStore } from '@/imago/retained/stores/useFindStore';
 import { getEffectiveBinding, matchesKeyEvent } from '@/imago/retained/stores/useHotkeyStore';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import { PhoneToolbarDock } from '@/imago/ui/frame/phone/phone-toolbar-dock';

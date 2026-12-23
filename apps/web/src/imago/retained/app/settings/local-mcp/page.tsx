@@ -15,8 +15,8 @@ import {
   AlertDialogTitle,
 } from '@/imago/retained/components/ui/alert-dialog';
 import { AlertTriangle, Play, Square, RotateCw, Trash2 } from 'lucide-react';
-import { useMCP } from '@/hooks/useMCP';
-import type { MCPServerStatus } from '@/types/mcp';
+import { useMCP } from '@/imago/retained/hooks/useMCP';
+import type { MCPServerStatus } from '@/imago/retained/types/mcp';
 import {
   SettingsGroup,
   SettingsScreen,

@@ -13,7 +13,7 @@ import type { AgentException } from '@pagespace/lib/env-bridge/agent-exceptions'
 import { AccessLevelControl, AgentExceptionsControl, type RowMessage } from '@pagespace/lib/env-bridge/access-level-row';
 import { ApiRequestError, del, fetchJSON, patch, post, put } from '@/imago/retained/lib/auth/auth-fetch';
 import { ConnectComputer } from './connect-computer';
-import { useEditingSession } from '@/stores/useEditingSession';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
 import { EnvActivityPanel } from '@/imago/retained/components/agents/EnvActivityPanel';
 import { Button } from '@/imago/retained/components/ui/button';
 import { Input } from '@/imago/retained/components/ui/input';

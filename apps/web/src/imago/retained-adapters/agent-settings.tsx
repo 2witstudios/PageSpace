@@ -5,7 +5,7 @@ import { AssistantEnvironments } from '@/imago/ui/settings/assistant-environment
 import { ImagoAccounts } from '@/imago/ui/settings/imago-accounts/imago-accounts';
 import { useRef, useState } from 'react';
 import PageAgentSettingsTab, { type PageAgentSettingsTabRef } from '@/imago/retained/components/ai/page-agents/PageAgentSettingsTab';
-import type { AgentSettingsCategory } from '@/components/ai/page-agents/AgentSettingsMenu';
+import type { AgentSettingsCategory } from '@/imago/retained/components/ai/page-agents/AgentSettingsMenu';
 import { useAgentConfig } from '@/imago/retained/lib/ai/shared/hooks/useAgentConfig';
 import { useProviderSettings } from '@/imago/retained/lib/ai/shared/hooks/useProviderSettings';
 import { usePermissions } from '@/imago/retained/hooks/usePermissions';

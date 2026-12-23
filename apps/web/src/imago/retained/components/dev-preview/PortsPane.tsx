@@ -51,7 +51,7 @@ import { Button } from '@/imago/retained/components/ui/button';
 import { post } from '@/imago/retained/lib/auth/auth-fetch';
 import { isDevPreviewReauthMessageFor } from '@pagespace/lib/services/sandbox/preview/dev-preview-contract';
 import { DETECTION_UNAVAILABLE_MESSAGE } from '@pagespace/lib/services/sandbox/preview/dev-preview-core';
-import { useDevPreviewCapability } from '@/hooks/dev-preview/useDevPreviewCapability';
+import { useDevPreviewCapability } from '@/imago/retained/hooks/dev-preview/useDevPreviewCapability';
 import {
   devPreviewActionsPath,
   devPreviewPortsPath,
@@ -59,10 +59,10 @@ import {
   useDevPreviewStatus,
   type DevPreviewStatusDTO,
 } from '@/imago/retained/hooks/dev-preview/useDevPreviewStatus';
-import { useEditingSession } from '@/stores/useEditingSession';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
 // Type-only, so nothing from that module reaches the browser bundle.
 import type { DevPreviewUserAction } from '@pagespace/lib/services/sandbox/preview/dev-preview-status';
-import { DEV_PREVIEW_FRAME_SANDBOX, PANE_POLL_MS, REAUTH_DEBOUNCE_MS, buildFrameSrc } from '@/components/dev-preview/preview-frame';
+import { DEV_PREVIEW_FRAME_SANDBOX, PANE_POLL_MS, REAUTH_DEBOUNCE_MS, buildFrameSrc } from './preview-frame';
 import { CANNOT_MANAGE_PORTS, PICK_REFUSED, PICK_REFUSED_HTTP_PORT_BUSY, devPreviewApprovalAudience, devPreviewBadge } from './dev-preview-copy';
 import { PortsList, messageOf, type PortsListing } from './PortsList';
 

@@ -2,8 +2,8 @@
 
 import { useEffect } from 'react';
 import { Button } from '@/imago/retained/components/ui/button';
-import { useDocumentStore } from '@/stores/useDocumentStore';
-import { useMobile } from '@/hooks/useMobile';
+import { useDocumentStore } from '@/imago/retained/stores/useDocumentStore';
+import { useMobile } from '@/imago/retained/hooks/useMobile';
 import { useDisplayPreferences } from '@/imago/retained/hooks/useDisplayPreferences';
 
 export function EditorToggles() {

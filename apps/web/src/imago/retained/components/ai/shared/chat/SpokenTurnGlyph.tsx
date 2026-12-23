@@ -2,7 +2,7 @@ import React from 'react';
 import { Mic } from 'lucide-react';
 
 import { cn } from '@/imago/retained/lib/utils';
-import { VOICE_MESSAGE_SOURCE } from '@/lib/ai/realtime/message-source';
+import { VOICE_MESSAGE_SOURCE } from '@/imago/retained/lib/ai/realtime/message-source';
 import type { ConversationMessage } from './message-types';
 
 /**

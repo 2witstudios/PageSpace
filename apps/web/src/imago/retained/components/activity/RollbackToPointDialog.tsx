@@ -19,7 +19,7 @@ import { ScrollArea } from '@/imago/retained/components/ui/scroll-area';
 import { Avatar, AvatarFallback } from '@/imago/retained/components/ui/avatar';
 import { fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
 import { formatDistanceToNow } from 'date-fns';
-import { createClientLogger } from '@/lib/logging/client-logger';
+import { createClientLogger } from '@/imago/retained/lib/logging/client-logger';
 import type { RollbackToPointPreview } from '@/imago/retained-adapters/ui-contracts';
 import { getInitials } from './utils';
 

@@ -35,10 +35,10 @@ import { Label } from '@/imago/retained/components/ui/label';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { useBreakpoint } from '@/hooks/useBreakpoint';
+import { useBreakpoint } from '@/imago/retained/hooks/useBreakpoint';
 import { EntryPagePicker, type EntryPageSelection } from './EntryPagePicker';
-import type { CommandItem } from '@/lib/commands/command-list-core';
-import { shadowedDriveNames } from '@/lib/commands/command-list-core';
+import type { CommandItem } from '@/imago/retained/lib/commands/command-list-core';
+import { shadowedDriveNames } from '@/imago/retained/lib/commands/command-list-core';
 import {
   normalizeTriggerInput,
   computeFormErrors,
@@ -52,7 +52,7 @@ import {
   type CommandFormScope,
   type CommandPayloadValues,
   type CreateCommandPayload,
-} from '@/lib/commands/command-form-core';
+} from '@/imago/retained/lib/commands/command-form-core';
 import { COMMAND_DESCRIPTION_MAX_LENGTH } from '@pagespace/lib/commands/command-core';
 
 interface CommandFormDialogProps {

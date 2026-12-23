@@ -3,7 +3,7 @@ import '@/imago/retained/test/setup';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useAnswerAskUser, type UseAnswerAskUserOptions } from '../useAnswerAskUser';
-import { useAskUserAnsweringStore } from '@/stores/useAskUserAnsweringStore';
+import { useAskUserAnsweringStore } from '@/imago/retained/stores/useAskUserAnsweringStore';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
 import type { RenderedMessage } from '@/imago/retained/lib/ai/streams/selectRenderedMessages';

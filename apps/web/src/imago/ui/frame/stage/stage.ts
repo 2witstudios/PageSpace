@@ -98,7 +98,7 @@ export const consoleStage = (stage: Stage, sessionOpen: boolean): Stage =>
   isConsole(stage) && sessionOpen ? { ...stage, list: 'tree', object: { kind: 'tool' } } : stage;
 
 /** First segments that name a route, never a drive. */
-const reserved: readonly string[] = ['dm', 'account', 'orgs', 'chat', 'settings', 'notifications', ...listSections];
+const reserved: readonly string[] = ['c', 'dm', 'account', 'orgs', 'chat', 'settings', 'notifications', ...listSections];
 
 /**
  * Drive, page and conversation ids are cuid2s. Anything else (dots, percent
@@ -194,6 +194,10 @@ const stageForPath = (pathname: string): Stage => {
   const [first, ...rest] = pathname.split('/').filter(Boolean);
   if (first === undefined) return root;
   if (first === 'p' && isId(rest[0])) return { driveId: null, section: 'files', list: 'closed', object: { kind: 'page', pageId: rest[0] } };
+  // A link to a conversation (/c/<id>), on its way to the Console session that holds it.
+  if (first === 'c' && isId(rest[0]) && rest.length === 1) {
+    return { driveId: null, scopeDriveId: null, section: 'agents', list: 'closed', object: { kind: 'tool' } };
+  }
   if (first === 'dm' || first === 'account' || first === 'orgs') return userStage(first, rest);
   if (first === 'notifications') {
     return rest.length === 0

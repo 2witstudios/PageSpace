@@ -1,4 +1,4 @@
-import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
+import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { DEVICE_READ_TIMEOUT_MS, LOGOUT_ENDPOINT, signOut, type DeviceSession } from './sign-out';

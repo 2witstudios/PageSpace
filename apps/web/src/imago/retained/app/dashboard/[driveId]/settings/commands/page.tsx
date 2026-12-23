@@ -7,8 +7,8 @@ import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { Info } from 'lucide-react';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { canManageDriveCommands } from '@/lib/commands/command-gating';
-import { DRIVE_READONLY_NOTICE } from '@/lib/commands/command-form-core';
+import { canManageDriveCommands } from '@/imago/retained/lib/commands/command-gating';
+import { DRIVE_READONLY_NOTICE } from '@/imago/retained/lib/commands/command-form-core';
 import { CommandsSettings } from '@/imago/retained/components/commands/CommandsSettings';
 import { SettingsScreen } from '@/imago/ui/settings/settings-screen/settings-screen';
 

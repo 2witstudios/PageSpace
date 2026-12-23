@@ -69,3 +69,9 @@ it('New chat keeps the shared unsent draft and clears a workspace selection', as
   const button = container.querySelector<HTMLElement>('[aria-label="New chat"]')!;
   click(button); expect(getUiState().resources.chatNew).toBe(true); expect(getUiState().resources.chatConversationId).toBeNull();
 });
+it('marks no chat as open while one from the Console is shown (IMX-4.6)', async () => {
+  const container = await show();
+  expect(container.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+  act(() => useRetainedChatSelection.getState().select({ sessionId: null, conversationId: 'past', agentId: null, driveId: null, isReadOnly: false }));
+  expect(container.querySelectorAll('[aria-current="page"]')).toHaveLength(0);
+});

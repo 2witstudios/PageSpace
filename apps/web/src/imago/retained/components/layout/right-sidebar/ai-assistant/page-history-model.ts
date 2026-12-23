@@ -1,5 +1,5 @@
 import { format, isSameDay, subDays } from 'date-fns';
-import type { ActivityActionPreview } from '@/types/activity-actions';
+import type { ActivityActionPreview } from '@/imago/retained/types/activity-actions';
 
 /** One row of GET /api/pages/[pageId]/history `versions` (ActivityLogForRollback + canRollback). */
 export interface HistoryVersion {

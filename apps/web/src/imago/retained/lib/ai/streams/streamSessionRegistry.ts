@@ -87,8 +87,8 @@ import type { UIMessage } from 'ai';
 import { shouldPollStreamJoinFailure } from '@pagespace/lib/client-safe';
 import { consumeStreamJoin, StreamJoinError } from '@/imago/retained/lib/ai/core/stream-join-client';
 import { startStreamJoinPollFallback } from '@/imago/retained/lib/ai/core/stream-join-poll-fallback';
-import { usePendingStreamsStore } from '@/stores/usePendingStreamsStore';
-import { STREAM_MAX_LIFETIME_MS } from '@/lib/ai/core/stream-horizons';
+import { usePendingStreamsStore } from '@/imago/retained/stores/usePendingStreamsStore';
+import { STREAM_MAX_LIFETIME_MS } from '@/imago/retained/lib/ai/core/stream-horizons';
 
 type UIMessagePart = UIMessage['parts'][number];
 

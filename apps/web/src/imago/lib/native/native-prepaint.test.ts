@@ -2,7 +2,7 @@
 import { afterEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { NATIVE_PREPAINT_SCRIPT, detectCapacitorIOS } from './native-prepaint';
-import { detectCoarsePointer } from '@/lib/pointer-capability';
+import { detectCoarsePointer } from '@/imago/retained/lib/pointer-capability';
 
 type Device = {
   readonly name: string;

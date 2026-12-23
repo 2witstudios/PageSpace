@@ -1,9 +1,12 @@
 'use client';
 
 import { useParams } from '@/imago/retained-adapters/navigation';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { useSWRConfig } from 'swr';
 import { DriveMembers } from '@/imago/retained/components/members/DriveMembers';
+import { DriveJoinRequests } from '@/imago/retained/components/members/DriveJoinRequests';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { membersRosterKey } from '@/imago/ui/tools/members/use-members-roster';
 import { Skeleton } from '@/imago/retained/components/ui/skeleton';
 
 export default function MembersPage() {
@@ -13,6 +16,13 @@ export default function MembersPage() {
   const isLoading = useDriveStore((state) => state.isLoading);
   const fetchDrives = useDriveStore((state) => state.fetchDrives);
   
+  const { mutate } = useSWRConfig();
+  const [admitted, setAdmitted] = useState(0);
+  const onAdmitted = () => {
+    setAdmitted((count) => count + 1);
+    void mutate(membersRosterKey(driveId));
+  };
+
   useEffect(() => {
     fetchDrives();
   }, [fetchDrives]);
@@ -49,7 +59,10 @@ export default function MembersPage() {
           </p>
         </div>
 
-        <DriveMembers driveId={driveId} driveKind={drive.kind} />
+        <div id="join-requests">
+          <DriveJoinRequests drive={drive} onAdmitted={onAdmitted} />
+        </div>
+        <DriveMembers driveId={driveId} driveKind={drive.kind} refreshKey={admitted} />
       </div>
     </div>
   );

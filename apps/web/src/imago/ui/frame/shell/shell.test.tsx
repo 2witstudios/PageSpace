@@ -28,11 +28,12 @@ vi.mock('../switch-notice/switch-notice', () => ({ SwitchNotice: () => h('div', 
 // seam: a navigation is a new pathname with the same layout still mounted.
 const navigation = vi.hoisted(() => ({ pathname: '/drive-1' as string | null, search: '' }));
 const push = vi.hoisted(() => vi.fn(async (_href: string) => true));
+const replace = vi.hoisted(() => vi.fn());
 vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => navigation.pathname,
   useSearchParams: () => new URLSearchParams(navigation.search),
   // The palette navigates through the router; its own suite proves where.
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, replace }),
 }));
 // The avatar menu's theme and text-size switchers need the root layout's providers;
 // their own suites prove them. Here they only have to be in the menu.
@@ -1038,6 +1039,26 @@ describe('Shell', () => {
         ],
         true,
       ],
+    });
+  });
+
+  // Last: it leaves the shared cache without the drive every other test is on.
+  test('losing the open drive leaves it', async () => {
+    // The server's list no longer has the drive, and asked for it by name it refuses.
+    const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      String(input).includes('/api/drives/drive-1')
+        ? Response.json({ error: 'Access denied' }, { status: 403 })
+        : Response.json(initialDrives.filter((drive) => drive.id !== 'drive-1')));
+    navigate('/drive-1/members');
+    const joined = realtime.live().flatMap((socket) => socket.emitted).some(([event, id]) => event === 'join_drive' && id === 'drive-1');
+    realtime.emit('access_revoked', { room: 'drive:drive-1', reason: 'member_removed', metadata: { driveId: 'drive-1' } });
+    await act(() => vi.waitFor(() => expect(replace).toHaveBeenCalled()));
+    fetching.mockRestore();
+    assert({
+      given: 'a drive tool open when realtime says the viewer was removed from the drive',
+      should: 'have joined the drive’s room to hear it, and go to the Home drive, which keeps the shell and its messages up',
+      actual: [joined, replace.mock.calls],
+      expected: [true, [['/home-1?scope=all']]],
     });
   });
 });

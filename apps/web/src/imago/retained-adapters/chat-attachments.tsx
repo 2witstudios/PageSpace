@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, type ReactNode } from 'react';
-import { useImageAttachments } from '@/lib/ai/shared/hooks/useImageAttachments';
+import { useImageAttachments } from '@/imago/retained/lib/ai/shared/hooks/useImageAttachments';
 
 type Attachments = ReturnType<typeof useImageAttachments>;
 const ChatAttachments = createContext<Attachments | null>(null);

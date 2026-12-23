@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { skillSupportedByTools, togglePin, toggleSkill } from '../AgentSkillsCard';
+import { skillSupportedByTools, togglePin, toggleSkill, unavailableSkills } from '../AgentSkillsCard';
 
 describe('skillSupportedByTools', () => {
   it('given a skill with no required tools, should be supported', () => {
@@ -37,5 +37,17 @@ describe('toggleSkill', () => {
 
   it('given an unticked pinned skill, should drop its pin too', () => {
     expect(toggleSkill(['a', 'b'], ['b'], 'b', false)).toEqual({ enabledSkills: ['a'], pinnedSkills: [] });
+  });
+});
+
+describe('unavailableSkills', () => {
+  const available = [{ name: 'a' }];
+
+  it('given saved names with no skill behind them, should list each once', () => {
+    expect(unavailableSkills(available, ['a', 'gone', 'old'], ['gone'])).toEqual(['gone', 'old']);
+  });
+
+  it('given no limit and only available pins, should list nothing', () => {
+    expect(unavailableSkills(available, null, ['a'])).toEqual([]);
   });
 });

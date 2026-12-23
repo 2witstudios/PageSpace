@@ -5,6 +5,7 @@ import useSWR from 'swr';
 import { edgeOf, renderErrorState, renderLoadingState } from '../../frame/edge-state/edge-state.render';
 import { PAGE_NOT_FOUND, renderNotFound } from '../../frame/not-found/not-found.render';
 import { getUiState } from '../../store/store';
+import { RecordPageView } from '../page-view/record-page-view';
 import { isEditingDocument } from '../files-plugin/files-plugin';
 
 /** The SWR key of a page as GET /api/pages/[pageId] answers it. */
@@ -74,5 +75,10 @@ export function PageObject({ driveId, pageId, children }: PageObjectProps) {
     });
   }
   if (edge === 'error') return renderErrorState({ title: 'Could not load this page', retry: () => void mutate() });
-  return children;
+  return (
+    <>
+      <RecordPageView driveId={driveId} pageId={pageId} />
+      {children}
+    </>
+  );
 }

@@ -12,7 +12,7 @@ import { EnvApprovalCard } from '../env-approval/EnvApprovalCard';
 import { AskUserQuestionCard } from '../ask-user/AskUserQuestionCard';
 import { TaskRenderer } from './TaskRenderer';
 import { GeneratedImageRenderer } from './GeneratedImageRenderer';
-import { TASK_TOOL_NAMES } from '@/components/ai/shared/chat/useAggregatedTasks';
+import { TASK_TOOL_NAMES } from '../useAggregatedTasks';
 import { renderToolContent } from './registry';
 import { dispatchToolCall, resolveIntegrationToolLabel } from './tool-call-dispatch';
 import { TOOL_NAME_MAP, describeToolCall, formatToolName } from '@/imago/retained/lib/ai/tools/tool-labels';

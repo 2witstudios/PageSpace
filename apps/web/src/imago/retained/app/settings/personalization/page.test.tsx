@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { SWRConfig } from 'swr';
 import PersonalizationSettingsPage from './page';
 import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
-import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
+import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
 
 const pushMock = vi.fn();
 

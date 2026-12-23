@@ -4,7 +4,7 @@ import { ListOrdered, X } from 'lucide-react';
 import type { UIMessage } from 'ai';
 import { Button } from '@/imago/retained/components/ui/button';
 import { cn } from '@/imago/retained/lib/utils';
-import { MAX_QUEUED_SENDS } from '@/stores/conversationMessages/applyQueuedSends';
+import { MAX_QUEUED_SENDS } from '@/imago/retained/stores/conversationMessages/applyQueuedSends';
 
 export interface QueueTrayProps {
   /** Queued messages in dispatch order (FIFO) — the same list the drain shifts from. */

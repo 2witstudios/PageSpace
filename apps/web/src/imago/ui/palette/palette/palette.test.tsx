@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import { assert } from 'riteway/vitest';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import type { DriveSummary } from '../../frame/drives/drives';
@@ -210,6 +211,7 @@ describe('CommandPalette', () => {
     const rows = options(container).map((option) => option.text);
     const placeholder = field(container)?.placeholder;
     press(field(container) as HTMLInputElement, 'ArrowDown');
+    useRetainedChatSelection.getState().select({ sessionId: null, conversationId: 'past', agentId: null, driveId: null, isReadOnly: false });
     press(field(container) as HTMLInputElement, 'Enter');
 
     assert({
@@ -223,8 +225,10 @@ describe('CommandPalette', () => {
         placeholder,
         pushed: router.pushed,
         agent: getUiState().resources.chatAgent,
+        overriding: useRetainedChatSelection.getState().selection,
       },
       expected: {
+        overriding: null,
         ticked: 'true',
         asked: [
           '/api/mentions/search?q=road&types=page%2Cuser&driveId=d-1',

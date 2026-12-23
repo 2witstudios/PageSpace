@@ -16,7 +16,7 @@ import {
   SelectValue,
 } from '@/imago/retained/components/ui/select';
 import { cn } from '@/imago/retained/lib/utils';
-import { useDeviceTier } from '@/hooks/useDeviceTier';
+import { useDeviceTier } from '@/imago/retained/hooks/useDeviceTier';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { useCalendarFilterStore } from '@/imago/retained/stores/useCalendarFilterStore';
@@ -36,7 +36,7 @@ import {
   EventColorConfig,
   RecurrenceRule,
   getDriveCalendarColor,
-} from '@/components/calendar/calendar-types';
+} from './calendar-types';
 import { useAuthStore } from '@/imago/retained/stores/useAuthStore';
 import { EventPopover } from '@/imago/ui/tools/calendar/event-popover';
 import { defaultNewEventRange } from '@/imago/ui/tools/calendar/calendar-state';

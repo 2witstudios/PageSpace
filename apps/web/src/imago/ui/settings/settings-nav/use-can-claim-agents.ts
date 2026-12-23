@@ -1,5 +1,5 @@
 import useSWR from 'swr';
-import { isOnPrem } from '@/lib/deployment-mode';
+import { isOnPrem } from '@/imago/retained/lib/deployment-mode';
 
 /** The signed-in account, with its accountType. */
 export const SESSION_ACCOUNT = '/api/auth/me';

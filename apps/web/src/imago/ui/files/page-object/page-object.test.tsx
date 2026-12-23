@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { click, mount, unmountAll } from '../../test-support/dom';
 import { fakeWeb, type FakeRoute } from '../../test-support/fake-web';
+import useSWR from 'swr';
 import { PageObject, pageEdgeOf } from './page-object';
+import { RECENTS } from '../recents/recents';
 
 afterEach(unmountAll);
 
 const PAGE = 'GET /api/pages/p1';
+const VIEW = 'POST /api/pages/p1/view';
 
 const page = (overrides: Record<string, unknown> = {}): FakeRoute => () =>
   Response.json({ id: 'p1', title: 'Notes', type: 'DOCUMENT', driveId: 'd1', isTrashed: false, ...overrides });
@@ -44,6 +47,137 @@ describe('PageObject', () => {
       should: 'show the object’s content and no edge state',
       actual: [container.querySelector('[data-not-found], [data-error]'), container.textContent],
       expected: [null, 'the page'],
+    });
+  });
+
+  test('the view of an opened page (IMX-3.20)', async () => {
+    const TREE = '/api/drives/d1/pages';
+    const tree = [{ id: 'folder', hasChanges: true, children: [{ id: 'p1', hasChanges: true, children: [] }] }];
+    let recents = 0;
+    let dots: unknown;
+    const Sidebar = () => {
+      useSWR(RECENTS);
+      const { data } = useSWR<typeof tree>(TREE);
+      dots = data?.map((node) => [node.hasChanges, node.children[0].hasChanges]);
+      return null;
+    };
+    const web = fakeWeb({
+      [PAGE]: page(),
+      [VIEW]: () => Response.json({ success: true }),
+      [`GET ${RECENTS}`]: () => { recents += 1; return Response.json({ recents: [] }); },
+      [`GET ${TREE}`]: () => Response.json(tree),
+    });
+
+    mount(<ImagoSWRProvider client={web.client}><Sidebar /><PageObject driveId="d1" pageId="p1"><p>the page</p></PageObject></ImagoSWRProvider>);
+    await settle(() => {
+      if (recents < 2) throw new Error('Recents not read again');
+    });
+    assert({
+      given: 'a changed page opened with the sidebar showing',
+      should: 'record one view, read Recents again and clear that page’s dot alone',
+      actual: [web.writes().map(({ method, url }) => `${method} ${url}`), dots],
+      expected: [[VIEW], [[true, false]]],
+    });
+  });
+
+  describe('a tree still being read when the view is recorded (IMX-3.20)', () => {
+    const TREE = '/api/drives/d1/pages';
+    type Row = { readonly id: string; readonly hasChanges: boolean };
+
+    /** A server whose tree answers what it knew when asked, `held` until released. */
+    const slowTree = () => {
+      let viewed = false;
+      let recents = 0;
+      let release = (): void => {};
+      const state = { ids: ['p1'], hold: false };
+      const web = fakeWeb({
+        [PAGE]: page(),
+        [VIEW]: () => { viewed = true; return Response.json({ success: true }); },
+        [`GET ${RECENTS}`]: () => { recents += 1; return Response.json({ recents: [] }); },
+        [`GET ${TREE}`]: async () => {
+          const rows: Row[] = state.ids.map((id) => ({ id, hasChanges: id === 'p1' && !viewed }));
+          if (state.hold) {
+            state.hold = false;
+            await new Promise<void>((resolve) => { release = resolve; });
+          }
+          return Response.json(rows);
+        },
+      });
+      return { web, state, release: () => release(), recents: () => recents };
+    };
+
+    const mountTree = (web: ReturnType<typeof fakeWeb>) => {
+      const seen: { rows?: Row[]; reread?: () => void; open?: () => void } = {};
+      const App = ({ opened }: { readonly opened: boolean }) => {
+        const [open, setOpen] = useState(opened);
+        useSWR(RECENTS);
+        const { data, mutate } = useSWR<Row[]>(TREE);
+        seen.rows = data;
+        seen.reread = () => void mutate();
+        seen.open = () => setOpen(true);
+        return open ? <PageObject driveId="d1" pageId="p1"><p>the page</p></PageObject> : null;
+      };
+      return { seen, show: (opened: boolean) => mount(<ImagoSWRProvider client={web.client}><App opened={opened} /></ImagoSWRProvider>) };
+    };
+
+    const viewRecorded = (server: ReturnType<typeof slowTree>) => settle(() => {
+      if (server.recents() < 2) throw new Error('view not recorded');
+    });
+    const quiet = () => act(() => new Promise<void>((resolve) => { setTimeout(resolve, 30); }));
+
+    test('its first read', async () => {
+      const server = slowTree();
+      server.state.hold = true;
+      const { seen, show: showTree } = mountTree(server.web);
+      showTree(true);
+      await viewRecorded(server);
+      server.release();
+      await quiet();
+      assert({
+        given: 'a changed page opened on a reload, its view recorded before the slow tree arrives',
+        should: 'show the tree without that page’s dot',
+        actual: seen.rows,
+        expected: [{ id: 'p1', hasChanges: false }],
+      });
+    });
+
+    test('a read again after someone adds a page', async () => {
+      const server = slowTree();
+      const { seen, show: showTree } = mountTree(server.web);
+      showTree(false);
+      await settle(() => {
+        if (seen.rows === undefined) throw new Error('no tree');
+      });
+      server.state.ids = ['p1', 'new'];
+      server.state.hold = true;
+      act(() => seen.reread?.());
+      act(() => seen.open?.());
+      await viewRecorded(server);
+      server.release();
+      await quiet();
+      assert({
+        given: 'a page opened while the tree is being read again for a new page',
+        should: 'show the new page and clear the opened one’s dot',
+        actual: seen.rows,
+        expected: [{ id: 'p1', hasChanges: false }, { id: 'new', hasChanges: false }],
+      });
+    });
+  });
+
+  test('a page that is not shown, or whose view is refused', async () => {
+    const refused = show({ [PAGE]: page({ isTrashed: true }), [VIEW]: () => Response.json({ success: true }) });
+    await settle(() => {
+      if (!refused.container.querySelector('[data-not-found]')) throw new Error('not yet');
+    });
+    const failed = show({ [PAGE]: page(), [VIEW]: () => Response.json({ error: 'Failed' }, { status: 500 }) });
+    await settle(() => {
+      if (failed.web.writes().length === 0) throw new Error('not yet');
+    });
+    assert({
+      given: 'a trashed page, then a view the server could not record',
+      should: 'record nothing for the first, and still show the second',
+      actual: [refused.web.writes().length, failed.container.textContent],
+      expected: [0, 'the page'],
     });
   });
 

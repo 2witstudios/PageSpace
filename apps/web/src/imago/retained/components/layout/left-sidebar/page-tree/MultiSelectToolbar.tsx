@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { useMultiSelectStore } from "@/stores/useMultiSelectStore";
+import { useMultiSelectStore } from "@/imago/retained/stores/useMultiSelectStore";
 import { MovePageDialog } from "@/imago/retained/components/dialogs/MovePageDialog";
 import { CopyPageDialog } from "@/imago/retained/components/dialogs/CopyPageDialog";
 import { MultiSelectToolbar as SelectionToolbar } from "@/imago/ui/files/multi-select/multi-select-toolbar";

@@ -15,7 +15,7 @@ import { ORG_HUB_ICONS } from '@/imago/retained/components/orgs/org-hub-icons';
 import { SettingsRow } from '@/imago/retained/app/settings/SettingsRow';
 import { orgHubSections, type OrgHubRow } from '@/imago/retained/lib/orgs/org-hub';
 import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { formatOrgShortDate } from '@/lib/orgs/org-format';
+import { formatOrgShortDate } from '@/imago/retained/lib/orgs/org-format';
 import { orgRoleAtLeast } from '@pagespace/lib/organizations/org-roles';
 
 function HubRow({ row, index, onAction }: { row: OrgHubRow; index: number; onAction: (action: 'leave') => void }) {

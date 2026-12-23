@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import useSWR from 'swr';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 
 export interface Device {
   id: string;

@@ -28,7 +28,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/imago/retained/components/ui/sheet';
-import { isToday } from '@/components/calendar/calendar-types';
+import { isToday } from './calendar-types';
 
 interface MobileMonthPickerProps {
   isOpen: boolean;

@@ -22,9 +22,9 @@ import {
   type SessionState,
 } from '@/imago/retained/lib/ai/realtime/session-state';
 import { toast } from 'sonner';
-import { chainDelayMs } from '@/lib/ai/realtime/chain-schedule';
-import { spendFallbackNoticeText } from '@/lib/ai/shared/spend-fallback-notice';
-import { decideBind, type VoiceTarget } from '@/lib/ai/realtime/voice-target';
+import { chainDelayMs } from '@/imago/retained/lib/ai/realtime/chain-schedule';
+import { spendFallbackNoticeText } from '@/imago/retained/lib/ai/shared/spend-fallback-notice';
+import { decideBind, type VoiceTarget } from '@/imago/retained/lib/ai/realtime/voice-target';
 import type { VoiceLocationContext } from '@pagespace/lib/realtime/voice-bridge-contract';
 
 /**

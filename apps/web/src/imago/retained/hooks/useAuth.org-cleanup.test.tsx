@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { useAuth } from './useAuth';
-import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
+import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), endSession: vi.fn(), reset: vi.fn() }));
 vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: mocks.push, replace: vi.fn() }) }));
@@ -13,9 +13,9 @@ vi.mock('@/imago/retained/stores/useAuthStore', () => {
 vi.mock('./useTokenRefresh', () => ({ useTokenRefresh: () => ({ refreshToken: vi.fn(), startTokenRefresh: vi.fn(), stopTokenRefresh: vi.fn() }) }));
 vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ post: vi.fn(), clearSessionCache: vi.fn() }));
 vi.mock('@/imago/retained/lib/auth/platform-storage', () => ({ getPlatformStorage: () => ({ platform: 'web', getStoredSession: async () => null }) }));
-vi.mock('@/lib/capacitor-bridge', () => ({ hasNativeCapability: () => false }));
+vi.mock('@/imago/retained/lib/capacitor-bridge', () => ({ hasNativeCapability: () => false }));
 vi.mock('@/imago/retained/lib/analytics', () => ({ getOrCreateDeviceId: vi.fn(), getDeviceName: vi.fn() }));
-vi.mock('@/stores/useTabsStore', () => ({ useTabsStore: { setState: vi.fn() } }));
+vi.mock('@/imago/retained/stores/useTabsStore', () => ({ useTabsStore: { setState: vi.fn() } }));
 vi.mock('@/imago/retained/hooks/useDrive', () => ({ useDriveStore: { getState: () => ({ reset: mocks.reset }) } }));
 vi.mock('@/imago/retained/stores/useHotkeyStore', () => ({ useHotkeyStore: { getState: () => ({ reset: mocks.reset }) } }));
 vi.mock('swr', () => ({ mutate: vi.fn() }));

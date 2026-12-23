@@ -1,12 +1,12 @@
 'use client';
 
 import { useCapacitor } from './useCapacitor';
-import { isBillingEnabled } from '@/lib/deployment-mode';
-import { isNativePluginAvailable } from '@/lib/capacitor-bridge';
-import { PAGESPACE_STORE_PLUGIN } from '@/lib/iap/apple-store-core';
-import { resolveBillingChannel, type BillingChannel } from '@/lib/billing/billing-visibility';
+import { isBillingEnabled } from '@/imago/retained/lib/deployment-mode';
+import { isNativePluginAvailable } from '@/imago/retained/lib/capacitor-bridge';
+import { PAGESPACE_STORE_PLUGIN } from '@/imago/retained/lib/iap/apple-store-core';
+import { resolveBillingChannel, type BillingChannel } from '@/imago/retained/lib/billing/billing-visibility';
 
-export { resolveBillingChannel, type BillingChannel } from '@/lib/billing/billing-visibility';
+export { resolveBillingChannel, type BillingChannel } from '@/imago/retained/lib/billing/billing-visibility';
 
 /**
  * Mirror of apps/web's `BillingVisibility` (same fields, same meaning).

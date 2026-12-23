@@ -17,18 +17,21 @@ import { ProviderModelControls } from '../chat/input/ProviderModelControls';
 import { getRoleColorClasses } from '@/imago/retained/lib/utils';
 import { AgentDrivesCard } from './AgentDrivesCard';
 import { SANDBOX_TOOL_NAMES } from '@/imago/retained/lib/ai/core/tool-filtering';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { imagoPageIdOf } from '@/imago/ui/chat/chat-agents/chat-agents';
+import { useImagoAgents } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { useAgentMembership } from '@/imago/retained/lib/ai/shared/hooks/useAgentMembership';
 import { useDriveEnvs } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
 import { AgentIntegrationsPanel } from './AgentIntegrationsPanel';
 import { AgentDreamsPanel, fetchAgentDreams } from './AgentDreamsPanel';
 import { AgentAccountsPanel } from '@/imago/retained/components/agent-accounts/AgentAccountsPanel';
 import { AgentScheduledPanel } from './AgentScheduledPanel';
+import { AgentSkillsCard, type SelectableSkillOption } from './AgentSkillsCard';
 import {
   AgentSettingsMenu,
   type AgentSettingsCategory,
   type AgentSettingsMenuItem,
-} from '@/components/ai/page-agents/AgentSettingsMenu';
+} from './AgentSettingsMenu';
 
 interface AgentConfig {
   systemPrompt: string;
@@ -46,6 +49,10 @@ interface AgentConfig {
   sandboxEnabled?: boolean;
   defaultEnvId?: string | null;
   dreamEnabled?: boolean;
+  /** null = every skill the agent's tools support. */
+  enabledSkills?: string[] | null;
+  pinnedSkills?: string[];
+  availableSkills?: SelectableSkillOption[];
 }
 
 interface PageAgentSettingsTabProps {
@@ -139,6 +146,8 @@ interface FormData {
   sandboxEnabled: boolean;
   defaultEnvId: string | null;
   dreamEnabled: boolean;
+  enabledSkills: string[] | null;
+  pinnedSkills: string[];
 }
 
 /** The form values a saved config shows; provider and model fall back to the parent's selection. */
@@ -156,6 +165,8 @@ const formValuesFor = (config: AgentConfig, selectedProvider: string, selectedMo
   sandboxEnabled: config.sandboxEnabled ?? false,
   defaultEnvId: config.defaultEnvId ?? null,
   dreamEnabled: config.dreamEnabled ?? false,
+  enabledSkills: config.enabledSkills ?? null,
+  pinnedSkills: config.pinnedSkills ?? [],
 });
 
 const SETTINGS_ITEMS: AgentSettingsMenuItem[] = [
@@ -174,7 +185,7 @@ const SETTINGS_ITEMS: AgentSettingsMenuItem[] = [
   {
     key: 'tools',
     title: 'Tools',
-    description: 'Sandbox, default tools, and tool exposure',
+    description: 'Sandbox, default tools, skills, and tool exposure',
     icon: Wrench,
   },
   {
@@ -228,6 +239,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   // panes). A host with its own sub-nav passes `category` and this is unused.
   const [drilledCategory, setDrilledCategory] = useState<AgentSettingsCategory | null>(null);
   const isDrillIn = category === undefined;
+  const { agents: imagoAgents } = useImagoAgents();
   const activeCategory = isDrillIn ? drilledCategory : category;
   const settingsMenuRef = useRef<HTMLDivElement>(null);
   const isInitialCategoryRender = useRef(true);
@@ -284,6 +296,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       sandboxEnabled: config?.sandboxEnabled ?? false,
       defaultEnvId: config?.defaultEnvId ?? null,
       dreamEnabled: config?.dreamEnabled ?? false,
+      enabledSkills: config?.enabledSkills ?? null,
+      pinnedSkills: config?.pinnedSkills ?? [],
     }
   });
 
@@ -407,6 +421,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
       if (dirtyFields.sandboxEnabled) dirtyPatch.sandboxEnabled = data.sandboxEnabled;
       if (dirtyFields.defaultEnvId) dirtyPatch.defaultEnvId = data.defaultEnvId;
       if (dirtyFields.dreamEnabled) dirtyPatch.dreamEnabled = data.dreamEnabled;
+      if (dirtyFields.enabledSkills) dirtyPatch.enabledSkills = data.enabledSkills;
+      if (dirtyFields.pinnedSkills) dirtyPatch.pinnedSkills = data.pinnedSkills;
       const requestData = {
         ...dirtyPatch,
         ...(providerOrModelTouched && { aiProvider: resolvedProvider, aiModel: resolvedModel }),
@@ -546,6 +562,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
 
   // Watch enabledTools for the count display
   const enabledTools = watch('enabledTools', []);
+  const enabledSkills = watch('enabledSkills');
+  const pinnedSkills = watch('pinnedSkills', []);
 
   // The sandbox switch gates the sandbox tool families out of the Default
   // Tools list (the old machineAccess/MACHINE_TOOL_NAMES behaviour). The
@@ -1064,6 +1082,18 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
             </p>
           </CardContent>
         </Card>
+
+        {/* Skills: Imago always has every skill, so its own settings (a Console pane) offer no choice. */}
+        {imagoAgents !== undefined && imagoPageIdOf(imagoAgents) !== pageId && (
+          <AgentSkillsCard
+            availableSkills={config?.availableSkills ?? []}
+            enabledSkills={enabledSkills ?? null}
+            pinnedSkills={pinnedSkills ?? []}
+            enabledTools={enabledTools}
+            onEnabledSkillsChange={(next) => setValue('enabledSkills', next, { shouldDirty: true })}
+            onPinnedSkillsChange={(next) => setValue('pinnedSkills', next, { shouldDirty: true })}
+          />
+        )}
 
         {/* Tool Exposure Mode */}
         <Card>

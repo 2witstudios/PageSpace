@@ -1,8 +1,8 @@
 import React from 'react';
 
-import { TASK_TOOL_NAMES } from '@/components/ai/shared/chat/useAggregatedTasks';
+import { TASK_TOOL_NAMES } from '../useAggregatedTasks';
 import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/imago/retained/lib/ai/tools/env-approval-tools';
-import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
+import { ASK_USER_TOOL_NAME } from '@/imago/retained/lib/ai/tools/ask-user-tools';
 import { RichContentRenderer } from './RichContentRenderer';
 import { RichDiffRenderer, isCompactLineDiff } from './RichDiffRenderer';
 import { PageTreeRenderer, type TreeItem } from './PageTreeRenderer';
@@ -26,7 +26,7 @@ import { CalendarEventListRenderer } from './calendar/CalendarEventListRenderer'
 import { CalendarAvailabilityRenderer, type FreeSlot } from './calendar/CalendarAvailabilityRenderer';
 import { WorkflowListRenderer } from './workflow/WorkflowListRenderer';
 import { WorkflowCard, type WorkflowData } from './workflow/WorkflowCard';
-import { PlanBindingRenderer } from '@/components/ai/shared/chat/tool-calls/PlanBindingRenderer';
+import { PlanBindingRenderer } from './PlanBindingRenderer';
 import { NotifyUserRenderer } from './NotifyUserRenderer';
 
 /**

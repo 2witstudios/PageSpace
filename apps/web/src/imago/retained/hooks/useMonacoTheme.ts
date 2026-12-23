@@ -3,7 +3,7 @@
 import { useTheme } from '@/imago/retained-adapters/theme';
 import { useEffect, useState } from 'react';
 import type { Monaco } from '@monaco-editor/react';
-import { getCssVar, resolveColor, withAlpha, THEME_FALLBACK } from '@/lib/theme/css-color-resolution';
+import { getCssVar, resolveColor, withAlpha, THEME_FALLBACK } from '@/imago/retained/lib/theme/css-color-resolution';
 
 export function useMonacoTheme(monaco: Monaco | null): string {
   const { resolvedTheme } = useTheme();

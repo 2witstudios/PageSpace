@@ -1,6 +1,6 @@
 import type { UIMessage } from 'ai';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { isValidPartFrame } from '@/lib/ai/streams/isValidPartFrame';
+import { isValidPartFrame } from '@/imago/retained/lib/ai/streams/isValidPartFrame';
 
 type UIMessagePart = UIMessage['parts'][number];
 

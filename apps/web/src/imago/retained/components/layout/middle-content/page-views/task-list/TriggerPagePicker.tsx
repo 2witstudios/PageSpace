@@ -18,8 +18,8 @@ import {
 import { Button } from '@/imago/retained/components/ui/button';
 import { Badge } from '@/imago/retained/components/ui/badge';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { useDebounce } from '@/hooks/useDebounce';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useDebounce } from '@/imago/retained/hooks/useDebounce';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 import { cn } from '@/imago/retained/lib/utils';
 
 interface PageSuggestion {

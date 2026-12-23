@@ -6,12 +6,12 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from '@/components/ui/collapsible';
+} from '@/imago/retained/components/ui/collapsible';
 import { sanitizeHtmlAllowlist } from '@/imago/retained/components/ai/shared/chat/tool-calls/content-utils';
 import type {
   ConflictResolutionChoice,
   DocumentConflict,
-} from '@/lib/documents/conflict-resolution';
+} from '@/imago/retained/lib/documents/conflict-resolution';
 
 interface DocumentConflictBannerProps {
   conflict: DocumentConflict;

@@ -4,7 +4,7 @@ import { render, screen, waitFor, cleanup } from "@testing-library/react"
 import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch"
 import { PermissionsList } from "./PermissionsList"
 
-vi.mock("@/hooks/usePage", () => ({
+vi.mock("@/imago/retained/hooks/usePage", () => ({
   usePageStore: (selector: (state: { pageId: string }) => unknown) => selector({ pageId: "plan" }),
 }))
 

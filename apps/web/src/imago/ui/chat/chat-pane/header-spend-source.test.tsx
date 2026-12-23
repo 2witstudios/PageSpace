@@ -2,7 +2,7 @@
 import '@/imago/retained/test/setup';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { useSpendContextStore } from '@/stores/useSpendContextStore';
+import { useSpendContextStore } from '@/imago/retained/stores/useSpendContextStore';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 const api = vi.hoisted(() => ({ choose: vi.fn(), read: vi.fn(), unresolved: false, single: false, refused: false, missingDraft: false }));
 const options = [{ source: 'drive_wallet' as const, walletId: 'wallet', label: 'Product wallet', driveName: 'Product', orgName: 'Northwind', remainingCents: 900, remainingCredits: '900' }, { source: 'own_credits' as const, walletId: 'own', label: 'Your credits', driveName: null, orgName: null, remainingCents: 100, remainingCredits: '100' }];

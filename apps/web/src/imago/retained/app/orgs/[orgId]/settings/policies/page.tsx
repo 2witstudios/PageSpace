@@ -15,14 +15,14 @@ import { Input } from '@/imago/retained/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
 import { Switch } from '@/imago/retained/components/ui/switch';
 import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 import { OrgSettingsShell, PausedWhileUnpaid, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
 import { AI_PROVIDERS } from '@/imago/retained/lib/ai/core/ai-providers-config';
 import { ApiRequestError, fetchJSON } from '@/imago/retained/lib/auth/auth-fetch';
 import { isOrgKey, orgReadKeys, patchOrgPolicies } from '@/imago/retained/lib/orgs/org-api';
 import { orgErrorCode, orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { policyChangeAllowed } from '@/lib/orgs/org-lapse';
-import { allowlistLabel, policyChangeSummary, toggleAllowlist } from '@/lib/orgs/org-policies';
+import { policyChangeAllowed } from '@/imago/retained/lib/orgs/org-lapse';
+import { allowlistLabel, policyChangeSummary, toggleAllowlist } from '@/imago/retained/lib/orgs/org-policies';
 import { parseCreditsInput } from '@/imago/retained/lib/orgs/org-members';
 import { cn } from '@/imago/retained/lib/utils/index';
 

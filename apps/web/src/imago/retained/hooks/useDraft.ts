@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { mergeDrafts, shouldPersist } from '@/lib/draft/draft';
+import { mergeDrafts, shouldPersist } from '@/imago/retained/lib/draft/draft';
 import {
   readLocal,
   writeLocal,

@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { Download } from 'lucide-react';
 import { SaveStatusIndicator } from '@/imago/retained/components/layout/middle-content/content-header/SaveStatusIndicator';
 import { Button } from '@/imago/retained/components/ui/button';
-import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import type { TreePage } from '@/imago/retained/hooks/usePageTree';
 

@@ -19,7 +19,7 @@ import '@/imago/retained/test/setup';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import type { UIMessage } from 'ai';
-import type { AgentInfo } from '@/types/agent';
+import type { AgentInfo } from '@/imago/retained/types/agent';
 
 const { mockFetchWithAuth } = vi.hoisted(() => ({
   mockFetchWithAuth: vi.fn(),
@@ -83,7 +83,7 @@ const activeStream = vi.hoisted(() => ({
     startedAt?: string;
   }>,
 }));
-vi.mock('@/hooks/useActiveStream', () => ({
+vi.mock('@/imago/retained/hooks/useActiveStream', () => ({
   useActiveStream: () => ({ streams: activeStream.remoteStreams }),
   useConversationActiveStream: () => undefined,
   getActiveStreamById: () => undefined,
@@ -107,7 +107,7 @@ vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoPageId: 
 import { useDesktopMcpStore } from '@/imago/lib/native/desktop/desktop-mcp';
 import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
-import { usePendingStreamsStore } from '@/stores/usePendingStreamsStore';
+import { usePendingStreamsStore } from '@/imago/retained/stores/usePendingStreamsStore';
 import { useAgentSessionChat } from '../useAgentSessionChat';
 
 function agentFixture(id: string): AgentInfo {

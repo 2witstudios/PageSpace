@@ -54,6 +54,8 @@ interface DriveMember {
 interface DriveMembersProps {
   driveId: string;
   driveKind?: string | null;
+  /** Changes when the members should be read again without an event to say so. */
+  refreshKey?: number;
 }
 
 interface DriveMemberSocketEvent {
@@ -74,7 +76,7 @@ const DRIVE_MEMBER_EVENTS = [
   'drive:member_role_changed',
 ] as const;
 
-export function DriveMembers({ driveId, driveKind }: DriveMembersProps) {
+export function DriveMembers({ driveId, driveKind, refreshKey }: DriveMembersProps) {
   const isHome = isHomeDrive({ kind: driveKind });
   const driveOrgId = useDriveStore(state => state.drives.find(drive => drive.id === driveId)?.orgId ?? null);
   const lapsed = useOrgLapsed(driveOrgId);
@@ -137,7 +139,7 @@ export function DriveMembers({ driveId, driveKind }: DriveMembersProps) {
 
   useEffect(() => {
     fetchMembers();
-  }, [fetchMembers]);
+  }, [fetchMembers, refreshKey]);
 
   useEffect(() => {
     if (!socket) return;

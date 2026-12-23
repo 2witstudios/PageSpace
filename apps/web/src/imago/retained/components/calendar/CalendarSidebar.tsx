@@ -2,7 +2,7 @@
 
 import { Bot, User } from 'lucide-react';
 import { cn } from '@/imago/retained/lib/utils';
-import type { EventColorConfig } from '@/components/calendar/calendar-types';
+import type { EventColorConfig } from './calendar-types';
 
 interface CalendarEntry {
   key: string;

@@ -17,7 +17,7 @@ import {
   noMatchesCopy,
   COMMANDS_LOAD_ERROR,
   COMMANDS_SETTINGS_ROUTE,
-} from '@/lib/commands/command-picker-core';
+} from '@/imago/retained/lib/commands/command-picker-core';
 import type { CommandScope } from '@pagespace/lib/commands/command-core';
 
 // Compact badge style mirroring the mention picker's group badge, with a

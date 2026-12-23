@@ -9,11 +9,11 @@ import { Button } from '@/imago/retained/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
 import { Input } from '@/imago/retained/components/ui/input';
 import { Label } from '@/imago/retained/components/ui/label';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 import { clearOrgSeatCap, setOrgSeatCap, type OrgMember, type OrgSeatCapView } from '@/imago/retained/lib/orgs/org-api';
 import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
 import { parseCreditsInput } from '@/imago/retained/lib/orgs/org-members';
-import { seatCapChangeAllowed } from '@/lib/orgs/org-lapse';
+import { seatCapChangeAllowed } from '@/imago/retained/lib/orgs/org-lapse';
 import { OrgRoleBadge } from './OrgBadge';
 import { PausedWhileUnpaid } from './OrgSettingsShell';
 

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { toast } from 'sonner';
-import { useMCPStore } from '@/stores/useMCPStore';
+import { useMCPStore } from '@/imago/retained/stores/useMCPStore';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 

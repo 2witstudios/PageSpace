@@ -15,8 +15,8 @@ import { StripeProvider } from '@/imago/retained/components/billing/StripeProvid
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { useMyOrgs } from '@/imago/retained/hooks/useOrgs';
-import { useEditingStore } from '@/stores/useEditingStore';
-import { isBillingEnabled } from '@/lib/deployment-mode';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { isBillingEnabled } from '@/imago/retained/lib/deployment-mode';
 import { toast } from 'sonner';
 import {
   postOrganization,
@@ -38,7 +38,7 @@ import {
   parseInviteEmails,
 } from '@/imago/retained/lib/orgs/create-org-flow';
 import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { isValidOrgSlug, slugFromOrgName } from '@/lib/orgs/org-slug';
+import { isValidOrgSlug, slugFromOrgName } from '@/imago/retained/lib/orgs/org-slug';
 import { OrgPaymentForm } from './OrgPaymentForm';
 
 const EDITING_ID = 'create-organization';

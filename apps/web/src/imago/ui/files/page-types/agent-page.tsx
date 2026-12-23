@@ -7,16 +7,19 @@ import { toast } from 'sonner';
 import Link from '@/imago/retained-adapters/link';
 import { RetainedChat } from '@/imago/retained-adapters/retained-chat';
 import { IsolatedChatComposer } from '@/imago/retained-adapters/chat-draft';
-import type { AgentSettingsCategory, AgentSettingsMenuItem } from '@/components/ai/page-agents/AgentSettingsMenu';
+import type { AgentSettingsCategory, AgentSettingsMenuItem } from '@/imago/retained/components/ai/page-agents/AgentSettingsMenu';
 import { AgentSettings } from '@/imago/retained-adapters/agent-settings';
 import PageAgentHistoryTab from '@/imago/retained/components/ai/page-agents/PageAgentHistoryTab';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { buildAgentSelectionUrl } from '@/lib/agents/agent-selection';
+import { buildAgentSelectionUrl } from '@/imago/retained/lib/agents/agent-selection';
 import { useAgentConversations, useImagoAgents } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { imagoPageIdOf } from '@/imago/ui/chat/chat-agents/chat-agents';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import { SettingsSubnav } from '@/imago/ui/files/settings-subnav/settings-subnav';
-import { useScrollToMessage } from '@/hooks/useScrollToMessage';
+import { conversationRoom } from '@pagespace/lib/realtime/rooms';
+import type { AccessRevokedPayload } from '@pagespace/lib/realtime/kick-client';
+import { useSocketEvent } from '@/imago/realtime/realtime-provider';
+import { useScrollToMessage } from '@/imago/retained/hooks/useScrollToMessage';
 import type { PageTypeProps } from './shared';
 import { ChipsRow } from '@/imago/ui/chat/chips-row/chips-row';
 
@@ -43,7 +46,7 @@ const CATEGORY_PARAM = 'category';
 const AGENT_SETTINGS_ITEMS: readonly AgentSettingsMenuItem[] = [
   { key: 'behavior', title: 'Behavior', description: 'Model, instructions, identity, workspace context', icon: Bot },
   { key: 'access', title: 'Access', description: 'Drive membership and reachable drives', icon: Shield },
-  { key: 'tools', title: 'Tools', description: 'Sandbox, default tools, exposure', icon: Wrench },
+  { key: 'tools', title: 'Tools', description: 'Sandbox, default tools, skills, exposure', icon: Wrench },
   { key: 'integrations', title: 'Integrations', description: 'Integration tools and webhooks', icon: Cable },
   { key: 'accounts', title: 'Accounts', description: 'API keys it can use unseen', icon: KeyRound },
   { key: 'scheduled', title: 'Scheduled', description: 'Wakeups and watches it set for you', icon: AlarmClock },
@@ -258,6 +261,14 @@ export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
     },
     [select],
   );
+
+  // The shell says so and clears its messages; the page stops showing it.
+  useSocketEvent('access_revoked', (payload: Partial<AccessRevokedPayload> | null) => {
+    if (conversationId === null || payload?.reason !== 'conversation_unshared') return;
+    if (payload.room !== conversationRoom(conversationId)) return;
+    setConversationId(null);
+    setChatKey((key) => key + 1);
+  });
 
   const deleted = useCallback((id: string) => {
     setConversationId((current) => (current === id ? null : current));

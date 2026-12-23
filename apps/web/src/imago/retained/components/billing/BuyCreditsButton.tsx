@@ -32,7 +32,7 @@ const TOPUP_MAX_CENTS = centsFromCredits(CREDIT_TOPUP_MAX_CREDITS);
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
 import { useAppleProducts } from '@/imago/retained/hooks/useAppleProducts';
-import { purchaseResultMessage } from '@/lib/iap/apple-store-core';
+import { purchaseResultMessage } from '@/imago/retained/lib/iap/apple-store-core';
 
 interface BuyCreditsButtonProps {
   /** Visual variant for the trigger button. */

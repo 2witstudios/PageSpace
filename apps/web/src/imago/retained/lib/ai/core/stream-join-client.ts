@@ -1,5 +1,5 @@
 import type { UIMessage, UIMessageChunk } from 'ai';
-import { createPartsFolder } from '@/lib/ai/streams/foldChunksToParts';
+import { createPartsFolder } from '@/imago/retained/lib/ai/streams/foldChunksToParts';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 
 type UIMessagePart = UIMessage['parts'][number];

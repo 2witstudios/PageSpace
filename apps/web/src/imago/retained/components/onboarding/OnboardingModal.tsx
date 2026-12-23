@@ -7,20 +7,20 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/imago/r
 import { Button } from '@/imago/retained/components/ui/button';
 import { Textarea } from '@/imago/retained/components/ui/textarea';
 import { cn } from '@/imago/retained/lib/utils/index';
-import { isOnPrem } from '@/lib/deployment-mode';
+import { isOnPrem } from '@/imago/retained/lib/deployment-mode';
 import {
   SCALE_CONTENT,
   SCALE_OPTIONS,
   UNSURE_PROMPT,
   getExamples,
   getScaleLabel,
-} from '@/components/onboarding/onboarding-content';
+} from './onboarding-content';
 import {
   STEP_COUNT,
   canAdvance,
   initialOnboardingState,
   onboardingReducer,
-} from '@/components/onboarding/onboarding-state';
+} from './onboarding-state';
 
 interface OnboardingModalProps {
   open: boolean;

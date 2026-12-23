@@ -7,7 +7,7 @@ import { Checkbox } from '@/imago/retained/components/ui/checkbox';
 import { Label } from '@/imago/retained/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
 import { post } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 import { CopyValueButton } from './CopyValueButton';
 
 interface RotateResponse {

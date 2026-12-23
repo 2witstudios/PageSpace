@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { getDriveCalendarColor } from '@/components/calendar/calendar-types';
+import { getDriveCalendarColor } from '@/imago/retained/components/calendar/calendar-types';
 import { userCalendars } from './user-calendars';
 
 describe('userCalendars()', () => {

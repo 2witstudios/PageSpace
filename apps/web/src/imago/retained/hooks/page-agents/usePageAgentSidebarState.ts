@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { createId } from '@paralleldrive/cuid2';
 import { toast } from 'sonner';
-import { AgentInfo, isValidAgentInfo } from '@/types/agent';
+import { AgentInfo, isValidAgentInfo } from '@/imago/retained/types/agent';
 import {
   createAgentConversation,
   fetchMostRecentAgentConversation,

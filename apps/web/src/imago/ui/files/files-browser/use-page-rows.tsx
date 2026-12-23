@@ -12,7 +12,7 @@ import { CopyPageDialog } from '@/imago/retained/components/dialogs/CopyPageDial
 import { DeletePageDialog } from '@/imago/retained/components/dialogs/DeletePageDialog';
 import { MovePageDialog } from '@/imago/retained/components/dialogs/MovePageDialog';
 import { RenameDialog } from '@/imago/retained/components/dialogs/RenameDialog';
-import type { SelectedPageInfo } from '@/stores/useMultiSelectStore';
+import type { SelectedPageInfo } from '@/imago/retained/stores/useMultiSelectStore';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import type { FileNode } from '../file-model/file-node';
 import { MultiSelectToolbar } from '../multi-select/multi-select-toolbar';

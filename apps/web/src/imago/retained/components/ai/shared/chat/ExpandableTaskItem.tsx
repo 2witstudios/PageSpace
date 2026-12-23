@@ -8,17 +8,17 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from '@/components/ui/collapsible';
+} from '@/imago/retained/components/ui/collapsible';
 import { cn } from '@/imago/retained/lib/utils';
 import Link from '@/imago/retained-adapters/link';
 import { patch } from '@/imago/retained/lib/auth/auth-fetch';
 import { toast } from 'sonner';
-import { formatDueDate, getTaskStatusIcon } from '@/components/ai/shared/chat/task-utils';
+import { formatDueDate, getTaskStatusIcon } from './task-utils';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { AssigneeSelect } from '@/imago/retained/components/layout/middle-content/page-views/task-list/AssigneeSelect';
 import { DueDatePicker } from '@/imago/retained/components/layout/middle-content/page-views/task-list/DueDatePicker';
 import { PrioritySelect } from '@/imago/retained/components/layout/middle-content/page-views/task-list/PrioritySelect';
-import type { Task } from '@/components/ai/shared/chat/useAggregatedTasks';
+import type { Task } from './useAggregatedTasks';
 
 interface ExpandableTaskItemProps {
   task: Task;

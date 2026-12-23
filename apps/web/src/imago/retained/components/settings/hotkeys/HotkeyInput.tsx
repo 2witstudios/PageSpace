@@ -8,8 +8,8 @@ import {
   formatBindingForDisplay,
   hasModifier,
   resolveEventKey,
-} from '@/lib/hotkeys/binding';
-import { useIsMac } from '@/hooks/useIsMac';
+} from '@/imago/retained/lib/hotkeys/binding';
+import { useIsMac } from '@/imago/retained/hooks/useIsMac';
 
 interface HotkeyInputProps {
   initialValue: string;

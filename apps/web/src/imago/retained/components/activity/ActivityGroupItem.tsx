@@ -10,7 +10,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from '@/components/ui/collapsible';
+} from '@/imago/retained/components/ui/collapsible';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,7 +22,7 @@ import { ActivityItem, type RollbackContext } from './ActivityItem';
 import { getInitials } from './utils';
 import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
 import type { ActivityGroup, ActivityGroupType } from './types';
-import type { ActivityActionResult } from '@/types/activity-actions';
+import type { ActivityActionResult } from '@/imago/retained/types/activity-actions';
 
 interface ActivityGroupItemProps {
   group: ActivityGroup;

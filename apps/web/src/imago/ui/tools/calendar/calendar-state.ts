@@ -11,7 +11,7 @@ import {
   subMonths,
   subWeeks,
 } from 'date-fns';
-import type { CalendarViewMode } from '@/components/calendar/calendar-types';
+import type { CalendarViewMode } from '@/imago/retained/components/calendar/calendar-types';
 
 /** The calendar's address: what the pane and the middle share, kept in the URL so reload keeps it. */
 export type CalendarState = {

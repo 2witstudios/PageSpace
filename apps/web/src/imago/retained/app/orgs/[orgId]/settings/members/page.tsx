@@ -43,7 +43,7 @@ import {
   type OrgSeatCapsRead,
 } from '@/imago/retained/lib/orgs/org-api';
 import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { roleChangeAllowed } from '@/lib/orgs/org-lapse';
+import { roleChangeAllowed } from '@/imago/retained/lib/orgs/org-lapse';
 import { filterMembers, guestAccessLine, inviteStatusLine, liveInvitations, memberTabCounts, seatCapsLabel, type MemberTab } from '@/imago/retained/lib/orgs/org-members';
 import { cn } from '@/imago/retained/lib/utils/index';
 

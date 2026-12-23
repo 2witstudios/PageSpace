@@ -15,10 +15,14 @@ import { stageFor } from '@/imago/ui/frame/stage/stage';
 import { createInitialState } from '@/imago/ui/store/state';
 import { getUiState, setUiState } from '@/imago/ui/store/store';
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
-import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
+import { click, mount as mountBare, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
 import { fakeWeb } from '@/imago/ui/test-support/fake-web';
+import { fakeRealtime } from '@/imago/ui/test-support/fake-realtime';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { AgentPage } from './agent-page';
 import type { PageTypeProps } from './shared';
+
+const mount = (node: ReactNode) => mountBare(<RealtimeProvider client={fakeRealtime().client}>{node}</RealtimeProvider>);
 
 const sendTurn = vi.hoisted(() => vi.fn(async (_id: string, _text: string, _files?: FileUIPart[]) => true));
 vi.mock('@/imago/retained/components/agents/chat/useAgentSessionChat', () => ({
@@ -52,7 +56,7 @@ vi.mock('@/imago/ui/chat/spend-strip/spend-strip', () => ({
     ? <button type="button" onClick={() => void onChooseDraftSource('wallet')}>Choose draft source</button>
     : null,
 }));
-vi.mock('@/lib/ai/shared/utils/image-resize', () => ({
+vi.mock('@/imago/retained/lib/ai/shared/utils/image-resize', () => ({
   MAX_IMAGES_PER_MESSAGE: 5,
   resizeImageForVision: async () => ({ dataUrl: 'data:image/png;base64,AA==', mediaType: 'image/png' }),
 }));

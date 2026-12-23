@@ -23,11 +23,11 @@ import {
   setRowHeight,
 } from '@pagespace/lib/sheets/sheet';
 import { FloatingCellEditor } from './FloatingCellEditor';
-import { useSheetHistory } from '@/components/layout/middle-content/page-views/sheet/useSheetHistory';
+import { useSheetHistory } from './useSheetHistory';
 import { useSuggestion } from '@/imago/retained/hooks/useSuggestion';
 import { SuggestionProvider, useSuggestionContext } from '@/imago/retained/components/providers/SuggestionProvider';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { useSheetFind } from '@/components/layout/middle-content/page-views/sheet/hooks/useSheetFind';
+import { useSheetFind } from './hooks/useSheetFind';
 import {
   clampSelection,
   clampRange,
@@ -37,7 +37,7 @@ import {
   nextSelectionForKey,
   type GridSelection,
   type SelectionState,
-} from '@/components/layout/middle-content/page-views/sheet/core/selection';
+} from './core/selection';
 import {
   parseClipboardData,
   buildCopyPayload,
@@ -46,7 +46,7 @@ import {
   pasteResultSelection,
   type CopyMode,
   type PasteMode,
-} from '@/components/layout/middle-content/page-views/sheet/core/clipboard';
+} from './core/clipboard';
 import {
   applyCellWrite,
   applyCellDelete,
@@ -55,23 +55,23 @@ import {
   isPrintableKey,
   addRow,
   addColumn,
-} from '@/components/layout/middle-content/page-views/sheet/core/cell-ops';
+} from './core/cell-ops';
 import {
   flattenTree,
   buildParentMap,
   resolveReferenceTarget,
   resolveExternalReference,
-} from '@/components/layout/middle-content/page-views/sheet/core/references';
-import { computeSelectionStats } from '@/components/layout/middle-content/page-views/sheet/core/stats';
-import { useSheetTouch } from '@/components/layout/middle-content/page-views/sheet/hooks/useSheetTouch';
-import { useAnnouncements } from '@/components/layout/middle-content/page-views/sheet/hooks/useAnnouncements';
+} from './core/references';
+import { computeSelectionStats } from './core/stats';
+import { useSheetTouch } from './hooks/useSheetTouch';
+import { useAnnouncements } from './hooks/useAnnouncements';
 import { useSheetPermissions } from './hooks/useSheetPermissions';
 import { useExternalSheets } from './hooks/useExternalSheets';
 import { useSheetPersistence } from './hooks/useSheetPersistence';
-import { useSheetKeyboardShortcuts } from '@/components/layout/middle-content/page-views/sheet/hooks/useSheetKeyboardShortcuts';
-import { useEditingSession } from '@/stores/useEditingSession';
-import { shouldRegisterSheetEditing } from '@/components/layout/middle-content/page-views/sheet/core/editing';
-import { sheetTriggerPattern } from '@/components/layout/middle-content/page-views/sheet/core/constants';
+import { useSheetKeyboardShortcuts } from './hooks/useSheetKeyboardShortcuts';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
+import { shouldRegisterSheetEditing } from './core/editing';
+import { sheetTriggerPattern } from './core/constants';
 import { SheetStatusBar } from './components/SheetStatusBar';
 import { SheetContextMenu } from './components/SheetContextMenu';
 import { ContextMenu, ContextMenuTrigger } from '@/imago/retained/components/ui/context-menu';
@@ -87,8 +87,8 @@ import {
   moveRule,
   removeRule,
   updateRule,
-} from '@/components/layout/middle-content/page-views/sheet/core/conditional-ops';
-import { newRule, type RuleKind } from '@/components/layout/middle-content/page-views/sheet/core/rule-presets';
+} from './core/conditional-ops';
+import { newRule, type RuleKind } from './core/rule-presets';
 import type { SheetCellHandlers } from './components/SheetCell';
 import {
   DENSITY_ROW_HEIGHTS,
@@ -106,7 +106,7 @@ import {
   applyFormatCommand,
   selectionAddresses,
   type FormatCommand,
-} from '@/components/layout/middle-content/page-views/sheet/core/format-commands';
+} from './core/format-commands';
 
 /** What a page-type strip above the formula bar can read and call (C-Files-Sheet). */
 export interface SheetToolsControls {

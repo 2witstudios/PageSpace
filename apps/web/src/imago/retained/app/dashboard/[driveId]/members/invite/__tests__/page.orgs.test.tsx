@@ -16,7 +16,7 @@ vi.mock('@/imago/retained/lib/auth/auth-fetch', async (importOriginal) => ({
   fetchWithAuth: (...a: unknown[]) => mockFetchWithAuth(...a),
 }));
 vi.mock('@/imago/retained/components/members/PermissionsGrid', () => ({ PermissionsGrid: () => <div /> }));
-vi.mock('@/hooks/useDebounce', () => ({ useDebounce: <T,>(v: T) => v }));
+vi.mock('@/imago/retained/hooks/useDebounce', () => ({ useDebounce: <T,>(v: T) => v }));
 const orgLapsed = vi.hoisted(() => ({ current: false }));
 vi.mock('@/imago/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: (id: string | null) => (id ? { id, name: 'Northwind Labs', lapsed: orgLapsed.current } : null) }) }));
 

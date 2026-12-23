@@ -17,7 +17,7 @@ vi.mock('@/imago/retained/hooks/usePermissions', () => ({
   usePermissions: () => ({ permissions: { canEdit: true, canView: true } }),
   getPermissionErrorMessage: () => 'You cannot send here',
 }));
-vi.mock('@/hooks/useMobile', () => ({ useMobile: () => false }));
+vi.mock('@/imago/retained/hooks/useMobile', () => ({ useMobile: () => false }));
 vi.mock('@/imago/retained/stores/useSocketStore', () => ({
   useSocketStore: (selector: (state: unknown) => unknown) =>
     selector({ socket: null, connectionStatus: 'disconnected', connect: () => {} }),

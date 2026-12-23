@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { Info, Loader2 } from 'lucide-react';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
-import type { BillingProvider } from '@/lib/iap/apple-store-core';
+import type { BillingProvider } from '@/imago/retained/lib/iap/apple-store-core';
 
 async function fetchStatus(url: string): Promise<{ billingProvider?: BillingProvider; appStoreRenews?: boolean }> {
   const response = await fetchWithAuth(url);

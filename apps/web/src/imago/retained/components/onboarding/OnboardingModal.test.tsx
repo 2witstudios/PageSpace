@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { OnboardingModal } from './OnboardingModal';
 
 const deployment = vi.hoisted(() => ({ onPrem: false }));
-vi.mock('@/lib/deployment-mode', () => ({ isOnPrem: () => deployment.onPrem }));
+vi.mock('@/imago/retained/lib/deployment-mode', () => ({ isOnPrem: () => deployment.onPrem }));
 
 const advanceToLastStep = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole('radio', { name: /2–10 of us/i }));

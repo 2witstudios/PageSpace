@@ -28,7 +28,7 @@ vi.mock('@/imago/retained/components/agents/EnvActivityPanel', () => ({ EnvActiv
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 const mockStartEditing = vi.fn();
 const mockEndEditing = vi.fn();
-vi.mock('@/stores/useEditingStore', () => ({ useEditingStore: { getState: () => ({ startEditing: mockStartEditing, endEditing: mockEndEditing }) } }));
+vi.mock('@/imago/retained/stores/useEditingStore', () => ({ useEditingStore: { getState: () => ({ startEditing: mockStartEditing, endEditing: mockEndEditing }) } }));
 
 import { EnvironmentsManager } from './EnvironmentsManager';
 import { ownerDisplayName } from './EnvironmentEditor';

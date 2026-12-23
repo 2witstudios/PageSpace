@@ -1,9 +1,9 @@
 import type { UIMessage } from 'ai';
 import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
 import type { ConversationCacheEntry } from '@/imago/retained/stores/conversationMessages/seedEmpty';
-import type { MessageEditPayload } from '@/lib/ai/streams/applyMessageEdit';
+import type { MessageEditPayload } from '@/imago/retained/lib/ai/streams/applyMessageEdit';
 import type { AskUserAnswerPayload, AskUserAnswerRevertPayload } from '@/imago/retained/lib/ai/streams/applyAskUserAnswer';
-import { persistQueuedSends } from '@/stores/conversationMessages/queuedSendsPersistence';
+import { persistQueuedSends } from '@/imago/retained/stores/conversationMessages/queuedSendsPersistence';
 
 /**
  * Facade — the sanctioned way for a component to WRITE to

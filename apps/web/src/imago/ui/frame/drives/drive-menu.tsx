@@ -10,7 +10,7 @@ import { RenameDialog } from '@/imago/retained/components/dialogs/RenameDialog';
 import { DeleteDriveDialog } from '@/imago/retained/components/dialogs/DeleteDriveDialog';
 import { useDriveStore } from '@/imago/retained/hooks/useDrive';
 import { useFavorites as useFavoritesStore } from '@/imago/retained/hooks/useFavorites';
-import { isNativeApp } from '@/lib/capacitor-bridge';
+import { isNativeApp } from '@/imago/retained/lib/capacitor-bridge';
 import { ObjectMenu } from '../../components/object-menu/object-menu';
 import { objectMenuLabel } from '../../components/object-menu/object-menu-model';
 import { FAVORITES } from '../../files/favorites/favorites';

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createId } from '@paralleldrive/cuid2';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 
 export interface UsePageContentOptions {
   pageId: string | null;

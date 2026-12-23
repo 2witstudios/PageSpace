@@ -5,10 +5,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
  * there reaches the re-authentication prompt, and the caller still gets the response unchanged.
  */
 
-vi.mock('@/lib/logging/client-logger', () => ({
+vi.mock('@/imago/retained/lib/logging/client-logger', () => ({
   createClientLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
 }));
-vi.mock('@/lib/capacitor-bridge', () => ({ isNativeApp: () => false }));
+vi.mock('@/imago/retained/lib/capacitor-bridge', () => ({ isNativeApp: () => false }));
 
 const storageMock = {
   platform: 'web' as string,
@@ -24,7 +24,7 @@ const storageMock = {
 vi.mock('@/imago/retained/lib/auth/platform-storage', () => ({ getPlatformStorage: () => storageMock }));
 
 const reporting = vi.hoisted(() => ({ report: vi.fn() }));
-vi.mock('@/stores/useOrgReauthStore', () => ({ useOrgReauthStore: { getState: () => reporting } }));
+vi.mock('@/imago/retained/stores/useOrgReauthStore', () => ({ useOrgReauthStore: { getState: () => reporting } }));
 
 describe('fetchWithAuth reports org sign-in denials (D-OW-45)', () => {
   let originalFetch: typeof global.fetch;

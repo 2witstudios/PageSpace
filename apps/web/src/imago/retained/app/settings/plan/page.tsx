@@ -23,7 +23,7 @@ import {
   MANAGED_IN_APP_STORE_DETAIL,
   MANAGED_IN_APP_STORE_TITLE,
   type BillingProvider,
-} from '@/lib/iap/apple-store-core';
+} from '@/imago/retained/lib/iap/apple-store-core';
 import {
   CREDIT_PACK_LIST,
   centsFromCredits,

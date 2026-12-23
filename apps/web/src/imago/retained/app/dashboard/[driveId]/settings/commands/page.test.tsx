@@ -2,7 +2,7 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '@/imago/ui/test-support/dom';
-import { DRIVE_READONLY_NOTICE } from '@/lib/commands/command-form-core';
+import { DRIVE_READONLY_NOTICE } from '@/imago/retained/lib/commands/command-form-core';
 import DriveCommandsSettingsPage from './page';
 
 const drive = vi.hoisted(() => ({ current: { id: 'd1', name: 'Studio', isOwned: true, role: 'MEMBER' } as Record<string, unknown> }));

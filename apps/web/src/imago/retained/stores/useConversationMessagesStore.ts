@@ -13,7 +13,7 @@ import { applyRemoteUserMessage } from '@/imago/retained/stores/conversationMess
 import { applyConfirmedMessage } from '@/imago/retained/stores/conversationMessages/applyConfirmedMessage';
 import { promoteOptimisticSends } from '@/imago/retained/stores/conversationMessages/promoteOptimisticSends';
 import { replayPendingMutations } from '@/imago/retained/stores/conversationMessages/replayPendingMutations';
-import { mergeSnapshotTail } from '@/stores/conversationMessages/mergeSnapshotTail';
+import { mergeSnapshotTail } from '@/imago/retained/stores/conversationMessages/mergeSnapshotTail';
 import { advanceRev } from '@/imago/retained/stores/conversationMessages/advanceRev';
 import {
   applyEnqueueQueuedSend,
@@ -24,12 +24,12 @@ import {
   applySetQueuedSends,
   MAX_QUEUED_SENDS,
   type QueuedSendsByConversationId,
-} from '@/stores/conversationMessages/applyQueuedSends';
+} from '@/imago/retained/stores/conversationMessages/applyQueuedSends';
 import { seedEmpty, type ConversationCacheEntry, type ConversationMessagesById } from '@/imago/retained/stores/conversationMessages/seedEmpty';
 
 export { MAX_QUEUED_SENDS };
 export type { QueuedSendsByConversationId };
-import type { MessageEditPayload } from '@/lib/ai/streams/applyMessageEdit';
+import type { MessageEditPayload } from '@/imago/retained/lib/ai/streams/applyMessageEdit';
 import { noteComposedHere } from '@/imago/retained/stores/conversationMessages/composedHere';
 import { revertAskUserAnswer, type AskUserAnswerPayload, type AskUserAnswerRevertPayload } from '@/imago/retained/lib/ai/streams/applyAskUserAnswer';
 

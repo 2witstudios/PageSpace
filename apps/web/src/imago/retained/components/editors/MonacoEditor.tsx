@@ -4,8 +4,8 @@ import { useEffect, useMemo, useCallback } from 'react';
 import Editor, { useMonaco, type Monaco } from '@monaco-editor/react';
 import type { editor } from 'monaco-editor';
 import { useMonacoTheme } from '@/imago/retained/hooks/useMonacoTheme';
-import { configureMonacoLoader } from '@/lib/editor/monaco/loader-config';
-import { registerSudolangLanguage } from '@/lib/editor/monaco/sudolang-language';
+import { configureMonacoLoader } from '@/imago/retained/lib/editor/monaco/loader-config';
+import { registerSudolangLanguage } from '@/imago/retained/lib/editor/monaco/sudolang-language';
 
 interface MonacoEditorProps {
   value: string;

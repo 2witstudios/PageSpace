@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { useSWRConfig } from 'swr';
 import { patch } from '@/imago/retained/lib/auth/auth-fetch';
 import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
-import type { ModelSettings } from '@/lib/ai/shared/chat-types';
+import type { ModelSettings } from '@/imago/retained/lib/ai/shared/chat-types';
 import { ProviderModelControls, type ProviderModelControlsProps } from './ProviderModelControls';
 
 export interface ProviderModelSelectorProps extends Omit<ProviderModelControlsProps, 'onSelect' | 'allowPaidModels'> {

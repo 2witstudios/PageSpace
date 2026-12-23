@@ -7,11 +7,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
  * paired to it connected on their own machine keys.
  */
 
-vi.mock('@/lib/logging/client-logger', () => ({
+vi.mock('@/imago/retained/lib/logging/client-logger', () => ({
   createClientLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
 }));
 
-vi.mock('@/lib/capacitor-bridge', () => ({
+vi.mock('@/imago/retained/lib/capacitor-bridge', () => ({
   isNativeApp: () => false,
 }));
 

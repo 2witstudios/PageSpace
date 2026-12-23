@@ -6,7 +6,7 @@ import { parseCreditInput } from '@pagespace/lib/billing/wallet-surface';
 import { Button } from '@/imago/retained/components/ui/button';
 import { Input } from '@/imago/retained/components/ui/input';
 import { Label } from '@/imago/retained/components/ui/label';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 
 interface CreditAmountFieldProps {
   /** Stable id for the editing session (UI refresh protection). */

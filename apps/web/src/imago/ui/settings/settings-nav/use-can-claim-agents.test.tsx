@@ -7,7 +7,7 @@ import { mount, unmountAll } from '../../test-support/dom';
 import { fakeWeb } from '../../test-support/fake-web';
 
 const deployment = vi.hoisted(() => ({ onPrem: false }));
-vi.mock('@/lib/deployment-mode', () => ({ isOnPrem: () => deployment.onPrem }));
+vi.mock('@/imago/retained/lib/deployment-mode', () => ({ isOnPrem: () => deployment.onPrem }));
 
 import { useCanClaimAgents } from './use-can-claim-agents';
 

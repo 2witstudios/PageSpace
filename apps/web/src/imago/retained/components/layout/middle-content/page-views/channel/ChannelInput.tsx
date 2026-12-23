@@ -9,8 +9,8 @@ import { InputCard } from '@/imago/retained/components/ui/floating-input';
 import { ChatTextarea, type ChatTextareaRef } from '@/imago/retained/components/ai/chat/input/ChatTextarea';
 import { ChannelInputFooter } from './ChannelInputFooter';
 import { useAttachmentUpload, type FileAttachment } from '@/imago/retained/hooks/useAttachmentUpload';
-import { formatFileSize } from '@/lib/attachment-utils';
-import { useEditingSession } from '@/stores/useEditingSession';
+import { formatFileSize } from '@/imago/retained/lib/attachment-utils';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
 import { MentionFormatter } from '@/imago/retained/lib/mentions/mentionConfig';
 import type { MentionSuggestion } from '@/imago/retained/types/mentions';
 

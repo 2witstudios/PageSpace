@@ -1,10 +1,10 @@
 'use client';
 
-import { createClientLogger } from '@/lib/logging/client-logger';
+import { createClientLogger } from '@/imago/retained/lib/logging/client-logger';
 import { getPlatformStorage, type PlatformStorage, type StoredSession } from './platform-storage';
-import { isNativeApp } from '@/lib/capacitor-bridge';
-import { readOrgSignInDenial } from '@/lib/auth/org-sign-in-denial';
-import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
+import { isNativeApp } from '@/imago/retained/lib/capacitor-bridge';
+import { readOrgSignInDenial } from './org-sign-in-denial';
+import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
 
 interface FetchOptions extends RequestInit {
   skipAuth?: boolean;
@@ -827,7 +827,7 @@ class AuthFetch {
       }
 
       this.logger.debug('Web: Attempting session recovery via device token');
-      const { getOrCreateDeviceId } = await import('@/lib/analytics/device-fingerprint');
+      const { getOrCreateDeviceId } = await import('@/imago/retained/lib/analytics/device-fingerprint');
       const deviceId = getOrCreateDeviceId();
 
       const response = await fetch('/api/auth/device/refresh', {

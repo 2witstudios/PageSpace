@@ -4,7 +4,7 @@ import { useCallback, useEffect } from 'react';
 import useSWR from 'swr';
 import { toast } from 'sonner';
 import { fetchWithAuth, del } from '@/imago/retained/lib/auth/auth-fetch';
-import type { WakeupListItem } from '@/lib/wakeups/wakeup-shared';
+import type { WakeupListItem } from '@/imago/retained/lib/wakeups/wakeup-shared';
 
 const fetchWakeups = async (url: string): Promise<WakeupListItem[]> => {
   const res = await fetchWithAuth(url);

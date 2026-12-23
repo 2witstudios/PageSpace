@@ -1,22 +1,22 @@
-import type { PlatformStorage } from '@/lib/auth/platform-storage/types';
-import { hasNativeCapability, getPlatform, type Platform } from '@/lib/capacitor-bridge';
+import type { PlatformStorage } from './types';
+import { hasNativeCapability, getPlatform, type Platform } from '@/imago/retained/lib/capacitor-bridge';
 /**
  * These were `require()` calls so a platform's module only loaded on that
  * platform. They are static imports now: every one of these modules already
- * defers its platform-specific dependency (`@/lib/keychain-plugin`,
- * `@/lib/native-google-auth`, `@capacitor/preferences`, `window.electron`) to a
+ * defers its platform-specific dependency (`@/imago/retained/lib/keychain-plugin`,
+ * `@/imago/retained/lib/native-google-auth`, `@capacitor/preferences`, `window.electron`) to a
  * dynamic import *inside* a method, so their module bodies carry nothing but
  * `cuid2` — which `web-storage` pulls in on every platform regardless. The
  * requires bought no code splitting and cost the factory its testability:
  * `require` of a TypeScript module does not resolve under vitest, so nothing
  * could assert which implementation a platform actually resolves to.
  */
-import { AndroidStorage } from '@/lib/auth/platform-storage/android-storage';
-import { DesktopStorage } from '@/lib/auth/platform-storage/desktop-storage';
-import { IOSStorage } from '@/lib/auth/platform-storage/ios-storage';
-import { WebStorage } from '@/lib/auth/platform-storage/web-storage';
+import { AndroidStorage } from './android-storage';
+import { DesktopStorage } from './desktop-storage';
+import { IOSStorage } from './ios-storage';
+import { WebStorage } from './web-storage';
 
-export * from '@/lib/auth/platform-storage/types';
+export * from './types';
 
 let instance: PlatformStorage | null = null;
 

@@ -66,14 +66,14 @@ import {
 import { findNode, type PaneNode } from '@pagespace/lib/agent-workspaces/workspace-node';
 import { usePageAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
-import { useConversationActiveStream } from '@/hooks/useActiveStream';
+import { useConversationActiveStream } from '@/imago/retained/hooks/useActiveStream';
 import { AISelector } from '@/imago/retained/components/ai/shared';
 import { useConversations } from '@/imago/retained/lib/ai/shared/hooks/useConversations';
 import { useAgentConfig } from '@/imago/retained/lib/ai/shared/hooks/useAgentConfig';
-import { useAgentSettingsSaveState } from '@/lib/ai/shared/hooks/useAgentSettingsSaveState';
+import { useAgentSettingsSaveState } from '@/imago/retained/lib/ai/shared/hooks/useAgentSettingsSaveState';
 import { useProviderSettings } from '@/imago/retained/lib/ai/shared/hooks/useProviderSettings';
 import { PageAgentHistoryTab, PageAgentSettingsTab, type PageAgentSettingsTabRef } from '@/imago/retained/components/ai/page-agents';
-import { buildAgentSelectionUrl } from '@/lib/agents/agent-selection';
+import { buildAgentSelectionUrl } from '@/imago/retained/lib/agents/agent-selection';
 import EndSessionDialog from '../EndSessionDialog';
 import { useResolvedAgent } from '../useResolvedAgent';
 import { useSessionRecord } from '../useSessionRecord';
@@ -89,16 +89,16 @@ import PaneBar, {
 } from './PaneBar';
 import { usePaneRequest } from './PaneHeadControls';
 import PanePicker, { type PickableAgent, type ReattachableShell } from './PanePicker';
-import { resolvePaneSurface } from '@/components/agents/panes/pane-surface';
-import { selectPaneAgent } from '@/components/agents/panes/select-pane-agent';
-import { decideClosePane } from '@/components/agents/panes/close-pane';
+import { resolvePaneSurface } from './pane-surface';
+import { selectPaneAgent } from './select-pane-agent';
+import { decideClosePane } from './close-pane';
 import {
   isAgentWorkspacesKey,
   isWorkspaceListingKey,
   forgetWorkspaceInCache,
   restoreWorkspaceInCache,
   type SessionListEntry,
-} from '@/components/agents/panes/workspace-conversations';
+} from './workspace-conversations';
 import PaneChat from './PaneChat';
 import PagePaneView from './PagePaneView';
 import { PortsPane } from '@/imago/retained/components/dev-preview/PortsPane';

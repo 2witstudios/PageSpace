@@ -6,7 +6,7 @@ import { composeLine, type ComposedLine } from "@pagespace/lib/home-signals/comp
 import type { HomeContext, Signal } from "@pagespace/lib/home-signals/types";
 import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch";
 import type { PulseResponse } from "@/imago/retained/types/pulse";
-import type { OrgContentSignInRequired } from "@/lib/auth/org-sign-in-denial";
+import type { OrgContentSignInRequired } from "@/imago/retained/lib/auth/org-sign-in-denial";
 
 const fetcher = async (url: string) => {
   const response = await fetchWithAuth(url);

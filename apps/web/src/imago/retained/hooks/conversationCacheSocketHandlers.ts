@@ -1,11 +1,11 @@
 import type { UIMessage } from 'ai';
-import { getActiveStreamById } from '@/hooks/useActiveStream';
+import { getActiveStreamById } from '@/imago/retained/hooks/useActiveStream';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 import { commitConfirmedReply } from '@/imago/retained/hooks/commitConfirmedReply';
-import { synthesizeAssistantMessage } from '@/lib/ai/streams/synthesizeAssistantMessage';
-import { shouldReloadOnComountComplete } from '@/lib/ai/streams/shouldReloadOnComountComplete';
-import { cacheHasConsistentFinalMessage } from '@/lib/ai/streams/cacheHasConsistentFinalMessage';
-import type { MessageEditPayload } from '@/lib/ai/streams/applyMessageEdit';
+import { synthesizeAssistantMessage } from '@/imago/retained/lib/ai/streams/synthesizeAssistantMessage';
+import { shouldReloadOnComountComplete } from '@/imago/retained/lib/ai/streams/shouldReloadOnComountComplete';
+import { cacheHasConsistentFinalMessage } from '@/imago/retained/lib/ai/streams/cacheHasConsistentFinalMessage';
+import type { MessageEditPayload } from '@/imago/retained/lib/ai/streams/applyMessageEdit';
 import { withRemoteAuthor } from '@/imago/retained/components/ai/shared/chat/message-author';
 
 export interface ConversationCacheHandlerDeps {

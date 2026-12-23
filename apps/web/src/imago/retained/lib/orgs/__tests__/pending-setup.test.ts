@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clearPendingSetup, loadPendingSetup, purgePendingSetups, savePendingSetup } from '../pending-setup';
-import { clearStoresIfUserChanged } from '@/lib/auth/clear-user-stores';
+import { clearStoresIfUserChanged } from '@/imago/retained/lib/auth/clear-user-stores';
 
 const plan = { driveIds: ['d1'], invites: ['a@x.io'], selfEmail: 'me@x.io', driveNames: { d1: 'Product' } };
 

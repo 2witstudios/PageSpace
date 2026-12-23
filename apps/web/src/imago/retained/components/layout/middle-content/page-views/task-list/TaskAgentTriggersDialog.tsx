@@ -16,8 +16,8 @@ import { Button } from '@/imago/retained/components/ui/button';
 import { Label } from '@/imago/retained/components/ui/label';
 import { Switch } from '@/imago/retained/components/ui/switch';
 import { fetchWithAuth, put, del } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/stores/useEditingStore';
-import { useEditingSession } from '@/stores/useEditingSession';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
 import { AgentTriggerSection } from '@/imago/retained/components/agent-triggers/AgentTriggerSection';
 
 type TriggerType = 'due_date' | 'completion';

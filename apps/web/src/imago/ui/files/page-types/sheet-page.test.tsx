@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { act } from 'react';
 import { mount, unmountAll, click } from '../../test-support/dom';
-import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
 import type { SheetToolsControls } from '@/imago/retained/components/layout/middle-content/page-views/sheet/SheetView';
 import { SheetFormulaBar } from '@/imago/retained/components/layout/middle-content/page-views/sheet/components/SheetFormulaBar';
 

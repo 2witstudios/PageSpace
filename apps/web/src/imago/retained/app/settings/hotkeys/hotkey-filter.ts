@@ -1,4 +1,4 @@
-import type { HotkeyDefinition } from '@/lib/hotkeys/registry';
+import type { HotkeyDefinition } from '@/imago/retained/lib/hotkeys/registry';
 
 /** Whether a shortcut matches the "Filter shortcuts" query, by its label or its description. */
 export function matchesHotkeyFilter(hotkey: Pick<HotkeyDefinition, 'label' | 'description'>, query: string): boolean {

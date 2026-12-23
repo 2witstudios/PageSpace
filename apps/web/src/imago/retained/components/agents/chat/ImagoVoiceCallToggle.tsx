@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { useVoiceSession, useVoiceSessionControls } from '@/imago/retained/contexts/VoiceSessionContext';
 import { agentTarget, isCallOnConversation } from '@/imago/retained/lib/ai/realtime/voice-binding';
 import { describeCall, isCallLive } from '@/imago/retained/lib/ai/realtime/call-chrome';
-import { isOnPrem } from '@/lib/deployment-mode';
+import { isOnPrem } from '@/imago/retained/lib/deployment-mode';
 
 /**
  * Imago's "Voice call" toggle in the composer row. Pressed = a call is live on

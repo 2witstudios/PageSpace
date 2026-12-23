@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useSyncExternalStore } from 'react';
-import { isCapacitorApp, getPlatform } from '@/lib/capacitor-bridge';
+import { isCapacitorApp, getPlatform } from '@/imago/retained/lib/capacitor-bridge';
 import { keyboardSnapshot, readKeyboard, serverKeyboard, subscribeKeyboard } from '@/imago/lib/native/keyboard-state';
 
 export interface UseMobileKeyboardReturn {

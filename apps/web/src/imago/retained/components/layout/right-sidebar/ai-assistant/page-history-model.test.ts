@@ -13,7 +13,7 @@ import {
   verbOf,
   type HistoryVersion,
 } from './page-history-model';
-import type { ActivityActionPreview } from '@/types/activity-actions';
+import type { ActivityActionPreview } from '@/imago/retained/types/activity-actions';
 
 const NOW = new Date(2026, 9, 12, 12, 0, 0);
 

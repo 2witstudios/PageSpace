@@ -16,7 +16,7 @@ import { getInitials } from './utils';
 import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
 import { getUserFacingModelName } from '@/imago/retained/lib/ai/core/ai-providers-config';
 import type { ActivityLog } from './types';
-import type { ActivityActionPreview, ActivityActionResult } from '@/types/activity-actions';
+import type { ActivityActionPreview, ActivityActionResult } from '@/imago/retained/types/activity-actions';
 
 export type RollbackContext = 'page' | 'drive' | 'user_dashboard';
 

@@ -7,7 +7,7 @@ import { useCallback, useRef } from 'react';
 import { patch, del } from '@/imago/retained/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 import type { UIMessage } from 'ai';
-import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';
+import { getBrowserSessionId } from '@/imago/retained/lib/ai/core/browser-session-id';
 
 const browserSessionHeaders = (): Record<string, string> => ({
   'X-Browser-Session-Id': getBrowserSessionId(),

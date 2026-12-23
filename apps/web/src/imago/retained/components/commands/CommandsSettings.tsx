@@ -33,7 +33,7 @@ import {
   commandsForDrive,
   shadowedDriveNames,
   type CommandItem,
-} from '@/lib/commands/command-list-core';
+} from '@/imago/retained/lib/commands/command-list-core';
 import {
   toggleToast,
   TOGGLE_FAILED_TOAST,
@@ -45,7 +45,7 @@ import {
   ENTRY_PAGE_UNAVAILABLE_BADGE,
   ENTRY_PAGE_UNAVAILABLE_TOOLTIP,
   type CommandFormScope,
-} from '@/lib/commands/command-form-core';
+} from '@/imago/retained/lib/commands/command-form-core';
 import { CommandFormDialog } from './CommandFormDialog';
 
 interface CommandsSettingsProps {

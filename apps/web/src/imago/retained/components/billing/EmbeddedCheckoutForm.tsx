@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { stripeReturnPath } from '@pagespace/lib/billing/stripe-return';
 import { useStripe, useElements, PaymentElement } from '@stripe/react-stripe-js';
-import { MarketingLink } from '@/components/ui/MarketingLink';
+import { MarketingLink } from '@/imago/retained/components/ui/MarketingLink';
 import { Button } from '@/imago/retained/components/ui/button';
 import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
 import { Badge } from '@/imago/retained/components/ui/badge';

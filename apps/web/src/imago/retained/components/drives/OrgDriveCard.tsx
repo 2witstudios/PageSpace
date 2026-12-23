@@ -18,7 +18,7 @@ import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
 import { useDriveWallet } from '@/imago/retained/hooks/useDriveWallet';
 import { useMyOrganizations, type MyOrganization } from '@/imago/retained/hooks/useMyOrganizations';
 import { cn } from '@/imago/retained/lib/utils';
-import { visibilityChangeAllowed } from '@/lib/orgs/org-lapse';
+import { visibilityChangeAllowed } from '@/imago/retained/lib/orgs/org-lapse';
 
 type Visibility = 'OPEN' | 'RESTRICTED' | 'PRIVATE';
 

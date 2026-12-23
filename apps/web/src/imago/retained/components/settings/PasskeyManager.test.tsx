@@ -14,12 +14,12 @@ vi.mock('@simplewebauthn/browser', () => ({
   startRegistration: vi.fn(),
   browserSupportsWebAuthn: () => true,
 }));
-vi.mock('@/hooks/useCSRFToken', () => ({ useCSRFToken: () => ({ csrfToken: 'token' }) }));
-vi.mock('@/lib/desktop-auth', () => ({
+vi.mock('@/imago/retained/hooks/useCSRFToken', () => ({ useCSRFToken: () => ({ csrfToken: 'token' }) }));
+vi.mock('@/imago/retained/lib/desktop-auth', () => ({
   isDesktopPlatform: () => false,
   getDevicePlatformFields: vi.fn(),
 }));
-vi.mock('@/components/auth/passkeyExternal', () => ({ buildPasskeyRegisterExternalUrl: vi.fn() }));
+vi.mock('@/imago/retained/components/auth/passkeyExternal', () => ({ buildPasskeyRegisterExternalUrl: vi.fn() }));
 vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 

@@ -5,8 +5,8 @@
 // Chat infrastructure
 export { ChatMessagesArea, type ChatMessagesAreaRef } from './ChatMessagesArea';
 export { StreamingIndicator } from './StreamingIndicator';
-export { VirtualizedMessageList, type VirtualizedMessageListProps } from '@/components/ai/shared/chat/VirtualizedMessageList';
-export { VirtualizedConversationList, type VirtualizedConversationListProps } from '@/components/ai/shared/chat/VirtualizedConversationList';
+export { VirtualizedMessageList, type VirtualizedMessageListProps } from './VirtualizedMessageList';
+export { VirtualizedConversationList, type VirtualizedConversationListProps } from './VirtualizedConversationList';
 
 // Message rendering
 export { MessageRenderer } from './MessageRenderer';

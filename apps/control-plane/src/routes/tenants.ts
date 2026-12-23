@@ -1,5 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { validateSlug, validateEmail, validateTier } from '../validation/tenant-validation'
+import { UpgradeError } from '../services/tenant-lifecycle'
 import { canTransition, type TenantStatus } from '../validation/status-transitions'
 
 const VALID_STATUSES: ReadonlySet<string> = new Set<string>([
@@ -30,6 +31,8 @@ export type TenantRouteDeps = {
 }
 
 function classifyError(error: Error): { status: number; error: string } {
+  // First: its message holds command output, which can contain any of the phrases below
+  if (error instanceof UpgradeError) return { status: 500, error: error.publicMessage }
   const msg = error.message
   if (msg.includes('Invalid slug')) return { status: 400, error: msg }
   if (msg.includes('not found')) return { status: 404, error: msg }

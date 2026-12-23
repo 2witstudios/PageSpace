@@ -20,7 +20,7 @@ import {
   isToday,
   resolveEventColor,
   TASK_OVERLAY_STYLE,
-} from '@/components/calendar/calendar-types';
+} from './calendar-types';
 
 interface DayViewProps {
   currentDate: Date;

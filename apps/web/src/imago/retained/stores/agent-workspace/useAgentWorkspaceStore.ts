@@ -33,7 +33,7 @@ import type {
   WorkspaceNodeTarget,
 } from '@pagespace/lib/agent-workspaces/workspace-node-wire';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 import {
   emptyWrite,
   isAdoptableTree,
@@ -42,7 +42,7 @@ import {
   rebasePending,
   unionWrites,
   type PendingWrite,
-} from '@/stores/agent-workspace/node-writes';
+} from './node-writes';
 
 /**
  * ONE LIVE TREE PER WORKSPACE — the client half of the node cutover.

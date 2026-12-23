@@ -2,17 +2,17 @@
 
 import React, { createContext, useContext, ReactNode, useReducer, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { conversationState } from '@/lib/ai/core/conversation-state';
-import { getAgentId, getConversationId, setConversationId } from '@/lib/url-state';
+import { conversationState } from '@/imago/retained/lib/ai/core/conversation-state';
+import { getAgentId, getConversationId, setConversationId } from '@/imago/retained/lib/url-state';
 import {
   conversationIdentityReducer,
   conversationIdFrom,
   isResolving,
   type ConversationIdentityState,
 } from '@/imago/retained/lib/ai/shared';
-import { shouldRefreshOnReconnect } from '@/lib/ai/streams/shouldRefreshOnReconnect';
-import { shouldRefreshAfterUndo } from '@/lib/ai/streams/shouldRefreshAfterUndo';
-import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';
+import { shouldRefreshOnReconnect } from '@/imago/retained/lib/ai/streams/shouldRefreshOnReconnect';
+import { shouldRefreshAfterUndo } from '@/imago/retained/lib/ai/streams/shouldRefreshAfterUndo';
+import { getBrowserSessionId } from '@/imago/retained/lib/ai/core/browser-session-id';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useChannelStreamSocket } from '@/imago/retained/hooks/useChannelStreamSocket';

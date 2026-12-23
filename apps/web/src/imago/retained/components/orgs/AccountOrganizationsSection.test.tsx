@@ -5,7 +5,7 @@ const state = vi.hoisted(() => ({ orgs: [] as { id: string; name: string; slug: 
 vi.mock('@/imago/retained/hooks/useOrgs', () => ({ useMyOrgs: () => ({ orgs: state.orgs, isLoading: false }), useOrgRealtime: () => {} }));
 vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({ showBilling: state.showBilling }) }));
 vi.mock('./CreateOrganizationDialog', () => ({ CreateOrganizationDialog: () => null }));
-vi.mock('@/lib/deployment-mode', () => ({ isBillingEnabled: () => true }));
+vi.mock('@/imago/retained/lib/deployment-mode', () => ({ isBillingEnabled: () => true }));
 beforeEach(() => { state.orgs = []; state.showBilling = true; });
 
 describe('account organization surface', () => {

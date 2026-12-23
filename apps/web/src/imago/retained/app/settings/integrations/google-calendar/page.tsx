@@ -11,7 +11,7 @@ import { Label } from "@/imago/retained/components/ui/label";
 import { AlertCircle, RefreshCw, ExternalLink } from "lucide-react";
 import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch";
 import { toast } from "sonner";
-import { startThirdPartyOAuth } from "@/lib/navigation/oauth-redirect";
+import { startThirdPartyOAuth } from "@/imago/retained/lib/navigation/oauth-redirect";
 import {
   SettingsGroup,
   SettingsRow,

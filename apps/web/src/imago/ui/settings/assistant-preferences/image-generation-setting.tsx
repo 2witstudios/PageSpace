@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { fetchWithAuth, patch } from '@/imago/retained/lib/auth/auth-fetch';
-import { isImageGenerationAllowed } from '@/lib/ai/core/image-gen-access';
+import { isImageGenerationAllowed } from '@/imago/retained/lib/ai/core/image-gen-access';
 import { SettingsRow } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { useModelSettings } from '@/imago/retained/lib/ai/shared/hooks/useModelSettings';
 

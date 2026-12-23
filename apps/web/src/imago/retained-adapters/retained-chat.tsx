@@ -13,7 +13,7 @@ import AssistantSessionChat from '@/imago/retained/components/agents/chat/Assist
 import { useRetainedChatSelection } from './session-selection';
 import { usePermissions } from '@/imago/retained/hooks/usePermissions';
 import SessionChat from '@/imago/retained/components/agents/chat/SessionChat';
-import type { AgentInfo } from '@/types/agent';
+import type { AgentInfo } from '@/imago/retained/types/agent';
 import { RetainedSurface } from './retained-provider';
 import { useImagoPageId } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { carryDraftMcpChoice, useDesktopMcp } from '@/imago/lib/native/desktop/desktop-mcp';

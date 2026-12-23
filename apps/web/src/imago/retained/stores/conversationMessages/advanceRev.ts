@@ -1,5 +1,5 @@
 import type { ConversationMessagesById } from './seedEmpty';
-import { nextWatermark } from '@/lib/realtime/conversation-apply';
+import { nextWatermark } from '@/imago/retained/lib/realtime/conversation-apply';
 
 export interface AdvanceRevEvent {
   conversationId: string;

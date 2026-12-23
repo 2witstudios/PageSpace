@@ -25,7 +25,7 @@ import {
   isImageAttachment,
   getFileId,
   getAttachmentName,
-} from '@/lib/attachment-utils';
+} from '@/imago/retained/lib/attachment-utils';
 
 interface MessageAttachmentsProps {
   message: MessageWithAttachment;

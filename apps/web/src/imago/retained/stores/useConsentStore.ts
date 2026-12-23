@@ -17,7 +17,7 @@ import {
   readCookieValue,
   buildConsentCookieString,
   buildExpireHostOnlyConsentCookieString,
-} from '@/lib/consent/cookie-utils';
+} from '@/imago/retained/lib/consent/cookie-utils';
 
 const ONE_YEAR_SECONDS = 365 * 24 * 60 * 60;
 

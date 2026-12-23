@@ -1,10 +1,10 @@
 import React, { useMemo, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/imago/retained/components/ui/collapsible';
 import { Badge } from '@/imago/retained/components/ui/badge';
-import { getTaskStatusIcon } from '@/components/ai/shared/chat/task-utils';
-import type { Task } from '@/components/ai/shared/chat/useAggregatedTasks';
+import { getTaskStatusIcon } from './task-utils';
+import type { Task } from './useAggregatedTasks';
 
 interface TaskList {
   id: string;

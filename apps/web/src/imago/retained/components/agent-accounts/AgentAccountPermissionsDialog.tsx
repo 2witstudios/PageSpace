@@ -12,7 +12,7 @@ import { RadioGroup, RadioGroupItem } from '@/imago/retained/components/ui/radio
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
 import { Skeleton } from '@/imago/retained/components/ui/skeleton';
 import { del, patch, post } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 import { usePageAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
 import { agentAccountSettingsUrl, refusalOf, sendAccountChange, useAgentAccountSettings, type AgentAccountSettings } from '@/imago/retained/hooks/useAgentAccountSettings';
 

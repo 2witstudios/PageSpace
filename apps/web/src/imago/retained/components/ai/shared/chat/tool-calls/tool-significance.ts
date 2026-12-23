@@ -1,4 +1,4 @@
-import { toTitleCase } from '@/lib/utils/formatters';
+import { toTitleCase } from '@/imago/retained/lib/utils/formatters';
 import { SPECIAL_HANDLED_TOOLS } from './registry';
 import { resolveIntegrationToolLabel } from './tool-call-dispatch';
 import type { ProcessedToolPart } from '../message-types';

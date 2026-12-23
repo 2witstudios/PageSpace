@@ -26,7 +26,7 @@ import {
   TASK_OVERLAY_STYLE,
   isSameDay,
   isToday,
-} from '@/components/calendar/calendar-types';
+} from './calendar-types';
 
 /** Imperative surface the parent uses to drive the agenda from the date strip. */
 export interface MobileAgendaHandle {

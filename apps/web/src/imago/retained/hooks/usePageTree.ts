@@ -4,7 +4,7 @@ import { mergeChildren } from '@/imago/retained/lib/tree/tree-utils';
 import { Page } from '@pagespace/lib/types';
 import type { PageTreeColumn } from '@pagespace/lib/content/tree-utils';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 
 type User = {
   id: string;

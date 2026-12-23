@@ -1,4 +1,4 @@
-import { getHumanReadableCron } from '@/lib/workflows/cron-utils';
+import { getHumanReadableCron } from '@/imago/retained/lib/workflows/cron-utils';
 import type { Workflow, WorkflowLastRun } from './types';
 import type { WorkflowStep } from './WorkflowStepsEditor';
 

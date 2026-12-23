@@ -21,7 +21,7 @@
  */
 import useSWR from 'swr';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import type { AgentConfig } from '@/lib/ai/shared/chat-types';
+import type { AgentConfig } from '../chat-types';
 
 function agentConfigKey(pageId: string | null): string | null {
   return pageId === null ? null : `/api/pages/${pageId}/agent-config`;

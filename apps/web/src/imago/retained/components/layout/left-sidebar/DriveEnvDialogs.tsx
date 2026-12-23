@@ -41,8 +41,8 @@ import {
 import { Input } from '@/imago/retained/components/ui/input';
 import { Label } from '@/imago/retained/components/ui/label';
 import { MAX_DRIVE_ENV_NAME_LENGTH } from '@pagespace/lib/drive-envs/env-contract';
-import { useEditingSession } from '@/stores/useEditingSession';
-import { LocalEnvEnrollmentPanel, type LocalEnvEnrollmentIssue } from '@/components/agents/LocalEnvEnrollment';
+import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
+import { LocalEnvEnrollmentPanel, type LocalEnvEnrollmentIssue } from '@/imago/retained/components/agents/LocalEnvEnrollment';
 
 /**
  * Rename — the only edit an environment has (it has exactly one editable

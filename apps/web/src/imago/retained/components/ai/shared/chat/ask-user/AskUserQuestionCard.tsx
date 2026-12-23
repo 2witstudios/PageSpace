@@ -5,7 +5,7 @@ import { Badge } from '@/imago/retained/components/ui/badge';
 import { Textarea } from '@/imago/retained/components/ui/textarea';
 import { cn } from '@/imago/retained/lib/utils';
 import { useAskUserAnswerContext } from './AskUserAnswerContext';
-import type { AskUserInput, AskUserAnswer } from '@/lib/ai/tools/ask-user-tools';
+import type { AskUserInput, AskUserAnswer } from '@/imago/retained/lib/ai/tools/ask-user-tools';
 
 interface ToolPart {
   type: string;

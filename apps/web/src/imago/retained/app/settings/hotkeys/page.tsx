@@ -10,11 +10,11 @@ import {
   fetchHotkeyPreferences,
   unusablePreferences,
 } from '@/imago/retained/hooks/useHotkeyPreferences';
-import { HOTKEY_REGISTRY, HOTKEY_CATEGORIES, getHotkeysByCategory, type HotkeyCategory } from '@/lib/hotkeys/registry';
+import { HOTKEY_REGISTRY, HOTKEY_CATEGORIES, getHotkeysByCategory, type HotkeyCategory } from '@/imago/retained/lib/hotkeys/registry';
 import { getEffectiveBinding, resolvePlatformBinding, useHotkeyStore } from '@/imago/retained/stores/useHotkeyStore';
 import { HotkeyInput } from '@/imago/retained/components/settings/hotkeys/HotkeyInput';
-import { RESERVED_BINDINGS, formatBindingForDisplay } from '@/lib/hotkeys/binding';
-import { useIsMac } from '@/hooks/useIsMac';
+import { RESERVED_BINDINGS, formatBindingForDisplay } from '@/imago/retained/lib/hotkeys/binding';
+import { useIsMac } from '@/imago/retained/hooks/useIsMac';
 import { toast } from 'sonner';
 import { SettingsGroup, SettingsRow, SettingsScreen, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { matchesHotkeyFilter } from './hotkey-filter';

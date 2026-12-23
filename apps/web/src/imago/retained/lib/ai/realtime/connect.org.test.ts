@@ -3,7 +3,7 @@ import {
   connectVoiceCall,
   type VoiceConnectDeps,
 } from './connect';
-import type { VoiceTarget } from '@/lib/ai/realtime/voice-target';
+import type { VoiceTarget } from './voice-target';
 import {
   CALL_OK,
   FakePeerConnection,

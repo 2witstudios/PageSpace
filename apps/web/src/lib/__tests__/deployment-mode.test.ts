@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as mode from '@/lib/deployment-mode';
+import * as classic from '@/lib/deployment-mode';
+import * as retained from '@/imago/retained/lib/deployment-mode';
 
-describe('client deployment mode', () => {
+// Imago keeps its own copy of the helper until IMX-3.9; both must agree.
+describe.each([['classic', classic], ['imago', retained]] as const)('%s client deployment mode', (_name, mode) => {
   beforeEach(() => {
     vi.stubEnv('NEXT_PUBLIC_DEPLOYMENT_MODE', undefined);
   });

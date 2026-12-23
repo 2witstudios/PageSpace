@@ -8,10 +8,10 @@ import { useCanvasPreviewRevision } from '@pagespace/lib/canvas/use-canvas-previ
 import { Dialog, DialogContent, DialogTitle } from '@/imago/retained/components/ui/dialog';
 import { useDocument } from '@/imago/retained/hooks/useDocument';
 import DocumentConflictGate from '@/imago/retained/components/layout/middle-content/page-views/document/DocumentConflictGate';
-import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
+import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
-import { useFindStore } from '@/stores/useFindStore';
+import { useFindStore } from '@/imago/retained/stores/useFindStore';
 import { usePublishStatusStore } from '@/imago/retained/stores/usePublishStatusStore';
 import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
 import { CanvasSettingsPanel } from './settings/CanvasSettingsPanel';

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { usePageStore } from '@/hooks/usePage';
+import { usePageStore } from '@/imago/retained/hooks/usePage';
 import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
 import { Checkbox } from '@/imago/retained/components/ui/checkbox';
 import { Button } from '@/imago/retained/components/ui/button';
