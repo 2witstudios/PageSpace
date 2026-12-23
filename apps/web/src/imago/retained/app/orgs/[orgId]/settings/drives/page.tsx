@@ -162,6 +162,8 @@ function NewOrgDriveDialog({ orgId, orgName, floor, open, onOpenChange, onCreate
       await post('/api/drives', { name: name.trim(), orgId, orgVisibility: visibility });
       toast.success(`${name.trim()} created in ${orgName}`);
       void fetchDrives(false, true);
+      // Reads pause while anyone is editing, and a paused re-read is dropped: end that first.
+      useEditingStore.getState().endEditing('org-new-drive');
       onCreated();
       setName('');
       onOpenChange(false);

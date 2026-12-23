@@ -1,0 +1,2 @@
+- An agent's settings now tell "no tool limit" apart from "no tools", and a new No Limit button goes back to having no limit. After Deselect All, skills that need a tool are marked as needing it. Before, they were counted as usable.
+- Unticking or unpinning a skill that is not available to you keeps its row until you save, so you can undo it.
