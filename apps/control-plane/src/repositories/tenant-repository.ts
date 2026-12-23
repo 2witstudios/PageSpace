@@ -7,6 +7,8 @@ type CreateTenantInput = {
   name: string
   ownerEmail: string
   tier: string
+  stripeCustomerId?: string
+  stripeSubscriptionId?: string
 }
 
 type ListTenantsOptions = {
@@ -33,6 +35,8 @@ export function createTenantRepository(db: TenantDb) {
         name: input.name,
         ownerEmail: input.ownerEmail,
         tier: input.tier,
+        stripeCustomerId: input.stripeCustomerId,
+        stripeSubscriptionId: input.stripeSubscriptionId,
       }).returning()
       return tenant
     },

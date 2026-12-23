@@ -1,0 +1,3 @@
+- **A paid tenant that fails to start is no longer missed (operators).** When provisioning fails after a Stripe payment, the control plane now raises a fatal issue in Sentry with the tenant's slug and Stripe IDs.
+  - **Stripe gets its answer at once.** The checkout webhook records the tenant and its payment, answers, and provisions in the background. Stripe sending the same event again does nothing.
+  - **Restarts are caught.** A tenant whose provisioning was cut off by a control plane restart is marked failed at the next start and reported the same way.

@@ -1,6 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
+import type { AlertOperators } from '../services/operator-alert'
 
-type StripeWebhookDeps = {
+export type StripeWebhookDeps = {
   stripe: {
     webhooks: {
       constructEvent: (body: string, signature: string, secret: string) => unknown
@@ -9,11 +10,18 @@ type StripeWebhookDeps = {
   repo: {
     getTenantByStripeSubscription(subscriptionId: string): Promise<Record<string, unknown> | null>
     recordEvent(tenantId: string, eventType: string, metadata?: unknown): Promise<void>
-    updateTenantStripeIds(id: string, stripeCustomerId: string, stripeSubscriptionId: string): Promise<unknown>
   }
   provisioningEngine: {
-    provision(request: { slug: string; name?: string; ownerEmail: string; tier: string }): Promise<unknown>
+    start(request: {
+      slug: string
+      name?: string
+      ownerEmail: string
+      tier: string
+      stripeCustomerId: string
+      stripeSubscriptionId: string
+    }): Promise<{ tenantId: string; finished: Promise<unknown> }>
   }
+  alertOperators: AlertOperators
   lifecycle: {
     suspend(slug: string): Promise<void>
     resume(slug: string): Promise<void>
@@ -43,8 +51,11 @@ type StripeEvent = {
   data: { object: unknown }
 }
 
+// A failed tenant has its payment recorded too, and suspending it would fail each time Stripe retries
+const NOTHING_TO_SUSPEND = new Set(['suspended', 'failed', 'destroying', 'destroyed'])
+
 export async function stripeWebhookRoute(app: FastifyInstance, deps: StripeWebhookDeps) {
-  const { stripe, repo, provisioningEngine, lifecycle } = deps
+  const { stripe, repo, provisioningEngine, lifecycle, alertOperators } = deps
 
   // Override the default JSON parser to keep the raw body for Stripe signature verification
   app.removeContentTypeParser('application/json')
@@ -104,33 +115,59 @@ export async function stripeWebhookRoute(app: FastifyInstance, deps: StripeWebho
     const { slug, tier } = session.metadata
     const email = session.customer_email
 
+    const payment = { slug, stripeCustomerId: session.customer, stripeSubscriptionId: session.subscription }
+
     if (!slug || !email) {
-      request.log.warn({ metadata: session.metadata }, 'checkout missing slug or email')
+      request.log.error(payment, 'checkout missing slug or email')
+      alertOperators('A customer paid, but the checkout has no slug or email to provision with', payment)
       return
     }
 
-    const result = await provisioningEngine.provision({
-      slug,
-      name: slug,
-      ownerEmail: email,
-      tier: tier || 'pro',
-    }) as { tenantId: string }
+    // Stripe sends an event again when it gets no answer in time, and sometimes for no reason
+    const alreadyRecorded = async () => {
+      const tenant = await repo.getTenantByStripeSubscription(session.subscription)
+      if (!tenant) return false
+      request.log.info({ ...payment, status: tenant.status }, 'checkout already handled, skipping')
+      return true
+    }
 
-    await repo.updateTenantStripeIds(
-      result.tenantId,
-      session.customer,
-      session.subscription,
+    let provision: { tenantId: string; finished: Promise<unknown> }
+    try {
+      if (await alreadyRecorded()) return
+      provision = await provisioningEngine.start({
+        slug,
+        name: slug,
+        ownerEmail: email,
+        tier: tier || 'pro',
+        stripeCustomerId: session.customer,
+        stripeSubscriptionId: session.subscription,
+      })
+    } catch (error) {
+      // The same event delivered twice at once: the other delivery recorded the tenant first. When even
+      // that cannot be looked up, the operators still have to hear about the payment.
+      if (await alreadyRecorded().catch(() => false)) return
+      alertOperators('A customer paid, but their tenant could not be created', payment)
+      throw error
+    }
+
+    // Not awaited: it takes minutes, and Stripe gives up on an answer after seconds. The tenant and its
+    // payment are recorded by now, so nothing is lost if Stripe never sends this event again.
+    const { tenantId, finished } = provision
+    finished.then(
+      () => request.log.info({ slug, tenantId }, 'tenant provisioned via checkout'),
+      (error) => {
+        request.log.error({ err: error, ...payment, tenantId }, 'provisioning after payment failed')
+        alertOperators('A customer paid, but provisioning their tenant failed', { ...payment, tenantId })
+      }
     )
-
-    request.log.info({ slug, tenantId: result.tenantId }, 'tenant provisioned via checkout')
   }
 
   async function handleSubscriptionDeleted(subscription: Subscription, request: FastifyRequest) {
     const tenant = await repo.getTenantByStripeSubscription(subscription.id)
     if (!tenant) return
 
-    if (tenant.status === 'suspended' || tenant.status === 'destroyed') {
-      request.log.info({ slug: tenant.slug }, 'subscription.deleted: already suspended/destroyed, skipping')
+    if (NOTHING_TO_SUSPEND.has(tenant.status as string)) {
+      request.log.info({ slug: tenant.slug }, 'subscription.deleted: nothing to suspend, skipping')
       return
     }
 
@@ -143,8 +180,8 @@ export async function stripeWebhookRoute(app: FastifyInstance, deps: StripeWebho
     if (!tenant) return
 
     if (invoice.attempt_count >= 3) {
-      if (tenant.status === 'suspended' || tenant.status === 'destroyed') {
-        request.log.info({ slug: tenant.slug }, 'payment_failed: already suspended/destroyed, skipping')
+      if (NOTHING_TO_SUSPEND.has(tenant.status as string)) {
+        request.log.info({ slug: tenant.slug }, 'payment_failed: nothing to suspend, skipping')
         return
       }
       await lifecycle.suspend(tenant.slug as string)

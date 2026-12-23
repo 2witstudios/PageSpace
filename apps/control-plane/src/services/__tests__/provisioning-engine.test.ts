@@ -330,6 +330,22 @@ describe('ProvisioningEngine', () => {
       log.mockRestore()
     })
 
+    test('given start(), should record the payment and resolve before the provision ends', async () => {
+      const deps = makeDeps()
+      ;(deps.pollHealth as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}))
+
+      const { tenantId } = await createProvisioningEngine(deps).start({
+        slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'pro',
+        stripeCustomerId: 'cus_1', stripeSubscriptionId: 'sub_1',
+      })
+
+      expect(tenantId).toBeTruthy()
+      expect(deps.repo.createTenant).toHaveBeenCalledWith(
+        expect.objectContaining({ stripeCustomerId: 'cus_1', stripeSubscriptionId: 'sub_1' })
+      )
+      expect(deps.repo.updateTenantStatus).not.toHaveBeenCalled()
+    })
+
     test('given a failed provision, should mark it failed only after the cleanup, so it cannot be deleted meanwhile', async () => {
       const deps = makeDeps()
       const order: string[] = []

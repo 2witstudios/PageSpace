@@ -8,4 +8,6 @@ export { createHttpAlertPublisher, type AlertPublishConfig } from './alert-publi
 export { createHealthMonitor, type HealthMonitorDeps, type HealthMonitorRepo, type HttpClient } from './health-monitor'
 export { createUpgradeService, type UpgradeDeps } from './upgrade-service'
 export { createAlertingService, type AlertingDeps, type AlertTransport, type AlertPayload, type RecoveryPayload } from './alerting-service'
+export { alertOperators, type AlertOperators, type AlertDetails } from './operator-alert'
+export { failInterruptedProvisions } from './interrupted-provisions'
 export type { Tenant, TenantRepo } from './types'

@@ -6,7 +6,7 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import Stripe from 'stripe'
 import { createTenantRepository, type TenantDb } from './repositories/tenant-repository'
-import { createProvisioningEngine, createTenantLifecycle, createShellExecutor, createAdminSeeder, createTenantAccess } from './services'
+import { createProvisioningEngine, createTenantLifecycle, createShellExecutor, createAdminSeeder, createTenantAccess, alertOperators, failInterruptedProvisions } from './services'
 import { mkdir, writeFile } from 'node:fs/promises'
 
 // control-plane's first-ever crash visibility of any kind — until now it had
@@ -83,6 +83,8 @@ async function start(PORT: number, DATABASE_URL: string) {
 
   // Verify database connectivity before accepting traffic
   await sql`SELECT 1`
+
+  await failInterruptedProvisions({ repo, alertOperators })
 
   await app.listen({ port: PORT, host: '0.0.0.0' })
   console.log(`Control plane listening on port ${PORT}`)
