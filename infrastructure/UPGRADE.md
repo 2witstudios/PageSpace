@@ -51,18 +51,19 @@ longer exist, and tenants get Imago from the web image they already run.
   step 3 before Imago opens, and [the one-command upgrade](#upgrading-a-tenant-stack-with-one-command)
   does not run it. So either follow every step by hand, or:
   - in step 1, set `IMAGO_ENABLED=false`;
-  - put this release's `docker-compose.tenant.yml` in place, then run the one-command upgrade
-    instead of steps 2 and 4. The tenant comes up on classic;
+  - put this release's `docker-compose.tenant.yml` in place, and this release's `tenant-stack.sh`
+    or a control plane redeployed from it. Older ones start the new version without migrating;
+  - run the one-command upgrade instead of steps 2 and 4. The tenant comes up on classic;
   - set `IMAGE_TAG=<tag>` and `IMAGO_ENABLED=true` in `.env`, run step 3, then
     `docker compose up -d web`, and check with step 5.
 
   Run each command with the tenant's usual `docker compose -f … -p …` options:
   1. Append `IMAGO_ENABLED=true` to the tenant's `.env`, or `IMAGO_ENABLED=false` to keep that
      tenant on classic. `/imago` then answers 404 and steps 3 and 5 do not apply.
-     Append `SENTRY_DSN=<your Sentry DSN>` too if it is missing. Web, realtime and the processor
-     do not start for a tenant without one. What the control plane starts or upgrades gets the
-     control plane's own `SENTRY_DSN`, whatever `.env` says, so tenants report to the same Sentry
-     project; check that the control plane has it set. A stack you run by hand reads `.env`.
+     Set `SENTRY_DSN=<your Sentry DSN>` too if it is missing or blank, also when the control plane
+     does the upgrade. Web, realtime and the processor do not start for a tenant without one, and
+     every command you run by hand reads it from `.env`. What the control plane itself runs uses
+     the control plane's own `SENTRY_DSN` instead, so tenants report to the same Sentry project.
   2. Update `docker-compose.tenant.yml` to this release, then pull and migrate:
      `docker compose pull && docker compose run --rm migrate`. If the migration stops with
      `agent_workspaces drive backfill (0411)`, run step 3 (also on a tenant staying on classic),
