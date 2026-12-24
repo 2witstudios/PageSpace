@@ -6,6 +6,7 @@ import { pages } from '@pagespace/db/schema/core'
 import { taskLists, taskItems, taskStatusConfigs, taskAssignees } from '@pagespace/db/schema/tasks';
 import { taskTriggers } from '@pagespace/db/schema/task-triggers';
 import { createTaskTriggerWorkflow, type TaskTriggerWorkflowResult } from '@/lib/workflows/task-trigger-helpers';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope } from '@/lib/auth';
 import { canPrincipalViewPage, canPrincipalEditPage } from '@/lib/auth'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -669,7 +670,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
     }
 
     return { task: newTask, page: taskPage, agentTriggerResult };
+  }).catch((error: unknown) => {
+    // The transaction rolled back: a refused trigger creates no task.
+    if (error instanceof AgentTriggerInputError) return { refused: error.message };
+    throw error;
   });
+  if ('refused' in result) return NextResponse.json({ error: result.refused }, { status: 400 });
 
   // Densify overwrote the insert's position for every sibling including the new
   // page; everything else already landed on `initialPagePosition` at insert time.

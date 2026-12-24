@@ -1,0 +1,1 @@
+- **A refused agent trigger on a task says why.** Saving a task with a trigger that can't be used, for example for an agent in another drive, now shows the reason instead of a general error, and leaves the task as it was.
