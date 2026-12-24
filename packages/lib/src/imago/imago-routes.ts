@@ -284,7 +284,11 @@ export function movedAddress(pathname: string, search = ''): string | null {
   }
   if (isComputerLink(segments, params)) return withQuery(COMPUTER_ROUTE);
   const conversation = isChatHome(segments) ? imagoConversationPath(params.get(CONVERSATION_PARAM)) : null;
-  if (conversation !== null) return withQuery(conversation, isPlainId(segments[0]) ? `drive=${segments[0]}` : '');
+  if (conversation !== null) {
+    // `auth=success` marks a sign-in's return, which iOS leaves in the browser at every redirect.
+    const kept = [isPlainId(segments[0]) ? `drive=${segments[0]}` : '', params.get('auth') === 'success' ? 'auth=success' : ''];
+    return withQuery(conversation, kept.filter(Boolean).join('&'));
+  }
   const route = nearestRoute(area, segments);
   if (!params.has(CONVERSATION_PARAM) || isAgentsConsole(segments)) return withQuery(route);
   for (const param of GLOBAL_CONVERSATION_PARAMS) params.delete(param);

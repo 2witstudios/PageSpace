@@ -66,6 +66,17 @@ describe('imago index page', () => {
     });
   });
 
+  test('a sign-in finishing here', async () => {
+    getHomeDrive.mockResolvedValue({ id: 'home-1', kind: 'HOME', ownerId: 'user-1' });
+
+    assert({
+      given: 'the marker a sign-in returns with, and one that is not it',
+      should: 'pass only the marker on, so iOS leaves the next address in the browser too',
+      actual: [await destination({ auth: 'success' }), await destination({ auth: 'other' })],
+      expected: ['/d/home-1?scope=all&auth=success', '/d/home-1?scope=all'],
+    });
+  });
+
   test('a viewer with a Home drive', async () => {
     getHomeDrive.mockResolvedValue({ id: 'home-1', kind: 'HOME', ownerId: 'user-1' });
 
