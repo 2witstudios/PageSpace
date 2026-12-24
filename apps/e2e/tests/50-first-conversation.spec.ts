@@ -92,7 +92,13 @@ const send = async (page: Page, text: string) => {
   await expect(page.getByRole('button', { name: 'Stop generating', exact: true })).toHaveCount(0, { timeout: TURN_MS });
   await expect(page.locator('[data-testid="chat-message"][aria-busy="true"]')).toHaveCount(0, { timeout: TURN_MS });
   await composer(page).fill(text);
-  await composer(page).press('Enter');
+  // Enter does nothing until Send is on: the composer waits to know which credits will pay.
+  await expect(page.getByRole('complementary', { name: 'Imago', exact: true }).getByRole('button', { name: 'Send message', exact: true })).toBeEnabled({ timeout: TURN_MS });
+  const [admitted] = await Promise.all([
+    page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/ai/chat', { timeout: TURN_MS }),
+    composer(page).press('Enter'),
+  ]);
+  expect(admitted.ok(), `the message was answered ${admitted.status()}`).toBe(true);
   await expect(said(page, 'user').last()).toContainText(text, { timeout: TURN_MS });
 };
 
@@ -213,6 +219,9 @@ test('on a phone, with reduced motion: the Hello screen holds still, and the tou
   await seeAgent.click();
   for (const at of [1, 2, 3, 4]) {
     await expect(tour(page)).toContainText(`${at} of 4`, { timeout: TURN_MS });
+    // On a phone each stop is its own screen; the picture is of the one it opens.
+    await expect(page).toHaveURL(at === 2 ? new RegExp(`${imagoPath(sam.homeDriveId, 'files')}/[a-z0-9]+$`) : new RegExp(`${imagoPath(sam.homeDriveId, 'files')}$`), { timeout: TURN_MS });
+    if (at === 2) await expect(page.getByRole('button', { name: 'Chat', exact: true }).or(page.getByRole('tab', { name: 'Chat', exact: true })).first()).toBeVisible({ timeout: TURN_MS });
     await expect(page.locator('[data-tour-outline]')).toBeVisible({ timeout: TURN_MS });
     await shoot(page, info, `tour-${at}-phone`);
     await tour(page).getByRole('button', { name: at === 4 ? 'Got it' : 'Next' }).click();
