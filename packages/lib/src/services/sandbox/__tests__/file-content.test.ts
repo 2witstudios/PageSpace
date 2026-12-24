@@ -76,6 +76,9 @@ describe('classifySandboxFile: text', () => {
     expect(classifySandboxFile(Buffer.concat([Buffer.from([0xff, 0xfe]), le]))).toEqual({ kind: 'text', text: TEXT, encoding: 'utf-16le' });
     expect(classifySandboxFile(Buffer.concat([Buffer.from([0xfe, 0xff]), be]))).toEqual({ kind: 'text', text: TEXT, encoding: 'utf-16be' });
   });
+  it('does not take a few NUL-separated letters for UTF-16', () => {
+    expect(classifySandboxFile(Buffer.from('a\0b\0c\0d\0'))).toMatchObject({ kind: 'binary' });
+  });
   it('decodes UTF-16 without a byte order mark', () => {
     expect(classifySandboxFile(le)).toEqual({ kind: 'text', text: TEXT, encoding: 'utf-16le' });
     expect(classifySandboxFile(be)).toEqual({ kind: 'text', text: TEXT, encoding: 'utf-16be' });
@@ -97,6 +100,7 @@ describe('classifySandboxFile: other binaries', () => {
     ['a TIFF', Buffer.concat([Buffer.from([0x49, 0x49, 0x2a, 0]), Buffer.alloc(40)]), /image\/tiff/, /Convert it to PNG/],
     ['UTF-32', utf32, /encoding other than UTF-8/, /iconv/],
     ['Windows-1252 text', Buffer.from('Grüße aus Köln, '.repeat(10), 'latin1'), /encoding other than UTF-8/, /iconv/],
+    ['a UTF-8 log with one damaged byte', Buffer.concat([Buffer.from('größe ok\n'.repeat(20)), Buffer.from([0xe9, 0x0a])]), /damaged text/, /iconv -c -f UTF-8 -t UTF-8/],
     ['random bytes', Buffer.from([0x81, 0x00, 0xfe, 0x01, 0x93, 0x02]), /binary data/, /copy_content/],
   ])('%s is binary, named, with something to do instead', (_label, bytes, fileType, advice) => {
     const result = classifySandboxFile(bytes);

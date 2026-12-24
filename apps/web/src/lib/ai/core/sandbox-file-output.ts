@@ -7,15 +7,13 @@
  * a read the owner of a connected computer had to approve arrives as
  * `request_env_approval`'s. All three go through here.
  */
-import type { Tool } from 'ai';
+import type { Tool, UIMessage } from 'ai';
 import {
   MAX_MODEL_IMAGE_BYTES,
-  formatFileSize,
-  imageLimitRefusal,
   isModelImageMediaType,
   type ModelImageMediaType,
 } from '@pagespace/lib/services/sandbox/file-content';
-import { classifyApprovedRead } from '@pagespace/lib/env-bridge/approved-read';
+import { classifyApprovedRead, describeApprovedRead, isShowableApprovedImage } from '@pagespace/lib/env-bridge/approved-read';
 
 type ToolResultOutput = Awaited<ReturnType<NonNullable<Tool['toModelOutput']>>>;
 
@@ -76,9 +74,6 @@ export function toModelOutputForSandboxFile(output: unknown): ToolResultOutput {
   return imageContent(about, imageBase64, output.mediaType);
 }
 
-const READ_MORE =
-  'To get all of it, ask the owner to allow this for the whole chat and call readFile again, or read it in parts or as a smaller copy with a tool on that computer.';
-
 /**
  * `toModelOutput` for request_env_approval. The bridge returns an approved read
  * as base64; the model gets text as text, a whole image as an image part, and
@@ -86,24 +81,31 @@ const READ_MORE =
  */
 export function toModelOutputForEnvApproval(output: unknown, canSeeImages: boolean): ToolResultOutput {
   const read = classifyApprovedRead(output);
-  if (!read) return defaultOutput(output);
-  const { content, contentB64, sizeBytes, truncated } = read;
-  const answered = (described: object): object => ({ ...(output as object), read: { found: true, ...described } });
-  const cutNote = `Only the first ${formatFileSize(sizeBytes)} of the file came back. ${READ_MORE}`;
+  if (!canSeeImages || read?.content.kind !== 'image' || !isShowableApprovedImage(output)) {
+    return defaultOutput(describeApprovedRead(output, IMAGE_NOT_TAKEN_NOTE));
+  }
+  return imageContent(describeApprovedRead(output, '') as object, read.contentB64, read.content.mediaType);
+}
 
-  if (content.kind === 'text') {
-    return defaultOutput(answered({ content: content.text, truncated, ...(truncated ? { notice: cutNote } : {}) }));
-  }
-  if (content.kind === 'binary') {
-    const message = truncated
-      ? `The file is not text, and its content is not shown. ${cutNote}`
-      : `The file is not text: ${content.fileType}, ${formatFileSize(sizeBytes)}. Its content is not shown. ${content.advice}`;
-    return defaultOutput(answered({ truncated, message }));
-  }
-  const what = `The file is an image (${content.mediaType}, ${content.width}x${content.height} px, ${formatFileSize(sizeBytes)}).`;
-  const refusal = truncated ? cutNote : imageLimitRefusal(content, sizeBytes) ?? (canSeeImages ? null : IMAGE_NOT_TAKEN_NOTE);
-  if (refusal !== null) return defaultOutput(answered({ truncated, message: `${what} ${refusal}` }));
-  return imageContent(answered({ truncated, message: what }), contentB64, content.mediaType);
+/**
+ * The history for a turn whose tools do not include request_env_approval (the
+ * computer was unlinked, or the chat moved to another environment). Nothing
+ * would convert a saved approved read then, and its base64 would go to the model
+ * as text.
+ */
+export function describeApprovedReads<T extends Pick<UIMessage, 'parts'>>(messages: T[], tools: Record<string, unknown>): T[] {
+  if ((tools.request_env_approval as Tool | undefined)?.toModelOutput) return messages;
+  return messages.map((message) => {
+    let changed = false;
+    const parts = message.parts?.map((part) => {
+      if (!('output' in part)) return part;
+      const output = describeApprovedRead(part.output, IMAGE_NOT_TAKEN_NOTE);
+      if (output === part.output) return part;
+      changed = true;
+      return { ...part, output } as typeof part;
+    });
+    return changed ? { ...message, parts } : message;
+  });
 }
 
 /** The base64 of an image in this output that a model would be shown, or null: what a content screen must check. */

@@ -69,12 +69,15 @@ function utf8Text(bytes: Uint8Array): string | null {
   return text;
 }
 
+/** Below this, a few letters separated by NULs look the same as UTF-16 without a byte order mark. */
+const MIN_BARE_UTF16_BYTES = 32;
+
 /** Which byte order UTF-16 text is in: by its BOM, else by NULs sitting only in the high bytes. */
 function utf16Order(bytes: Uint8Array): { order: 'le' | 'be'; skip: number } | null {
   if (bytes.length < 2 || bytes.length % 2 !== 0) return null;
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return { order: 'le', skip: 2 };
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return { order: 'be', skip: 2 };
-  if (bytes.length < 4) return null;
+  if (bytes.length < MIN_BARE_UTF16_BYTES) return null;
   let even = 0;
   let odd = 0;
   for (let i = 0; i < bytes.length; i += 2) {
@@ -245,7 +248,8 @@ const DESCRIPTIONS: Partial<Record<SniffedType, { fileType: string; advice: stri
 const OTHER_ENCODING = {
   fileType: 'text in an encoding other than UTF-8 or UTF-16, or damaged text',
   advice:
-    'Convert a copy to UTF-8 in that environment and read that (for example `iconv -f WINDOWS-1252 -t UTF-8 in.txt > out.txt`, with the file\'s real encoding).',
+    'Make a UTF-8 copy in that environment and read that. If the file is UTF-8 with a few damaged bytes, `iconv -c -f UTF-8 -t UTF-8 in.txt > out.txt` drops them. ' +
+    'If it is in another encoding, name that one instead of UTF-8 after -f (`file -i` can suggest it).',
 };
 
 function describeBinary(bytes: Uint8Array): { fileType: string; advice: string } {

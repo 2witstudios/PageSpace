@@ -512,7 +512,22 @@ describe('buildModelContext', () => {
         .tailMessages.flatMap((message) => message.parts ?? []).find(({ type }) => type === 'tool-request_env_approval')?.output as typeof output;
 
     expect(seen([makeUser('u1', 'Look.'), paused])).toEqual(output);
-    expect(seen([makeUser('u1', 'Look.'), paused, makeUser('u2', 'Thanks.')]).read.truncated).toBe(true);
+    const later = seen([makeUser('u1', 'Look.'), paused, makeUser('u2', 'Thanks.')]);
+    expect(later.read).toMatchObject({ found: true, truncated: false, message: expect.stringMatching(/image\/png.*already shown/) });
+    expect(JSON.stringify(later)).not.toMatch(/contentB64|owner/);
+  });
+
+  it('gives a later turn the text of an approved read, not its base64', () => {
+    const output = { challengeId: 'ch_1', outcome: 'allowed', scope: 'once', read: { found: true, contentB64: Buffer.from('Привет').toString('base64'), truncated: false } };
+    const result = buildModelContext({
+      messages: [
+        makeUser('u1', 'Read it.'),
+        { id: 'a1', role: 'assistant', createdAt: new Date('2024-01-01T00:00:02Z'), parts: [{ type: 'tool-request_env_approval', toolCallId: 'read-1', state: 'output-available', input: {}, output }] } as never,
+        makeUser('u2', 'Thanks.'),
+      ],
+      compaction: null, model: 'gpt-3.5', provider: 'openai', systemPromptTokens: 0, toolTokens: 0,
+    });
+    expect(result.tailMessages[1].parts?.[0].output).toEqual({ ...output, read: { found: true, content: 'Привет', truncated: false } });
   });
 
   it('keeps the tail unchanged when only an intra-message orphan tool-result fails validation', () => {

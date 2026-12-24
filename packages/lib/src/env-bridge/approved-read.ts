@@ -6,7 +6,7 @@
  * result rather than as `readFile`'s. The same rules apply: text is text, an
  * image is shown only as an image, and nothing else reaches the model as bytes.
  */
-import { classifySandboxFile, imageLimitRefusal, type SandboxFileContent } from '../services/sandbox/file-content';
+import { classifySandboxFile, formatFileSize, imageLimitRefusal, type SandboxFileContent } from '../services/sandbox/file-content';
 
 export interface ApprovedRead {
   content: SandboxFileContent;
@@ -59,4 +59,34 @@ export function classifyApprovedRead(output: unknown): ApprovedRead | null {
 export function isShowableApprovedImage(output: unknown): boolean {
   const read = classifyApprovedRead(output);
   return read !== null && !read.truncated && read.content.kind === 'image' && imageLimitRefusal(read.content, read.sizeBytes) === null;
+}
+
+const READ_MORE =
+  'To get all of it, ask the owner to allow this for the whole chat and call readFile again, or read it in parts or as a smaller copy with a tool on that computer.';
+
+/** For a turn after the one the approval resumed. */
+export const APPROVED_IMAGE_SHOWN_NOTE = 'It was already shown earlier in this conversation, to a model that can see images, and is not kept.';
+
+/**
+ * The output with the file described instead of carried: text as text, anything
+ * else as what it is. `imageNote` says why a whole, showable image is not here.
+ * Never holds base64. An output that is not a completed read is returned as it is.
+ */
+export function describeApprovedRead(output: unknown, imageNote: string): unknown {
+  const read = classifyApprovedRead(output);
+  if (!read) return output;
+  const { content, sizeBytes, truncated } = read;
+  const answered = (described: object) => ({ ...(output as object), read: { found: true, ...described, truncated } });
+  const cutNote = `Only the first ${formatFileSize(sizeBytes)} of the file came back. ${READ_MORE}`;
+
+  if (content.kind === 'text') return answered({ content: content.text, ...(truncated ? { notice: cutNote } : {}) });
+  if (content.kind === 'binary') {
+    return answered({
+      message: truncated
+        ? `The file is not text, and its content is not shown. ${cutNote}`
+        : `The file is not text: ${content.fileType}, ${formatFileSize(sizeBytes)}. Its content is not shown. ${content.advice}`,
+    });
+  }
+  const what = `The file is an image (${content.mediaType}, ${content.width}x${content.height} px, ${formatFileSize(sizeBytes)}).`;
+  return answered({ message: `${what} ${truncated ? cutNote : imageLimitRefusal(content, sizeBytes) ?? imageNote}`.trimEnd() });
 }

@@ -5,6 +5,8 @@ import {
   toModelOutputForEnvApproval,
   toModelOutputForSandboxFile,
 } from '../sandbox-file-output';
+import { finishModelRequest } from '../context-assembly';
+import { envApprovalTools } from '../../tools/env-approval-tools';
 import { capToolPartOutputs } from '../persisted-tool-output';
 import { extractToolResults } from '../message-utils';
 import { extractToolCallsFromSteps } from '../../openai-api/extract-tool-calls-from-steps';
@@ -103,5 +105,25 @@ describe('toModelOutputForEnvApproval', () => {
     for (const output of [{ challengeId: 'c', outcome: 'denied' }, { challengeId: 'c', outcome: 'allowed', stdout: 'hi', exitCode: 0 }, { challengeId: 'c', outcome: 'allowed', read: { found: false } }]) {
       expect(toModelOutputForEnvApproval(output, true)).toEqual({ type: 'json', value: output });
     }
+  });
+});
+
+describe('finishModelRequest: an approved read when request_env_approval is not in the turn\'s tools', () => {
+  const history = (contentB64: string) => ({
+    summaryText: null, stableBoundaryIndex: 0,
+    messages: [{ id: 'a', role: 'assistant', parts: [{ type: 'tool-request_env_approval', toolCallId: 'c', state: 'output-available', input: { challengeId: 'ch_1' }, output: approved(contentB64) }] }],
+  }) as never;
+
+  it('describes an image, gives text as text, and never sends base64', async () => {
+    const image = JSON.stringify(await finishModelRequest({ prepared: history(PNG), tools: {} }));
+    expect(image).not.toContain(PNG);
+    expect(image).toMatch(/image\/png/);
+    const text = JSON.stringify(await finishModelRequest({ prepared: history(Buffer.from('Привет').toString('base64')), tools: {} }));
+    expect(text).toContain('Привет');
+    expect(text).not.toContain('contentB64');
+  });
+
+  it('still shows the image when the tool is there', async () => {
+    expect(JSON.stringify(await finishModelRequest({ prepared: history(PNG), tools: envApprovalTools }))).toContain('image-data');
   });
 });
