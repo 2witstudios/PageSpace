@@ -22,7 +22,7 @@ import type { AccountApprovalPolicy, ApprovalScope } from './approval';
 import type { AccountDraft } from './decide-account-creation';
 import type { ApprovalCandidate } from './authorize';
 
-export type AgentAccountDatabase = Pick<typeof defaultDb, 'insert' | 'select' | 'update' | 'delete'>;
+export type AgentAccountDatabase = Pick<typeof defaultDb, 'insert' | 'select' | 'update' | 'delete' | 'transaction'>;
 
 /** An account list never needs more than this; the UI shows one agent's or one person's accounts. */
 export const MAX_LISTED_ACCOUNTS = 100;
@@ -150,14 +150,21 @@ export type AgentAccountRepository = {
   /** `false` when no unrevoked delegation with that id belongs to the account. */
   readonly revokeDelegation: (input: { readonly id: string; readonly accountId: string; readonly at: number }) => Promise<boolean>;
   readonly openApprovals: (input: { readonly accountId: string; readonly now: number }) => Promise<readonly ApprovalCandidate[]>;
-  readonly insertApproval: (input: {
+  /**
+   * Record one person's "approve once" for one exact request. While an earlier one of theirs is open (unused,
+   * unexpired) it is returned as it stands, its expiry unchanged: approving again is the same decision, and never
+   * lets the request run twice. One made without a step-up never answers for one made with it; the stepped-up one
+   * replaces it. Atomic per account, so two clicks at once record one.
+   */
+  readonly recordApproval: (input: {
     readonly accountId: string;
     readonly requestDigest: RequestDigest;
     readonly approvedByUserId: string;
     readonly approvedViaSessionId: string;
     readonly stepUpChallengeId: string | null;
+    readonly now: number;
     readonly expiresAt: number;
-  }) => Promise<ApprovalId>;
+  }) => Promise<{ readonly approvalId: ApprovalId; readonly expiresAt: number }>;
   /** Stamp exactly one grant onto an unconsumed, unexpired approval. `false` = another issuance won or it expired. */
   readonly consumeApproval: (input: { readonly approvalId: ApprovalId; readonly grantId: GrantId; readonly now: number }) => Promise<boolean>;
   /** The approval row as the verifier compares it (ADR 0004 F14); null when absent. */
@@ -523,12 +530,30 @@ export function createAgentAccountRepository({ db }: { readonly db: AgentAccount
       }));
     },
 
-    async insertApproval({ accountId, requestDigest, approvedByUserId, approvedViaSessionId, stepUpChallengeId, expiresAt }) {
-      const [row] = await db
-        .insert(agentAccountApprovals)
-        .values({ accountId, requestDigest, outcome: 'allow_once', approvedByUserId, approvedViaSessionId, stepUpChallengeId, expiresAt: new Date(expiresAt) })
-        .returning({ id: agentAccountApprovals.id });
-      return row!.id as ApprovalId;
+    async recordApproval({ accountId, requestDigest, approvedByUserId, approvedViaSessionId, stepUpChallengeId, now, expiresAt }) {
+      return db.transaction(async (tx) => {
+        // Two clicks at once take turns here, so the second one sees the first one's approval.
+        await tx.select({ id: agentAccounts.id }).from(agentAccounts).where(eq(agentAccounts.id, accountId)).for('no key update');
+        const mineAndOpen = and(
+          eq(agentAccountApprovals.accountId, accountId),
+          eq(agentAccountApprovals.requestDigest, requestDigest),
+          eq(agentAccountApprovals.approvedByUserId, approvedByUserId),
+          eq(agentAccountApprovals.outcome, 'allow_once'),
+          isNull(agentAccountApprovals.consumedAt),
+          gte(agentAccountApprovals.expiresAt, new Date(now)),
+        );
+        const open = await tx.select().from(agentAccountApprovals).where(mineAndOpen).orderBy(desc(agentAccountApprovals.createdAt));
+        const reusable = open.find((approval) => stepUpChallengeId === null || approval.stepUpChallengeId !== null);
+        if (reusable !== undefined) return { approvalId: reusable.id as ApprovalId, expiresAt: reusable.expiresAt.getTime() };
+        // Any still open here were made without the step-up this one has: end them, or both could be used. The epoch,
+        // not `now`: an agent's request already under way compares against the slightly earlier time it began.
+        if (open.length > 0) await tx.update(agentAccountApprovals).set({ expiresAt: new Date(0) }).where(mineAndOpen);
+        const [row] = await tx
+          .insert(agentAccountApprovals)
+          .values({ accountId, requestDigest, outcome: 'allow_once', approvedByUserId, approvedViaSessionId, stepUpChallengeId, expiresAt: new Date(expiresAt) })
+          .returning({ id: agentAccountApprovals.id });
+        return { approvalId: row!.id as ApprovalId, expiresAt };
+      });
     },
 
     async consumeApproval({ approvalId, grantId, now }) {

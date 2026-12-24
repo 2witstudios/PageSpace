@@ -294,20 +294,26 @@ function withAccountApprovals(content: React.ReactNode, parsedOutput: Record<str
   );
 }
 
-/** A saved tool's result as text: output on success; error, stderr, stdout and the fix on failure. */
+/** What a saved tool printed, as text: its output on success, then its stderr, stdout and how to fix it. */
 function savedToolContent(out: Record<string, unknown>): string {
   const text = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value, null, 2));
   const lines: string[] = [];
   if (typeof out.tool === 'string') lines.push(out.tool);
-  if (out.success === true) {
-    if (out.output !== undefined && out.output !== '') lines.push(text(out.output));
-  } else if (typeof out.error === 'string') {
-    lines.push(out.error);
-  }
+  if (out.success === true && out.output !== undefined && out.output !== '') lines.push(text(out.output));
   for (const key of ['stderr', 'stdout', 'fix'] as const) {
     if (typeof out[key] === 'string' && out[key] !== '') lines.push(`${key}:\n${out[key] as string}`);
   }
   return lines.join('\n\n');
+}
+
+/** What a `bash` run printed: its text as it came, or a run's stdout, stderr, a failing exit code and why it did not run. */
+function bashOutput(output: unknown, run: Record<string, unknown> | null | undefined): string {
+  if (typeof output === 'string') return output;
+  if (!run) return '';
+  return [run.stdout, run.stderr, typeof run.exitCode === 'number' && run.exitCode !== 0 ? `Exit code ${run.exitCode}` : null, run.error]
+    .filter((text): text is string => typeof text === 'string' && text !== '')
+    .map((text) => text.replace(/\n+$/, ''))
+    .join('\n');
 }
 
 export const toolRenderers: Record<string, ToolRenderer> = {
@@ -1528,14 +1534,15 @@ export const toolRenderers: Record<string, ToolRenderer> = {
 
   bash: ({ parsedInput, parsedOutput, output }) => {
     const command = parsedInput?.command as string | undefined;
-    const stdout = typeof output === 'string' ? output : null;
-    if (!command && !stdout) return null;
-    const lines = stdout?.split('\n') ?? [];
-    const preview = lines.slice(0, 10).join('\n') + (lines.length > 10 ? '\n…' : '');
-    const content = [command ? `$ ${command}` : null, stdout ? preview : null]
+    const printed = bashOutput(output, parsedOutput);
+    if (!command && !printed) return null;
+    const lines = printed.split('\n');
+    // An error comes last, so a long run keeps its end as well as its start.
+    const preview = lines.length > 20 ? [...lines.slice(0, 10), '…', ...lines.slice(-10)].join('\n') : printed;
+    const content = [command ? `$ ${command}` : null, printed ? preview : null]
       .filter(Boolean)
       .join('\n');
-    return withAccountApprovals(<RichContentRenderer title="Bash" content={content} />, parsedOutput);
+    return withAccountApprovals(<RichContentRenderer title="Bash" content={content} plainText />, parsedOutput);
   },
 
   /**
@@ -1641,9 +1648,18 @@ export function renderToolContent(ctx: {
   if (!parsedOutput) return null;
 
   // A saved tool (`tool__<name>`): what the script printed, or why it failed and how to fix it,
-  // then any approval cards its account requests are waiting on.
+  // then any approval cards its account requests are waiting on. A failure says so in the red card.
   if (toolName.startsWith('tool__') && typeof parsedOutput.success === 'boolean') {
-    return withAccountApprovals(<RichContentRenderer title={toolName} content={savedToolContent(parsedOutput)} />, parsedOutput);
+    const text = savedToolContent(parsedOutput);
+    const printed = <RichContentRenderer title={toolName} content={text} plainText />;
+    if (parsedOutput.success) return withAccountApprovals(printed, parsedOutput);
+    return withAccountApprovals(
+      <>
+        <ActionResultRenderer actionType="update" success={false} title={toolName} errorMessage={parsedOutput.error as string | undefined} />
+        {text !== '' && printed}
+      </>,
+      parsedOutput,
+    );
   }
 
   // Generic success/failure for any tool exposing a boolean `success`.

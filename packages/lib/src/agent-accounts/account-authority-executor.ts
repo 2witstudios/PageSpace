@@ -1072,9 +1072,9 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       if (row === null || !(await accessOf(row, actor)).use) return { ok: false, reason: 'account_unavailable' };
       // A saved sign-in is one person's: only they approve its reuse.
       if (isSavedSessionRow(row) && row.sessionUserId !== actorUserId) return { ok: false, reason: 'account_unavailable' };
-      const expiresAt = deps.now() + APPROVAL_TTL_MS;
-      const approvalId = await deps.accounts.insertApproval({ accountId: row.id, requestDigest: requestDigest as RequestDigest, approvedByUserId: actorUserId, approvedViaSessionId: sessionId, stepUpChallengeId: stepUp?.challengeId ?? null, expiresAt });
-      return { ok: true, approvalId, expiresAt };
+      const now = deps.now();
+      const approval = await deps.accounts.recordApproval({ accountId: row.id, requestDigest: requestDigest as RequestDigest, approvedByUserId: actorUserId, approvedViaSessionId: sessionId, stepUpChallengeId: stepUp?.challengeId ?? null, now, expiresAt: now + APPROVAL_TTL_MS });
+      return { ok: true, ...approval };
     },
 
     async probeSshHost({ actor, owner, host, port }) {

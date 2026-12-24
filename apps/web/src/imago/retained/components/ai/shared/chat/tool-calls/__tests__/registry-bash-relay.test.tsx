@@ -6,20 +6,22 @@
 import { describe, expect, it } from 'vitest';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToolContent, toolRenderers } from '../registry';
+import { ActionResultRenderer } from '../ActionResultRenderer';
 import { RichContentRenderer } from '../RichContentRenderer';
 import { AccountApprovalCard } from '@/components/ai/shared/chat/tool-calls/HttpRequestRenderer';
 
 const render = (parsedOutput: Record<string, unknown>) =>
   toolRenderers['bash']({ toolName: 'bash', parsedInput: { command: 'python3 sync.py' }, parsedOutput, output: parsedOutput } as Parameters<(typeof toolRenderers)['bash']>[0]);
 
-function collectTypes(node: ReactNode, into: unknown[] = []): unknown[] {
-  if (Array.isArray(node)) node.forEach((child) => collectTypes(child, into));
-  else if (isValidElement(node)) {
-    into.push(node.type);
-    collectTypes((node as ReactElement<{ children?: ReactNode }>).props.children, into);
+function elementsOf(node: ReactNode, into: ReactElement<{ children?: ReactNode }>[] = []): ReactElement<{ children?: ReactNode }>[] {
+  if (Array.isArray(node)) node.forEach((child) => elementsOf(child, into));
+  else if (isValidElement<{ children?: ReactNode }>(node)) {
+    into.push(node);
+    elementsOf(node.props.children, into);
   }
   return into;
 }
+const collectTypes = (node: ReactNode): unknown[] => elementsOf(node).map((element) => element.type);
 
 const approval = (digest: string) => ({ accountId: 'acct_1', requestDigest: digest, subject: { headline: 'Send email' }, stepUp: false });
 
@@ -56,10 +58,11 @@ describe('a saved tool__ result with an account relay', () => {
     const ok = contentOf(renderSaved('tool__overdue', { success: true, tool: 'overdue@v2', output: 2 }));
     expect(ok).toMatchObject({ title: 'tool__overdue' });
     expect(ok?.content).toContain('2');
-    const failed = contentOf(renderSaved('tool__overdue', {
+    const parts = elementsOf(renderSaved('tool__overdue', {
       success: false, tool: 'overdue@v2', error: 'overdue v2 exited with code 1', stderr: 'KeyError: status', fix: 'Read the source page', sourcePageId: 'pg_a',
     }));
-    expect(failed?.content).toContain('overdue v2 exited with code 1');
+    expect(parts.find((part) => part.type === ActionResultRenderer)?.props).toMatchObject({ success: false, title: 'tool__overdue', errorMessage: 'overdue v2 exited with code 1' });
+    const failed = contentOf(parts.find((part) => part.type === RichContentRenderer));
     expect(failed?.content).toContain('KeyError: status');
     expect(failed?.content).toContain('Read the source page');
   });

@@ -1578,7 +1578,7 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
     if (forged.ok || forged.reason !== 'approval_required') throw new Error(JSON.stringify(forged));
     // Approve it outright in the DB, as a compromised authority could.
     const repo = createAgentAccountRepository({ db });
-    const approvalId = await repo.insertApproval({ accountId: row!.id, requestDigest: forged.digest, approvedByUserId: EDITOR, approvedViaSessionId: 'sess_editor', stepUpChallengeId: null, expiresAt: Date.now() + 60_000 });
+    const { approvalId } = await repo.recordApproval({ accountId: row!.id, requestDigest: forged.digest, approvedByUserId: EDITOR, approvedViaSessionId: 'sess_editor', stepUpChallengeId: null, now: Date.now(), expiresAt: Date.now() + 60_000 });
     const approved = authorizeSessionRestore({
       caller: editorTurn,
       account: { ...row!, sessionUserId: EDITOR },
@@ -1950,7 +1950,7 @@ describe.skipIf(!ADMIN_TOKEN)('adversarial: the G2 thin slice end to end (real p
     // Covered by the session's standing approval: the grant is signed as is.
     if (asked.ok) return asked;
     if (asked.reason !== 'approval_required') throw new Error(JSON.stringify(asked));
-    const approvalId = await repo.insertApproval({ accountId: row.id, requestDigest: asked.digest, approvedByUserId: as.actingHumanUserId, approvedViaSessionId: 'sess_forged', stepUpChallengeId: null, expiresAt: Date.now() + 60_000 });
+    const { approvalId } = await repo.recordApproval({ accountId: row.id, requestDigest: asked.digest, approvedByUserId: as.actingHumanUserId, approvedViaSessionId: 'sess_forged', stepUpChallengeId: null, now: Date.now(), expiresAt: Date.now() + 60_000 });
     const approved = verdictWith(await repo.openApprovals({ accountId: row.id, now: Date.now() }));
     if (!approved.ok) throw new Error(JSON.stringify(approved));
     await repo.consumeApproval({ approvalId, grantId: approved.grant.grantId, now: Date.now() });
