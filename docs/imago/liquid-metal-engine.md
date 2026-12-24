@@ -235,7 +235,7 @@ Every agent is drawn as this orb, not as a page type icon. Imago stays silver. A
 - **Choice:** an agent's settings, under Behavior, then Appearance. Saved as `pages.orbColor` through `PATCH /api/pages/[pageId]/agent-config`. Null means automatic: `autoOrbColor()` picks a colour from the page id, so it is stable and the same for everyone.
 - **Reading it:** `useAgentOrbColor(agentId)` reads all the viewer's chosen colours once (`GET /api/ai/page-agents/orb-colors`), so a surface needs only the agent's page id. An orb draws nothing until its colour is known. An orb that mounts later uses the same read; `AgentOrbColorSync` reads them again after `page:updated`, `page:created` and `page:restored`. A trashed agent is not among them. Trash passes the page's own colour instead; elsewhere, as in old channel posts, a trashed agent takes its automatic colour until it is restored.
 - **The metal:** `tintStudio()` multiplies the studio's lights by the colour: the bands most, the softboxes least, as on anodised metal. It also lights the dark bands in the colour, so orbs stay apart at 16px. The shader is unchanged, and it is still one context and one loop. Studios are cached per colour and theme.
-- **Mood:** a live orb of another agent takes its own mood (`setMood`), from its own chat's turn. Imago's never moves for another agent.
+- **Mood:** a live orb of another agent takes its own mood (`setMood`), from its own chat's turn. Imago's never moves for another agent. Imago's orb takes one too where the surface knows its turn, as in a session pane; elsewhere it follows Imago's own chat.
 
 ## 5. Environment capture: options considered
 
