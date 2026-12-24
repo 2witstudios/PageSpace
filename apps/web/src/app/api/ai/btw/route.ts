@@ -7,6 +7,7 @@ import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { users } from '@pagespace/db/schema/auth';
+import { checkActorResourceAuthentication } from '@pagespace/lib/permissions/actor-authentication';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { canConsumeAI, resolveEntitlementTier } from '@pagespace/lib/billing/credit-gate';
 import { conversationSpend } from '@pagespace/lib/billing/spend-target';
@@ -63,6 +64,13 @@ export async function POST(request: Request) {
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_btw', resourceId: conversationId, details: { reason: 'conversation_not_accessible', method: 'POST' }, riskScore: 0.5 });
       return deniedResponse(actorFromAuth(auth), conversation?.userId === userId ? conversation.contextId : null, NextResponse.json({ error: 'Conversation not found' }, { status: 404 }));
     }
+    // A conversation created through the API spends in its agent's drive (below), which its contextId need not name: that
+    // drive's organization must accept this sign-in too, as it must for a message typed on the agent's page.
+    const agentPageId = conversation.type === 'client' ? conversation.agentPageId : null;
+    if (agentPageId && !(await checkActorResourceAuthentication(actorFromAuth(auth), agentPageId)).allowed) {
+      auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_btw', resourceId: conversationId, details: { reason: 'agent_sign_in_policy', method: 'POST' }, riskScore: 0.5 });
+      return deniedResponse(actorFromAuth(auth), agentPageId, NextResponse.json({ error: 'Conversation not found' }, { status: 404 }));
+    }
 
     const trimmedQuestion = question.trim();
     const snapshot = await buildSideQuestionSnapshot({ conversationId, readMessages: () => messageRepository.getMessagesByConversationId(conversationId), readPlan: async () => (await getActivePlan(conversationId, actorFromAuth(auth)))?.title ?? null });
@@ -89,8 +97,8 @@ export async function POST(request: Request) {
     // org's content in its tool results, so it stays there (I10). On the person's own OpenRouter key there is no hold
     // and no charge. In a conversation created through the API the drives whose prompts its agent carries count too, as
     // they do for a message typed there.
-    const contentDriveIds = conversation.type === 'client' && conversation.agentPageId
-      ? (await getAgentContextDrives(conversation.agentPageId)).map((drive) => drive.driveId)
+    const contentDriveIds = agentPageId
+      ? (await getAgentContextDrives(agentPageId)).map((drive) => drive.driveId)
       : [];
     const keyDecision = await resolveModelKeySource({ userId, provider: effectiveProvider, driveId: sessionDriveId, contentDriveIds, conversationId });
     if (keyDecision.source === 'refused') return createByokUnavailableResponse();

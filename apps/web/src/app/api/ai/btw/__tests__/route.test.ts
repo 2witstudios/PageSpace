@@ -22,6 +22,7 @@ vi.mock('@/lib/ai/core/ai-providers-config', () => ({ ADMIN_ONLY_PROVIDERS: new 
 vi.mock('@/lib/subscription/rate-limit-middleware', () => ({ createAdminRestrictedResponse: vi.fn(), createSubscriptionRequiredResponse: vi.fn(), requiresProSubscription: () => false }));
 vi.mock('@pagespace/db/operators', () => ({ eq: vi.fn() }));
 vi.mock('@pagespace/db/schema/conversations', () => ({ conversations: { __table: 'conversations', id: 'id', userId: 'userId', isShared: 'isShared', type: 'type', contextId: 'contextId', agentPageId: 'agentPageId' } }));
+vi.mock('@pagespace/lib/permissions/actor-authentication', () => ({ checkActorResourceAuthentication: vi.fn().mockResolvedValue({ allowed: true }) }));
 vi.mock('@pagespace/lib/permissions/conversation-access', () => ({ canAccessConversation: mocks.access }));
 vi.mock('@/lib/repositories/message-repository', () => ({ messageRepository: { getMessagesByConversationId: mocks.messages } }));
 vi.mock('@/lib/ai/core/plan-binding', () => ({ getActivePlan: mocks.plan }));

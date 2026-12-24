@@ -169,7 +169,7 @@ afterAll(async () => {
   await db.delete(users).where(inArray(users.id, everyone));
 });
 
-async function apiChat(chosenWalletId: string | null = null, { agent = agentId, drive = orgDriveId } = {}): Promise<string> {
+async function apiChat(chosenWalletId: string | null = null, { agent = agentId, drive = orgDriveId }: { agent?: string; drive?: string | null } = {}): Promise<string> {
   const [row] = await db.insert(conversations).values({
     userId: owner.id, type: 'client', contextId: drive, agentPageId: agent, chosenWalletId, isShared: true, updatedAt: new Date(),
   }).returning();
@@ -229,10 +229,9 @@ describe('a side question in a chat created through the API', () => {
     ['their own credits', () => owner.walletId, () => owner.walletId],
     ['nothing', () => null, () => driveWalletId],
   ] as const)('should reserve from and charge what a typed message does when its owner picked %s', async (_label, picked, pays) => {
-    const chat = await apiChat(picked());
-
-    const side = await spend('side question', chat);
-    const typed = await spend('typed message', chat);
+    // A chat each: the first call in a chat with nothing picked stores its source there.
+    const side = await spend('side question', await apiChat(picked()));
+    const typed = await spend('typed message', await apiChat(picked()));
 
     const expected = [{ userId: owner.id, walletId: pays() }];
     expect(side).toMatchObject({ status: 200, reserved: expected, charged: expected });
@@ -302,6 +301,25 @@ describe('a side question in a chat created through the API', () => {
     const own = [{ userId: owner.id, walletId: owner.walletId }];
     expect(side).toMatchObject(picked() ? { status: 402, reserved: [], charged: [] } : { status: 200, reserved: own, charged: own });
     expect(typed).toMatchObject({ status: 403, reserved: [], charged: [] });
+  });
+
+  it.each([
+    ['that names no drive', () => null],
+    ['of another drive', () => ownDriveId],
+  ] as const)('should refuse, in a chat %s, a sign-in the agent’s organization does not accept, as a typed message is refused', async (_label, drive) => {
+    await db.update(organizations).set({ policies: { requireStrongSignIn: true } }).where(eq(organizations.id, orgId));
+    try {
+      const chat = await apiChat(poolId, { drive: drive() });
+      const side = await spend('side question', chat);
+      const typed = await spend('typed message', chat);
+
+      expect(side).toMatchObject({ status: 403, body: { code: 'org_strong_sign_in_required' }, reserved: [], charged: [], key: null });
+      expect(typed).toMatchObject({ status: 403, reserved: [], charged: [], key: null });
+      // Someone it is shared with learns nothing of the policy.
+      expect(await spend('side question', chat, reader)).toMatchObject({ status: 404, reserved: [], charged: [] });
+    } finally {
+      await db.update(organizations).set({ policies: {} }).where(eq(organizations.id, orgId));
+    }
   });
 
   describe('when its owner has a model key of their own', () => {

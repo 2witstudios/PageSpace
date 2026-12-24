@@ -58,6 +58,7 @@ vi.mock('@pagespace/db/db', () => ({
     }),
   },
 }));
+vi.mock('@pagespace/lib/permissions/actor-authentication', () => ({ checkActorResourceAuthentication: vi.fn().mockResolvedValue({ allowed: true }) }));
 vi.mock('@pagespace/lib/permissions/conversation-access', () => ({ canAccessConversation: mocks.access }));
 vi.mock('@/lib/repositories/message-repository', () => ({ messageRepository: { getMessagesByConversationId: mocks.messages } }));
 vi.mock('@/lib/ai/core/plan-binding', () => ({ getActivePlan: mocks.plan }));
