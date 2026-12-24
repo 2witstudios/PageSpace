@@ -13,6 +13,7 @@
  * model is being asked.
  */
 import type { PresentationGrid } from '@pagespace/lib/client-safe';
+import { useAssistantSpendDrive } from '@/hooks/useAssistantSpendDrive';
 import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
 import { SessionChatView } from './SessionChat';
 import { useAssistantContextRef, useAssistantSessionChat } from './useAssistantSessionChat';
@@ -38,6 +39,7 @@ export default function AssistantSessionChat({
   // drive `global-chat-turn` will resolve — including the case this session
   // has no drive of its own but the pathname stands in one.
   const contextRef = useAssistantContextRef(driveId);
+  const spendDrive = useAssistantSpendDrive(contextRef);
 
   return (
     <SessionChatView
@@ -46,7 +48,7 @@ export default function AssistantSessionChat({
       name="Global Assistant"
       visionModel={currentModel || ''}
       commandDriveId={contextRef.driveId ?? null}
-      spendScope={{ driveId: contextRef.driveId ?? null, isGlobal: true }}
+      spendScope={{ ...spendDrive, isGlobal: true }}
       context={context}
       isReadOnly={isReadOnly}
     />

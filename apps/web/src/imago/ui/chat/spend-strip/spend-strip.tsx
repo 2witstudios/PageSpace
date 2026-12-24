@@ -22,19 +22,22 @@ export const spendStripClass = 'mx-2 flex min-h-spend-strip flex-none items-cent
  * Paying from your own credits with nothing to choose shows nothing: the balance lives in the
  * account menu, and running out is OutOfCreditsAlert's to say.
  */
-export function SpendStrip({ conversationId = null, driveId = null, isGlobal = false, hasMessages = false, onChooseDraftSource }: {
+export function SpendStrip({ conversationId: ofConversation = null, driveId = null, isGlobal = false, isResolving = false, hasMessages = false, onChooseDraftSource }: {
   readonly conversationId?: string | null;
   readonly driveId?: string | null;
   readonly isGlobal?: boolean;
+  /** The drive this spends in is not known yet: nothing is read or named until it is. */
+  readonly isResolving?: boolean;
   /** The conversation already has messages: the source was chosen, so a choice no longer shows. */
   readonly hasMessages?: boolean;
   /** Materialize a new agent conversation with its source atomically, without sending a turn. */
   readonly onChooseDraftSource?: (walletId: string) => Promise<void>;
 } = {}): ReactNode {
+  const conversationId = isResolving ? null : ofConversation;
   const { spend: conversation, error: conversationError, canChoose, choose, refresh: refreshConversation } = useConversationSpend(conversationId, { driveId, isGlobal });
   const { spend: drive, error: driveError, refresh: refreshDrive } = useDriveSpend(conversationId ? null : driveId);
   const mayChoose = !conversationId || canChoose;
-  const scoped = conversationId !== null || driveId !== null;
+  const scoped = isResolving || conversationId !== null || driveId !== null;
   const [open, setOpen] = useState(false);
   const spend = conversationId ? conversation : drive;
   const resolved = spend?.resolved;

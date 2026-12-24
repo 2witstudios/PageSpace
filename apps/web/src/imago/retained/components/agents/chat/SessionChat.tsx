@@ -129,7 +129,8 @@ export interface SessionChatViewProps {
    * view cannot silently reintroduce the unscoped-picker bug.
    */
   commandDriveId: string | null;
-  spendScope?: { driveId: string | null; isGlobal: boolean };
+  /** `isResolving`: the drive is not known yet, so no source is named and sending waits. */
+  spendScope?: { driveId: string | null; isGlobal: boolean; isResolving?: boolean };
   context: 'page' | 'console';
   isReadOnly?: boolean;
   imagoComposer?: { readonly placeholder: string; readonly aboveComposer?: React.ReactNode; readonly ownsCreditsAlert?: boolean };
@@ -187,11 +188,13 @@ export function SessionChatView({
   // JOURNEYS-2: the first send in a drive (multi-source) context waits for a RESOLVED,
   // displayed source — an unresolved preview must not charge an undisclosed wallet. The
   // strip above the composer shows the loading/retry state; SWR dedupes this read.
+  const isResolvingSpend = spendScope?.isResolving ?? false;
+  const spendConversationId = spendScope && !isResolvingSpend ? conversationId : null;
   const spendPreview = useConversationSpend(
-    spendScope ? conversationId : null,
+    spendConversationId,
     { driveId: spendScope?.driveId ?? null, isGlobal: spendScope?.isGlobal ?? false },
   );
-  const sendPausedBySpend = Boolean(spendScope?.driveId) && spendPreview.spend === null;
+  const sendPausedBySpend = isResolvingSpend || (Boolean(spendScope?.driveId) && spendPreview.spend === null);
 
   const handleSendClick = useCallback(async () => {
     const text = input;
@@ -299,7 +302,7 @@ export function SessionChatView({
     // isReadOnly viewers get no answer plumbing at all — same as rendering
     // outside a chat surface entirely — so AskUserQuestionCard's options and
     // Submit stay disabled instead of letting a viewer attempt a 403'd resume.
-    <SpendSurfaceProvider conversationId={spendScope ? conversationId : null} driveId={spendScope?.driveId ?? null} isGlobal={spendScope?.isGlobal ?? false}>
+    <SpendSurfaceProvider conversationId={spendConversationId} driveId={spendScope?.driveId ?? null} isGlobal={spendScope?.isGlobal ?? false}>
     <AskUserAnswerProvider value={isReadOnly ? null : chat.askUserAnswering}>
     <div
       data-testid="session-chat"

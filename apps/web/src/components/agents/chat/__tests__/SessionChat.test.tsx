@@ -7,7 +7,7 @@
  * composer wiring (clear-on-send, restore-draft-on-refusal), the loading/error
  * states, and read-only gating.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { AgentInfo } from '@/types/agent';
 import { useAskUserAnswerContext } from '@/components/ai/shared/chat/ask-user/AskUserAnswerContext';
@@ -95,6 +95,9 @@ const assistantChatState = vi.hoisted(() => ({
   current: {} as Record<string, unknown>,
 }));
 
+// The drive the server counts for a message sent from here.
+const spendDrive = vi.hoisted(() => ({ current: { driveId: null as string | null, isResolving: false } }));
+vi.mock('@/hooks/useAssistantSpendDrive', () => ({ useAssistantSpendDrive: () => spendDrive.current }));
 vi.mock('../useAssistantSessionChat', () => ({
   useAssistantSessionChat: vi.fn(() => assistantChatState.current),
   // The session's own drive when it has one, else whatever the pathname
@@ -331,5 +334,30 @@ describe('AssistantSessionChat — command picker scope', () => {
       'data-command-drive-id',
       'drive-from-pathname'
     );
+  });
+});
+
+describe('AssistantSessionChat, on who pays', () => {
+  const send = (isResolving: boolean) => {
+    spendDrive.current = { driveId: null, isResolving };
+    const handleSend = vi.fn(async () => true);
+    assistantChatState.current = baseChatState({ handleSend });
+    const { container } = render(<AssistantSessionChat presentationGrid={{ workspaceId: 'sess-1', nodeId: 'source-pane' }} conversationId="conv-1" driveId={null} context="page" />);
+    fireEvent.change(screen.getByTestId('chat-input'), { target: { value: 'hello' } });
+    fireEvent.click(screen.getByTestId('chat-send'));
+    return { handleSend, surface: container.querySelector('[data-spend-surface="conv-1"]') };
+  };
+  afterEach(() => { spendDrive.current = { driveId: null, isResolving: false }; });
+
+  it('should name no source and hold the message while the drive it would count is not known', () => {
+    const { handleSend, surface } = send(true);
+    expect(surface).toBeNull();
+    expect(handleSend).not.toHaveBeenCalled();
+  });
+
+  it('should name the source and send once it is, with no drive as well', async () => {
+    const { handleSend, surface } = send(false);
+    expect(surface).not.toBeNull();
+    await waitFor(() => expect(handleSend).toHaveBeenCalled());
   });
 });

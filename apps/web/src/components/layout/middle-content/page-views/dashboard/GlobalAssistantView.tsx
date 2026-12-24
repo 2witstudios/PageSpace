@@ -90,6 +90,7 @@ import {
 import { ChatInput, type ChatInputRef } from '@/components/ai/chat/input';
 import { useSideQuestion, parseSideQuestionInput } from '@/components/ai/btw/useSideQuestion';
 import { SideQuestionCard } from '@/components/ai/btw/SideQuestionCard';
+import { useAssistantSpendDrive } from '@/hooks/useAssistantSpendDrive';
 import { ComposerSpendStrip } from '@/components/wallets/ComposerSpendStrip';
 import { SpendSurfaceProvider } from '@/components/wallets/SpendSurface';
 import { useImageAttachments } from '@/lib/ai/shared/hooks/useImageAttachments';
@@ -280,6 +281,9 @@ const GlobalAssistantView: React.FC = () => {
     (): ContextRef => buildContextRef(pathname, drives),
     [pathname, drives],
   );
+  // Who pays is named for the drive a message sent from here would count, which only the server knows.
+  const assistantDrive = useAssistantSpendDrive(selectedAgent ? null : buildFreshContextRef());
+  const spendDrive = selectedAgent ? { driveId: selectedAgent.driveId, isResolving: false } : assistantDrive;
 
   // Initialize settings store on mount
   useEffect(() => {
@@ -922,7 +926,7 @@ const GlobalAssistantView: React.FC = () => {
   }
 
   return (
-    <SpendSurfaceProvider conversationId={currentConversationId ?? null} driveId={selectedAgent ? selectedAgent.driveId : locationContext?.currentDrive?.id ?? null} isGlobal={!selectedAgent}>
+    <SpendSurfaceProvider conversationId={spendDrive.isResolving ? null : currentConversationId ?? null} driveId={spendDrive.driveId} isGlobal={!selectedAgent}>
     <AskUserAnswerProvider value={askUserAnswering}>
     <div data-testid="global-assistant-view" className="flex flex-col h-full">
       {/* Header */}
@@ -1097,7 +1101,8 @@ const GlobalAssistantView: React.FC = () => {
               // SPEND-2: the composer's top band names the source before the first message.
               <ComposerSpendStrip
                 conversationId={currentConversationId}
-                driveId={selectedAgent ? selectedAgent.driveId : locationContext?.currentDrive?.id ?? null}
+                driveId={spendDrive.driveId}
+                isResolving={spendDrive.isResolving}
                 isGlobal={!selectedAgent}
                 hasMessages={plainMessages.length > 0}
                 className="rounded-none border-0 border-b"

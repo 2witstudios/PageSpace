@@ -11,7 +11,7 @@ import { createInitialState } from '@/imago/ui/store/state';
  * composer wiring (clear-on-send, restore-draft-on-refusal), the loading/error
  * states, and read-only gating.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { FileUIPart } from 'ai';
 import type { ImageAttachment } from '@/lib/ai/shared/hooks/useImageAttachments';
@@ -101,6 +101,9 @@ const assistantChatState = vi.hoisted(() => ({
   current: {} as Record<string, unknown>,
 }));
 
+// The drive the server counts for a message sent from here.
+const spendDrive = vi.hoisted(() => ({ current: { driveId: null as string | null, isResolving: false } }));
+vi.mock('@/hooks/useAssistantSpendDrive', () => ({ useAssistantSpendDrive: () => spendDrive.current }));
 vi.mock('../useAssistantSessionChat', () => ({
   useAssistantSessionChat: vi.fn(() => assistantChatState.current),
   // The session's own drive when it has one, else whatever the pathname
@@ -592,4 +595,29 @@ describe('AssistantSessionChat — command picker scope', () => {
 it('registers the agent conversation and its own drive for source, refusal and fallback controls', () => {
   const { container } = render(<SessionChat agent={agentFixture()} conversationId="conv-wallet" context="page" />);
   expect(container.querySelector('[data-spend-surface]')?.getAttribute('data-spend-surface')).toBe('conv-wallet');
+});
+
+describe('AssistantSessionChat, on who pays', () => {
+  const send = (isResolving: boolean) => {
+    spendDrive.current = { driveId: null, isResolving };
+    const handleSend = vi.fn(async () => true);
+    assistantChatState.current = baseChatState({ handleSend });
+    const { container } = render(<AssistantSessionChat presentationGrid={{ workspaceId: 'sess-1', nodeId: 'source-pane' }} conversationId="conv-1" driveId={null} context="page" />);
+    fireEvent.change(screen.getByTestId('chat-input'), { target: { value: 'hello' } });
+    fireEvent.click(screen.getByTestId('chat-send'));
+    return { handleSend, surface: container.querySelector('[data-spend-surface="conv-1"]') };
+  };
+  afterEach(() => { spendDrive.current = { driveId: null, isResolving: false }; });
+
+  it('should name no source and hold the message while the drive it would count is not known', () => {
+    const { handleSend, surface } = send(true);
+    expect(surface).toBeNull();
+    expect(handleSend).not.toHaveBeenCalled();
+  });
+
+  it('should name the source and send once it is, with no drive as well', async () => {
+    const { handleSend, surface } = send(false);
+    expect(surface).not.toBeNull();
+    await waitFor(() => expect(handleSend).toHaveBeenCalled());
+  });
 });
