@@ -176,6 +176,44 @@ describe('send/read/kill_shell address a shell by shellId, whichever environment
   });
 });
 
+describe('a computer that asks before each command', () => {
+  /** What the runtime answers when `bash` there would wait for the owner's click. */
+  const asks = () => ({ gateLocalShell: vi.fn(async (_a: unknown, _w: string, asAssistant?: string) => (asAssistant ? { allowed: false, asksFirst: true } : { allowed: true })) });
+
+  it('lets no assistant list, type into, read or close a terminal there from another workspace', async () => {
+    const deps = makeDeps({
+      ...asks(),
+      listEnvironmentShells: vi.fn(async () => [{ workspaceId: ENV_WORKSPACE, target: TARGET, shells: [{ shellId: SHELL.shellId, name: SHELL.name, createdAt: SHELL.createdAt }] }]),
+    });
+    const tools = createSessionTools(deps);
+    expect((await run(tools.list_sessions, {})).shells).toEqual([]);
+    for (const [tool, input] of [
+      [tools.send_shell, { shellId: SHELL.shellId, keystrokes: 'ls\n' }],
+      [tools.read_shell, { shellId: SHELL.shellId }],
+      [tools.kill_shell, { shellId: SHELL.shellId }],
+    ] as const) {
+      expect(await run(tool, input)).toEqual({ success: false, error: expect.stringContaining('bash with its environmentId') });
+    }
+    expect(deps.gateLocalShell).toHaveBeenCalledWith(expect.objectContaining({ userId: USER_ID }), ENV_WORKSPACE, CONVERSATION);
+    expect(deps.shellIo.send).not.toHaveBeenCalled();
+    expect(deps.shellIo.read).not.toHaveBeenCalled();
+    expect(deps.killShell).not.toHaveBeenCalled();
+  });
+
+  it('opens none there either, and says to use bash', async () => {
+    const deps = makeDeps(asks());
+    expect(await run(createSessionTools(deps).spawn_shell, { environmentId: ENV_ID })).toEqual({
+      success: false, error: expect.stringContaining('bash with its environmentId'), environment: NAMED,
+    });
+    expect(deps.spawnShell).not.toHaveBeenCalled();
+  });
+
+  it('leaves a conversation that runs in that computer\'s workspace as it was', async () => {
+    const deps = makeDeps({ ...asks(), ensureEnvironmentWorkspace: vi.fn(async () => ({ ok: true as const, workspaceId: OWN_WORKSPACE, isCallerWorkspace: true })) });
+    expect(await run(createSessionTools(deps).spawn_shell, { environmentId: ENV_ID })).toMatchObject({ success: true });
+  });
+});
+
 describe('list_sessions shows each shell\'s environment', () => {
   const entry = { shellId: SHELL.shellId, name: SHELL.name, createdAt: SHELL.createdAt };
   const own = { shellId: 'shell-own', name: 'shell-1', createdAt: SHELL.createdAt, environment: { id: CONVERSATION, label: 'own' } };

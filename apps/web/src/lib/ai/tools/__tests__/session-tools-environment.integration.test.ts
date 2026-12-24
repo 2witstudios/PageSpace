@@ -15,9 +15,11 @@ import { pages } from '@pagespace/db/schema/core';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { agentWorkspaces, agentWorkspaceShells } from '@pagespace/db/schema/agent-workspaces';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
+import { driveEnvLocal } from '@pagespace/db/schema/drive-env-local';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { accessLevelOps } from '@pagespace/lib/env-bridge/access-level';
 import { ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { ensureGlobalSandboxSession, findSessionForConversation } from '@/lib/agent-workspaces/agent-workspaces-runtime';
@@ -93,6 +95,46 @@ describe('shells on a named environment', { timeout: 20_000 }, () => {
     expect(await call(tools.send_shell, { shellId, keystrokes: 'render\n' })).toMatchObject({ success: true, environment });
     expect(shellIo.send).toHaveBeenCalledWith(expect.objectContaining({ shellId, assistantConversationId: conversationId }));
     expect(await call(tools.read_shell, { shellId })).toMatchObject({ success: true, output: 'DONE_0', environment });
+
+    expect(await call(tools.kill_shell, { shellId })).toEqual({ success: true, shellId, killed: true, environment });
+    expect(await db.select().from(agentWorkspaceShells).where(eq(agentWorkspaceShells.id, shellId))).toEqual([]);
+  });
+
+  it('stops answering for a shell once its workspace has ended', async () => {
+    if (!dbAvailable) return;
+    const { env, tools, call, shellIo } = await scenario();
+    const { shellId } = await call(tools.spawn_shell, { environmentId: env.id });
+    await db.update(agentWorkspaces).set({ endedAt: new Date() }).where(eq(agentWorkspaces.envId, env.id));
+    expect(await call(tools.read_shell, { shellId })).toMatchObject({ success: false });
+    expect(await call(tools.kill_shell, { shellId })).toMatchObject({ killed: false });
+    expect((await call(tools.list_sessions, {})).shells).toEqual([]);
+    expect(shellIo.read).not.toHaveBeenCalled();
+  });
+
+  it('keeps a terminal the owner opened on their own computer from an assistant whose commands there wait for a click', async () => {
+    if (!dbAvailable) return;
+    vi.stubEnv('LOCAL_ENVS_ENABLED', 'true');
+    const { owner, drive, tools, call, shellIo } = await scenario();
+    const [machine] = await db.insert(driveEnvs)
+      .values({ driveId: drive.id, name: 'laptop', substrate: 'local', visibleToGlobalAssistant: true, createdBy: owner.id }).returning();
+    await db.insert(driveEnvLocal).values({
+      envId: machine.id, ownerId: owner.id, label: 'laptop', enrollmentId: `enr_${machine.id}`, machinePublicKey: 'pk',
+      machineKeyFingerprint: 'fp', serverKeyId: 'k1', enrolledAt: new Date(), lastSeenAt: new Date(), serverPolicy: { ops: accessLevelOps('ask_me'), checkpoint: false }, accessLevel: 'ask_me', effectiveAccessLevel: 'ask_me',
+    });
+    const [workspace] = await db.insert(agentWorkspaces).values({ driveId: drive.id, ownerId: owner.id, envId: machine.id, name: 'By hand' }).returning();
+    const [{ id: shellId }] = await db.insert(agentWorkspaceShells).values({ workspaceId: workspace.id, ownerId: owner.id, name: 'mine', agentType: 'shell' }).returning();
+
+    expect((await call(tools.list_sessions, {})).shells).toEqual([]);
+    for (const [tool, input] of [[tools.send_shell, { shellId, keystrokes: 'ls\n' }], [tools.read_shell, { shellId }], [tools.kill_shell, { shellId }]] as const) {
+      expect(await call(tool, input)).toMatchObject({ success: false, error: expect.stringContaining('asks its owner') });
+    }
+    expect(shellIo.send).not.toHaveBeenCalled();
+    expect(shellIo.read).not.toHaveBeenCalled();
+
+    // Full access, confirmed by the machine: bash runs there without a click, so a shell may too.
+    await db.update(driveEnvLocal).set({ accessLevel: 'full_access', effectiveAccessLevel: 'full_access' }).where(eq(driveEnvLocal.envId, machine.id));
+    expect((await call(tools.list_sessions, {})).shells).toMatchObject([{ shellId, environment: { id: machine.id } }]);
+    expect(await call(tools.read_shell, { shellId })).toMatchObject({ success: true });
   });
 
   it('refuses an unknown id, and another person\'s environment, as bash does; neither creates a workspace', async () => {

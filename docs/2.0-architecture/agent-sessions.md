@@ -382,6 +382,12 @@ when its workspace is the caller's own, active, and on an environment this
 conversation may reach at that moment. `list_sessions` lists exactly those, each with
 its environment. Any other shell reads as nonexistent.
 
+A terminal on a person's computer is approved once, when it opens, so on a computer
+where this assistant's commands wait for a click (Ask me, or Full access lowered for it
+or not yet confirmed by the machine) no shell outside the conversation's own workspace
+can be opened, listed, read, typed into or closed (`assistantIsAskedFirst`). The
+assistant is told to use `bash`, which asks.
+
 ## 3. The source-of-truth contract
 
 > **Status: target state.** This section is being landed by the Agent-Session Single

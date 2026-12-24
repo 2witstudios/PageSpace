@@ -35,7 +35,7 @@ import { MACHINE_FUNDING_MESSAGES, isMachineFundingRefusal } from '@pagespace/li
 
 import { authorizeGridSource } from '../chat-pipeline/presentation-host';
 import { filterToolsForPresentation, hasGridSource } from '../core/presentation-policy';
-import { resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
+import { assistantIsAskedFirst, resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
 import { authorizeAssistantWorkspace } from '@/lib/ai/core/assistant-workspace-access';
@@ -1229,11 +1229,13 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
     // — drive membership can be revoked out from under a permanent binding.
     authorizeAssistantWorkspace,
     checkWorkspaceAccess: (actor, workspaceId) => checkSessionAccess(actor, workspaceId),
-    gateLocalShell: async (actor, workspaceId) => {
+    gateLocalShell: async (actor, workspaceId, assistantConversationId) => {
       const workspace = await findSessionRecord(workspaceId);
       if (!workspace?.envId) return { allowed: true };
       const access = await localEnvShellAccess({ envId: workspace.envId, requester: actor });
-      return access.allowed ? { allowed: true } : { allowed: false, levelDenied: access.refusal === 'level_denied' };
+      if (!access.allowed) return { allowed: false, levelDenied: access.refusal === 'level_denied' };
+      if (assistantConversationId && (await assistantIsAskedFirst(actor, assistantConversationId, workspace.envId))) return { allowed: false, asksFirst: true };
+      return { allowed: true };
     },
     // The END variant, through the SAME wrapper the verbs route uses — which is
     // where `canRunCode` is already gathered, so routing through it rather than

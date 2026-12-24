@@ -111,12 +111,19 @@ const LOCAL_SHELL_LEVEL_DENIED = (shellId: string) => ({
   error: `Shell "${shellId}" runs on a computer whose access level (Files only) does not allow terminals. Its owner can raise the level in the environment's settings. Do not retry until they do.`,
 });
 
+const LOCAL_SHELL_ASKS_FIRST = (shellId: string) => ({
+  success: false as const,
+  error: `Shell "${shellId}" runs on a computer that asks its owner before each command, so you cannot use a terminal there from this conversation. Use bash with its environmentId instead. Do not retry.`,
+});
+
 /** Why no shell was opened on an environment that did resolve. The shell-verb twins of the first two name a shellId; here there is none yet. */
 const ENVIRONMENT_SHELL_DENIED = {
   denied: ENV_UNREACHABLE_MESSAGE,
   local_owner_only: "This environment is someone else's own computer: only its owner can open a terminal there. Do not retry.",
   local_level_denied:
     "This computer's access level (Files only) does not allow terminals. Its owner can raise the level in the environment's settings. Do not retry until they do.",
+  local_asks_first:
+    'This computer asks its owner before each command, so you cannot open a terminal there from this conversation. Use bash with its environmentId instead. Do not retry.',
 } as const;
 
 /** How many scrollback lines `read_shell` returns without a `tail`. */
@@ -559,7 +566,12 @@ export interface SessionToolsDeps {
    * enough when the drive is shared. Allowed for every other workspace.
    */
   /** `levelDenied`: the computer's access level (Files only) allows no terminal — the owner included. */
-  gateLocalShell: (actor: AccessActor, workspaceId: string) => Promise<{ allowed: boolean; levelDenied?: boolean }>;
+  /**
+   * `assistantConversationId`: set for a shell OUTSIDE that conversation's own workspace. A terminal is
+   * approved only when it opens, so typing into one the owner opened by hand would skip the click `bash`
+   * waits for (#3318). `asksFirst`: refused for that reason.
+   */
+  gateLocalShell: (actor: AccessActor, workspaceId: string, assistantConversationId?: string) => Promise<{ allowed: boolean; levelDenied?: boolean; asksFirst?: boolean }>;
   /**
    * The END-SESSION decision (`decideAgentSessionEndAccess`): the worker's owner
    * always, otherwise drive owner/admin AND the code-execution capability.
@@ -1427,12 +1439,14 @@ export function createSessionTools(deps: SessionToolsDeps): {
     actor: AccessActor,
     workspaceId: string,
     target: SandboxEnvironmentTarget,
-  ): Promise<'ok' | 'denied' | 'local_owner_only' | 'local_level_denied'> => {
+    isCallerWorkspace = false,
+  ): Promise<'ok' | keyof typeof ENVIRONMENT_SHELL_DENIED> => {
     if (!context.conversationId || !(await withinCredentialScope(context, target.driveId))) return 'denied';
     if (!(await deps.checkWorkspaceAccess(actor, workspaceId)).allowed) return 'denied';
     if (!(await deps.authorizeAssistantWorkspace?.(actor, context.conversationId, workspaceId, true) ?? true)) return 'denied';
-    const local = await deps.gateLocalShell(actor, workspaceId);
+    const local = await deps.gateLocalShell(actor, workspaceId, isCallerWorkspace ? undefined : context.conversationId);
     if (local.allowed) return 'ok';
+    if (local.asksFirst === true) return 'local_asks_first';
     return local.levelDenied === true ? 'local_level_denied' : 'local_owner_only';
   };
 
@@ -1485,9 +1499,12 @@ export function createSessionTools(deps: SessionToolsDeps): {
       if (!environment) return { ok: false, error: notYourShell(shellId) };
       const gate = await gateEnvironmentWorkspace(context, actor, shell.workspaceId, environment);
       if (gate === 'local_level_denied') return { ok: false, error: LOCAL_SHELL_LEVEL_DENIED(shellId) };
+      if (gate === 'local_asks_first') return { ok: false, error: LOCAL_SHELL_ASKS_FIRST(shellId) };
       if (gate !== 'ok') return { ok: false, error: notYourShell(shellId) };
-      // The conversation always travels here: without it realtime would sign a
-      // terminal on the person's computer as the OWNER's own pane (LEN-21).
+      // The conversation always travels here: without it a terminal that STARTS
+      // on the person's computer would be signed as the owner's own pane
+      // (LEN-21). One already running is not signed again; the gate above is
+      // what decides that.
       return { ok: true, actor, shell, assistantConversationId: conversationId, environment };
     }
     if (!workspace) return { ok: false, error: notYourShell(shellId) };
@@ -2072,7 +2089,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
           if (!opened.ok) {
             return nameEnvironmentOnResult(target, { success: false, error: opened.error, ...(opened.reason && { reason: opened.reason }) });
           }
-          const gate = await gateEnvironmentWorkspace(context, actor, opened.workspaceId, target);
+          const gate = await gateEnvironmentWorkspace(context, actor, opened.workspaceId, target, opened.isCallerWorkspace);
           if (gate !== 'ok') return nameEnvironmentOnResult(target, { success: false, error: ENVIRONMENT_SHELL_DENIED[gate] });
           environment = { target, workspaceId: opened.workspaceId, isCallerWorkspace: opened.isCallerWorkspace };
         }
@@ -2226,6 +2243,8 @@ export function createSessionTools(deps: SessionToolsDeps): {
         // A shell on a named environment goes through the same open the other
         // two verbs use; anything it refuses collapses into the answer below.
         const elsewhere = shell && shell.workspaceId !== workspace?.workspaceId ? await openOwnShell(context, shellId) : null;
+        // Except a computer that asks first: that shell is still running, and saying otherwise would be false.
+        if (elsewhere?.ok === false && elsewhere.error.error === LOCAL_SHELL_ASKS_FIRST(shellId).error) return elsewhere.error;
         const environment = elsewhere?.ok ? elsewhere.environment : undefined;
         // Already gone is SUCCESS (planKillTarget's rule): teardown callers
         // retry, and a 404-shaped error would make every one special-case it.
