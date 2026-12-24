@@ -68,7 +68,7 @@ describe('authorizePreviewHolder — database facts only', () => {
   it('a drive member may reach a drive session (the same decider the session routes use)', async () => {
     const d = deps();
     const result = await authorizePreviewHolder({ holder: { kind: 'workspace', id: 'ws1' }, actor: credentialActor(USER, null), deps: d });
-    assert({ given: 'member of the session drive', should: 'allow with the payer subject and the live sprite', actual: result, expected: { allowed: true, driveId: 'd1', wakeSubject: { driveId: 'd1', ownerId: OWNER }, sandboxId: 'sbx-ws' } });
+    assert({ given: 'member of the session drive', should: 'allow with the payer subject and the live sprite', actual: result, expected: { allowed: true, driveId: 'd1', wakeSubject: { driveId: 'd1', ownerId: OWNER, envId: null }, sandboxId: 'sbx-ws' } });
   });
 
   it('a non-member is refused with the decider reason, and the membership is the last read', async () => {
@@ -79,7 +79,7 @@ describe('authorizePreviewHolder — database facts only', () => {
   it('a global-assistant session is owner-only', async () => {
     const d = deps({ findSession: async () => session({ driveId: null }) });
     assert({ given: 'a stranger', should: 'refuse', actual: (await authorizePreviewHolder({ holder: { kind: 'workspace', id: 'ws1' }, actor: credentialActor(USER, null), deps: d })).allowed, expected: false });
-    assert({ given: 'the owner', should: 'allow with a null drive', actual: await authorizePreviewHolder({ holder: { kind: 'workspace', id: 'ws1' }, actor: credentialActor(OWNER, null), deps: d }), expected: { allowed: true, driveId: null, wakeSubject: { driveId: null, ownerId: OWNER }, sandboxId: 'sbx-ws' } });
+    assert({ given: 'the owner', should: 'allow with a null drive', actual: await authorizePreviewHolder({ holder: { kind: 'workspace', id: 'ws1' }, actor: credentialActor(OWNER, null), deps: d }), expected: { allowed: true, driveId: null, wakeSubject: { driveId: null, ownerId: OWNER, envId: null }, sandboxId: 'sbx-ws' } });
   });
 
   it('an ended session is refused even when its environment is still running', async () => {
@@ -101,7 +101,7 @@ describe('authorizePreviewHolder — database facts only', () => {
   });
 
   it('an env: any accepted drive member may view; a local env has nothing to proxy; a vanished drive fails closed', async () => {
-    assert({ given: 'member', should: 'allow', actual: await authorizePreviewHolder({ holder: { kind: 'env', id: 'env1' }, actor: credentialActor(USER, null), deps: deps() }), expected: { allowed: true, driveId: 'd1', wakeSubject: { driveId: 'd1', ownerId: OWNER }, sandboxId: 'sbx-env' } });
+    assert({ given: 'member', should: 'allow', actual: await authorizePreviewHolder({ holder: { kind: 'env', id: 'env1' }, actor: credentialActor(USER, null), deps: deps() }), expected: { allowed: true, driveId: 'd1', wakeSubject: { driveId: 'd1', ownerId: OWNER, envId: 'env1' }, sandboxId: 'sbx-env' } });
     assert({ given: 'non-member', should: 'refuse', actual: await authorizePreviewHolder({ holder: { kind: 'env', id: 'env1' }, actor: credentialActor(USER, null), deps: deps({ resolveDriveMembership: async () => 'none' }) }), expected: { allowed: false, reason: 'drive_access_denied' } });
     assert({ given: 'local env', should: 'refuse', actual: await authorizePreviewHolder({ holder: { kind: 'env', id: 'env1' }, actor: credentialActor(USER, null), deps: deps({ findEnv: async () => env({ substrate: 'local', sandboxId: null }) }) }), expected: { allowed: false, reason: 'env_not_sprite' } });
     assert({ given: 'vanished drive', should: 'refuse', actual: await authorizePreviewHolder({ holder: { kind: 'env', id: 'env1' }, actor: credentialActor(USER, null), deps: deps({ resolveDrivePayer: async () => null }) }), expected: { allowed: false, reason: 'drive_not_found' } });
@@ -151,7 +151,7 @@ describe('resolvePreviewTarget — the gather, in order', () => {
     const d = deps({ attach: async () => fakeHandle({ relay: runningRelay(), power: 'paused' }), canRunCode: async (input) => { seen = input; return { ok: true }; } });
     const target = await resolvePreviewTarget({ holder, userId: USER, sessionId: SESSION, deps: d });
     assert({ given: 'paused + allowed', should: 'forward as a wake', actual: target.decision, expected: { kind: 'forward', wake: true } });
-    assert({ given: 'paused', should: 'ask canRunCode for the payer, not the viewer', actual: seen, expected: { actor: credentialActor(USER, null), driveId: 'd1', ownerId: OWNER } });
+    assert({ given: 'paused', should: 'ask canRunCode for the payer, not the viewer', actual: seen, expected: { actor: credentialActor(USER, null), driveId: 'd1', ownerId: OWNER, envId: 'env1' } });
   });
 
   it('a paused sprite with a denied wake gate is refused 403 and NOT forwarded', async () => {

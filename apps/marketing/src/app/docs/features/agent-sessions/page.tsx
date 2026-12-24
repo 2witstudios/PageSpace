@@ -11,14 +11,14 @@ export const metadata = createMetadata({
 const content = `
 # Agent Sessions & Sandbox
 
-An **agent session** is a real cloud machine behind an agent conversation — its own filesystem, its own shell, its own life for as long as the session runs. Sessions, chat, and the **panes** that lay them out are free for every account. The machine itself — the sandbox where an agent actually runs code — is a **Pro plan and above** feature.
+An **agent session** is a real cloud machine behind an agent conversation — its own filesystem, its own shell, its own life for as long as the session runs. Sessions, chat, and the **panes** that lay them out are free for every account. The Free plan includes one machine to run code on: your **Home environment**. Running code anywhere else — a fresh sandbox, or a shared drive's environment — is a **Pro plan and above** feature.
 
 ## What you can do
 
 - Start a session from the **Console** — a drive-scoped session for one of that drive's agents, or a driveless session with the **Global Assistant**.
 - Split the Console into **panes**: side-by-side columns, and rows stacked inside each one. A pane can hold an agent conversation, a terminal, or any other page (a document, a task list, a sheet).
 - Open a **terminal** pane on a session to work in the same machine your agent is using — the same filesystem, live.
-- On Pro and above, let an agent actually run code: read and write real files, run a build, call \`git\`, all inside its own sandboxed machine.
+- Let an agent actually run code: read and write real files, run a build, call \`git\`, all inside a sandboxed machine. On Free that machine is your Home environment; on Pro and above it can be any sandbox or environment.
 - Run more than one agent in the same session's panes at once — an agent next to the terminal it's driving, or next to the document or task list it's working on.
 - Turn on **code execution** for any of your own agents from that agent's settings — off by default, so an agent only gets sandbox tools when you deliberately grant them.
 - Trigger **Workflows** (scheduled, webhook, task, or calendar-triggered automations) that write and run code themselves, the same way an interactive session does.
@@ -27,9 +27,9 @@ An **agent session** is a real cloud machine behind an agent conversation — it
 
 **Sessions vs. the sandbox.** Starting a session — opening the panes UI, chatting, splitting panes, working with any page — costs nothing and works on every plan. The sandbox is a separate, deliberate step: a session only provisions a real cloud machine when you (or your agent) actually need one, such as opening a terminal.
 
-**Who can use the sandbox.** Sandbox access follows the session's **payer** — the drive's owner, or the session's own owner for a driveless Global Assistant session — not necessarily whoever is using it in the moment. If a drive is owned by a Pro-plan account, every member of that drive with edit access can use the sandbox in a session scoped to it, even if their own personal account is on Free. When the resolved payer is on Free — your own drives, or your own Global Assistant sessions, while your account is on Free — you still get the full session/chat/panes interface; only the terminal and code-execution affordances are disabled, with a prompt to upgrade.
+**Who can use the sandbox.** Sandbox access follows the session's **payer** — the drive's owner, or the session's own owner for a driveless Global Assistant session — not necessarily whoever is using it in the moment. If a drive is owned by a Pro-plan account, every member of that drive with edit access can use the sandbox in a session scoped to it, even if their own personal account is on Free. When the resolved payer is on Free — your own drives, or your own Global Assistant sessions, while your account is on Free — code runs in one place: your Home environment, a persistent machine in your Home drive that belongs to you and keeps its files between sessions. Your Global Assistant uses it by default. Everywhere else you still get the full session/chat/panes interface, but the terminal and code execution need a Pro plan. The browser, publishing an app, connecting your own computer and creating more environments also need Pro.
 
-**Cost.** Sandbox time draws from the same credit balance as everything else you do in PageSpace on Pro and above — there's no separate charge or add-on.
+**Cost.** Sandbox time draws from the same credit balance as everything else you do in PageSpace, on every plan — there's no separate charge or add-on. On Free, that is your starter credits and any you buy.
 
 **Panes.** A pane grid is two levels: columns side by side, and rows stacked inside each column. Each pane independently holds a chat, a terminal, or a page. Panes are saved per session, so reopening one restores exactly what you had open.
 

@@ -62,7 +62,8 @@ Read the refusal's \`reason\` before you react. They mean very different things:
 | \`execution_timeout\` / exit 137 | the command ran too long | move it to a shell or a background job |
 | \`path_escape\` | the path left \`/workspace\` | use a path under \`/workspace\` |
 | \`github_over_bash\` | you used git or GitHub over \`bash\` | use the git_*/gh_* tools (load \`github-workflow\`) |
-| \`tier_ineligible\` / \`kill_switch_off\` / \`org_policy\` | code execution isn't available here | say so plainly and offer another route |
+| \`tier_ineligible\` | the plan does not cover this machine; Free covers only the owner's Home environment | say so plainly; use Home if it is listed |
+| \`kill_switch_off\` / \`org_policy\` | code execution isn't available here | say so plainly and offer another route |
 | \`execution_uncertain\` | it may have run | check the state before repeating |
 
 **A limit is temporary.** One failed call is a fact about that call, not about you.

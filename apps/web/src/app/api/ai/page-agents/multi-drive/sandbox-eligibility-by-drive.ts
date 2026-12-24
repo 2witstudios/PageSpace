@@ -1,5 +1,6 @@
 import { computeTierForDrive, isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
+import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
 import { isDriveLead, type DriveRelationship } from '@pagespace/lib/permissions/drive-relationship';
 import { applyOpenDriveFloor } from '@pagespace/lib/permissions/open-drive-floor';
 import type { OpenRoleFloor } from '@pagespace/lib/organizations/policies-core';
@@ -18,9 +19,12 @@ import type { OpenRoleFloor } from '@pagespace/lib/organizations/policies-core';
  * WAL-9: an ORG drive's payer is the org, not its owner: it is advertised on the org's tier
  * (the same `computeTierForDrive` every enforcement point resolves), never on the lead's own
  * plan. Whether the org pool can pay is decided by the hold at run time, not advertised here.
+ *
+ * A Free owner's HOME drive is `'home'`: its Home env runs code, and an ephemeral sandbox or
+ * another env there does not.
  */
 export function computeSandboxEligibilityByDrive(
-  driveOwners: readonly { id: string; ownerId: string; orgId: string | null }[],
+  driveOwners: readonly { id: string; ownerId: string; orgId: string | null; kind: string }[],
   ownerRows: readonly { id: string; subscriptionTier: string | null }[],
   actor: {
     userId: string;
@@ -30,16 +34,14 @@ export function computeSandboxEligibilityByDrive(
   },
   /** SEAT-9 / WAL-8: the orgs of these drives that are lapsed — their drives offer no sandbox (review #2761). */
   lapsedOrgIds: ReadonlySet<string>,
-): Map<string, boolean> {
+): Map<string, boolean | 'home'> {
   const tierByOwnerId = new Map(ownerRows.map((row) => [row.id, toPersonalSubscriptionTier(row.subscriptionTier)]));
   return new Map(
     driveOwners.map((drive) => {
-      return [
-        drive.id,
-        actor.codeExecutionEnabled &&
-          isSandboxAvailable(computeTierForDrive(drive, tierByOwnerId.get(drive.ownerId) ?? 'free', drive.orgId !== null && lapsedOrgIds.has(drive.orgId))) &&
-          (isDriveLead(actor.userId, drive) || actor.editableDriveIds.has(drive.id)),
-      ];
+      const mayRun = actor.codeExecutionEnabled && (isDriveLead(actor.userId, drive) || actor.editableDriveIds.has(drive.id));
+      if (!mayRun) return [drive.id, false];
+      const tier = computeTierForDrive(drive, tierByOwnerId.get(drive.ownerId) ?? 'free', drive.orgId !== null && lapsedOrgIds.has(drive.orgId));
+      return [drive.id, isSandboxAvailable(tier) || (isHomeDrive(drive) && 'home')];
     }),
   );
 }

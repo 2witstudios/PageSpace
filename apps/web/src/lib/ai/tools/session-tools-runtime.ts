@@ -1051,7 +1051,7 @@ async function recoverMintedWorkspaceAfterThrow(
 }
 
 /**
- * The two workspace facts the worker-verb gates need, from one read.
+ * The workspace facts the worker-verb gates need, from one read.
  *
  *  - `ownerId`: a caller who OWNS the workspace sees and addresses every thread
  *    in it, including other members' private ones — they are the tenant of that
@@ -1060,13 +1060,15 @@ async function recoverMintedWorkspaceAfterThrow(
  *    held to its ceiling. Drive membership is a fact about the USER; a token
  *    confined to some of that user's drives must not reach a worker outside
  *    them just because its owner could (PR review, P1).
+ *  - `envId`: the env it runs in, because a Free owner's Home env runs code and
+ *    nothing else of theirs does.
  */
 async function describeWorkspace(
   workspaceId: string,
-): Promise<{ workspaceOwnerId: string | null; workspaceDriveId: string | null }> {
+): Promise<{ workspaceOwnerId: string | null; workspaceDriveId: string | null; workspaceEnvId: string | null }> {
   const store = await getAgentSessionStore();
   const row = await store.findById(workspaceId);
-  return { workspaceOwnerId: row?.ownerId ?? null, workspaceDriveId: row?.driveId ?? null };
+  return { workspaceOwnerId: row?.ownerId ?? null, workspaceDriveId: row?.driveId ?? null, workspaceEnvId: row?.envId ?? null };
 }
 
 async function filterAssistantWorkspaces<T extends { driveId: string | null; envId: string | null }>(
@@ -1260,11 +1262,12 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
       // (`resolveSandboxToolEligibilityForConversation` → `canRunCodeForSession`),
       // asked of the workspace it actually landed in and answered with the same
       // inputs, so this predicts rather than guesses.
-      const { workspaceOwnerId, workspaceDriveId } = await describeWorkspace(workspaceId);
+      const { workspaceOwnerId, workspaceDriveId, workspaceEnvId } = await describeWorkspace(workspaceId);
       const eligible = await canRunCodeForSession({
         actor,
         driveId: workspaceDriveId,
         ownerId: workspaceOwnerId ?? actor.userId,
+        envId: workspaceEnvId,
       });
       if (eligible) return null;
 

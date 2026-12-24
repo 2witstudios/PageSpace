@@ -27,6 +27,7 @@ import {
 import { listShells, spawnShell } from '@/lib/agent-workspaces/workspace-shells-runtime';
 import { sessionQuotaExceeded } from '@/lib/agent-workspaces/quota-response';
 import { auditSessionAccessDenial, workspaceNotFoundOrDenied } from '@/lib/agent-workspaces/workspace-unavailable-response';
+import { SANDBOX_TIER_INELIGIBLE_MESSAGE } from '@pagespace/lib/billing/sandbox-eligibility';
 import { ORG_LAPSED_MESSAGE } from '@pagespace/lib/organizations/status-core';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 
@@ -84,7 +85,7 @@ function provisioningDenied(request: Request, userId: string, workspaceId: strin
   if (detail === 'org_lapsed') return NextResponse.json({ error: ORG_LAPSED_MESSAGE, code: 'org_lapsed' }, { status: 402 });
   const error =
     detail === 'tier_ineligible'
-      ? 'Running the agent sandbox requires a Pro plan or above'
+      ? SANDBOX_TIER_INELIGIBLE_MESSAGE
       : 'You do not have access to this session';
   return NextResponse.json({ error }, { status: 403 });
 }

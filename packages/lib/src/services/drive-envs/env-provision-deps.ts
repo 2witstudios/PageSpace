@@ -88,7 +88,7 @@ export function buildEnvProvisionDeps({
   store,
   host,
 }: {
-  row: Pick<DriveEnvRecord, 'driveId'>;
+  row: Pick<DriveEnvRecord, 'id' | 'driveId' | 'isHome'>;
   payer: DriveEnvPayer;
   requester: AccessActor;
   store: DriveEnvProvisionStore;
@@ -126,6 +126,7 @@ export function buildEnvProvisionDeps({
       const result = await canRunCode({
         actor: requester,
         driveId: row.driveId,
+        envId: row.id,
         ownerId: payer.payerId,
         requestOrigin: 'user',
       });
@@ -141,7 +142,7 @@ export function buildEnvProvisionDeps({
      * `createDriveEnv`, on the row. Provisioning an env that already exists adds
      * no allocation to count, so there is no second ceiling here; what this
      * re-asserts is tier ELIGIBILITY, so a payer downgraded since the env was
-     * created stops getting machines for it. That is the same fact `authorize`
+     * created stops getting machines for it (all but Home, which Free includes). That is the same fact `authorize`
      * denies on (`can-run-code`'s tier gate), re-checked at the mint site as
      * defense in depth and reported under the same word rather than dressed up
      * as a quota it is not.
@@ -153,7 +154,7 @@ export function buildEnvProvisionDeps({
      * opening two windows onto one machine.
      */
     checkQuota: async () => {
-      if (isSandboxAvailable(payer.tier)) return { allowed: true };
+      if (isSandboxAvailable(payer.tier, { homeEnv: row.isHome })) return { allowed: true };
       return { allowed: false, denial: 'not_authorized', reason: 'tier_ineligible' };
     },
     /**

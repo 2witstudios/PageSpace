@@ -84,6 +84,7 @@ import { resolveDevPreviewHolder } from '@pagespace/lib/services/sandbox/preview
 import { resolveSpritesToken } from '@pagespace/lib/services/sandbox/sandbox-client/sprites';
 import { VOICE_BRIDGE_ROUTES } from '@pagespace/lib/realtime/voice-bridge-contract';
 import { handleRealtimeAttachRequest, defaultAttachHandlerDeps } from './voice/attach-handler';
+import { resolveHomeEnvId } from '@pagespace/lib/services/drive-envs/home-env';
 import { checkAgentSessionAccess } from '@pagespace/lib/services/agent-workspaces/agent-workspace-access';
 import {
   resolveSessionTenantId,
@@ -458,6 +459,7 @@ const shellCheckAuth = buildShellCheckAuth({
       actor: requester,
       driveId: subject.driveId,
       ownerId: subject.ownerId,
+      envId: row.envId,
     });
     if (!allowedToRunCode) return { allowed: false, reason: 'code_execution_denied' };
     return { allowed: true, session: subject, envId: row.envId };
@@ -491,7 +493,8 @@ const shellCheckAuth = buildShellCheckAuth({
     return userRow;
   },
   resolveActorEmail,
-  acquireSlot: ({ userId, tier }) => acquireCodeExecutionSlot({ userId, tier }),
+  acquireSlot: acquireCodeExecutionSlot,
+  resolveHomeEnvId,
   releaseSlot: (userId) => releaseCodeExecutionSlot({ userId }),
   ensureSessionSandbox: ensureShellSessionSandbox,
   getSprite: async (sandboxId) => (await getRealtimeSpritesSdk()).getSprite(sandboxId),

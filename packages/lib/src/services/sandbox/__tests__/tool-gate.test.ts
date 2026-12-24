@@ -120,3 +120,23 @@ describe('gateSandboxToolCall', () => {
     expect(seen).toEqual({ requestOrigin: 'agent', agentPageId: 'agent-page-1' });
   });
 });
+
+describe('gateSandboxToolCall in the Home env', () => {
+  it('names the env to the authorizer and tells the quota it is Home', async () => {
+    let seen: unknown;
+    const result = await gateSandboxToolCall({
+      ...input, tier: 'free', homeEnvId: 'env-home',
+      deps: allowDeps({
+        authorize: async ({ envId }) => { seen = envId; return { ok: true }; },
+        checkQuota: async ({ homeEnv }) => (homeEnv ? { allowed: true } : { allowed: false, reason: 'tier_ineligible' }),
+      }),
+    });
+    expect(result).toEqual({ ok: true });
+    expect(seen).toBe('env-home');
+  });
+
+  it('a free payer outside Home is refused, and told where code does run', async () => {
+    const result = await gateSandboxToolCall({ ...input, tier: 'free', deps: { isEnabled: () => true, authorize: async () => ({ ok: true }) , checkQuota: async ({ homeEnv }) => (homeEnv ? { allowed: true } : { allowed: false, reason: 'tier_ineligible' }) } });
+    expect(result).toMatchObject({ ok: false, reason: 'tier_ineligible', error: expect.stringContaining('Home environment') });
+  });
+});

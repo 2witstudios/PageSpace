@@ -10,7 +10,7 @@ function editorOf(...driveIds: string[]) {
 describe('computeSandboxEligibilityByDrive', () => {
   it('marks a drive eligible when its owner is on a paying tier and the requester can edit it', () => {
     const result = computeSandboxEligibilityByDrive(
-      [{ id: 'drive-1', ownerId: 'owner-1', orgId: null }],
+      [{ id: 'drive-1', ownerId: 'owner-1', orgId: null, kind: 'STANDARD' }],
       [{ id: 'owner-1', subscriptionTier: 'pro' }],
       editorOf('drive-1'),
       new Set<string>(),
@@ -20,7 +20,7 @@ describe('computeSandboxEligibilityByDrive', () => {
 
   it("WAL-9 (partial) marks an ORG drive eligible on the org's tier even when its lead is free-tier — the org pays", () => {
     const result = computeSandboxEligibilityByDrive(
-      [{ id: 'drive-1', ownerId: 'owner-1', orgId: 'org-northwind' }],
+      [{ id: 'drive-1', ownerId: 'owner-1', orgId: 'org-northwind', kind: 'STANDARD' }],
       [{ id: 'owner-1', subscriptionTier: 'free' }],
       editorOf('drive-1'),
       new Set<string>(),
@@ -30,7 +30,7 @@ describe('computeSandboxEligibilityByDrive', () => {
 
   it("SEAT-9 (partial) WAL-8 (partial) a LAPSED org's drive advertises no sandbox, whatever its lead's plan (review #2761)", () => {
     const result = computeSandboxEligibilityByDrive(
-      [{ id: 'drive-1', ownerId: 'owner-1', orgId: 'org-northwind' }, { id: 'drive-2', ownerId: 'owner-1', orgId: 'org-paid' }],
+      [{ id: 'drive-1', ownerId: 'owner-1', orgId: 'org-northwind', kind: 'STANDARD' }, { id: 'drive-2', ownerId: 'owner-1', orgId: 'org-paid', kind: 'STANDARD' }],
       [{ id: 'owner-1', subscriptionTier: 'pro' }],
       editorOf('drive-1', 'drive-2'),
       new Set(['org-northwind']),
@@ -41,7 +41,7 @@ describe('computeSandboxEligibilityByDrive', () => {
 
   it('WAL-9 (partial) an ORG drive still needs the requester to hold edit access', () => {
     const result = computeSandboxEligibilityByDrive(
-      [{ id: 'drive-1', ownerId: 'owner-1', orgId: 'org-northwind' }],
+      [{ id: 'drive-1', ownerId: 'owner-1', orgId: 'org-northwind', kind: 'STANDARD' }],
       [{ id: 'owner-1', subscriptionTier: 'free' }],
       editorOf('some-other-drive'),
       new Set<string>(),
@@ -51,7 +51,7 @@ describe('computeSandboxEligibilityByDrive', () => {
 
   it('marks a drive ineligible when its owner is free-tier', () => {
     const result = computeSandboxEligibilityByDrive(
-      [{ id: 'drive-1', ownerId: 'owner-1', orgId: null }],
+      [{ id: 'drive-1', ownerId: 'owner-1', orgId: null, kind: 'STANDARD' }],
       [{ id: 'owner-1', subscriptionTier: 'free' }],
       editorOf('drive-1'),
       new Set<string>(),
@@ -61,7 +61,7 @@ describe('computeSandboxEligibilityByDrive', () => {
 
   it.each(['business', 'founder'])('does not grant personal sandbox access for retired %s rows', (subscriptionTier) => {
     const result = computeSandboxEligibilityByDrive(
-      [{ id: 'drive-1', ownerId: 'owner-1', orgId: null }],
+      [{ id: 'drive-1', ownerId: 'owner-1', orgId: null, kind: 'STANDARD' }],
       [{ id: 'owner-1', subscriptionTier }],
       editorOf('drive-1'),
       new Set<string>(),
@@ -71,7 +71,7 @@ describe('computeSandboxEligibilityByDrive', () => {
 
   it('defaults to free (ineligible) when the owner row is missing entirely', () => {
     const result = computeSandboxEligibilityByDrive(
-      [{ id: 'drive-1', ownerId: 'owner-missing', orgId: null }],
+      [{ id: 'drive-1', ownerId: 'owner-missing', orgId: null, kind: 'STANDARD' }],
       [],
       editorOf('drive-1'),
       new Set<string>(),
@@ -81,7 +81,7 @@ describe('computeSandboxEligibilityByDrive', () => {
 
   it('coerces an unrecognized/malformed tier string to free (ineligible), never throws', () => {
     const result = computeSandboxEligibilityByDrive(
-      [{ id: 'drive-1', ownerId: 'owner-1', orgId: null }],
+      [{ id: 'drive-1', ownerId: 'owner-1', orgId: null, kind: 'STANDARD' }],
       [{ id: 'owner-1', subscriptionTier: 'not-a-real-tier' }],
       editorOf('drive-1'),
       new Set<string>(),
@@ -91,7 +91,7 @@ describe('computeSandboxEligibilityByDrive', () => {
 
   it('marks a Pro drive ineligible for a VIEWER-role requester — payer tier alone must not advertise shell affordances (review #2326)', () => {
     const result = computeSandboxEligibilityByDrive(
-      [{ id: 'drive-1', ownerId: 'owner-1', orgId: null }],
+      [{ id: 'drive-1', ownerId: 'owner-1', orgId: null, kind: 'STANDARD' }],
       [{ id: 'owner-1', subscriptionTier: 'pro' }],
       { userId: 'requester-1', editableDriveIds: new Set(), codeExecutionEnabled: true },
       new Set<string>(),
@@ -101,7 +101,7 @@ describe('computeSandboxEligibilityByDrive', () => {
 
   it("treats the requester's OWN drive as editable without a membership row", () => {
     const result = computeSandboxEligibilityByDrive(
-      [{ id: 'drive-1', ownerId: 'requester-1', orgId: null }],
+      [{ id: 'drive-1', ownerId: 'requester-1', orgId: null, kind: 'STANDARD' }],
       [{ id: 'requester-1', subscriptionTier: 'pro' }],
       { userId: 'requester-1', editableDriveIds: new Set(), codeExecutionEnabled: true },
       new Set<string>(),
@@ -111,7 +111,7 @@ describe('computeSandboxEligibilityByDrive', () => {
 
   it('marks everything ineligible while the code-execution kill switch is off', () => {
     const result = computeSandboxEligibilityByDrive(
-      [{ id: 'drive-1', ownerId: 'owner-1', orgId: null }],
+      [{ id: 'drive-1', ownerId: 'owner-1', orgId: null, kind: 'STANDARD' }],
       [{ id: 'owner-1', subscriptionTier: 'pro' }],
       { userId: 'requester-1', editableDriveIds: new Set(['drive-1']), codeExecutionEnabled: false },
       new Set<string>(),
@@ -122,8 +122,8 @@ describe('computeSandboxEligibilityByDrive', () => {
   it('resolves each drive independently — a free-tier owner does not poison a co-owned Pro drive, or vice versa', () => {
     const result = computeSandboxEligibilityByDrive(
       [
-        { id: 'drive-free', ownerId: 'owner-free', orgId: null },
-        { id: 'drive-pro', ownerId: 'owner-pro', orgId: null },
+        { id: 'drive-free', ownerId: 'owner-free', orgId: null, kind: 'STANDARD' },
+        { id: 'drive-pro', ownerId: 'owner-pro', orgId: null, kind: 'STANDARD' },
       ],
       [
         { id: 'owner-free', subscriptionTier: 'free' },
@@ -139,9 +139,9 @@ describe('computeSandboxEligibilityByDrive', () => {
   it('dedupes correctly when several drives share the same owner — one owner row covers them all', () => {
     const result = computeSandboxEligibilityByDrive(
       [
-        { id: 'drive-a', ownerId: 'owner-1', orgId: null },
-        { id: 'drive-b', ownerId: 'owner-1', orgId: null },
-        { id: 'drive-c', ownerId: 'owner-1', orgId: null },
+        { id: 'drive-a', ownerId: 'owner-1', orgId: null, kind: 'STANDARD' },
+        { id: 'drive-b', ownerId: 'owner-1', orgId: null, kind: 'STANDARD' },
+        { id: 'drive-c', ownerId: 'owner-1', orgId: null, kind: 'STANDARD' },
       ],
       [{ id: 'owner-1', subscriptionTier: 'pro' }],
       editorOf('drive-a', 'drive-b', 'drive-c'),
@@ -155,9 +155,9 @@ describe('computeSandboxEligibilityByDrive', () => {
   it('mixes the axes per drive — editable Pro yes, viewer Pro no, editable Free no', () => {
     const result = computeSandboxEligibilityByDrive(
       [
-        { id: 'drive-editable-pro', ownerId: 'owner-pro', orgId: null },
-        { id: 'drive-viewer-pro', ownerId: 'owner-pro', orgId: null },
-        { id: 'drive-editable-free', ownerId: 'owner-free', orgId: null },
+        { id: 'drive-editable-pro', ownerId: 'owner-pro', orgId: null, kind: 'STANDARD' },
+        { id: 'drive-viewer-pro', ownerId: 'owner-pro', orgId: null, kind: 'STANDARD' },
+        { id: 'drive-editable-free', ownerId: 'owner-free', orgId: null, kind: 'STANDARD' },
       ],
       [
         { id: 'owner-pro', subscriptionTier: 'pro' },
@@ -262,5 +262,18 @@ describe('membershipRowsOf (B7c)', () => {
     const rows = membershipRowsOf(new Map([['product', rel('MEMBER', 'viewer', 'org', 'edit')]]));
     const editable = resolveEditableDriveIds(rows, [{ id: 'viewer', driveId: 'product', driveWidePermissions: { canEdit: false } }]);
     expect(editable).toEqual(new Set(['product']));
+  });
+});
+
+describe("a free owner's HOME drive", () => {
+  const home = { id: 'home-1', ownerId: 'requester-1', orgId: null, kind: 'HOME' };
+  const eligibility = (tier: string, codeExecutionEnabled = true) => computeSandboxEligibilityByDrive(
+    [home], [{ id: 'requester-1', subscriptionTier: tier }], { ...editorOf(), codeExecutionEnabled }, new Set<string>(),
+  ).get('home-1');
+
+  it("is 'home' on Free, fully eligible on Pro, and nothing while code execution is off", () => {
+    expect(eligibility('free')).toBe('home');
+    expect(eligibility('pro')).toBe(true);
+    expect(eligibility('free', false)).toBe(false);
   });
 });

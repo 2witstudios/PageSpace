@@ -104,7 +104,7 @@ export async function GET(request: Request, context: RouteContext) {
     );
   }
 
-  const actor = await resolveSessionActorContext(auth.userId);
+  const actor = await resolveSessionActorContext(auth.userId, resolved.session);
   const ctx = buildSessionReadActorCtx(`${workspaceId}:${repoPath.value}:git-blob`, actor);
   const deps = buildSessionGitDepsForHandle(resolved.handle, workspaceId);
 

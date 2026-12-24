@@ -24,7 +24,7 @@ import {
 } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { resolveEnvInDrive } from '@/lib/drive-envs/drive-envs-runtime';
+import { resolveDriveEnvPayer, resolveEnvInDrive } from '@/lib/drive-envs/drive-envs-runtime';
 import { createPublishedApp, destroyPublishedApp } from '@pagespace/lib/services/app-hosting/provisioner';
 import { resolvePublishedAppsOrgSlug } from '@pagespace/lib/services/app-hosting/app-hosting-env';
 import { allocateUniqueSubdomainWithRetry, subdomainCollisionPrefix } from '@pagespace/lib/services/subdomain-allocation';
@@ -39,6 +39,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, like, notInArray } from '@pagespace/db/operators';
 import { publishedApps, type PublishedApp } from '@pagespace/db/schema/published-apps';
 import { findPublishedAppByEnvId, toPublishedAppDTO } from '@/lib/app-hosting/published-app-dto';
+import { isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
 import { admitDriveComputeCreator, admitDriveOrgActive } from '@pagespace/lib/billing/compute-gate';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -118,6 +119,12 @@ export async function POST(request: Request, context: { params: Promise<{ driveI
     // per-member cap; a member at their cap is refused before any snapshot or upload. A re-publish
     // creates nothing new (the app keeps the cost owner it was published with).
     if (!existing) {
+      // A published app runs on a machine of its own, not in the env it was built from, so the Home env a
+      // Free plan includes does not cover it.
+      const payer = await resolveDriveEnvPayer(driveId);
+      if (!payer || !isSandboxAvailable(payer.tier)) {
+        return NextResponse.json({ error: 'Publishing an app requires a Pro plan or above.', reason: 'tier_ineligible' }, { status: 403 });
+      }
       const admitted = await admitDriveComputeCreator({ driveId, userId: auth.userId });
       if (!admitted.allowed) return NextResponse.json({ error: admitted.message, code: admitted.code }, { status: 402 });
     }

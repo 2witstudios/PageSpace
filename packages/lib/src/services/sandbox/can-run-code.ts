@@ -25,6 +25,10 @@
  * still eligible, billed to the drive's owner, matching how billing/quota
  * already resolve tier.
  *
+ * One machine is included on Free: the payer's own Home env. A caller names the
+ * env the run is in (`envId`) and this gate reads its row to decide whether it is
+ * Home; the caller's word is never enough, and an unnamed env is refused.
+ *
  * The actor user always clears the drive edit-access gate (owner, admin, or
  * MEMBER-role collaborator — a VIEWER cannot spend the payer's compute),
  * regardless of origin. Agent-origin runs additionally require the agent page
@@ -36,6 +40,7 @@
  */
 
 import type { DrivePermissionLevel, PermissionLevel } from '../../permissions/permissions';
+import type { HomeEnvRef } from '../drive-envs/home-env';
 import { resolveSandboxPayerTier, isSandboxAvailable } from '../../billing/sandbox-eligibility';
 import type { SubscriptionTier } from '../../billing/subscription-tiers';
 import type { LookupDriveBillingFacts } from '../../billing/sandbox-payer';
@@ -78,6 +83,8 @@ export interface CanRunCodeDeps {
   getDriveOrgPolicies: (driveId: string) => Promise<OrgPolicies | null>;
   /** SEAT-9 / WAL-8: whether the paying org is lapsed (then it confers no tier, so no sandbox). Absent: read as paid. */
   isOrgLapsed?: (orgId: string) => Promise<boolean>;
+  /** Is this env the drive's Home env? Asked only of a payer whose plan covers nothing else. Absent: no. */
+  isHomeEnv?: (ref: HomeEnvRef) => Promise<boolean>;
 }
 
 export interface CanRunCodeInput {
@@ -86,6 +93,8 @@ export interface CanRunCodeInput {
   /** Absent for global (non-drive) contexts; drive-scoped checks are skipped when
    *  driveId is not provided. */
   driveId?: string;
+  /** The persistent env the run is in, when it is in one. A Free payer is eligible only when it is their Home env. */
+  envId?: string | null;
   /** The session's own owner — distinct from the actor — used to
    *  resolve the PAYER for the tier-eligibility gate. Falls back to the actor
    *  when a call site hasn't threaded it yet (denies more strictly, never
@@ -139,6 +148,7 @@ const defaultDeps: CanRunCodeDeps = {
       m.getAgentAccessLevel(agentPageId, targetPageId),
     ),
   isCodeExecutionEnabled,
+  isHomeEnv: (ref) => import('../drive-envs/home-env').then((m) => m.isHomeEnvOfDrive(ref)),
   getDriveOrgPolicies: (driveId) =>
     import('../../organizations/policy-reader').then(async (m) => (await m.getDrivePolicies(driveId))?.policies ?? null),
 };
@@ -183,6 +193,7 @@ async function authorizeSandboxTierEligibility(
   userId: string,
   driveId: string | undefined,
   ownerId: string | undefined,
+  envId: string | null | undefined,
   deps: CanRunCodeDeps,
 ): Promise<CanRunCodeResult> {
   // SEAT-9 (review #2761): a lapsed paying org is refused AS lapsed — not as a plan without sandboxes.
@@ -206,12 +217,15 @@ async function authorizeSandboxTierEligibility(
   if (orgLapsed) return deny('org_lapsed');
   // WAL-9: an org drive's session runs on the org's tier and bills the org pool; whether the
   // pool can pay is the charge site's hold, not eligibility.
-  return isSandboxAvailable(payerTier) ? { ok: true } : deny('tier_ineligible');
+  if (isSandboxAvailable(payerTier)) return { ok: true };
+  const homeEnv = Boolean(envId && driveId && deps.isHomeEnv && (await deps.isHomeEnv({ envId, driveId })));
+  return isSandboxAvailable(payerTier, { homeEnv }) ? { ok: true } : deny('tier_ineligible');
 }
 
 export async function canRunCode({
   actor,
   driveId,
+  envId,
   ownerId,
   requestOrigin = 'user',
   agentPageId,
@@ -220,7 +234,7 @@ export async function canRunCode({
   try {
     if (!deps.isCodeExecutionEnabled()) return deny('kill_switch_off');
 
-    const tierResult = await authorizeSandboxTierEligibility(actor.userId, driveId, ownerId, deps);
+    const tierResult = await authorizeSandboxTierEligibility(actor.userId, driveId, ownerId, envId, deps);
     if (!tierResult.ok) return tierResult;
 
     // Drive-scoped checks are intentionally skipped when no driveId is present

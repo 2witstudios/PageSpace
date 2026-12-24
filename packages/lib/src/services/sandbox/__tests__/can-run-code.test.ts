@@ -401,3 +401,40 @@ describe('canRunCode', () => {
     expect(result).toEqual({ ok: false, reason: 'error' });
   });
 });
+
+describe("the Free plan's one machine: the payer's Home env", () => {
+  const HOME = { envId: 'env-home', driveId: 'home-drive' };
+  const isHomeEnv = vi.fn(async (ref: { envId: string; driveId: string }) => ref.envId === HOME.envId && ref.driveId === HOME.driveId);
+  const run = (where: { envId?: string | null; driveId?: string }, overrides: Partial<CanRunCodeDeps> = {}) => canRunCode({
+    actor: credentialActor('u1', null), ownerId: 'u1', ...where,
+    deps: makeDeps({ getUserSubscriptionTier: async () => 'free', isHomeEnv, ...overrides }),
+  });
+
+  it('given a free payer in their Home env, should allow', async () => {
+    expect(await run(HOME)).toEqual({ ok: true });
+  });
+
+  it.each([
+    ['an ephemeral session in the Home drive', { driveId: HOME.driveId, envId: null }],
+    ['another env in the Home drive', { driveId: HOME.driveId, envId: 'env-other' }],
+    ['the Home env named against a different drive', { driveId: 'd2', envId: HOME.envId }],
+    ['the Home env named with no drive', { envId: HOME.envId }],
+  ])('given a free payer in %s, should deny with tier_ineligible', async (_where, where) => {
+    expect(await run(where)).toEqual({ ok: false, reason: 'tier_ineligible' });
+  });
+
+  it('should still enforce the kill switch and drive access inside Home', async () => {
+    expect(await run(HOME, { isCodeExecutionEnabled: () => false })).toEqual({ ok: false, reason: 'kill_switch_off' });
+    expect(await run(HOME, { getUserDrivePermissions: async () => null })).toEqual({ ok: false, reason: 'no_drive_access' });
+  });
+
+  it('should fail closed when the env row cannot be read', async () => {
+    expect(await run(HOME, { isHomeEnv: async () => { throw new Error('db down'); } })).toEqual({ ok: false, reason: 'error' });
+  });
+
+  it('given a payer whose plan covers every machine, should not read the env', async () => {
+    isHomeEnv.mockClear();
+    expect(await run(HOME, { getUserSubscriptionTier: async () => 'pro' })).toEqual({ ok: true });
+    expect(isHomeEnv).not.toHaveBeenCalled();
+  });
+});

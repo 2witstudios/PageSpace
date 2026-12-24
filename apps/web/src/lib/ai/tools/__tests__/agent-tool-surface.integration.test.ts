@@ -43,7 +43,7 @@ import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { createId } from '@paralleldrive/cuid2';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
-import { ensureGlobalSandboxSession } from '@/lib/agent-workspaces/agent-workspaces-runtime';
+import { ensureGlobalSandboxSession, spawnSession } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
 import { buildSessionToolsDeps } from '@/lib/ai/tools/session-tools-runtime';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -263,6 +263,13 @@ describe('describeAgentToolSurface against a real agent row (issue #2460)', () =
       if (!ensured.ok) throw new Error(`could not mint a workspace: ${ensured.reason}`);
       return ensured.session.id;
     };
+    /** A workspace outside Home: the owner's own team drive, with a sandbox of its own. */
+    const ephemeralWorkspaceFor = async (userId: string): Promise<string> => {
+      const drive = await factories.createDrive(userId);
+      const spawned = await spawnSession({ actor: credentialActor(userId, null), driveId: drive.id, name: 'Team' });
+      if (!spawned.ok) throw new Error(`could not mint a workspace: ${spawned.reason}`);
+      return spawned.session.id;
+    };
 
     it('given an agent granted NO compute tools, should not even ask the workspace', async () => {
       if (!dbAvailable) return;
@@ -294,7 +301,7 @@ describe('describeAgentToolSurface against a real agent row (issue #2460)', () =
       // `factories.createUser` mints a free-tier payer, which is exactly the
       // case the reporter kept landing in without being told.
       const owner = await factories.createUser();
-      const workspaceId = await workspaceFor(owner.id);
+      const workspaceId = await ephemeralWorkspaceFor(owner.id);
 
       const shortfall = await buildSessionToolsDeps().describeWorkerComputeShortfall({
         workspaceId,
@@ -308,11 +315,21 @@ describe('describeAgentToolSurface against a real agent row (issue #2460)', () =
       expect(String(shortfall)).toContain('will NOT grant');
     });
 
+    it("given a worker in a free owner's Home env, should report no shortfall — Home runs code on every plan", async () => {
+      if (!dbAvailable) return;
+      const owner = await factories.createUser();
+      expect(await buildSessionToolsDeps().describeWorkerComputeShortfall({
+        workspaceId: await workspaceFor(owner.id),
+        actor: credentialActor(owner.id, null),
+        granted: ['read_page', 'bash'],
+      })).toBeNull();
+    });
+
     it('given `granted: null` (unrestricted or a global worker), should treat compute as in play', async () => {
       if (!dbAvailable) return;
 
       const owner = await factories.createUser();
-      const workspaceId = await workspaceFor(owner.id);
+      const workspaceId = await ephemeralWorkspaceFor(owner.id);
 
       const shortfall = await buildSessionToolsDeps().describeWorkerComputeShortfall({
         workspaceId,

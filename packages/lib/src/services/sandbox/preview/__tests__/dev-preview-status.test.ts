@@ -329,7 +329,7 @@ describe('gatherDevPreviewStatus — authorize, attach, fold; never a probe', ()
 
 // -----------------------------------------------------------------------------
 
-const ACTOR = { actor: credentialActor('u1', null), wakeSubject: { driveId: 'd1', ownerId: 'owner' } };
+const ACTOR = { actor: credentialActor('u1', null), wakeSubject: { driveId: 'd1', ownerId: 'owner', envId: null } };
 
 function actionDeps(over: Partial<DevPreviewUserActionDeps> & { calls?: string[]; store?: ReturnType<typeof fakeStore> } = {}) {
   const calls = over.calls ?? [];

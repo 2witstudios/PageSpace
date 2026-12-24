@@ -72,6 +72,7 @@ import {
   nextUniqueSessionName,
 } from '@pagespace/lib/agent-workspaces/session-contract';
 import type { LocalEnvRefusal } from '@pagespace/lib/services/drive-envs/local-env-gate';
+import { SANDBOX_TIER_INELIGIBLE_MESSAGE } from '@pagespace/lib/billing/sandbox-eligibility';
 import { ORG_LAPSED_MESSAGE } from '@pagespace/lib/organizations/status-core';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 
@@ -709,7 +710,7 @@ export async function POST(request: Request) {
           {
             error:
               provisioned.detail === 'tier_ineligible'
-                ? 'Running the agent sandbox requires a Pro plan or above'
+                ? SANDBOX_TIER_INELIGIBLE_MESSAGE
                 : 'You cannot open a terminal in this drive',
           },
           { status: 403 },

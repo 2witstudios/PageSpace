@@ -337,6 +337,7 @@ export function useSpawnSession(
   }, [targetDriveAgents, imagoPageId, paletteEnvs, spawnTarget, userId]);
 
   const canRunSandbox = targetDriveAgents?.sandboxEligible ?? true;
+  const sandboxHomeOnly = targetDriveAgents?.sandboxHomeOnly ?? false;
   const targetDrive = useDriveStore((state) => state.drives.find((entry) => entry.id === spawnTarget?.driveId));
   // The directory normally supplies the permission alongside the agent rows.
   // A newly created drive, or a failed directory request, can use the drive
@@ -476,6 +477,7 @@ export function useSpawnSession(
       envsErrorSkipsStep={isAssistantInHome}
       onRetryEnvs={retryPaletteEnvs}
       canRunSandbox={canRunSandbox}
+      sandboxHomeOnly={sandboxHomeOnly}
       canCreateEnv={canCreateEnv}
       canCreateLocalEnv={canCreateLocalEnv}
       onConnectComputer={() => {
@@ -545,6 +547,7 @@ function SpawnSessionPalette({
   envsErrorSkipsStep,
   onRetryEnvs,
   canRunSandbox,
+  sandboxHomeOnly,
   canCreateEnv,
   canCreateLocalEnv,
   onConnectComputer,
@@ -608,6 +611,8 @@ function SpawnSessionPalette({
    * naming step.
    */
   canRunSandbox: boolean;
+  /** Free plan: Home is the only place code runs, so an ephemeral sandbox is shown as Pro and not offered. */
+  sandboxHomeOnly: boolean;
   /** Whether the requester can create an environment in the live drive. */
   canCreateEnv: boolean;
   /** Whether the create step may offer "This computer". */
@@ -792,8 +797,8 @@ function SpawnSessionPalette({
            second, both spelled out. */
         <div className="space-y-3 p-4">
           <p className="text-sm text-muted-foreground">
-            We could not check which environments this drive has. Try again, or start a session in a
-            new sandbox of its own.
+            We could not check which environments this drive has. Try again
+            {sandboxHomeOnly ? '.' : ', or start a session in a new sandbox of its own.'}
           </p>
           <div className="flex items-center gap-2">
             <button
@@ -804,14 +809,16 @@ function SpawnSessionPalette({
             >
               Try again
             </button>
-            <button
-              type="button"
-              className="rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
-              onClick={() => onPickEnv(null)}
-              disabled={spawning}
-            >
-              Use a new sandbox
-            </button>
+            {!sandboxHomeOnly && (
+              <button
+                type="button"
+                className="rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
+                onClick={() => onPickEnv(null)}
+                disabled={spawning}
+              >
+                Use a new sandbox
+              </button>
+            )}
           </div>
         </div>
       ) : step === 'env' ? (
@@ -849,12 +856,12 @@ function SpawnSessionPalette({
               )}
               <CommandItem
                 value="ephemeral-New sandbox"
-                disabled={spawning}
+                disabled={spawning || sandboxHomeOnly}
                 onSelect={() => onPickEnv(null)}
               >
                 <Zap className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="truncate">New sandbox</span>
-                <span className="ml-auto shrink-0 text-xs text-muted-foreground">Ephemeral</span>
+                <span className="ml-auto shrink-0 text-xs text-muted-foreground">{sandboxHomeOnly ? 'Pro' : 'Ephemeral'}</span>
               </CommandItem>
               {otherEnvs.map((env) => (
                 <CommandItem
@@ -942,7 +949,7 @@ function SpawnSessionPalette({
                     // to Pro" is wrong advice for all but the tier case
                     // (codex round 9, same class as the PanePicker tooltip).
                     toast.error('Sandbox terminals aren\'t available here', {
-                      description: 'They need a Pro-plan workspace with edit access.',
+                      description: 'They need your Home environment, or a Pro-plan workspace with edit access.',
                     });
                     return;
                   }

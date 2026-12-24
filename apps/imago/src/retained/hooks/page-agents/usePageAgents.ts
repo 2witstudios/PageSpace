@@ -41,6 +41,8 @@ export interface DriveWithAgents {
   agents: AgentSummary[];
   /** Whether THIS requester can use the sandbox in this drive (payer tier + actor edit access + kill switch). */
   sandboxEligible: boolean;
+  /** The payer's plan covers only the Home env here: no ephemeral sandbox and no other environment. */
+  sandboxHomeOnly?: boolean;
   /** Session viewer's owner/admin capability, loaded with the picker roster. */
   canCreateEnvironment?: boolean;
   /** Older clients read the deployment flag from each entry. */

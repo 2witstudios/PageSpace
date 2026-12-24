@@ -195,6 +195,8 @@ export interface SandboxPayerCoordinates {
   readonly ownerId: string;
   readonly tenantId: string;
   readonly tier: SandboxActorContext['tier'];
+  /** `SandboxActorContext.homeEnvId` for THIS target; absent means the target is not the payer's Home env. */
+  readonly homeEnvId?: string;
   /**
    * The drive to authorize the actor's own EDIT ACCESS against — `canRunCode`'s
    * drive-role leg. Absent means that leg does not apply, and only the kill
@@ -370,7 +372,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
     // who writes `...ctx`. Nothing spreads it wholesale today; this keeps that
     // true by construction rather than by habit.
     const { gateDriveId, ...payer } = resolved.payer;
-    const ctx: SandboxActorContext = { ...actor.ctx, ...payer, environment: resolved.target };
+    const ctx: SandboxActorContext = { ...actor.ctx, homeEnvId: undefined, ...payer, environment: resolved.target };
     // The gate sees `gateDriveId`, which is the env's drive for everything
     // except a LOCAL environment — where the entitlement is machine ownership
     // and the drive-role leg does not apply. `ctx.driveId` keeps the billing

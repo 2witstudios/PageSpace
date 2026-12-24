@@ -173,7 +173,7 @@ export async function POST(request: Request, context: { params: Promise<{ driveI
         {
           error:
             result.denial === 'tier_ineligible'
-              ? 'Environments are not available on this plan'
+              ? 'The Free plan includes your Home environment. Creating another one requires a Pro plan or above.'
               : 'Environment limit reached for this plan',
           reason: result.denial,
           limit: result.limit,

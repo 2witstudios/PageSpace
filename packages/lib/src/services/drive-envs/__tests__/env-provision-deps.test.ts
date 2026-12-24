@@ -141,6 +141,7 @@ describe('buildEnvProvisionDeps', () => {
     expect(canRunCode).toHaveBeenCalledWith({
       actor: expect.objectContaining({ userId: REQUESTER_ID }),
       driveId: DRIVE_ID,
+      envId: ENV_ID,
       ownerId: DRIVE_OWNER_ID,
       requestOrigin: 'user',
     });
@@ -508,5 +509,25 @@ describe('ensureDriveEnvSandbox', () => {
       expect(control.ok, JSON.stringify(control)).toBe(true);
       expect(host.provision).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('the Free plan includes the Home env', () => {
+  const build = (isHome: boolean) => buildEnvProvisionDeps({
+    row: { ...envRow, isHome },
+    payer: { payerId: DRIVE_OWNER_ID, tier: 'free' },
+    requester: credentialActor(REQUESTER_ID, null),
+    store: noopStore,
+    host: noopHost,
+  });
+
+  it('provisions Home for a free payer and no other env', async () => {
+    expect(await build(true).checkQuota({ alreadyProvisioned: false })).toEqual({ allowed: true });
+    expect(await build(false).checkQuota({ alreadyProvisioned: false })).toMatchObject({ allowed: false });
+  });
+
+  it('names the env to canRunCode, which decides Home off its row', async () => {
+    await build(true).authorize();
+    expect(canRunCode).toHaveBeenCalledWith(expect.objectContaining({ envId: ENV_ID, driveId: DRIVE_ID }));
   });
 });

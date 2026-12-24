@@ -301,21 +301,27 @@ export function hasSandboxComputeTools(toolNames: readonly string[]): boolean {
   return toolNames.some((name) => SANDBOX_COMPUTE_TOOL_NAMES.has(name));
 }
 
+/** What the payer's plan covers here: every compute tool, only those that run in their Home env, or none. */
+export type SandboxToolEligibility = boolean | 'home';
+
+const BROWSER_TOOL_NAME_SET: ReadonlySet<string> = new Set(BROWSER_TOOL_NAMES);
+
 /**
  * Apply the PAYER-tier gate: an ineligible (free-tier) payer loses the
  * compute tools but keeps the chat-only session orchestration family —
  * showing bash/git/shell tools that hard-fail `tier_ineligible` is the UX
  * bug this prevents, while removing `spawn_session` and friends would gate
  * the free session surface this release explicitly opens (review #2326).
+ * A Free payer in their Home env (`'home'`) keeps everything that runs on that
+ * machine and loses the browser, which is a separate paid one.
  */
 export function filterToolsForSandboxTier<T>(
   tools: Record<string, T>,
-  tierEligible: boolean
+  eligibility: SandboxToolEligibility
 ): Record<string, T> {
-  if (tierEligible) return tools;
-  return Object.fromEntries(
-    Object.entries(tools).filter(([name]) => !SANDBOX_COMPUTE_TOOL_NAMES.has(name))
-  );
+  if (eligibility === true) return tools;
+  const denied = eligibility === 'home' ? BROWSER_TOOL_NAME_SET : SANDBOX_COMPUTE_TOOL_NAMES;
+  return Object.fromEntries(Object.entries(tools).filter(([name]) => !denied.has(name)));
 }
 
 // Image-generation tools (a runtime composer toggle, like web search — filtered

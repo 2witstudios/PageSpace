@@ -29,11 +29,12 @@ import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { canRunCodeForSession } from '@pagespace/lib/services/agent-workspaces/agent-workspace-tenant';
+import { resolveHomeEnvId } from '@pagespace/lib/services/drive-envs/home-env';
 import { findSessionRecord, getSandboxHost, resolveSessionLiveSandboxId } from './agent-workspaces-runtime';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
 export type ResolveSessionSandboxHandleResult =
-  | { ok: true; handle: SandboxHandle }
+  | { ok: true; handle: SandboxHandle; /** Where the session runs. */ session: { driveId: string | null; envId: string | null } }
   /**
    * `not_started` = the session never acquired a sandbox (or it was ended);
    * `vanished` = it recorded one the platform no longer has;
@@ -88,6 +89,7 @@ export async function resolveSessionSandboxHandle(
     actor: requester,
     driveId: session.driveId,
     ownerId: session.ownerId,
+    envId: session.envId,
   });
   if (!eligible) return { ok: false, reason: 'not_authorized' };
   // An ENDED session may not touch a filesystem, and for an env-bound one that
@@ -110,7 +112,7 @@ export async function resolveSessionSandboxHandle(
   const host = await getSandboxHost();
   const handle = await host.attach({ sandboxId }).catch(() => null);
   if (!handle) return { ok: false, reason: 'vanished' };
-  return { ok: true, handle };
+  return { ok: true, handle, session: { driveId: session.driveId, envId: session.envId } };
 }
 
 export interface SessionActorContext {
@@ -119,20 +121,27 @@ export interface SessionActorContext {
   actorEmail: string;
   actorDisplayName?: string;
   tier: ReturnType<typeof toPersonalSubscriptionTier>;
+  /** `SandboxActorContext.homeEnvId`: the read is in the person's own Home env. */
+  homeEnvId?: string;
 }
 
-/** The acting user's identity/tier facts for a git read run's actor context. */
-export async function resolveSessionActorContext(userId: string): Promise<SessionActorContext> {
+/** The acting user's identity/tier facts for a git read run's actor context. `session`: where the read runs. */
+export async function resolveSessionActorContext(
+  userId: string,
+  session: { driveId: string | null; envId: string | null },
+): Promise<SessionActorContext> {
   const [user, actorInfo] = await Promise.all([
     db.query.users.findFirst({ where: eq(users.id, userId), columns: { subscriptionTier: true } }),
     getActorInfo(userId),
   ]);
+  const tier = toPersonalSubscriptionTier(user?.subscriptionTier);
   return {
     userId,
     tenantId: userId,
     actorEmail: actorInfo.actorEmail,
     actorDisplayName: actorInfo.actorDisplayName,
-    tier: toPersonalSubscriptionTier(user?.subscriptionTier),
+    tier,
+    homeEnvId: await resolveHomeEnvId({ tier, ...session }),
   };
 }
 
@@ -150,6 +159,7 @@ export function buildSessionReadActorCtx(scopeKey: string, actor: SessionActorCo
     actorEmail: actor.actorEmail,
     actorDisplayName: actor.actorDisplayName,
     tier: actor.tier,
+    homeEnvId: actor.homeEnvId,
   };
 }
 

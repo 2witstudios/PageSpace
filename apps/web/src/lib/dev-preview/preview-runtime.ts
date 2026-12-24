@@ -27,6 +27,7 @@ import {
   type PreviewAccessDeps,
   type PreviewAuthorization,
   type PreviewTarget,
+  type PreviewWakeSubject,
 } from '@pagespace/lib/services/sandbox/preview/preview-access';
 import {
   buildPreviewAuthRedirect,
@@ -110,7 +111,7 @@ function buildPreviewAccessDeps(): PreviewAccessDeps {
       const payer = await resolveDriveEnvPayer(driveId);
       return payer ? { payerId: payer.payerId } : null;
     },
-    canRunCode: ({ actor, driveId, ownerId }) => canRunCode({ actor, driveId: driveId ?? undefined, ownerId, requestOrigin: 'user' }),
+    canRunCode: ({ actor, driveId, ownerId, envId }) => canRunCode({ actor, driveId: driveId ?? undefined, ownerId, envId, requestOrigin: 'user' }),
     loadSessionActor: ({ sessionId, userId }) => sessionService.loadUsableSessionActor(sessionId, userId),
     attach: async (sandboxId) => {
       const host = await createRequestScopedSandboxHost();
@@ -248,7 +249,7 @@ export function applyDevPreviewUserActionForHolder({
   action: DevPreviewUserAction;
   actor: AccessActor;
   /** `PreviewAuthorization.wakeSubject` — the payer the resume wake gate is asked about. */
-  wakeSubject: { driveId: string | null; ownerId: string };
+  wakeSubject: PreviewWakeSubject;
   /** `PreviewAuthorization.sandboxId` — what a SELECT attaches to when no row exists yet. */
   sandboxId?: string | null;
 }): Promise<DevPreviewUserActionResult> {
@@ -272,7 +273,7 @@ export function probeDevPreviewPortsForHolder({
 }: {
   holder: DevPreviewHolderRef;
   actor: AccessActor;
-  wakeSubject: { driveId: string | null; ownerId: string };
+  wakeSubject: PreviewWakeSubject;
   sandboxId: string | null;
 }): Promise<DevPreviewPortsResult> {
   const deps = buildPreviewAccessDeps();

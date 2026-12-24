@@ -47,8 +47,8 @@ interface Plan {
     buyMore: boolean;
     realtime: boolean;
     hierarchicalAgents: boolean;
-    /** Real cloud compute (a Sprite VM) an agent session can run code and a terminal in. */
-    sandbox: boolean;
+    /** The label for the plan's cloud compute (a Sprite VM an agent session runs code and a terminal in). */
+    sandbox: string;
     prioritySupport: boolean;
   };
 }
@@ -108,8 +108,9 @@ const plans: Plan[] = PLAN_ORDER.map((tier) => {
       // The PURE tier predicate, deliberately, not the deployment-aware gate
       // `isSandboxAvailable`: this is the cloud PRICE LIST, and what it must
       // describe is what a tier buys, not what the process rendering it happens
-      // to be configured as.
-      sandbox: isSandboxTierEligible(tier),
+      // to be configured as. Every tier runs code in its Home environment
+      // (`services/drive-envs/home-env.ts`), so Free's row is that one machine.
+      sandbox: isSandboxTierEligible(tier) ? "Cloud sandboxes — run code, use a terminal" : "One Home environment — run code, use a terminal",
       prioritySupport: copy.prioritySupport,
     },
   };
@@ -200,7 +201,7 @@ export default function PricingPage() {
 
                   <ul className="space-y-2.5 text-sm">
                     {[
-                      { key: "sandbox", label: "Cloud sandbox — run code, use a terminal", value: plan.features.sandbox },
+                      { key: "sandbox", label: plan.features.sandbox, value: true },
                       { key: "buyMore", label: "Buy more credits anytime", value: plan.features.buyMore },
                       { key: "realtime", label: "Real-time collaboration", value: plan.features.realtime },
                       { key: "hierarchicalAgents", label: "Hierarchical AI agents", value: plan.features.hierarchicalAgents },

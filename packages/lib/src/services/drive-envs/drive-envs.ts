@@ -361,7 +361,8 @@ export type EnsureHomeDriveEnvResult =
  * sandbox they have today, or cost a paying user one of their deliberate envs.
  * The store excludes Home from the ceiling's count for the same reason.
  * Whether the payer may actually RUN code in it is still decided where it
- * always is: at provision, by `canRunCode`'s tier gate.
+ * always is: at provision, by `canRunCode`'s tier gate, which admits a Free
+ * payer to this env and no other (`home-env.ts`).
  *
  * **What is kept.** The org's "persistent environments" switch: an org that
  * turned envs off has said its members' work must not outlive a session, and
