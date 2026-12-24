@@ -22,7 +22,7 @@ import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { loadPermittedSkills } from '@/lib/commands/permitted-skills';
 import { loadAgentSkillSettings } from '@/lib/commands/agent-skill-settings-loader';
-import { FULL_SKILL_ACCESS, findPermittedSkill } from '@pagespace/lib/commands/skill-access';
+import { FULL_SKILL_ACCESS, findPermittedSkill, type PermittedSkill } from '@pagespace/lib/commands/skill-access';
 import {
   resolveBuiltinInjection,
   resolveCommandInjectionById,
@@ -69,6 +69,28 @@ async function skillAccessFor(
     settings: await loadAgentSkillSettings(agentPageId),
     availableTools: ctx.enabledTools ?? undefined,
   };
+}
+
+/**
+ * The instructions of a skill loadPermittedSkills returned for this turn, or
+ * null when this actor may not read them. Shared by load_skill and the skill
+ * router, so both answer to the same checks.
+ */
+export async function planPermittedSkill(
+  skill: PermittedSkill,
+  ctx: ToolExecutionContext,
+  driveId: string | null = null
+): Promise<CommandExecutionPlan | null> {
+  if (skill.scope === 'builtin') return resolveBuiltinInjection(skill.name, toolActor(ctx), { driveId });
+
+  // A personal command's entry page can sit in a drive the user keeps
+  // their Imago agent out of: the actor check, not only the user's.
+  if (skill.entryPageId && (await pageDeniedForActor(ctx, skill.entryPageId))) return null;
+
+  const plan = await resolveCommandInjectionById(skill.commandId, toolActor(ctx), skill.name);
+  // POL-8: the command's pages reach this run's model only when their org allows it.
+  const [judged] = (await commandsForModel([plan], ctx)).plans;
+  return judged;
 }
 
 export const skillTools = {
@@ -120,22 +142,11 @@ export const skillTools = {
         // first) and justify each pack's existence.
         skillLogger.info('load_skill invoked', { skill: name, scope: winner.scope });
 
-        if (winner.scope === 'builtin') {
-          // Load-by-name answers to the same rule as discovery: an agent
-          // never receives a skill it was not given, however it learned the
-          // name.
-          const plan = await resolveBuiltinInjection(name, toolActor(ctx!), { driveId });
-          return planToResult(plan, name);
-        }
-
-        // A personal command's entry page can sit in a drive the user keeps
-        // their Imago agent out of: the actor check, not only the user's.
-        if (ctx && winner.entryPageId && await pageDeniedForActor(ctx, winner.entryPageId)) return unavailable(name);
-
-        const plan = await resolveCommandInjectionById(winner.commandId, toolActor(ctx!), name);
-        // POL-8: the command's pages reach this run's model only when their org allows it.
-        const [judged] = (await commandsForModel([plan], ctx ?? {})).plans;
-        return planToResult(judged, name);
+        // Load-by-name answers to the same rule as discovery: an agent
+        // never receives a skill it was not given, however it learned the
+        // name.
+        const plan = await planPermittedSkill(winner, ctx!, driveId);
+        return plan ? planToResult(plan, name) : unavailable(name);
       } catch (error) {
         skillLogger.error('load_skill failed; returning soft error', error as Error, {
           skill: name,
