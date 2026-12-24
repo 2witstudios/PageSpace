@@ -1,7 +1,7 @@
 /** What a finished sign-in puts on the address it returns to (`?auth=success`). */
 export const SIGN_IN_MARKER = 'auth';
 
-type Query = Readonly<Record<string, string | string[] | undefined>>;
+type Query = Readonly<Record<string, string | readonly string[] | undefined>>;
 
 /**
  * `path` with the sign-in marker of the request it answers. A page that redirects must pass it on:

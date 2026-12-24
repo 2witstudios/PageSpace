@@ -103,11 +103,15 @@ describe('return addresses', () => {
   );
 
   it('has no Imago redirect that drops the marker keeping a sign-in in the browser', () => {
-    const redirecting = sources.filter(({ file, text }) =>
-      /^apps\/web\/src\/(app\/\(imago\)|imago)\//.test(file) && /import \{ redirect\b.*(routing\/redirect|next\/navigation)/.test(text));
-    expect(redirecting.length).toBeGreaterThan(3);
+    // Calls, not imports: `redirect` arrives by several names and import shapes. One call a line.
+    const calls = sources
+      .filter(({ file }) => /^apps\/web\/src\/(app\/\(imago\)|imago)\//.test(file))
+      .flatMap(({ file, text }) => text.split('\n')
+        .filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line) && /(?<![.\w])(nextRedirect|(permanentR|r)edirect)\(/.test(line) && !/function redirect\(/.test(line))
+        .map((line) => ({ file, kept: line.includes('keepSignInMarker(') })));
+    expect(calls.filter(({ kept }) => kept)).toHaveLength(4);
     // getViewer goes only to sign-in, which the app never claims; the other is redirect() itself.
-    expect(redirecting.filter(({ text }) => !text.includes('keepSignInMarker(')).map(({ file }) => file).sort())
+    expect(calls.filter(({ kept }) => !kept).map(({ file }) => file).sort())
       .toEqual(['apps/web/src/imago/lib/auth/get-viewer.ts', 'apps/web/src/imago/routing/redirect.ts']);
   });
 });
