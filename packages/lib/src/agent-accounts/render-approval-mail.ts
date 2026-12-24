@@ -12,6 +12,7 @@ import { cutReadable, type CutText } from './render-approval-body';
 export type MailNote =
   | 'html_differs'
   | 'other_version'
+  | 'several_texts'
   | 'repeated_header'
   | 'undecoded_header'
   | 'undecoded_part'
@@ -77,9 +78,9 @@ function fromBase64(text: string): string | null {
 }
 
 function fromQuotedPrintable(text: string): string | null {
-  const joined = text.replace(/=[ \t]{0,20}\n/g, '');
-  if (/=(?![0-9a-f]{2})/i.test(joined)) return null;
-  return joined.replace(/=([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  // Checked before the lines are joined: joining must not make an escape out of two halves.
+  if (/=(?![0-9a-f]{2}|[ \t]{0,20}\n)/i.test(text)) return null;
+  return text.replace(/=[ \t]{0,20}\n/g, '').replace(/=([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
 }
 
 function inCharset(binary: string, charset: string): string | null {
@@ -191,7 +192,8 @@ const BLOCK_TAG = /<\/?(?:html|body|div|p|br|ul|ol|li|blockquote|pre|h[1-6])\s*\
 const INLINE_TAG = /<\/?(?:span|b|strong|i|em|u|code)\s*>/gi;
 const PLAIN_LINK = /<a href="([^"<>]*)">([^<>]*)<\/a>/gi;
 const ENTITIES: Readonly<Record<string, string>> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' };
-const evenSpace = (text: string): string => text.replace(/\s+/g, ' ').trim();
+/** Only what is seen as space: `\s` also covers a character with no width. */
+const evenSpace = (text: string): string => text.replace(/[ \t\r\n\u00a0]+/g, ' ').replace(/^ /, '').replace(/ $/, '');
 
 /** Only for HTML so simple that it cannot say, link or hide anything else. In doubt, it differs. */
 function saysTheSame(html: string, text: string): boolean {
@@ -203,7 +205,7 @@ function saysTheSame(html: string, text: string): boolean {
     })
     .replace(BLOCK_TAG, ' ')
     .replace(INLINE_TAG, '');
-  if (!honest || /[<>]/.test(bare) || /&(?!(?:amp|lt|gt|quot|#39|nbsp);)/i.test(bare)) return false;
+  if (!honest || /[<>]/.test(bare) || /&(?!(?:amp|lt|gt|quot|#39|nbsp);)/.test(bare)) return false;
   return evenSpace(bare.replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (entity) => ENTITIES[entity] ?? entity)) === evenSpace(text);
 }
 
@@ -235,11 +237,16 @@ function attachmentName(parameters: readonly ReadonlyMap<string, string>[], note
   return names.size === 0 ? null : oneLine([...names].join(' / '), NAME_MAX_CHARS);
 }
 
+/** What a boundary may be. Anything else is cut or cleaned up by some programs, which then see other parts. */
+const BOUNDARY = /^[\w'()+,./:=? -]{0,69}[\w'()+,./:=?-]$/;
+const typeOf = (part: Part): string => readParameters(headerOf(part, 'content-type') ?? 'text/plain')?.value ?? '';
+
 /**
  * `body`: this part is the message, or one version of it, whatever it calls itself. Mail programs pick one
- * version to show, so nothing in that place may pass as a mere attachment.
+ * version to show, so nothing in that place may pass as a mere attachment. `besideText`: it belongs to a text
+ * or HTML that is shown, as its pictures do.
  */
-function walk(part: Part, depth: number, found: Found, body: boolean, related = false): void {
+function walk(part: Part, depth: number, found: Found, body: boolean, besideText = false): void {
   found.parts += 1;
   if (found.parts > MAX_PARTS || depth > MAX_DEPTH) {
     found.notes.add('unshown_parts');
@@ -251,7 +258,7 @@ function walk(part: Part, depth: number, found: Found, body: boolean, related = 
   if (type.value.startsWith('multipart/')) {
     const boundary = type.parameters.get('boundary');
     const encoding = (headerOf(part, 'content-transfer-encoding') ?? '7bit').toLowerCase();
-    if (boundary === undefined || boundary === '' || hasLongForm(type.parameters, 'boundary') || !['7bit', '8bit', 'binary'].includes(encoding)) throw new Unreadable();
+    if (boundary === undefined || !BOUNDARY.test(boundary) || hasLongForm(type.parameters, 'boundary') || !['7bit', '8bit', 'binary'].includes(encoding)) throw new Unreadable();
     const sections: string[][] = [[]];
     let closed = false;
     for (const line of part.body.split('\n')) {
@@ -268,12 +275,17 @@ function walk(part: Part, depth: number, found: Found, body: boolean, related = 
     if (!closed) throw new Unreadable();
     const outside = [sections[0], sections[sections.length - 1]];
     if (outside.some((lines) => lines?.some((line) => trimmed(line) !== ''))) found.notes.add('text_outside_parts');
-    sections.slice(1, -1).forEach((lines, index) => {
-      const child = readPart(lines.join('\n'));
+    const children = sections.slice(1, -1).map((lines) => readPart(lines.join('\n')));
+    // The first part is what is shown, unless `start` names another.
+    const rootIsText = type.value === 'multipart/related' && ![...type.parameters.keys()].some((key) => key.startsWith('start') && !key.startsWith('start-info'))
+      && children[0] !== undefined && /^text\/(?:plain|html)$|^multipart\/alternative$/.test(typeOf(children[0]));
+    const before = found.texts.length;
+    children.forEach((child, index) => {
       for (const [name] of child.headers) if (!PLUMBING.has(name)) found.others.add(`${name} (in a part)`);
       const isBody = type.value === 'multipart/alternative' || (body && (type.value === 'multipart/related' || index === 0));
-      walk(child, depth + 1, found, isBody, type.value === 'multipart/related');
+      walk(child, depth + 1, found, isBody, rootIsText && index > 0);
     });
+    if (type.value === 'multipart/alternative' && found.texts.length > before + 1) found.notes.add('several_texts');
     return;
   }
 
@@ -287,7 +299,7 @@ function walk(part: Part, depth: number, found: Found, body: boolean, related = 
   const inline = disposition?.value !== 'attachment';
   if ((inline || body) && (type.value === 'text/plain' || type.value === 'text/html')) {
     // Lines to be joined on arrival (`delsp`) would not be the lines shown here.
-    const unsure = hasLongForm(type.parameters, 'charset') || type.parameters.get('delsp')?.toLowerCase() === 'yes';
+    const unsure = hasLongForm(type.parameters, 'charset') || hasLongForm(type.parameters, 'delsp') || type.parameters.get('delsp')?.toLowerCase() === 'yes';
     const text = content === null || unsure ? null : inCharset(content, type.parameters.get('charset') ?? 'us-ascii');
     if (text === null) {
       found.notes.add('undecoded_part');
@@ -298,7 +310,7 @@ function walk(part: Part, depth: number, found: Found, body: boolean, related = 
     if (name !== null) found.attachments.push({ name, type: shownType, bytes });
     return;
   }
-  const picture = related && type.value.startsWith('image/');
+  const picture = besideText && type.value.startsWith('image/');
   if ((body && !picture) || (inline && /^(?:text|message)\/|^application\/xhtml/.test(type.value))) found.notes.add('other_version');
   if (content === null) found.notes.add('undecoded_part');
   found.attachments.push({ name, type: shownType, bytes });

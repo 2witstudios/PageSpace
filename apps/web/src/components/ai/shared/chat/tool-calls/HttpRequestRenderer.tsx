@@ -77,6 +77,7 @@ function ApprovalBodyView({ body, bytes }: { readonly body: ApprovalBody | undef
 const MAIL_NOTES: Readonly<Record<MailNote, string>> = {
   html_differs: 'This email has an HTML version, which most people will see instead of the text. Its source is shown here, and it may look different when opened.',
   other_version: 'Something listed under attachments may be shown to people as part of the email, or instead of its text.',
+  several_texts: 'This email has more than one version of its text. They are shown one after another, but people see only one of them.',
   repeated_header: 'A field is given more than once. The recipient may see either one.',
   undecoded_header: 'A field or file name could not be read for certain. It may look different to the recipient.',
   undecoded_part: 'Part of this email could not be decoded and is not shown.',

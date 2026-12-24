@@ -72,6 +72,8 @@ describe('renderApprovalMail', () => {
     it.each([
       ['a charset it does not know', 'text/plain; charset=utf-7', '7bit', 'x'],
       ['broken base64', 'text/plain; charset=utf-8', 'base64', 'a*b='],
+      ['quoted-printable whose escape is split over two lines', 'text/plain; charset=utf-8', 'quoted-printable', '1 =3=\r\nC 2'],
+      ['lines to be joined, in the long form', "text/plain; format=flowed; delsp*=us-ascii''yes", '7bit', 'x'],
       ['broken quoted-printable', 'text/plain; charset=utf-8', 'quoted-printable', 'a=ZZ'],
       ['an encoding it does not know', 'text/plain', 'x-uuencode', 'x'],
       ['bytes its charset does not have', 'text/plain', '8bit', 'é'],
@@ -161,6 +163,28 @@ describe('renderApprovalMail', () => {
     });
   });
 
+  it('given two texts of which people see one, should say so', () => {
+    const second = lines('Content-Type: text/plain', '', 'Second');
+    expect(opened(read(multipart('alternative', plain, second)))).toMatchObject({ text: 'Hello there\n\nSecond', notes: ['several_texts'] });
+    expect(opened(read(multipart('mixed', plain, second))).notes).toEqual([]);
+  });
+
+  it('should let only the pictures of a shown text pass without a note', () => {
+    const related = (more: string, ...parts: string[]) => lines(`Content-Type: multipart/related; boundary=b2${more}`, '', ...parts.flatMap((part) => ['--b2', part]), '--b2--');
+    const picture = lines('Content-Type: image/png', '', 'x');
+    const notes = (part: string) => opened(read(multipart('alternative', plain, part))).notes;
+    expect(notes(related('', html('<p>Hello there</p>'), picture))).toEqual([]);
+    expect(notes(related('', picture))).toEqual(['other_version']);
+    expect(notes(related('; start="<p>"', html('<p>Hello there</p>'), picture))).toEqual(['other_version']);
+  });
+
+  it('should compare the two versions as they are seen, not as they are written', () => {
+    const versions = (text: string, source: string) => opened(read(multipart('alternative', lines('Content-Type: text/plain; charset=utf-8', '', text), html(source)))).notes;
+    expect(versions('now here', '<p>now\ufeffhere</p>')).toEqual(['html_differs']);
+    expect(versions('a &LT; b', '<p>a &LT; b</p>')).toEqual(['html_differs']);
+    expect(versions('now here', '<p>now&nbsp;\u00a0here</p>')).toEqual([]);
+  });
+
   it('should take only the standard base64 alphabet inside the message', () => {
     expect(opened(read('Subject: =?utf-8?B?YWI_Y2Q_?=\r\n\r\nx')).notes).toEqual(['undecoded_header']);
     expect(opened(read(lines('Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', 'YWI_Y2Q_'))).notes).toEqual(['undecoded_part']);
@@ -196,6 +220,8 @@ describe('renderApprovalMail', () => {
   });
 
   it.each([
+    ['a boundary that ends in a space', JSON.stringify({ raw: encoded('Content-Type: multipart/mixed; boundary="a "\r\n\r\n--a \r\n\r\nx\r\n--a --') })],
+    ['a boundary that is too long', JSON.stringify({ raw: encoded(`Content-Type: multipart/mixed; boundary=${'a'.repeat(71)}\r\n\r\n--${'a'.repeat(71)}\r\n\r\nx\r\n--${'a'.repeat(71)}--`) })],
     ['a boundary in the long form', JSON.stringify({ raw: encoded('Content-Type: multipart/mixed; boundary=a; boundary*0=b\r\n\r\n--a\r\n\r\nx\r\n--a--') })],
     ['not JSON', 'raw'],
     ['a name given twice', `{"raw":"${encoded('To: a@example.com\r\n\r\nx')}","raw":"${encoded('To: b@example.com\r\n\r\nx')}"}`],
