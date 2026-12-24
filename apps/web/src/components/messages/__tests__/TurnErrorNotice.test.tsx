@@ -36,4 +36,10 @@ describe('TurnErrorNotice', () => {
     const { container: malformed } = render(<TurnErrorNotice data="context-overflow" />);
     expect([unknown.innerHTML, malformed.innerHTML]).toEqual(['', '']);
   });
+
+  it('says why a turn was cut short (#3317)', () => {
+    const { container: capped } = render(<TurnErrorNotice data={{ code: 'step-budget' }} />);
+    const { container: halted } = render(<TurnErrorNotice data={{ code: 'tool-calls-no-finish' }} />);
+    expect([capped.textContent, halted.textContent]).toEqual(['Stopped at step limit', 'Stopped before finishing']);
+  });
 });
