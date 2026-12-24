@@ -816,7 +816,7 @@ describe('ensureAgentSessionSandbox — refusals', () => {
   });
 
   it('should authorize against the ROW driveId — the session decides its drive, never the caller', async () => {
-    const seen: Array<string | undefined> = [];
+    const seen: Array<[string | undefined, boolean | undefined]> = [];
     const store = makeAgentSessionStore([makeSessionRecord()]);
     await ensureAgentSessionSandbox({
       row: toSpriteRow(makeSessionRecord({ driveId: 'drive-from-row' })),
@@ -826,13 +826,14 @@ describe('ensureAgentSessionSandbox — refusals', () => {
         { store, host: makeSpriteHost() },
         {
           authorize: async (input) => {
-            seen.push(input.driveId);
+            seen.push([input.driveId, input.startsMachine]);
             return { ok: true };
           },
         },
       ),
     });
-    expect(seen).toEqual(['drive-from-row']);
+    // It may start the machine, so it is authorized as a start: whoever pays needs credits.
+    expect(seen).toEqual([['drive-from-row', true]]);
   });
 });
 

@@ -16,6 +16,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import type { FileUIPart } from 'ai';
 import type { ImageAttachment } from '@/lib/ai/shared/hooks/useImageAttachments';
 import type { AgentInfo } from '@/types/agent';
+import { ReloadForNewPerson } from '@/imago/lib/auth/reload-for-new-person';
 import { useAskUserAnswerContext } from '@/imago/retained/components/ai/shared/chat/ask-user/AskUserAnswerContext';
 
 const chatState = vi.hoisted(() => ({
@@ -263,10 +264,12 @@ describe('SessionChat', () => {
   });
 
   it('keeps a pane’s unsent draft when the chat unmounts and comes back (History, Settings, another session)', () => {
-    const first = render(<SessionChat agent={agentFixture()} conversationId="conv-keep" context="console" />);
+    // As right after signing in: the page knows whom it was loaded for before the browser has asked the session.
+    const page = () => <ReloadForNewPerson viewerId="ada"><SessionChat agent={agentFixture()} conversationId="conv-keep" context="console" /></ReloadForNewPerson>;
+    const first = render(page());
     fireEvent.change(screen.getByTestId('chat-input'), { target: { value: 'half a thought' } });
     first.unmount();
-    render(<SessionChat agent={agentFixture()} conversationId="conv-keep" context="console" />);
+    render(page());
     expect((screen.getByTestId('chat-input') as HTMLInputElement).value).toBe('half a thought');
   });
 

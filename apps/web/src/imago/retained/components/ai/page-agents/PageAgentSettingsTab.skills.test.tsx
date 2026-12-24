@@ -300,3 +300,18 @@ describe('PageAgentSettingsTab — Skills (IMX-3.17)', () => {
     });
   });
 });
+
+describe('PageAgentSettingsTab — saved tools', () => {
+  test('Select All keeps a saved tool the agent was given', async () => {
+    const { form } = open({ ...saved, ...TOOLS, enabledTools: ['tool__quote_job'] });
+    const listed = screen.getByRole('checkbox', { name: /tool__quote_job/ }).getAttribute('aria-checked');
+    fireEvent.click(screen.getByRole('button', { name: 'Select All' }));
+    const [, body] = await save(form);
+    assert({
+      given: 'an agent holding a saved tool, which is in no registry',
+      should: 'show it ticked, and save it along with every listed tool',
+      actual: { listed, enabledTools: body.enabledTools },
+      expected: { listed: 'true', enabledTools: ['read_sheet', 'tool__quote_job'] },
+    });
+  });
+});

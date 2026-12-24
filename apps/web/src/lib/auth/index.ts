@@ -527,6 +527,55 @@ export async function authenticateSessionRequest(request: Request): Promise<Auth
   } satisfies SessionAuthResult;
 }
 
+export type PasskeyRegisterSessionOutcome = 'proceed' | 'mismatch';
+
+/**
+ * Session check shared by the two passkey-register handoff routes
+ * (`/api/auth/passkey/register/account` and `.../register/options`).
+ *
+ * The browser the desktop app opens usually has NO session, which is normal and
+ * must proceed. An expired / revoked / unknown / wrong-surface session is
+ * likewise treated as signed out and proceeds. Only a VALID `user` session for a
+ * DIFFERENT account is a `mismatch` — adding the passkey there would bind it to
+ * the account the browser is signed in as, not the handoff's account.
+ *
+ * Unlike {@link authenticateSessionRequest}, a genuine lookup FAILURE is NOT
+ * swallowed into "signed out": `validateSessionWithReason` is called directly so
+ * a thrown error (e.g. the session store being unavailable) propagates to the
+ * caller, which answers with a retryable 503 rather than silently skipping the
+ * different-account stop. `authenticateSessionRequest` keeps its existing
+ * error-swallowing contract for every other route that relies on it.
+ */
+export async function checkPasskeyRegisterSession(
+  request: Request,
+  expectedUserId: string,
+): Promise<PasskeyRegisterSessionOutcome> {
+  const bearerToken = getBearerToken(request);
+  let token: string | null = null;
+  if (bearerToken) {
+    // Only a session bearer carries a web-session identity here; an MCP/OAuth or
+    // otherwise-shaped bearer is not a user session, so treat it as no session.
+    if (bearerToken.startsWith(SESSION_TOKEN_PREFIX)) {
+      token = bearerToken;
+    }
+  } else {
+    token = getSessionFromCookies(request.headers.get('cookie'));
+  }
+
+  if (!token) {
+    return 'proceed';
+  }
+
+  // Direct call so a thrown error propagates to the caller (→ retryable 503). A
+  // returned failureReason (bad_format/expired/revoked/not_found/wrong_type)
+  // means there is no usable session: proceed as signed out.
+  const result = await sessionService.validateSessionWithReason(token, { expectedType: 'user' });
+  if (!result.claims) {
+    return 'proceed';
+  }
+  return result.claims.userId !== expectedUserId ? 'mismatch' : 'proceed';
+}
+
 export async function authenticateHybridRequest(request: Request): Promise<AuthenticationResult> {
   return authenticateRequestWithOptions(request, { allow: ['mcp', 'session'] });
 }

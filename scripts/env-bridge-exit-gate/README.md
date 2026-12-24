@@ -431,7 +431,7 @@ ran.
 ```bash
 export GATE_BASE_URL=$PAGESPACE_GATE_HOST GATE_SEED=seed.json GATE_EVIDENCE_PREFIX=$PWD/gate-hardening
 # … create env A, `env enroll`, `env connect` (PAGESPACE_ENV_ASK=chat), bind a session …
-GATE_CONVERSATION_ID=<the session's conversation> GATE_SESSION_ID=<its session id> GATE_MACHINE=<container> \
+GATE_CONVERSATION_ID=<the session's conversation> GATE_MACHINE=<container> \
   node --no-warnings apps/e2e/env-bridge-gate/hardening-rows.ts rows
 ```
 

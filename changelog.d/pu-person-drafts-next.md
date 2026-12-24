@@ -1,0 +1,1 @@
+- **Drafts stay with the person who wrote them.** On a shared browser, unsent text and the chosen agent are cleared when someone else signs in, and are still there when you come back after your session expired.

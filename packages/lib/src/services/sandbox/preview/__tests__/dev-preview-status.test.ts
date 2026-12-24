@@ -264,6 +264,7 @@ function statusDeps(over: Partial<DevPreviewStatusDeps> & { calls?: string[] } =
     findEnv: async () => track('findEnv', { id: 'env1', driveId: 'd1', substrate: 'sprite' as const, sandboxId: 'sbx-env', spriteTornDownAt: null }),
     resolveDriveMembership: async () => track('membership', 'member' as const),
     resolveDrivePayer: async () => track('payer', { payerId: 'owner' }),
+    canPayerRunCode: async () => ({ ok: true }),
     attach: async () => track('attach', fakeHandle({ relay: relayService(5173), calls })),
     previewStore: fakeStore(row(5173), calls),
     readListeners: async () => track('readListeners', { detection: 'watching', listeners: [{ port: 5173, pid: 7 }, { port: SPRITE_HTTP_PORT, pid: 42 }] }),
@@ -279,6 +280,18 @@ describe('gatherDevPreviewStatus — authorize, attach, fold; never a probe', ()
     assert({ given: 'member + live relay + snapshot', should: 'be live with a known relay-held slot', actual: [result.status.state.status, result.status.slot.known && result.status.slot.holder, result.status.sandbox, result.status.openPath], expected: ['live', 'relay', 'attached', '/api/drives/d1/envs/env1/preview/open'] });
     assert({ given: 'the gather', should: 'never exec', actual: d.calls.includes('exec'), expected: false });
     assert({ given: 'the gather', should: 'read the services API once', actual: d.calls.filter((c) => c === 'services.get').length, expected: 1 });
+  });
+
+  it('a live preview the payer check closes is not offered as open, and says why; a check that errored changes nothing', async () => {
+    const read = async (reason: 'tier_ineligible' | 'org_policy' | 'error') => {
+      const result = await gatherDevPreviewStatus({ authorizeAs: ENV, holder: ENV, actor: credentialActor('u1', null), deps: statusDeps({ canPayerRunCode: async () => ({ ok: false, reason }) }) });
+      if (!result.ok) throw new Error('expected ok');
+      const { state, canOpen, canResume } = result.status;
+      return [state.status, canOpen, canResume, /organization/.test(state.message)];
+    };
+    assert({ given: 'a plan refusal', should: 'be down, with no restart on offer', actual: await read('tier_ineligible'), expected: ['down', false, false, false] });
+    assert({ given: 'a policy refusal', should: 'name the organization', actual: await read('org_policy'), expected: ['down', false, false, true] });
+    assert({ given: 'a check that errored', should: 'stay live', actual: await read('error'), expected: ['live', true, false, false] });
   });
 
   it('a LEGACY sprite (name over the budget, so its URL cannot resolve) reads as down/unrepairable BEFORE the frame is opened — from the name alone, no control-plane read', async () => {

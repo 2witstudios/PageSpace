@@ -16,9 +16,9 @@ import { useTaskTree } from './task-tree-context';
 interface TaskListHeaderProps {
   pageId: string;
   viewMode: 'table' | 'kanban' | 'editor';
-  onViewModeChange: (mode: 'table' | 'kanban' | 'editor') => void;
+  onViewModeChange: (mode: 'table' | 'kanban' | 'editor', button: HTMLElement) => void;
   descriptionOpen?: boolean;
-  onDescriptionToggle?: () => void;
+  onDescriptionToggle?: (button: HTMLElement) => void;
   canEdit: boolean;
 }
 
@@ -41,7 +41,7 @@ export function TaskListHeader({
         {onDescriptionToggle ? (
           <button
             type="button"
-            onClick={onDescriptionToggle}
+            onClick={(event) => onDescriptionToggle(event.currentTarget)}
             className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
             aria-label={descriptionOpen ? 'Hide description' : 'Show description'}
           >
@@ -64,7 +64,7 @@ export function TaskListHeader({
       <div className="flex items-center bg-muted rounded-md p-0.5">
         <button
           type="button"
-          onClick={() => onViewModeChange('editor')}
+          onClick={(event) => onViewModeChange('editor', event.currentTarget)}
           className={cn(
             'p-1.5 rounded transition-colors',
             viewMode === 'editor'
@@ -78,7 +78,7 @@ export function TaskListHeader({
         </button>
         <button
           type="button"
-          onClick={() => onViewModeChange('table')}
+          onClick={(event) => onViewModeChange('table', event.currentTarget)}
           className={cn(
             'p-1.5 rounded transition-colors',
             viewMode === 'table'
@@ -92,7 +92,7 @@ export function TaskListHeader({
         </button>
         <button
           type="button"
-          onClick={() => onViewModeChange('kanban')}
+          onClick={(event) => onViewModeChange('kanban', event.currentTarget)}
           className={cn(
             'p-1.5 rounded transition-colors',
             viewMode === 'kanban'

@@ -4,6 +4,7 @@ import { useSWRConfig, type ScopedMutator } from 'swr';
 import type { Editor } from '@tiptap/react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
+import { runPersonChange } from '@/lib/auth/session-end';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { blur, click, mount, press, typeInto, unmountAll } from '../../test-support/dom';
@@ -863,6 +864,25 @@ describe('leaving the tab', () => {
       should: 'ask the browser to warn only while text is unsaved',
       actual: [clean, dirty, ask()],
       expected: [false, true, false],
+    });
+  });
+
+  test('someone else signing in on this page before the text was saved', async () => {
+    const { container, web } = show({});
+    await editable(container);
+    await type(container, '<p>Not theirs</p>');
+    act(runPersonChange);
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    await act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    await pass(DOCUMENT_SAVE_DELAY_MS * 1.5);
+    assert({
+      given: 'typed text still waiting to be saved, then another person on the same page',
+      should: 'neither save it as them nor hold up the reload that follows',
+      actual: [saves(web).length, event.defaultPrevented],
+      expected: [0, false],
     });
   });
 });

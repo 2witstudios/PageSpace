@@ -1,0 +1,1 @@
+- **Drives your organization has locked are listed again.** When an organization asks you to confirm it is you, its drives show under Locked in Account → Drives, with an Unlock button, instead of disappearing from the list.

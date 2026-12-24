@@ -1,18 +1,36 @@
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { draftStoragePrefixOf } from '@/lib/auth/clear-user-stores-core';
 
-const LS_PREFIX = 'draft:';
+const localKey = (userId: string, key: string) => `${draftStoragePrefixOf(userId)}${key}`;
 
-export const readLocal = (key: string): string =>
-  (typeof window !== 'undefined' && localStorage.getItem(`${LS_PREFIX}${key}`)) || '';
+export const readLocal = (userId: string, key: string): string =>
+  (typeof window !== 'undefined' && localStorage.getItem(localKey(userId, key))) || '';
 
-export const writeLocal = (key: string, value: string): void => {
+export const writeLocal = (userId: string, key: string, value: string): void => {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(`${LS_PREFIX}${key}`, value);
+  localStorage.setItem(localKey(userId, key), value);
 };
 
-export const removeLocal = (key: string): void => {
+export const removeLocal = (userId: string, key: string): void => {
   if (typeof window === 'undefined') return;
-  localStorage.removeItem(`${LS_PREFIX}${key}`);
+  localStorage.removeItem(localKey(userId, key));
+};
+
+/** Text stored here that has not gone out to the owner's account, so a page loaded later still sends it. */
+const unsentKey = (key: string) => `unsent:${key}`;
+export const isUnsent = (userId: string, key: string): boolean => readLocal(userId, unsentKey(key)) !== '';
+export const markUnsent = (userId: string, key: string): void => writeLocal(userId, unsentKey(key), '1');
+export const markSent = (userId: string, key: string): void => removeLocal(userId, unsentKey(key));
+
+/** What this browser keeps: the text, noted as unsent, or nothing at all. */
+export const storeUnsent = (userId: string, key: string, text: string): void => {
+  if (text) {
+    writeLocal(userId, key, text);
+    markUnsent(userId, key);
+  } else {
+    removeLocal(userId, key);
+    markSent(userId, key);
+  }
 };
 
 export const fetchDraft = (key: string): Promise<string | null> =>

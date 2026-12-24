@@ -1,6 +1,6 @@
 /**
  * provider-usage — reads the compute usage the Sprites platform recorded for our organization
- * (`GET /v1/usage`, sprites.dev/api/usage), one figure per machine.
+ * (`GET /v1/usage`, docs.fly.io/sprites/api/usage), one figure per machine.
  *
  * Uses the same organization token as every other Sprites call. Whether a given token may read usage
  * is the platform's decision, so a 401/403 is an ordinary answer here (`refused`), not an exception.
@@ -45,7 +45,7 @@ export type ProviderUsageResult =
   | { outcome: 'ok'; partial: boolean; machines: MachineUsage[] }
   /** The token is not allowed to read usage. */
   | { outcome: 'refused'; status: number }
-  /** No usable answer: a network failure, any other status, or a body we do not recognise. */
+  /** No usable answer: a network failure, any other status, a body we do not recognise, or an incomplete record with nothing in it. */
   | { outcome: 'unavailable'; status: number | null };
 
 const usageResponse = z.object({
@@ -86,6 +86,8 @@ export async function fetchProviderUsage(
     if (!response.ok) return { outcome: 'unavailable', status };
 
     const body = usageResponse.parse(await response.json());
+    // Incomplete and empty says nothing about the window; reading it as zero usage would.
+    if (body.partial && body.usage.length === 0) return { outcome: 'unavailable', status };
     const byMachine = new Map<string, MachineUsage>();
     for (const bucket of body.usage) {
       const machine = machineName(bucket.sprite_ref);

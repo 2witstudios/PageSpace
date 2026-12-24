@@ -142,7 +142,7 @@ describe('magic-link sign-in completes in the system browser', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/html');
     expect(response.headers.get('set-cookie')).toBeNull();
-    expect((await response.text()).toLowerCase()).toContain('open this link in your browser');
+    expect((await response.text()).toLowerCase()).toContain('open pagespace in your browser');
     expect(verifyMagicLinkToken).not.toHaveBeenCalled();
     expect(appendSessionCookie).not.toHaveBeenCalled();
   });

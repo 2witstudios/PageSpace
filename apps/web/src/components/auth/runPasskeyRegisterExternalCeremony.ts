@@ -15,18 +15,33 @@ export type PasskeyRegisterExternalErrorCode = 'ALREADY_REGISTERED' | 'CANCELLED
 
 export type RunPasskeyRegisterExternalCeremonyResult =
   | { ok: true; deepLink: string }
-  | { ok: false; error: string; code?: PasskeyRegisterExternalErrorCode };
+  | {
+      ok: false;
+      error: string;
+      code?: PasskeyRegisterExternalErrorCode;
+      /** The options route refused: this browser is signed in elsewhere. */
+      sessionMismatch?: boolean;
+      /** A transient failure (e.g. the session couldn't be checked) worth retrying in place. */
+      retryable?: boolean;
+    };
 
 export const ALREADY_REGISTERED_MESSAGE =
   'A passkey is already registered on this device. To add another, use a different device, a security key, or iCloud Keychain from another Mac or iPhone.';
 
-async function readError(res: Response, fallback: string): Promise<string> {
+async function readErrorBody(
+  res: Response,
+  fallback: string,
+): Promise<{ message: string; code?: string; retryable?: boolean }> {
   try {
-    const body = (await res.json()) as { error?: string };
-    return body.error || fallback;
+    const body = (await res.json()) as { error?: string; code?: string; retryable?: boolean };
+    return { message: body.error || fallback, code: body.code, retryable: body.retryable };
   } catch {
-    return fallback;
+    return { message: fallback };
   }
+}
+
+async function readError(res: Response, fallback: string): Promise<string> {
+  return (await readErrorBody(res, fallback)).message;
 }
 
 export async function runPasskeyRegisterExternalCeremony(
@@ -40,7 +55,15 @@ export async function runPasskeyRegisterExternalCeremony(
     body: JSON.stringify({ handoffToken: input.handoffToken }),
   });
   if (!optionsRes.ok) {
-    return { ok: false, error: await readError(optionsRes, 'Failed to fetch registration options') };
+    const { message, code, retryable } = await readErrorBody(
+      optionsRes,
+      'Failed to fetch registration options',
+    );
+    if (code === 'SESSION_MISMATCH') {
+      return { ok: false, error: message, sessionMismatch: true };
+    }
+    // A failed session check is the retryable 503; treat any 503 the same.
+    return { ok: false, error: message, retryable: retryable === true || optionsRes.status === 503 };
   }
   const { options } = (await optionsRes.json()) as { options: RegisterOptionsJSON };
 

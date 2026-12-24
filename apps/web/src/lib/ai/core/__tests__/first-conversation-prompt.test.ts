@@ -24,6 +24,12 @@ describe('buildFirstConversationPrompt', () => {
     expect(prompt).not.toContain('Code can run this turn');
   });
 
+  it('given a read-only turn, should say only that: it takes the code tools away as well', () => {
+    const prompt = build(['read_page']);
+    expect(prompt).toContain('cannot create or change pages');
+    expect(prompt).not.toMatch(/Code can(not)? run/);
+  });
+
   it.each(['create_page', 'update_agent_config'])('given no %s (read-only), should say pages cannot be made', (missing) => {
     expect(build(ALL.filter((name) => name !== missing))).toContain('cannot create or change pages');
     expect(build(ALL)).not.toContain('cannot create or change pages');

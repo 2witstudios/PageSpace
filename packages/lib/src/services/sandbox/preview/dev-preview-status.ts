@@ -56,6 +56,7 @@ import { unlocked, type DevPreviewLock } from './dev-preview-lock';
 import type { DevPreviewStore } from './dev-preview-store';
 import { authorizePreviewHolder, type PreviewAccessDeps, type PreviewAuthorization, type PreviewWakeSubject } from './preview-access';
 import { buildPreviewOpenPath } from './preview-grant';
+import { closedPreviewMessage, endsRunningPreview } from './preview-payer-gate';
 import { PREVIEW_RELAY_SERVICE_NAME, SPRITE_HTTP_PORT } from './preview-relay';
 import { SPRITE_NAME_MAX } from '../sandbox-client/sprites';
 import type { AccessActor } from '../../../permissions/access-actor';
@@ -215,17 +216,24 @@ export interface BuildDevPreviewStatusInput {
   urlRoutable?: boolean;
   detection: DevPreviewDetection;
   openPath: string | null;
+  /** Why a running preview is closed to everyone right now, from the proxy's own payer check; null when it is not. */
+  closedMessage?: string | null;
 }
 
 /** Pure: the whole read model from what the gather collected. */
-export function buildDevPreviewStatus({ holder, sandbox, liveInstanceId, row, relay, listeners, listenerSource, urlRoutable, detection, openPath }: BuildDevPreviewStatusInput): DevPreviewStatus {
+export function buildDevPreviewStatus({ holder, sandbox, liveInstanceId, row, relay, listeners, listenerSource, urlRoutable, detection, openPath, closedMessage = null }: BuildDevPreviewStatusInput): DevPreviewStatus {
   // Absent is the one reach the core cannot describe (it is asked about a
   // sprite); unreachable IS the core's `instance-unknown` (no live instance
   // id can be proven), so it is worded there and nowhere else.
-  const state: DevPreviewServiceState =
+  const described: DevPreviewServiceState =
     sandbox === 'absent'
       ? { status: 'none', message: SANDBOX_ABSENT_MESSAGE }
       : describeServiceState({ liveInstanceId: sandbox === 'attached' ? liveInstanceId : null, row, relay, listeners, listenerSource, urlRoutable });
+  // The proxy refuses this preview, so it is not offered as open. No restart repairs that, so none is offered either.
+  const state: DevPreviewServiceState =
+    closedMessage !== null && (described.status === 'live' || described.status === 'starting')
+      ? { status: 'down', targetPort: described.targetPort, via: described.via, error: null, repairable: false, message: closedMessage }
+      : described;
 
   let slot: DevPreviewSlotReport = { known: false };
   if (sandbox === 'attached' && listeners !== null) {
@@ -270,7 +278,7 @@ export type DevPreviewListenersReader = (holder: DevPreviewHolderRef) => Promise
 
 export type DevPreviewStatusDeps = Pick<
   PreviewAccessDeps,
-  'findSession' | 'findEnv' | 'resolveDriveMembership' | 'resolveDrivePayer' | 'attach' | 'previewStore'
+  'findSession' | 'findEnv' | 'resolveDriveMembership' | 'resolveDrivePayer' | 'canPayerRunCode' | 'attach' | 'previewStore'
 > & {
   readListeners: DevPreviewListenersReader;
 };
@@ -311,10 +319,11 @@ export async function gatherDevPreviewStatus({
     return { ok: true, status: buildDevPreviewStatus({ holder, sandbox: 'absent', liveInstanceId: null, row, relay: null, listeners: null, detection: 'unavailable', openPath }) };
   }
 
-  const [handle, row, read] = await Promise.all([
+  const [handle, row, read, payer] = await Promise.all([
     deps.attach(authorization.sandboxId),
     deps.previewStore.findByHolder(holder),
     deps.readListeners(holder),
+    deps.canPayerRunCode(authorization.wakeSubject),
   ]);
   if (handle === null) {
     return { ok: true, status: buildDevPreviewStatus({ holder, sandbox: 'unreachable', liveInstanceId: null, row, relay: null, listeners: null, detection: read.detection, openPath }) };
@@ -328,7 +337,7 @@ export async function gatherDevPreviewStatus({
   const urlRoutable = handle.sandboxId.length <= SPRITE_NAME_MAX;
   return {
     ok: true,
-    status: buildDevPreviewStatus({ holder, sandbox: 'attached', liveInstanceId: handle.spriteInstanceId, row, relay, listeners: read.listeners, detection: read.detection, openPath, urlRoutable }),
+    status: buildDevPreviewStatus({ holder, sandbox: 'attached', liveInstanceId: handle.spriteInstanceId, row, relay, listeners: read.listeners, detection: read.detection, openPath, urlRoutable, closedMessage: !payer.ok && endsRunningPreview(payer) ? closedPreviewMessage(payer.reason) : null }),
   };
 }
 

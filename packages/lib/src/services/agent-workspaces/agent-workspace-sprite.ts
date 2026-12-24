@@ -887,6 +887,7 @@ export async function ensureAgentSessionSandbox({
           actor: actor.access,
           driveId: row.driveId ?? undefined,
           ownerId: row.ownerId,
+          startsMachine: true,
           requestOrigin: 'user',
         }),
       checkFullEgressEnablement: deps.checkFullEgressEnablement,

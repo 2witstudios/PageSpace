@@ -11,6 +11,7 @@ import { subscribeToNavigationEvents } from '@/lib/navigation/app-navigation';
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { getUiState } from '@/imago/ui/store/store';
 import LinkButton from './LinkButton';
+import { useEditorFocus, type FocusFrom } from '@/components/editors/use-editor-focus';
 
 interface RichEditorProps {
   value: string;
@@ -19,6 +20,8 @@ interface RichEditorProps {
   readOnly?: boolean;
   isPaginated?: boolean;
   contentMode?: 'html' | 'markdown';
+  /** The control clicked to open this editor for editing: the editor takes the focus from it, and from nothing else. */
+  focusFrom?: FocusFrom;
 }
 
 const MAX_VIEW_MOUNT_ATTEMPTS = 120;
@@ -54,7 +57,7 @@ const serializeEditorContent = (editor: Editor, isMarkdownMode: boolean): string
     : editor.getHTML();
 };
 
-const RichEditor = ({ value, onChange, onEditorChange, readOnly = false, isPaginated = false, contentMode = 'html' }: RichEditorProps) => {
+const RichEditor = ({ value, onChange, onEditorChange, readOnly = false, isPaginated = false, contentMode = 'html', focusFrom }: RichEditorProps) => {
   const router = useRouter();
   const [isEditorViewMounted, setIsEditorViewMounted] = React.useState(false);
   const isMarkdownMode = contentMode === 'markdown';
@@ -68,6 +71,7 @@ const RichEditor = ({ value, onChange, onEditorChange, readOnly = false, isPagin
     return unsubscribe;
   }, [router]);
 
+  const shown = React.useRef<Editor | null>(null);
   const editor = useEditor({
     immediatelyRender: false,
     extensions: clientExtensions({ readOnly, isPaginated }),
@@ -75,6 +79,7 @@ const RichEditor = ({ value, onChange, onEditorChange, readOnly = false, isPagin
     editable: !readOnly,
     // Only an explicit false stops TipTap taking the focus from wherever the viewer is typing.
     autofocus: false,
+    onDestroy: () => keepFocus(shown.current),
     onUpdate: ({ editor }) => {
       if (!readOnly) {
         const serialized = serializeEditorContent(editor, isMarkdownMode);
@@ -93,6 +98,9 @@ const RichEditor = ({ value, onChange, onEditorChange, readOnly = false, isPagin
       scrollMargin: 80,
     },
   }, [isPaginated, contentMode, readOnly]); // Recreate editor when key mode/toggle settings change
+  shown.current = editor;
+  // Before the content effect below, which keeps whatever selection it finds.
+  const keepFocus = useEditorFocus(editor, { viewMounted: isEditorViewMounted, readOnly, focusFrom });
 
   const characterCount = useEditorState({
     editor,

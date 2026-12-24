@@ -1,0 +1,1 @@
+- Adding a passkey from the desktop app now has a confirm step in your web browser that shows which account the passkey will be added to. If that browser is signed in to a different account, it tells you and stops instead of adding the passkey to the wrong one.

@@ -2,6 +2,7 @@ import { describe, it } from 'vitest';
 import { assert } from '../../__tests__/riteway';
 import { decidePreviewForward, type PreviewForwardInput } from '../preview-forward-gate';
 import type { DevPreviewServiceState } from '../dev-preview-core';
+import { SANDBOX_NO_CREDITS_MESSAGE } from '../../../../billing/sandbox-eligibility';
 
 const LIVE: DevPreviewServiceState = { status: 'live', targetPort: 5173, via: 'relay', message: 'Relaying.' };
 
@@ -112,6 +113,25 @@ describe('decidePreviewForward — the payer check on a running sprite', () => {
         message: 'Running code is not available here on the current plan, so this preview is closed.',
         detail: 'tier_ineligible',
       },
+    });
+  });
+
+  it('names the organization when its policy closed the preview, and credits when they are what a wake lacks', () => {
+    const message = (over: Partial<PreviewForwardInput>) => {
+      const decision = decidePreviewForward(input(over));
+      return decision.kind === 'refuse' ? decision.message : decision.kind;
+    };
+    assert({
+      given: 'a running sprite whose organization does not allow sandboxes',
+      should: 'say so',
+      actual: message({ payerAuthorization: { ok: false, reason: 'org_policy' } }),
+      expected: "This organization doesn't allow cloud sandboxes, so this preview is closed.",
+    });
+    assert({
+      given: 'a paused sprite whose payer is out of credits',
+      should: 'say so',
+      actual: message({ power: 'paused', wakeAuthorization: { ok: false, reason: 'no_credits' } }),
+      expected: SANDBOX_NO_CREDITS_MESSAGE,
     });
   });
 
