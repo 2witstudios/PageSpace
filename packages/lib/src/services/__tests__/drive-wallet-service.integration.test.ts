@@ -593,6 +593,45 @@ describe('drive-wallet service (real Postgres)', () => {
     for (const row of [unshared, noAgent]) expect(await getConversationSpend(accountActor(world.ids.marcus), row.id)).toMatchObject({ ok: false, status: 404 });
   });
 
+  it('SPEND-2 (partial) SPEND-3 (partial) the owner of an API client thread sees what the gate reserves there, and may pick each source they can spend, and no other', async () => {
+    if (!world) return;
+    const w = world;
+    const me = w.ids.marcus;
+    const page = await factories.createPage(w.productId, { title: 'Agent', type: 'AI_CHAT' });
+    const [own] = await db.select().from(wallets).where(personalRootWalletOf(me));
+    const [thread] = await db.insert(conversations).values({ userId: me, type: 'client', contextId: w.productId, agentPageId: page.id, updatedAt: new Date() }).returning();
+    const reserved = async () => {
+      await db.delete(creditHolds).where(eq(creditHolds.userId, me));
+      const gate = await canConsumeAI(me, 'free', { spend: conversationSpend(w.productId, thread.id) });
+      return gate.allowed ? gate.walletId : gate.reason;
+    };
+
+    const before = await getConversationSpend(accountActor(me), thread.id);
+    expect(before).toMatchObject({ ok: true, driveId: w.productId, canChoose: true, resolved: { kind: 'spend', walletId: w.productWalletId } });
+    expect(before.ok && before.options.map((o) => o.source)).toEqual(['drive_wallet', 'seat_allowance', 'own_credits']);
+    expect(await reserved()).toBe(w.productWalletId);
+
+    for (const walletId of [w.poolId, own.id, w.productWalletId]) {
+      expect(await setConversationSpend(accountActor(me), thread.id, walletId, 'session')).toMatchObject({ ok: true, chosenWalletId: walletId, resolved: { kind: 'spend', walletId } });
+      expect(await reserved()).toBe(walletId);
+    }
+
+    // Another person's wallet, and a Restricted drive's they have not joined.
+    const [lenaWallet] = await db.insert(wallets).values({ userId: w.ids.lena }).returning();
+    for (const walletId of [lenaWallet.id, w.researchWalletId]) {
+      expect(await setConversationSpend(accountActor(me), thread.id, walletId, 'session')).toMatchObject({ ok: false, status: 400, code: 'wallet_not_available' });
+    }
+    // A guest of the drive may spend neither its wallet nor a seat, in their own thread either.
+    const [guests] = await db.insert(conversations).values({ userId: w.ids.chris, type: 'client', contextId: w.productId, agentPageId: page.id, updatedAt: new Date() }).returning();
+    for (const walletId of [w.productWalletId, w.poolId]) {
+      expect(await setConversationSpend(accountActor(w.ids.chris), guests.id, walletId, 'session')).toMatchObject({ ok: false, status: 400 });
+    }
+    // An owner who can no longer open the agent's drive learns nothing about it and stores nothing.
+    const [outside] = await db.insert(conversations).values({ userId: w.ids.outsider, type: 'client', contextId: w.productId, agentPageId: page.id, updatedAt: new Date() }).returning();
+    expect(await getConversationSpend(accountActor(w.ids.outsider), outside.id)).toMatchObject({ ok: false, status: 404 });
+    expect(await setConversationSpend(accountActor(w.ids.outsider), outside.id, w.productWalletId, 'session')).toMatchObject({ ok: false, status: 404 });
+  });
+
   it('SPEND-3 (partial) a conversation not shared, deleted, not on a page, or on a page the person cannot open stays 404', async () => {
     if (!world) return;
     const page = await factories.createPage(world.productId, { title: 'Agent', type: 'AI_CHAT' });

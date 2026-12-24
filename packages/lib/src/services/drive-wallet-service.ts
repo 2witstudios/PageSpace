@@ -1461,7 +1461,8 @@ export interface ConversationSpendRead {
 
 /**
  * The caller's own conversation and the drive of its session (SPEND-7), resolved on the
- * server: a drive conversation's drive, a page conversation's page's drive. A global
+ * server: a drive conversation's drive, a page conversation's page's drive, and for an API client
+ * thread the drive of the agent's page it is opened and sent in on. A global
  * conversation has no drive of its own — the assistant spends in whatever drive the person is
  * in — so `globalDriveId` (the drive the person is choosing for) is used for it, and only as
  * the context the options are listed in: the options are opened by the permissions module, so
@@ -1483,10 +1484,8 @@ async function readableConversation(actor: AccessActor, conversationId: string, 
   if (!row) return null;
   if (row.userId === actor.userId) return { ...(await withSessionDrive(row, globalDriveId)), canChoose: true };
   if (!row.isActive) return null;
-  // An API client thread is opened, and sent in, on its agent's page: the turn spends in that page's drive.
-  const onPage = row.type === 'client' && row.agentPageId ? { ...row, type: 'page', contextId: row.agentPageId } : row;
-  if (!(await canAccessConversation(actor, onPage))) return sharedPageRefusal(actor, onPage);
-  return { ...(await withSessionDrive(onPage, null)), chosenWalletId: null, canChoose: false };
+  if (!(await canAccessConversation(actor, row))) return sharedPageRefusal(actor, row);
+  return { ...(await withSessionDrive(row, null)), chosenWalletId: null, canChoose: false };
 }
 
 /**
@@ -1503,6 +1502,7 @@ async function sharedPageRefusal(
   return code && signInRequired(code);
 }
 
+/** An API client thread reads as a conversation on its agent's page, where it is opened and sent in, and where the turn spends. */
 async function conversationRow(conversationId: string) {
   const [row] = await db
     .select({
@@ -1518,7 +1518,8 @@ async function conversationRow(conversationId: string) {
     .from(conversations)
     .where(eq(conversations.id, conversationId))
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  return row.type === 'client' && row.agentPageId ? { ...row, type: 'page', contextId: row.agentPageId } : row;
 }
 
 async function withSessionDrive(row: NonNullable<Awaited<ReturnType<typeof conversationRow>>>, globalDriveId: string | null) {
