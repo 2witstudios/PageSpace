@@ -20,9 +20,9 @@ import DriveSwitcherDialog from '../DriveSwitcherDialog';
 import { useDriveStore } from '@/hooks/useDrive';
 import { useFavorites } from '@/imago/retained/hooks/useFavorites';
 
-const open = (coarse: boolean) => {
+const open = (coarse: boolean, onOpenChange = vi.fn()) => {
   pointer.coarse = coarse;
-  render(<DriveSwitcherDialog open onOpenChange={vi.fn()} />);
+  render(<DriveSwitcherDialog open onOpenChange={onOpenChange} />);
   return screen.getByPlaceholderText('Search drives…');
 };
 
@@ -53,17 +53,19 @@ describe('DriveSwitcherDialog and the on-screen keyboard', () => {
   });
 
   test('scrolling the drives', () => {
-    const search = open(true);
+    const onOpenChange = vi.fn();
+    const search = open(true, onOpenChange);
     const list = screen.getByRole('listbox');
     search.focus();
+    fireEvent.change(search, { target: { value: 'road' } });
     fireEvent.scroll(list);
     const afterOwnScroll = document.activeElement === search;
     fireEvent.touchMove(list, { touches: [{ clientX: 10, clientY: 10 }], changedTouches: [{ clientX: 10, clientY: 10 }] });
     assert({
       given: 'the search focused, then the list scrolled by cmdk, then dragged by a finger',
-      should: 'keep the keyboard for the first and dismiss it for the second',
-      actual: { afterOwnScroll, afterDrag: document.activeElement === search },
-      expected: { afterOwnScroll: true, afterDrag: false },
+      should: 'keep the keyboard for the first and dismiss it for the second, with the picker open and the search text kept',
+      actual: { afterOwnScroll, afterDrag: document.activeElement === search, closed: onOpenChange.mock.calls.length > 0, text: (search as HTMLInputElement).value },
+      expected: { afterOwnScroll: true, afterDrag: false, closed: false, text: 'road' },
     });
   });
 
