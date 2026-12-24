@@ -1,3 +1,4 @@
+import { createId } from '@paralleldrive/cuid2';
 import { describe, expect, it, vi } from 'vitest';
 import type { SeedConversation } from '../binding-loader';
 import type { PageChatRefusal } from '@/lib/ai/core/page-chat-access';
@@ -36,7 +37,7 @@ describe('voiceCallAccess', () => {
 
   it('asks no page of a Global Assistant call, bound or not', async () => {
     const chatRefusal = vi.fn(async () => 'no_edit_permission' as const);
-    expect(await ask({ chatRefusal }, { agentPageId: 'agent-1' })).toEqual({ ok: true, agentPageId: null });
+    expect(await ask({ chatRefusal }, {})).toEqual({ ok: true, agentPageId: null });
     expect(await ask({ chatRefusal, loadConversation: async () => row({ type: 'global', contextId: null }) })).toEqual({ ok: true, agentPageId: null });
     expect(await ask({ chatRefusal, loadConversation: async () => undefined })).toEqual({ ok: true, agentPageId: null });
     expect(chatRefusal).not.toHaveBeenCalled();
@@ -48,6 +49,15 @@ describe('voiceCallAccess', () => {
     expect(chatRefusal).toHaveBeenLastCalledWith('named');
     await ask({ chatRefusal }, { conversationId: 'c1', agentPageId: 'named' });
     expect(chatRefusal).toHaveBeenLastCalledWith('agent-1');
+  });
+
+  it('names the agent of a chat with no row yet, and that the chat is new', async () => {
+    const fresh = { conversationId: createId(), agentPageId: 'agent-1' };
+    const noRow = { loadConversation: async () => undefined };
+    expect(await ask(noRow, fresh)).toEqual({ ok: true, agentPageId: 'agent-1', isNewChat: true });
+    expect(await ask({ ...noRow, loadPage: async () => ({ type: 'DOCUMENT' }) }, fresh)).toMatchObject({ code: 'voice_agent_unavailable' });
+    expect(await ask(noRow, { ...fresh, conversationId: 'not an id' })).toMatchObject({ code: 'voice_agent_unavailable' });
+    expect(await ask({}, { agentPageId: 'agent-1' })).toMatchObject({ code: 'voice_agent_unavailable' });
   });
 
   it('says what a typed message is told', async () => {

@@ -99,6 +99,8 @@ export type VoiceSystemContextRequest = {
   readonly conversationId?: string;
   readonly agent?: BoundAgent;
   readonly conversation?: BoundConversation;
+  /** The person's read-only switch, for a call with an agent. */
+  readonly readOnly?: boolean;
 };
 
 /**
@@ -176,8 +178,8 @@ const withVoiceOverride = (
  * `list_agents` fetches the list on the one turn that actually needs it rather
  * than on every call that might.
  *
- * Read-only mode is `false`: it is a property of a typed session's toggles, and
- * a call has none. An agent whose owner restricted its tools is still restricted
+ * Read-only mode is the person's switch as the call started; a Global Assistant
+ * call has no switches. An agent whose owner restricted its tools is still restricted
  * — that rides `enabledTools` through the exposure, which is a different
  * mechanism and is applied. So is the per-agent SANDBOX SWITCH, below: a call
  * used to apply the allowlist and ignore the switch, so an agent with sandbox
@@ -232,7 +234,7 @@ export const buildVoiceCallContext = async (
 
     const systemPrompt = buildAgentSystemPrompt({
       surface: 'page',
-      readOnly: false,
+      readOnly: request.readOnly === true,
       personalization,
       allowedToolNames,
       skillCatalog,

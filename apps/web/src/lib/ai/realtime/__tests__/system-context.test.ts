@@ -179,6 +179,12 @@ describe('buildVoiceSystemContext — reaching the tools it is holding', () => {
     expect(listed).not.toContain('spawn_session');
   });
 
+  it('should tell an agent that the call is read-only, and only then', async () => {
+    const { deps: d } = deps();
+    expect(await promptOf(d, { userId: 'u1', agent: agent(), readOnly: true })).toContain('READ-ONLY MODE:');
+    expect(await promptOf(d, { userId: 'u1', agent: agent() })).not.toContain('READ-ONLY MODE:');
+  });
+
   it('should carry the workspace knowledge, gated on those same tools', async () => {
     const { deps: d } = deps();
 

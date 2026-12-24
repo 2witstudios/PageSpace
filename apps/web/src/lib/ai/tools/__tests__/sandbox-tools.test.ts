@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { describe, it, expect } from 'vitest';
 
 // The factory is provider-agnostic and imports no DB or backing-provider SDK, so
@@ -7,9 +8,13 @@ import { describe, it, expect } from 'vitest';
 // else: every access decision it makes is a pure function's, and the rows it
 // lists are already filtered by the store.
 import { createSandboxTools, ADDRESSED_SANDBOX_TOOL_NAMES, LIST_ENVIRONMENTS_TOOL_NAME, SANDBOX_CORE_TOOL_NAMES, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from '../sandbox-tools';
+import { dispatchRealtimeToolCall } from '@/lib/ai/realtime/tool-dispatch';
 import type { SandboxRunDeps, SandboxActorContext } from '@pagespace/lib/services/sandbox/tool-runners';
 import { ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+
+// Loaded as the runner loads it: an import here would be a second copy of the class, which the runner does not recognize.
+const { LocalEnvGrantDeniedError } = createRequire(import.meta.url)('@pagespace/lib/services/sandbox/sandbox-client/local-env-sandbox-host') as typeof import('@pagespace/lib/services/sandbox/sandbox-client/local-env-sandbox-host');
 
 const ctx: SandboxActorContext = {
   userId: 'u1',
@@ -74,6 +79,24 @@ describe('createSandboxTools', () => {
     const tools = createSandboxTools({ gateDiscovery: okGate, resolveEnvironment: ownSandbox, listEnvironments: noEnvironments, runDeps: () => fakeRunDeps(), resolveContext: okResolve, gate: okGate });
     const result = await exec(tools.bash, { environmentId: CONVERSATION_ID, command: 'echo hi' }, {});
     expect(result).toMatchObject({ success: true, stdout: 'hi', exitCode: 0 });
+  });
+
+  it.each([
+    ['is waiting for its owner’s approval', 'ask_pending:ch_1', 'local_approval_required'],
+    ['was refused by its owner', 'declined', 'declined'],
+  ])('bash in a voice call: given a command that %s, should not run it, and tell the agent so', async (_label, answer, told) => {
+    const runDeps = fakeRunDeps();
+    const connected = runDeps.reconnect;
+    runDeps.reconnect = async (args) => ({ ...(await connected(args))!, runCommand: async () => { throw new LocalEnvGrantDeniedError('env-1', answer); } });
+    const { bash } = createSandboxTools({ gateDiscovery: okGate, resolveEnvironment: ownSandbox, listEnvironments: noEnvironments, runDeps: () => runDeps, resolveContext: okResolve, gate: okGate });
+    const outcome = await dispatchRealtimeToolCall(
+      { tools: { bash }, isOwnerImago: true, logger: { warn: () => {}, error: () => {} } },
+      { name: 'bash', argumentsJson: JSON.stringify({ environmentId: CONVERSATION_ID, command: 'echo hi' }), userId: 'u1', callId: 'c1', conversationId: CONVERSATION_ID },
+      'gpt-realtime-2.1',
+    );
+    expect(JSON.parse(outcome.output)).toMatchObject({ success: false });
+    expect(outcome.output).toContain(told);
+    expect(outcome.output).not.toContain('stdout');
   });
 
   it('bash: should pass command/cwd/timeoutMs straight through to the sandbox run', async () => {

@@ -37,7 +37,9 @@ import { buildActivePlanPrompt, getActivePlan } from '@/lib/ai/core/plan-binding
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
 import { readMessageText } from '@/lib/ai/core/message-utils';
 import { canPrincipalViewPage, type AuthResult } from '@/lib/auth';
-import { findBuiltinAgentOwner } from '@/lib/ai/core/imago-agent-context';
+import { findBuiltinAgentOwner, findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
+import { filterAssistantTools } from '@/lib/ai/chat-pipeline/assistant-surface';
+import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
 import { pageChatRefusal } from '@/lib/ai/core/page-chat-access';
 import { selectPageAgentTools, type ComposerToolSwitches } from '@/lib/ai/core/page-agent-tools';
 import { buildRealtimeToolExposure, type ToolAllowlist } from './tools';
@@ -182,10 +184,25 @@ const canUseVoiceIn = async (actor: AccessActor, conversation: SeedConversation)
   (await canAccessConversation(actor, conversation))
   && (conversation.type !== 'client' || conversation.agentPageId === null || (await canUserViewPage(actor, conversation.agentPageId)));
 
+/** A person's own Imago is not run by its page's sandbox switch, list or skill settings, in typing or in a call. */
+const asImago = (agent: AgentPage): AgentPage => ({ ...agent, enabledTools: null, sandboxEnabled: true, skills: FULL_SKILL_ACCESS });
+
 /** The tools of a message typed to the agent. Someone else's built-in agent has none, whoever runs it. */
 const agentToolNames = async (auth: AuthResult, switches: ComposerToolSwitches, agent: AgentPage, conversationId: string): Promise<string[]> => {
-  const builtinOwner = await findBuiltinAgentOwner(agent.id);
-  if (builtinOwner !== null && builtinOwner !== auth.userId) return [];
+  const homeDriveId = await findOwnImagoHomeDriveId(auth.userId, agent.id);
+  if (homeDriveId !== null) {
+    const actor = actorFromAuth(auth);
+    return Object.keys(await filterAssistantTools({
+      ...switches,
+      actor,
+      isAdmin: auth.role === 'admin',
+      sandboxTierEligible: await resolveSandboxToolEligibilityForConversation(conversationId, { imagoHomeDriveId: homeDriveId }, actor),
+      driveScoped: false,
+      imagoPageId: agent.id,
+      presentationHost: null,
+    }));
+  }
+  if ((await findBuiltinAgentOwner(agent.id)) !== null) return [];
   return Object.keys(await selectPageAgentTools({
     registry: buildPageSpaceTools(),
     agent: { pageId: agent.id, enabledTools: agent.enabledTools, sandboxEnabled: agent.sandboxEnabled },
@@ -219,10 +236,13 @@ export const voiceBindingDeps = (auth: AuthResult, switches: ComposerToolSwitche
       ...row,
       content: readMessageText(row.content),
     })),
-  loadAgentPage,
+  loadAgentPage: async (pageId) => {
+    const agent = await loadAgentPage(pageId);
+    return agent && (await findOwnImagoHomeDriveId(auth.userId, pageId)) !== null ? asImago(agent) : agent;
+  },
   agentToolNames: (agent, conversationId) => agentToolNames(auth, switches, agent, conversationId),
   buildCallContext: (request) =>
-    buildVoiceCallContext(voiceSystemContextDeps(auth), request),
+    buildVoiceCallContext(voiceSystemContextDeps(auth), { ...request, readOnly: switches.readOnly }),
   logger: loggers.ai,
 });
 
@@ -321,12 +341,16 @@ export const voiceTranscriptDeps: TranscriptPersistenceDeps = {
  * be — mirroring the exposure side and the global text path.
  */
 export const voiceToolDispatchDeps = async (
-  assistant?: { agentPageId: string; enabledTools: readonly string[] | null },
+  assistant: { agentPageId: string; enabledTools: readonly string[] | null } | undefined,
+  userId: string,
 ): Promise<RealtimeToolDispatchDeps> => {
   const allowlist: ToolAllowlist = assistant?.enabledTools ?? null;
   // Fail CLOSED on a page that cannot be read: an agent whose row is gone is
   // not an agent whose sandbox access we can vouch for.
-  const agent = assistant ? await loadAgentPage(assistant.agentPageId) : undefined;
+  const [page, homeDriveId] = assistant
+    ? await Promise.all([loadAgentPage(assistant.agentPageId), findOwnImagoHomeDriveId(userId, assistant.agentPageId)])
+    : [undefined, null];
+  const agent = page && homeDriveId !== null ? asImago(page) : page;
   const sandboxEnabled = assistant ? (agent?.sandboxEnabled ?? false) : true;
   // Skills fail closed the same way: an unreadable agent may load none.
   const skills = assistant ? (agent?.skills ?? NO_SKILLS) : FULL_SKILL_ACCESS;
@@ -337,6 +361,7 @@ export const voiceToolDispatchDeps = async (
   );
   return {
     tools: exposure.tools,
+    ...(homeDriveId === null ? {} : { isOwnerImago: true }),
     ...(assistant
       ? { skillAccess: { settings: skills, availableTools: exposure.allowedToolNames } }
       : {}),

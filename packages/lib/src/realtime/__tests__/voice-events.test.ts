@@ -8,6 +8,7 @@ import {
   parseEvent,
   RESPONSE_CREATE,
   trackUnfinishedTranscripts,
+  abandonedTranscript,
   type UnfinishedTranscripts,
 } from '../voice-events';
 
@@ -306,6 +307,14 @@ describe('trackUnfinishedTranscripts', () => {
   it('given a turn that finished, even with nothing said, should forget that turn only', () => {
     const unfinished = [said('response.output_audio_transcript.delta', 'a', 'one'), said('response.output_audio_transcript.delta', 'b', 'two')];
     expect(track(...unfinished, said('response.output_audio_transcript.done', 'a', ''))).toEqual([{ role: 'assistant', text: 'two' }]);
+  });
+
+  it('given a turn whose transcript failed, should hand over what was heard of it and forget it', () => {
+    const failed = { type: 'conversation.item.input_audio_transcription.failed', item_id: 'u' };
+    const unfinished = [said('conversation.item.input_audio_transcription.delta', 'u', 'where')].reduce(trackUnfinishedTranscripts, new Map() as UnfinishedTranscripts);
+    expect(abandonedTranscript(unfinished, failed)).toEqual({ role: 'user', text: 'where' });
+    expect(abandonedTranscript(unfinished, { ...failed, item_id: 'other' })).toBeUndefined();
+    expect(trackUnfinishedTranscripts(unfinished, failed).size).toBe(0);
   });
 
   it('given any other event, should change nothing', () => {

@@ -19,13 +19,14 @@ import { useSidebarAgentStore } from '@/hooks/page-agents';
 import { usePageAgentDashboardStore } from '@/stores/page-agents';
 import { micFailureMessage } from '@/lib/voice/mic-errors';
 
-const { mockConnect, routeState, globalConversation, toastError, toastInfo, stopSpy, setMicSpy } =
+const { mockConnect, routeState, globalConversation, toastError, toastInfo, toastDismiss, stopSpy, setMicSpy } =
   vi.hoisted(() => ({
     mockConnect: vi.fn(),
     routeState: { pathname: '/dashboard/drive-1/page-1', params: {} as Record<string, string> },
     globalConversation: { currentConversationId: null as string | null },
     toastError: vi.fn(),
     toastInfo: vi.fn(),
+    toastDismiss: vi.fn(),
     stopSpy: vi.fn(),
     setMicSpy: vi.fn(),
   }));
@@ -55,7 +56,7 @@ vi.mock('@/lib/ai/shared/resolveLocationContext', () => ({
   resolveLocationContext: vi.fn().mockResolvedValue({ label: null, locationContext: null }),
 }));
 
-vi.mock('sonner', () => ({ toast: { error: toastError, info: toastInfo, success: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { error: toastError, info: toastInfo, dismiss: toastDismiss, success: vi.fn() } }));
 
 import { VoiceNavTrigger } from '../VoiceNavTrigger';
 
@@ -198,6 +199,10 @@ describe('VoiceNavTrigger — binding to the assistant in view', () => {
     expect(toastInfo).toHaveBeenLastCalledWith(expect.stringContaining('from your next call'), { id: 'voice-call-switches' });
     act(() => useAssistantSettingsStore.setState({ writeMode: false }));
     expect(toastInfo).toHaveBeenLastCalledWith(expect.stringContaining('end the call'), { id: 'voice-call-switches' });
+    act(() => useAssistantSettingsStore.setState({ imageGenEnabled: true }));
+    expect(toastInfo).toHaveBeenCalledTimes(2);
+    act(() => useAssistantSettingsStore.setState({ writeMode: true, webSearchEnabled: false, imageGenEnabled: false }));
+    expect(toastDismiss).toHaveBeenLastCalledWith('voice-call-switches');
     expect(mockConnect).toHaveBeenCalledTimes(1);
   });
 

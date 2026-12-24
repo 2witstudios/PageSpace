@@ -27,6 +27,7 @@ import {
   extractUsage,
   RESPONSE_CREATE,
   trackUnfinishedTranscripts,
+  abandonedTranscript,
   type FunctionCall,
   type UnfinishedTranscripts,
 } from '@pagespace/lib/realtime/voice-events';
@@ -314,18 +315,21 @@ export const startVoiceCallRuntime = (
     }
   };
 
-  const saveTranscript = (role: 'user' | 'assistant', text: string, cutOff = false): Promise<void> =>
-    persistTranscript(role, text, cutOff).catch((error: unknown) => {
+  /** One at a time: a row takes its place in the chat when it is saved, so a turn waits for the one before it. */
+  let saving: Promise<void> = Promise.resolve();
+  const saveTranscript = (role: 'user' | 'assistant', text: string, cutOff = false): void => {
+    saving = saving.then(() => persistTranscript(role, text, cutOff)).catch((error: unknown) => {
       loggers.realtime.error(
         'Realtime voice transcript persistence threw',
         error instanceof Error ? error : new Error(String(error)),
         { callId, conversationId, role },
       );
     });
+  };
 
   /** The turns the call ended in the middle of, as far as they got. Nothing is heard after this, so none is saved twice. */
-  const saveUnfinished = async (): Promise<void> => {
-    for (const { role, text } of unfinished.values()) await saveTranscript(role, text, true);
+  const saveUnfinished = (): void => {
+    for (const { role, text } of unfinished.values()) saveTranscript(role, text, true);
   };
 
   const unsubscribe = session.subscribe((event) => {
@@ -366,8 +370,8 @@ export const startVoiceCallRuntime = (
       });
     }
 
+    const transcript = extractTranscript(event) ?? abandonedTranscript(unfinished, event);
     unfinished = trackUnfinishedTranscripts(unfinished, event);
-    const transcript = extractTranscript(event);
     if (transcript) {
       // Not awaited: the transcript is the durable record, not part of the live
       // turn, and blocking the event loop on a database write would put a chat
@@ -378,7 +382,7 @@ export const startVoiceCallRuntime = (
       // rejecting; an unhandled rejection raised inside a socket event handler
       // takes the process down by default, which would drop every OTHER live
       // call in it over one dropped transcript row.
-      void saveTranscript(transcript.role, transcript.text);
+      saveTranscript(transcript.role, transcript.text);
     }
   });
 
@@ -386,7 +390,7 @@ export const startVoiceCallRuntime = (
     if (stopping) return stopping;
     stopping = (async () => {
       unsubscribe();
-      const lastWords = saveUnfinished();
+      saveUnfinished();
       // Metering settles BEFORE the call is torn down: the final window is
       // usually the most expensive part of the call, and a teardown that raced
       // it would drop it.
@@ -420,7 +424,7 @@ export const startVoiceCallRuntime = (
       // ended" — while asking zero times bills nobody for a live call.
       await hangUp(callId, secret);
       session.end(reason);
-      await lastWords;
+      await saving;
     })();
     return stopping;
   };

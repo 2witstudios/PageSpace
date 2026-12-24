@@ -2,6 +2,7 @@
  * MAY THIS PERSON START A CALL IN THIS CONVERSATION? By the checks a typed message in it passes, before the provider is
  * contacted and before anything is reserved.
  */
+import { isCuid } from '@paralleldrive/cuid2';
 import { conversationPageId } from '@pagespace/lib/billing/conversation-session';
 import { authorizePageConversation } from '@/lib/ai/core/authorize-page-conversation';
 import { PAGE_CHAT_REFUSALS, type PageChatRefusal } from '@/lib/ai/core/page-chat-access';
@@ -17,8 +18,11 @@ const REFUSALS = {
 
 type RefusalCode = keyof typeof REFUSALS;
 export type VoiceAccessRefusal = { ok: false; code: RefusalCode; status: number; message: string };
-/** `agentPageId`: the agent the call runs as, or null for the Global Assistant. */
-export type VoiceAccess = { ok: true; agentPageId: string | null } | VoiceAccessRefusal;
+/**
+ * `agentPageId`: the agent the call runs as, or null for the Global Assistant. `isNewChat`: its chat has no row yet, and
+ * gets one before the call starts, as a first typed message gives it one.
+ */
+export type VoiceAccess = { ok: true; agentPageId: string | null; isNewChat?: boolean } | VoiceAccessRefusal;
 
 export const refuseVoice = (code: RefusalCode): VoiceAccessRefusal => ({ ok: false, code, ...REFUSALS[code] });
 
@@ -39,7 +43,7 @@ export async function voiceCallAccess(
   if (conversation && !conversation.isActive) return refuseVoice('voice_conversation_deleted');
 
   // A thread with no row yet is on the page the client names; one that has a row is where the row says.
-  const pageId = conversation ? conversationPageId(conversation) : conversationId === undefined ? null : agentPageId ?? null;
+  const pageId = conversation ? conversationPageId(conversation) : agentPageId ?? null;
   if (pageId === null) return conversation?.type === 'client' ? refuseVoice('voice_agent_unavailable') : { ok: true, agentPageId: null };
 
   const refusal = await deps.chatRefusal(pageId);
@@ -47,6 +51,7 @@ export async function voiceCallAccess(
   if (conversation && !authorizePageConversation(conversation, { userId, pageId }).allowed) return refuseVoice('voice_conversation_forbidden');
 
   const isAgent = (await deps.loadPage(pageId))?.type === 'AI_CHAT';
-  if (!isAgent && conversation?.type === 'client') return refuseVoice('voice_agent_unavailable');
-  return { ok: true, agentPageId: isAgent && conversation ? pageId : null };
+  if (conversation) return isAgent || conversation.type === 'page' ? { ok: true, agentPageId: isAgent ? pageId : null } : refuseVoice('voice_agent_unavailable');
+  // An agent named with no chat to keep the words in, or with an id no chat can have, is not called.
+  return isAgent && conversationId !== undefined && isCuid(conversationId) ? { ok: true, agentPageId: pageId, isNewChat: true } : refuseVoice('voice_agent_unavailable');
 }

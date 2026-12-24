@@ -49,6 +49,8 @@ const { mockCallAccess, mockBindingDeps } = vi.hoisted(() => ({ mockCallAccess: 
 // A FACTORY, not a value: the binding deps take the caller's auth principal,
 // because the active-plan lookup behind them needs a principal-aware page check.
 vi.mock('@/lib/ai/realtime/voice-runtime-deps', () => ({ voiceAccessDeps: () => ({}), voiceBindingDeps: mockBindingDeps, voiceSpendDeps: () => ({}) }));
+const { mockCreateConversation } = vi.hoisted(() => ({ mockCreateConversation: vi.fn() }));
+vi.mock('@/lib/repositories/conversation-repository', () => ({ conversationRepository: { createConversation: mockCreateConversation } }));
 vi.mock('@/lib/ai/realtime/voice-access', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/ai/realtime/voice-access')>()),
   voiceCallAccess: mockCallAccess,
@@ -128,6 +130,20 @@ describe('POST /api/voice/realtime/call', () => {
     expect(res.status).toBe(401);
     expect(mockRunCallHandshake).not.toHaveBeenCalled();
     expect(mockGetManagedKey).not.toHaveBeenCalled();
+  });
+
+  it('given a chat with an agent that has no row yet, should create it for that agent before binding, and not when the plan refuses the call', async () => {
+    mockCallAccess.mockResolvedValue({ ok: true, agentPageId: 'agent1', isNewChat: true });
+    mockLoadVoiceBinding.mockImplementation(async () => {
+      expect(mockCreateConversation).toHaveBeenCalledWith('fresh', 'u1', 'agent1');
+      return { seed: [], instructions: 'Hi.', tools: TOOLS, assistant: { agentPageId: 'agent1', agentTitle: 'A', enabledTools: [] } };
+    });
+    expect((await POST(callRequest({ sdp: 'v=0 offer', conversationId: 'fresh', agentPageId: 'agent1' }))).status).toBe(200);
+
+    mockCreateConversation.mockClear();
+    mockGetUserSettings.mockResolvedValue({ subscriptionTier: 'free' });
+    expect((await POST(callRequest({ sdp: 'v=0 offer', conversationId: 'fresh', agentPageId: 'agent1' }))).status).toBe(403);
+    expect(mockCreateConversation).not.toHaveBeenCalled();
   });
 
   it('given a free-tier user while billing is enabled, should 403 with the upgrade message', async () => {

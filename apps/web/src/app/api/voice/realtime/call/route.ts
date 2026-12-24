@@ -43,6 +43,7 @@ import { orgModelRefusal } from '@/lib/ai/core/provider-factory';
 import { memberDrivesReadableByModel } from '@/lib/ai/core/org-model-policy';
 import { runCallHandshake } from '@/lib/ai/realtime/call-handshake';
 import { loadVoiceBinding } from '@/lib/ai/realtime/binding-loader';
+import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { refuseVoice, voiceCallAccess, type VoiceAccessRefusal } from '@/lib/ai/realtime/voice-access';
 import { voiceAccessDeps, voiceBindingDeps, voiceSpendDeps } from '@/lib/ai/realtime/voice-runtime-deps';
 import { resolveVoiceSpend, voiceContextRef } from '@/lib/ai/realtime/voice-spend';
@@ -181,6 +182,12 @@ export async function POST(request: Request) {
       if (!voiceEntitled(funderTier)) {
         return NextResponse.json(VOICE_PLAN_REQUIRED, { status: 403 });
       }
+    }
+
+    // After every refusal above, so that none leaves an empty chat behind. If the client's own request for the row won,
+    // this changes nothing, and the binding below reads whichever row there is.
+    if (access.isNewChat && access.agentPageId !== null && conversationId !== undefined) {
+      await conversationRepository.createConversation(conversationId, userId, access.agentPageId);
     }
 
     // Voice starts on a conversation that already exists, so the conversation is

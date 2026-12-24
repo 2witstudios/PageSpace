@@ -86,6 +86,8 @@ const ASSISTANT_TRANSCRIPT_TYPES = new Set([
   'response.audio_transcript.done',
 ]);
 
+const USER_TRANSCRIPT_FAILED_TYPE = 'conversation.item.input_audio_transcription.failed';
+
 const TRANSCRIPT_DELTA_ROLES: ReadonlyMap<string, TranscriptEntry['role']> = new Map([
   ['conversation.item.input_audio_transcription.delta', 'user'],
   ['response.output_audio_transcript.delta', 'assistant'],
@@ -95,7 +97,7 @@ const TRANSCRIPT_DELTA_ROLES: ReadonlyMap<string, TranscriptEntry['role']> = new
 /** What has been said of each turn that has no finished transcript yet, by role and item, in the order they began. */
 export type UnfinishedTranscripts = ReadonlyMap<string, TranscriptEntry>;
 
-/** A turn grows with its deltas and leaves when its finished transcript arrives, even an empty one. */
+/** A turn grows with its deltas and leaves when its finished transcript arrives, even an empty one, or will never arrive. */
 export const trackUnfinishedTranscripts = (unfinished: UnfinishedTranscripts, event: unknown): UnfinishedTranscripts => {
   const record = asRecord(event);
   const type = asString(record?.type);
@@ -108,11 +110,17 @@ export const trackUnfinishedTranscripts = (unfinished: UnfinishedTranscripts, ev
     const key = `${growing}:${itemId}`;
     return new Map(unfinished).set(key, { role: growing, text: (unfinished.get(key)?.text ?? '') + delta });
   }
-  const finished = type === USER_TRANSCRIPT_TYPE ? 'user' : ASSISTANT_TRANSCRIPT_TYPES.has(type) ? 'assistant' : undefined;
+  const finished = type === USER_TRANSCRIPT_TYPE || type === USER_TRANSCRIPT_FAILED_TYPE ? 'user' : ASSISTANT_TRANSCRIPT_TYPES.has(type) ? 'assistant' : undefined;
   if (!finished || !unfinished.has(`${finished}:${itemId}`)) return unfinished;
   const rest = new Map(unfinished);
   rest.delete(`${finished}:${itemId}`);
   return rest;
+};
+
+/** What was heard of a turn whose transcript will never be finished, once the provider says so. */
+export const abandonedTranscript = (unfinished: UnfinishedTranscripts, event: unknown): TranscriptEntry | undefined => {
+  const record = asRecord(event);
+  return asString(record?.type) === USER_TRANSCRIPT_FAILED_TYPE ? unfinished.get(`user:${asString(record?.item_id) ?? ''}`) : undefined;
 };
 
 /** What was said, for the on-screen record. */

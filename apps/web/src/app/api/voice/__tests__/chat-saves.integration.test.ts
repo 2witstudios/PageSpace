@@ -9,6 +9,7 @@
  *
  * Requires DATABASE_URL → a migrated Postgres. Fails loudly without one.
  */
+import { createId } from '@paralleldrive/cuid2';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
@@ -16,15 +17,21 @@ import { users } from '@pagespace/db/schema/auth';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
-import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
+import { driveAgentMembers, driveMembers, pagePermissions } from '@pagespace/db/schema/members';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
+import { FULL_SKILL_ACCESS } from '@pagespace/lib/commands/skill-access';
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { VOICE_BRIDGE_ROUTES, VOICE_CALLBACK_ROUTES, type RealtimeAttachPayload } from '@pagespace/lib/realtime/voice-bridge-contract';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { buildPageSpaceTools } from '@/lib/ai/core/ai-tools';
+import { selectAssistantTools } from '@/lib/ai/chat-pipeline/assistant-surface';
+import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
+import { voiceToolDispatchDeps } from '@/lib/ai/realtime/voice-runtime-deps';
 import { filterToolsForSandboxEnablement } from '@/lib/ai/core/tool-filtering';
 import { CLIENT_SECRETS_URL, REALTIME_CALLS_URL } from '@/lib/ai/realtime/session';
 // The realtime server's own side of a call: the app has no other tie to it.
@@ -50,6 +57,8 @@ let reader: Person;
 let editor: Person;
 let driveId: string;
 let agentId: string;
+let homeId: string;
+let imagoId: string;
 
 const person = async (name: string): Promise<Person> => {
   const { id } = await factories.createUser({ name, subscriptionTier: 'pro' });
@@ -67,11 +76,13 @@ beforeAll(async () => {
   editor = await person('Editor');
   driveId = (await factories.createDrive(owner.id)).id;
   agentId = (await factories.createPage(driveId, { type: 'AI_CHAT', title: 'Release bot', enabledTools: SAVED_TOOLS, sandboxEnabled: false })).id;
+  homeId = (await factories.createDrive(owner.id, { kind: 'HOME', name: 'Home', slug: 'home' })).id;
+  imagoId = (await provisionImagoAgents(owner.id)).agents.imago;
   await db.insert(driveMembers).values({ driveId, userId: reader.id, role: 'MEMBER', source: 'invite', acceptedAt: new Date() });
   await db.insert(pagePermissions).values({ pageId: agentId, userId: reader.id, canView: true, canEdit: false, canShare: false, canDelete: false });
 });
 
-type Call = { emit: (event: object) => void; hangUp: () => Promise<void>; attached: RealtimeAttachPayload };
+type Call = { emit: (event: object) => void; answers: Record<string, unknown>[]; hangUp: () => Promise<void>; attached: RealtimeAttachPayload };
 let calls: Call[] = [];
 let asked: string[] = [];
 
@@ -89,11 +100,12 @@ beforeEach(() => {
         startMeter: startCallMeter,
         attach: async ({ callId, userId, conversationId }) => {
           const heard = new Set<(event: unknown) => void>();
+          const answers: Record<string, unknown>[] = [];
           const session = {
-            callId, userId, conversationId, ended: false, send: () => {}, end: () => {},
+            callId, userId, conversationId, ended: false, send: (event: Record<string, unknown>) => { answers.push(event); }, end: () => {},
             subscribe: (listener: (event: unknown) => void) => { heard.add(listener); return () => heard.delete(listener); },
           };
-          calls.push({ emit: (event) => heard.forEach((listener) => listener(event)), hangUp: async () => {}, attached });
+          calls.push({ emit: (event) => heard.forEach((listener) => listener(event)), hangUp: async () => {}, attached, answers });
           return session;
         },
         startRuntime: (options) => {
@@ -126,7 +138,7 @@ afterAll(async () => {
   await db.delete(creditLedger).where(inArray(creditLedger.userId, everyone));
   await db.delete(aiUsageLogs).where(inArray(aiUsageLogs.userId, everyone));
   await db.delete(wallets).where(inArray(wallets.userId, everyone));
-  await db.delete(drives).where(eq(drives.id, driveId));
+  await db.delete(drives).where(inArray(drives.id, [driveId, homeId]));
   await db.delete(users).where(inArray(users.id, everyone));
 });
 
@@ -242,6 +254,22 @@ describe.each(KINDS)('a call in a %s chat', (kind) => {
     expect([...now].filter((name) => !all.includes(name))).toEqual([]);
   });
 
+  it.each([['on', true, false], ['off', false, true]] as const)('should run only the tools it was given, asked for by name or through execute_tool, with read-only %s', async (_label, isReadOnly, isReached) => {
+    // An agent acts with its own access to the drive, in typing too.
+    const agent = (await factories.createPage(driveId, { type: 'AI_CHAT', title: 'Editor bot', enabledTools: null, sandboxEnabled: false })).id;
+    await db.insert(driveAgentMembers).values({ driveId, agentPageId: agent, role: 'ADMIN', addedBy: owner.id });
+    await start(owner, await chat(kind, owner, kind === 'client' ? { agentPageId: agent } : { contextId: agent }), { isReadOnly });
+    // A tool that is not one of the core ones is only ever reached through execute_tool.
+    const ask = (name: string, args: object) => ({ type: 'function_call', call_id: name, name, arguments: JSON.stringify(args) });
+    calls[0].emit({ type: 'response.done', response: { output: [
+      ask('rename_drive', { driveId, currentName: 'x', name: 'By name' }), ask('execute_tool', { tool_name: 'rename_drive', parameters: { driveId, currentName: 'x', name: 'Through' } }),
+    ] } });
+    await vi.waitFor(() => expect(calls[0].answers.filter(({ item }) => (item as { type?: string } | undefined)?.type === 'function_call_output')).toHaveLength(2), { timeout: 10_000 });
+    const [drive] = await db.select({ name: drives.name }).from(drives).where(eq(drives.id, driveId));
+    expect(drive.name === 'Through', JSON.stringify(calls[0].answers).slice(0, 900)).toBe(isReached);
+    expect(drive.name).not.toBe('By name');
+  });
+
   it('should not start once the chat was deleted', async () => {
     const response = await start(owner, await chat(kind, owner, { isActive: false }));
     expect({ status: response.status, body: await response.json() }).toMatchObject({ status: 404, body: { code: 'voice_conversation_deleted' } });
@@ -258,6 +286,48 @@ describe.each(KINDS)('a call in a %s chat', (kind) => {
     const { assistant } = calls[0].attached;
     expect(assistant).toMatchObject({ agentPageId: agentId, agentTitle: 'Release bot' });
     expect([...assistant!.enabledTools!].sort()).toEqual([...tools].sort());
+  });
+});
+
+describe('a call with the person’s own Imago', () => {
+  it.each([
+    ['no switch on', {}, {}],
+    ['read-only and web search on', { isReadOnly: true, webSearchEnabled: true }, { readOnly: true, webSearch: true }],
+  ])('should have the PageSpace tools a message typed to it has, whatever its page lists, with %s', async (_label, sent, switches) => {
+    const actor = credentialActor(owner.id, null);
+    const conversationId = await chat('page', owner, { contextId: imagoId });
+    const typed = await selectAssistantTools({
+      actor, readOnly: false, webSearch: false, imageGen: false, ...switches, isAdmin: false, driveScoped: false, imagoPageId: imagoId, commandDriveId: null, presentationHost: null,
+      sandboxTierEligible: await resolveSandboxToolEligibilityForConversation(conversationId, { imagoHomeDriveId: homeId }, actor),
+    });
+    expect((await start(owner, conversationId, sent)).status).toBe(200);
+    const names = Object.keys(typed.allTools).sort();
+    expect([...calls[0].attached.assistant!.enabledTools!].sort()).toEqual(names);
+    expect(names).toContain('list_agents');
+
+    // The same person's tools during the call, and nobody else's.
+    const { assistant } = calls[0].attached;
+    expect(await voiceToolDispatchDeps(assistant, owner.id)).toMatchObject({ isOwnerImago: true, skillAccess: { settings: FULL_SKILL_ACCESS } });
+    expect(await voiceToolDispatchDeps(assistant, editor.id)).not.toHaveProperty('isOwnerImago');
+  });
+});
+
+describe('a call in a new chat with an agent, before the chat has a row', () => {
+  it('should run as the agent, under the switches, and keep its words in that chat', async () => {
+    const conversationId = createId();
+    expect((await start(owner, conversationId, { agentPageId: agentId, isReadOnly: true })).status).toBe(200);
+    expect(calls[0].attached.assistant).toMatchObject({ agentPageId: agentId, enabledTools: ['read_page'] });
+    calls[0].emit(spoke('Hello.'));
+    await vi.waitFor(async () => expect(await reloaded(conversationId)).toEqual([{ role: 'assistant', status: 'complete', text: 'Hello.' }]), { timeout: 10_000 });
+    expect(await db.select({ type: conversations.type, contextId: conversations.contextId, userId: conversations.userId }).from(conversations).where(eq(conversations.id, conversationId)))
+      .toEqual([{ type: 'page', contextId: agentId, userId: owner.id }]);
+  });
+
+  it('should be refused, and leave no chat, for someone who may only read the agent', async () => {
+    const conversationId = createId();
+    expect((await start(reader, conversationId, { agentPageId: agentId })).status).toBe(403);
+    expect(await db.select({ id: conversations.id }).from(conversations).where(eq(conversations.id, conversationId))).toEqual([]);
+    expect(asked).toEqual([]);
   });
 });
 

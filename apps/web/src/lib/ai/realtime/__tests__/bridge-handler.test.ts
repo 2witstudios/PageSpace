@@ -228,7 +228,7 @@ describe('handleVoiceBridgeRequest — the bound assistant', () => {
 
     await handleVoiceBridgeRequest(deps({ toolDeps }), toolBody({ assistant }));
 
-    expect(toolDeps).toHaveBeenCalledWith(assistant);
+    expect(toolDeps).toHaveBeenCalledWith(assistant, 'u1');
   });
 
   it('given NO assistant, should build it unrestricted rather than blocked', async () => {
@@ -241,7 +241,7 @@ describe('handleVoiceBridgeRequest — the bound assistant', () => {
 
     await handleVoiceBridgeRequest(deps({ toolDeps }), toolBody());
 
-    expect(toolDeps).toHaveBeenCalledWith(undefined);
+    expect(toolDeps).toHaveBeenCalledWith(undefined, 'u1');
   });
 
   it('should reach the tool as the AGENT, not merely as the user who started the call', async () => {

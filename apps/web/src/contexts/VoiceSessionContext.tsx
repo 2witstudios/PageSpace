@@ -245,11 +245,15 @@ export function VoiceSessionProvider({
     setRemoteStream(stream);
   }, []);
 
-  /** Says so when the person's switches stop matching the call they are on. */
+  const switchNoticeRef = useRef<string | null>(null);
+  /** Says so, once, when the person's switches stop matching the call they are on, and takes it back when they match. */
   const compareSwitches = useCallback(() => {
     const active = activeRef.current;
     const notice = active?.target.agentPageId === undefined ? null : switchesDuringCallNotice(active.toolSwitches, composerSwitches());
+    if (notice === switchNoticeRef.current) return;
+    switchNoticeRef.current = notice;
     if (notice) toast.info(notice, { id: 'voice-call-switches' });
+    else toast.dismiss('voice-call-switches');
   }, []);
   useEffect(() => useAssistantSettingsStore.subscribe(compareSwitches), [compareSwitches]);
 

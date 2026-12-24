@@ -1,2 +1,3 @@
 - **Voice calls with an agent follow your read-only, web search and image switches.** The agent gets the PageSpace tools a message typed to it would have. The switches are read when a call starts; if you change one during a call, PageSpace tells you it applies from the next call. Calls use the same access rules as typed messages.
-- **A voice call that ends in the middle of a sentence keeps what was said.** The unfinished reply stays in the chat, marked as interrupted.
+- **A call with Imago has the tools it has in typing.** That includes running code where your plan has it, with the same approvals, and charged as when you type.
+- **A voice call that ends while the agent is speaking keeps what it had said.** The unfinished reply stays in the chat, marked as interrupted. For now, only the agent's words are saved in the chat, not what you say.

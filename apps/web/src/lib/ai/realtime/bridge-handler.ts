@@ -40,6 +40,7 @@ export type VoiceBridgeDeps = {
    */
   readonly toolDeps: (
     assistant: VoiceAssistant | undefined,
+    userId: string,
   ) => RealtimeToolDispatchDeps | Promise<RealtimeToolDispatchDeps>;
   readonly transcriptDeps: TranscriptPersistenceDeps;
   /** Resolved from env at the edge, for tool-call attribution. */
@@ -90,7 +91,7 @@ export const handleVoiceBridgeRequest = async (
     // off the execution context. An agent with no allowlist configured is
     // `null` — unrestricted — and the Global Assistant has no agent at all.
     const outcome = await dispatchRealtimeToolCall(
-      await deps.toolDeps(request.assistant),
+      await deps.toolDeps(request.assistant, request.userId),
       {
         name: request.name,
         argumentsJson: request.argumentsJson,
