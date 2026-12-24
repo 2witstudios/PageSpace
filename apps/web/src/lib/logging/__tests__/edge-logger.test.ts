@@ -133,9 +133,9 @@ describe('edge-logger', () => {
     });
 
     it('redacts nested sensitive keys', () => {
-      createEdgeLogger('auth').warn('probe', { headers: { cookie: 'sid=1', host: 'x' } });
+      createEdgeLogger('auth').warn('probe', { upstream: { cookie: 'sid=1', host: 'x' } });
       const entry = parseOnlyCall(warnSpy);
-      expect(entry.metadata).toEqual({ headers: { cookie: '[REDACTED]', host: 'x' } });
+      expect(entry.metadata).toEqual({ upstream: { cookie: '[REDACTED]', host: 'x' } });
     });
 
     it('survives circular metadata instead of throwing into the caller', () => {
@@ -203,14 +203,18 @@ describe('edge-logger', () => {
   });
 
   describe('module purity (acceptance criterion)', () => {
-    it('imports nothing — no Node built-ins, no @pagespace/*, no db, no dynamic imports, no process.on', () => {
+    it('imports only the address trimmer, which imports nothing — no Node built-ins, no db, no dynamic imports, no process.on', () => {
       // Strip comments first — the doc header legitimately names the modules
       // this file must NOT import.
-      const source = fs
-        .readFileSync(path.resolve(__dirname, '../edge-logger.ts'), 'utf8')
+      const read = (file: string) => fs
+        .readFileSync(path.resolve(__dirname, file), 'utf8')
         .replace(/\/\*[\s\S]*?\*\//g, '')
         .replace(/\/\/.*$/gm, '');
-      expect(source).not.toMatch(/^import\s/m); // zero import statements
+      const trimmer = "import { trimReport } from '@pagespace/lib/observability/trim-addresses';";
+      expect(read('../edge-logger.ts')).toContain(trimmer);
+      expect(read('../../../../../../packages/lib/src/observability/trim-addresses.ts')).not.toMatch(/^import\s|\brequire\s*\(|\bimport\s*\(|\bprocess\b/m);
+      const source = read('../edge-logger.ts').replace(trimmer, '');
+      expect(source).not.toMatch(/^import\s/m); // no other import statements
       expect(source).not.toMatch(/\brequire\s*\(/);
       expect(source).not.toMatch(/\bimport\s*\(/); // dynamic import
       expect(source).not.toMatch(/@pagespace\//);

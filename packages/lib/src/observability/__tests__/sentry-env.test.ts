@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getSentryOptions } from '../sentry-env';
+import { getSentryOptions, trimAddressesIntegration } from '../sentry-env';
 
 describe('getSentryOptions', () => {
   it('sets tracesSampleRate to 1.0 in development', () => {
@@ -41,5 +41,25 @@ describe('getSentryOptions', () => {
 
   it('enables sendDefaultPii when explicitly opted in', () => {
     expect(getSentryOptions({ sendDefaultPii: true }).sendDefaultPii).toBe(true);
+  });
+});
+
+describe('trimAddressesIntegration', () => {
+  it('is among the options every app starts Sentry with', () => {
+    expect(getSentryOptions({}).integrations).toContain(trimAddressesIntegration);
+  });
+
+  it('shortens the addresses in every item just before it is sent', () => {
+    let beforeEnvelope: (envelope: never) => void = () => {};
+    trimAddressesIntegration.setup({ on: (_hook: string, callback: (envelope: never) => void) => { beforeEnvelope = callback; } });
+    const envelope = [
+      { dsn: 'https://key@reports.example.com/1', trace: { transaction: '/s/abc' } },
+      [[{ type: 'event' }, { request: { url: 'https://example.com/a?x=1', data: 'what was sent', cookies: { a: 'b' } } }], [{ type: 'log' }, { items: [{ body: 'GET /invite/abc' }] }]],
+    ];
+    beforeEnvelope(envelope as never);
+    expect(envelope).toEqual([
+      { dsn: 'https://key@reports.example.com/1', trace: { transaction: '/s/[token]' } },
+      [[{ type: 'event' }, { request: { url: 'https://example.com/a' } }], [{ type: 'log' }, { items: [{ body: 'GET /invite/[token]' }] }]],
+    ]);
   });
 });
