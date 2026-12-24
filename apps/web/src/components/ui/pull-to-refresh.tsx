@@ -25,6 +25,10 @@ interface PullToRefreshProps {
  * Wrapper component that adds pull-to-refresh functionality to scrollable content.
  * Automatically disabled on non-mobile devices.
  *
+ * On a touch device the wrapper stays at every width, and only the pulling follows the width:
+ * dropping it as a phone turns to landscape would remount what is inside, a document's editor and
+ * its cursor included.
+ *
  * IMPORTANT: The first child must be a scrollable element (e.g., CustomScrollArea).
  * PullToRefresh will attach its ref and touch handlers to the child.
  */
@@ -38,8 +42,7 @@ export function PullToRefresh({
 }: PullToRefreshProps) {
   const isMobile = useMobile();
   const isTouchDevice = useTouchDevice();
-  const isSupportedDevice = isMobile && isTouchDevice;
-  const isEnabled = isSupportedDevice && !disabled;
+  const isEnabled = isMobile && isTouchDevice && !disabled;
 
   const { pullDistance, isPulling, isRefreshing, hasReachedThreshold, touchHandlers, containerRef } =
     usePullToRefresh({
@@ -55,8 +58,8 @@ export function PullToRefresh({
   const spinnerRotation = isRefreshing ? 0 : (pullDistance / threshold) * 360;
   const spinnerScale = Math.min(0.5 + (pullDistance / threshold) * 0.5, 1);
 
-  // If this isn't a mobile touch device, render children unchanged.
-  if (!isSupportedDevice) {
+  // Without touch there is nothing to pull: render children unchanged.
+  if (!isTouchDevice) {
     return <>{children}</>;
   }
 

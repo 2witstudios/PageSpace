@@ -1,0 +1,1 @@
+- **Turning your phone no longer interrupts typing.** On larger phones, rotating while you typed in a document moved your cursor and closed the keyboard. Your place in the document now stays as it was.
