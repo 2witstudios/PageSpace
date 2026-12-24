@@ -1,6 +1,7 @@
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
+import { conversationSession } from '@pagespace/lib/billing/conversation-session';
 
 /**
  * SPEND-7: an AI call's spend is attributed to the drive of the SESSION it runs in — the
@@ -15,13 +16,13 @@ export async function conversationSessionDriveId(conversation: {
   contextId: string | null;
   agentPageId: string | null;
 }): Promise<string | null> {
-  if (conversation.type === 'drive') return conversation.contextId;
-  const pageId = conversation.type === 'page' ? conversation.contextId : conversation.type === 'client' ? conversation.agentPageId : null;
-  if (!pageId) return null;
-  const [page] = await db
-    .select({ driveId: pages.driveId })
-    .from(pages)
-    .where(eq(pages.id, pageId))
-    .limit(1);
-  return page?.driveId ?? null;
+  const session = await conversationSession(conversation, async (pageId) => {
+    const [page] = await db
+      .select({ driveId: pages.driveId })
+      .from(pages)
+      .where(eq(pages.id, pageId))
+      .limit(1);
+    return page?.driveId;
+  });
+  return session.kind === 'drive' ? session.driveId : null;
 }

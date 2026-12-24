@@ -22,6 +22,7 @@ import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { PERSONAL_SPEND, conversationSpend } from '@pagespace/lib/billing/spend-target';
 import { VOICE_PLAN_REQUIRED, voiceEntitled } from '@/lib/ai/realtime/voice-entitlement';
 import { resolveVoiceSpend } from '@/lib/ai/realtime/voice-spend';
+import { unplacedVoiceRefusal, voiceSourceRefusalMessage } from '@/lib/ai/realtime/voice-refusal';
 import { voiceSpendDeps } from '@/lib/ai/realtime/voice-runtime-deps';
 import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
 import { parseContextRef } from '@/lib/ai/shared/buildContextRef';
@@ -158,15 +159,14 @@ export async function POST(request: Request) {
       ...(contextDriveId === undefined ? {} : { contextDriveId }),
     });
     if (voiceSpend.kind === 'refused') {
+      const refusal = unplacedVoiceRefusal(voiceSpend.reason, 'This request could not tell which drive pays for it, so nothing was synthesized or charged.');
       return NextResponse.json(
         {
           error: 'Speech synthesis refused',
           code: voiceSpend.reason,
-          message: voiceSpend.reason === 'voice_conversation_forbidden'
-            ? 'You do not have access to this conversation.'
-            : 'This request could not tell which drive pays for it, so nothing was synthesized or charged.',
+          message: refusal.message,
         },
-        { status: voiceSpend.reason === 'voice_conversation_forbidden' ? 403 : 409 }
+        { status: refusal.status }
       );
     }
 
@@ -185,7 +185,7 @@ export async function POST(request: Request) {
       maxInFlight: VOICE_MAX_INFLIGHT,
     });
     if (!gate.allowed) {
-      return creditGateErrorResponse(gate.reason, gate.refusal);
+      return creditGateErrorResponse(gate.reason, gate.refusal, gate.refusal && voiceSourceRefusalMessage(gate.refusal));
     }
     holdId = gate.holdId;
     walletId = gate.walletId;

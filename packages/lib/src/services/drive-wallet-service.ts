@@ -31,6 +31,7 @@ import {
 import { isBillingEnabled } from '../deployment-mode';
 import { explainSignInRefusal, getDriveIdsForUser, getUserDriveAccess, holdsDriveAccess } from '../permissions/permissions';
 import { canAccessConversation } from '../permissions/conversation-access';
+import { conversationSession } from '../billing/conversation-session';
 import { checkActorDriveAuthentication, checkActorOrgAuthentication, filterDrivesForActor } from '../permissions/actor-authentication';
 import { loadDriveWalletStanding, type DriveWalletStanding } from '../permissions/spend-standing';
 import { holdsOrgRole } from '../organizations/authorize-core';
@@ -1523,13 +1524,12 @@ async function conversationRow(conversationId: string) {
 }
 
 async function withSessionDrive(row: NonNullable<Awaited<ReturnType<typeof conversationRow>>>, globalDriveId: string | null) {
-  let sessionDriveId: string | null = null;
-  if (row.type === 'drive') sessionDriveId = row.contextId;
-  else if (row.type === 'page' && row.contextId) {
-    const [page] = await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, row.contextId)).limit(1);
-    sessionDriveId = page?.driveId ?? null;
-  } else if (row.type === 'global') sessionDriveId = globalDriveId;
-  return { id: row.id, chosenWalletId: row.chosenWalletId, sessionDriveId };
+  const session = await conversationSession(row, async (pageId) => {
+    const [page] = await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, pageId)).limit(1);
+    return page?.driveId;
+  });
+  const ownDriveId = session.kind === 'drive' ? session.driveId : null;
+  return { id: row.id, chosenWalletId: row.chosenWalletId, sessionDriveId: row.type === 'global' ? globalDriveId : ownDriveId };
 }
 
 async function conversationDriveRefusal(actor: AccessActor, driveId: string | null): Promise<WalletServiceError | null> {

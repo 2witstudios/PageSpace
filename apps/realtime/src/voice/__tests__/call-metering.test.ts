@@ -690,10 +690,11 @@ describe('startCallMeter — the source a call spends', () => {
   });
 
   it('SPEND-1 (partial) a drive whose wallet cannot cover the opening hold starts nothing and charges nothing', async () => {
-    const gate = vi.fn(async () => ({ allowed: false, reason: 'source_refused' as const, refusal: { source: 'drive_wallet', reason: 'source_empty', options: ['own_credits'] } }));
+    const refusal = { source: 'drive_wallet', reason: 'source_empty', options: ['own_credits'] };
+    const gate = vi.fn(async () => ({ allowed: false, reason: 'source_refused' as const, refusal }));
     const { options, h } = harness({ spend: DRIVE_TARGET, gate: gate as unknown as CallMeterOptions['gate'] });
 
-    expect(await startCallMeter(options)).toEqual({ ok: false, reason: 'source_refused' });
+    expect(await startCallMeter(options)).toEqual({ ok: false, reason: 'source_refused', refusal });
     expect(gate).toHaveBeenCalledOnce();
     expect(h.track).not.toHaveBeenCalled();
     expect(h.intervals).toHaveLength(0);

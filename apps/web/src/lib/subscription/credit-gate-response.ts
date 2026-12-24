@@ -76,12 +76,13 @@ const SEAT_CAP_REACHED_MESSAGE = "You've reached the limit of your seat allowanc
 /**
  * Convenience: the standard JSON response for a denied gate result. A refused source
  * (SPEND-4) also carries the refused source, why, and the sources the person may pick;
+ * `named` is the caller's own sentence naming that source, in place of the general one;
  * an unclaimed agent's requires_funding carries its claim_url (ADR 0008 Decision 9).
  */
-export function creditGateErrorResponse(reason: GateResult['reason'], refusal?: SpendRefusal): NextResponse {
+export function creditGateErrorResponse(reason: GateResult['reason'], refusal?: SpendRefusal, named?: string): NextResponse {
   const payload = creditGatePayload(reason);
   const { status, error, claim_url } = payload;
-  const message = refusal?.reason === 'source_cap_reached' ? SEAT_CAP_REACHED_MESSAGE : payload.message;
+  const message = named ?? (refusal?.reason === 'source_cap_reached' ? SEAT_CAP_REACHED_MESSAGE : payload.message);
   return NextResponse.json(
     refusal
       ? { error, message, source: refusal.source, refusalReason: refusal.reason, options: refusal.options }

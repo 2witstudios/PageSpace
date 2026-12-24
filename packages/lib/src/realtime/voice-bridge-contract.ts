@@ -24,6 +24,7 @@
  */
 
 import type { SpendFallbackNotice } from '../billing/spend-fallback';
+import type { SpendRefusal } from '../billing/credit-gate';
 import { z } from 'zod';
 
 /**
@@ -474,4 +475,5 @@ export type VoiceBridgeResponse =
  */
 export type RealtimeAttachResult =
   | { readonly success: true; readonly callId: string; readonly spendFallback: SpendFallbackNotice | null }
-  | { readonly success: false; readonly error: string };
+  /** `refusal`: the source that could not pay for the call, and why (SPEND-4), for the caller to be told. */
+  | { readonly success: false; readonly error: string; readonly refusal?: SpendRefusal };

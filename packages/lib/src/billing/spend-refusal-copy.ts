@@ -16,6 +16,7 @@
  */
 import type { DeniedReason } from './automation-run-record';
 import { formatCreditCount } from './money-model';
+import type { SpendRefusal } from './credit-gate';
 import type { CapWindow, RefusalReason, SkipReason, SpendSourceKind } from './wallet-core';
 
 /** Keyed by the union, so a reason added to wallet-core fails to compile here until it is listed. */
@@ -36,6 +37,9 @@ const SKIP_REASON_KEYS: Record<SkipReason, true> = {
   guest_drive_wallet_off: true,
   source_cap_reached: true,
 };
+
+const SPEND_SOURCES: Record<SpendSourceKind, true> = { drive_wallet: true, seat_allowance: true, own_credits: true };
+const isSpendSource = (value: unknown): value is SpendSourceKind => typeof value === 'string' && Object.prototype.hasOwnProperty.call(SPEND_SOURCES, value);
 
 export const REFUSAL_REASONS = Object.keys(REFUSAL_REASON_KEYS) as RefusalReason[];
 export const SKIP_REASONS = Object.keys(SKIP_REASON_KEYS) as SkipReason[];
@@ -144,6 +148,18 @@ export function spendRefusalCopy(input: RefusalCopyInput): RefusalCopy {
     ? REFUSAL_COPY[input.reason](input)
     : { title: `${nameOf(input.source)} can't cover this message`, body: NOTHING_CHARGED };
   return input.hasOptions ? { title: copy.title, body: `${copy.body} ${ANOTHER_SOURCE}` } : copy;
+}
+
+/** A client's read of a gate refusal in a JSON body (credit-gate SpendRefusal); null unless it is one. */
+export function readSpendRefusal(value: unknown): SpendRefusal | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { source, reason, options } = value as Record<string, unknown>;
+  if (typeof reason !== 'string' || !(isRefusalReason(reason) || isSkipReason(reason))) return null;
+  return {
+    source: isSpendSource(source) ? source : null,
+    reason,
+    options: Array.isArray(options) ? options.filter(isSpendSource) : [],
+  };
 }
 
 /** Which cap window ran out, from the viewer's own remaining cap (wallet-views CapRemaining); daily first. */
