@@ -9,6 +9,10 @@
 // or the conversation.
 
 import { HeaderSpendSource } from './header-spend-source';
+import { FirstBar } from '@/imago/ui/onboarding/first-bar/first-bar';
+import { useFirstConversation, useHello } from '@/imago/ui/onboarding/first-conversation/use-first-conversation';
+import { Hello, startsTour } from '@/imago/ui/onboarding/hello/hello';
+import { SKIPPED_STARTERS } from '@/imago/ui/onboarding/hello/hello-content';
 import { focusComposerAtEnd } from './focus-composer';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
@@ -116,13 +120,26 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
   }, [chosenAgent, conversationsError]);
   const chosen = useUiState(selectConversation);
   const chatNew = useUiState(selectNew);
-  const conversationId = shownConversationId({ chatConversationId: chosen, chatNew }, conversations?.[0]?.id ?? null);
+  // In someone's first run, Imago's chat is their first conversation, wherever they come back to it
+  // from; before they start one there is none, and the chat home is the Hello screen.
+  const first = useFirstConversation();
+  const imagoChat = chosenAgent === null && retainedSelection === null;
+  const firstRun = imagoChat && first.state.status === 'open' ? first.state : null;
+  const conversationId = shownConversationId(
+    { chatConversationId: chosen, chatNew },
+    firstRun !== null ? firstRun.conversationId : conversations?.[0]?.id ?? null,
+  );
+  const { shown: helloShown, invitation } = useHello(stage, homeDriveId);
+  // Someone who looked around first, and has not talked to Imago yet.
+  const looking = imagoChat && first.state.status === 'done' && conversations?.length === 0;
 
   const { trail } = usePageTrail(stage.object?.kind === 'page' ? stage.object.pageId : null);
   const view = useUiState(selectView);
   const { tree } = usePageTree(stage.driveId ?? undefined);
   const folderTitle = (pageId: string) => findNodeAndParent(tree, pageId)?.node.title;
-  const resolving = !chatNew && chosen === null && conversations === undefined && conversationsError === undefined;
+  const resolving = helloShown
+    ? invitation === undefined
+    : !chatNew && chosen === null && ((conversations === undefined && conversationsError === undefined) || (imagoChat && first.state.status === 'loading'));
   const agentPhase = useChatPhase(retainedSelection?.conversationId ?? conversationId);
   const context = chatContextFor(stage, { drive: driveName, object: objectNameOf(stage, trail) });
   const headerAgent = retainedSelection ? {
@@ -155,7 +172,13 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
       {chatActions.dialogs}
     </>
   );
-  const thread = <div ref={chatHost} hidden={view === 'history'} className={chatHostClass}><RetainedChat home={stage.section === 'chat'} column={chatColumnClass(context.density)} agentId={agentId} name={agentName} conversationId={conversationId} resolving={resolving} placeholder={context.placeholder} ownsCreditsAlert aboveComposer={<>{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} agentName={headerAgent?.title ?? agentName} /></>} /></div>;
+  const thread = <div ref={chatHost} hidden={view === 'history'} className={chatHostClass}><RetainedChat home={stage.section === 'chat'} column={chatColumnClass(context.density)} agentId={agentId} name={agentName} conversationId={conversationId} resolving={resolving} placeholder={context.placeholder} ownsCreditsAlert
+    firstRun={helloShown && invitation !== undefined ? {
+      begin: first.start,
+      render: (slots) => <Hello {...slots} invitation={invitation} driveId={stage.driveId} driveName={driveName} onLookAround={first.finish} />,
+    } : undefined}
+    starters={looking ? SKIPPED_STARTERS : undefined} onStarter={startsTour}
+    aboveComposer={<><FirstBar conversationId={conversationId} agentId={agentId} />{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} agentName={headerAgent?.title ?? agentName} /></>} /></div>;
   return renderChatPane({
     density: context.density,
     placement,

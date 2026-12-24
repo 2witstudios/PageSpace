@@ -37,7 +37,7 @@ interface UserSearchResult {
   email: string | null;
 }
 
-async function send(url: string, method: "PUT" | "PATCH" | "DELETE", body?: unknown): Promise<string | null> {
+async function send(url: string, method: "PUT" | "PATCH" | "DELETE" | "POST", body?: unknown): Promise<string | null> {
   const response = await fetchWithAuth(url, {
     method,
     headers: { "Content-Type": "application/json" },
@@ -55,6 +55,7 @@ function FlagPeople({ flag, onChanged }: { flag: FlagState; onChanged: () => voi
   const [results, setResults] = useState<UserSearchResult[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [restarted, setRestarted] = useState<string | null>(null);
 
   async function search() {
     setError(null);
@@ -67,6 +68,7 @@ function FlagPeople({ flag, onChanged }: { flag: FlagState; onChanged: () => voi
   async function act(run: () => Promise<string | null>) {
     setBusy(true);
     setError(null);
+    setRestarted(null);
     // A request that rejects (network loss) is a failure to show, not an exception that leaves the buttons disabled.
     const failed = await run().catch((err: unknown) => (err instanceof Error ? err.message : "Request failed"));
     setBusy(false);
@@ -115,6 +117,7 @@ function FlagPeople({ flag, onChanged }: { flag: FlagState; onChanged: () => voi
       )}
 
       {error && <p className="text-sm text-destructive">{error}</p>}
+      {restarted && <p role="status" className="text-sm text-muted-foreground">{restarted} will get the first conversation again when they next load PageSpace. Nothing they made was removed.</p>}
 
       <DataState isLoading={people.isLoading} error={people.error} onRetry={people.refetch} hasData={people.data !== null} isEmpty={(people.data?.users.length ?? 0) === 0} emptyMessage="Nobody has their own setting for this flag yet.">
         <Table>
@@ -133,6 +136,22 @@ function FlagPeople({ flag, onChanged }: { flag: FlagState; onChanged: () => voi
                 <TableCell className="text-muted-foreground">{user.email ?? "—"}</TableCell>
                 <TableCell>{user.enabled ? <Badge>On</Badge> : <Badge variant="secondary">Off</Badge>}</TableCell>
                 <TableCell className="space-x-2 text-right">
+                  {flag.key === "first_conversation" && user.enabled && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        act(async () => {
+                          const failed = await send(`/api/admin/users/${user.userId}/restart-onboarding`, "POST");
+                          if (!failed) setRestarted(user.name ?? user.userId);
+                          return failed;
+                        })
+                      }
+                    >
+                      Start again
+                    </Button>
+                  )}
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => send(`${usersUrl}/${user.userId}`, "PUT", { enabled: !user.enabled }))}>
                     Turn {user.enabled ? "off" : "on"}
                   </Button>

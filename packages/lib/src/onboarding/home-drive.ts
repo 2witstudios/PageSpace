@@ -5,7 +5,9 @@ import { drives, pages } from '@pagespace/db/schema/core'
 import { createId } from '@paralleldrive/cuid2'
 import { HOME_DRIVE_NAME, resolveUniqueSlug } from '../services/drive-guards'
 import { allocatePublishSubdomain } from '../services/drive-service'
+import { isFeatureEnabled } from '../feature-flags/feature-flag-repository'
 import { populateUserDrive } from './drive-setup'
+import { ensureHowToBuildPage } from './how-to-build-page'
 import { installStarterSkills } from '../commands/starter-skill-installer'
 import { provisionMemoryPages } from '../memory/memory-pages'
 import { provisionImagoAgents } from '../agents/provision-imago-agents'
@@ -23,7 +25,8 @@ export interface ProvisionHomeDriveResult {
  *
  * Semantics of `created`:
  * - `true`  = first-time signup: Home was just seeded with a "Getting Started" folder +
- *             tutorial content. The caller should redirect to `welcome=true`.
+ *             tutorial content (with the `first_conversation` flag on, one "How to
+ *             build here" page instead). The caller should redirect to `welcome=true`.
  * - `false` = either the drive already existed, OR the user owns other drives and was
  *             reached lazily (OAuth / magic-link on every login). In the lazy case the
  *             Home is created as an EMPTY drive so the user's normal post-login
@@ -51,6 +54,8 @@ export interface ProvisionHomeDriveResult {
 export async function provisionHomeDriveIfNeeded(
   userId: string
 ): Promise<ProvisionHomeDriveResult> {
+  // Read before the transaction, so it is not held for it. A failed read gives the usual folder.
+  const firstConversation = await isFeatureEnabled('first_conversation', userId).catch(() => false);
   const result = await db.transaction(async (tx: TransactionType) => {
     await tx.execute(sql`SELECT 1 FROM ${users} WHERE ${users.id} = ${userId} FOR UPDATE`);
 
@@ -88,7 +93,9 @@ export async function provisionHomeDriveIfNeeded(
     // profile as editable markdown documents — About You, Communication, Rules.
     await provisionMemoryPages(userId, newDrive.id, tx);
 
-    if (!isExistingUser) {
+    if (!isExistingUser && firstConversation) {
+      await ensureHowToBuildPage(newDrive.id, tx);
+    } else if (!isExistingUser) {
       const [folder] = await tx
         .insert(pages)
         .values({

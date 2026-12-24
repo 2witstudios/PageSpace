@@ -64,7 +64,7 @@ export function CloseImago(): ReactNode {
 export function AskPill({ label = 'Ask' }: { readonly label?: string }): ReactNode {
   if (usePhone()) return null;
   return (
-    <button type="button" className={askPillClass} data-pane-focus="ask" onClick={() => dispatch(transactions.expandImago, undefined)}>
+    <button type="button" className={askPillClass} data-pane-focus="ask" data-tour="ask" onClick={() => dispatch(transactions.expandImago, undefined)}>
       <ImagoOrb size="glyph" live />
       {label}
     </button>

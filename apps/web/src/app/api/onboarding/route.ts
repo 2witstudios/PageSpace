@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { audit } from '@pagespace/lib/audit/audit-log';
+import { isFeatureEnabled } from '@pagespace/lib/feature-flags/feature-flag-repository';
 import {
   getOnboardingState,
   markOnboardingComplete,
@@ -12,9 +13,16 @@ import { recordOnboardingContext } from '@pagespace/lib/onboarding/onboarding-me
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
 
+/** Off by default, and off when it cannot be read: the person then gets the welcome modal. */
+const firstConversationEnabled = (userId: string) => isFeatureEnabled('first_conversation', userId).catch(() => false);
+
 /**
- * GET /api/onboarding — should the first-run flow be shown, and which conversation
- * is their first one, if they have started (`conversationId`, else null)?
+ * GET /api/onboarding — which first-run flow, if any, this person should see.
+ *
+ * `needsOnboarding` is the welcome modal's question, and only that: it is false for
+ * someone whose first run is the first conversation. `firstConversation` is null for
+ * everyone else, and otherwise says whether they have finished, and which conversation
+ * is their first, once they have started one.
  *
  * Deliberately a distinct endpoint rather than a field on display-preferences:
  * that surface is a settings-facing store of display toggles whose GET returns a
@@ -28,8 +36,14 @@ export async function GET(request: Request) {
     const auth = await authenticateRequestWithOptions(request, AUTH_OPTIONS_READ);
     if (isAuthError(auth)) return auth.error;
 
-    const { completed, conversationId } = await getOnboardingState(auth.userId);
-    return NextResponse.json({ needsOnboarding: !completed, conversationId });
+    const [enabled, { completed, conversationId }] = await Promise.all([
+      firstConversationEnabled(auth.userId),
+      getOnboardingState(auth.userId),
+    ]);
+    return NextResponse.json({
+      needsOnboarding: !enabled && !completed,
+      firstConversation: enabled ? { completed, conversationId } : null,
+    });
   } catch (error) {
     loggers.api.error('Failed to read onboarding state', { error });
     return NextResponse.json({ error: 'Failed to read onboarding state' }, { status: 500 });
@@ -43,6 +57,9 @@ export async function GET(request: Request) {
 async function start(userId: string, conversationId: unknown, firstRequest: string) {
   if (typeof conversationId !== 'string' || !conversationId) {
     return NextResponse.json({ error: 'conversationId is required' }, { status: 400 });
+  }
+  if (!(await firstConversationEnabled(userId))) {
+    return NextResponse.json({ error: 'The first conversation is not available' }, { status: 409 });
   }
   const result = await startOnboarding(userId, conversationId);
   if (result.status === 'already_completed') {

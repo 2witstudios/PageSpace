@@ -20,6 +20,7 @@ import { carryDraftMcpChoice, useDesktopMcp } from '@/imago/lib/native/desktop/d
 import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
 import { AgentOrb } from '@/imago/ui/metal/agent-orb/agent-orb';
 import { AgentThread } from '@/imago/ui/metal/imago-thread';
+import { HELLO_PLACEHOLDER } from '@/imago/ui/onboarding/hello/hello-content';
 import { useImagoPhase } from './imago-phase';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { createConversation } from '@/imago/ui/chat/chat-api/chat-api';
@@ -35,23 +36,46 @@ import { ChatColumnProvider, composerFootClass, useChatColumnClass } from '@/ima
 import { cn } from '@/lib/utils';
 
 /** Classic's Home line and suggestions for a new, empty conversation; picking one fills the composer. */
-function HomeWelcome({ imago, agentId, onSelect }: { imago: boolean; agentId: string | null; onSelect: (text: string) => void }) {
+function HomeWelcome({ imago, agentId, starters, onSelect }: { imago: boolean; agentId: string | null; starters?: readonly string[]; onSelect: (text: string) => void }) {
   const { line, signInRequired } = useHomeSignals();
   const column = useChatColumnClass();
   const welcome = <>
     {imago ? <ImagoOrb size="hero" live label="Imago" /> : agentId !== null && <AgentOrb agentId={agentId} size="hero" live />}
     <HomeLine line={line} signInRequired={signInRequired} />
-    <HomeSuggestions suggestions={line.suggestions} onSelect={onSelect} />
+    <HomeSuggestions suggestions={starters ?? line.suggestions} onSelect={onSelect} />
   </>;
   return <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto px-4">
     {column === '' ? welcome : <div className={cn('flex flex-col items-center', column)}>{welcome}</div>}
   </div>;
 }
 
+/** What a new person's Hello screen is given to draw around: this chat's composer, and what became of the last send. */
+export type FirstRunSlots = {
+  readonly composer: React.ReactNode;
+  readonly writing: boolean;
+  /** The last send could not start; its words are back in the composer. */
+  readonly failed: boolean;
+  readonly onRetry: () => void;
+  readonly onDraft: (text: string) => void;
+};
+
+/** A new person's first run: the Hello screen, and recording the conversation before anything is sent to it. */
+export type FirstRun = {
+  readonly render: (slots: FirstRunSlots) => React.ReactNode;
+  /** The conversation to use, which is another one when they had already started elsewhere; null to send as usual. */
+  readonly begin: (conversationId: string, firstRequest: string) => Promise<string | null>;
+};
+
 type RetainedChatProps = {
   agentId: string | null; name: string; conversationId: string | null; resolving: boolean;
   /** Imago's chat home (section 'chat'): a new, empty conversation greets the user with the Home line. */
   home?: boolean;
+  /** Shown in place of the chat home for a new person. */
+  firstRun?: FirstRun;
+  /** Suggestions for the chat home in place of the Home line's own. */
+  starters?: readonly string[];
+  /** Takes a suggestion that does something other than fill the composer; true when it did. */
+  onStarter?: (text: string) => boolean;
   /** The composer's invitation for what Imago answers about (chatContextFor): "Ask about this page…". */
   placeholder?: string;
   /** Imago's spend strip, directly above the composer (IMC-2.4). */
@@ -89,7 +113,7 @@ export function RetainedChat(props: RetainedChatProps) {
   </AgentThread>;
 }
 
-function RetainedChatHost({ agentId, name, conversationId, resolving, placeholder, aboveComposer, ownsCreditsAlert, home, isolated, onConversationCreated, imago, column = '' }: RetainedChatProps & { imago: boolean }) {
+function RetainedChatHost({ agentId, name, conversationId, resolving, placeholder, aboveComposer, ownsCreditsAlert, home, firstRun, starters, onStarter, isolated, onConversationCreated, imago, column = '' }: RetainedChatProps & { imago: boolean }) {
   const sharedSelection = useRetainedChatSelection(state => state.selection);
   const selection = isolated ? null : sharedSelection;
   const selectedAgentId = selection ? selection.agentId : agentId;
@@ -99,6 +123,8 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
   const visionModel = useEffectiveAgentChatModel(selectedAgentId, page?.aiModel);
   const { composer: mcpComposer } = useDesktopMcp(null, imago);
   const creating = useRef(false);
+  // A conversation made for a first run that then failed to start: the next try uses it, not another.
+  const unstarted = useRef<{ readonly agentId: string; readonly id: string } | null>(null);
   const [creationError, setCreationError] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [firstSend, setFirstSend] = useState<{
@@ -133,8 +159,9 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
       // The server validates the selected source before writing it on the new row. No message is sent here.
       const id = await createConversation(client, agentId, walletId);
       if (imago) carryDraftMcpChoice(id);
+      const begun = firstRun ? await firstRun.begin(id, '') : null;
       if (selectionChanged()) throw new Error('The selected chat changed. Choose the source again.');
-      adoptConversation(id);
+      adoptConversation(begun ?? id);
     } catch (error) {
       setCreationError(true);
       throw error;
@@ -156,8 +183,19 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     const attachmentIds = attachments.filter(item => !item.processing && item.dataUrl).map(item => item.id);
     setInput('');
     try {
-      const id = await createConversation(client, agentId);
+      const id = unstarted.current?.agentId === agentId ? unstarted.current.id : await createConversation(client, agentId);
       if (imago) carryDraftMcpChoice(id);
+      if (firstRun) {
+        unstarted.current = { agentId, id };
+        const begun = await firstRun.begin(id, text);
+        unstarted.current = null;
+        if (begun !== null && begun !== id) {
+          // Already under way in another tab: go there with the words, and leave sending them to the person.
+          restoreDraft(text);
+          if (!selectionChanged()) adoptConversation(begun);
+          return;
+        }
+      }
       if (selectionChanged()) {
         restoreDraft(text);
         return;
@@ -177,19 +215,25 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     conversationId={selection.conversationId} driveId={selection.driveId} context="page" isReadOnly={selection.isReadOnly} /></RetainedSurface>;
   const shownId = selection?.conversationId ?? conversationId;
   if (!page || (resolving && !selection && !shownId)) return renderLoadingState('Opening chat…');
-  if (!shownId) return <RetainedSurface><div className="@container flex h-full min-w-0 min-h-0 flex-col">
-    <div className="min-h-0 min-w-0 flex-1 overflow-hidden flex flex-col">{home
-      ? <HomeWelcome imago={imago} agentId={selectedAgentId} onSelect={setInput} />
-      : <ChatMessagesArea messages={[]} isLoading={false} isStreaming={false} />}</div>
-    {home && <OnboardingGate />}
-    {creationError && <p role="alert" className={cn('px-2 text-sm text-destructive', column)}>Could not open this chat. Try sending again.</p>}
-    <div data-clears-home-indicator="" className={cn('space-y-1.5 px-3 pt-2', composerFootClass, column)}>{aboveComposer}<SpendStrip conversationId={null} driveId={page.driveId} hasMessages={false} onChooseDraftSource={permissions?.canEdit === true && !preparing ? chooseDraftSource : undefined} /><ChatInput value={input}
+  if (!shownId) {
+    const composer = <div data-clears-home-indicator="" className={cn('space-y-1.5 px-3 pt-2', composerFootClass, !firstRun && column)}>{aboveComposer}<SpendStrip conversationId={null} driveId={page.driveId} hasMessages={false} onChooseDraftSource={permissions?.canEdit === true && !preparing ? chooseDraftSource : undefined} /><ChatInput value={input}
       onChange={setInput} onSend={() => void prepareFirstSend()}
       disabled={preparing || permissions?.canEdit !== true}
       sendDisabled={firstSendPreviewResolved === false} isStreaming={false} onStop={() => undefined} hideModelSelector variant="sidebar" showMention
-      placeholder={placeholder ?? `Message ${name}...`} inputLabel={`Message ${name}`} hasVision={hasVisionCapability(visionModel)}
-      attachments={attachments} onAddFiles={addFiles} onRemoveFile={removeFile} driveId={page.driveId} crossDrive commandDriveId={page.driveId} {...mcpComposer} /></div>
-  </div></RetainedSurface>;
+      placeholder={firstRun ? HELLO_PLACEHOLDER : placeholder ?? `Message ${name}...`} inputLabel={`Message ${name}`} hasVision={hasVisionCapability(visionModel)}
+      attachments={attachments} onAddFiles={addFiles} onRemoveFile={removeFile} driveId={page.driveId} crossDrive commandDriveId={page.driveId} {...mcpComposer} /></div>;
+    if (firstRun) return <RetainedSurface><div className="@container flex h-full min-w-0 min-h-0 flex-col">{firstRun.render({
+      composer, writing: input !== '', failed: creationError, onRetry: () => void prepareFirstSend(), onDraft: setInput,
+    })}</div></RetainedSurface>;
+    return <RetainedSurface><div className="@container flex h-full min-w-0 min-h-0 flex-col">
+      <div className="min-h-0 min-w-0 flex-1 overflow-hidden flex flex-col">{home
+        ? <HomeWelcome imago={imago} agentId={selectedAgentId} starters={starters} onSelect={text => { if (!onStarter?.(text)) setInput(text); }} />
+        : <ChatMessagesArea messages={[]} isLoading={false} isStreaming={false} />}</div>
+      {home && <OnboardingGate />}
+      {creationError && <p role="alert" className={cn('px-2 text-sm text-destructive', column)}>Could not open this chat. Try sending again.</p>}
+      {composer}
+    </div></RetainedSurface>;
+  }
   return <RetainedSurface><SessionChat agent={{ ...page, id: selectedAgentId ?? page.id, title: selection ? page.title : name, driveName: '' }} conversationId={shownId}
     initialSend={!selection && firstSend?.conversationId === shownId ? firstSend : undefined}
     onInitialSend={dispatched => {

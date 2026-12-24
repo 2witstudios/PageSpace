@@ -35,6 +35,8 @@ export type RailProps = {
   readonly imagoOver?: boolean;
   /** Where the spine links on the stages that name no drive (DMs, the account). */
   readonly homeDriveId: string | null;
+  /** The Hello screen is open, so the spine shows only the drive and the account. */
+  readonly quiet?: boolean;
   /** The drive switcher's tile, above Search. */
   readonly brand: ReactNode;
   /** The avatar menu, at the foot. */
@@ -73,7 +75,7 @@ export function RailTileMenu({ label, href, children }: { readonly label: string
  * notifications), which realtime keeps live on every stage. The shell mounts it once, so the
  * counts' requests survive every navigation.
  */
-export function Rail({ stage, layout, imagoOver = false, homeDriveId, brand, footer }: RailProps) {
+export function Rail({ stage, layout, imagoOver = false, homeDriveId, quiet = false, brand, footer }: RailProps) {
   const { badges } = useUnreadBadges();
   const notifications = useNotificationCount();
   const driveId = railDrive(stage, homeDriveId);
@@ -106,6 +108,7 @@ export function Rail({ stage, layout, imagoOver = false, homeDriveId, brand, foo
   }, [more.open, more.ref]);
 
   return renderRail({
+    quiet,
     items: railItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),
     tools: secondaryItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),
     more: moreItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),

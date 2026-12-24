@@ -15,7 +15,7 @@ import { chatPaths } from '../chat-api/chat-api';
 
 // This suite checks the shell/host contract; the retained pipeline and input
 // have their own behavioral suites and real-server browser coverage in 36.
-const host = vi.hoisted(() => ({ props: null as { agentId: string | null; conversationId: string | null; resolving: boolean; name: string; placeholder?: string; aboveComposer?: ReactNode; column?: string } | null }));
+const host = vi.hoisted(() => ({ props: null as { agentId: string | null; conversationId: string | null; resolving: boolean; name: string; placeholder?: string; aboveComposer?: ReactNode; column?: string; firstRun?: unknown; starters?: readonly string[] } | null }));
 vi.mock('@/imago/retained-adapters/retained-chat', () => ({ RetainedChat: (props: NonNullable<typeof host.props>) => { host.props = props; return <div data-retained-host="" />; } }));
 // Imago's Model section reuses classic's selector inside a themed retained surface; both have
 // their own suites. Here the section only has to be there while Imago is picked.
@@ -266,5 +266,42 @@ describe('model choice in the agent picker', () => {
 
     expect(summary(container)).toBe('Choose agent: Opening agent…');
     expect(container.querySelector('[data-model-selector]')).toBeNull();
+  });
+});
+
+describe('the first conversation (ONB-2.2, ONB-2.6)', () => {
+  const onboarding = (firstConversation: unknown): Record<string, FakeRoute> => ({
+    'GET /api/onboarding': () => Response.json({ needsOnboarding: false, firstConversation }),
+  });
+  const shown = () => ({
+    hello: host.props?.firstRun !== undefined, conversationId: host.props?.conversationId, starters: host.props?.starters?.length ?? 0, resolving: host.props?.resolving,
+  });
+
+  it.each([
+    ['not started: the Hello screen, whatever else is in the history', { completed: false, conversationId: null }, [agentConversation('c1')],
+      { hello: true, conversationId: null, starters: 0, resolving: false }],
+    ['started: back to that conversation, not the latest one', { completed: false, conversationId: 'first' }, [agentConversation('c1')],
+      { hello: false, conversationId: 'first', starters: 0, resolving: false }],
+    ['looked around first, nothing said yet: two things to start with', { completed: true, conversationId: null }, [],
+      { hello: false, conversationId: null, starters: 2, resolving: false }],
+    ['finished: the latest conversation, as for anyone', { completed: true, conversationId: 'first' }, [agentConversation('c1')],
+      { hello: false, conversationId: 'c1', starters: 0, resolving: false }],
+    ['switched off: the chat as it was', null, [agentConversation('c1')],
+      { hello: false, conversationId: 'c1', starters: 0, resolving: false }],
+  ])('%s', async (_, first, conversations, expected) => {
+    show('/d1', conversations, onboarding(first)); await settle();
+    expect(shown()).toEqual(expected);
+  });
+
+  it('a read that fails leaves the chat as it was', async () => {
+    show('/d1', [agentConversation('c1')], { 'GET /api/onboarding': () => new Response('no', { status: 500 }) }); await settle();
+    expect(shown()).toEqual({ hello: false, conversationId: 'c1', starters: 0, resolving: false });
+  });
+
+  it('another agent’s chat is never the first conversation', async () => {
+    dispatch(transactions.selectAgent, { id: 'a1', title: 'Launch Agent' });
+    show('/d1', [], { ...onboarding({ completed: false, conversationId: 'first' }), [`GET ${chatPaths.conversations('a1', 0)}`]: () => Response.json(conversationsPage([agentConversation('k1')])) });
+    await settle();
+    expect(shown()).toEqual({ hello: false, conversationId: 'k1', starters: 0, resolving: false });
   });
 });

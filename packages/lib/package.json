@@ -81,6 +81,16 @@
       "import": "./dist/onboarding/onboarding-state.js",
       "require": "./dist/onboarding/onboarding-state.js"
     },
+    "./onboarding/drive-invitation": {
+      "types": "./dist/onboarding/drive-invitation.d.ts",
+      "import": "./dist/onboarding/drive-invitation.js",
+      "require": "./dist/onboarding/drive-invitation.js"
+    },
+    "./onboarding/restart-onboarding": {
+      "types": "./dist/onboarding/restart-onboarding.d.ts",
+      "import": "./dist/onboarding/restart-onboarding.js",
+      "require": "./dist/onboarding/restart-onboarding.js"
+    },
     "./onboarding/switch-notice": {
       "types": "./dist/onboarding/switch-notice.d.ts",
       "import": "./dist/onboarding/switch-notice.js",

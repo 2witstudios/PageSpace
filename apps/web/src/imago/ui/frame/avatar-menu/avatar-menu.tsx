@@ -8,6 +8,7 @@ import { ThemeSwitcher } from '../../components/theme-switcher/theme-switcher';
 import { TextSizeSwitcher } from '../../components/text-size-switcher/text-size-switcher';
 import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
+import { useFirstConversation } from '../../onboarding/first-conversation/use-first-conversation';
 import { dispatch, transactions } from '../../store/transactions';
 import { useViewportTier } from '../viewport/use-viewport-tier';
 import { useDisclosure } from '../disclosure/use-disclosure';
@@ -33,6 +34,7 @@ export function AvatarMenu({ active = false, drawer = false }: { readonly active
   const [signingOut, setSigningOut] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const { resend } = useVerifyEmail();
+  const { state: firstConversation } = useFirstConversation();
   const profile = profileFrom(data);
 
   const onSignOut = () => {
@@ -59,6 +61,12 @@ export function AvatarMenu({ active = false, drawer = false }: { readonly active
         // An AI agent cannot pay, claimed or not: the server refuses its purchases.
         canBuyCredits: showPurchases,
         stripeBilling: showBilling && profile.agent === null,
+        onShowAround: firstConversation.status === 'open' || firstConversation.status === 'done'
+          ? () => {
+              if (drawer) dispatch(transactions.closePhoneDrawer, undefined);
+              dispatch(transactions.startTour, {});
+            }
+          : undefined,
         onFeedback: () => setFeedbackOpen(true),
         verifyEmail: profile.mustVerifyEmail ? { onVerify: () => { setOpen(false); void resend(); } } : null,
         detailsRef: ref,

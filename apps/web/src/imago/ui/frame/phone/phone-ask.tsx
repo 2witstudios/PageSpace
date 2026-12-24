@@ -25,13 +25,13 @@ export function PhoneAsk({ href, onPress }: PhoneAskProps): ReactNode {
   );
   if (href === undefined) {
     return (
-      <button type="button" className={phoneHeadAskClass} data-pane-focus="ask" onClick={onPress}>
+      <button type="button" className={phoneHeadAskClass} data-pane-focus="ask" data-tour="ask" onClick={onPress}>
         {content}
       </button>
     );
   }
   return (
-    <Link href={href} prefetch={true} className={phoneHeadAskClass}>
+    <Link href={href} prefetch={true} className={phoneHeadAskClass} data-tour="ask">
       {content}
     </Link>
   );

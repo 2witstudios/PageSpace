@@ -5,6 +5,8 @@ import { NextResponse } from 'next/server';
 const state = vi.hoisted(() => ({ getOnboardingState: vi.fn(), startOnboarding: vi.fn(), markOnboardingComplete: vi.fn() }));
 const remember = vi.hoisted(() => vi.fn());
 
+const flag = vi.hoisted(() => vi.fn());
+vi.mock('@pagespace/lib/feature-flags/feature-flag-repository', () => ({ isFeatureEnabled: flag }));
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((result: unknown) => result !== null && typeof result === 'object' && 'error' in result),
@@ -30,14 +32,28 @@ beforeEach(() => {
     userId: 'u1', tokenVersion: 0, tokenType: 'session', sessionId: 's1', role: 'user', adminRoleVersion: 0,
   } as Auth);
   remember.mockResolvedValue({ written: true });
+  flag.mockResolvedValue(true);
 });
 
 describe('GET /api/onboarding', () => {
-  it('given a person who started but did not finish, should return their first conversation', async () => {
+  const get = async () => (await GET(new Request('http://localhost/api/onboarding'))).json();
+
+  it('given a person who started but did not finish, should return their first conversation and never ask for the modal', async () => {
     state.getOnboardingState.mockResolvedValue({ completed: false, conversationId: 'c1' });
-    const response = await GET(new Request('http://localhost/api/onboarding'));
-    expect(await response.json()).toEqual({ needsOnboarding: true, conversationId: 'c1' });
+    expect(await get()).toEqual({ needsOnboarding: false, firstConversation: { completed: false, conversationId: 'c1' } });
+    expect(flag).toHaveBeenCalledWith('first_conversation', 'u1');
   });
+
+  it.each([['off', () => Promise.resolve(false)], ['unreadable', () => Promise.reject(new Error('db down'))]])(
+    'given the first conversation is %s, should ask for the modal as before',
+    async (_why, answer) => {
+      flag.mockImplementation(answer);
+      state.getOnboardingState.mockResolvedValue({ completed: false, conversationId: null });
+      expect(await get()).toEqual({ needsOnboarding: true, firstConversation: null });
+      state.getOnboardingState.mockResolvedValue({ completed: true, conversationId: null });
+      expect(await get()).toEqual({ needsOnboarding: false, firstConversation: null });
+    },
+  );
 });
 
 describe('POST /api/onboarding, start', () => {
@@ -70,6 +86,12 @@ describe('POST /api/onboarding, start', () => {
     state.startOnboarding.mockResolvedValue({ status });
     expect((await post(start)).status).toBe(code);
     expect(remember).not.toHaveBeenCalled();
+  });
+
+  it('given the first conversation is off, should answer 409 and record nothing', async () => {
+    flag.mockResolvedValue(false);
+    expect((await post(start)).status).toBe(409);
+    expect(state.startOnboarding).not.toHaveBeenCalled();
   });
 
   it('given no conversationId, should answer 400 without starting', async () => {

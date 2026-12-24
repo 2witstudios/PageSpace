@@ -182,6 +182,7 @@
   --spacing-filter: 32px;
   /* Imago's orb: the empty chat's hero, and the glyph it takes in lists and buttons. */
   --spacing-orb-hero: 120px;
+  --spacing-orb-team: 96px;
   /*
    * The engine draws the ball at about half its canvas (the rest is room for the bulges), so
    * these canvases run large: the rail's fills its 48px spine tile, the chat head's picker
@@ -198,6 +199,12 @@
   --spacing-spend-strip: 28px;
   /* Imago on the ground centres its thread and composer (C-Files-Doc asd-wide). */
   --container-imago-ground: 760px;
+  /* The Hello screen: its words and composer, and the room every role takes beside them. */
+  --container-hello: 560px;
+  --spacing-hello-role: 300px;
+  --spacing-hello-role-phone: 240px;
+  /* The tour's card. */
+  --container-tour: 360px;
   --spacing-segment: 28px;
   --spacing-history-row: 36px;
 }

@@ -81,6 +81,8 @@ import { OrgSurfaceBanner } from '@/imago/retained/components/orgs/OrgSurfaceBan
 import { parseAgentSelection } from '@/lib/agents/agent-selection';
 import { SessionToolbar } from '../../tools/agents/session-toolbar';
 import { AgentOrbColorSync } from '../../metal/agent-orb/use-agent-orb-color';
+import { useHello } from '../../onboarding/first-conversation/use-first-conversation';
+import { Tour } from '../../onboarding/tour/tour';
 import { TimezoneSync } from '@/imago/ui/frame/timezone-sync/timezone-sync';
 
 export type ShellProps = {
@@ -286,8 +288,12 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   useAccessRevoked(stage, homeDriveId);
   const { sizes, setSize } = usePaneSizes();
   const row = useRowWidth();
+  // A new person's Hello screen has the frame to itself, but for the drive and the account. In a
+  // drive they were invited to, the frame stays as it is.
+  const hello = useHello(stage, homeDriveId);
+  const quiet = !phone && hello.shown && hello.invitation === null;
   const workspace = layoutFor(stage, {
-    collapsedSections,
+    collapsedSections: quiet ? [...collapsedSections, 'chat'] : collapsedSections,
     imagoCollapsed: imagoCollapsed || (floatsOver(tier) && imagoFolded),
     imagoClosed: !pageClosed && imagoClosed,
     phoneDrawerOpen,
@@ -362,7 +368,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   );
   const chatLeading = phone && stage.section === 'chat'
     ? <>{phoneLeading}<ScopeSwitch stage={stage} driveId={scopeDriveOf(stage)} /></>
-    : phone ? phoneLeading : opener(stage, columns, 'imago');
+    : phone ? phoneLeading : quiet ? null : opener(stage, columns, 'imago');
   const chatColumn = (
     <ChatPane
       stage={stage}
@@ -420,6 +426,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
         layout={layout}
         imagoOver={workspace.chatOverlay}
         homeDriveId={homeDriveId}
+        quiet={quiet}
         brand={
           <BrandChip currentId={scopeDriveOf(stage)} drives={drives} />
         }
@@ -427,7 +434,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
       />
     ),
     banner: <>{phone ? <PhoneInviteFailedBanner /> : <AppBanner />}<SwitchNotice /><RetainedSurface fill={false}><OrgSurfaceBanner /></RetainedSurface></>,
-    tabBar: <TabBar stage={stage} driveKey={tabDriveKey(stage)} homeHref={phoneChatHref} />,
+    tabBar: quiet ? null : <TabBar stage={stage} driveKey={tabDriveKey(stage)} homeHref={phoneChatHref} />,
     list: missing || stage.list === 'closed' ? null : (
       <Fragment key={`${scopeDriveOf(stage) ?? 'all'}:${stage.section}`}>
         {listFor(stage, stage.list, homeDriveId, phone ? { leading: phoneLeading, trailing: phoneAsk } : undefined)}
@@ -442,5 +449,6 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     <SidebarControlsProvider><PhoneCountsProvider>{frame}</PhoneCountsProvider></SidebarControlsProvider>
     {phone ? null : <TimezoneSync />}
     <AgentOrbColorSync />
+    <Tour driveId={phoneDrive} homeDriveId={homeDriveId} />
   </>;
 }

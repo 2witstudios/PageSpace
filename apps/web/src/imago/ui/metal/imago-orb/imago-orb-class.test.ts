@@ -5,11 +5,12 @@ import { imagoOrbClass, orbSizes } from './imago-orb-class';
 describe('imagoOrbClass()', () => {
   test('each size', () => {
     assert({
-      given: 'the hero, a post author, the rail tile, the head tile, a picker row, the glyph and a face',
+      given: 'the hero, one of a team, a post author, the rail tile, the head tile, a picker row, the glyph and a face',
       should: 'size a block canvas from the orb tokens',
       actual: orbSizes.map((size) => imagoOrbClass(size, false)),
       expected: [
         'block flex-none size-orb-hero',
+        'block flex-none size-orb-team -mx-2',
         'block flex-none size-avatar-sm',
         'block flex-none size-orb-rail',
         'block flex-none size-orb-tile',
