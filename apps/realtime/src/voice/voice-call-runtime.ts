@@ -27,8 +27,12 @@ import {
   extractUsage,
   RESPONSE_CREATE,
   trackUnfinishedTranscripts,
-  abandonedTranscript,
+  buildTranscriptionUpdate,
+  extractErrorCodeFor,
+  extractTranscriptionUsage,
+  transcriptRoleOf,
   type FunctionCall,
+  type TranscriptEntry,
   type UnfinishedTranscripts,
 } from '@pagespace/lib/realtime/voice-events';
 import type {
@@ -41,6 +45,27 @@ import type { RealtimeCallSession } from './realtime-call-session';
 import type { VoiceBridgeClient } from './voice-bridge-client';
 import type { CallMeter, MeterStopReason } from './call-metering';
 import { hangUpCall } from './call-hangup';
+import { CALL_TRANSCRIPTION_MODEL } from '@pagespace/lib/monitoring/voice-pricing';
+import { createTurnOrder, type FillTurn } from './turn-order';
+
+type Role = TranscriptEntry['role'];
+
+type Turn = {
+  readonly role: Role;
+  readonly itemId: string | undefined;
+  readonly fill: FillTurn;
+  done: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+};
+
+/** Names our request, so the answer to it is told apart from any other error. */
+const TRANSCRIPTION_EVENT_ID = 'pagespace_transcription';
+
+/** How long a reply waits for the words it answers before it is saved without them. */
+export const TRANSCRIPT_WAIT_MS = 20_000;
+
+/** How long an ending call waits for the last words said, while the provider can still send them. */
+export const LAST_WORDS_WAIT_MS = 2_000;
 
 /**
  * Events that mean a human is still in the room.
@@ -56,6 +81,11 @@ const ACTIVITY_EVENTS = new Set([
   'conversation.item.input_audio_transcription.completed',
   'response.done',
 ]);
+
+const itemIdOf = (event: unknown): string | undefined => {
+  const itemId = (event as { item_id?: unknown } | null)?.item_id;
+  return typeof itemId === 'string' && itemId.length > 0 ? itemId : undefined;
+};
 
 const eventType = (event: unknown): string | undefined => {
   if (typeof event !== 'object' || event === null) return undefined;
@@ -81,6 +111,9 @@ export type VoiceCallRuntimeOptions = {
    */
   readonly assistant?: VoiceAssistant;
   readonly hangUp?: typeof hangUpCall;
+  /** Injected so tests need no real timers. */
+  readonly setTimeoutFn?: typeof setTimeout;
+  readonly clearTimeoutFn?: typeof clearTimeout;
 };
 
 export type VoiceCallRuntime = {
@@ -101,10 +134,19 @@ export const startVoiceCallRuntime = (
   const { session, bridge, meter, secret, seed, authentication, timezone, locationContext, assistant } =
     options;
   const hangUp = options.hangUp ?? hangUpCall;
+  const setTimeoutFn = options.setTimeoutFn ?? setTimeout;
+  const clearTimeoutFn = options.clearTimeoutFn ?? clearTimeout;
   const { callId, userId, conversationId } = session;
 
   let stopping: Promise<void> | undefined;
   let unfinished: UnfinishedTranscripts = new Map();
+  const order = createTurnOrder((error) => {
+    loggers.realtime.error(
+      'Realtime voice transcript persistence threw',
+      error instanceof Error ? error : new Error(String(error)),
+      { callId, conversationId },
+    );
+  });
 
   for (const item of seed) {
     session.send(item as unknown as Record<string, unknown>);
@@ -199,8 +241,17 @@ export const startVoiceCallRuntime = (
 
   const answerToolCall = async (call: FunctionCall): Promise<void> => {
     // Started FIRST and unawaited, so the row appears while the tool runs
-    // rather than after it — the spinner is the point.
-    const started = reportToolStarted(call);
+    // rather than after it — the spinner is the point. It takes its turn like
+    // anything said: the request that led to it is saved above it.
+    const fill = order.take();
+    const started = new Promise<string | undefined>((resolve, reject) => {
+      fill(() => {
+        const report = reportToolStarted(call);
+        report.then(resolve, reject);
+        // The row's own failure is handled below, where its result is recorded.
+        return report.catch(() => undefined);
+      });
+    });
 
     const response = await bridge.send({
       kind: 'tool',
@@ -289,7 +340,7 @@ export const startVoiceCallRuntime = (
     session.send(RESPONSE_CREATE);
   };
 
-  const persistTranscript = async (role: 'user' | 'assistant', text: string, cutOff: boolean): Promise<void> => {
+  const persistTranscript = async (role: Role, text: string, cutOff: boolean): Promise<void> => {
     if (!conversationId) {
       // An unbound call is a real, supported state — it still runs tools and
       // still meters. There is simply no thread to write into.
@@ -315,22 +366,124 @@ export const startVoiceCallRuntime = (
     }
   };
 
-  /** One at a time: a row takes its place in the chat when it is saved, so a turn waits for the one before it. */
-  let saving: Promise<void> = Promise.resolve();
-  const saveTranscript = (role: 'user' | 'assistant', text: string, cutOff = false): void => {
-    saving = saving.then(() => persistTranscript(role, text, cutOff)).catch((error: unknown) => {
-      loggers.realtime.error(
-        'Realtime voice transcript persistence threw',
-        error instanceof Error ? error : new Error(String(error)),
-        { callId, conversationId, role },
-      );
-    });
+  /** Says in the chat, once per call, that something the person said could not be written down. */
+  let unheardTold = false;
+  const unheard = (): (() => Promise<void>) | null => {
+    if (!conversationId || unheardTold) return null;
+    unheardTold = true;
+    const refused = transcription !== 'on';
+    return async () => {
+      const response = await bridge.send({ kind: 'transcript_missing', callId, userId, authentication, conversationId, refused });
+      if (!response.ok) {
+        loggers.realtime.warn('Realtime voice missing transcript was not noted in the thread', { callId, conversationId, error: response.error });
+      }
+    };
   };
 
-  /** The turns the call ended in the middle of, as far as they got. Nothing is heard after this, so none is saved twice. */
-  const saveUnfinished = (): void => {
-    for (const { role, text } of unfinished.values()) saveTranscript(role, text, true);
+  /** Whether the provider writes down what the person says: asked for at the start of a call that has a chat. */
+  let transcription: 'asked' | 'on' | 'refused' = 'refused';
+  const turns = new Map<string, Turn>();
+  /** The person has started to speak and the provider has not yet taken it as a turn. */
+  let speaking = false;
+
+  const turnOf = (role: Role, itemId: string | undefined): Turn => {
+    const key = `${role}:${itemId ?? ''}`;
+    const known = turns.get(key);
+    // Without an id, a finished turn and the next one share a key, so the finished one makes way.
+    if (known && !(known.done && itemId === undefined)) return known;
+    const turn: Turn = { role, itemId, fill: order.take(), done: false };
+    turns.set(key, turn);
+    // From its first sign, whichever event that is, so that no lost event can hold back what follows it.
+    if (role === 'user' && transcription !== 'refused') {
+      turn.timer = setTimeoutFn(() => {
+        loggers.realtime.warn('Realtime voice transcript never arrived', { callId, itemId });
+        abandonTurn(turn);
+      }, TRANSCRIPT_WAIT_MS);
+    }
+    return turn;
   };
+
+  /** Settles a turn once; whatever arrives for it later changes nothing. */
+  const finishTurn = (turn: Turn, save: () => (() => Promise<void>) | null): void => {
+    if (turn.done) return;
+    turn.done = true;
+    if (turn.timer !== undefined) clearTimeoutFn(turn.timer);
+    turn.fill(save());
+    if (!openPersonTurns()) wordsArrived();
+  };
+
+  const openPersonTurns = (): boolean => [...turns.values()].some((turn) => turn.role === 'user' && !turn.done);
+  let wordsArrived: () => void = () => {};
+
+  /** A turn that gets no finished transcript: what was heard of it, else a note for the person's own turn. */
+  const abandonTurn = (turn: Turn): void => {
+    const heard = unfinished.get(`${turn.role}:${turn.itemId ?? ''}`)?.text;
+    finishTurn(turn, () => (heard ? () => persistTranscript(turn.role, heard, true) : turn.role === 'user' ? unheard() : null));
+  };
+
+  const abandonTurnsOf = (role: Role): void => {
+    for (const turn of [...turns.values()]) if (turn.role === role && !turn.done) abandonTurn(turn);
+  };
+
+  /** Keeps the turns of the call in order and saves each one as its words arrive. */
+  const followTurns = (event: unknown, type: string | undefined): void => {
+    if (!conversationId) return;
+    const itemId = itemIdOf(event);
+
+    if (transcription === 'asked') {
+      if (type === 'session.updated') transcription = 'on';
+      const code = extractErrorCodeFor(event, TRANSCRIPTION_EVENT_ID);
+      if (code !== undefined) {
+        transcription = 'refused';
+        // The code only: the message can quote what was sent.
+        loggers.realtime.warn('Realtime voice transcription was refused; the call goes on without it', { callId, code });
+        abandonTurnsOf('user');
+      }
+    }
+
+    if (type === 'input_audio_buffer.speech_started') speaking = true;
+    if (type === 'input_audio_buffer.committed') {
+      const turn = turnOf('user', itemId);
+      speaking = false;
+      if (transcription === 'refused') abandonTurn(turn);
+      return;
+    }
+
+    const spoken = transcriptRoleOf(event);
+    if (spoken === undefined) {
+      unfinished = trackUnfinishedTranscripts(unfinished, event);
+      // A reply that ended without its finished transcript must not hold back what is said next.
+      if (type === 'response.done') abandonTurnsOf('assistant');
+      return;
+    }
+    const turn = turnOf(spoken.role, itemId);
+    if (spoken.phase === 'failed') abandonTurn(turn);
+    else if (spoken.phase === 'finished') {
+      const text = extractTranscript(event)?.text;
+      // Nothing was said: breath, or room noise.
+      finishTurn(turn, () => (text ? () => persistTranscript(spoken.role, text, false) : null));
+    }
+    unfinished = trackUnfinishedTranscripts(unfinished, event);
+  };
+
+  const recordTranscription = (event: unknown): void => {
+    const usage = extractTranscriptionUsage(event);
+    if (!usage) return;
+    if (usage.itemId === undefined || usage.seconds === undefined) {
+      loggers.realtime.warn('Realtime voice transcription reported no billable duration; it is not charged', { callId, itemId: usage.itemId });
+      return;
+    }
+    meter.recordTranscription(usage.itemId, usage.seconds);
+  };
+
+  if (conversationId) {
+    try {
+      session.send(buildTranscriptionUpdate(TRANSCRIPTION_EVENT_ID, CALL_TRANSCRIPTION_MODEL));
+      transcription = 'asked';
+    } catch {
+      loggers.realtime.warn('Realtime voice transcription could not be asked for; the call goes on without it', { callId });
+    }
+  }
 
   const unsubscribe = session.subscribe((event) => {
     const type = eventType(event);
@@ -343,6 +496,7 @@ export const startVoiceCallRuntime = (
     // response whose cost has to be recorded, and dispatch is async.
     const usage = extractUsage(event);
     if (usage) meter.record(usage);
+    recordTranscription(event);
 
     for (const snapshot of extractRateLimits(event)) {
       // The account ceiling is 40,000 tokens/minute across every session on the
@@ -359,7 +513,11 @@ export const startVoiceCallRuntime = (
       }
     }
 
-    const calls = extractFunctionCalls(event);
+    // Before the tools: the words that led to a tool call are saved above it.
+    followTurns(event, type);
+
+    // An ending call only waits for words and usage; it starts no more work.
+    const calls = stopping ? [] : extractFunctionCalls(event);
     if (calls.length > 0) {
       void handleToolCalls(calls).catch((error: unknown) => {
         loggers.realtime.error(
@@ -369,28 +527,29 @@ export const startVoiceCallRuntime = (
         );
       });
     }
-
-    const transcript = extractTranscript(event) ?? abandonedTranscript(unfinished, event);
-    unfinished = trackUnfinishedTranscripts(unfinished, event);
-    if (transcript) {
-      // Not awaited: the transcript is the durable record, not part of the live
-      // turn, and blocking the event loop on a database write would put a chat
-      // persistence latency inside a spoken conversation.
-      //
-      // Caught for the same reason the tool dispatch above is. `bridge` is an
-      // interface, and nothing in its type stops an implementation from
-      // rejecting; an unhandled rejection raised inside a socket event handler
-      // takes the process down by default, which would drop every OTHER live
-      // call in it over one dropped transcript row.
-      saveTranscript(transcript.role, transcript.text);
-    }
   });
+
+  /** The last thing said may still be on its way. Nothing more arrives once the socket is closed. */
+  const waitForLastWords = async (): Promise<void> => {
+    if (session.ended || transcription !== 'on' || !openPersonTurns()) return;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeoutFn(resolve, LAST_WORDS_WAIT_MS);
+      wordsArrived = () => {
+        clearTimeoutFn(timer);
+        resolve();
+      };
+    });
+  };
 
   const stop = (reason: MeterStopReason): Promise<void> => {
     if (stopping) return stopping;
     stopping = (async () => {
+      await waitForLastWords();
       unsubscribe();
-      saveUnfinished();
+      // The turns the call ended in the middle of, as far as they got.
+      for (const turn of [...turns.values()]) if (!turn.done) abandonTurn(turn);
+      // Cut off by a limit in the middle of speaking. Someone who hangs up ended it themselves.
+      if (speaking && reason !== 'call_ended') order.take()(unheard());
       // Metering settles BEFORE the call is torn down: the final window is
       // usually the most expensive part of the call, and a teardown that raced
       // it would drop it.
@@ -424,7 +583,7 @@ export const startVoiceCallRuntime = (
       // ended" — while asking zero times bills nobody for a live call.
       await hangUp(callId, secret);
       session.end(reason);
-      await saving;
+      await order.saved();
     })();
     return stopping;
   };

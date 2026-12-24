@@ -350,6 +350,17 @@ export const voiceTranscriptSchema = z.object({
   cutOff: z.boolean().optional(),
 });
 
+/** Something the person said could not be written down. The chat says so; it holds none of their words. */
+export const voiceTranscriptMissingSchema = z.object({
+  kind: z.literal('transcript_missing'),
+  callId: realtimeCallIdSchema,
+  userId: z.string().min(1),
+  authentication: voiceCallAuthenticationSchema,
+  conversationId: z.string().min(1),
+  /** The provider writes nothing down in this call, so the chat says it once rather than for every call. */
+  refused: z.boolean(),
+});
+
 /**
  * Record a tool call in the bound conversation, so a spoken turn shows its work
  * the way a typed one does.
@@ -401,6 +412,7 @@ export const voiceToolFinishedSchema = z.object({
 export const voiceBridgeRequestSchema = z.discriminatedUnion('kind', [
   voiceToolDispatchSchema,
   voiceTranscriptSchema,
+  voiceTranscriptMissingSchema,
   voiceToolStartedSchema,
   voiceToolFinishedSchema,
 ]);
@@ -441,6 +453,7 @@ export type VoiceBridgeResponse =
       readonly messageId: string | null;
       readonly rev: number;
     }
+  | { readonly ok: true; readonly kind: 'transcript_missing'; readonly saved: boolean }
   | {
       readonly ok: true;
       readonly kind: 'tool_activity';

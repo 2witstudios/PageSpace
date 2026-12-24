@@ -29,7 +29,7 @@ import {
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
-import { conversations } from '@pagespace/db/schema/conversations';
+import { conversations, MESSAGE_SOURCE_VOICE_UNHEARD } from '@pagespace/db/schema/conversations';
 import { buildPageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { filterToolsForSandboxEnablement } from '@/lib/ai/core/tool-filtering';
 import { getAgentMemoryContext, buildAgentMemorySection } from '@/lib/ai/core/agent-memory';
@@ -37,7 +37,7 @@ import { buildActivePlanPrompt, getActivePlan } from '@/lib/ai/core/plan-binding
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
 import { readMessageText } from '@/lib/ai/core/message-utils';
 import { canPrincipalViewPage, type AuthResult } from '@/lib/auth';
-import { findBuiltinAgentOwner, findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
+import { findBuiltinAgentOwner, findOwnImagoHomeDriveId, loadImagoAgentContext } from '@/lib/ai/core/imago-agent-context';
 import { filterAssistantTools } from '@/lib/ai/chat-pipeline/assistant-surface';
 import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
 import { pageChatRefusal } from '@/lib/ai/core/page-chat-access';
@@ -300,6 +300,7 @@ export const voiceTranscriptDeps: TranscriptPersistenceDeps = {
       ...args,
       beforeSave: activeConversationGuard(args.conversationId),
     }),
+  hasUnheardNote: (conversationId) => messageRepository.hasMessageFrom(conversationId, MESSAGE_SOURCE_VOICE_UNHEARD),
   newMessageId: () => createId(),
   logger: loggers.ai,
 };
@@ -347,10 +348,10 @@ export const voiceToolDispatchDeps = async (
   const allowlist: ToolAllowlist = assistant?.enabledTools ?? null;
   // Fail CLOSED on a page that cannot be read: an agent whose row is gone is
   // not an agent whose sandbox access we can vouch for.
-  const [page, homeDriveId] = assistant
-    ? await Promise.all([loadAgentPage(assistant.agentPageId), findOwnImagoHomeDriveId(userId, assistant.agentPageId)])
+  const [page, imago] = assistant
+    ? await Promise.all([loadAgentPage(assistant.agentPageId), loadImagoAgentContext({ userId, agentPageId: assistant.agentPageId })])
     : [undefined, null];
-  const agent = page && homeDriveId !== null ? asImago(page) : page;
+  const agent = page && imago ? asImago(page) : page;
   const sandboxEnabled = assistant ? (agent?.sandboxEnabled ?? false) : true;
   // Skills fail closed the same way: an unreadable agent may load none.
   const skills = assistant ? (agent?.skills ?? NO_SKILLS) : FULL_SKILL_ACCESS;
@@ -361,7 +362,7 @@ export const voiceToolDispatchDeps = async (
   );
   return {
     tools: exposure.tools,
-    ...(homeDriveId === null ? {} : { isOwnerImago: true }),
+    ...(imago ? { isOwnerImago: true, excludedDriveIds: imago.excludedDriveIds } : {}),
     ...(assistant
       ? { skillAccess: { settings: skills, availableTools: exposure.allowedToolNames } }
       : {}),

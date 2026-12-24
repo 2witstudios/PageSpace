@@ -8,7 +8,10 @@ import {
   parseEvent,
   RESPONSE_CREATE,
   trackUnfinishedTranscripts,
-  abandonedTranscript,
+  buildTranscriptionUpdate,
+  extractErrorCodeFor,
+  extractTranscriptionUsage,
+  transcriptRoleOf,
   type UnfinishedTranscripts,
 } from '../voice-events';
 
@@ -312,12 +315,44 @@ describe('trackUnfinishedTranscripts', () => {
   it('given a turn whose transcript failed, should hand over what was heard of it and forget it', () => {
     const failed = { type: 'conversation.item.input_audio_transcription.failed', item_id: 'u' };
     const unfinished = [said('conversation.item.input_audio_transcription.delta', 'u', 'where')].reduce(trackUnfinishedTranscripts, new Map() as UnfinishedTranscripts);
-    expect(abandonedTranscript(unfinished, failed)).toEqual({ role: 'user', text: 'where' });
-    expect(abandonedTranscript(unfinished, { ...failed, item_id: 'other' })).toBeUndefined();
     expect(trackUnfinishedTranscripts(unfinished, failed).size).toBe(0);
   });
 
   it('given any other event, should change nothing', () => {
     expect(track(undefined, 'text', { type: 'response.done' }, { type: 'response.output_audio_transcript.delta', item_id: 'a' })).toEqual([]);
+  });
+});
+
+describe('transcription events', () => {
+  const completed = (usage: unknown, item_id: unknown = 'u') => ({ type: 'conversation.item.input_audio_transcription.completed', item_id, transcript: 'Hi', usage });
+
+  it.each([
+    ['seconds of audio', completed({ type: 'duration', seconds: 3 }), { itemId: 'u', seconds: 3 }],
+    ['tokens, which are not a duration', completed({ type: 'tokens', total_tokens: 4, seconds: 9 }), { itemId: 'u', seconds: undefined }],
+    ['a negative duration', completed({ type: 'duration', seconds: -1 }), { itemId: 'u', seconds: undefined }],
+    ['no item and no usage', completed(undefined, 7), { itemId: undefined, seconds: undefined }],
+    ['another event', { type: 'response.done', usage: { type: 'duration', seconds: 3 } }, undefined],
+  ])('given %s, should read only what was reported', (_label, event, usage) => {
+    expect(extractTranscriptionUsage(event)).toEqual(usage);
+  });
+
+  it('given an error, should give its code only when it answers our own event', () => {
+    const { event_id } = buildTranscriptionUpdate('mine', 'm') as { event_id: string };
+    const error = (fields: object) => ({ type: 'error', error: { event_id, ...fields } });
+    expect(extractErrorCodeFor(error({ code: 'invalid_model', type: 'x' }), 'mine')).toBe('invalid_model');
+    expect(extractErrorCodeFor(error({ code: null, type: 'invalid_request_error' }), 'mine')).toBe('invalid_request_error');
+    expect(extractErrorCodeFor(error({}), 'mine')).toBe('unknown');
+    expect(extractErrorCodeFor(error({ code: 'x' }), 'other')).toBeUndefined();
+    expect(extractErrorCodeFor({ type: 'error' }, 'mine')).toBeUndefined();
+  });
+
+  it('should tell whose words an event carries and whether more will come', () => {
+    expect([
+      'conversation.item.input_audio_transcription.delta', 'conversation.item.input_audio_transcription.completed', 'conversation.item.input_audio_transcription.failed',
+      'response.output_audio_transcript.delta', 'response.audio_transcript.done', 'response.done',
+    ].map((type) => transcriptRoleOf({ type }))).toEqual([
+      { role: 'user', phase: 'growing' }, { role: 'user', phase: 'finished' }, { role: 'user', phase: 'failed' },
+      { role: 'assistant', phase: 'growing' }, { role: 'assistant', phase: 'finished' }, undefined,
+    ]);
   });
 });

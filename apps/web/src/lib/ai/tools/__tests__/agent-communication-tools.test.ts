@@ -1,3 +1,6 @@
+import { dispatchRealtimeToolCall } from '@/lib/ai/realtime/tool-dispatch';
+import type { ToolSet } from 'ai';
+import { z } from 'zod';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock database and dependencies
@@ -696,6 +699,34 @@ describe('agent-communication-tools', () => {
             }),
           })
         );
+      });
+
+      it('given a call with the caller’s own Imago, should name the drive and page they stand on, but neither when they keep Imago out of that drive', async () => {
+        const locationContext = {
+          currentPage: { id: 'page-1', title: 'Secret plan', type: 'DOCUMENT', path: '/secret-plan' },
+          currentDrive: { id: 'drive-1', name: 'Private drive', slug: 'private-drive' },
+          breadcrumbs: ['Private drive', 'Secret plan'],
+        };
+        // What a call hands its tools, given to the engine that consults another agent.
+        const promptFor = async (excluded: string[]) => {
+          vi.mocked(generateText).mockClear();
+          const consult = {
+            inputSchema: z.object({}),
+            execute: (_args: unknown, options: { experimental_context: ToolExecutionContext }) =>
+              executeAskAgent({ agentPath: '/test/agent', agentId: 'agent-1', question: 'Test question' }, { toolCallId: '1', messages: [], experimental_context: options.experimental_context }),
+          } as unknown as ToolSet[string];
+          await dispatchRealtimeToolCall(
+            { tools: { consult }, isOwnerImago: true, excludedDriveIds: new Set(excluded), logger: { warn: vi.fn(), error: vi.fn() } },
+            { callId: 'rtc_1', userId: 'user-123', authentication: null, name: 'consult', argumentsJson: '{}', locationContext },
+            'gpt-realtime-2.1',
+          );
+          return JSON.stringify(vi.mocked(generateText).mock.calls.map(([sent]) => sent));
+        };
+        const named = /Private drive|Secret plan|private-drive|secret-plan|drive-1/;
+        expect(await promptFor(['another-drive'])).toMatch(named);
+        const kept = await promptFor(['drive-1']);
+        expect(kept).toContain('You are being consulted');
+        expect(kept).not.toMatch(named);
       });
 
       it('should append current agent to agentChain', async () => {

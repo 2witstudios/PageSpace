@@ -17,6 +17,7 @@ import {
 import { findBlockedUploads } from '@pagespace/lib/content-safety/upload-gate';
 import { findBlockedHashes } from '@pagespace/lib/content-safety/blocklist';
 import { capToolOutput } from '@pagespace/lib/ai/tool-output-cap';
+import { VOICE_UNHEARD_MESSAGE_SOURCE } from '@/lib/ai/realtime/message-source';
 import { PERSISTED_TOOL_OUTPUT_MAX_CHARS } from '@/lib/ai/core/persisted-tool-output';
 
 /** Parse a `data:<mediaType>;base64,<data>` URL into its raw bytes and media type. */
@@ -759,16 +760,19 @@ export async function convertGlobalAssistantMessageToUIMessage(dbMessage: Global
   } as ExtendedUIMessage;
 }
 
+const isUnheardNote = (message: UIMessage): boolean => (message as ExtendedUIMessage).source === VOICE_UNHEARD_MESSAGE_SOURCE;
+
 /**
  * Sanitize messages before passing to convertToModelMessages
  * - Drops system-role messages: the authoritative system prompt is always supplied via the
  *   `system:` option at every call site, so a system-role message in the array is never needed
  *   and trips the AI SDK's prompt-injection warning ("System messages in the prompt or messages
  *   fields can be a security risk..."), which floods logs inside agent retry loops.
+ * - Drops the line that says a call could not be written down: it is for the reader, and nobody said it.
  * - Filters out tool parts without results to prevent "input-available" state errors.
  */
 export function sanitizeMessagesForModel(msgs: UIMessage[]): UIMessage[] {
-  return msgs.filter(message => message.role !== 'system').map(message => ({
+  return msgs.filter(message => message.role !== 'system' && !isUnheardNote(message)).map(message => ({
     ...message,
     parts: message.parts?.filter(part => {
       // Keep text parts

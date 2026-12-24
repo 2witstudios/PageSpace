@@ -362,3 +362,11 @@ describe('REALTIME_RATES env overrides', () => {
     expect(overridden['gpt-realtime'].input.text).toBe(0);
   });
 });
+
+describe('call transcription', () => {
+  it('costs $0.0045 per minute of audio, to the reported second', async () => {
+    const { calculateCallTranscriptionCostDollars: cost, CALL_TRANSCRIPTION_USD_PER_MINUTE, CALL_TRANSCRIPTION_MODEL } = await import('../voice-pricing');
+    expect([CALL_TRANSCRIPTION_MODEL, CALL_TRANSCRIPTION_USD_PER_MINUTE]).toEqual(['gpt-transcribe', 0.0045]);
+    expect([60, 3, 0, -5, Number.NaN].map((seconds) => cost(seconds))).toEqual([0.0045, 0.000225, 0, 0, 0]);
+  });
+});

@@ -172,6 +172,62 @@ describe('startCallMeter — the opening hold', () => {
   });
 });
 
+describe('startCallMeter — transcription', () => {
+  const inDrive = { kind: 'drive', driveId: 'd1', chosen: 'drive_wallet' } as const;
+  const onWallet = () => {
+    let holds = 0;
+    return vi.fn(async () => ({ allowed: true, reason: 'ok' as const, holdId: `hold-${++holds}`, walletId: 'w-drive', spendSource: 'drive_wallet' as const, fallbackFromWalletId: 'w-first' }));
+  };
+  const chargesOf = (track: ReturnType<typeof vi.fn>) => track.mock.calls.map(([charge]) => charge as Record<string, unknown>);
+
+  it('given replies and transcription in one window, should charge both to the call’s wallet as records of their own', async () => {
+    const { options, h } = harness({ spend: inDrive, gate: onWallet() as unknown as CallMeterOptions['gate'] });
+    const meter = await startedMeter(options);
+    meter.record(usage());
+    meter.recordTranscription('u1', 60);
+    meter.recordTranscription('u2', 30);
+    await meter.settle();
+
+    const [reply, transcription] = chargesOf(h.track);
+    expect(reply).toMatchObject({ model: 'gpt-realtime-2.1', walletId: 'w-drive', holdId: 'hold-1' });
+    expect(reply).not.toHaveProperty('fallbackFromWalletId');
+    expect(transcription).toMatchObject({
+      model: 'gpt-transcribe', source: 'voice', provider: 'openai_voice', walletId: 'w-drive', fallbackFromWalletId: 'w-first', conversationId: 'conv1',
+      providerCostDollars: 0.00675, costSource: 'list_price', metadata: { type: 'voice_transcription', audioSeconds: 90 },
+    });
+    expect(transcription).not.toHaveProperty('holdId');
+    expect(meter.billedDollars).toBeCloseTo((reply.providerCostDollars as number) + 0.00675, 8);
+  });
+
+  it('given a repeated event, also in a later window, should charge its audio once', async () => {
+    const { options, h } = harness();
+    const meter = await startedMeter(options);
+    meter.recordTranscription('u1', 3);
+    meter.recordTranscription('u1', 3);
+    await meter.settle();
+    meter.recordTranscription('u1', 3);
+    await meter.settle();
+    expect(chargesOf(h.track).map((charge) => charge.providerCostDollars)).toEqual([0.000225]);
+  });
+
+  it('given only transcription, should settle it on the hold and take a new one', async () => {
+    const { options, h } = harness();
+    const meter = await startedMeter(options);
+    meter.recordTranscription('u1', 3);
+    await meter.settle();
+    expect(chargesOf(h.track)).toEqual([expect.objectContaining({ holdId: 'hold-1' })]);
+    expect(h.gate).toHaveBeenCalledTimes(2);
+  });
+
+  it('given the call ends, should settle what was still open', async () => {
+    const { options, h } = harness();
+    const meter = await startedMeter(options);
+    meter.recordTranscription('u1', 3);
+    await meter.stop('call_ended');
+    expect(chargesOf(h.track)).toHaveLength(1);
+  });
+});
+
 describe('startCallMeter — settling', () => {
   beforeEach(() => vi.clearAllMocks());
 

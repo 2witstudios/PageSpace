@@ -422,3 +422,11 @@ describe('plain-text rows that carry tool columns (no parts envelope)', () => {
     expect(message.parts).toEqual([{ type: 'text', text: 'Here is the list.' }]);
   });
 });
+
+describe('sanitizeMessagesForModel: a call that could not be written down', () => {
+  it('should leave out the line that says so, and keep what was said', () => {
+    const spoken = { id: 'a', role: 'user', source: 'voice', parts: [{ type: 'text', text: 'Hi' }] } as UIMessage;
+    const note = { id: 'b', role: 'assistant', source: 'voice_unheard', parts: [{ type: 'text', text: '' }] } as UIMessage;
+    expect(sanitizeMessagesForModel([spoken, note]).map(({ id }) => id)).toEqual(['a']);
+  });
+});

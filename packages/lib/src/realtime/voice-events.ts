@@ -117,10 +117,15 @@ export const trackUnfinishedTranscripts = (unfinished: UnfinishedTranscripts, ev
   return rest;
 };
 
-/** What was heard of a turn whose transcript will never be finished, once the provider says so. */
-export const abandonedTranscript = (unfinished: UnfinishedTranscripts, event: unknown): TranscriptEntry | undefined => {
-  const record = asRecord(event);
-  return asString(record?.type) === USER_TRANSCRIPT_FAILED_TYPE ? unfinished.get(`user:${asString(record?.item_id) ?? ''}`) : undefined;
+/** Whose transcript an event belongs to, and whether it grows, is finished or will never be. Undefined for other events. */
+export const transcriptRoleOf = (event: unknown): { readonly role: TranscriptEntry['role']; readonly phase: 'growing' | 'finished' | 'failed' } | undefined => {
+  const type = asString(asRecord(event)?.type);
+  if (!type) return undefined;
+  const growing = TRANSCRIPT_DELTA_ROLES.get(type);
+  if (growing) return { role: growing, phase: 'growing' };
+  if (type === USER_TRANSCRIPT_TYPE) return { role: 'user', phase: 'finished' };
+  if (type === USER_TRANSCRIPT_FAILED_TYPE) return { role: 'user', phase: 'failed' };
+  return ASSISTANT_TRANSCRIPT_TYPES.has(type) ? { role: 'assistant', phase: 'finished' } : undefined;
 };
 
 /** What was said, for the on-screen record. */
@@ -164,6 +169,38 @@ export const extractUsage = (event: unknown): RealtimeUsage | undefined => {
   if (!record || record.type !== 'response.done') return undefined;
   const usage = asRecord(asRecord(record.response)?.usage);
   return usage as RealtimeUsage | undefined;
+};
+
+/** The audio one finished transcription was billed for. `seconds` is absent when the event does not say, so nothing is guessed. */
+export type TranscriptionUsage = {
+  readonly itemId: string | undefined;
+  readonly seconds: number | undefined;
+};
+
+export const extractTranscriptionUsage = (event: unknown): TranscriptionUsage | undefined => {
+  const record = asRecord(event);
+  if (!record || record.type !== USER_TRANSCRIPT_TYPE) return undefined;
+  const usage = asRecord(record.usage);
+  const seconds = usage?.type === 'duration' ? usage.seconds : undefined;
+  return {
+    itemId: asString(record.item_id),
+    seconds: typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined,
+  };
+};
+
+/** Asks an accepted session to write down what the person says. It names nothing else, so every other setting stays as it is. */
+export const buildTranscriptionUpdate = (eventId: string, model: string): Record<string, unknown> => ({
+  type: 'session.update',
+  event_id: eventId,
+  session: { type: 'realtime', audio: { input: { transcription: { model } } } },
+});
+
+/** The code of the error that answers the client event `eventId`; `unknown` when it has none, undefined for any other event. */
+export const extractErrorCodeFor = (event: unknown, eventId: string): string | undefined => {
+  const record = asRecord(event);
+  const error = record?.type === 'error' ? asRecord(record.error) : undefined;
+  if (!error || error.event_id !== eventId) return undefined;
+  return asString(error.code) ?? asString(error.type) ?? 'unknown';
 };
 
 /**

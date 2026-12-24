@@ -193,7 +193,8 @@ describe('VoiceNavTrigger — binding to the assistant in view', () => {
       fireEvent.click(screen.getByTestId('voice-nav-trigger'));
     });
     await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
-    expect(toastInfo).not.toHaveBeenCalled();
+    expect(toastInfo.mock.calls).toEqual([['This call is written down in the chat.']]);
+    toastInfo.mockClear();
 
     act(() => useAssistantSettingsStore.setState({ webSearchEnabled: true }));
     expect(toastInfo).toHaveBeenLastCalledWith(expect.stringContaining('from your next call'), { id: 'voice-call-switches' });

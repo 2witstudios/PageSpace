@@ -105,6 +105,11 @@ describe('aggregateUsageBreakdown', () => {
     expect(r.byFeature.map((f) => f.source)).toEqual(['chat', 'pulse']);
   });
 
+  it('names the writing down of a call in words', () => {
+    const r = aggregateUsageBreakdown([row({ source: 'voice', model: 'gpt-transcribe', provider: 'openai_voice', chargeMillicents: 1_000 })], PERIOD);
+    expect(r.byModel.map((m) => m.model)).toEqual(['Voice call transcription']);
+  });
+
   it('computes integer-ish share percentages that never divide by zero', () => {
     const r = aggregateUsageBreakdown(
       [row({ source: 'chat', chargeMillicents: 30_000 }), row({ source: 'voice', chargeMillicents: 10_000 })],

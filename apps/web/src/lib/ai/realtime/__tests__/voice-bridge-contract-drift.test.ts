@@ -165,7 +165,7 @@ describe('every request kind is handled', () => {
 
   it('should know exactly which kinds exist', () => {
     // Fails when a member is added, which is the prompt to handle it below.
-    expect(kinds.sort()).toEqual(['tool', 'tool_finished', 'tool_started', 'transcript']);
+    expect(kinds.sort()).toEqual(['tool', 'tool_finished', 'tool_started', 'transcript', 'transcript_missing']);
   });
 
   it('should route every one of them without falling through to the transcript write', async () => {
@@ -182,6 +182,7 @@ describe('every request kind is handled', () => {
       canAccess: vi.fn(async () => true),
       saveGlobalMessage: vi.fn(async () => ({ saved: true, rev: 1 })),
       savePageMessage: vi.fn(async () => ({ saved: true, rev: 1 })),
+      hasUnheardNote: vi.fn(async () => false),
       newMessageId: vi.fn(() => 'm1'),
       logger: { warn: vi.fn() },
     };
@@ -195,6 +196,7 @@ describe('every request kind is handled', () => {
     const bodies: Record<string, unknown> = {
       tool: { ...base, kind: 'tool', name: 'read_page', argumentsJson: '{}' },
       transcript: { ...base, kind: 'transcript', role: 'assistant', text: 'hello' },
+      transcript_missing: { ...base, kind: 'transcript_missing', refused: true },
       tool_started: {
         ...base,
         kind: 'tool_started',

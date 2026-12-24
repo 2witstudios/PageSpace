@@ -251,6 +251,22 @@ describe('attachToCall — readiness', () => {
     });
   });
 
+  it('given a later update is refused, should keep the session and hand the error to its subscribers', async () => {
+    const { socket, factory } = harness();
+    const attached = attachToCall({ callId: CALL_ID, secret: SECRET, userId: 'u1', tools: TOOLS, socketFactory: factory });
+    socket.open();
+    socket.receive({ type: 'session.updated' });
+    const session = await attached;
+    const seen: unknown[] = [];
+    session.subscribe((event) => seen.push(event));
+    session.send({ type: 'session.update', event_id: 'second' });
+    socket.receive({ type: 'error', error: { event_id: 'second', code: 'invalid_model' } });
+
+    expect(session.ended).toBe(false);
+    expect(socket.closed).toBe(false);
+    expect(seen).toEqual([{ type: 'error', error: { event_id: 'second', code: 'invalid_model' } }]);
+  });
+
   it('given the socket closes before ready, should name the ephemeral-secret cause', async () => {
     const h = harness();
     const promise = attachToCall({

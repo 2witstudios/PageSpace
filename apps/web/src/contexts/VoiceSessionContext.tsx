@@ -362,6 +362,8 @@ export function VoiceSessionProvider({
       setAttached(result.connection.attached);
       setLocalStream(result.connection.microphone);
       dispatch({ type: 'connected' });
+      // Said once per call: a chained call is the same one to the person, and a detached one saves nothing.
+      if (!options.chained && result.connection.attached) toast.info('This call is written down in the chat.');
       // SPEND-4: the call moved to another source under the drive's rule; never silently.
       const fallbackText = spendFallbackNoticeText(result.connection.spendFallback);
       if (fallbackText) toast.info(fallbackText);

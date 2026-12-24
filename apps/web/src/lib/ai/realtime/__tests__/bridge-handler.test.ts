@@ -26,7 +26,8 @@ const transcriptDeps = (
   canAccess: vi.fn(async () => true),
   saveGlobalMessage: vi.fn(async () => ({ saved: true, rev: 4 })),
   savePageMessage: vi.fn(async () => ({ saved: true, rev: 4 })),
-  newMessageId: () => 'msg-1',
+  hasUnheardNote: async () => false,
+    newMessageId: () => 'msg-1',
   logger: { warn: vi.fn() },
   ...over,
 });

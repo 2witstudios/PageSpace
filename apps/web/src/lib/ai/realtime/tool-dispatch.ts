@@ -283,6 +283,8 @@ export type RealtimeToolDispatchDeps = {
   readonly skillAccess?: ToolExecutionContext['skillAccess'];
   /** The call is with the caller's own Imago: its accounts and skills are the ones it has in typing. */
   readonly isOwnerImago?: boolean;
+  /** The drives the caller keeps that Imago out of: where they stand in one is not told to its tools, as in typing. */
+  readonly excludedDriveIds?: ReadonlySet<string>;
   readonly logger: {
     readonly warn: (message: string, meta?: Record<string, unknown>) => void;
     readonly error: (message: string, error: Error, meta?: Record<string, unknown>) => void;
@@ -436,8 +438,10 @@ export const dispatchRealtimeToolCall = async (
     );
   }
 
+  const standingIn = request.locationContext?.currentDrive?.id;
   const context: ToolExecutionContext = {
     ...buildVoiceToolContext(request, model),
+    ...(standingIn && deps.excludedDriveIds?.has(standingIn) ? { locationContext: undefined } : {}),
     ...(deps.skillAccess ? { skillAccess: deps.skillAccess } : {}),
     ...(deps.isOwnerImago ? { isOwnerImagoTurn: true } : {}),
   };

@@ -14,3 +14,6 @@
  * state.
  */
 export const VOICE_MESSAGE_SOURCE = 'voice';
+
+/** `messages.source` of the line that says something said on a call could not be written down; the same copy, the same guard. */
+export const VOICE_UNHEARD_MESSAGE_SOURCE = 'voice_unheard';

@@ -17,6 +17,7 @@ import { CommandExecutionIndicator } from '@/imago/retained/components/messages/
 import { ImageMessageContent } from './ImageMessageContent';
 import { isSpokenTurn } from './SpokenTurnGlyph';
 import { WakeupTurnCard, isWakeupTurn } from './WakeupTurnCard';
+import { UnheardTurnNote, isUnheardTurn } from './UnheardTurnNote';
 
 interface CompactMessageRendererProps {
   message: ConversationMessage;
@@ -150,6 +151,7 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
   if (isWakeupTurn(message)) {
     return <WakeupTurnCard message={message} compact />;
   }
+  if (isUnheardTurn(message)) return <UnheardTurnNote messageId={message.id} />;
 
   // ============================================
   // Render standard messages

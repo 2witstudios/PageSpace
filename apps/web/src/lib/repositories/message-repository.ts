@@ -757,6 +757,16 @@ async function withScreenedAttachments<
 // ---------------------------------------------------------------------------
 
 export const messageRepository = {
+  /** Whether the chat ever held a row of this source, removed ones included. */
+  async hasMessageFrom(conversationId: string, source: string): Promise<boolean> {
+    const [row] = await db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.conversationId, conversationId), eq(messages.source, source)))
+      .limit(1);
+    return row !== undefined;
+  },
+
   /**
    * Durable save (insert or terminal upsert) of a page-agent chat message.
    * Absorbs every former `saveMessageToDatabase` call site.

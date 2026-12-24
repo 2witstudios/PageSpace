@@ -30,7 +30,7 @@
 import { conversationPageId } from '@pagespace/lib/billing/conversation-session';
 import type { UIMessage } from 'ai';
 import type { ToolCall, ToolResult } from '../core/message-utils';
-import { MESSAGE_SOURCE_VOICE } from '@pagespace/db/schema/conversations';
+import { MESSAGE_SOURCE_VOICE, MESSAGE_SOURCE_VOICE_UNHEARD } from '@pagespace/db/schema/conversations';
 
 /** The conversation facts this module needs. A `conversations` row satisfies it. */
 export type TranscriptConversation = {
@@ -54,6 +54,8 @@ export type TranscriptRequest = {
   readonly text: string;
   /** The call ended in the middle of it. */
   readonly cutOff?: boolean;
+  /** There are no words: the row marks where some could not be written down. */
+  readonly unheard?: boolean;
 };
 
 /**
@@ -83,7 +85,8 @@ export type TranscriptWriteResult = {
     | 'history_deleted'
     | 'unsupported_conversation_type'
     | 'blank'
-    | 'create_failed';
+    | 'create_failed'
+    | 'already_noted';
 };
 
 type SaveArgs = {
@@ -127,6 +130,8 @@ export type TranscriptPersistenceDeps = {
       readonly sourceAgentId: string | null;
     },
   ) => Promise<{ saved: boolean; rev: number }>;
+  /** Whether the chat already says that a call could not be written down. */
+  readonly hasUnheardNote: (conversationId: string) => Promise<boolean>;
   readonly newMessageId: () => string;
   readonly logger: {
     readonly warn: (message: string, meta?: Record<string, unknown>) => void;
@@ -136,6 +141,8 @@ export type TranscriptPersistenceDeps = {
 /** Only a reply is marked, as in typing: a person's own words are not. */
 const cutOffStatus = ({ cutOff, role }: TranscriptRequest): { status?: 'interrupted' } =>
   cutOff && role === 'assistant' ? { status: 'interrupted' } : {};
+
+const sourceOf = ({ unheard }: TranscriptRequest): string => (unheard ? MESSAGE_SOURCE_VOICE_UNHEARD : MESSAGE_SOURCE_VOICE);
 
 const NOTHING: TranscriptWriteResult = { saved: false, messageId: null, rev: 0 };
 
@@ -167,7 +174,7 @@ export const persistVoiceTranscript = async (
   structured?: StructuredPayload,
 ): Promise<TranscriptWriteResult> => {
   const content = request.text.trim();
-  if (content.length === 0 && structured === undefined) {
+  if (content.length === 0 && structured === undefined && request.unheard !== true) {
     // A blank transcript is a real event — the model heard breath, or the
     // transcriber returned nothing — and an empty message row is worse than
     // no row: it renders as a turn that said nothing.
@@ -225,7 +232,7 @@ export const persistVoiceTranscript = async (
       conversationId: request.conversationId,
       role: request.role,
       content,
-      source: MESSAGE_SOURCE_VOICE,
+      source: sourceOf(request),
       ...cutOffStatus(request),
       ...structuredColumns(structured),
       pageId,
@@ -242,6 +249,21 @@ export const persistVoiceTranscript = async (
     type: existing.type,
   });
   return { ...NOTHING, skipped: 'unsupported_conversation_type' };
+};
+
+/**
+ * Marks where something the person said could not be written down.
+ *
+ * Saved under the same access rules as the words would have been. When the provider refused to write anything down,
+ * every call would add the same line, so a chat that already has one gets no more.
+ */
+export const persistVoiceUnheard = async (
+  deps: TranscriptPersistenceDeps,
+  { refused, ...request }: Omit<TranscriptRequest, 'role' | 'text' | 'cutOff' | 'unheard'> & { readonly refused: boolean },
+): Promise<TranscriptWriteResult> => {
+  if (refused && (await deps.hasUnheardNote(request.conversationId))) return { ...NOTHING, skipped: 'already_noted' };
+  // Not the person's role: the row is ours, and nothing in it was said by them.
+  return persistVoiceTranscript(deps, { ...request, role: 'assistant', text: '', unheard: true });
 };
 
 /**
@@ -274,7 +296,7 @@ const writeGlobal = async (
     conversationId: request.conversationId,
     role: request.role,
     content,
-    source: MESSAGE_SOURCE_VOICE,
+    source: sourceOf(request),
     ...cutOffStatus(request),
     ...structuredColumns(structured),
     // The conversation's OWNER, not the speaker: they are the same person on

@@ -37,7 +37,7 @@
  */
 
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
-import { PERSONAL_SPEND, resolvedSpend, type SpendTarget } from '@pagespace/lib/billing/spend-target';
+import { PERSONAL_SPEND, resolvedSpend, spendFallbackFromWalletId, type SpendTarget } from '@pagespace/lib/billing/spend-target';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { spendFallbackNotice, type SpendFallbackNotice } from '@pagespace/lib/billing/spend-fallback';
 import {
@@ -48,6 +48,8 @@ import {
 } from '@pagespace/lib/billing/credit-pricing';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import {
+  CALL_TRANSCRIPTION_MODEL,
+  calculateCallTranscriptionCostDollars,
   calculateRealtimeCostDollars,
   type RealtimeUsage,
 } from '@pagespace/lib/monitoring/voice-pricing';
@@ -77,6 +79,8 @@ export type MeterStopReason =
 export type CallMeter = {
   /** Fold one response's usage into the running total. */
   record(usage: RealtimeUsage | undefined): void;
+  /** Add the audio of one finished transcription, once per item however often its event arrives. */
+  recordTranscription(itemId: string, seconds: number): void;
   /** Note conversational activity, restarting the idle countdown. */
   touch(): void;
   /** Flush and re-hold now. Exposed for the timer and for tests. */
@@ -176,18 +180,50 @@ export const startCallMeter = async (
   }
 
   let holdId = opening.holdId;
-  // The wallet the current hold was placed on (WAL-5), settled against with it.
+  // The wallet the latest hold was placed on (WAL-5), settled against with it. It outlives that hold: what arrives
+  // after the next one was refused, while the call ends, is charged to the same wallet.
   let walletId = opening.walletId;
   // Later windows name the source the opening hold resolved, so a call never switches
   // wallets part-way through (SPEND-4).
   const windowSpend = resolvedSpend(spend, opening.spendSource, opening.fallbackFromWalletId);
+  const fallbackFromWalletId = spendFallbackFromWalletId(windowSpend);
   let pending: RealtimeUsage | undefined;
+  let pendingTranscriptionSeconds = 0;
+  const transcribedItems = new Set<string>();
   let billedDollars = 0;
   let stopped = false;
   let settling: Promise<void> = Promise.resolve();
 
   const startedAt = nowFn();
   let lastActivityAt = startedAt;
+
+  type Charge = Pick<Parameters<typeof track>[0], 'model' | 'inputTokens' | 'outputTokens' | 'cachedInputTokens' | 'metadata'> & { readonly costDollars: number };
+
+  /** The window's reply tokens and its transcription, which the provider bills apart and the usage record names apart. */
+  const windowCharges = (usage: RealtimeUsage | undefined, transcriptionSeconds: number): Charge[] => [
+    ...(usage && !isUsageEmpty(usage)
+      ? [{
+          model,
+          costDollars: calculateRealtimeCostDollars(model, usage),
+          inputTokens: usage.input_tokens ?? 0,
+          outputTokens: usage.output_tokens ?? 0,
+          cachedInputTokens: usage.input_token_details?.cached_tokens ?? 0,
+          metadata: {
+            type: 'voice_realtime',
+            callId,
+            audioInputTokens: usage.input_token_details?.audio_tokens ?? 0,
+            audioOutputTokens: usage.output_token_details?.audio_tokens ?? 0,
+          },
+        }]
+      : []),
+    ...(transcriptionSeconds > 0
+      ? [{
+          model: CALL_TRANSCRIPTION_MODEL,
+          costDollars: calculateCallTranscriptionCostDollars(transcriptionSeconds),
+          metadata: { type: 'voice_transcription', callId, audioSeconds: transcriptionSeconds },
+        }]
+      : []),
+  ];
 
   /**
    * Flush the pending window.
@@ -199,53 +235,47 @@ export const startCallMeter = async (
    * the honest response is to stop talking rather than keep spending.
    */
   const flush = async (): Promise<void> => {
-    if (stopped && pending === undefined) return;
+    if (stopped && pending === undefined && pendingTranscriptionSeconds === 0) return;
 
     const usage = pending;
+    const transcriptionSeconds = pendingTranscriptionSeconds;
     pending = undefined;
+    pendingTranscriptionSeconds = 0;
 
-    if (usage && !isUsageEmpty(usage)) {
-      if (hasUnattributedTokens(usage)) {
-        // Priced at zero by design (a token with no modality cannot be priced —
-        // audio input is 8x text input). Reported because a call that bills
-        // nothing is otherwise indistinguishable from a quiet one.
-        loggers.realtime.warn(
-          'Realtime voice usage reported tokens with no modality attached; that portion bills $0',
-          { callId, userId, model },
-        );
-      }
+    if (usage && !isUsageEmpty(usage) && hasUnattributedTokens(usage)) {
+      // Priced at zero by design (a token with no modality cannot be priced —
+      // audio input is 8x text input). Reported because a call that bills
+      // nothing is otherwise indistinguishable from a quiet one.
+      loggers.realtime.warn(
+        'Realtime voice usage reported tokens with no modality attached; that portion bills $0',
+        { callId, userId, model },
+      );
+    }
 
-      const costDollars = calculateRealtimeCostDollars(model, usage);
+    for (const { costDollars, ...charge } of windowCharges(usage, transcriptionSeconds)) {
       billedDollars += costDollars;
+      // The window has one hold. Its first charge takes it; a second one names the same wallet, and what the
+      // hold would have said about a fallback.
       const settledHoldId = holdId;
-      const settledWalletId = walletId;
       holdId = undefined;
-      walletId = undefined;
 
       try {
         const settle = await track({
           userId,
           provider: 'openai_voice',
-          model,
           source: 'voice',
+          ...charge,
           providerCostDollars: costDollars,
           duration: nowFn() - startedAt,
           success: true,
-          ...(settledHoldId === undefined ? {} : { holdId: settledHoldId }),
-          ...(settledWalletId === undefined ? {} : { walletId: settledWalletId }),
+          ...(settledHoldId === undefined
+            ? fallbackFromWalletId ? { fallbackFromWalletId } : {}
+            : { holdId: settledHoldId }),
+          ...(walletId === undefined ? {} : { walletId }),
           ...(conversationId === undefined ? {} : { conversationId }),
-          inputTokens: usage.input_tokens ?? 0,
-          outputTokens: usage.output_tokens ?? 0,
-          cachedInputTokens: usage.input_token_details?.cached_tokens ?? 0,
           // Deterministic: the exact quantity OpenAI reported, times the
           // published rate. Not a live provider figure and not a token guess.
           costSource: 'list_price',
-          metadata: {
-            type: 'voice_realtime',
-            callId,
-            audioInputTokens: usage.input_token_details?.audio_tokens ?? 0,
-            audioOutputTokens: usage.output_token_details?.audio_tokens ?? 0,
-          },
         });
         // A settle that RESOLVED WITHOUT PERSISTING is the failure this catch was
         // written for but could never see: no `ai_usage_logs` row exists, so nothing
@@ -334,6 +364,11 @@ export const startCallMeter = async (
       if (stopped || usage === undefined) return;
       pending = addUsage(pending, usage);
       lastActivityAt = nowFn();
+    },
+    recordTranscription(itemId, seconds) {
+      if (stopped || transcribedItems.has(itemId)) return;
+      transcribedItems.add(itemId);
+      pendingTranscriptionSeconds += seconds;
     },
     touch() {
       lastActivityAt = nowFn();
