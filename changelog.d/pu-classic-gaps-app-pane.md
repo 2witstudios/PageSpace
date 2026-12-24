@@ -1,0 +1,1 @@
+- **Hosted apps in the new Agents sidebar.** Where app hosting is turned on, an environment shows its published app: publish it, open its address, read its logs, stop, resume or unpublish it. The drive's owner can also start or cancel the always-on plan.

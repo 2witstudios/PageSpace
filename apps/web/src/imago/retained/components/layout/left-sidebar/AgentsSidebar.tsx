@@ -36,7 +36,7 @@ import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
 import { useTouchDevice } from '@/hooks/useTouchDevice';
 import { useDriveStore, type Drive } from '@/hooks/useDrive';
-import { canManageDrive } from '@/imago/retained/hooks/usePermissions';
+import { canManageDrive, isDriveOwner } from '@/imago/retained/hooks/usePermissions';
 import { usePageAgents, type DriveWithAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
 import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
@@ -66,6 +66,7 @@ import { RowMenu, type RowMenuItem } from './RowMenu';
 import { DeleteDriveEnvDialog, DriveEnvNameDialog, EnrollmentCodeDialog, RebuildDriveEnvDialog, type DeleteEnvOutcome } from './DriveEnvDialogs';
 import type { LocalEnvEnrollmentIssue } from '@/components/agents/LocalEnvEnrollment';
 import { DevPreviewAffordance } from '@/imago/retained/components/dev-preview/DevPreviewAffordance';
+import { DriveEnvAppPane } from './DriveEnvAppPane';
 import { envDevPreviewPath } from '@/hooks/dev-preview/useDevPreviewStatus';
 import { useDriveEnvs } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
 import { reportDriveEnvWriteFailure, type DriveEnvWriteOutcome } from '@/hooks/drive-envs/drive-env-writes';
@@ -451,6 +452,11 @@ function SessionList({
     () => new Set(drives.filter((d) => canManageDrive(d)).map((d) => d.id)),
     [drives],
   );
+  // Stricter than managing: only the owner may spend the drive's money on a hosted app.
+  const ownerDriveIds = useMemo(
+    () => new Set(drives.filter((d) => isDriveOwner(d)).map((d) => d.id)),
+    [drives],
+  );
 
   const [createDriveOpen, setCreateDriveOpen] = useState(false);
   const { openSpawn, openSpawnInEnv, openAssistantSpawn, paletteElement } = useSpawnSession(agentDirectory, onChanged);
@@ -567,6 +573,7 @@ function SessionList({
             sessions={group.sessions}
             agentNamesById={agentNamesById}
             canManage={manageableDriveIds.has(group.driveId)}
+            isOwner={ownerDriveIds.has(group.driveId)}
             // Three things switch it off. `canSpawn` is the authentication gate
             // — the same one that nulls the sessions SWR key, because a surface
             // that will not show a signed-out visitor anything has no business
@@ -692,6 +699,7 @@ function DriveGroupRows({
   sessions,
   agentNamesById,
   canManage,
+  isOwner,
   showEnvironments,
   onNewSessionInEnv,
 }: {
@@ -700,6 +708,8 @@ function DriveGroupRows({
   sessions: SessionListEntry[];
   agentNamesById: Map<string, string>;
   canManage: boolean;
+  /** The drive's owner: may buy or cancel a hosted app's always-on plan. */
+  isOwner: boolean;
   showEnvironments: boolean;
   /** Start a session INSIDE one of this drive's environments — the row's own "+". */
   onNewSessionInEnv: (envId: string) => void;
@@ -746,6 +756,7 @@ function DriveGroupRows({
           group={group}
           isMachineOwner={group.enrolled === true && isLocalMachineOwner(viewerId, group)}
           canManage={canManage}
+          isOwner={isOwner}
           agentNamesById={agentNamesById}
           onEnvsChanged={refreshEnvs}
           onNewSession={() => onNewSessionInEnv(group.envId)}
@@ -815,6 +826,7 @@ function DriveEnvRow({
   group,
   isMachineOwner,
   canManage,
+  isOwner,
   agentNamesById,
   onEnvsChanged,
   onNewSession,
@@ -823,6 +835,8 @@ function DriveEnvRow({
   group: EnvGroup<SessionListEntry>;
   isMachineOwner: boolean;
   canManage: boolean;
+  /** The drive's owner: may buy or cancel a hosted app's always-on plan. */
+  isOwner: boolean;
   agentNamesById: Map<string, string>;
   onEnvsChanged: () => void;
   onNewSession: () => void;
@@ -1085,6 +1099,15 @@ function DriveEnvRow({
           sessionId={previewSessionId}
           active={expanded}
           className="ml-4 border-l border-border py-1 pl-3"
+        />
+      )}
+      {!isOrphan && (
+        <DriveEnvAppPane
+          driveId={driveId}
+          envId={group.envId}
+          envName={displayName}
+          canManage={canManage}
+          isOwner={isOwner}
         />
       )}
     </div>
