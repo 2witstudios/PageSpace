@@ -14,7 +14,11 @@ export function currentPersonId(): string | null {
   return stored !== null && stored !== shown ? null : shown;
 }
 
-/** Whether something of this person's may be put back here: false once this page shows someone else. */
+/**
+ * Whether something of this person's may be put back here: false once this page shows someone else. Another browser tab
+ * may have signed someone else in meanwhile. It is kept even so, or closing this tab would lose it: it names its writer,
+ * so nobody else is shown it or sends it.
+ */
 export function mayKeepFor(userId: string | null): boolean {
   const shown = shownPersonId();
   return shown === null || shown === userId;

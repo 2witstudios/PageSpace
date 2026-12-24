@@ -266,6 +266,17 @@ describe('useDocument dirty flag integration', () => {
       });
     };
 
+    it('given no document in the store, saveWithDebounce should not overwrite the page', async () => {
+      const { result } = renderHook(() => useDocument('page-123'));
+
+      await act(async () => {
+        result.current.saveWithDebounce('x', 0);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      });
+
+      expect(fetchWithAuth).not.toHaveBeenCalled();
+    });
+
     it('given a pending conflict, saveWithDebounce should not fire a PATCH', async () => {
       const pageId = 'page-123';
       useDocumentManagerStore.getState().upsertDocument(pageId, 'my text', 'html', 3);
