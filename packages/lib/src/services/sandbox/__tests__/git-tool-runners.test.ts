@@ -6,6 +6,8 @@ import {
   type GitSandboxRunDeps,
 } from '../git-tool-runners';
 import type { SandboxActorContext, SandboxRunDeps } from '../tool-runners';
+import { ASK_PENDING_PREFIX } from '../tool-runners';
+import { LocalEnvGrantDeniedError } from '../sandbox-client/local-env-sandbox-host';
 import type { ComputeCharge } from '../../../billing/compute-charge';
 import type { ExecutableSandbox, SandboxRunResult } from '../sandbox-client/types';
 import { SANDBOX_ROOT } from '../sandbox-paths';
@@ -565,7 +567,7 @@ describe('runGitInSandbox — machine billing (issue #2315: git/gh tools were ne
 
     const result = await runGitInSandbox({ cmd: 'git', args: ['fetch'], ctx: makeCtx(), deps });
 
-    expect(result).toMatchObject({ success: false, reason: 'execution_failed' });
+    expect(result).toMatchObject({ success: false, reason: 'execution_uncertain' });
     expect(trackUsageCalls).toEqual([]);
     expect(releaseHoldCalls).toEqual(['hold-1']);
   });
@@ -575,5 +577,18 @@ describe('runGitInSandbox — machine billing (issue #2315: git/gh tools were ne
     const result = await runGitInSandbox({ cmd: 'git', args: ['status'], ctx: makeCtx(), deps });
     expect(result).toMatchObject({ success: true });
     expect(runCommandCalls).toHaveLength(1);
+  });
+});
+
+describe('runGitInSandbox — a refusal on the person\'s own computer', () => {
+  it('keeps the approval challenge, so the agent can ask instead of reading a dead command', async () => {
+    const { sandbox } = makeSandbox({
+      runCommand: async () => {
+        throw new LocalEnvGrantDeniedError('env-1', `${ASK_PENDING_PREFIX}chal-1`);
+      },
+    });
+    const { deps } = makeDeps({ reconnect: async () => sandbox });
+    const result = await runGitInSandbox({ cmd: 'git', args: ['status'], ctx: makeCtx(), deps });
+    expect(result).toMatchObject({ success: false, reason: 'local_approval_required', challengeId: 'chal-1', envId: 'env-1' });
   });
 });

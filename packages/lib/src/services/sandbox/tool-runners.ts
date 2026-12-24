@@ -922,7 +922,8 @@ function localFailureFor(error: unknown): SandboxToolFailure {
   return fail('execution_uncertain');
 }
 
-function reportOperationFailure(
+/** The one mapping from a thrown command failure to the agent's answer, shared by the bash and git runners. */
+export function reportOperationFailure(
   error: unknown,
   ctx: SandboxActorContext,
   deps: SandboxRunDeps,

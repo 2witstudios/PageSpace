@@ -42,7 +42,7 @@ describe('createAccountRelayResolver', () => {
   it('given a script’s request that waits for approval, should keep its body out of what the script and the chat get', async () => {
     const waiting = {
       ok: false, accountId: 'acct_1', error: 'approval_required', message: '',
-      approval: { accountId: 'acct_1', requestDigest: 'd', stepUp: false, subject: { headline: 'POST', bodyBytes: 7, body: { kind: 'text', type: 'text/plain', text: 'private' } } },
+      approval: { accountId: 'acct_1', requestDigest: 'd', stepUp: false, subject: { headline: 'POST', bodyBytes: 7, body: { kind: 'text', type: 'text/plain', text: 'private' }, mail: { kind: 'message', text: { text: 'private' } } } },
     } as unknown as HttpRequestToolResult;
     const resolved = await createAccountRelayResolver(facts({ send: async () => waiting }))({ ctx, context, accountIds: ['acct_1'] });
     if (!resolved.ok) throw new Error(resolved.reason);

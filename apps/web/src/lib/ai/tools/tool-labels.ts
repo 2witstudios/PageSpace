@@ -86,6 +86,7 @@ export const TOOL_NAME_MAP: Record<string, string> = {
   'ask_user': 'Question',
   'request_env_approval': 'Approval',
   'create_environment': 'New Environment',
+  'switch_environment': 'Switch Environment',
   // Web
   'web_search': 'Web Search',
   'web_fetch': 'Fetch Page',

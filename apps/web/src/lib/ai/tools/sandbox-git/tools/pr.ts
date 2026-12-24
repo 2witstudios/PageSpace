@@ -1,32 +1,31 @@
 /**
- * Declarative rows for the GitHub PR tools (gh pr *). All token exec, cmd 'gh'.
+ * Declarative rows for the GitHub PR tools. gh_pr_create and gh_pr_checkout read
+ * or change a clone, so they run `gh` on a machine; the rest are API-only.
  * Non-empty / at-least-one-field preconditions become single validators wired
  * into both the schema and execute.
  */
 import { z } from 'zod';
-import { defineRow, type GitToolRow } from './types';
-import { cwdField } from './fields';
+import { SANDBOX_MAX_OUTPUT_BYTES } from '@pagespace/lib/services/sandbox/execution-policy';
+import { defineApiRow, defineRow, type GitToolRow } from './types';
+import { cwdField, repoField, withRepo } from './fields';
 import {
-  buildPrCreateArgs,
-  buildPrListArgs,
-  buildPrViewArgs,
-  buildPrDiffArgs,
-  buildPrChecksArgs,
-  buildPrMergeArgs,
-  buildPrCheckoutArgs,
-  buildPrReviewArgs,
-  buildPrReviewCommentArgs,
-  buildPrCommentArgs,
-  buildPrEditArgs,
-  buildPrUpdateBranchArgs,
-  buildPrThreadListArgs,
-  buildPrThreadResolveArgs,
-  buildPrCloseArgs,
-  buildPrReopenArgs,
-  buildPrReadyArgs,
-} from '../core/command-specs/pr';
+  commentOnReview,
+  editPull,
+  listPulls,
+  listThreads,
+  markPullReady,
+  mergePull,
+  pullChecks,
+  pullDiff,
+  resolveThread,
+  reviewPull,
+  setPullState,
+  updatePullBranch,
+  viewPull,
+} from '../api/pulls';
+import { addComment } from '../api/issues';
+import { buildPrCreateArgs, buildPrCheckoutArgs } from '../core/command-specs/pr';
 
-const optionalNumber = z.number().int().positive().optional();
 const requiredNumber = z.number().int().positive();
 
 export const PR_TOOL_ROWS: GitToolRow[] = [
@@ -53,65 +52,60 @@ export const PR_TOOL_ROWS: GitToolRow[] = [
       args: buildPrCreateArgs({ title, body, base, head, draft, labels }),
     }),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_list',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description: 'List pull requests. Requires a connected GitHub account.',
     schema: z
       .object({
+        repo: repoField,
         state: z.enum(['open', 'closed', 'merged', 'all']).optional(),
         limit: z.number().int().positive().max(100).optional(),
-        cwd: cwdField,
       })
       .strict(),
-    buildArgs: ({ state, limit }) => ({ args: buildPrListArgs({ state, limit }) }),
+    validate: withRepo(),
+    run: (gh, input) => listPulls(gh, input),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_view',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description:
-      'View a pull request with CI status, review state, and file change counts. Requires a connected GitHub account.',
-    schema: z.object({ number: optionalNumber, cwd: cwdField }).strict(),
-    buildArgs: ({ number }) => ({ args: buildPrViewArgs(number) }),
+      'View a pull request with CI status, review state, head sha (headRefOid), and file change counts. Requires a connected GitHub account.',
+    schema: z.object({ repo: repoField, number: requiredNumber }).strict(),
+    validate: withRepo(),
+    run: (gh, input) => viewPull(gh, input),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_diff',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description:
       'Get the server-side diff for a pull request. Always merge-base correct, unaffected by local clone depth. Prefer this over git_diff for PR review. Requires a connected GitHub account.',
-    schema: z.object({ number: optionalNumber, cwd: cwdField }).strict(),
-    buildArgs: ({ number }) => ({ args: buildPrDiffArgs(number) }),
+    schema: z.object({ repo: repoField, number: requiredNumber }).strict(),
+    validate: withRepo(),
+    run: (gh, input) => pullDiff(gh, input, SANDBOX_MAX_OUTPUT_BYTES),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_checks',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description:
       'List CI check statuses for a pull request (name, state, link). Each check is PASS/FAIL/PENDING/SKIP. Requires a connected GitHub account.',
-    schema: z.object({ number: optionalNumber, cwd: cwdField }).strict(),
-    buildArgs: ({ number }) => ({ args: buildPrChecksArgs(number) }),
+    schema: z.object({ repo: repoField, number: requiredNumber }).strict(),
+    validate: withRepo(),
+    run: (gh, input) => pullChecks(gh, input),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_merge',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description: 'Merge a pull request. Requires a connected GitHub account.',
     schema: z
       .object({
-        number: optionalNumber,
+        repo: repoField,
+        number: requiredNumber,
         strategy: z.enum(['merge', 'squash', 'rebase']),
-        cwd: cwdField,
       })
       .strict(),
-    buildArgs: ({ number, strategy }) => ({ args: buildPrMergeArgs({ number, strategy }) }),
+    validate: withRepo(),
+    run: (gh, input) => mergePull(gh, input),
   }),
   defineRow({
     key: 'gh_pr_checkout',
@@ -122,32 +116,30 @@ export const PR_TOOL_ROWS: GitToolRow[] = [
     schema: z.object({ number: requiredNumber, cwd: cwdField }).strict(),
     buildArgs: ({ number }) => ({ args: buildPrCheckoutArgs(number) }),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_review',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description:
       'Submit a review on a pull request: approve, request changes, or leave a comment. Requires a connected GitHub account.',
     schema: z
       .object({
+        repo: repoField,
         number: requiredNumber,
         action: z.enum(['approve', 'request_changes', 'comment']),
         body: z.string().optional().describe('Review body / comment text'),
-        cwd: cwdField,
       })
       .strict(),
-    buildArgs: ({ number, action, body }) => ({ args: buildPrReviewArgs({ number, action, body }) }),
+    validate: withRepo(),
+    run: (gh, input) => reviewPull(gh, input),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_review_comment',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description:
-      'Add a review comment on a pull request. For inline comments: provide path, commit_id, and line. For file-level comments: provide path, commit_id, and subject_type "file". For replies: provide in_reply_to (comment ID) and body only. Use head sha from gh_pr_view for commit_id. Requires a connected GitHub account.',
+      'Add a review comment on a pull request. For inline comments: provide path, commit_id, and line. For file-level comments: provide path, commit_id, and subject_type "file". For replies: provide in_reply_to (comment ID) and body only. Use headRefOid from gh_pr_view for commit_id. Requires a connected GitHub account.',
     schema: z
       .object({
+        repo: repoField,
         number: requiredNumber,
         body: z.string().min(1),
         path: z.string().optional(),
@@ -158,10 +150,9 @@ export const PR_TOOL_ROWS: GitToolRow[] = [
         start_side: z.enum(['LEFT', 'RIGHT']).optional(),
         in_reply_to: z.number().int().positive().optional(),
         subject_type: z.enum(['line', 'file']).optional(),
-        cwd: cwdField,
       })
       .strict(),
-    validate: ({ body, path, commit_id, in_reply_to }) => {
+    validate: withRepo(({ body, path, commit_id, in_reply_to }) => {
       if (!body) return { ok: false, error: 'body is required' };
       // A reply needs only in_reply_to + body. Any other review comment attaches
       // to a file, which the GitHub API requires BOTH path and commit_id for —
@@ -176,44 +167,38 @@ export const PR_TOOL_ROWS: GitToolRow[] = [
         }
       }
       return { ok: true };
-    },
-    buildArgs: ({ number, body, path, line, side, commit_id, start_line, start_side, in_reply_to, subject_type }) => ({
-      args: buildPrReviewCommentArgs({ number, body, path, line, side, commit_id, start_line, start_side, in_reply_to, subject_type }),
     }),
+    run: (gh, input) => commentOnReview(gh, input),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_comment',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description:
       'Add a top-level conversation comment on a pull request (not a review). For inline code comments use gh_pr_review_comment; to approve/request changes use gh_pr_review. Requires a connected GitHub account.',
     schema: z
-      .object({ number: requiredNumber, body: z.string().min(1), cwd: cwdField })
+      .object({ repo: repoField, number: requiredNumber, body: z.string().min(1) })
       .strict(),
-    validate: ({ body }) => (body ? { ok: true } : { ok: false, error: 'body is required' }),
-    buildArgs: ({ number, body }) => ({ args: buildPrCommentArgs({ number, body }) }),
+    validate: withRepo(({ body }) => (body ? { ok: true } : { ok: false, error: 'body is required' })),
+    run: (gh, input) => addComment(gh, input),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_edit',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description:
       'Edit a pull request: title, body, base branch, labels, or reviewers. Use to keep the PR description current as follow-up commits land. Requires a connected GitHub account.',
     schema: z
       .object({
+        repo: repoField,
         number: requiredNumber,
         title: z.string().optional(),
         body: z.string().optional(),
         base: z.string().optional().describe('New base branch'),
         add_labels: z.array(z.string()).optional(),
         remove_labels: z.array(z.string()).optional(),
-        add_reviewers: z.array(z.string()).optional().describe('GitHub usernames to request review from'),
-        cwd: cwdField,
+        add_reviewers: z.array(z.string()).optional().describe('GitHub usernames to request review from, or "org/team"'),
       })
       .strict(),
-    validate: ({ title, body, base, add_labels, remove_labels, add_reviewers }) =>
+    validate: withRepo(({ title, body, base, add_labels, remove_labels, add_reviewers }) =>
       title !== undefined ||
       body !== undefined ||
       base !== undefined ||
@@ -221,26 +206,21 @@ export const PR_TOOL_ROWS: GitToolRow[] = [
       !!remove_labels?.length ||
       !!add_reviewers?.length
         ? { ok: true }
-        : { ok: false, error: 'Provide at least one field to edit' },
-    buildArgs: ({ number, title, body, base, add_labels, remove_labels, add_reviewers }) => ({
-      args: buildPrEditArgs({ number, title, body, base, add_labels, remove_labels, add_reviewers }),
-    }),
+        : { ok: false, error: 'Provide at least one field to edit' }),
+    run: (gh, input) => editPull(gh, input),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_update_branch',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description:
       'Update a pull request branch with the latest changes from its base branch (like the "Update branch" button). Requires a connected GitHub account.',
-    schema: z.object({ number: requiredNumber, cwd: cwdField }).strict(),
-    buildArgs: ({ number }) => ({ args: buildPrUpdateBranchArgs(number) }),
+    schema: z.object({ repo: repoField, number: requiredNumber }).strict(),
+    validate: withRepo(),
+    run: (gh, input) => updatePullBranch(gh, input),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_thread_list',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description:
       'List review threads on a pull request with their resolved state and thread IDs. Use the thread id with gh_pr_thread_resolve after addressing feedback. Requires a connected GitHub account.',
     schema: z
@@ -248,58 +228,51 @@ export const PR_TOOL_ROWS: GitToolRow[] = [
         owner: z.string().min(1).describe('Repository owner'),
         repo: z.string().min(1).describe('Repository name'),
         number: requiredNumber,
-        cwd: cwdField,
       })
       .strict(),
-    buildArgs: ({ owner, repo, number }) => ({ args: buildPrThreadListArgs({ owner, repo, number }) }),
+    run: (gh, input) => listThreads(gh, input),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_thread_resolve',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description:
       'Resolve a pull request review thread after its feedback has been addressed. Get thread IDs from gh_pr_thread_list. Requires a connected GitHub account.',
     schema: z
       .object({
         thread_id: z.string().min(1).describe('Review thread node ID from gh_pr_thread_list'),
-        cwd: cwdField,
       })
       .strict(),
     validate: ({ thread_id }) => (thread_id ? { ok: true } : { ok: false, error: 'thread_id is required' }),
-    buildArgs: ({ thread_id }) => ({ args: buildPrThreadResolveArgs(thread_id) }),
+    run: (gh, input) => resolveThread(gh, input.thread_id),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_close',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description: 'Close a pull request with an optional comment. Requires a connected GitHub account.',
     schema: z
       .object({
+        repo: repoField,
         number: requiredNumber,
         comment: z.string().optional().describe('Comment to post when closing'),
-        cwd: cwdField,
       })
       .strict(),
-    buildArgs: ({ number, comment }) => ({ args: buildPrCloseArgs({ number, comment }) }),
+    validate: withRepo(),
+    run: (gh, input) => setPullState(gh, { ...input, state: 'closed' }),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_reopen',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description: 'Reopen a closed pull request. Requires a connected GitHub account.',
-    schema: z.object({ number: requiredNumber, cwd: cwdField }).strict(),
-    buildArgs: ({ number }) => ({ args: buildPrReopenArgs(number) }),
+    schema: z.object({ repo: repoField, number: requiredNumber }).strict(),
+    validate: withRepo(),
+    run: (gh, input) => setPullState(gh, { ...input, state: 'open' }),
   }),
-  defineRow({
+  defineApiRow({
     key: 'gh_pr_ready',
     group: 'pr',
-    cmd: 'gh',
-    exec: 'token',
     description: 'Mark a draft pull request as ready for review. Requires a connected GitHub account.',
-    schema: z.object({ number: requiredNumber, cwd: cwdField }).strict(),
-    buildArgs: ({ number }) => ({ args: buildPrReadyArgs(number) }),
+    schema: z.object({ repo: repoField, number: requiredNumber }).strict(),
+    validate: withRepo(),
+    run: (gh, input) => markPullReady(gh, input),
   }),
 ];
