@@ -25,6 +25,10 @@ interface PullToRefreshProps {
  * Wrapper component that adds pull-to-refresh functionality to scrollable content.
  * Automatically disabled on non-mobile devices.
  *
+ * The wrapper is always there, on the server too, and has no box (`display: contents`) wherever
+ * nothing can be pulled. Adding or dropping it as a phone turns to landscape, or once the touch
+ * screen is known, would remount what is inside: a document's editor, its cursor and its focus.
+ *
  * IMPORTANT: The first child must be a scrollable element (e.g., CustomScrollArea).
  * PullToRefresh will attach its ref and touch handlers to the child.
  */
@@ -38,8 +42,8 @@ export function PullToRefresh({
 }: PullToRefreshProps) {
   const isMobile = useMobile();
   const isTouchDevice = useTouchDevice();
-  const isSupportedDevice = isMobile && isTouchDevice;
-  const isEnabled = isSupportedDevice && !disabled;
+  const canPull = isMobile && isTouchDevice;
+  const isEnabled = canPull && !disabled;
 
   const { pullDistance, isPulling, isRefreshing, hasReachedThreshold, touchHandlers, containerRef } =
     usePullToRefresh({
@@ -55,9 +59,15 @@ export function PullToRefresh({
   const spinnerRotation = isRefreshing ? 0 : (pullDistance / threshold) * 360;
   const spinnerScale = Math.min(0.5 + (pullDistance / threshold) * 0.5, 1);
 
-  // If this isn't a mobile touch device, render children unchanged.
-  if (!isSupportedDevice) {
-    return <>{children}</>;
+  // The child keeps its place in the wrapper below, so it stays mounted either way.
+  if (!canPull) {
+    return (
+      <div style={{ display: 'contents' }}>
+        {null}
+        {children}
+        {null}
+      </div>
+    );
   }
 
   // Clone the child element to add ref and touch handlers
@@ -73,30 +83,26 @@ export function PullToRefresh({
 
   const enhancedChild = React.cloneElement(childElement, {
     ref: containerRef as React.Ref<HTMLElement>,
-    onTouchStart: (e: React.TouchEvent) => {
-      childElement.props.onTouchStart?.(e);
-      if (isEnabled) {
-        touchHandlers.onTouchStart(e);
-      }
-    },
-    onTouchMove: (e: React.TouchEvent) => {
-      childElement.props.onTouchMove?.(e);
-      if (isEnabled) {
-        touchHandlers.onTouchMove(e);
-      }
-    },
-    onTouchEnd: (e: React.TouchEvent) => {
-      childElement.props.onTouchEnd?.(e);
-      if (isEnabled) {
-        void touchHandlers.onTouchEnd();
-      }
-    },
-    onTouchCancel: (e: React.TouchEvent) => {
-      childElement.props.onTouchCancel?.(e);
-      if (isEnabled) {
-        touchHandlers.onTouchCancel();
-      }
-    },
+    ...(isEnabled
+      ? {
+          onTouchStart: (e: React.TouchEvent) => {
+            childElement.props.onTouchStart?.(e);
+            touchHandlers.onTouchStart(e);
+          },
+          onTouchMove: (e: React.TouchEvent) => {
+            childElement.props.onTouchMove?.(e);
+            touchHandlers.onTouchMove(e);
+          },
+          onTouchEnd: (e: React.TouchEvent) => {
+            childElement.props.onTouchEnd?.(e);
+            void touchHandlers.onTouchEnd();
+          },
+          onTouchCancel: (e: React.TouchEvent) => {
+            childElement.props.onTouchCancel?.(e);
+            touchHandlers.onTouchCancel();
+          },
+        }
+      : {}),
     style: {
       ...childElement.props.style,
       // Add visual offset when pulling
