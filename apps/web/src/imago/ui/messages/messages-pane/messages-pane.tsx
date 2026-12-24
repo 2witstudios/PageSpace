@@ -2,7 +2,7 @@
 
 import type { ChannelThread, DirectThread } from '../message-model/message';
 import { withAccountType } from '../message-model/account-type';
-import { useAllChannels, useDirectThreads, useDriveChannels } from '../use-messages/use-messages';
+import { useAllChannels, useDirectThreads, useDriveChannels, useThreadReplyCount } from '../use-messages/use-messages';
 import { withAllDrives, withDmScope } from '../../frame/drives/section-scope';
 import { useDriveNames } from '../../frame/drives/use-drive-names';
 import { channelsByDrive, DIRECT_GROUP, driveGroup } from './message-groups';
@@ -28,17 +28,20 @@ export type MessagesPaneProps = {
 
 const segment = encodeURIComponent;
 
-const channelRow = (thread: ChannelThread, selectedPageId: string | null, driveId: string | null): MessageRowView => ({
+type ReplyCount = ReturnType<typeof useThreadReplyCount>;
+
+const channelRow = (thread: ChannelThread, selectedPageId: string | null, driveId: string | null, replies: ReplyCount): MessageRowView => ({
   id: thread.id,
   kind: 'channel',
   name: thread.name,
   href: withAllDrives(`/${segment(thread.driveId)}/messages/${segment(thread.id)}`, driveId === null),
   avatarUrl: null,
   unreadCount: thread.unreadCount,
+  threadReplies: replies('channel', thread.id),
   selected: thread.id === selectedPageId,
 });
 
-const directRow = (thread: DirectThread, selectedConversationId: string | null, driveId: string | null): MessageRowView => ({
+const directRow = (thread: DirectThread, selectedConversationId: string | null, driveId: string | null, replies: ReplyCount): MessageRowView => ({
   id: thread.id,
   kind: 'dm',
   // The other person's user row can be gone; the row still needs a name.
@@ -48,6 +51,7 @@ const directRow = (thread: DirectThread, selectedConversationId: string | null, 
   ...withAccountType('accountType', thread.accountType),
   otherUserId: thread.otherUserId,
   unreadCount: thread.unreadCount,
+  threadReplies: replies('dm', thread.id),
   selected: thread.id === selectedConversationId,
 });
 
@@ -74,7 +78,8 @@ const groupOf = (
 /** One drive's channels, under a Channels label. */
 function useDriveGroups(driveId: string, selectedPageId: string | null, fold: Fold): readonly MessagesGroupView[] {
   const { channels, error, retry } = useDriveChannels(driveId);
-  const section = sectionOf(channels, error, retry, (thread) => channelRow(thread, selectedPageId, driveId));
+  const replies = useThreadReplyCount();
+  const section = sectionOf(channels, error, retry, (thread) => channelRow(thread, selectedPageId, driveId, replies));
   return [groupOf(driveGroup(driveId), 'Channels', section, channelNotes, fold)];
 }
 
@@ -85,6 +90,7 @@ function useDriveGroups(driveId: string, selectedPageId: string | null, fold: Fo
  */
 function useAllDriveGroups(selectedPageId: string | null, fold: Fold): readonly MessagesGroupView[] {
   const { channels, error, retry } = useAllChannels();
+  const replies = useThreadReplyCount();
   const driveNames = useDriveNames(true);
   const placeholder = (section: MessagesSectionView) => [groupOf('channels', 'Channels', section, channelNotes, fold)];
   if (channels === undefined) return placeholder(error === undefined ? { status: 'loading' } : { status: 'error', retry });
@@ -94,7 +100,7 @@ function useAllDriveGroups(selectedPageId: string | null, fold: Fold): readonly 
     groupOf(
       driveGroup(drive.driveId),
       drive.name,
-      { status: 'ready', rows: drive.channels.map((thread) => channelRow(thread, selectedPageId, null)) },
+      { status: 'ready', rows: drive.channels.map((thread) => channelRow(thread, selectedPageId, null, replies)) },
       channelNotes,
       fold,
     ),
@@ -119,7 +125,8 @@ type SelectionProps = Pick<MessagesPaneProps, 'selectedPageId' | 'selectedConver
 
 function useDirectGroup(selectedConversationId: string | null, fold: Fold, driveId: string | null): MessagesGroupView {
   const { threads, error, retry } = useDirectThreads();
-  const section = sectionOf(threads, error, retry, (thread) => directRow(thread, selectedConversationId, driveId));
+  const replies = useThreadReplyCount();
+  const section = sectionOf(threads, error, retry, (thread) => directRow(thread, selectedConversationId, driveId, replies));
   return groupOf(DIRECT_GROUP, 'Direct messages', section, directNotes, fold);
 }
 

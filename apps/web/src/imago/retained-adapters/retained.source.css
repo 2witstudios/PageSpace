@@ -1193,6 +1193,7 @@ body.keyboard-open {
 @source "../../components/ai/chat/input/AttachmentPreviewStrip.tsx";
 @source "../../components/ai/chat/input/QueueTray.tsx";
 @source "../../components/ai/chat/layouts/HomeSuggestions.tsx";
+@source "../../components/ai/page-agents/AgentDrivesCard.tsx";
 @source "../../components/ai/page-agents/AgentSettingsMenu.tsx";
 @source "../../components/ai/shared/ErrorBoundary.tsx";
 @source "../../components/ai/shared/chat/CompactTodoListMessage.tsx";

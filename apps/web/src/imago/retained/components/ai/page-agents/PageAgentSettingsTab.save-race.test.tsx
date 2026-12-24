@@ -17,7 +17,7 @@ vi.mock('@/lib/ai/shared/hooks/useAgentMembership', () => ({
   useAgentMembership: () => ({ membership: null, membershipUserRole: 'MEMBER', driveRoles: [], updateRole: vi.fn(), isSaving: false }),
 }));
 vi.mock('@/imago/retained/hooks/drive-envs/useDriveEnvs', () => ({ useDriveEnvs: () => ({ envs: [], isLoading: false }) }));
-vi.mock('./AgentDrivesCard', () => ({ AgentDrivesCard: () => null }));
+vi.mock('@/components/ai/page-agents/AgentDrivesCard', () => ({ AgentDrivesCard: () => null }));
 vi.mock('./AgentIntegrationsPanel', () => ({ AgentIntegrationsPanel: () => null }));
 
 type Config = NonNullable<ComponentProps<typeof PageAgentSettingsTab>['config']>;

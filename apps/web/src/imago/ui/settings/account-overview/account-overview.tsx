@@ -11,7 +11,7 @@ import { signOutOfBrowser } from '@/imago/lib/auth/browser-sign-out';
 import { isBillingEnabled } from '@/lib/deployment-mode';
 import { Avatar } from '../../components/avatar/avatar';
 import { DRIVES } from '../../frame/drives/drives';
-import { type NavGroup } from '../settings-nav/settings-nav';
+import { externalLinkProps, type NavGroup } from '../settings-nav/settings-nav';
 import { useAccountNav } from '../settings-nav/settings-nav-pane';
 import { SettingsGroup, SettingsRow, SettingsScreen, SettingsSection } from '../settings-screen/settings-screen';
 import {
@@ -71,7 +71,7 @@ export function AccountOverviewView({ account, glance, groups, signingOut, onSig
         <SettingsSection key={group.label} title={group.label}>
           <SettingsGroup label={group.label}>
             {group.items.map((item) => (
-              <Link key={item.href} href={item.href} className="block hover:bg-tint">
+              <Link key={item.href} href={item.href} {...externalLinkProps(item.href)} className="block hover:bg-tint">
                 <SettingsRow label={item.label} hint={describeAccountRow(item.href)} />
               </Link>
             ))}

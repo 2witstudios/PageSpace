@@ -8,9 +8,10 @@ import { useBillingVisibility, type BillingChannel } from '@/imago/retained/hook
 import { isNativeApp } from '@/lib/capacitor-bridge';
 import { useDriveStore } from '@/hooks/useDrive';
 import { useMyOrganizations } from '@/hooks/useMyOrganizations';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
 import { ListPane } from '../../frame/list-pane/list-pane';
-import { accountNav, activeNavHref, driveSettingsNav, type NavContext, type NavItem } from './settings-nav';
+import { accountNav, activeNavHref, driveSettingsNav, externalLinkProps, type NavContext, type NavItem } from './settings-nav';
 import { useCanClaimAgents } from './use-can-claim-agents';
 import { navGroupLabelClass, navRowClass } from './settings-nav-class';
 
@@ -28,6 +29,7 @@ export const navContext = (billingChannel: BillingChannel = 'none'): NavContext 
   onPrem: isOnPrem(),
   hasOrganizations: false,
   canClaimAgents: false,
+  isPlatformAdmin: false,
 });
 
 /** Membership-based account visibility shares the org realtime cache with the retained surfaces. */
@@ -35,8 +37,9 @@ export function useAccountNav() {
   const { organizations } = useMyOrganizations();
   const { channel } = useBillingVisibility();
   const canClaimAgents = useCanClaimAgents();
+  const { user } = useAuth();
   useOrgRealtime();
-  return accountNav({ ...navContext(channel), hasOrganizations: organizations.length > 0, canClaimAgents });
+  return accountNav({ ...navContext(channel), hasOrganizations: organizations.length > 0, canClaimAgents, isPlatformAdmin: user?.role === 'admin' });
 }
 
 const rows = (items: readonly NavItem[], active: string | null): ReactNode =>
@@ -44,6 +47,7 @@ const rows = (items: readonly NavItem[], active: string | null): ReactNode =>
     <Link
       key={item.href}
       href={item.href}
+      {...externalLinkProps(item.href)}
       prefetch={true}
       className={navRowClass(item.href === active)}
       aria-current={item.href === active ? 'page' : undefined}

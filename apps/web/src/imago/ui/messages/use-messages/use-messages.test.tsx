@@ -7,7 +7,8 @@ import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { fakeRealtime } from '@/imago/ui/test-support/fake-realtime';
 import { fakeWeb, type FakeRoute } from '@/imago/ui/test-support/fake-web';
-import { useDirectThreads, useDriveChannels, useMessages, useUnreadBadges } from './use-messages';
+import { useDirectThreads, useDriveChannels, useMessages, useThreadReplyCount, useUnreadBadges } from './use-messages';
+import { useThreadInboxStore } from '@/stores/useThreadInboxStore';
 import { messagePaths } from '../messages-api/messages-api';
 import { badges, conversation, inboxChannel } from '../message-model/fixtures';
 import type { ChannelThread, DirectThread, InboxItem, SidebarBadges } from '../message-model/message';
@@ -529,6 +530,34 @@ describe('useMessages()', () => {
       should: 'update the unread count once',
       actual: unread(seen.channels),
       expected: ['c1:1'],
+    });
+  });
+});
+
+describe('useThreadReplyCount()', () => {
+  test('replies arriving, then a thread opened', async () => {
+    useThreadInboxStore.setState({ contexts: {} });
+    let count: ReturnType<typeof useThreadReplyCount> = () => -1;
+    const Probe = () => {
+      useUnreadBadges();
+      count = useThreadReplyCount();
+      return null;
+    };
+    const { rt } = mount({ [BADGES]: () => Response.json(badges({ channels: 0 })) }, <Probe />);
+    const reply = (id: string, rootMessageId?: string) => rt.emit('inbox:thread_updated', { operation: 'thread_updated', type: 'channel', id, rootMessageId });
+
+    reply('c1', 'root-1');
+    reply('c1', 'root-1');
+    reply('c1', 'root-2');
+    reply('c1');
+    const arrived = [count('channel', 'c1'), count('channel', 'c2'), count('dm', 'c1')];
+    act(() => useThreadInboxStore.getState().clearRoot({ source: 'channel', contextId: 'c1', rootMessageId: 'root-1' }));
+
+    assert({
+      given: 'two replies in one thread, one in another and one naming no thread, then the first thread opened',
+      should: 'count threads, not replies, for that channel alone, and drop the opened one',
+      actual: [arrived, count('channel', 'c1')],
+      expected: [[2, 0, 0], 1],
     });
   });
 });

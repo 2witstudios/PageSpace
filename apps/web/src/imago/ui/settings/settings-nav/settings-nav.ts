@@ -21,7 +21,16 @@ export type NavContext = {
   readonly hasOrganizations: boolean;
   /** The viewer is a person and this deployment lets AI agents hold accounts (useCanClaimAgents). */
   readonly canClaimAgents: boolean;
+  /** A platform admin (users.role): the Admin Console, a separate app. */
+  readonly isPlatformAdmin: boolean;
 };
+
+/** The admin app's address (apps/admin), as classic's settings page links it. */
+export const ADMIN_CONSOLE_URL = process.env.NEXT_PUBLIC_ADMIN_APP_URL || 'http://localhost:3005';
+
+/** A row that leaves Imago opens beside it, as in classic; the iOS app hands such links to the browser. */
+export const externalLinkProps = (href: string): { readonly target?: '_blank'; readonly rel?: string } =>
+  /^https?:/.test(href) ? { target: '_blank', rel: 'noopener noreferrer' } : {};
 
 type Gated = NavItem & { readonly when?: (ctx: NavContext) => boolean };
 
@@ -131,6 +140,7 @@ export const accountNav = (ctx: NavContext): readonly NavGroup[] =>
       items: keep(
         [
           { label: 'Legal', href: '/account/legal' },
+          { label: 'Admin Console', href: ADMIN_CONSOLE_URL, when: (c) => c.isPlatformAdmin },
         ],
         ctx,
       ),

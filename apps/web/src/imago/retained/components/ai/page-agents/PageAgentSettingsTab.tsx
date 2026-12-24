@@ -16,7 +16,7 @@ import { patch } from '@/lib/auth/auth-fetch';
 import Link from '@/imago/retained-adapters/link';
 import { ProviderModelControls } from '../chat/input/ProviderModelControls';
 import { getRoleColorClasses } from '@/lib/utils';
-import { AgentDrivesCard } from './AgentDrivesCard';
+import { AgentDrivesCard } from '@/components/ai/page-agents/AgentDrivesCard';
 import { isCallableToolKey } from '@pagespace/lib/callable-tools/callable-tool-core';
 import { SANDBOX_TOOL_NAMES } from '@/imago/retained/lib/ai/core/tool-filtering';
 import { useEditingStore } from '@/stores/useEditingStore';

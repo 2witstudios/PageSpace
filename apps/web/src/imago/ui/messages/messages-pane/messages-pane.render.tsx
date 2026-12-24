@@ -18,6 +18,7 @@ import {
   messageItemClass,
   messageNameClass,
   messageRowClass,
+  messageThreadsClass,
   messagesNoteClass,
 } from './messages-pane-class';
 
@@ -34,6 +35,8 @@ export type MessageRowView = {
   /** A DM partner's user id, for Report and Block; null when they are gone. */
   readonly otherUserId?: string | null;
   readonly unreadCount: number;
+  /** Threads in it holding replies the viewer has not opened. */
+  readonly threadReplies?: number;
   /** The thread open as the object. */
   readonly selected: boolean;
 };
@@ -83,22 +86,35 @@ export const directNotes: MessagesGroupNotes = {
 
 /* The list stays calm, as the canvases draw it: a glyph, the name and an
    unread count, with no previews or times. The open thread is being read,
-   so it draws no count; its name still carries it. */
-const renderLink = ({ kind, name, href, avatarUrl, accountType, unreadCount, selected }: MessageRowView): ReactNode => {
+   so it draws no count; its name still carries it. Replies inside a thread
+   have their own quiet count, on the open row too: opening a channel does not
+   open its threads. */
+const renderLink = ({ kind, name, href, avatarUrl, accountType, unreadCount, threadReplies = 0, selected }: MessageRowView): ReactNode => {
   const unread = unreadCount > 0;
+  const spoken = [
+    name,
+    ...(unread ? [`${unreadCount} unread`] : []),
+    ...(threadReplies > 0 ? [`${threadReplies} ${threadReplies === 1 ? 'thread' : 'threads'} with new replies`] : []),
+  ].join(', ');
   return (
     <Link
       href={href}
       prefetch
       className={messageRowClass({ selected, unread })}
       aria-current={selected ? 'page' : undefined}
-      aria-label={unread ? `${name}, ${unreadCount} unread` : name}
+      aria-label={spoken}
     >
       {kind === 'channel'
         ? renderIcon({ name: 'hash', className: messageGlyphClass })
         : renderAvatar({ name, size: 'xs', src: avatarUrl ?? undefined })}
       <span className={messageNameClass}>{name}</span>
       {renderAgentMark({ accountType })}
+      {threadReplies > 0 ? (
+        <span aria-hidden="true" className={messageThreadsClass}>
+          {renderIcon({ name: 'chat', size: 12 })}
+          {threadReplies}
+        </span>
+      ) : null}
       {selected ? null : renderUnreadCount({ count: unreadCount })}
     </Link>
   );

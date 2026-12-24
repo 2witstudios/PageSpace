@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server';
 import { describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { unreadCountClass } from '../../components/unread-count/unread-count-class';
-import { messageGroupToggleClass, messageRowClass, messagesNoteClass } from './messages-pane-class';
+import { messageGroupToggleClass, messageRowClass, messagesNoteClass, messageThreadsClass } from './messages-pane-class';
 
 // next/link is the seam that prefetches: here it shows what it was handed.
 vi.mock('@/imago/routing/link', () => ({
@@ -61,6 +61,17 @@ const html = (overrides: Partial<Props> = {}): string => {
 const linkTo = (markup: string, href: string): string => markup.match(new RegExp(`<a[^>]*href="${href}"[^>]*>`))?.[0] ?? '';
 
 describe('renderMessagesPane()', () => {
+  test('threads with new replies', () => {
+    const label = (row: Row) => linkTo(html({ channels: { status: 'ready', rows: [row] } }), row.href).match(/aria-label="([^"]+)"/)?.[1];
+    const open = html({ channels: { status: 'ready', rows: [{ ...general, selected: true, threadReplies: 3 }] } });
+    assert({
+      given: 'an unread channel with one such thread, a read one with two, one with none, and the open channel with three',
+      should: 'say so in the name after any unread count, and keep the number on the open row',
+      actual: [label({ ...launch, threadReplies: 1 }), label({ ...general, threadReplies: 2 }), label(general), open.includes(`${messageThreadsClass}">`) && open.includes('3</span>')],
+      expected: ['launch, 2 unread, 1 thread with new replies', 'general, 2 threads with new replies', 'general', true],
+    });
+  });
+
   test('two groups', () => {
     const markup = html();
     assert({

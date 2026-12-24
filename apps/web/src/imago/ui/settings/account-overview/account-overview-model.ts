@@ -1,6 +1,6 @@
 import { formatCreditCount } from '@pagespace/lib/billing/money-model';
 import { TIER_PLAN_LIMITS, toSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
-import type { NavGroup } from '../settings-nav/settings-nav';
+import { ADMIN_CONSOLE_URL, type NavGroup } from '../settings-nav/settings-nav';
 
 /** apps/web's account route: the viewer's own name, email and image (GET /api/account). */
 export const ACCOUNT_ME = '/api/account';
@@ -91,6 +91,7 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   '/account/mcp': 'Connect external tools to PageSpace',
   '/account/local-mcp': 'Servers running on this device',
   '/account/local-envs': 'Connect and manage your computers',
+  [ADMIN_CONSOLE_URL]: 'System administration, monitoring and debugging',
   '/account/legal/oss-licenses': 'Privacy Policy, Terms, OSS notices',
 };
 
