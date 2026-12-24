@@ -11,6 +11,7 @@ import { cutReadable, type CutText } from './render-approval-body';
 
 export type MailNote =
   | 'html_differs'
+  | 'other_version'
   | 'repeated_header'
   | 'undecoded_header'
   | 'undecoded_part'
@@ -18,6 +19,8 @@ export type MailNote =
   | 'text_outside_parts'
   | 'other_fields'
   | 'in_thread';
+
+export type MailAttachment = { readonly name: CutText | null; readonly type: CutText; readonly bytes: number | null };
 
 export type ApprovalMail =
   | {
@@ -28,9 +31,9 @@ export type ApprovalMail =
       readonly text: CutText | null;
       /** The HTML version as written, unless it plainly says the same as the text. */
       readonly html: CutText | null;
-      readonly attachments: readonly { readonly name: string | null; readonly type: string; readonly bytes: number | null }[];
+      readonly attachments: readonly MailAttachment[];
       /** Names of headers whose values the card does not show. */
-      readonly otherHeaders: readonly string[];
+      readonly otherHeaders: CutText | null;
       readonly notes: readonly MailNote[];
     }
   /** Sends a draft by its id: the message is not in the request. */
@@ -49,7 +52,9 @@ const CALL = /^(\/upload)?\/gmail\/v1\/users\/[^/]+\/(messages\/send|drafts\/sen
 
 const FIELDS: ReadonlyMap<string, string> = new Map([['from', 'From'], ['to', 'To'], ['cc', 'Cc'], ['bcc', 'Bcc'], ['reply-to', 'Reply-To'], ['subject', 'Subject']]);
 /** Say nothing a person needs to approve. */
-const PLUMBING: ReadonlySet<string> = new Set(['mime-version', 'content-type', 'content-transfer-encoding', 'content-disposition', 'date', 'message-id', 'in-reply-to', 'references']);
+const PLUMBING: ReadonlySet<string> = new Set(['mime-version', 'content-type', 'content-transfer-encoding', 'content-disposition', 'content-id', 'message-id']);
+/** Join the email to a conversation, whatever the request itself says. */
+const THREAD: ReadonlySet<string> = new Set(['in-reply-to', 'references']);
 const ONCE: ReadonlySet<string> = new Set(['content-type', 'content-transfer-encoding', 'content-disposition']);
 
 class Unreadable extends Error {}
@@ -60,9 +65,12 @@ type Part = { readonly headers: Headers; readonly body: string };
 /** Bytes are held as text with one character per byte until a charset is known. */
 const toBytes = (binary: string): Uint8Array => Buffer.from(binary, 'latin1');
 
-/** Strict base64, plain or URL-safe: anything a decoder could skip or repair is null. */
+/** Only what mail counts as space: the byte A0 can be half of a letter. */
+const trimmed = (binary: string): string => binary.replace(/^[ \t]+/, '').replace(/(?<![ \t])[ \t]+$/, '');
+
+/** Strict base64: anything a decoder could skip or repair is null. */
 function fromBase64(text: string): string | null {
-  const plain = text.replace(/-/g, '+').replace(/_/g, '/').replace(/={1,2}$/, '');
+  const plain = text.replace(/={1,2}$/, '');
   if (!/^[A-Za-z0-9+/]*$/.test(plain)) return null;
   const bytes = Buffer.from(plain, 'base64');
   return bytes.toString('base64').replace(/=+$/, '') === plain ? bytes.toString('latin1') : null;
@@ -93,7 +101,7 @@ function readPart(source: string): Part {
   const headers: [string, string][] = [];
   for (const line of end < 0 ? lines : lines.slice(0, end)) {
     // Some programs end the headers at a line of spaces, others read on.
-    if (line.trim() === '') throw new Unreadable();
+    if (trimmed(line) === '') throw new Unreadable();
     const last = headers[headers.length - 1];
     if (/^[ \t]/.test(line) && last !== undefined) {
       last[1] += line;
@@ -108,7 +116,10 @@ function readPart(source: string): Part {
   return { headers, body: end < 0 ? '' : lines.slice(end + 1).join('\n') };
 }
 
-const headerOf = (part: Part, name: string): string | undefined => part.headers.find(([given]) => given === name)?.[1].trim();
+const headerOf = (part: Part, name: string): string | undefined => {
+  const value = part.headers.find(([given]) => given === name)?.[1];
+  return value === undefined ? undefined : trimmed(value);
+};
 
 /** `type/subtype; name=value; name="value"`. Null for anything that is not exactly that, or names a value twice. */
 function readParameters(header: string): { readonly value: string; readonly parameters: ReadonlyMap<string, string> } | null {
@@ -128,15 +139,21 @@ function readParameters(header: string): { readonly value: string; readonly para
   return /^;?\s*$/.test(header.slice(read)) ? { value: value.toLowerCase(), parameters } : null;
 }
 
+/** A value in the long form of RFC 2231, which programs read differently or not at all. */
+const hasLongForm = (parameters: ReadonlyMap<string, string>, name: string): boolean => [...parameters.keys()].some((key) => key.startsWith(`${name}*`));
+
 const ENCODED_WORD = /=\?([\w-]{1,40})\?([bq])\?([^?\s]*)\?=/gi;
 const ENCODED_RUN = /=\?[\w-]{1,40}\?[bq]\?[^?\s]*\?=(?:[ \t]+=\?[\w-]{1,40}\?[bq]\?[^?\s]*\?=)*/gi;
 
 /** A header's text. In a list of addresses a decoded name goes in quotes: it must not read as another address. */
 function readHeaderText(raw: string, addresses: boolean): { readonly text: string; readonly whole: boolean } {
   let whole = true;
-  const plain = inCharset(raw.trim(), 'utf-8');
-  if (plain === null) return { text: raw.trim(), whole: false };
-  const text = plain.replace(ENCODED_RUN, (run) => {
+  const value = trimmed(raw);
+  const plain = inCharset(value, 'utf-8');
+  if (plain === null) return { text: value, whole: false };
+  const text = plain.replace(ENCODED_RUN, (run: string, at: number) => {
+    // Joined to other text, some programs decode it and others don't.
+    if (/[^\s()<>",]/.test((plain[at - 1] ?? '') + (plain[at + run.length] ?? ''))) whole = false;
     const words = [...run.matchAll(ENCODED_WORD)];
     const charset = (words[0]?.[1] ?? '').toLowerCase();
     // A character can be split over two words, so their bytes are joined first.
@@ -170,28 +187,30 @@ function decodedBody(part: Part): string | null {
   return ['7bit', '8bit', 'binary'].includes(encoding) ? part.body : null;
 }
 
-const SIMPLE_TAG = /<\/?(?:html|body|div|p|br|span|b|strong|i|em|u|ul|ol|li|blockquote|pre|code|h[1-6])\s*\/?>/gi;
+const BLOCK_TAG = /<\/?(?:html|body|div|p|br|ul|ol|li|blockquote|pre|h[1-6])\s*\/?>/gi;
+const INLINE_TAG = /<\/?(?:span|b|strong|i|em|u|code)\s*>/gi;
 const PLAIN_LINK = /<a href="([^"<>]*)">([^<>]*)<\/a>/gi;
 const ENTITIES: Readonly<Record<string, string>> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' };
-const withoutSpace = (text: string): string => text.replace(/\s+/g, '');
+const evenSpace = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 /** Only for HTML so simple that it cannot say, link or hide anything else. In doubt, it differs. */
 function saysTheSame(html: string, text: string): boolean {
   let honest = true;
   const bare = html
     .replace(PLAIN_LINK, (_, address: string, label: string) => {
-      if (withoutSpace(address) !== withoutSpace(label)) honest = false;
+      if (address !== label) honest = false;
       return label;
     })
-    .replace(SIMPLE_TAG, '');
+    .replace(BLOCK_TAG, ' ')
+    .replace(INLINE_TAG, '');
   if (!honest || /[<>]/.test(bare) || /&(?!(?:amp|lt|gt|quot|#39|nbsp);)/i.test(bare)) return false;
-  return withoutSpace(bare.replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (entity) => ENTITIES[entity] ?? entity)) === withoutSpace(text);
+  return evenSpace(bare.replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (entity) => ENTITIES[entity] ?? entity)) === evenSpace(text);
 }
 
-type Found = { texts: string[]; htmls: string[]; attachments: { name: string | null; type: string; bytes: number | null }[]; notes: Set<MailNote>; parts: number };
+type Found = { texts: string[]; htmls: string[]; attachments: MailAttachment[]; others: Set<string>; notes: Set<MailNote>; parts: number };
 
-function attachmentName(parameters: readonly ReadonlyMap<string, string>[], notes: Set<MailNote>): string | null {
-  const names = new Set<string>();
+function attachmentName(parameters: readonly ReadonlyMap<string, string>[], notes: Set<MailNote>, unread: string | undefined): CutText | null {
+  const names = new Set<string>(unread === undefined ? [] : [readHeaderText(unread, false).text]);
   for (const map of parameters) {
     for (const [key, value] of map) {
       const base = key.split('*')[0];
@@ -213,10 +232,14 @@ function attachmentName(parameters: readonly ReadonlyMap<string, string>[], note
     }
   }
   // Two different names: programs choose differently, so both are shown.
-  return names.size === 0 ? null : oneLine([...names].join(' / '), NAME_MAX_CHARS).text;
+  return names.size === 0 ? null : oneLine([...names].join(' / '), NAME_MAX_CHARS);
 }
 
-function walk(part: Part, depth: number, found: Found): void {
+/**
+ * `body`: this part is the message, or one version of it, whatever it calls itself. Mail programs pick one
+ * version to show, so nothing in that place may pass as a mere attachment.
+ */
+function walk(part: Part, depth: number, found: Found, body: boolean, related = false): void {
   found.parts += 1;
   if (found.parts > MAX_PARTS || depth > MAX_DEPTH) {
     found.notes.add('unshown_parts');
@@ -228,7 +251,7 @@ function walk(part: Part, depth: number, found: Found): void {
   if (type.value.startsWith('multipart/')) {
     const boundary = type.parameters.get('boundary');
     const encoding = (headerOf(part, 'content-transfer-encoding') ?? '7bit').toLowerCase();
-    if (boundary === undefined || boundary === '' || !['7bit', '8bit', 'binary'].includes(encoding)) throw new Unreadable();
+    if (boundary === undefined || boundary === '' || hasLongForm(type.parameters, 'boundary') || !['7bit', '8bit', 'binary'].includes(encoding)) throw new Unreadable();
     const sections: string[][] = [[]];
     let closed = false;
     for (const line of part.body.split('\n')) {
@@ -236,7 +259,7 @@ function walk(part: Part, depth: number, found: Found): void {
         sections[sections.length - 1]?.push(line);
         continue;
       }
-      const rest = line.slice(boundary.length + 2).trimEnd();
+      const rest = trimmed(line.slice(boundary.length + 2));
       // Some programs take any line that starts this way for the boundary.
       if (closed || (rest !== '' && rest !== '--')) throw new Unreadable();
       closed = rest === '--';
@@ -244,38 +267,51 @@ function walk(part: Part, depth: number, found: Found): void {
     }
     if (!closed) throw new Unreadable();
     const outside = [sections[0], sections[sections.length - 1]];
-    if (outside.some((lines) => lines?.some((line) => line.trim() !== ''))) found.notes.add('text_outside_parts');
-    for (const lines of sections.slice(1, -1)) walk(readPart(lines.join('\n')), depth + 1, found);
+    if (outside.some((lines) => lines?.some((line) => trimmed(line) !== ''))) found.notes.add('text_outside_parts');
+    sections.slice(1, -1).forEach((lines, index) => {
+      const child = readPart(lines.join('\n'));
+      for (const [name] of child.headers) if (!PLUMBING.has(name)) found.others.add(`${name} (in a part)`);
+      const isBody = type.value === 'multipart/alternative' || (body && (type.value === 'multipart/related' || index === 0));
+      walk(child, depth + 1, found, isBody, type.value === 'multipart/related');
+    });
     return;
   }
 
   const given = headerOf(part, 'content-disposition');
   const disposition = given === undefined ? undefined : readParameters(given);
   if (disposition === null) found.notes.add('undecoded_header');
-  const name = attachmentName([disposition?.parameters ?? new Map(), type.parameters], found.notes);
-  const body = decodedBody(part);
-  const inline = disposition === undefined || disposition?.value === 'inline';
-  if (inline && name === null && (type.value === 'text/plain' || type.value === 'text/html')) {
-    const text = body === null ? null : inCharset(body, type.parameters.get('charset') ?? 'us-ascii');
+  const name = attachmentName([disposition?.parameters ?? new Map(), type.parameters], found.notes, disposition === null ? given : undefined);
+  const content = decodedBody(part);
+  const shownType = oneLine(type.value, NAME_MAX_CHARS);
+  const bytes = content === null ? null : content.length;
+  const inline = disposition?.value !== 'attachment';
+  if ((inline || body) && (type.value === 'text/plain' || type.value === 'text/html')) {
+    // Lines to be joined on arrival (`delsp`) would not be the lines shown here.
+    const unsure = hasLongForm(type.parameters, 'charset') || type.parameters.get('delsp')?.toLowerCase() === 'yes';
+    const text = content === null || unsure ? null : inCharset(content, type.parameters.get('charset') ?? 'us-ascii');
     if (text === null) {
       found.notes.add('undecoded_part');
-      found.attachments.push({ name: null, type: type.value, bytes: body === null ? null : body.length });
-    } else (type.value === 'text/plain' ? found.texts : found.htmls).push(text);
+      found.attachments.push({ name, type: shownType, bytes });
+      return;
+    }
+    (type.value === 'text/plain' ? found.texts : found.htmls).push(text);
+    if (name !== null) found.attachments.push({ name, type: shownType, bytes });
     return;
   }
-  if (body === null) found.notes.add('undecoded_part');
-  found.attachments.push({ name, type: type.value.slice(0, 100), bytes: body === null ? null : body.length });
+  const picture = related && type.value.startsWith('image/');
+  if ((body && !picture) || (inline && /^(?:text|message)\/|^application\/xhtml/.test(type.value))) found.notes.add('other_version');
+  if (content === null) found.notes.add('undecoded_part');
+  found.attachments.push({ name, type: shownType, bytes });
 }
 
 function readMessage(source: string, draft: boolean, notes: Set<MailNote>): ApprovalMail {
   const normal = source.replace(/\r\n/g, '\n');
   if (/[\r\u0000]/.test(normal)) throw new Unreadable();
   const message = readPart(normal);
-  const found: Found = { texts: [], htmls: [], attachments: [], notes, parts: 0 };
-  walk(message, 0, found);
+  const found: Found = { texts: [], htmls: [], attachments: [], others: new Set(), notes, parts: 0 };
+  walk(message, 0, found, true);
 
   const fields: { name: string; value: CutText }[] = [];
-  const others = new Set<string>();
   for (const [key, label] of FIELDS) {
     const values = message.headers.filter(([name]) => name === key);
     if (values.length > 1) notes.add('repeated_header');
@@ -283,16 +319,18 @@ function readMessage(source: string, draft: boolean, notes: Set<MailNote>): Appr
       const { text, whole } = readHeaderText(raw, key !== 'subject');
       if (!whole) notes.add('undecoded_header');
       if (fields.length < MAX_FIELDS) fields.push({ name: label, value: oneLine(text, FIELD_MAX_CHARS) });
-      else others.add(key);
+      else found.others.add(key);
     }
   }
-  for (const [name] of message.headers) if (!FIELDS.has(name) && !PLUMBING.has(name)) others.add(name);
+  for (const [name] of message.headers) {
+    if (THREAD.has(name)) notes.add('in_thread');
+    else if (!FIELDS.has(name) && !PLUMBING.has(name)) found.others.add(name);
+  }
 
   const text = found.texts.join('\n\n');
   const html = found.htmls.join('\n\n');
   const differs = found.htmls.length > 0 && !(found.htmls.length === 1 && found.texts.length === 1 && saysTheSame(html, text));
   if (differs) notes.add('html_differs');
-  const names = [...others].map((name) => oneLine(name, 60).text);
   return {
     kind: 'message',
     draft,
@@ -300,7 +338,7 @@ function readMessage(source: string, draft: boolean, notes: Set<MailNote>): Appr
     text: found.texts.length === 0 ? null : cutReadable(text, TEXT_MAX_CHARS),
     html: differs ? cutReadable(html, TEXT_MAX_CHARS) : null,
     attachments: found.attachments,
-    otherHeaders: names.length > MAX_FIELDS ? [...names.slice(0, MAX_FIELDS), `+${names.length - MAX_FIELDS}`] : names,
+    otherHeaders: found.others.size === 0 ? null : oneLine([...found.others].join(', '), FIELD_MAX_CHARS),
     notes: [...notes],
   };
 }
@@ -329,7 +367,7 @@ export function renderApprovalMail({ method, origin, path, headers, body }: {
 }): ApprovalMail | undefined {
   const [, upload, call = ''] = CALL.exec(path) ?? [];
   if (origin !== ORIGIN || call === '' || body.byteLength === 0) return undefined;
-  if (method !== 'POST' && method !== 'PUT') return undefined;
+  if (method !== (/^drafts\/(?!send$)/.test(call) ? 'PUT' : 'POST')) return undefined;
   const draft = !call.endsWith('/send');
   try {
     const type = readParameters((Object.entries(headers).find(([name]) => name.trim().toLowerCase() === 'content-type')?.[1] ?? 'application/json').trim());
@@ -338,13 +376,14 @@ export function renderApprovalMail({ method, origin, path, headers, body }: {
       if (type?.value !== 'message/rfc822') return { kind: 'unreadable' };
       return readMessage(Buffer.from(body).toString('latin1'), draft, notes);
     }
-    if (type?.value !== 'application/json') return { kind: 'unreadable' };
+    if (type?.value !== 'application/json' || !['utf-8', 'utf8'].includes(type.parameters.get('charset')?.toLowerCase() ?? 'utf-8') || hasLongForm(type.parameters, 'charset')) return { kind: 'unreadable' };
     const request = readJson(body);
     const inDraft = call.startsWith('drafts');
     if (call === 'drafts/send' && typeof request.id === 'string' && Object.keys(request).length === 1) return { kind: 'saved_draft' };
     const message = inDraft ? request.message : request;
     if (!isObject(message) || typeof message.raw !== 'string') return { kind: 'unreadable' };
-    const raw = fromBase64(message.raw);
+    // The request's own value is URL-safe; inside the message only the standard alphabet is.
+    const raw = fromBase64(message.raw.replace(/-/g, '+').replace(/_/g, '/'));
     if (raw === null) return { kind: 'unreadable' };
     if (message.threadId !== undefined) notes.add('in_thread');
     const known = new Set(['raw', 'threadId']);

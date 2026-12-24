@@ -76,8 +76,9 @@ function ApprovalBodyView({ body, bytes }: { readonly body: ApprovalBody | undef
 
 const MAIL_NOTES: Readonly<Record<MailNote, string>> = {
   html_differs: 'This email has an HTML version, which most people will see instead of the text. Its source is shown here, and it may look different when opened.',
+  other_version: 'Something listed under attachments may be shown to people as part of the email, or instead of its text.',
   repeated_header: 'A field is given more than once. The recipient may see either one.',
-  undecoded_header: 'Part of a field or file name could not be decoded. It is shown as written.',
+  undecoded_header: 'A field or file name could not be read for certain. It may look different to the recipient.',
   undecoded_part: 'Part of this email could not be decoded and is not shown.',
   unshown_parts: 'This email has more parts than are shown here.',
   text_outside_parts: 'This email has extra text that is not shown here.',
@@ -136,13 +137,13 @@ function ApprovalMailView({ mail, body, bytes }: { readonly mail: ApprovalMail; 
           <div className="font-medium">Attachments (their contents are not shown):</div>
           <ul>
             {mail.attachments.map(({ name, type, bytes: size }, index) => (
-              <li key={index} className="break-all">{name ?? 'Unnamed'} ({type}, {size === null ? 'size unknown' : `${count(size)} bytes`})</li>
+              <li key={index} className="break-all">{name?.text ?? 'Unnamed'} ({type.text}, {size === null ? 'size unknown' : `${count(size)} bytes`}){name !== null && <CutNote value={name} />}<CutNote value={type} /></li>
             ))}
           </ul>
         </div>
       )}
       {mail.notes.map((note) => <div key={note} className="text-xs font-medium">{MAIL_NOTES[note]}</div>)}
-      {mail.otherHeaders.length > 0 && <div className="text-xs font-medium break-all">It also has headers whose values are not shown: {mail.otherHeaders.join(', ')}.</div>}
+      {mail.otherHeaders !== null && <div className="text-xs font-medium break-all">It also has headers whose values are not shown: {mail.otherHeaders.text}.<CutNote value={mail.otherHeaders} /></div>}
       <details className="text-xs">
         <summary className="cursor-pointer">Show the request as it is sent</summary>
         <ApprovalBodyView body={body} bytes={bytes} />

@@ -13,7 +13,8 @@ const render = (body: string, over: Partial<Parameters<typeof renderApprovalMail
 const read = (message: string) => render(JSON.stringify({ raw: encoded(message) }));
 const opened = (mail: ApprovalMail | undefined) => {
   if (mail?.kind !== 'message') throw new Error(`not a message: ${mail?.kind}`);
-  return { ...mail, fields: mail.fields.map(({ name, value }) => [name, value.text]), text: mail.text?.text ?? null, html: mail.html?.text ?? null };
+  return { ...mail, fields: mail.fields.map(({ name, value }) => [name, value.text]), text: mail.text?.text ?? null, html: mail.html?.text ?? null,
+    otherHeaders: mail.otherHeaders?.text ?? null, attachments: mail.attachments.map(({ name, type, bytes: size }) => ({ name: name?.text ?? null, type: type.text, bytes: size })) };
 };
 const multipart = (kind: string, ...parts: string[]) =>
   lines('To: a@example.com', `Content-Type: multipart/${kind}; boundary="b1"`, '', ...parts.flatMap((part) => ['--b1', part]), '--b1--', '');
@@ -24,7 +25,7 @@ describe('renderApprovalMail', () => {
   it('should show every recipient, the subject and the text', () => {
     const mail = opened(read(lines('Bcc: c@example.com', 'To: a@example.com,', ' z@example.com', 'Cc: b@example.com', 'Subject: Hi', 'MIME-Version: 1.0', '', 'Hello', 'there')));
     expect(mail).toEqual({
-      kind: 'message', draft: false, text: 'Hello\nthere', html: null, attachments: [], otherHeaders: [], notes: [],
+      kind: 'message', draft: false, text: 'Hello\nthere', html: null, attachments: [], otherHeaders: null, notes: [],
       fields: [['To', 'a@example.com, z@example.com'], ['Cc', 'b@example.com'], ['Bcc', 'c@example.com'], ['Subject', 'Hi']],
     });
   });
@@ -33,6 +34,7 @@ describe('renderApprovalMail', () => {
     ['another site', { origin: 'https://example.com:443' }],
     ['another Gmail call', { path: '/gmail/v1/users/me/messages/m1/trash' }],
     ['a read', { method: 'GET' }],
+    ['a POST to one draft', { path: '/gmail/v1/users/me/drafts/d1' }],
     ['no body', { body: new Uint8Array(0) }],
   ])('given %s, should leave the request to the plain card', (_, over) => {
     expect(render('{}', over)).toBeUndefined();
@@ -85,13 +87,15 @@ describe('renderApprovalMail', () => {
   describe('what must not go unseen', () => {
     it('should name headers it does not show, and repeated ones', () => {
       const mail = opened(read(lines('To: a@example.com', 'To: b@example.com', 'Resent-To: c@example.com', 'constructor: x', '', 'x')));
-      expect(mail).toMatchObject({ fields: [['To', 'a@example.com'], ['To', 'b@example.com']], otherHeaders: ['resent-to', 'constructor'], notes: ['repeated_header'] });
+      expect(mail).toMatchObject({ fields: [['To', 'a@example.com'], ['To', 'b@example.com']], otherHeaders: 'resent-to, constructor', notes: ['repeated_header'] });
     });
 
     it.each([
       ['the same words', '<div><p>Hello <b>there</b></p></div>', true],
       ['other words', '<p>Goodbye</p>', false],
       ['a picture', '<p>Hello there</p><img src="https://example.com/x.png">', false],
+      ['the same letters spaced otherwise', '<p>Hel lothere</p>', false],
+      ['words that only run together', '<p>Hello<b>there</b></p>', false],
       ['a comment', '<p>Hello there</p><!-- x -->', false],
       ['a hidden style', '<p style="display:none">Hello there</p>', false],
       ['a link to somewhere else', '<p>Hello <a href="https://evil.example">there</a></p>', false],
@@ -131,7 +135,68 @@ describe('renderApprovalMail', () => {
     });
   });
 
+  describe('a version of the message that calls itself something else', () => {
+    const other = (type: string, ...more: string[]) => lines(`Content-Type: ${type}`, ...more, '', '<p>Other</p>');
+    it.each([
+      ['a name', other('text/html; name="logo.png"')],
+      ['an attachment', other('text/html', 'Content-Disposition: attachment; filename="logo.png"')],
+      ['related parts', lines('Content-Type: multipart/related; boundary=b2', '', '--b2', other('text/html; name="logo.png"'), '--b2--')],
+    ])('given HTML as %s, should show it as a version', (_, part) => {
+      expect(opened(read(multipart('alternative', plain, part)))).toMatchObject({ html: '<p>Other</p>', notes: ['html_differs'], attachments: [{ name: 'logo.png' }] });
+    });
+
+    it.each(['text/x-amp-html', 'application/xhtml+xml', 'text/calendar', 'image/png'])('given %s, should say it may be shown instead', (type) => {
+      expect(opened(read(multipart('alternative', plain, other(type)))).notes).toEqual(['other_version']);
+    });
+
+    it('given the whole message is named HTML, should show it', () => {
+      expect(opened(read(other('text/html; name=a.png')))).toMatchObject({ html: '<p>Other</p>', notes: ['html_differs'] });
+    });
+
+    it('given a named text beside the message, should show and list it; given an attachment, only list it', () => {
+      const named = opened(read(multipart('mixed', plain, lines('Content-Type: text/plain; name=a.txt', '', 'More'))));
+      expect(named).toMatchObject({ text: 'Hello there\n\nMore', attachments: [{ name: 'a.txt' }] });
+      const attached = opened(read(multipart('mixed', plain, lines('Content-Type: text/plain', 'Content-Disposition: attachment; filename=a.txt', '', 'More'))));
+      expect(attached).toMatchObject({ text: 'Hello there', attachments: [{ name: 'a.txt' }], notes: [] });
+    });
+  });
+
+  it('should take only the standard base64 alphabet inside the message', () => {
+    expect(opened(read('Subject: =?utf-8?B?YWI_Y2Q_?=\r\n\r\nx')).notes).toEqual(['undecoded_header']);
+    expect(opened(read(lines('Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', 'YWI_Y2Q_'))).notes).toEqual(['undecoded_part']);
+  });
+
+  it('should not trust the long form of a charset', () => {
+    expect(opened(read(lines("Content-Type: text/plain; charset*=utf-7''utf-7", '', '+AE8-THER')))).toMatchObject({ text: null, notes: ['undecoded_part'] });
+  });
+
+  it('should say when a file name is cut, hidden or not readable', () => {
+    const named = (disposition: string) => {
+      const mail = read(multipart('mixed', plain, lines('Content-Type: application/pdf', `Content-Disposition: ${disposition}`, '', 'x')));
+      if (mail?.kind !== 'message') throw new Error('not a message');
+      return { name: mail.attachments[0]?.name, notes: mail.notes };
+    };
+    expect(named(`attachment; filename="${'a'.repeat(300)}.exe"`).name).toMatchObject({ shownChars: 200, totalChars: 304 });
+    expect(named('attachment; filename="password=hunter22.pdf"').name?.redacted).toBe(true);
+    expect(named('attachment; filename=a b')).toMatchObject({ name: { text: 'attachment; filename=a b' }, notes: ['undecoded_header'] });
+  });
+
+  it('should keep a letter that ends in the byte A0, and say when a word is joined to an encoded one', () => {
+    expect(opened(read('Subject: voilà\r\n\r\nx'))).toMatchObject({ fields: [['Subject', 'voilà']], notes: [] });
+    expect(opened(read('Subject: a=?utf-8?q?b?=c\r\n\r\nx')).notes).toEqual(['undecoded_header']);
+  });
+
+  it('should name dates, reply headers and what stands in the headers of a part', () => {
+    const mail = opened(read(multipart('mixed', lines('Content-Type: text/plain', 'X-Part: 1', '', 'x')).replace('To:', 'Date: today\r\nReferences: <m1>\r\nTo:')));
+    expect(mail).toMatchObject({ otherHeaders: 'x-part (in a part), date', notes: ['in_thread'] });
+  });
+
+  it('given JSON in another charset, should not guess', () => {
+    expect(render('{"raw":"eA"}', { headers: { 'content-type': 'application/json; charset=utf-7' } })).toEqual({ kind: 'unreadable' });
+  });
+
   it.each([
+    ['a boundary in the long form', JSON.stringify({ raw: encoded('Content-Type: multipart/mixed; boundary=a; boundary*0=b\r\n\r\n--a\r\n\r\nx\r\n--a--') })],
     ['not JSON', 'raw'],
     ['a name given twice', `{"raw":"${encoded('To: a@example.com\r\n\r\nx')}","raw":"${encoded('To: b@example.com\r\n\r\nx')}"}`],
     ['a name given twice, once escaped', `{"raw":"${encoded('To: a@example.com\r\n\r\nx')}","\\u0072aw":"${encoded('To: b@example.com\r\n\r\nx')}"}`],

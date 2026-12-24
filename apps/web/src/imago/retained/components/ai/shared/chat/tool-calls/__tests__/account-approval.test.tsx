@@ -147,7 +147,7 @@ describe('approving an agent account request in the chat', () => {
       const body = { kind: 'text', type: 'application/json', ...cut('{"raw":"VG86"}') };
       const mail = (over: object = {}) => ({
         kind: 'message', draft: false, fields: [{ name: 'To', value: cut('a@example.com') }, { name: 'Bcc', value: cut('b@example.com') }],
-        text: cut('Hello'), html: null, attachments: [], otherHeaders: [], notes: [], ...over,
+        text: cut('Hello'), html: null, attachments: [], otherHeaders: null, notes: [], ...over,
       });
       const showMail = (value: object) => {
         const output = waiting(false);
@@ -155,16 +155,16 @@ describe('approving an agent account request in the chat', () => {
       };
 
       it('should show who gets it and what it says, and keep the request as sent', () => {
-        showMail(mail({ attachments: [{ name: 'plan.pdf', type: 'application/pdf', bytes: 1234 }] }));
+        showMail(mail({ attachments: [{ name: { ...cut('plan.pdf'), totalChars: 300 }, type: cut('application/pdf'), bytes: 1234 }] }));
         expect(screen.getByText('This sends an email.')).toBeInTheDocument();
         expect(screen.getByText('b@example.com')).toBeInTheDocument();
         expect(screen.getByLabelText('Text')).toHaveTextContent('Hello');
-        expect(screen.getByText('plan.pdf (application/pdf, 1,234 bytes)')).toBeInTheDocument();
+        expect(screen.getByRole('listitem')).toHaveTextContent('plan.pdf (application/pdf, 1,234 bytes)Showing the first 8 of 300 characters.');
         expect(screen.getByLabelText('Request body')).toHaveTextContent('VG86');
       });
 
       it('should say what it does not show', () => {
-        showMail(mail({ draft: true, html: cut('<img>'), notes: ['html_differs', 'undecoded_part'], otherHeaders: ['resent-to'], text: { ...cut('Hel'), totalChars: 5 } }));
+        showMail(mail({ draft: true, html: cut('<img>'), notes: ['html_differs', 'undecoded_part'], otherHeaders: cut('resent-to'), text: { ...cut('Hel'), totalChars: 5 } }));
         expect(screen.getByText('This saves a draft. It does not send it.')).toBeInTheDocument();
         expect(screen.getByText(/most people will see instead/)).toBeInTheDocument();
         expect(screen.getByText(/could not be decoded and is not shown/)).toBeInTheDocument();
