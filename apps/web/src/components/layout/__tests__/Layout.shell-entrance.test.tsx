@@ -171,3 +171,16 @@ describe('Layout — the shell entrance animation', () => {
     expect(shellRoot()).toHaveClass('flex', 'flex-col', 'overflow-hidden');
   });
 });
+
+describe('Layout, before the session has named anyone', () => {
+  it.each([
+    ['is still being asked', true],
+    ['could not be asked', false],
+  ])('should show nothing to type in while the session %s, so no unsent text can be lost', (_label, isLoading) => {
+    auth.isLoading = isLoading;
+    auth.isAuthenticated = false;
+    render(<Layout><textarea /></Layout>);
+    expect(screen.queryByTestId('top-bar')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+});

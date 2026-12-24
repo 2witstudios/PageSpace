@@ -90,7 +90,10 @@ export function runSessionEnd(restoredUserId: string | null): void {
   }
 }
 
-/** For a page that stops showing its person without ending the session: a later end still knows who it was. */
+/**
+ * For a page that knows its person before the session has named them, or stops showing them without ending it: a later
+ * end or sign-in still knows who it was.
+ */
 export function rememberPerson(userId: string | null): void {
   if (typeof window === 'undefined') return;
   shownUserId ??= readShownUser() ?? userId;

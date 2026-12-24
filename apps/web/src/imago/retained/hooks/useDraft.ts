@@ -82,6 +82,7 @@ export const useDraft = (contextKey: string) => {
       return;
     }
     editedRef.current = false;
+    unsentRef.current = false;
     show(readLocal(person, contextKey));
   }, [contextKey, person, keep, show]);
 
