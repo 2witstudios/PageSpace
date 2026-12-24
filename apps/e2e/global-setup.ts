@@ -4,6 +4,7 @@ import 'dotenv/config';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '../../packages/lib/src/auth/session-service';
 import { ceremonyAuthentication } from '../../packages/lib/src/auth/authentication-evidence';
+import { consentCookie } from './fixtures/consent.fixture';
 import { seedNorthwind } from './fixtures/northwind';
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -73,6 +74,7 @@ export default async function globalSetup() {
         sameSite: 'Strict' as const,
         expires: Math.floor((Date.now() + SESSION_TTL_MS) / 1000),
       },
+      { ...consentCookie(baseUrl), expires: Math.floor((Date.now() + SESSION_TTL_MS) / 1000) },
     ],
     origins: [],
   };

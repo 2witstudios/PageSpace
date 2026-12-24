@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useThemePreference } from '@/imago/lib/theme/theme-provider';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import ConsentProvider from '@/components/providers/ConsentProvider';
 import { Toaster } from '@/imago/retained/components/ui/sonner';
 import QuickCreatePalette from '@/imago/retained/components/create/QuickCreatePalette';
 import { DerivedStreamingRegistrations } from '@/imago/retained/components/ai/shared/DerivedStreamingRegistrations';
@@ -61,6 +62,8 @@ export function RetainedProvider({ children, homeDriveId }: { children: ReactNod
       <div id="retained-portals" className={`retained-ui${dark ? ' dark' : ''}`}>
         <QuickCreatePalette homeDriveId={homeDriveId} />
         <Toaster />
+        {/* Asks before any usage analytics is sent, as classic's root layout does. */}
+        <ConsentProvider />
       </div>
     </ChatAttachmentsProvider></VoiceSessionProvider></TooltipProvider>
   );

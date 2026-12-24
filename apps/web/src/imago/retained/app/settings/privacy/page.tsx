@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { MarketingLink } from '@/components/ui/MarketingLink';
 import { toast } from 'sonner';
-import { useConsentStore } from '@/imago/retained/stores/useConsentStore';
+import { useConsentStore } from '@/stores/useConsentStore';
 import { useCapacitor } from '@/hooks/useCapacitor';
 import {
   SettingsGroup,

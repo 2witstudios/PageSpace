@@ -4,7 +4,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq } from '@pagespace/db/operators';
 import { creditLedger } from '@pagespace/db/schema/credits';
 import { wallets, personalRootWalletOf } from '@pagespace/db/schema/wallets';
-import { consentCookie } from './chat.fixture';
+import { consentCookie } from './consent.fixture';
 
 /**
  * Agent Signup E2E fixtures (ADR 0008, Phase 5): a browser context with no account in it, calls

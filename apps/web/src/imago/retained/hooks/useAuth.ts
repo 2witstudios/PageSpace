@@ -10,7 +10,7 @@ import { forgetOpenTabs } from '@/lib/auth/session-end';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 import { post, clearSessionCache } from '@/lib/auth/auth-fetch';
 import { setAppNavigator } from '@/lib/navigation/app-navigator';
-import { getOrCreateDeviceId, getDeviceName } from '@/imago/retained/lib/analytics';
+import { getOrCreateDeviceId, getDeviceName } from '@/lib/analytics';
 import type { SubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 
 // Module-level flag to prevent concurrent lazy device registration attempts

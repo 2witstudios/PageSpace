@@ -7,7 +7,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { useCapacitor } from '@/hooks/useCapacitor';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { post, del } from '@/lib/auth/auth-fetch';
-import { getOrCreateDeviceId, getDeviceName } from '@/imago/retained/lib/analytics';
+import { getOrCreateDeviceId, getDeviceName } from '@/lib/analytics';
 import type { Platform } from '@/lib/capacitor-bridge';
 import { setRegisteredPushToken } from '../push-token';
 

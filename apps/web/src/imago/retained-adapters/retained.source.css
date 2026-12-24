@@ -1222,6 +1222,7 @@ body.keyboard-open {
 @source "../../components/ai/voice/realtime/VoiceCallBar.tsx";
 @source "../../components/ai/voice/realtime/VoiceCallBarForConversation.tsx";
 @source "../../components/auth/OrgContentWithheldNotice.tsx";
+@source "../../components/auth/auth-v3-styles.ts";
 @source "../../components/auth/passkeyExternal.ts";
 @source "../../components/billing/PromoCodeInput.tsx";
 @source "../../components/calendar/CalendarSidebar.tsx";
@@ -1229,6 +1230,7 @@ body.keyboard-open {
 @source "../../components/calendar/MobileWeekStrip.tsx";
 @source "../../components/calendar/MonthView.tsx";
 @source "../../components/calendar/calendar-types.ts";
+@source "../../components/consent/CookieBanner.tsx";
 @source "../../components/dev-preview/PortsList.tsx";
 @source "../../components/dev-preview/PortsPane.tsx";
 @source "../../components/dev-preview/dev-preview-copy.ts";
@@ -1297,6 +1299,7 @@ body.keyboard-open {
 @source "../../components/orgs/OrgBadge.tsx";
 @source "../../components/orgs/OrgMark.tsx";
 @source "../../components/orgs/PendingSetupCard.tsx";
+@source "../../components/providers/ConsentProvider.tsx";
 @source "../../components/settings/ModelKeyCard.tsx";
 @source "../../components/settings/access-level-controls.ts";
 @source "../../components/settings/hotkeys/HotkeyInput.tsx";
@@ -1461,7 +1464,9 @@ body.keyboard-open {
 @source "../../lib/ai/streams/synthesizeAssistantMessage.ts";
 @source "../../lib/ai/tools/ask-user-tools.ts";
 @source "../../lib/ai/tools/tool-labels.ts";
+@source "../../lib/analytics/client-tracker.ts";
 @source "../../lib/analytics/device-fingerprint.ts";
+@source "../../lib/analytics/index.ts";
 @source "../../lib/attachment-utils.ts";
 @source "../../lib/auth/auth-fetch.ts";
 @source "../../lib/auth/clear-user-stores-core.ts";
@@ -1522,6 +1527,7 @@ body.keyboard-open {
 @source "../../lib/hotkeys/registry.ts";
 @source "../../lib/iap/apple-store-core.ts";
 @source "../../lib/iap/apple-store.ts";
+@source "../../lib/imago/v3-auth-enabled.ts";
 @source "../../lib/keychain-plugin.ts";
 @source "../../lib/logging/client-logger.ts";
 @source "../../lib/mentions/mentionConfig.ts";
@@ -1597,6 +1603,7 @@ body.keyboard-open {
 @source "../../stores/useAssistantSettingsStore.ts";
 @source "../../stores/useAuthStore.ts";
 @source "../../stores/useChatErrorStore.ts";
+@source "../../stores/useConsentStore.ts";
 @source "../../stores/useDirtyStore.ts";
 @source "../../stores/useDocumentManagerStore.ts";
 @source "../../stores/useDocumentStore.ts";

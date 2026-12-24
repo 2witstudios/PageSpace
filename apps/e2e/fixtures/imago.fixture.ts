@@ -10,6 +10,8 @@ import { dmConversations } from '@pagespace/db/schema/social';
 import { generateToken } from '@pagespace/lib/auth/token-utils';
 import { IMAGO_HOME_PATH, imagoAddress } from '@pagespace/lib/imago/imago-routes';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
+import { IMAGO_ORIGIN } from '../support/origins';
+import { consentCookie } from './consent.fixture';
 
 /**
  * Imago browser fixtures (IMG-3.5, IMG-8.6).
@@ -98,13 +100,15 @@ export const freshBrowser = async (
   return { context, page: await context.newPage() };
 };
 
-/** Signs `page`'s browser in as `user` through the magic-link verify route, landing on `next`. */
+/**
+ * Signs `page`'s browser in as `user` through the magic-link verify route, landing on `next`. The
+ * cookie banner is answered first: it would cover the bottom of every page the spec opens.
+ */
 export const signIn = async (page: Page, user: ImagoUser, next: string): Promise<void> => {
+  await page.context().addCookies([consentCookie(new URL(IMAGO_ORIGIN))]);
   await page.goto(await emailedMagicLink(user.id, next));
   // Fresh magic-link users may be offered optional passkey setup first.
   if (new URL(page.url()).pathname === '/auth/passkey-setup') {
-    const consent = page.getByRole('button', { name: 'Reject optional', exact: true });
-    if (await consent.isVisible()) await consent.click();
     await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
   }
   await page.waitForURL(pathnameIs(next));
