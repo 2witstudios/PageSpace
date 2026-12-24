@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { AuthProgressStatus } from '@/components/auth/AuthProgressStatus';
+import { FullPageLink } from '@/components/auth/FullPageLink';
 import { authControlClass } from '@/components/auth/auth-v3-styles';
 import { Button } from '@/components/ui/button';
 import { isCapacitorApp } from '@/lib/capacitor-bridge';
@@ -13,12 +14,17 @@ import { getPlatformStorage } from '@/lib/auth/platform-storage';
 type Status =
   | { kind: 'redeeming' }
   | { kind: 'redirecting' }
+  /** Desktop sign-in completes in the system browser. */
+  | { kind: 'open-in-browser' }
   /**
    * Only reachable before the server has seen the token, so every error here
    * is one a retry can clear. Once the response arrives the token is spent and
    * the user is signed in; from that point nothing may show this screen.
    */
   | { kind: 'error'; message: string; retryable: boolean };
+
+/** The server's answer when this request should finish in the system browser. */
+const OPEN_IN_BROWSER_CODE = 'open_in_browser';
 
 /** What `POST /api/auth/magic-link/verify` answers on success. */
 interface RedeemResponse {
@@ -95,6 +101,11 @@ export function MagicLinkRedeem({ token, next }: { token: string; next?: string 
     if (!response.ok) {
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       const code = data.error ?? 'invalid_token';
+      if (code === OPEN_IN_BROWSER_CODE) {
+        // The link still works in the system browser.
+        setStatus({ kind: 'open-in-browser' });
+        return;
+      }
       // Our fault, so the link itself is still good and trying again can
       // work. Every other code means the link will never work again —
       // spent, expired, or never ours — and only a fresh one will do.
@@ -209,7 +220,18 @@ export function MagicLinkRedeem({ token, next }: { token: string; next?: string 
 
   return (
     <AuthLayout>
-      {status.kind === 'error' ? (
+      {status.kind === 'open-in-browser' ? (
+        <AuthProgressStatus
+          kind="notice"
+          title="Open this link in your browser"
+          lines={['Open this link in your web browser to finish signing in.']}
+          action={
+            <Button asChild variant="outline" size="sm" className={authControlClass()}>
+              <FullPageLink href="/">Go to PageSpace</FullPageLink>
+            </Button>
+          }
+        />
+      ) : status.kind === 'error' ? (
         <AuthProgressStatus
           kind="failed"
           title="Sign-in failed"

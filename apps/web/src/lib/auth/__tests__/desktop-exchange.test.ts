@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   buildDesktopExchangeDeepLink,
   desktopExchangeDeepLink,
   desktopExchangePath,
+  mayFinishDesktopExchange,
   parseDesktopExchange,
 } from '../desktop-exchange';
 import { authHomePath } from '@/lib/imago/auth-home';
@@ -21,16 +22,8 @@ describe('buildDesktopExchangeDeepLink', () => {
     expect(url).toContain('provider=magic-link');
   });
 
-  it('omits state when none is provided (web / older desktop builds)', () => {
+  it('carries the code alone', () => {
     expect(buildDesktopExchangeDeepLink('abc123')).not.toContain('state=');
-    expect(buildDesktopExchangeDeepLink('abc123', null)).not.toContain('state=');
-    expect(buildDesktopExchangeDeepLink('abc123', '')).not.toContain('state=');
-  });
-
-  it('forwards the desktop-instance state for exact-match binding (L9)', () => {
-    const url = buildDesktopExchangeDeepLink('abc123', 'deadbeef');
-    expect(url).toContain('state=deadbeef');
-    expect(url).toContain('code=abc123');
   });
 });
 
@@ -54,17 +47,19 @@ describe('the edge page address', () => {
 });
 
 describe('desktopExchangeDeepLink', () => {
-  const withBeginExchange = (beginExchange: () => Promise<string>) =>
-    Object.defineProperty(window, 'electron', { configurable: true, value: { auth: { beginExchange } } });
+  it('carries the exchange code', () => {
+    const url = desktopExchangeDeepLink('abc');
+    expect(url).toContain('code=abc');
+    expect(url).not.toContain('state=');
+  });
+});
 
-  it('carries the state of the flow this desktop instance began', async () => {
-    withBeginExchange(vi.fn().mockResolvedValue('state-1'));
-    expect(await desktopExchangeDeepLink('abc')).toContain('state=state-1');
+describe('mayFinishDesktopExchange', () => {
+  it('finishes in the system browser', () => {
+    expect(mayFinishDesktopExchange(false)).toBe(true);
   });
 
-  it('carries none in a browser, or when the flow could not begin', async () => {
-    expect(await desktopExchangeDeepLink('abc')).not.toContain('state=');
-    withBeginExchange(vi.fn().mockRejectedValue(new Error('ipc')));
-    expect(await desktopExchangeDeepLink('abc')).not.toContain('state=');
+  it('does not finish inside the desktop app', () => {
+    expect(mayFinishDesktopExchange(true)).toBe(false);
   });
 });
