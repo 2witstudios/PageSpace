@@ -236,7 +236,7 @@ describe('GoogleOneTap — inviteToken forwarding', () => {
     });
 
     // The person did nothing; the normal options are already on screen. No notice.
-    expect(screen.queryByText(/sign-in options below/i)).toBeNull();
+    expect(screen.queryByText(/didn't go through/i)).toBeNull();
     // Never initialized/prompted without a binding nonce.
     expect(capturedConfig.current).toBeNull();
   });

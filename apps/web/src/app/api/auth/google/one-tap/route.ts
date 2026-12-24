@@ -42,6 +42,10 @@ const oneTapSchema = z.object({
 const client = new OAuth2Client(process.env.GOOGLE_OAUTH_CLIENT_ID);
 
 export async function POST(req: Request) {
+  // Hoisted so every exit — including the outer catch — carries any Set-Cookie
+  // written while handling the request (notably the One Tap nonce consume, which
+  // re-sets or clears the binding cookie). A fresh response would drop it.
+  const headers = new Headers();
   try {
     // Validate required OAuth environment variables
     if (!process.env.GOOGLE_OAUTH_CLIENT_ID) {
@@ -136,7 +140,6 @@ export async function POST(req: Request) {
     // any account work — `platform` is client-supplied, so a per-platform
     // exemption would let a caller skip the check and still mint a session. (The
     // One Tap UI runs on the web only; nothing else in the repo calls this route.)
-    const headers = new Headers();
     if (!consumeOidcNonceIfValid({ req, headers, provider: 'google-one-tap', oidcNonce: payload.nonce })) {
       loggers.auth.warn('Google One Tap credential not bound to this browser', { platform });
       auditRequest(req, {
@@ -398,7 +401,7 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(
       { error: 'An unexpected error occurred. Please try again.' },
-      { status: 500 }
+      { status: 500, headers }
     );
   }
 }

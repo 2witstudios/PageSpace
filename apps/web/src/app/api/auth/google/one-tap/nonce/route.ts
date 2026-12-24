@@ -26,6 +26,16 @@ export async function GET(req: Request) {
   const originError = validateOrigin(req);
   if (originError) return originError;
 
+  // validateOrigin allows a missing Origin (non-browser clients), but browsers
+  // omit Origin on cross-site GET navigations and resource loads (e.g. an <img>
+  // pointing here). When the browser does tell us the context, hold it to
+  // same-origin so another site can't trigger nonce minting against a visitor's
+  // IP. A non-browser client sends no Sec-Fetch-Site and is still allowed.
+  const secFetchSite = req.headers.get('sec-fetch-site');
+  if (secFetchSite && secFetchSite !== 'same-origin') {
+    return NextResponse.json({ error: 'Origin not allowed' }, { status: 403 });
+  }
+
   // Rate limit by IP so the endpoint cannot be used to mint nonces in bulk.
   // Its own generous, non-progressive bucket (ONE_TAP_NONCE): this is fetched on
   // every sign-in/sign-up page view, so a shared IP or a few reloads must not

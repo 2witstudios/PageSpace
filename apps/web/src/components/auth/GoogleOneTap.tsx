@@ -153,7 +153,7 @@ export function GoogleOneTap({
           // The tap was refused: the browser-binding nonce was missing/expired
           // (prompt left open, or an old page after a deploy), or Google rejected
           // the credential. Show the notice only — no toast — pointing at the
-          // normal sign-in options below.
+          // other sign-in options (One Tap may render above or below them).
           setShowSignInNotice(true);
           if (onError) {
             onError('one_tap_not_completed');
@@ -355,15 +355,16 @@ export function GoogleOneTap({
   }
 
   // A tap was refused: show a short message so the user is never left at a dead
-  // end, and falls back to the normal sign-in options below. (We stay silent
-  // when the nonce simply couldn't be issued — no tap happened.)
+  // end, and falls back to the other sign-in options (One Tap may render above
+  // or below them). (We stay silent when the nonce simply couldn't be issued —
+  // no tap happened.)
   if (showSignInNotice && sessionChecked === false && isOneTapPlatformEligible()) {
     return (
       <div
         className="mb-4 rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground"
         role="status"
       >
-        <p>One-tap sign-in didn&apos;t go through. Use the sign-in options below.</p>
+        <p>One-tap sign-in didn&apos;t go through. Use another sign-in option.</p>
       </div>
     );
   }

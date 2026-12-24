@@ -89,8 +89,16 @@ export function deriveOidcNonce(loginNonce: string): string {
  * equal to the hash (see {@link deriveOidcNonce}) of a login nonce we issued and
  * set as the browser's per-provider cookie. Confirm the browser still holds the
  * matching login nonce — proving the credential came back to the browser that
- * requested it — then consume it (re-setting the surviving ring, or clearing the
- * cookie when none remain) and return true. Each login nonce is single-use.
+ * requested it — then drop that nonce from the ring (re-setting the survivors,
+ * or clearing the cookie when none remain) and return true, so this browser is
+ * not offered the same nonce again.
+ *
+ * Note: removal is client-side only — there is no server-side record of used
+ * nonces, so enforcement rests on the browser applying the Set-Cookie. Two
+ * requests that carry the same ring before either response lands (a concurrent
+ * replay within the short TTL) can both match. The binding still ties a
+ * credential to the browser that requested it, which is the goal here; it is
+ * not a server-enforced one-time token.
  *
  * With no match it appends no header and leaves the ring intact, returning
  * false, so other in-flight prompts keep their nonces. Unlike the redirect flow

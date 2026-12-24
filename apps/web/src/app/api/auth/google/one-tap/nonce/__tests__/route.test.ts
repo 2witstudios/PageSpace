@@ -95,4 +95,17 @@ describe('GET /api/auth/google/one-tap/nonce', () => {
     expect(res.status).toBe(403);
     expect(oneTapNonceCookie(res)).toBeUndefined();
   });
+
+  it('refuses a cross-site request even with no Origin header (Sec-Fetch-Site)', async () => {
+    // Browsers omit Origin on cross-site GET navigations and resource loads
+    // (e.g. an <img> to this URL), but still send Sec-Fetch-Site.
+    const res = await GET(req({ 'sec-fetch-site': 'cross-site' }));
+    expect(res.status).toBe(403);
+    expect(oneTapNonceCookie(res)).toBeUndefined();
+  });
+
+  it('allows a same-origin request that declares Sec-Fetch-Site', async () => {
+    const res = await GET(req({ 'sec-fetch-site': 'same-origin' }));
+    expect(res.status).toBe(200);
+  });
 });
