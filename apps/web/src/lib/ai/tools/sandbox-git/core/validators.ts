@@ -68,3 +68,11 @@ export function assertHttps(url: string, label: string): ValidationResult {
     ? { ok: true }
     : { ok: false, error: `Only HTTPS URLs are supported for ${label}.` };
 }
+
+// "owner/name", each part in GitHub's own charset. The parts go into an API path,
+// so a "." or ".." name, a slash or a query string must never get through.
+const REPO_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
+
+export function validateRepoSlug(repo: string): ValidationResult {
+  return REPO_SLUG_RE.test(repo) ? { ok: true } : { ok: false, error: 'repo must be "owner/name", for example "octocat/hello-world"' };
+}

@@ -1,0 +1,2 @@
+- **GitHub works while a sandbox is down**: agents can search GitHub, work with issues, review, comment on and merge pull requests, and read or re-run CI without a sandbox. Before, an unavailable sandbox blocked all of it. These tools now name the repository as `owner/name`.
+- **Git in the environment you choose**: the git tools, and the GitHub tools that open or check out a pull request, can now run in any environment the agent can reach, not only the conversation's own. On your own computer they now ask for your approval instead of reporting a failed command.

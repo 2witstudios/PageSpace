@@ -270,10 +270,14 @@ function buildSandboxInstructions(availableTools?: string[]): string {
   const hasGitCwdTools =
     availableTools === undefined ||
     availableTools.some((t) => t.startsWith('git_') && t !== 'git_clone' && t !== 'git_init');
+  // Of the gh_* tools only these two work in a clone; the rest call the GitHub
+  // API, take `repo`, and run with no sandbox at all (#3320).
+  const ghCloneToolNames = namesPresent(['gh_pr_create', 'gh_pr_checkout']);
+  const hasGhApiTools = availableTools === undefined || availableTools.some((t) => t.startsWith('gh_') && !ghCloneToolNames.includes(t));
   const cwdFamilyNames = [
     hasBash ? 'bash' : null,
     hasGitCwdTools ? 'the rest of the git_* tools' : null,
-    hasGhTools ? 'the gh_* tools' : null,
+    ghCloneToolNames.length ? ghCloneToolNames.join('/') : null,
   ].filter((n): n is string => n !== null);
 
   // codex review: the non-executing fallback wording hardcoded "the file and
@@ -404,11 +408,11 @@ function buildSandboxInstructions(availableTools?: string[]): string {
     }
   }
 
-  // WHERE a call runs, and how to know. Gated on actually holding one of the
-  // addressed tools, because the addressing field is theirs alone (the
-  // git/gh toolkit is fixed to this conversation's own sandbox). spawn_shell
-  // takes the same field, and is named only beside the discovery tool: with no
-  // list_environments there is no id for it to be given.
+  // WHERE a call runs, and how to know. Gated on actually holding an addressed
+  // tool: bash and the file tools, git_*, and the two gh tools that need a clone
+  // (gh_pr_create, gh_pr_checkout). spawn_shell takes the same field, and is named
+  // only beside the discovery tool: with no list_environments there is no id for
+  // it to be given.
   //
   // This bullet exists because of July's removed `target` (`cf576fbc1`): the
   // model habitually invented a plausible value and every call was refused,
@@ -418,7 +422,12 @@ function buildSandboxInstructions(availableTools?: string[]): string {
   // mandatory field succeed on the first call rather than fail on it — where
   // an id comes from — and the one thing that makes a wrong one recoverable:
   // read back the environment the result names.
-  const addressedToolNames = [...namesPresent(ADDRESSED_SANDBOX_TOOL_NAMES), ...(canAddressShells ? ['spawn_shell'] : [])];
+  const addressedToolNames = [
+    ...namesPresent(ADDRESSED_SANDBOX_TOOL_NAMES),
+    ...(canAddressShells ? ['spawn_shell'] : []),
+    ...ghCloneToolNames,
+    ...(hasGitVerbTools ? ['git_* tools'] : []),
+  ];
   const addressingBullet = addressedToolNames.length
     ? `• ${addressedToolNames.join('/')} use this conversation's machine when environmentId is omitted. To use another machine, call ${LIST_ENVIRONMENTS_TOOL_NAME} and copy its opaque id exactly. Never invent an id or reuse one from another conversation. An unavailable target is refused without switching machines. Check the environment on each result. If an operation may already have run, inspect that environment before repeating it.`
     : null;
@@ -446,6 +455,9 @@ function buildSandboxInstructions(availableTools?: string[]): string {
         ? 'A field from the wrong family (e.g. cwd on writeFile) is rejected, not silently ignored.'
         : null,
     ].filter(Boolean).join(' '),
+    hasGhApiTools
+      ? `• ${ghCloneToolNames.length ? 'The other gh_* tools' : 'The gh_* tools'} call the GitHub API directly: they need no sandbox, so they work when a machine is unavailable, and those about one repository take repo ("owner/name").`
+      : null,
     persistenceBullet,
     // Drive files <-> sandbox. Said plainly because the failure it prevents is
     // an agent concluding "I can't work with that upload" (and writing that

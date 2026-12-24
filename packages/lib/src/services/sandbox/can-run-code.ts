@@ -111,6 +111,12 @@ export interface CanRunCodeInput {
    * no credits can still open and delete what is theirs.
    */
   startsMachine?: boolean;
+  /**
+   * This call runs on no machine: an API-only GitHub tool (#3320). Every access check still applies. The plan check
+   * asks only whether the payer's plan includes a machine at all, because there is no env to name: a Free payer whose
+   * plan includes Home passes without being in it.
+   */
+  machineless?: boolean;
   requestOrigin?: 'user' | 'agent';
   agentPageId?: string;
   deps?: CanRunCodeDeps;
@@ -234,6 +240,7 @@ async function authorizeSandboxTierEligibility(
   ownerId: string | undefined,
   envId: string | null | undefined,
   deps: CanRunCodeDeps,
+  machineless = false,
 ): Promise<CanRunCodeResult> {
   // SEAT-9 (review #2761): a lapsed paying org is refused AS lapsed — not as a plan without sandboxes.
   let orgLapsed = false;
@@ -258,6 +265,7 @@ async function authorizeSandboxTierEligibility(
   // pool can pay is the charge site's hold, not eligibility.
   if (isSandboxAvailable(payerTier)) return { ok: true };
   if (!isFreeHomeComputeEnabled()) return deny('tier_ineligible');
+  if (machineless) return { ok: true };
   const homeEnv = Boolean(envId && driveId && deps.isHomeEnv && (await deps.isHomeEnv({ envId, driveId })));
   return homeEnv && isSandboxAvailable(payerTier, { homeEnv }) ? { ok: true } : deny('tier_ineligible');
 }
@@ -324,12 +332,13 @@ async function authorizeRun({
   ownerId,
   requestOrigin = 'user',
   agentPageId,
+  machineless,
   deps = defaultDeps,
 }: CanRunCodeInput): Promise<CanRunCodeResult> {
   try {
     if (!deps.isCodeExecutionEnabled()) return deny('kill_switch_off');
 
-    const tierResult = await authorizeSandboxTierEligibility(actor.userId, driveId, ownerId, envId, deps);
+    const tierResult = await authorizeSandboxTierEligibility(actor.userId, driveId, ownerId, envId, deps, machineless);
     if (!tierResult.ok) return tierResult;
 
     // Drive-scoped checks are intentionally skipped when no driveId is present

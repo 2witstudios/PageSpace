@@ -4,13 +4,10 @@ import {
   optArg,
   optFlag,
   csvFlag,
-  buildGhJsonFlag,
-  buildApiKvArgs,
 } from '../arg-builders';
 
 // Argv-construction primitives that replace the 120+ ad-hoc conditional spreads
-// and 9 `list.join(',')` copies. buildApiKvArgs is the injection-containment seam
-// for `gh api -f`: a value must stay a single argv element even with `=`/newline.
+// and 9 `list.join(',')` copies.
 
 describe('optArg', () => {
   test('present value emits flag + value', () => {
@@ -48,29 +45,5 @@ describe('csvFlag', () => {
   });
   test('undefined list emits nothing', () => {
     assert({ given: 'an undefined list', should: 'emit []', actual: csvFlag('--label', undefined), expected: [] });
-  });
-});
-
-describe('buildGhJsonFlag', () => {
-  test('joins fields into a --json arg', () => {
-    assert({ given: 'a list of fields', should: 'emit ["--json", "a,b,c"]', actual: buildGhJsonFlag(['a', 'b', 'c']), expected: ['--json', 'a,b,c'] });
-  });
-  test('single field', () => {
-    assert({ given: 'a single field', should: 'emit ["--json", "a"]', actual: buildGhJsonFlag(['a']), expected: ['--json', 'a'] });
-  });
-});
-
-describe('buildApiKvArgs', () => {
-  test('builds an -f key=value pair', () => {
-    assert({ given: 'a -f key/value', should: 'emit ["-f", "key=value"]', actual: buildApiKvArgs('-f', 'body', 'hello'), expected: ['-f', 'body=hello'] });
-  });
-  test('builds an -F raw pair for numbers', () => {
-    assert({ given: 'a -F key/number', should: 'stringify the number into one element', actual: buildApiKvArgs('-F', 'line', 10), expected: ['-F', 'line=10'] });
-  });
-  test('a value containing "=" stays a single argv element', () => {
-    assert({ given: 'a value containing "="', should: 'keep it a single element (no split)', actual: buildApiKvArgs('-f', 'body', 'a=b=c'), expected: ['-f', 'body=a=b=c'] });
-  });
-  test('a value containing a newline stays a single argv element', () => {
-    assert({ given: 'a value containing a newline', should: 'keep it a single element', actual: buildApiKvArgs('-f', 'body', 'line1\nline2'), expected: ['-f', 'body=line1\nline2'] });
   });
 });

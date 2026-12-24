@@ -298,6 +298,9 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     const blocked = { success: false, reason: 'assistant_default_unavailable', recovery: callerRecovery };
     const copy = { from: { kind: 'file', path: 'report.md' }, to: { kind: 'file', path: 'copy.md' } };
     expect(await buildGitSandboxTools().git_status.execute?.({}, options)).toMatchObject(blocked);
+    // #3320: an API-only GitHub tool is not stopped by the machine. It gets past the gate, to the account check.
+    expect(await buildGitSandboxTools().gh_search.execute?.({ type: 'repos', query: 'x' }, options))
+      .toMatchObject({ success: false, error: expect.stringContaining('No GitHub connection found') });
     expect(await copyContentTools.copy_content.execute?.(copy, options)).toMatchObject(blocked);
     // Named, the healthy Home environment is reached past the unavailable default (#3319); an unknown id is refused.
     const copyInto = (environmentId: string) => copyContentTools.copy_content.execute?.({ ...copy, from: { ...copy.from, environmentId }, to: { ...copy.to, environmentId } }, options);
