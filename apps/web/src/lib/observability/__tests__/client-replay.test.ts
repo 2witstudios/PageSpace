@@ -24,7 +24,9 @@ const setUp = (sample = 0.5) => {
   const create = vi.fn(() => replay);
   const gate = createReplayGate({ allowed: () => choice.allowed, create, sample: () => sample });
   const choose = (allowed: boolean) => { choice.allowed = allowed; gate.sync(); };
-  return { choice, replay, create, gate, choose };
+  /** Whether a recording leaves the browser at this moment. */
+  const leaves = () => { const send = vi.fn(async () => ({})); void gate.send(send); return send.mock.calls.length === 1; };
+  return { choice, replay, create, gate, choose, leaves };
 };
 
 describe('mayRecordReplay', () => {
@@ -68,50 +70,50 @@ describe('mayRecordReplay', () => {
 
 describe('createReplayGate', () => {
   it('given no permission, should not even create replay', () => {
-    const { gate, create } = setUp();
+    const { gate, create, leaves } = setUp();
     gate.sync();
     expect(create).not.toHaveBeenCalled();
-    expect(gate.maySend()).toBe(false);
+    expect(leaves()).toBe(false);
   });
 
   it('given permission, should create it once and let recordings out', () => {
-    const { gate, create, choose } = setUp();
+    const { gate, create, choose, leaves } = setUp();
     choose(true);
     gate.sync();
     expect(create).toHaveBeenCalledTimes(1);
-    expect(gate.maySend()).toBe(true);
+    expect(leaves()).toBe(true);
   });
 
   it('given a withdrawal, should stop at once and send nothing it still holds', () => {
-    const { gate, replay, choose } = setUp();
+    const { replay, choose, leaves } = setUp();
     choose(true);
     choose(false);
     expect(replay.stop).toHaveBeenCalledTimes(1);
-    expect(gate.maySend()).toBe(false);
+    expect(leaves()).toBe(false);
   });
 
   it('given a withdrawal this tab was not told about, should refuse the next send and stop once Sentry has finished it', async () => {
-    const { gate, replay, choose, choice } = setUp();
+    const { replay, choose, choice, leaves } = setUp();
     choose(true);
     choice.allowed = false;
-    expect(gate.maySend()).toBe(false);
+    expect(leaves()).toBe(false);
     // Stopping inside the send would let Sentry start its recorder again after it.
     expect(replay.stop).not.toHaveBeenCalled();
     await settled();
-    expect(gate.maySend()).toBe(false);
+    expect(leaves()).toBe(false);
     expect(replay.stop).toHaveBeenCalledTimes(1);
   });
 
   it('given permission again before it has stopped, should drop the old recording first, then start', async () => {
-    const { gate, replay, choose } = setUp();
+    const { replay, choose, leaves } = setUp();
     choose(true);
     choose(false);
     choose(true);
-    expect(gate.maySend()).toBe(false);
+    expect(leaves()).toBe(false);
     expect(replay.startBuffering).not.toHaveBeenCalled();
     await replay.finishStop();
     expect(replay.startBuffering).toHaveBeenCalledTimes(1);
-    expect(gate.maySend()).toBe(true);
+    expect(leaves()).toBe(true);
   });
 
   it.each([[0.05, 'start'], [0.5, 'startBuffering']] as const)('given permission again and a draw of %s, should %s', async (draw, method) => {
@@ -123,12 +125,31 @@ describe('createReplayGate', () => {
     expect(replay.start.mock.calls.length + replay.startBuffering.mock.calls.length).toBe(1);
     expect(replay[method]).toHaveBeenCalledTimes(1);
   });
+
+  it('given a withdrawal while a recording is being sent, should stop only once that send is over, so Sentry cannot restart', async () => {
+    const { gate, replay, choose, leaves } = setUp();
+    choose(true);
+    let arrive = () => {};
+    void gate.send(() => new Promise((resolve) => { arrive = () => resolve({}); }));
+    choose(false);
+    expect(replay.stop).not.toHaveBeenCalled();
+    expect(leaves()).toBe(false);
+    // Allowed again meanwhile: what was recorded in between is still dropped first.
+    choose(true);
+    expect(leaves()).toBe(false);
+    arrive();
+    await settled();
+    expect(replay.stop).toHaveBeenCalledTimes(1);
+    await replay.finishStop();
+    expect(replay.startBuffering).toHaveBeenCalledTimes(1);
+    expect(leaves()).toBe(true);
+  });
 });
 
 describe('withReplayGate', () => {
   const sent = async (type: string, maySend: boolean) => {
     const send = vi.fn(async () => ({ statusCode: 200 }));
-    const transport = withReplayGate(() => ({ send, flush: async () => true }), () => maySend)({ url: 'https://sentry.test', recordDroppedEvent: () => {} });
+    const transport = withReplayGate(() => ({ send, flush: async () => true }), (run) => (maySend ? run() : Promise.resolve({})))({ url: 'https://sentry.test', recordDroppedEvent: () => {} });
     await transport.send([{}, [[{ type }, {}]]] as unknown as Parameters<typeof transport.send>[0]);
     return send.mock.calls.length === 1;
   };
@@ -142,12 +163,20 @@ describe('withReplayGate', () => {
   ])('given a %s with permission %s, should send it: %s', async (type, maySend, expected) => {
     expect(await sent(type, maySend)).toBe(expected);
   });
+
+  it('given Sentry adds its own list of what happened to a recording, should leave the list out', async () => {
+    const send = vi.fn(async (_envelope: unknown) => ({}));
+    const transport = withReplayGate(() => ({ send, flush: async () => true }), (run) => run())({ url: 'https://sentry.test', recordDroppedEvent: () => {} });
+    const event = { type: 'replay_event', urls: ['/a'], breadcrumbs: [{ category: 'ui.click', message: 'Delete Secret plan' }] };
+    await transport.send([{}, [[{ type: 'replay_event' }, event], [{ type: 'replay_recording' }, 'data']]] as unknown as Parameters<typeof transport.send>[0]);
+    expect(send).toHaveBeenCalledWith([{}, [[{ type: 'replay_event' }, { type: 'replay_event', urls: ['/a'] }], [{ type: 'replay_recording' }, 'data']]]);
+  });
 });
 
 describe('followConsent', () => {
   it('should look at the choice at the start, when it changes, and on return to the tab', () => {
     const sync = vi.fn();
-    followConsent({ sync, maySend: () => false });
+    followConsent({ sync, send: async () => ({}) });
     expect(sync).toHaveBeenCalledTimes(1);
     useConsentStore.getState().acceptAll();
     expect(sync).toHaveBeenCalledTimes(2);
@@ -157,7 +186,7 @@ describe('followConsent', () => {
 
   it('given a choice made in another window, should look at once', async () => {
     const sync = vi.fn();
-    followConsent({ sync, maySend: () => false });
+    followConsent({ sync, send: async () => ({}) });
     const other = new BroadcastChannel('ps-consent');
     other.postMessage(null);
     await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2));
@@ -169,6 +198,15 @@ describe('what a recording leaves out', () => {
   it('hides text, form fields, media and labels explicitly', () => {
     expect(REPLAY_PRIVACY).toMatchObject({ maskAllText: true, maskAllInputs: true, blockAllMedia: true, beforeAddRecordingEvent: hideBreadcrumbText });
     expect(REPLAY_PRIVACY.maskAttributes).toEqual(expect.arrayContaining(['title', 'aria-label', 'placeholder', 'alt', 'data-value', 'srcdoc']));
+  });
+
+  it.each([
+    ['mailto:someone@example.com', true], ['MAILTO:someone@example.com', true], ['tel:+123', true], ['data:text/plain,secret', true],
+    ['https://example.com/a', false], ['/d/1', false], ['#part', false],
+  ])('given a link to %s, should leave the whole link out: %s', (href, left) => {
+    const link = document.createElement('a');
+    link.setAttribute('href', href);
+    expect(REPLAY_PRIVACY.block.some((selector) => link.matches(selector))).toBe(left);
   });
 
   type Event = Parameters<typeof hideBreadcrumbText>[0];

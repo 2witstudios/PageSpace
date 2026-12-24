@@ -27,7 +27,7 @@ Sentry.init({
     sendDefaultPii: process.env.NEXT_PUBLIC_SENTRY_SEND_DEFAULT_PII === 'true',
   }),
   ...REPLAY_SAMPLE_RATES,
-  transport: withReplayGate(Sentry.makeFetchTransport, replay.maySend),
+  transport: withReplayGate(Sentry.makeFetchTransport, replay.send),
 });
 
 followConsent(replay);
