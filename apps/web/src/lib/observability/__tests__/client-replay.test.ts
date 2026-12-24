@@ -4,7 +4,7 @@ const { isCapacitorApp } = vi.hoisted(() => ({ isCapacitorApp: vi.fn(() => false
 vi.mock('@/lib/capacitor-bridge', () => ({ isCapacitorApp }));
 
 import { useConsentStore } from '@/stores/useConsentStore';
-import { createReplayGate, followConsent, mayRecordReplay, REPLAY_PRIVACY, withReplayGate } from '../client-replay';
+import { createReplayGate, followConsent, hideBreadcrumbText, mayRecordReplay, REPLAY_PRIVACY, withReplayGate } from '../client-replay';
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -90,10 +90,14 @@ describe('createReplayGate', () => {
     expect(gate.maySend()).toBe(false);
   });
 
-  it('given a withdrawal this tab was not told about, should stop on the next attempt to send', () => {
+  it('given a withdrawal this tab was not told about, should refuse the next send and stop once Sentry has finished it', async () => {
     const { gate, replay, choose, choice } = setUp();
     choose(true);
     choice.allowed = false;
+    expect(gate.maySend()).toBe(false);
+    // Stopping inside the send would let Sentry start its recorder again after it.
+    expect(replay.stop).not.toHaveBeenCalled();
+    await settled();
     expect(gate.maySend()).toBe(false);
     expect(replay.stop).toHaveBeenCalledTimes(1);
   });
@@ -150,8 +154,43 @@ describe('followConsent', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     expect(sync).toHaveBeenCalledTimes(3);
   });
+
+  it('given a choice made in another window, should look at once', async () => {
+    const sync = vi.fn();
+    followConsent({ sync, maySend: () => false });
+    const other = new BroadcastChannel('ps-consent');
+    other.postMessage(null);
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2));
+    other.close();
+  });
 });
 
-it('hides text, form fields and media explicitly', () => {
-  expect(REPLAY_PRIVACY).toEqual({ maskAllText: true, maskAllInputs: true, blockAllMedia: true });
+describe('what a recording leaves out', () => {
+  it('hides text, form fields, media and labels explicitly', () => {
+    expect(REPLAY_PRIVACY).toMatchObject({ maskAllText: true, maskAllInputs: true, blockAllMedia: true, beforeAddRecordingEvent: hideBreadcrumbText });
+    expect(REPLAY_PRIVACY.maskAttributes).toEqual(expect.arrayContaining(['title', 'aria-label', 'placeholder', 'alt', 'data-value', 'srcdoc']));
+  });
+
+  type Event = Parameters<typeof hideBreadcrumbText>[0];
+  const crumb = (payload: Record<string, unknown>) => ({ type: 5, timestamp: 1, data: { tag: 'breadcrumb', payload: { type: 'default', timestamp: 1, ...payload } } }) as unknown as Event;
+
+  it.each(['ui.click', 'ui.keyDown', 'ui.slowClickDetected'])('given %s on a button named after a page, should keep what was used and drop the name', (category) => {
+    const kept = hideBreadcrumbText(crumb({
+      category, message: 'button[aria-label="Actions for Secret plan"]',
+      data: { nodeId: 7, key: 'k', node: { id: 7, tagName: 'button', textContent: '***', attributes: { 'aria-label': 'Actions for Secret plan' } } },
+    }));
+    expect(JSON.stringify(kept)).not.toMatch(/Secret plan/);
+    expect(kept).toMatchObject({ data: { payload: { category, data: { nodeId: 7, node: { id: 7, tagName: 'button' } } } } });
+  });
+
+  it.each(['console', 'anything-else'])('given a %s line, should leave it out', (category) => {
+    expect(hideBreadcrumbText(crumb({ category, message: 'Secret plan', data: { arguments: ['Secret plan'] } }))).toBeNull();
+  });
+
+  it('given a visit to another address or another kind of event, should leave it as it is', () => {
+    const visit = crumb({ category: 'navigation', data: { from: '/a', to: '/b' } });
+    expect(hideBreadcrumbText(visit)).toBe(visit);
+    const span = { type: 5, timestamp: 1, data: { tag: 'performanceSpan', payload: {} } } as unknown as Event;
+    expect(hideBreadcrumbText(span)).toBe(span);
+  });
 });

@@ -73,6 +73,7 @@ export function PrivacyDocument({ embed }: { embed: boolean }) {
               <li>Browser type and version</li>
               <li>Error logs for troubleshooting</li>
               <li>Performance metrics for optimization</li>
+              <li>Session recordings in the browser, with text, form fields and labels masked (only with your analytics consent; never in the mobile apps)</li>
               <li>Feature usage statistics (first-party, only with your analytics consent — see our <a href={legalHref("/cookies", embed)} className="text-primary hover:underline">Cookie Policy</a>)</li>
             </ul>
           </section>
@@ -223,6 +224,7 @@ export function PrivacyDocument({ embed }: { embed: boolean }) {
               <li><strong>Account and content data:</strong> retained while your account is active. Upon a deletion request, we complete erasure within 30 days (our internal Art 12(3) service-level target), except where we are required to retain specific records by law</li>
               <li><strong>Deleted chats and page versions:</strong> deleted chat records and superseded page versions are kept for 30 days so they can be restored, then permanently removed</li>
               <li><strong>Security and monitoring logs:</strong> retention varies by log type — API metrics, error logs, and AI-usage logs are kept for 90 days by default; system logs for 30 days; general user-activity logs (including consented product analytics) for 180 days. Our tamper-evident security audit log and activity log are retained indefinitely because deleting entries would break the cryptographic hash chain that proves they haven&#39;t been altered — this is justified under GDPR Art 17(3)(b) as necessary for compliance with a legal obligation</li>
+              <li><strong>Session recordings:</strong> held by our error-monitoring provider Sentry, not in our own database, and deleted by it at the end of its retention period</li>
               <li><strong>Backups:</strong> an encrypted logical backup of the database is taken daily and retained for 30 days; our hosting provider&#39;s automatic disk snapshots are retained for 5 days. Content you delete therefore disappears from all backups within 30 days of deletion</li>
             </ul>
           </section>
