@@ -922,6 +922,16 @@ export const DISTRIBUTED_RATE_LIMITS = {
     blockDurationMs: 5 * 60 * 1000,
     progressiveDelay: false,
   },
+  // GET /api/auth/google/one-tap/nonce — issues the One Tap browser-binding
+  // nonce, fetched on every sign-in/sign-up page view. Deliberately far more
+  // generous than LOGIN (and NOT progressive): a shared office IP or a few
+  // reloads must never run out, while the ceiling still blunts bulk minting.
+  ONE_TAP_NONCE: {
+    maxAttempts: 60,
+    windowMs: 5 * 60 * 1000,
+    blockDurationMs: 5 * 60 * 1000,
+    progressiveDelay: false,
+  },
   API: {
     maxAttempts: 100,
     windowMs: 60 * 1000,

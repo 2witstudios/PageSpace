@@ -27,10 +27,13 @@ export async function GET(req: Request) {
   if (originError) return originError;
 
   // Rate limit by IP so the endpoint cannot be used to mint nonces in bulk.
+  // Its own generous, non-progressive bucket (ONE_TAP_NONCE): this is fetched on
+  // every sign-in/sign-up page view, so a shared IP or a few reloads must not
+  // trip the much tighter LOGIN limit.
   const clientIP = getClientIP(req);
   const rateLimit = await checkDistributedRateLimit(
     `oauth:onetap:nonce:ip:${clientIP}`,
-    DISTRIBUTED_RATE_LIMITS.LOGIN,
+    DISTRIBUTED_RATE_LIMITS.ONE_TAP_NONCE,
   );
   if (!rateLimit.allowed) {
     return NextResponse.json(

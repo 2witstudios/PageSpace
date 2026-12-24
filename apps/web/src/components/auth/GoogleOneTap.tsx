@@ -62,11 +62,11 @@ export function GoogleOneTap({
   const scriptLoadedRef = useRef(false);
   // null = still checking, true = logged in, false = not logged in
   const [sessionChecked, setSessionChecked] = useState<boolean | null>(null);
-  // When One Tap cannot bind to this browser we never leave a dead end: show a
-  // short message and let the user fall back to the normal sign-in options below.
-  // 'unavailable' = the binding nonce could not be issued (e.g. after a deploy);
-  // 'expired' = the prompt was left open past the nonce TTL and the tap was refused.
-  const [bindingFallback, setBindingFallback] = useState<null | 'unavailable' | 'expired'>(null);
+  // Shown only after a tap the server refuses (binding nonce missing/expired, or
+  // a credential Google rejects): a short notice pointing at the normal sign-in
+  // options below — never a toast, never a dead end. If the nonce simply can't be
+  // issued we stay silent: the person did nothing and the options are on screen.
+  const [showSignInNotice, setShowSignInNotice] = useState(false);
 
   // ePrivacy Art 5(3): the Google Identity Services script must not load before consent.
   const hydrateConsent = useConsentStore((s) => s.hydrate);
@@ -149,14 +149,16 @@ export function GoogleOneTap({
           const urlWithAuth = new URL(targetUrl, window.location.origin);
           urlWithAuth.searchParams.set('auth', 'success');
           window.location.href = urlWithAuth.toString();
-        } else {
-          // A 401 here means the browser-binding nonce had expired (prompt left
-          // open past its TTL, or an old page after a deploy). Surface the
-          // fallback message instead of a bare error toast, so the normal
-          // sign-in options below are an obvious next step.
-          if (res.status === 401) {
-            setBindingFallback('expired');
+        } else if (res.status === 401) {
+          // The tap was refused: the browser-binding nonce was missing/expired
+          // (prompt left open, or an old page after a deploy), or Google rejected
+          // the credential. Show the notice only — no toast — pointing at the
+          // normal sign-in options below.
+          setShowSignInNotice(true);
+          if (onError) {
+            onError('one_tap_not_completed');
           }
+        } else {
           const errorMessage = data.error || 'Google sign-in failed. Please try again.';
           toast.error(errorMessage);
           if (onError) {
@@ -223,6 +225,10 @@ export function GoogleOneTap({
       return;
     }
 
+    // If the component unmounts (or deps change — sign-in ↔ sign-up, Strict Mode)
+    // while the nonce is being fetched, don't initialize or prompt afterwards.
+    let cancelled = false;
+
     const initializeGoogleOneTap = async () => {
       if (!window.google?.accounts?.id) {
         console.warn('Google Identity Services not loaded');
@@ -244,13 +250,15 @@ export function GoogleOneTap({
         if (!data.nonce) throw new Error('nonce missing from response');
         nonce = data.nonce;
       } catch (error) {
+        // Stay silent: the person did nothing and the normal sign-in options are
+        // already on screen. Allow a later retry.
         initializedRef.current = false;
-        setBindingFallback('unavailable');
         console.warn('Google One Tap: could not obtain sign-in nonce; skipping prompt', error);
         return;
       }
 
-      if (!window.google?.accounts?.id) {
+      // Unmounted / deps changed during the fetch: do not initialize or prompt.
+      if (cancelled || !window.google?.accounts?.id) {
         initializedRef.current = false;
         return;
       }
@@ -307,6 +315,8 @@ export function GoogleOneTap({
     }
 
     return () => {
+      // Stop a nonce fetch in flight from initializing/prompting after teardown.
+      cancelled = true;
       // Cancel One Tap on unmount
       if (window.google?.accounts?.id) {
         window.google.accounts.id.cancel();
@@ -344,19 +354,16 @@ export function GoogleOneTap({
     );
   }
 
-  // One Tap could not bind to this browser: show a short message so the user is
-  // never left at a dead end, and falls back to the normal sign-in options below.
-  if (bindingFallback && sessionChecked === false && isOneTapPlatformEligible()) {
-    const message =
-      bindingFallback === 'expired'
-        ? 'Your one-tap sign-in expired. Use the sign-in options below to continue.'
-        : "One-tap sign-in isn't available right now. Use the sign-in options below to continue.";
+  // A tap was refused: show a short message so the user is never left at a dead
+  // end, and falls back to the normal sign-in options below. (We stay silent
+  // when the nonce simply couldn't be issued — no tap happened.)
+  if (showSignInNotice && sessionChecked === false && isOneTapPlatformEligible()) {
     return (
       <div
         className="mb-4 rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground"
         role="status"
       >
-        <p>{message}</p>
+        <p>One-tap sign-in didn&apos;t go through. Use the sign-in options below.</p>
       </div>
     );
   }

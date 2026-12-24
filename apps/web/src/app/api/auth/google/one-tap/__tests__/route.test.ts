@@ -975,13 +975,22 @@ describe('POST /api/auth/google/one-tap', () => {
       );
     });
 
-    it('does not require the nonce for desktop One Tap', async () => {
+    it('requires the nonce for a desktop platform too — no client-supplied exemption', async () => {
+      // `platform` is client-supplied, so 'desktop' must not skip the binding
+      // check and still mint a session. With the credential unbound, it is
+      // refused before any account work.
+      vi.mocked(consumeOidcNonceIfValid).mockReturnValue(false);
+
       const response = await POST(
         createOneTapRequest({ ...validOneTapPayload, platform: 'desktop', deviceId: 'desktop-device' })
       );
 
-      expect(response.status).toBe(200);
-      expect(consumeOidcNonceIfValid).not.toHaveBeenCalled();
+      expect(response.status).toBe(401);
+      expect(consumeOidcNonceIfValid).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: 'google-one-tap' })
+      );
+      expect(authRepository.createUser).not.toHaveBeenCalled();
+      expect(sessionService.createSession).not.toHaveBeenCalled();
     });
   });
 

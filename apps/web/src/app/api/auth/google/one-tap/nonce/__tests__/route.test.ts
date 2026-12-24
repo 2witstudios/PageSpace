@@ -14,7 +14,9 @@ vi.mock('@/lib/auth', () => ({
 
 vi.mock('@pagespace/lib/security/distributed-rate-limit', () => ({
   checkDistributedRateLimit: vi.fn().mockResolvedValue({ allowed: true, retryAfter: undefined }),
-  DISTRIBUTED_RATE_LIMITS: { LOGIN: { maxAttempts: 5, windowMs: 900000, progressiveDelay: true } },
+  DISTRIBUTED_RATE_LIMITS: {
+    ONE_TAP_NONCE: { maxAttempts: 60, windowMs: 300000, blockDurationMs: 300000, progressiveDelay: false },
+  },
 }));
 
 import { GET } from '../route';

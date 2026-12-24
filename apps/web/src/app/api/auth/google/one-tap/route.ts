@@ -29,7 +29,7 @@ import {
 } from '@/lib/auth/native-invite-acceptance';
 import { autoJoinVerifiedDomainAfterSignIn } from '@/lib/orgs/domain-auto-join';
 import { ceremonyAuthentication } from '@pagespace/lib/auth/authentication-evidence';
-import { consumeOidcNonceIfValid, usesWebSessionNonce } from '@/lib/auth/oauth-login-nonce';
+import { consumeOidcNonceIfValid } from '@/lib/auth/oauth-login-nonce';
 
 const oneTapSchema = z.object({
   credential: z.string().min(1, 'Credential is required'),
@@ -130,16 +130,14 @@ export async function POST(req: Request) {
       );
     }
 
-    // One Tap binding (web): the credential must carry the OIDC nonce issued for
-    // this browser by /api/auth/google/one-tap/nonce, and the browser must still
-    // hold the matching login nonce. Require and consume it before any account
-    // work, so a credential that is not tied to this browser does none of it.
-    // Desktop One Tap carries no login nonce and is left as it is.
+    // One Tap binding: the credential must carry the OIDC nonce issued for this
+    // browser by /api/auth/google/one-tap/nonce, and the browser must still hold
+    // the matching login nonce. Required for EVERY platform and consumed before
+    // any account work — `platform` is client-supplied, so a per-platform
+    // exemption would let a caller skip the check and still mint a session. (The
+    // One Tap UI runs on the web only; nothing else in the repo calls this route.)
     const headers = new Headers();
-    if (
-      usesWebSessionNonce(platform) &&
-      !consumeOidcNonceIfValid({ req, headers, provider: 'google-one-tap', oidcNonce: payload.nonce })
-    ) {
+    if (!consumeOidcNonceIfValid({ req, headers, provider: 'google-one-tap', oidcNonce: payload.nonce })) {
       loggers.auth.warn('Google One Tap credential not bound to this browser', { platform });
       auditRequest(req, {
         eventType: 'auth.login.failure',
