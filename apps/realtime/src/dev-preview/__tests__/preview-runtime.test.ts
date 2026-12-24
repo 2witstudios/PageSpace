@@ -64,10 +64,10 @@ describe('buildRealtimePreviewAccessDeps', () => {
   it('asks the centralized code-execution gate as the cookie session\'s credential, mapping a null drive to undefined', async () => {
     const deps = buildRealtimePreviewAccessDeps();
     const actor = { via: 'credential' as const, userId: 'u', authentication: null };
-    await deps.canRunCode({ actor, driveId: null, ownerId: 'o' });
-    expect(canRunCode).toHaveBeenCalledWith({ actor, driveId: undefined, ownerId: 'o', requestOrigin: 'user' });
-    await deps.canRunCode({ actor, driveId: 'd', ownerId: 'o' });
-    expect(canRunCode).toHaveBeenLastCalledWith({ actor, driveId: 'd', ownerId: 'o', requestOrigin: 'user' });
+    await deps.canRunCode({ actor, driveId: null, ownerId: 'o', envId: null });
+    expect(canRunCode).toHaveBeenCalledWith({ actor, driveId: undefined, ownerId: 'o', envId: null, startsMachine: true, requestOrigin: 'user' });
+    await deps.canRunCode({ actor, driveId: 'd', ownerId: 'o', envId: 'env-1' });
+    expect(canRunCode).toHaveBeenLastCalledWith({ actor, driveId: 'd', ownerId: 'o', envId: 'env-1', startsMachine: true, requestOrigin: 'user' });
   });
 
   it('attaches through a connect-scoped host and maps an attach failure to null', async () => {
