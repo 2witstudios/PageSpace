@@ -58,6 +58,15 @@ describe('AuthLayout', () => {
     expect(within(card).getByText('card')).toBeInTheDocument();
   });
 
+  it('given the v3 frame, fades the glow in from the page color, so no band shows under the status bar', () => {
+    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+    const { container } = render(<AuthLayout>x</AuthLayout>);
+    const frame = container.querySelector('[data-auth-frame]');
+    // The fade must be the topmost layer, from the opaque page color to that same color at zero alpha
+    // (WebKit draws a fade to `transparent` as a gray band).
+    expect(frame?.className).toContain('bg-[linear-gradient(var(--background),oklch(from_var(--background)_l_c_h/0)_120px),radial-gradient(');
+  });
+
   it('given the v3 frame, shows the site links under the card, with working cookie preferences', () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     render(<AuthLayout>x</AuthLayout>);

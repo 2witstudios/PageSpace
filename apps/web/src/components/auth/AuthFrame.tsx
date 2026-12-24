@@ -15,6 +15,9 @@ interface AuthFrameProps {
  * The v3 signed-out frame, "Quiet card" (IMX-1.13): one centred card, headed by the PageSpace mark
  * and name, on a single page surface with a soft blue glow at the top, and the site links under it.
  * It follows the app theme like every other page.
+ * The glow fades in from the plain page color at the top edge: Safari fills the status bar and
+ * toolbar above the page with that flat color, so any tint at the edge shows as a hard-edged band.
+ * The fade ends in the page color at zero alpha, not `transparent`: WebKit blends that through gray.
  * Pages render this through AuthLayout, never directly.
  */
 export function AuthFrame({ children, signedInAs }: AuthFrameProps) {
@@ -24,7 +27,7 @@ export function AuthFrame({ children, signedInAs }: AuthFrameProps) {
     <MotionConfig reducedMotion="user">
       <div
         data-auth-frame=""
-        className="flex h-dvh flex-col overflow-y-auto bg-background bg-[radial-gradient(900px_420px_at_50%_-10%,var(--auth-glow),transparent_70%)] px-4 pb-[calc(1.125rem+var(--safe-area-bottom))] pt-[calc(1.5rem+var(--safe-area-top))] text-foreground"
+        className="flex h-dvh flex-col overflow-y-auto bg-background bg-[linear-gradient(var(--background),oklch(from_var(--background)_l_c_h/0)_120px),radial-gradient(900px_420px_at_50%_-10%,var(--auth-glow),transparent_70%)] px-4 pb-[calc(1.125rem+var(--safe-area-bottom))] pt-[calc(1.5rem+var(--safe-area-top))] text-foreground"
       >
         <div
           data-testid="auth-frame-card"
