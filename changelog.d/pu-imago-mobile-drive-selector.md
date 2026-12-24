@@ -1,0 +1,1 @@
+- **The drive selector no longer opens the keyboard on phones.** It opens on your list of drives; tap the search to type, and drag the list to put the keyboard away.

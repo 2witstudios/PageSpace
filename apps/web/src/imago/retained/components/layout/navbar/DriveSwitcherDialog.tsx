@@ -21,6 +21,7 @@ import { scopeDriveOf } from "@/imago/ui/frame/drives/section-scope";
 import { useRouteAddress } from "@/imago/ui/frame/drives/use-section-scope";
 import { stageFor } from "@/imago/ui/frame/stage/stage";
 import { useDriveStore, type Drive } from "@/hooks/useDrive";
+import { detectCoarsePointer } from "@/lib/pointer-capability";
 import { cn } from "@/lib/utils";
 
 import { useDrivePicker } from "./useDrivePicker";
@@ -30,6 +31,25 @@ import { DriveMark, hasOwnDriveMark } from "@/components/drives/DriveMark";
 interface DriveSwitcherDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+}
+
+/**
+ * On touch, focusing the search raises the on-screen keyboard over the drives the person came to
+ * tap. Focus the dialog itself instead (it stays inside, for Escape and screen readers); tapping
+ * the search brings the keyboard up. With a mouse and keyboard the search is focused as usual.
+ */
+function keepKeyboardDownOnTouch(event: Event) {
+  if (!detectCoarsePointer()) return;
+  event.preventDefault();
+  if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true });
+}
+
+/**
+ * Dragging the list puts the keyboard away. Touch, not `scroll`: cmdk scrolls the list itself to
+ * keep the highlighted row in view, which must not take the search away from someone typing.
+ */
+function dismissKeyboard() {
+  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
 }
 
 /**
@@ -65,6 +85,7 @@ export default function DriveSwitcherDialog({ open, onOpenChange }: DriveSwitche
         // groups must not be re-ranked against each other). Item values are
         // `group:id`, so cmdk's own filter would hide rows matched by name.
         shouldFilter={false}
+        onOpenAutoFocus={keepKeyboardDownOnTouch}
       >
         {/*
           The body — its query, its store subscriptions, its favourites sync —
@@ -210,7 +231,10 @@ function DrivePickerBody({ onClose, onCreate }: DrivePickerBodyProps) {
         </button>
       </div>
 
-      <CommandList className="max-h-[60vh] max-sm:min-h-0 max-sm:flex-1 max-sm:max-h-none">
+      <CommandList
+        className="max-h-[60vh] max-sm:min-h-0 max-sm:flex-1 max-sm:max-h-none"
+        onTouchMove={dismissKeyboard}
+      >
         {/* All drives is a focus like any drive: a row, first, and picking it keeps the section you are in. */}
         {!isSearching && allDrivesRow}
 

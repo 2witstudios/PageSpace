@@ -37,8 +37,11 @@ function CommandDialog({
   showCloseButton = true,
   overlayClassName,
   shouldFilter,
+  onOpenAutoFocus,
   ...props
 }: React.ComponentProps<typeof Dialog> & {
+  /** Forwarded to the dialog's content: where focus lands on opening (by default, the search). */
+  onOpenAutoFocus?: React.ComponentProps<typeof DialogContent>["onOpenAutoFocus"]
   overlayClassName?: string
   title?: string
   description?: string
@@ -57,6 +60,7 @@ function CommandDialog({
         className={cn("overflow-hidden p-0", className)}
         showCloseButton={showCloseButton}
         overlayClassName={overlayClassName}
+        onOpenAutoFocus={onOpenAutoFocus}
       >
         <DialogHeader className="sr-only">
           <DialogTitle>{title}</DialogTitle>
