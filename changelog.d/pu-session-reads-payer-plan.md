@@ -1,0 +1,2 @@
+- **Diffs and file history in a session follow the plan of whoever pays for it.** Editors on the Free plan can view them in a drive whose owner or organization has a paid plan.
+- **Dev-server previews say when there are no credits.** Resuming, sharing or scanning for a preview names credits when they are what's missing, and a preview closed by plan or organization policy no longer offers a restart.

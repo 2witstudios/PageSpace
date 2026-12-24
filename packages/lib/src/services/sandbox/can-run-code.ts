@@ -144,7 +144,10 @@ export async function canFundMachine(charge: ComputeCharge): Promise<boolean> {
     import('../../billing/credit-core'),
     import('../../billing/credit-pricing'),
   ]);
-  const spendable = await readSpendableCents(charge.userId, await resolveComputeChargeTier(charge));
+  const { resolveOwnCreditsPayer } = await import('../../billing/agent-billing-owner');
+  // A claimed agent spends its owner's credits, as at the gate.
+  const payer = await resolveOwnCreditsPayer({ userId: charge.userId, tier: await resolveComputeChargeTier(charge) });
+  const spendable = await readSpendableCents(payer.payerId, payer.tier);
   return evaluateGate({
     billingEnabled: true,
     balance: { monthlyCents: spendable, topupCents: 0 },

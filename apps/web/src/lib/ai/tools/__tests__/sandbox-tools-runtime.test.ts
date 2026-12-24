@@ -1232,6 +1232,11 @@ describe('acquireSandbox — routing to a NAMED environment (leaf D)', () => {
     expect(result).toMatchObject({ ok: true, workspaceId: 'ws-env-1' });
   });
 
+  it('given an environment whose payer is out of credits, should say so', async () => {
+    mockProvisionSessionSandbox.mockResolvedValue({ ok: false, reason: 'denied', denial: 'not_authorized', detail: 'no_credits' });
+    expect(await buildRealSandboxRunDeps({ actor: U1 }).acquireSandbox(input())).toEqual({ ok: false, reason: 'no_credits' });
+  });
+
   it('given ONE conversation naming TWO environments across successive calls, should hold ONE SESSION PER ENVIRONMENT', async () => {
     const second = { ...envSession, id: 'ws-env-2', envId: 'j945few5ssv75k5ad0bowbb4' };
     mockEnsureEnvironmentSession.mockImplementation(async ({ envId }: { envId: string }) =>

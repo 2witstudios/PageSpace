@@ -5,6 +5,8 @@ import type { PermissionLevel } from '../../../permissions/permissions';
 
 const readSpendableCents = vi.hoisted(() => vi.fn());
 vi.mock('../../../billing/credit-balance', () => ({ readSpendableCents }));
+const resolveOwnCreditsPayer = vi.hoisted(() => vi.fn(async (input: { userId: string; tier: string }) => ({ payerId: input.userId, tier: input.tier, viaAgentOwner: false })));
+vi.mock('../../../billing/agent-billing-owner', () => ({ resolveOwnCreditsPayer }));
 const hasSpendableComputeBalance = vi.hoisted(() => vi.fn());
 vi.mock('../../../billing/compute-gate', () => ({ hasSpendableComputeBalance, resolveComputeChargeTier: async () => 'pro' }));
 
@@ -479,6 +481,13 @@ describe("the Free plan's one machine: the payer's Home env", () => {
         expect(await canFundMachine({ kind: 'user', userId: 'u1' })).toBe(allowed);
         expect(readSpendableCents).toHaveBeenCalledWith('u1', 'pro');
       });
+
+    it("given a claimed agent, should ask its owner's balance at the owner's plan", async () => {
+      resolveOwnCreditsPayer.mockResolvedValueOnce({ payerId: 'owner-1', tier: 'business', viaAgentOwner: true });
+      readSpendableCents.mockResolvedValue(500);
+      expect(await canFundMachine({ kind: 'user', userId: 'agent-1' })).toBe(true);
+      expect(readSpendableCents).toHaveBeenLastCalledWith('owner-1', 'business');
+    });
 
     it("should answer an org charge from the org's pool, not from a person", async () => {
       readSpendableCents.mockClear();

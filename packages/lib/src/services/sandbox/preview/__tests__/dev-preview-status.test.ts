@@ -294,6 +294,23 @@ describe('gatherDevPreviewStatus — authorize, attach, fold; never a probe', ()
     assert({ given: 'a check that errored', should: 'stay live', actual: await read('error'), expected: ['live', true, false, false] });
   });
 
+  it('a payer check that closes previews takes back the offer to restart or share one', async () => {
+    const read = async (over: Partial<DevPreviewRecord>, relay: SandboxServiceInfo) => {
+      const deps = statusDeps({
+        previewStore: fakeStore(row(5173, over), []),
+        attach: async () => fakeHandle({ relay, calls: [] }),
+      });
+      const ask = async (closed: boolean) => {
+        const result = await gatherDevPreviewStatus({ authorizeAs: ENV, holder: ENV, actor: credentialActor('u1', null), deps: { ...deps, canPayerRunCode: async () => (closed ? { ok: false, reason: 'org_policy' } : { ok: true }) } });
+        if (!result.ok) throw new Error('expected ok');
+        return result.status.canResume;
+      };
+      return [await ask(false), await ask(true)];
+    };
+    assert({ given: 'a relay pointed at another port', should: 'offer Restart only while previews are open', actual: await read({}, relayService(3000)), expected: [true, false] });
+    assert({ given: 'a preview switched off', should: 'offer Resume only while previews are open', actual: await read({ stoppedByUserAt: new Date() }, relayService(5173)), expected: [true, false] });
+  });
+
   it('a LEGACY sprite (name over the budget, so its URL cannot resolve) reads as down/unrepairable BEFORE the frame is opened — from the name alone, no control-plane read', async () => {
     const legacy = statusDeps({ attach: async () => ({ ...fakeHandle({ relay: relayService(5173) }), sandboxId: `pgs-env-${'a'.repeat(55)}` }) });
     const r1 = await gatherDevPreviewStatus({ authorizeAs: ENV, holder: ENV, actor: credentialActor('u1', null), deps: legacy });
