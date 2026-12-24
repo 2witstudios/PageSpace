@@ -73,13 +73,14 @@ const stateOf = async (userId: string) =>
   (await db.select({ completed: users.onboardingCompletedAt, conversation: users.onboardingConversationId }).from(users).where(eq(users.id, userId)))[0]!;
 const finished = (userId: string) => expect.poll(async () => (await stateOf(userId)).completed !== null).toBe(true);
 
+/** Keeps the screen as it stands, in light and in dark. */
 const shoot = async (page: Page, info: TestInfo, name: string) => {
-  await page.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled' });
-};
-const inDark = async (page: Page, look: () => Promise<void>) => {
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await look();
-  await page.emulateMedia({ colorScheme: 'light' });
+  for (const scheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    // The orbs are painted on a canvas, a frame or two after the page's own colours change.
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: info.outputPath(`${name}-${scheme}.png`), animations: 'disabled' });
+  }
 };
 
 /** The model's next reply to `prompt` calls create_page; web makes the agent. */
@@ -101,8 +102,7 @@ test('a new person says who they need, sees the agent it makes, and takes the to
   // The frame is quiet: only the drive and the account can be reached.
   await expect(page.getByRole('link', { name: 'Tasks', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Account menu')).toBeVisible();
-  await shoot(page, info, 'hello-desktop-light');
-  await inDark(page, () => shoot(page, info, 'hello-desktop-dark'));
+  await shoot(page, info, 'hello-desktop');
 
   const request = 'I need you to price landscaping jobs';
   await willMakeAgent(page, sam.homeDriveId, request);
@@ -111,7 +111,7 @@ test('a new person says who they need, sees the agent it makes, and takes the to
   await expect(seeAgent).toBeVisible({ timeout: TURN_MS });
   await expect(page.locator('[data-first-bar]')).toContainText('Quotes');
   expect((await stateOf(sam.id)).conversation).not.toBeNull();
-  await shoot(page, info, 'agent-made-desktop-light');
+  await shoot(page, info, 'agent-made-desktop');
 
   // A refresh comes back to the same conversation, with nothing made again.
   const before = await stateOf(sam.id);
@@ -128,8 +128,7 @@ test('a new person says who they need, sees the agent it makes, and takes the to
     await expect(tour(page)).toContainText(`${at + 1} of 4`);
     await expect(page.locator('[data-tour-outline]')).toBeVisible({ timeout: TURN_MS });
     await expect(tour(page)).toBeFocused();
-    await shoot(page, info, `tour-${at + 1}-desktop-light`);
-    if (at === 0) await inDark(page, () => shoot(page, info, 'tour-1-desktop-dark'));
+    await shoot(page, info, `tour-${at + 1}-desktop`);
     // From the card, the first Tab is its way on.
     await page.keyboard.press('Tab');
     await expect(tour(page).getByRole('button', { name: at === 3 ? 'Got it' : 'Next' })).toBeFocused();
@@ -177,7 +176,7 @@ test('a request that could not start is kept, and Try again sends it', async ({ 
   await composer(page).press('Enter');
   await expect(hello(page).getByRole('alert')).toContainText('nothing was made');
   await expect(composer(page)).toHaveValue('Plan my week');
-  await shoot(page, info, 'failed-desktop-light');
+  await shoot(page, info, 'failed-desktop');
   fail = false;
   await hello(page).getByRole('button', { name: 'Try again' }).click();
   await expect(said(page, 'user')).toContainText('Plan my week', { timeout: TURN_MS });
@@ -198,18 +197,19 @@ test('on a phone, with reduced motion: the Hello screen holds still, and the tou
   await page.waitForTimeout(4_500);
   await expect(role).toHaveText('Your estimator');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the page scrolls sideways').toBe(true);
-  await shoot(page, info, 'hello-phone-light');
-  await inDark(page, () => shoot(page, info, 'hello-phone-dark'));
+  await shoot(page, info, 'hello-phone');
 
   const request = 'I need a guide for new clients';
   await willMakeAgent(page, sam.homeDriveId, request);
   await send(page, request);
-  await page.getByRole('button', { name: 'See your agent' }).click({ timeout: TURN_MS });
+  const seeAgent = page.getByRole('button', { name: 'See your agent' });
+  await expect(seeAgent).toBeVisible({ timeout: TURN_MS });
+  await shoot(page, info, 'agent-made-phone');
+  await seeAgent.click();
   for (const at of [1, 2, 3, 4]) {
     await expect(tour(page)).toContainText(`${at} of 4`, { timeout: TURN_MS });
     await expect(page.locator('[data-tour-outline]')).toBeVisible({ timeout: TURN_MS });
-    await shoot(page, info, `tour-${at}-phone-light`);
-    if (at === 4) await inDark(page, () => shoot(page, info, 'tour-4-phone-dark'));
+    await shoot(page, info, `tour-${at}-phone`);
     await tour(page).getByRole('button', { name: at === 4 ? 'Got it' : 'Next' }).click();
   }
   await page.waitForURL(pathnameIs(imagoPath(sam.homeDriveId)));
@@ -225,7 +225,12 @@ test('someone added to a drive is greeted there, by whoever added them, with the
   const page = await visit(browser, baseURL, sam, studio.id);
   await expect(page.getByRole('heading', { name: 'Hi Sam. Dana Oak added you to Oakfield Studio.' })).toBeVisible({ timeout: TURN_MS });
   await expect(hello(page)).toContainText('one agent: Studio guide');
-  await shoot(page, info, 'invited-desktop-light');
+  await shoot(page, info, 'invited-desktop');
+  const desktop = page.viewportSize();
+  await page.setViewportSize(PHONE);
+  await expect(page.getByRole('heading', { name: 'Hi Sam. Dana Oak added you to Oakfield Studio.' })).toBeVisible({ timeout: TURN_MS });
+  await shoot(page, info, 'invited-phone');
+  if (desktop !== null) await page.setViewportSize(desktop);
 
   // The tour from here is the team's drive and its agent, and leaves the greeting for afterwards.
   await hello(page).getByRole('button', { name: 'Show me around' }).click();
