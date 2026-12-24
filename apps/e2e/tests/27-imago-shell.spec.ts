@@ -544,6 +544,95 @@ test.describe('signed in', () => {
     await expect(filter).toHaveValue('Edited from phone');
   });
 
+  test('on a phone a sidebar tap moves the middle to that list, at its place, and Back undoes it', async ({ page }, testInfo) => {
+    const pages: string[] = [];
+    for (let at = 0; at < 40; at += 1) pages.push((await factories.createPage(homeDriveId, { title: `Phone trip ${String(at).padStart(2, '0')}` })).id);
+    const channel = await factories.createPage(homeDriveId, { title: 'phone-trip', type: 'CHANNEL' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(imagoPath(homeDriveId, `files/${pages[0]}`));
+    await hydrated(page);
+    const drawer = page.getByRole('dialog', { name: 'Sidebar' });
+    const opener = page.locator('main, [role="main"]').getByRole('button', { name: /^Open sidebar/ });
+    const go = async (section: RegExp) => {
+      await opener.click();
+      await drawer.getByRole('navigation').getByRole('link', { name: section }).click();
+      await expect(drawer).toHaveCount(0);
+    };
+    const shot = async (name: string) => testInfo.attach(name, { body: await page.screenshot(), contentType: 'image/png' });
+
+    await opener.click();
+    await expect(drawer).toBeVisible();
+    await shot('390 sidebar over a page');
+    await page.keyboard.press('Escape');
+
+    // One tap: the section's list is the screen, and focus is on its Open sidebar.
+    await go(/^Pages/);
+    await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'files')));
+    await expect(listPane(page)).toHaveAttribute('data-placement', 'screen');
+    await expect(listPane(page).getByRole('button', { name: /^Open sidebar/ })).toBeFocused();
+    const body = listPane(page).locator('.scrollbar-thin').first();
+    await expect(body.getByText('Phone trip 39')).toBeAttached();
+    await shot('390 Pages');
+    await body.evaluate((node) => { node.scrollTop = 600; });
+    await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBe(600);
+
+    await go(/^Messages/);
+    await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'messages')));
+    await listPane(page).getByRole('link', { name: /phone-trip/ }).click();
+    await page.waitForURL(pathnameIs(imagoPath(homeDriveId, `messages/${channel.id}`)));
+
+    // Back undoes the last tap, and the one before it.
+    await page.goBack();
+    await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'messages')));
+    await page.goBack();
+    await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'files')));
+    await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBe(600);
+
+    // Chat lands on the list of chats, not on the open one.
+    await go(/^Chat/);
+    await expect(listPane(page).getByRole('region', { name: 'Chat history' })).toBeVisible();
+    await expect(imagoColumn(page)).toHaveAttribute('data-placement', 'hidden');
+    await shot('390 Chat');
+
+    // Full-screen Imago leaves with any row, the open page's own included.
+    await page.goto(imagoPath(homeDriveId, `files/${pages[0]}`));
+    await hydrated(page);
+    await pageColumn(page).getByRole('button', { name: 'Ask', exact: true }).click();
+    await expect(imagoColumn(page)).toHaveAttribute('data-placement', 'overlay');
+    await opener.last().click();
+    await drawer.getByRole('link', { name: /Phone trip 00/ }).first().click();
+    await expect(imagoColumn(page)).toHaveAttribute('data-placement', 'hidden');
+
+    // The Console's own screen opens its sidebar too.
+    await page.goto(imagoPath(homeDriveId, 'agents'));
+    await hydrated(page);
+    await opener.click();
+    await expect(drawer).toBeVisible();
+  });
+
+  for (const width of [800, 1100, 1440]) {
+    test(`at ${width}px the section you are in shows and hides its list, and its page stays open`, async ({ page }, testInfo) => {
+      const file = await factories.createPage(homeDriveId, { title: 'Stays open' });
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(imagoPath(homeDriveId, `files/${file.id}`));
+      await hydrated(page);
+      if (await shell(page).getAttribute('data-imago') === 'overlay') await page.getByRole('button', { name: 'Dismiss Imago overlay' }).click();
+      const files = rail(page).getByRole('link', { name: /^Pages/ });
+      await files.click();
+      await expect(listPane(page)).toHaveAttribute('data-placement', 'hidden');
+      await expect(files).toHaveAttribute('aria-expanded', 'false');
+      expect(new URL(page.url()).pathname).toBe(imagoPath(homeDriveId, `files/${file.id}`));
+      await testInfo.attach(`${width} list hidden`, { body: await page.screenshot(), contentType: 'image/png' });
+      // Another section still arrives with its list, and so does this one on the way back.
+      await rail(page).getByRole('link', { name: /^Tasks/ }).click();
+      await expect(listPane(page)).toHaveAttribute('data-placement', 'inline');
+      await rail(page).getByRole('link', { name: /^Pages/ }).click();
+      await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'files')));
+      await expect(listPane(page)).toHaveAttribute('data-placement', 'inline');
+      await testInfo.attach(`${width} Pages`, { body: await page.screenshot(), contentType: 'image/png' });
+    });
+  }
+
   test('the middle sheet runs flush at undocked edges and to the bottom', async ({ page }, testInfo) => {
     test.setTimeout(60_000);
     const file = await factories.createPage(homeDriveId, { title: 'Flush sheet geometry' });
