@@ -321,8 +321,10 @@ export class EnvBridgeClient {
    * never mints a grant id, and the daemon never sees a frame. Signing is the
    * chokepoint because the grant IS the capability — refusing to mint beats
    * asking a daemon we do not control to refuse what we minted.
+   *
+   * `onSigned` hears whether the grant told the machine to ask its owner first.
    */
-  async sendGrant(input: { envId: string; frame: UnsignedGrantFrame; principal: GrantPrincipal; approvalIntent?: ApprovalIntent; assistant?: true; authorizeAssistantRequest?: () => Promise<boolean> }): Promise<MachineResultFrame> {
+  async sendGrant(input: { envId: string; frame: UnsignedGrantFrame; principal: GrantPrincipal; approvalIntent?: ApprovalIntent; assistant?: true; authorizeAssistantRequest?: () => Promise<boolean>; onSigned?: (signed: { approvalRequired: boolean }) => void }): Promise<MachineResultFrame> {
     // The op is the same projection the signer and the daemon's gate use on
     // the frame as sent (grant/sig are envelope, so placeholders change nothing).
     // The request projection both sides hash (`grantArgsForFrame`): the op the
@@ -488,6 +490,8 @@ export class EnvBridgeClient {
       ...(marked && { approvalRequired: true as const }),
     });
     if (!signed.ok) throw new EnvBridgeError(signed.reason, `Cannot sign grant for ${input.envId}: ${signed.reason}`, { envId: input.envId, serverKeyId: facts.serverKeyId });
+
+    input.onSigned?.({ approvalRequired: marked });
 
     // THE ROW BEFORE THE FRAME (GA wave 3, invariant 10): the server's record
     // of this grant exists before the machine can act on it. If the record

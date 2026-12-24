@@ -431,3 +431,30 @@ describe('PtyChannelRegistry', () => {
     expect(r.events.at(-1)).toBe('exit:null:disconnected');
   });
 });
+
+describe('whether the owner was asked about a terminal', () => {
+  const open = async (reply: ((frame: UnsignedGrantFrame) => MachineResultFrame) | undefined, approvalRequired: boolean) => {
+    const t = setup(reply);
+    const respond = t.sendGrant.getMockImplementation()!;
+    t.sendGrant.mockImplementation(async (input) => {
+      (input as { onSigned?: (signed: { approvalRequired: boolean }) => void }).onSigned?.({ approvalRequired });
+      return respond(input);
+    });
+    const onOpened = vi.fn();
+    await t.registry.open({ envId: ENV, principal: PRINCIPAL, cols: 80, rows: 24, listener: { ...recorder().listener, onOpened } });
+    return { t, onOpened };
+  };
+
+  it('should follow the grant when the machine opens at once', async () => {
+    expect((await open(undefined, true)).onOpened).toHaveBeenCalledWith('pty_1', true);
+    expect((await open(undefined, false)).onOpened).toHaveBeenCalledWith('pty_1', false);
+  });
+
+  it('should be true once a waiting terminal is approved', async () => {
+    const pending = { type: 'grant_denied', grantId: 'g', reason: 'ask_pending:ch_1', pending: { challengeId: 'ch_1', expiresAt: Date.now() + 60_000 }, sig: 'AAAA' } as unknown as MachineResultFrame;
+    const { t, onOpened } = await open(() => pending, false);
+    expect(onOpened).not.toHaveBeenCalled();
+    t.registry.completeApproval('ch_1', t.m.respond(t.lastFrame()!));
+    expect(onOpened).toHaveBeenCalledWith('pty_1', true);
+  });
+});

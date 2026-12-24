@@ -349,7 +349,7 @@ describe('a shell on the OWNER\'s own computer (a local environment): a drive me
     const result = await run(createSessionTools(deps).send_shell as Tool, { shellId: 'sh-alice', keystrokes: 'cat ~/.ssh/id_ed25519\n' });
     expect(result).toEqual({ success: false, error: expect.stringContaining('only they can use it') });
     expect(deps.shellIo.send).not.toHaveBeenCalled();
-    expect(deps.gateLocalShell).toHaveBeenCalledWith(expect.objectContaining({ userId: MALLORY }), ALICE_WORKSPACE);
+    expect(deps.gateLocalShell).toHaveBeenCalledWith(expect.objectContaining({ userId: MALLORY }), ALICE_WORKSPACE, expect.any(String));
   });
 
   it('read_shell: refuses, and neither live scrollback nor the persisted tail is read', async () => {

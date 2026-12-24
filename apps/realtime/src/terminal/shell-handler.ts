@@ -11,7 +11,7 @@ import { inProcessWindowClaimLock, type WindowClaimLock, type WindowClaimLockRes
 type ClaimResult = { ok: true } | { ok: false; message?: string };
 import { ORG_COMPUTE_REFUSAL_MESSAGES, isOrgComputeRefusal, sameCharge, type ComputeCharge } from '@pagespace/lib/billing/compute-charge';
 import { parseShellConnectPayload } from './validation';
-import { clampShellDimensions, type ShellConnectPayload } from '@pagespace/lib/agent-workspaces/shells-contract';
+import { clampShellDimensions, type ShellConnectPayload, type TerminalOpener } from '@pagespace/lib/agent-workspaces/shells-contract';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { MACHINE_FUNDING_MESSAGES, isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 import { scrollbackLines, capTailBytes } from '@pagespace/lib/services/agent-workspaces/shell-scrollback';
@@ -199,6 +199,8 @@ export type PersistColdTailArgs = {
   tail: string;
   hasOutput: boolean;
   endedAt: Date;
+  /** Who opened the terminal this tail came from; LOCAL terminals only. */
+  openedBy?: TerminalOpener;
 };
 
 export type PersistColdTailFn = (args: PersistColdTailArgs) => Promise<void>;
@@ -223,7 +225,7 @@ export type SessionEndDeps = {
  * reader-chosen line count, since a cold read has no `limit` to honor yet.
  */
 export function planColdTailPersist(
-  session: Pick<TerminalSession, 'shellId' | 'scrollback' | 'hasOutput'>,
+  session: Pick<TerminalSession, 'shellId' | 'scrollback' | 'hasOutput' | 'openedBy'>,
   endedAt: Date,
 ): PersistColdTailArgs | undefined {
   if (!session.shellId) return undefined;
@@ -232,8 +234,12 @@ export function planColdTailPersist(
     tail: capTailBytes(scrollbackLines(session.scrollback)),
     hasOutput: session.hasOutput,
     endedAt,
+    ...(session.openedBy !== undefined && { openedBy: session.openedBy }),
   };
 }
+
+const RECORD_OPENER_RETRIES = 3;
+const RECORD_OPENER_RETRY_MS = 5_000;
 
 /**
  * Everything STARTING a PTY needs — and nothing about who asked for it.
@@ -275,6 +281,8 @@ export type ShellSessionDeps = {
    * cold tail is ever persisted.
    */
   persistColdTail?: PersistColdTailFn;
+  /** Best-effort: records who opened a LOCAL terminal, the moment it opens. The live session decides until it ends. */
+  persistOpened?: (args: { shellId: string; openedBy: TerminalOpener; openedAt: Date }) => Promise<void>;
   /**
    * Sprites Tasks API hold seam. Called once per COLD create with the resolved
    * Sprite; the controller it returns keeps a self-expiring platform task hold
@@ -1143,6 +1151,10 @@ export interface ShellTarget {
 
 export interface EnsureShellSessionRequest {
   assistantConversationId?: string;
+  /** An assistant's request (signed IO), whichever agent it is; absent for a person's pane. */
+  byAssistant?: boolean;
+  /** Set with `byAssistant`: end a LOCAL terminal that opens without its owner's approval. */
+  requireApproval?: boolean;
   /** The ALREADY-GRANTED access verdict for this target — `sessionKey`, `charge`, `driveId`, and the uncalled `resolveSandbox` thunk. */
   access: ShellAccessGranted;
   target: ShellTarget;
@@ -1219,7 +1231,7 @@ export async function ensureShellSession(
   deps: ShellSessionDeps,
   request: EnsureShellSessionRequest,
 ): Promise<EnsureShellSessionResult> {
-  const { sessionMap, openShell, openLocalShell, checkAuth, persistSpriteExecId, billing, createTaskHold, persistColdTail } = deps;
+  const { sessionMap, openShell, openLocalShell, checkAuth, persistSpriteExecId, billing, createTaskHold, persistColdTail, persistOpened } = deps;
   const { access, target, actor, cols, rows, viewer } = request;
   const { shellId } = target;
   const { sessionKey } = access;
@@ -1424,6 +1436,9 @@ export async function ensureShellSession(
       // sitting at a confirmation. The asymmetry decides it.
       resumedAtCreate: resumed,
       scrollbackBytes: 0,
+      // 'none' promises that opening asks the owner, so only a start that ends
+      // an unapproved open may say it: input is held until the terminal opens.
+      ...(local !== null && { openedBy: !request.byAssistant ? ('owner' as const) : request.requireApproval ? ('none' as const) : ('assistant' as const) }),
       reAuthInterval: undefined,
       idleTimer: undefined,
     };
@@ -1437,6 +1452,14 @@ export async function ensureShellSession(
       commandOverride: sandbox.commandOverride,
     });
 
+    const recordOpener = (openedShellId: string, openedBy: TerminalOpener, openedAt = new Date(), retriesLeft = RECORD_OPENER_RETRIES): void => {
+      void persistOpened?.({ shellId: openedShellId, openedBy, openedAt }).catch((error) => {
+        loggers.realtime.error('Failed to record who opened a terminal', error instanceof Error ? error : new Error(String(error)), { sessionKey, retriesLeft });
+        // Same `openedAt`, so a late retry never overwrites a newer opening or a final output.
+        if (retriesLeft > 0) setTimeout(() => recordOpener(openedShellId, openedBy, openedAt, retriesLeft - 1), RECORD_OPENER_RETRY_MS).unref();
+      });
+    };
+
     /** The local terminal (M2): the same output/exit plumbing as a Sprite shell, plus the owner's approval state. */
     const openLocal = (target: Extract<ShellSandboxResult, { backend: 'local' }>): PtyShell => {
       if (openLocalShell === undefined) throw new Error('local terminals are not configured on this realtime process');
@@ -1445,6 +1468,7 @@ export async function ensureShellSession(
         workspaceId: target.workspaceId,
         shellId: target.shellId,
         assistantConversationId: request.assistantConversationId,
+        requireApproval: request.requireApproval,
         actor: { userId: actor.userId, authentication: actor.via === 'credential' ? actor.authentication : null },
         cols,
         rows,
@@ -1462,6 +1486,11 @@ export async function ensureShellSession(
           endShellSession(sessionEndDeps, sessionMap, session, sessionKey);
         },
         onApproval: (approval) => broadcastApproval(session, approval),
+        onOpened: ({ approved }) => {
+          const openedBy: TerminalOpener = !request.byAssistant ? 'owner' : approved ? 'assistant_approved' : 'assistant';
+          session.openedBy = openedBy;
+          recordOpener(target.shellId, openedBy);
+        },
       });
     };
 
@@ -1553,6 +1582,9 @@ export async function ensureShellSession(
 
     session.command = shell;
     sessionMap.setNew(sessionKey, viewer?.key, session);
+    // Recorded from the start, not only once the machine opens it, so a listing
+    // does not offer a terminal still waiting for its owner. Opening records it again.
+    if (session.openedBy !== undefined && session.openedBy !== 'none') recordOpener(sandbox.shellId, session.openedBy);
 
     // Nobody is watching this PTY — a HEADLESS start. The reap that collects a
     // viewer-less session (releasing its slot and settling its billing) is
@@ -1786,6 +1818,7 @@ export function buildShellHandlers({
   billing,
   createTaskHold,
   persistColdTail,
+  persistOpened,
   windowClaimLock,
 }: ShellHandlerDeps): ShellHandlers {
   /** Bundled once per handler build — see `SessionEndDeps`. Every teardown-path call threads this through instead of `billing` alone. */
@@ -2075,7 +2108,7 @@ export function buildShellHandlers({
     // things only a socket has: the pane that will watch the result, and
     // whether that pane is still there by the time there is one.
     const outcome = await ensureShellSession(
-      { sessionMap, openShell, openLocalShell, checkAuth, persistSpriteExecId, billing, createTaskHold, persistColdTail },
+      { sessionMap, openShell, openLocalShell, checkAuth, persistSpriteExecId, billing, createTaskHold, persistColdTail, persistOpened },
       {
         access: plan.access,
         target: { shellId },

@@ -3,6 +3,7 @@ import { isPlainId } from '@pagespace/lib/imago/imago-routes';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { getViewer } from '@/imago/lib/auth/get-viewer';
+import { keepSignInMarker } from '@/imago/lib/auth/sign-in-marker';
 import { findOwnConversation } from '@/imago/lib/own-conversation';
 import { redirect } from '@/imago/routing/redirect';
 import { LoadInFull } from '@/imago/ui/tools/agents/load-in-full';
@@ -10,7 +11,7 @@ import { OpenConversation } from '@/imago/ui/tools/agents/open-conversation';
 
 type Props = {
   readonly params: Promise<{ conversationId: string }>;
-  readonly searchParams: Promise<{ drive?: string | string[] }>;
+  readonly searchParams: Promise<{ drive?: string | string[]; auth?: string | string[] }>;
 };
 
 /**
@@ -21,10 +22,11 @@ type Props = {
  */
 export default async function ConversationLink({ params, searchParams }: Props): Promise<ReactNode> {
   const viewer = await getViewer();
-  const [{ conversationId }, { drive }] = await Promise.all([params, searchParams]);
+  const [{ conversationId }, query] = await Promise.all([params, searchParams]);
+  const { drive } = query;
   const otherwise = typeof drive === 'string' && isPlainId(drive) ? `/${drive}` : '/';
   const conversation = await findOwnConversation(viewer.actor, conversationId);
-  if (conversation === null) redirect(otherwise);
+  if (conversation === null) redirect(keepSignInMarker(otherwise, query));
   const home = await getHomeDrive(viewer.userId);
   if (home === null) {
     // No Home yet: give it here, as /d does, then load the address again in full. The shell
