@@ -464,6 +464,10 @@ describe('when a different person signs in to the same page', () => {
     // It may pass, so nothing is reset yet.
     expect(localStorage.getItem('imago:tabs:d2')).toBe('the second person');
     store.getState().endSession();
+    // The second person goes on using it in the other tab.
+    expect(localStorage.getItem('imago:tabs:d2')).toBe('the second person');
+    expect(localStorage.getItem('ps-last-user-id')).toBe('u2');
+    store.getState().setUser({ id: 'u1', name: 'First', email: null });
     expect(localStorage.getItem('imago:tabs:d2')).toBeNull();
     expect(localStorage.getItem('ps-last-user-id')).toBe('u1');
   });

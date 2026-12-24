@@ -80,6 +80,22 @@ describe('what one person had not sent yet', () => {
     expect(localStorage.getItem('draft:ben:compose:channel:open')).toBeNull();
   });
 
+  it("should not take the new person's along when the older tab's session ends, and theirs is still saved", async () => {
+    vi.useFakeTimers();
+    api.fetchWithAuth.mockClear();
+    localStorage.setItem('draft:ben:compose:channel:c1', 'from Ben');
+    localStorage.setItem(LAST_USER_KEY, 'ben');
+    useAuthStore.getState().endSession();
+    expect(localStorage.getItem(LAST_USER_KEY)).toBe('ben');
+    expect(localStorage.getItem('draft:ben:compose:channel:c1')).toBe('from Ben');
+    signIn('ben');
+    const { result } = renderHook(() => useDraft('compose:channel:c1'));
+    act(() => result.current.setDraft('more from Ben'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    vi.useRealTimers();
+    expect(sent().map(([, init]) => JSON.parse(String(init?.body)))).toEqual([{ key: 'compose:channel:c1', content: 'more from Ben' }]);
+  });
+
   it('should be kept for the person the session names, when they typed before it did', async () => {
     vi.useFakeTimers();
     useAuthStore.setState({ user: null });

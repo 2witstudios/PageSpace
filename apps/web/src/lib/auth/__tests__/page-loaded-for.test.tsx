@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, renderHook } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), post: vi.fn(), del: vi.fn(), clearCSRFToken: vi.fn(), refreshAuthSession: vi.fn(), clearSessionCache: vi.fn() }));
 vi.mock('@/lib/auth/auth-fetch', () => api);
@@ -25,7 +25,7 @@ const loadPage = async (viewerId: string, last: string, children?: ReactNode) =>
   const queue = (copy: number, dispatch: () => unknown) => renderHook(() => queues[copy].useQueuedSends({ conversationId: 'c1', status: 'ready', dispatch }), { wrapper });
   const show = () => render(<ReloadForNewPerson viewerId={viewerId} reload={reload}>{children}</ReloadForNewPerson>);
   const name = (id: string) => act(async () => useAuthStore.getState().setUser({ id, name: id, email: null }));
-  return { reload, show, field, queue, name, sessionEnd, resources: () => store.getUiState().resources, dispatch, transactions };
+  return { reload, wrapper, show, field, queue, name, sessionEnd, resources: () => store.getUiState().resources, dispatch, transactions };
 };
 
 const saved = () => api.fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([, init]) => JSON.parse(init.body));
@@ -65,13 +65,17 @@ describe('a page, once the session has named its person', () => {
     expect(page.reload).toHaveBeenCalledTimes(1);
   });
 
-  it('should not be loaded over and over when it keeps coming back for the first person', async () => {
+  it('should ask to sign in again, not load over and over, when it keeps coming back for the first person', async () => {
     const first = await loadPage('ada', 'ben');
     first.show();
     await first.name('ben');
-    const second = await loadPage('ada', 'ben');
+    cleanup();
+    const second = await loadPage('ada', 'ben', <p>what Ada has open</p>);
     second.show();
+    expect(screen.getByText('what Ada has open')).toBeInTheDocument();
     await second.name('ben');
+    expect(screen.queryByText('what Ada has open')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sign in again' })).toBeInTheDocument();
     expect([first.reload.mock.calls.length, second.reload.mock.calls.length]).toEqual([1, 0]);
   });
 
@@ -104,6 +108,68 @@ describe('open documents, once the session has named the person', () => {
     page.show();
     await page.name(named);
     expect(useDocumentManagerStore.getState().documents.size).toBe(left);
+  });
+});
+
+describe('a document save from a page loaded for Ben, where Ada used the browser last', () => {
+  const save = async (page: Awaited<ReturnType<typeof loadPage>>) => {
+    const { useDocumentManagerStore } = await import('@/stores/useDocumentManagerStore');
+    const { useDocument } = await import('@/imago/retained/hooks/useDocument');
+    useDocumentManagerStore.getState().upsertDocument('p1', 'stored', 'html', 1);
+    const { result } = renderHook(() => useDocument('p1'), { wrapper: page.wrapper });
+    act(() => result.current.updateContent('from Ben'));
+    const send = async () => { await act(async () => void (await result.current.forceSave())); };
+    const patches = () => api.fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PATCH').length;
+    return { send, patches, document: () => useDocumentManagerStore.getState().documents.get('p1') };
+  };
+
+  it('should go out before the session has named Ben, and after', async () => {
+    const page = await loadPage('ben', 'ada');
+    const first = await save(page);
+    await first.send();
+    expect(first.patches()).toBe(1);
+    await page.name('ben');
+    const second = await save(page);
+    await second.send();
+    expect(second.patches()).toBe(2);
+  });
+
+  it.each(['before the session named Ben', 'after it'])('should not go out once another tab has signed someone else in, %s, and keep the text', async (when) => {
+    const page = await loadPage('ben', 'ada');
+    page.show();
+    if (when === 'after it') await page.name('ben');
+    const { send, patches, document } = await save(page);
+    localStorage.setItem('ps-last-user-id', when === 'after it' ? 'ada' : 'cy');
+    await send();
+    expect(patches()).toBe(0);
+    expect(document()).toMatchObject({ content: 'from Ben', isDirty: true });
+    // Ben signs in again: it is saved after all.
+    localStorage.setItem('ps-last-user-id', 'ben');
+    await send();
+    expect(patches()).toBe(1);
+  });
+
+  it('should not go out when it waited behind another and the session names someone else meanwhile', async () => {
+    const page = await loadPage('ben', 'ben');
+    page.show();
+    await page.name('ben');
+    const { useDocumentManagerStore } = await import('@/stores/useDocumentManagerStore');
+    const { useDocument } = await import('@/imago/retained/hooks/useDocument');
+    useDocumentManagerStore.getState().upsertDocument('p1', 'stored', 'html', 1);
+    const { result } = renderHook(() => useDocument('p1'), { wrapper: page.wrapper });
+    let release: (answer: unknown) => void = () => {};
+    api.fetchWithAuth.mockClear();
+    api.fetchWithAuth.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const saves: Promise<unknown>[] = [];
+    for (const text of ['one', 'two']) {
+      act(() => result.current.updateContent(text));
+      act(() => void saves.push(result.current.forceSave()));
+    }
+    await page.name('cy');
+    release({ ok: true, json: async () => ({ contentRevision: 2 }) });
+    await act(async () => void (await Promise.allSettled(saves)));
+    const bodies = api.fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(init.body).content);
+    expect(bodies).toEqual(['one']);
   });
 });
 

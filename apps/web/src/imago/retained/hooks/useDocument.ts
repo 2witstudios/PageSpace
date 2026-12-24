@@ -5,6 +5,8 @@ import { isOlderContentRevision, useDocumentManagerStore, DocumentState } from '
 import { useDirtyStore } from '@/stores/useDirtyStore';
 import { toast } from 'sonner';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { pageIsStillFor } from '@/lib/auth/session-end';
+import { usePageViewerId } from '@/imago/lib/auth/reload-for-new-person';
 import { signalAccess } from '@/imago/lib/access-signals';
 import { useSocket } from './useSocket';
 import {
@@ -22,6 +24,9 @@ import {
  * an agent pane at once, and both save on window blur.
  */
 const pageSaves = createPageSaveSerializer<boolean>();
+
+export const SOMEONE_ELSE_SIGNED_IN =
+  'Someone else is signed in to this browser now, so your changes are not saved. Copy anything you want to keep.';
 
 type SaveOptions = { expectedContentRevision?: number; resolvingConflict?: boolean; contentMode?: 'html' | 'markdown' };
 
@@ -67,6 +72,7 @@ export const useDocumentSaving = (pageId: string) => {
   const markAsSaved = useDocumentManagerStore((state) => state.markAsSaved);
   const socket = useSocket();
 
+  const viewerId = usePageViewerId();
   const [sessionId] = useState(() => createId());
 
   const clearSavingState = useCallback((id: string) => {
@@ -92,6 +98,12 @@ export const useDocumentSaving = (pageId: string) => {
           hasPendingConflict: useDocumentManagerStore.getState().conflicts.has(pageId),
         })
       ) {
+        return false;
+      }
+
+      // Asked as the save goes out: it can have waited behind another while someone else signed in.
+      if (viewerId !== null && !pageIsStillFor(viewerId)) {
+        toast.error(SOMEONE_ELSE_SIGNED_IN, { id: `not-saved-${pageId}` });
         return false;
       }
 
@@ -237,7 +249,7 @@ export const useDocumentSaving = (pageId: string) => {
         throw error;
       }
     },
-    [pageId, markAsSaving, markAsSaved, clearSavingState, socket, sessionId]
+    [pageId, markAsSaving, markAsSaved, clearSavingState, socket, sessionId, viewerId]
   );
 
   const saveDocument = useCallback(

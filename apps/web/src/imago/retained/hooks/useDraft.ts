@@ -100,14 +100,16 @@ export const useDraft = (contextKey: string) => {
     const editsBefore = editsRef.current;
     let current = true;
     fetchDraft(contextKey).then((server) => {
-      if (!current || editsRef.current !== editsBefore) return;
+      if (!current || editsRef.current !== editsBefore || currentPersonId() !== person) return;
+      // Not read: the account may hold newer text than this browser does. Both stay as they are, for the next read.
+      if (server === undefined) return;
       if (unsent?.stored && !server) return keep(contextKey);
       unsentRef.current = null;
       if (unsent?.stored) markSent(person, contextKey);
       if (!server) return;
       // Emptied before they were named: only the text it held goes from the account.
       if (unsent && !unsent.stored && server === unsent.before) {
-        if (currentPersonId() === person) void deleteDraft(contextKey);
+        void deleteDraft(contextKey);
         return;
       }
       show(mergeDrafts(valueRef.current, server));
