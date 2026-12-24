@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect } from 'react';
+import type { Socket } from 'socket.io-client';
 import useSWR from 'swr';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
-import { useSocketStore } from '@/stores/useSocketStore';
 import { SPEND_PREFERENCES_EVENT } from './useConversationSpend';
 
 const LOCATION_PATH = '/api/ai/global/location';
@@ -36,11 +36,12 @@ export interface AssistantSpendDrive {
 /**
  * The drive a message to the global assistant spends in from here, as the server resolves it for the message itself:
  * a channel counts as its drive, and a drive the assistant is kept out of as none.
+ * `socket` is the caller's own connection: classic and Imago each keep theirs, and only that one hears a change made in
+ * another window.
  */
-export function useAssistantSpendDrive(contextRef: ContextRef | null): AssistantSpendDrive {
+export function useAssistantSpendDrive(contextRef: ContextRef | null, socket: Pick<Socket, 'on' | 'off'> | null): AssistantSpendDrive {
   const key = assistantLocationKey(contextRef);
   const { data, error, isValidating, mutate } = useSWR(key, fetcher, { revalidateOnFocus: false });
-  const socket = useSocketStore((state) => state.socket);
 
   // The person let the assistant into a drive, or kept it out, in any of their windows.
   useEffect(() => {

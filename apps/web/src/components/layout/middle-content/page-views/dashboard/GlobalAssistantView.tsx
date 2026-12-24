@@ -90,6 +90,7 @@ import {
 import { ChatInput, type ChatInputRef } from '@/components/ai/chat/input';
 import { useSideQuestion, parseSideQuestionInput } from '@/components/ai/btw/useSideQuestion';
 import { SideQuestionCard } from '@/components/ai/btw/SideQuestionCard';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { useAssistantSpendDrive, type AssistantSpendDrive } from '@/hooks/useAssistantSpendDrive';
 import { ComposerSpendStrip } from '@/components/wallets/ComposerSpendStrip';
 import { SpendSurfaceProvider } from '@/components/wallets/SpendSurface';
@@ -282,7 +283,7 @@ const GlobalAssistantView: React.FC = () => {
     [pathname, drives],
   );
   // Who pays is named for the drive a message sent from here would count, which only the server knows.
-  const assistantDrive = useAssistantSpendDrive(selectedAgent ? null : buildFreshContextRef());
+  const assistantDrive = useAssistantSpendDrive(selectedAgent ? null : buildFreshContextRef(), useSocketStore((state) => state.socket));
   const spendDrive: AssistantSpendDrive = selectedAgent ? { driveId: selectedAgent.driveId, isResolving: false } : assistantDrive;
 
   // Initialize settings store on mount

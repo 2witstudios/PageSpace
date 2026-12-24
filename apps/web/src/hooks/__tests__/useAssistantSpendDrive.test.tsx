@@ -2,15 +2,13 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import type { Socket } from 'socket.io-client';
 import { SWRConfig } from 'swr';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth, put: vi.fn() }));
-const socket = vi.hoisted(() => {
-  const handlers = new Map<string, () => void>();
-  return { handlers, on: (event: string, run: () => void) => { handlers.set(event, run); }, off: (event: string) => { handlers.delete(event); } };
-});
-vi.mock('@/stores/useSocketStore', () => ({ useSocketStore: (select: (state: unknown) => unknown) => select({ socket }) }));
+const handlers = new Map<string, () => void>();
+const socket = { handlers, on: vi.fn((event: string, run: () => void) => { handlers.set(event, run); }), off: vi.fn((event: string) => { handlers.delete(event); }) } as unknown as Socket & { handlers: typeof handlers };
 
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { isAssistantLocationKey, useAssistantSpendDrive } from '../useAssistantSpendDrive';
@@ -20,7 +18,7 @@ const RESOLVING = { driveId: null, isResolving: true };
 const at = (place: ContextRef | null) => {
   const cache = new Map();
   const wrapper = ({ children }: { children: ReactNode }) => <SWRConfig value={{ provider: () => cache, dedupingInterval: 0, shouldRetryOnError: false }}>{children}</SWRConfig>;
-  return renderHook(({ place }) => useAssistantSpendDrive(place), { wrapper, initialProps: { place } });
+  return renderHook(({ place }) => useAssistantSpendDrive(place, socket), { wrapper, initialProps: { place } });
 };
 /** The next read waits until it is answered. */
 const heldRead = () => {

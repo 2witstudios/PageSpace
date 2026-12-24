@@ -14,6 +14,7 @@
  */
 import type { PresentationGrid } from '@pagespace/lib/client-safe';
 import { useAssistantSpendDrive } from '@/hooks/useAssistantSpendDrive';
+import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
 import { SessionChatView } from './SessionChat';
 import { useAssistantContextRef, useAssistantSessionChat } from './useAssistantSessionChat';
@@ -39,7 +40,7 @@ export default function AssistantSessionChat({
   // drive `global-chat-turn` will resolve — including the case this session
   // has no drive of its own but the pathname stands in one.
   const contextRef = useAssistantContextRef(driveId);
-  const spendDrive = useAssistantSpendDrive(contextRef);
+  const spendDrive = useAssistantSpendDrive(contextRef, useSocketStore((state) => state.socket));
 
   return (
     <SessionChatView

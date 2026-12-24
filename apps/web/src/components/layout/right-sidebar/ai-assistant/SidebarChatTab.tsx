@@ -57,6 +57,7 @@ import { ChatErrorBanner } from '@/components/ai/shared/chat/ChatErrorBanner';
 import { selectMessagesAreaMode } from '@/lib/ai/streams/selectMessagesAreaMode';
 import { canResumeRecovery } from '@/lib/ai/streams/canResumeRecovery';
 import { commandDriveIdFor } from '@/lib/commands/command-scope';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { useAssistantSpendDrive, type AssistantSpendDrive } from '@/hooks/useAssistantSpendDrive';
 import { ComposerSpendStrip } from '@/components/wallets/ComposerSpendStrip';
 import { SpendSurfaceProvider } from '@/components/wallets/SpendSurface';
@@ -537,7 +538,7 @@ const SidebarChatTab: React.FC = () => {
     [pathname, drives],
   );
   // Who pays is named for the drive a message sent from here would count, which only the server knows.
-  const assistantDrive = useAssistantSpendDrive(selectedAgent ? null : buildFreshContextRef());
+  const assistantDrive = useAssistantSpendDrive(selectedAgent ? null : buildFreshContextRef(), useSocketStore((state) => state.socket));
   const spendDrive: AssistantSpendDrive = selectedAgent ? { driveId: selectedAgent.driveId, isResolving: false } : assistantDrive;
 
   // ============================================
