@@ -48,7 +48,8 @@ test('Classic chat shows an authorized cross-drive preview to both viewers and o
     await gotoChatPage(other, user.driveId, agentId);
     const messages = page.getByTestId('session-chat');
     const excerpt = (tab: typeof page) => tab.getByTestId('session-chat').getByText('A visible page excerpt.');
-    const dest = `/dashboard/${target.driveId}/${target.pageId}`;
+    // Classic's chat hands out the page's one address, which Imago answers.
+    const dest = imagoPath(target.driveId, `files/${target.pageId}`);
     const openCount = (tab: typeof page) => tab.evaluate((path) => {
       const state = JSON.parse(localStorage.getItem('tabs-storage') ?? '{}');
       return (state.state?.tabs ?? []).filter((entry: { path: string }) => entry.path === path).length;
@@ -260,9 +261,10 @@ test('Classic’s main assistant, phone sidebar and assistant grid use their own
     await nextTool(request, 'open_page_in_tab', target.pageId, 'Open these notes from the sidebar');
     expect((await sendTurn(page, sidebar, sidebar.getByTestId('chat-textarea'), 'Open these notes from the sidebar')).body).toMatchObject({ presentation: {} });
     const link = sidebar.getByRole('link', { name: 'Open Presentation notes', exact: true });
-    await expect(link).toHaveAttribute('href', `/dashboard/${target.driveId}/${target.pageId}`, { timeout: TURN });
+    const opens = imagoPath(target.driveId, `files/${target.pageId}`);
+    await expect(link).toHaveAttribute('href', opens, { timeout: TURN });
     await link.click();
-    await expect(page).toHaveURL(new RegExp(`/dashboard/${target.driveId}/${target.pageId}$`));
+    await expect(page).toHaveURL(new RegExp(`${opens}$`));
 
     await page.setViewportSize({ width: 1450, height: 900 });
     const workspaceId = await bindConversation(page, user.driveId, conversationId, { envId: null });

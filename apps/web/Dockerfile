@@ -56,8 +56,7 @@ ARG NEXT_PUBLIC_PUBLISH_EDGE_IPV4=""
 ARG NEXT_PUBLIC_PUBLISH_EDGE_IPV6=""
 ARG NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET=""
 ARG NEXT_PUBLIC_COOKIE_DOMAIN=""
-# Imago v3 look for sign-in and other signed-out pages, and /imago as the post-flow
-# landing. Only "true" turns it on.
+# Imago v3 look for sign-in and other signed-out pages. Only "true" turns it on.
 ARG NEXT_PUBLIC_IMAGO_V3_AUTH="false"
 
 # The deployment mode the browser code reads ("onprem" for self-host; docker-compose.yml passes

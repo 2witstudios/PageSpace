@@ -1097,6 +1097,9 @@
     .left-\[50\%\] {
       left: 50%;
     }
+    .isolate {
+      isolation: isolate;
+    }
     .z-0 {
       z-index: 0;
     }
@@ -7995,6 +7998,11 @@
         padding-block: calc(var(--spacing) * 2.5);
       }
     }
+    .phone\:pb-\[max\(0\.75rem\,var\(--safe-bottom-offset\,0px\)\)\] {
+      &:where([data-tier="phone"] *) {
+        padding-bottom: max(0.75rem, var(--safe-bottom-offset,0px));
+      }
+    }
     .phone\:text-background {
       &:where([data-tier="phone"] *) {
         color: var(--background);
@@ -8192,6 +8200,16 @@
         &:is(.dark *) {
           border-color: var(--color-gray-600);
         }
+      }
+    }
+    .\[\&_button\]\:scroll-mt-10 {
+      & button {
+        scroll-margin-top: calc(var(--spacing) * 10);
+      }
+    }
+    .\[\&_button\]\:scroll-mt-40 {
+      & button {
+        scroll-margin-top: calc(var(--spacing) * 40);
       }
     }
     .\[\&_code\]\:rounded {

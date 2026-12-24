@@ -78,6 +78,7 @@ import { createTaskTriggerWorkflow, recomputeTaskTriggerMetadata } from '@/lib/w
 import { getUserTimezone } from '@/lib/ai/core/personalization-utils';
 import { GET, PUT } from '../route';
 import { DELETE } from '../[triggerType]/route';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 
 const userId = 'user-1';
 const taskId = 'task-1';
@@ -161,6 +162,31 @@ describe('Task triggers API', () => {
       expect(body.triggers).toHaveLength(1);
       expect(body.triggers[0].id).toBe('trg-1');
     });
+
+    it('says in a sentence that a trigger failed, and keeps the reasons the dialog reads', async () => {
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId } as never);
+      vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({ id: taskId, page: { parentId: pageId }, dueDate: null, metadata: null } as never);
+      vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: taskListId } as never);
+      vi.mocked(db.query.pages.findFirst).mockResolvedValue({ id: pageId, driveId, isTrashed: false } as never);
+      vi.mocked(canPrincipalEditPage).mockResolvedValue(true);
+      const stored = [
+        'step 1 (read_page): Page "Salaries 2027" not found',
+        'Disabled by user',
+        'AI credit gate denied: source_refused (drive_wallet_empty)',
+        null,
+      ];
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn(() => ({
+          innerJoin: vi.fn(() => ({ where: vi.fn().mockResolvedValue(stored.map((lastFireError, i) => ({ id: `trg-${i}`, lastFireError }))) })),
+        })),
+      } as never);
+
+      const body = await (await GET(mkRequest('GET'), { params: mkParams() })).json();
+      expect(body.triggers.map((row: { lastFireError: string | null }) => row.lastFireError)).toEqual([
+        "Step 1 of this workflow didn't finish.",
+        ...stored.slice(1),
+      ]);
+    });
   });
 
   describe('PUT /api/tasks/[taskId]/triggers', () => {
@@ -221,6 +247,56 @@ describe('Task triggers API', () => {
       );
       expect(res.status).toBe(200);
       expect(createTaskTriggerWorkflow).toHaveBeenCalledOnce();
+    });
+
+    it('answers a failed query with 500 and none of its text', async () => {
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId } as never);
+      vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({ id: taskId, page: { parentId: pageId }, dueDate: null, metadata: null } as never);
+      vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: taskListId } as never);
+      vi.mocked(db.query.pages.findFirst).mockResolvedValue({ id: pageId, driveId, isTrashed: false } as never);
+      vi.mocked(canPrincipalEditPage).mockResolvedValue(true);
+      vi.mocked(createTaskTriggerWorkflow).mockRejectedValueOnce(
+        Object.assign(new Error('Failed query: insert\nparams: bound-secret'), { cause: { code: '23505' } }),
+      );
+
+      const res = await PUT(
+        mkRequest('PUT', { triggerType: 'completion', agentPageId, prompt: 'go' }),
+        { params: mkParams() },
+      );
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: 'Failed to save trigger' });
+    });
+
+    it('answers any other failure with 500 and none of its text', async () => {
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId } as never);
+      vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({ id: taskId, page: { parentId: pageId }, dueDate: null, metadata: null } as never);
+      vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: taskListId } as never);
+      vi.mocked(db.query.pages.findFirst).mockResolvedValue({ id: pageId, driveId, isTrashed: false } as never);
+      vi.mocked(canPrincipalEditPage).mockResolvedValue(true);
+      vi.mocked(createTaskTriggerWorkflow).mockRejectedValueOnce(new Error('connect ECONNREFUSED db.internal:5432'));
+
+      const res = await PUT(
+        mkRequest('PUT', { triggerType: 'completion', agentPageId, prompt: 'go' }),
+        { params: mkParams() },
+      );
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: 'Failed to save trigger' });
+    });
+
+    it('answers a refused request with 400 and its reason', async () => {
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId } as never);
+      vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({ id: taskId, page: { parentId: pageId }, dueDate: null, metadata: null } as never);
+      vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: taskListId } as never);
+      vi.mocked(db.query.pages.findFirst).mockResolvedValue({ id: pageId, driveId, isTrashed: false } as never);
+      vi.mocked(canPrincipalEditPage).mockResolvedValue(true);
+      vi.mocked(createTaskTriggerWorkflow).mockRejectedValueOnce(new AgentTriggerInputError('Agent must be in the same drive as the task'));
+
+      const res = await PUT(
+        mkRequest('PUT', { triggerType: 'completion', agentPageId, prompt: 'go' }),
+        { params: mkParams() },
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Agent must be in the same drive as the task' });
     });
 
     it('uses the request body timezone for the trigger workflow', async () => {

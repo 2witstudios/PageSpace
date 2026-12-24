@@ -3,7 +3,7 @@
 import { UserX } from 'lucide-react';
 import { automationSpendCopy } from '@pagespace/lib/billing/spend-surface';
 import { automationSkipCopy } from '@pagespace/lib/billing/spend-refusal-copy';
-import { runSkipReason, type AutomationRunState } from '@pagespace/lib/billing/automation-run-record';
+import { runRefusedReason, type AutomationRunState } from '@pagespace/lib/billing/automation-run-record';
 import { useAutomationSpendContext } from '@/imago/retained/hooks/useAutomationSpendContext';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -53,8 +53,8 @@ export function AutomationSpendLine({ creatorName, walletLabel, ownerLeft }: { c
 }
 
 /** A skipped run's badge, with why in its tooltip (SPEND-6: a skip is logged, never silent). */
-export function AutomationSkippedBadge({ state, creatorName, context }: { state: Extract<AutomationRunState, { kind: 'skipped' }>; creatorName: string | null; context: AutomationSpendContext }) {
-  const why = automationSkipCopy({ reason: state.reason, walletLabel: context.walletLabel, creatorName, orgName: context.orgName });
+export function AutomationSkippedBadge({ state, creatorName, pressedByHand, context }: { state: Extract<AutomationRunState, { kind: 'skipped' }>; creatorName: string | null; pressedByHand?: boolean; context: AutomationSpendContext }) {
+  const why = automationSkipCopy({ reason: state.reason, walletLabel: context.walletLabel, creatorName, pressedByHand, orgName: context.orgName });
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -68,19 +68,19 @@ export function AutomationSkippedBadge({ state, creatorName, context }: { state:
 }
 
 /** Whether a trigger's recorded error is a spend skip the surfaces explain. */
-export const isSpendSkip = (error: string | null | undefined): boolean => runSkipReason(error) !== null;
+export const isSpendSkip = (error: string | null | undefined): boolean => runRefusedReason(error) !== null;
 
 /**
  * A trigger's last run, when it was skipped for spend or a departed creator (SPEND-6): why, in the
  * one skip copy, instead of the raw run error. Renders nothing for any other error.
  */
-export function AutomationSkipNote({ error, driveId, creatorId = null, className }: { error: string | null | undefined; driveId: string | null; creatorId?: string | null; className?: string }) {
+export function AutomationSkipNote({ error, driveId, creatorId = null }: { error: string | null | undefined; driveId: string | null; creatorId?: string | null }) {
   const context = useAutomationSpendContext(driveId);
-  const reason = runSkipReason(error);
+  const reason = runRefusedReason(error);
   if (!context || !reason) return null;
   const name = creatorId ? context.creatorNames[creatorId] ?? null : null;
   return (
-    <p data-testid="automation-skip-note" className={className ?? 'text-xs text-muted-foreground'}>
+    <p data-testid="automation-skip-note" className="text-xs text-muted-foreground">
       {automationSkipCopy({ reason, walletLabel: context.walletLabel, creatorName: name, orgName: context.orgName })}
     </p>
   );

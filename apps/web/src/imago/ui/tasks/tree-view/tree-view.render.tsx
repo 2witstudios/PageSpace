@@ -24,6 +24,7 @@ import {
 import { canNestUnder, isDone, progress } from '../task-tree/task-tree';
 import { treeDueClass, treeGripClass, treeMetaClass, treePriorityClass, treeRowShellClass } from './tree-view-class';
 import { assigneeFace } from '../task-model/assignee-label';
+import { RowAdd } from './row-add';
 
 /** Why an edit was refused; `at` is the task (or list page) it was made on. */
 export type TaskNotice = { readonly at: string; readonly message: string };
@@ -181,9 +182,7 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
           </>
         )}
         {fields !== undefined && canEditTask && !open && canNestUnder(level) ? (
-          <div className="max-w-full flex-none">
-            <InlineAdd label="Add subtask" iconOnly placeholder="Subtask title" add={(title) => props.addTask(task.pageId, task.id, title)} />
-          </div>
+          <RowAdd add={(title) => props.addTask(task.pageId, task.id, title)} />
         ) : null}
         {canEditTask && task.homeList === undefined && props.rowMenu !== undefined ? props.rowMenu(task, list) : null}
       </div>
@@ -192,7 +191,7 @@ const row = (props: TreeViewRenderProps, list: TaskList, task: Task, level: numb
         <ul className={taskChildrenClass} aria-label={task.title}>
           {levelRows(task.homeList === undefined ? props : { ...props, editable: canEditTask, completionWhileLoading: false }, below, level + 1)}
           {canEditTask && canNestUnder(level) ? (
-            <li>
+            <li data-add-under="">
               <InlineAdd
                 label="Add subtask"
                 placeholder="Subtask title"

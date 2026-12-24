@@ -175,9 +175,9 @@ export function MagicLinkRedeem({ token, next }: { token: string; next?: string 
 
     setStatus({ kind: 'redirecting' });
     // Without a readable body we cannot know where they were headed, but they
-    // are signed in, so the dashboard is the right place to land.
-    // A full page load, so the middleware can forward /dashboard to Imago (see landSignedIn).
-    landSignedIn(data?.redirectTo ?? '/dashboard', { router });
+    // are signed in, so home is the right place to land.
+    // A full page load: Imago has its own root layout (see landSignedIn).
+    landSignedIn(data?.redirectTo ?? '/d', { router });
   }, [router, token, next]);
 
   const run = useCallback(() => {

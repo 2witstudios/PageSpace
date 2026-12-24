@@ -1,6 +1,7 @@
 import { sanitizeCSS } from './sanitize-css';
 import { buildCanvasCsp } from './csp';
 import { escapeHtml } from '../utils/html';
+import { PAGE_LINK_SOURCE } from '../links/page-address';
 
 /**
  * Isomorphic renderer for canvas pages — assembles a complete, standalone HTML
@@ -259,10 +260,10 @@ export const THEME_BRIDGE_SCRIPT =
  * Deliberately narrow:
  *  - Matches the RAW `getAttribute('href')` string, not the resolved
  *    `a.pathname` — a `href="#section"` same-page anchor resolves its
- *    `.pathname` to the CURRENT page's own `/dashboard/{driveId}/{pageId}`
+ *    `.pathname` to the CURRENT page's own address
  *    (srcdoc iframes resolve relative URLs against the parent document),
  *    which would false-positive match if we read `.pathname` instead.
- *  - Requires the string to literally start with `/dashboard/` — an
+ *  - Requires the string to be a page's root-relative address — an
  *    author-authored absolute same-origin URL is not intercepted (falls
  *    through to existing target="_blank" behavior).
  *  - Explicitly excludes the `/view` (file-embed) suffix: those links are
@@ -288,7 +289,7 @@ export const THEME_BRIDGE_SCRIPT =
  */
 export const NAVIGATION_BRIDGE_SCRIPT =
   "<script>(function(){" +
-  "var RE=/^\\/dashboard\\/([A-Za-z0-9_-]+)\\/([A-Za-z0-9_-]+)\\/?(?:[?#].*)?$/;" +
+  `var RE=new RegExp(${JSON.stringify(PAGE_LINK_SOURCE)});` +
   "document.addEventListener('click',function(e){" +
   "if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;" +
   "var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;" +

@@ -8,7 +8,7 @@ export default function DriveInvitationPreview() {
       inviterName="Emma Davis"
       driveName="Product Design Team"
       acceptUrl="https://app.pagespace.com/invitations/accept?token=inv_xyz789abc123"
-      unsubscribeUrl="https://app.pagespace.com/settings/notifications/unsubscribe?type=drive-invitations"
+      unsubscribeUrl="https://app.pagespace.com/account/notifications/unsubscribe?type=drive-invitations"
     />
   );
 }

@@ -135,8 +135,7 @@ services:
         # host-only ps_consent while marketing bakes Domain=localhost — the duplicate
         # host-only/domain-scoped cookie state that persistConsentToCookie deletes around.
         - NEXT_PUBLIC_COOKIE_DOMAIN=${NEXT_PUBLIC_COOKIE_DOMAIN:-localhost}
-        # Imago v3 look for sign-in and other signed-out pages (IMX-1.2): on by default. The
-        # look only; whether anyone is sent to /imago is the runtime IMAGO_ENABLED below.
+        # Imago v3 look for sign-in and other signed-out pages (IMX-1.2): on by default.
         - NEXT_PUBLIC_IMAGO_V3_AUTH=${NEXT_PUBLIC_IMAGO_V3_AUTH:-true}
         - NEXT_PUBLIC_DEPLOYMENT_MODE=${DEPLOYMENT_MODE:-}
     extra_hosts:
@@ -156,10 +155,6 @@ services:
       - ADMIN_ERASER_DATABASE_URL=postgresql://admin_gdpr_eraser_user:admin-eraser-password@postgres-admin:5432/pagespace_admin
       - NEXT_PUBLIC_REALTIME_URL=${NEXT_PUBLIC_REALTIME_URL}
       - PROCESSOR_URL=http://processor:3003
-      # Imago is the default UI (IMX-2.4). Read per request: 'true' serves /imago and
-      # redirects signed-in /dashboard page loads to it; IMAGO_ENABLED=false in .env keeps
-      # classic, and /imago then answers 404.
-      - IMAGO_ENABLED=${IMAGO_ENABLED:-true}
       - PORT=3000
       - HOSTNAME=0.0.0.0
       - NODE_OPTIONS=--max-old-space-size=640

@@ -1,6 +1,6 @@
 /**
- * The run's two origins. One production build is served twice: with the runtime IMAGO_ENABLED,
- * where /dashboard redirects to Imago, and without it, where classic still answers. Classic's
+ * The run's two origins. One production build is served twice: as it ships, where /dashboard
+ * redirects to Imago, and with E2E_SERVE_CLASSIC, where classic still answers. Classic's
  * specs run on the second until classic is deleted (IMX-4.3), which deletes it too.
  *
  * Both are the same host on different ports, and cookies ignore ports: a browser signed in on one
@@ -23,13 +23,11 @@ export const CLASSIC_SPECS = [
   '03-page-crud.spec.ts',
   '04-editor-persistence.spec.ts',
   '05-search.spec.ts',
-  '06-task-list.spec.ts',
   '07-file-uploads.spec.ts',
   '08-real-storage-upload.spec.ts',
   '09-metering-no-bypass.spec.ts',
   '10-metering-billing.spec.ts',
   '11-metering-limits.spec.ts',
-  '11-task-tree.spec.ts',
   '12-token-packs.spec.ts',
   '13-metering-reconcile.spec.ts',
   '14-metering-daily-cap.spec.ts',
@@ -42,15 +40,10 @@ export const CLASSIC_SPECS = [
   '20-pane-lifecycle.spec.ts',
   '21-dev-preview.spec.ts',
   '25-home-signal-line.spec.ts',
-  '30-org-membership-ui.spec.ts',
-  '31-org-lapsed.spec.ts',
   '32-org-settings-pages.spec.ts',
-  '33-org-spend-surfaces.spec.ts',
-  '34-org-realtime-live.spec.ts',
   '38-agent-signup-browser.spec.ts',
   '39-agent-signup-api-door.spec.ts',
   '40-agent-dreams-settings.spec.ts',
   '40-agent-messages.spec.ts',
   '41-dream-check-in-notify.spec.ts',
-  '46-v3-edge-flows.spec.ts',
 ].map((file) => `**/tests/${file}`);

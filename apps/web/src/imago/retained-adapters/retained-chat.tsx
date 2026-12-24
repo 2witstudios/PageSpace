@@ -30,7 +30,7 @@ import { useHomeSignals } from '@/imago/retained/hooks/useHomeSignals';
 import { SpendStrip } from '@/imago/ui/chat/spend-strip/spend-strip';
 import { useDriveSpend } from '@/imago/retained/hooks/useConversationSpend';
 import { OnboardingGate } from '@/imago/retained/components/onboarding/OnboardingGate';
-import { ChatColumnProvider, useChatColumnClass } from '@/imago/retained/components/ai/shared/chat/chat-column';
+import { ChatColumnProvider, composerFootClass, useChatColumnClass } from '@/imago/retained/components/ai/shared/chat/chat-column';
 import { cn } from '@/lib/utils';
 
 /** Classic's Home line and suggestions for a new, empty conversation; picking one fills the composer. */
@@ -182,7 +182,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
       : <ChatMessagesArea messages={[]} isLoading={false} isStreaming={false} />}</div>
     {home && <OnboardingGate />}
     {creationError && <p role="alert" className={cn('px-2 text-sm text-destructive', column)}>Could not open this chat. Try sending again.</p>}
-    <div className={cn('space-y-1.5 px-3 pt-2 pb-3', column)}>{aboveComposer}<SpendStrip conversationId={null} driveId={page.driveId} hasMessages={false} onChooseDraftSource={permissions?.canEdit === true && !preparing ? chooseDraftSource : undefined} /><ChatInput value={input}
+    <div data-clears-home-indicator="" className={cn('space-y-1.5 px-3 pt-2', composerFootClass, column)}>{aboveComposer}<SpendStrip conversationId={null} driveId={page.driveId} hasMessages={false} onChooseDraftSource={permissions?.canEdit === true && !preparing ? chooseDraftSource : undefined} /><ChatInput value={input}
       onChange={setInput} onSend={() => void prepareFirstSend()}
       disabled={preparing || permissions?.canEdit !== true}
       sendDisabled={firstSendPreviewResolved === false} isStreaming={false} onStop={() => undefined} hideModelSelector variant="sidebar" showMention

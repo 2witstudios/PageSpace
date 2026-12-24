@@ -113,13 +113,16 @@ export function AccountTrashView({
 export function AccountTrash({ viewerId }: { readonly viewerId: string }) {
   const drives = useDriveStore((state) => state.drives);
   const fetchDrives = useDriveStore((state) => state.fetchDrives);
+  const dropTrash = useDriveStore((state) => state.dropTrash);
   const removeDrive = useDriveStore((state) => state.removeDrive);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
 
   useEffect(() => {
     void fetchDrives(true, true);
-  }, [fetchDrives]);
+    // Only this screen wants trashed drives.
+    return dropTrash;
+  }, [fetchDrives, dropTrash]);
 
   const trashed = useMemo(() => trashedDrivesOf(drives, viewerId), [drives, viewerId]);
 
@@ -127,7 +130,8 @@ export function AccountTrash({ viewerId }: { readonly viewerId: string }) {
     const toastId = toast.loading('Restoring drive...');
     try {
       await post(`/api/drives/${drive.id}/restore`);
-      await fetchDrives(true, true);
+      // Not asking for trashed drives by itself: this screen may have been left meanwhile.
+      await fetchDrives(false, true);
       toast.success('Drive restored.', { id: toastId });
     } catch {
       toast.error('Error restoring drive.', { id: toastId });

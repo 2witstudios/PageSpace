@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { post, fetchWithAuth, refreshAuthSession, clearSessionCache } from '@/lib/auth/auth-fetch';
+import { signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
+import { sessionGuard } from '@/lib/auth/session-end';
 
 interface TokenRefreshOptions {
   refreshBeforeExpiryMs?: number; // How long before expiry to refresh (default: 2 minutes)
@@ -57,7 +59,9 @@ export function useTokenRefresh(options: TokenRefreshOptions = {}) {
         }
         clearSessionCache();
       }
-      router.push('/auth/signin');
+      // The auth:expired listener already left for sign-in with this screen in `next`. A plain
+      // address here would drop it, so build the same one, from this screen or from sign-in's own.
+      router.push(signinRouteFromHere());
     }
   };
 
@@ -83,6 +87,7 @@ export function useTokenRefresh(options: TokenRefreshOptions = {}) {
 
         if (success) {
           // Token refreshed successfully, fetch fresh user data
+          const sameSession = sessionGuard();
           try {
             const userResponse = await fetchWithAuth('/api/auth/me');
 
@@ -91,9 +96,11 @@ export function useTokenRefresh(options: TokenRefreshOptions = {}) {
 
               // Update Zustand store directly (avoid orphaned SWR mutate)
               const { useAuthStore } = await import('@/stores/useAuthStore');
-              const authStore = useAuthStore.getState();
-              authStore.setUser(userData);
-              authStore.clearFailedAttempts();
+              if (sameSession()) {
+                const authStore = useAuthStore.getState();
+                authStore.setUser(userData);
+                authStore.clearFailedAttempts();
+              }
             }
           } catch (error) {
             console.error('Failed to update user data after token refresh:', error);

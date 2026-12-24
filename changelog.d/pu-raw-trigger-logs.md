@@ -1,0 +1,1 @@
+- **A trigger that can't be saved says so plainly.** When saving a task or calendar trigger failed on our side, the message could be a raw database error. It now says only that saving failed.

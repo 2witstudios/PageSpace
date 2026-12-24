@@ -1,16 +1,16 @@
 "use client";
 
-import { useLayoutEffect, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, type ReactNode } from "react";
 import { useAnimate } from "motion/react";
 import { shouldRewindHeroDemo } from "./hero-demo-rewind";
 import { heroDemoTimeline } from "./hero-demo-timeline";
+import { wakeOrbs } from "./wake-orbs";
 
 /**
  * Plays the Imago run the hero window already depicts.
  *
  * The window ships *finished*: this takes the server-rendered markup as
- * `children` (the same wrapping trick ScaledAppWindow uses, so none of that
- * markup moves into the client bundle) and only ever rewinds it on the client.
+ * `children` (so none of that markup moves into the client bundle) and only ever rewinds it on the client.
  * So the SSR HTML, the OG capture in scripts/capture-og.spec.ts, reduced-motion
  * users, and anyone whose JS fails all get the finished frame — the animation is
  * a thing that happens *to* the rest state, never a thing it is assembled from.
@@ -45,7 +45,7 @@ const EFFECTS = {
  */
 let hasHydratedOnce = false;
 
-export function HeroDemo({ children }: { children: ReactNode }) {
+export function HeroDemo({ className, children }: { className: string; children: ReactNode }) {
   const [scope, animate] = useAnimate<HTMLDivElement>();
 
   useLayoutEffect(() => {
@@ -107,8 +107,12 @@ export function HeroDemo({ children }: { children: ReactNode }) {
     };
   }, [scope, animate]);
 
+  useEffect(() => {
+    if (scope.current) return wakeOrbs(scope.current);
+  }, [scope]);
+
   return (
-    <div ref={scope} className="hero-demo" data-demo="idle">
+    <div ref={scope} className={className} data-demo="idle">
       {children}
     </div>
   );

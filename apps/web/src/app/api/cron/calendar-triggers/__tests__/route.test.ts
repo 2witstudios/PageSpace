@@ -119,6 +119,11 @@ vi.mock('@pagespace/db/schema/workflow-runs', () => ({
 
 import { POST } from '../route';
 import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
+import { loggers } from '@pagespace/lib/logging/logger-config';
+
+/** Everything these modules logged. Taken at import: beforeEach clears the calls, not the loggers. */
+const childLoggers = vi.mocked(loggers.api.child).mock.results.map((made) => made.value as Record<'warn' | 'error', ReturnType<typeof vi.fn>>);
+const logged = () => JSON.stringify(childLoggers.flatMap(({ warn, error }) => [...warn.mock.calls, ...error.mock.calls]));
 
 // ============================================================================
 // Fixtures
@@ -380,7 +385,7 @@ describe('POST /api/cron/calendar-triggers', () => {
     });
     mockSelectLimit.mockResolvedValue([MOCK_TRIGGER]);
 
-    mockExecuteCalendarTrigger.mockRejectedValue(new Error('Unexpected crash'));
+    mockExecuteCalendarTrigger.mockRejectedValue(new Error('Unexpected crash\nparams: bound-secret'));
 
     const request = new Request('https://example.com/api/cron/calendar-triggers', { method: 'POST' });
     const response = await POST(request);
@@ -390,6 +395,8 @@ describe('POST /api/cron/calendar-triggers', () => {
     expect(body.executed).toBe(0);
     expect(body.errors).toBeDefined();
     expect(body.errors[0]).toContain('Unexpected crash');
+    expect(logged()).toContain('Calendar trigger execution rejected');
+    expect(logged() + JSON.stringify(body)).not.toContain('bound-secret');
   });
 
   it('logs audit event after trigger execution', async () => {

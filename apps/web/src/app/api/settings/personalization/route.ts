@@ -100,7 +100,7 @@ export async function GET(request: Request) {
         field,
         title: MEMORY_PAGE_TITLES[field],
         pageId,
-        href: pageId && homeDrive ? `/dashboard/${homeDrive.id}/${pageId}` : null,
+        href: pageId && homeDrive ? `/d/${homeDrive.id}/files/${pageId}` : null,
         preview: body.slice(0, PREVIEW_LENGTH),
         // Withheld is not empty: say nothing about what a withheld page holds.
         isEmpty: access.allowed && body.length === 0,
@@ -112,7 +112,7 @@ export async function GET(request: Request) {
         enabled: personalization?.enabled ?? true,
         memoryFolderHref:
           personalization?.memoryFolderId && homeDrive
-            ? `/dashboard/${homeDrive.id}/${personalization.memoryFolderId}`
+            ? `/d/${homeDrive.id}/files/${personalization.memoryFolderId}`
             : null,
         pages,
       },

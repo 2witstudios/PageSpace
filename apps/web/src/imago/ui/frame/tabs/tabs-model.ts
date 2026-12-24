@@ -1,3 +1,4 @@
+import { imagoPathAt } from '@pagespace/lib/imago/imago-routes';
 import { addressWithSearch, ALL_DRIVES_SCOPE, scopeDriveOf, SCOPE_PARAM, withAllDrives } from '../drives/section-scope';
 import { isConsole, stageFor, type Stage } from '../stage/stage';
 
@@ -234,11 +235,8 @@ export const createTabId = (): string => `tab-${Date.now().toString(36)}-${Math.
 export const isNewTabClick = (event: Pick<MouseEvent, 'button' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>): boolean =>
   !event.shiftKey && !event.altKey && (event.button === 1 || (event.button === 0 && (event.metaKey || event.ctrlKey)));
 
-/**
- * The basePath-relative path a link points to inside imago, or null for anything else (another
- * origin, classic, a download).
- */
-export const imagoPathOf = (href: string, origin: string, basePath: string): string | null => {
+/** Imago's own path, query kept, for a link into Imago; null for anything else (another origin, a download). */
+export const imagoPathOf = (href: string, origin: string): string | null => {
   let url: URL;
   try {
     url = new URL(href, origin);
@@ -246,8 +244,6 @@ export const imagoPathOf = (href: string, origin: string, basePath: string): str
     return null;
   }
   if (url.origin !== origin) return null;
-  if (url.pathname === basePath) return addressWithSearch('/', url.searchParams.toString());
-  return url.pathname.startsWith(`${basePath}/`)
-    ? addressWithSearch(url.pathname.slice(basePath.length), url.searchParams.toString())
-    : null;
+  const path = imagoPathAt(url.pathname);
+  return path === null ? null : addressWithSearch(path, url.searchParams.toString());
 };

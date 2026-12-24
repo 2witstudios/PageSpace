@@ -30,14 +30,14 @@ describe('BillingGuard', () => {
     mocks.visibility = APPLE;
     render(<BillingGuard><p>billing</p></BillingGuard>);
     expect(screen.queryByText('billing')).not.toBeInTheDocument();
-    expect(mocks.replace).toHaveBeenCalledWith('/settings');
+    expect(mocks.replace).toHaveBeenCalledWith('/account');
   });
 
   it('on an iOS binary without StoreKit, redirects away from both surfaces', () => {
     mocks.visibility = OLD_IOS;
     render(<BillingGuard surface="purchases"><p>plan</p></BillingGuard>);
     expect(screen.queryByText('plan')).not.toBeInTheDocument();
-    expect(mocks.replace).toHaveBeenCalledWith('/settings');
+    expect(mocks.replace).toHaveBeenCalledWith('/account');
   });
 
   it('on the web, renders both surfaces', () => {

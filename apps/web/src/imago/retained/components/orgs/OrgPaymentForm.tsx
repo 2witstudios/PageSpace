@@ -37,7 +37,7 @@ export function OrgPaymentForm({ orgId, submitLabel, backLabel, onBack, onPaid }
       }
       const result = await stripe.confirmPayment({
         elements,
-        confirmParams: { return_url: `${window.location.origin}/imago/orgs/${encodeURIComponent(orgId)}/settings` },
+        confirmParams: { return_url: `${window.location.origin}/orgs/${encodeURIComponent(orgId)}/settings` },
         redirect: 'if_required',
       });
       if (result.error) {

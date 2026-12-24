@@ -8,7 +8,7 @@ import { stripeEvents } from '@pagespace/db/schema/subscriptions';
 import { CREDIT_PACKS, centsFromDollars, creditPackPriceCents, tierAllowanceCents, tierListPriceCents } from '@pagespace/lib/billing/money-model';
 import { looksEncrypted } from '@pagespace/lib/encryption/field-crypto';
 import { encryptUserPii, getPiiIndexKey } from '@pagespace/lib/encryption/user-crypto';
-import { deleteUsers, hydrated, imagoUser, pathnameIs, signIn, imagoAccountPath, imagoHomePath, type ImagoUser } from '../fixtures/imago.fixture';
+import { deleteUsers, hydrated, imagoUser, pathnameIs, signIn, imagoAccountPath, type ImagoUser } from '../fixtures/imago.fixture';
 import { getBalance } from '../support/db';
 import { browserGet } from '../fixtures/browser-api.fixture';
 import { CLASSIC_ORIGIN, IMAGO_ORIGIN } from '../support/origins';
@@ -65,7 +65,7 @@ const fakeStripe = (request: APIRequestContext, port: string | undefined, path: 
 
 async function signInForBilling(page: Page, buyer: ImagoUser, path: string) {
   if (path.startsWith('/settings/')) {
-    // The magic-link allowlist has no /settings; classic's own server has no /imago.
+    // The magic-link allowlist has no /settings; classic's pages are on its own server.
     await signIn(page, buyer, `/dashboard/${buyer.homeDriveId}`);
     await page.goto(path);
   } else {
@@ -101,10 +101,13 @@ for (const { surface, accountPath, origin } of [
   { surface: 'Classic', accountPath: '/settings', origin: CLASSIC_ORIGIN },
   { surface: 'Imago', accountPath: imagoAccountPath(), origin: IMAGO_ORIGIN },
 ]) test.describe(surface, () => {
-  // Where Imago is served, classic's /settings redirects to it (IMX-4.5).
+  // Only the classic server still answers /settings itself (IMX-4.1).
   test.use({ baseURL: origin });
   const planPath = `${accountPath}/plan`;
   const usagePath = `${accountPath}/usage`;
+  // Stripe sends both back to Imago, a checkout that classic started included.
+  const planReturnPath = imagoAccountPath('plan');
+  const usageReturnPath = imagoAccountPath('usage');
 
   test(`${surface} stays signed in through a Free-to-Pro purchase and can cancel and resume renewal`, async ({ baseURL, buyer, eventIds, page, request }) => {
     test.setTimeout(90_000);
@@ -334,7 +337,7 @@ for (const { surface, accountPath, origin } of [
 
     // The hosted page initiates the navigation, just as Stripe does after payment.
     await page.evaluate((returnUrl: string) => { window.location.assign(returnUrl); }, session.success_url);
-    await expect(page).toHaveURL(new URL(`${usagePath}?credits=pending`, baseURL).href);
+    await expect(page).toHaveURL(new URL(`${usageReturnPath}?credits=pending`, baseURL).href);
     await expect(page.getByText(/Credits appear after payment is confirmed/)).toBeVisible();
     const visibleBalance = JSON.parse((await browserGet(page, '/api/credits')).body);
     expect(visibleBalance).toMatchObject({ subscriptionTier: 'free', topup: { remaining: before + paidCents } });
@@ -351,8 +354,8 @@ for (const { surface, accountPath, origin } of [
     const topupBefore = (await getBalance(buyer.id))?.topupRemainingCents ?? 0;
 
     for (const { flow, path, query } of [
-      { flow: 'plan', path: planPath, query: 'checkout' },
-      { flow: 'credits', path: usagePath, query: 'credits' },
+      { flow: 'plan', path: planReturnPath, query: 'checkout' },
+      { flow: 'credits', path: usageReturnPath, query: 'credits' },
     ]) {
       for (const state of ['failed', 'pending']) {
         const returnUrl = new URL('/api/stripe/return', baseURL);
@@ -388,7 +391,7 @@ test('Imago opens the card form in a document that allows Stripe frames, when th
     }));
     const isolation: (string | undefined)[] = [];
     page.on('response', response => {
-      if (response.request().isNavigationRequest() && new URL(response.url()).pathname.startsWith(`${imagoHomePath}/`)) {
+      if (response.request().isNavigationRequest() && new URL(response.url()).pathname.startsWith(imagoAccountPath())) {
         isolation.push(response.headers()['cross-origin-embedder-policy']);
       }
     });

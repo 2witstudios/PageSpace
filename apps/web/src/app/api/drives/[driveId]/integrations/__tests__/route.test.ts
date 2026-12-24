@@ -538,7 +538,7 @@ describe('POST /api/drives/[driveId]/integrations', () => {
           providerId: 'prov-oauth',
           name: 'GitHub',
           driveId: MOCK_DRIVE_ID,
-          returnUrl: `/drives/${MOCK_DRIVE_ID}/settings`,
+          returnUrl: `/d/${MOCK_DRIVE_ID}/settings/integrations`,
         }),
         'test-secret'
       );

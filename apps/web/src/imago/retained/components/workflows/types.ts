@@ -10,6 +10,8 @@ import type { WorkflowStep } from './WorkflowStepsEditor';
  */
 export interface WorkflowLastRun {
   status: 'running' | 'success' | 'error' | 'cancelled';
+  /** Someone pressed Run, so a refusal is about them, not the workflow's creator. */
+  pressedByHand?: boolean;
   startedAt: string;
   endedAt: string | null;
   error: string | null;

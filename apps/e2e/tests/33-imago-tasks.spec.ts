@@ -30,8 +30,8 @@ import {
  *
  * ## Requires
  *
- * The topology of 32-imago-files.spec.ts (the CI `e2e` job): web's production build with
- * IMAGO_ENABLED=true behind the e2e proxy, so the shipped CSP is the one under test, and
+ * The topology of 32-imago-files.spec.ts (the CI `e2e` job): web's production build
+ * behind the e2e proxy, so the shipped CSP is the one under test, and
  * web pointed at the mock server's S3 stand-in (`AWS_ENDPOINT_URL_S3`), because a task is a page
  * and creating one writes its first version to storage.
  *

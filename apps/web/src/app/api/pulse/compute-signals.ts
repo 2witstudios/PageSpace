@@ -335,7 +335,7 @@ export async function computeLeftOffSignal(
     // The page's real route. There is no `/pages/:id` in the app — that
     // landed on the not-found page — and `/p/:id` would only redirect here
     // after a server round trip; the join already has the drive.
-    action: { prompt: `Pick up ${row.title}`, href: `/dashboard/${row.driveId}/${row.pageId}` },
+    action: { prompt: `Pick up ${row.title}`, href: `/d/${row.driveId}/files/${row.pageId}` },
   };
 }
 

@@ -1,7 +1,7 @@
 'use client';
 
-// Ported from classic (apps/web/src/hooks/usePushNotifications.ts); its tests came with it. Imago's only change: the
-// accepted token is handed to sign-out through ../push-token.
+// Ported from classic (apps/web/src/hooks/usePushNotifications.ts); its tests came with it. Imago's changes: the
+// accepted token is handed to sign-out through ../push-token, and PushTapHandler listens for taps.
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useCapacitor } from '@/hooks/useCapacitor';
@@ -102,11 +102,6 @@ interface PushNotificationSchema {
   data: Record<string, unknown>;
 }
 
-interface ActionPerformed {
-  actionId: string;
-  notification: PushNotificationSchema;
-}
-
 export function usePushNotifications(): PushNotificationState & PushNotificationActions {
   const { capabilities, platform, isReady } = useCapacitor();
   const { isAuthenticated, user } = useAuth();
@@ -163,9 +158,9 @@ export function usePushNotifications(): PushNotificationState & PushNotification
           const { PushNotifications } = await import('@capacitor/push-notifications');
           pushNotificationsRef.current = PushNotifications;
 
-          // Four independent listeners — register concurrently rather than
+          // Three independent listeners — register concurrently rather than
           // sequentially awaiting each native-bridge round trip.
-          const [registrationListener, registrationErrorListener, receivedListener, actionListener] =
+          const [registrationListener, registrationErrorListener, receivedListener] =
             await Promise.all([
               PushNotifications.addListener('registration', (token: { value: string }) => {
                 console.log('[PushNotifications] Registered with token:', token.value.substring(0, 20) + '...');
@@ -189,22 +184,12 @@ export function usePushNotifications(): PushNotificationState & PushNotification
                   }));
                 }
               }),
-              // Notification tapped
-              PushNotifications.addListener('pushNotificationActionPerformed', (action: ActionPerformed) => {
-                console.log('[PushNotifications] Action performed:', action);
-                if (typeof window !== 'undefined') {
-                  window.dispatchEvent(new CustomEvent('push:action', {
-                    detail: action,
-                  }));
-                }
-              }),
             ]);
 
           listenersRef.current.push(
             () => registrationListener.remove(),
             () => registrationErrorListener.remove(),
             () => receivedListener.remove(),
-            () => actionListener.remove(),
           );
 
           setState(prev => ({

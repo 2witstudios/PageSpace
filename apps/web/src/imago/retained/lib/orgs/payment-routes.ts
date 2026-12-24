@@ -9,7 +9,7 @@
  * previous page's COEP. Surfaces elsewhere therefore open payment with a full page load to
  * paymentRouteFor(...) (see documentAllowsPaymentElement).
  */
-const PAYMENT_ROUTES: readonly RegExp[] = [/^\/imago\/account\/organizations$/, /^\/imago\/account\/plan$/, /^\/imago\/orgs\/[^/]+\/settings\/billing$/];
+const PAYMENT_ROUTES: readonly RegExp[] = [/^\/account\/organizations$/, /^\/account\/plan$/, /^\/orgs\/[^/]+\/settings\/billing$/];
 
 export const isPaymentElementRoute = (pathname: string): boolean => PAYMENT_ROUTES.some((r) => r.test(pathname));
 
@@ -17,9 +17,9 @@ export type PaymentSurface = { kind: 'create_org' } | { kind: 'reactivate'; orgI
 
 export function paymentRouteFor(surface: PaymentSurface): string {
   if (surface.kind === 'upgrade') {
-    return `/imago/account/plan?${new URLSearchParams({ upgrade: 'pro', ...(surface.promoCode && { promo: surface.promoCode }) })}`;
+    return `/account/plan?${new URLSearchParams({ upgrade: 'pro', ...(surface.promoCode && { promo: surface.promoCode }) })}`;
   }
-  return surface.kind === 'create_org' ? '/imago/account/organizations?createOrg=1' : `/imago/orgs/${encodeURIComponent(surface.orgId)}/settings/billing?reactivate=1`;
+  return surface.kind === 'create_org' ? '/account/organizations?createOrg=1' : `/orgs/${encodeURIComponent(surface.orgId)}/settings/billing?reactivate=1`;
 }
 
 /** Whether THIS document was loaded on a payment route (so it was served without COEP). */

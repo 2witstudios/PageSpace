@@ -98,6 +98,7 @@ vi.mock('../../core/timestamp-utils', () => ({
 }));
 
 import { triggerTools } from '../trigger-tools';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
 type TR = { success: boolean; error?: string; [key: string]: unknown };
@@ -141,6 +142,19 @@ describe('triggerTools.set_calendar_trigger', () => {
       expect.anything(),
       expect.objectContaining({ calendarEventId: 'ev-1', agentTrigger: expect.objectContaining({ agentPageId: 'agent-1' }) }),
     );
+  });
+
+  it.each([
+    ['the reason a request was refused', new AgentTriggerInputError('Agent must be in the same drive as the event'), 'Agent must be in the same drive as the event'],
+    ['no text of any other failure', new Error('Failed query: insert\nparams: bound-value'), 'Failed to save trigger'],
+  ])('answers with %s', async (_name, thrown, error) => {
+    mockDbQuery.mockResolvedValue(SAMPLE_EVENT);
+    mockUpsertCalendarTriggerWorkflow.mockRejectedValueOnce(thrown);
+    const result = await triggerTools.set_calendar_trigger.execute!(
+      { calendarEventId: 'ev-1', agentPageId: 'agent-1', prompt: 'Run daily summary' },
+      ctx(),
+    ) as unknown as TR;
+    expect(result).toEqual({ success: false, error });
   });
 
   it('rejects trigger on personal event (no driveId)', async () => {
@@ -191,6 +205,18 @@ describe('triggerTools.set_calendar_trigger', () => {
     expect(result.success).toBe(true);
     expect(mockIsUserDriveMember).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1' }), 'drive-1');
     expect(mockValidateCalendarAgentTrigger).toHaveBeenCalled();
+  });
+
+  it('answers with no text of a failure while creating the event', async () => {
+    mockCanActorManageDrive.mockResolvedValue(true);
+    mockIsUserDriveMember.mockResolvedValue(true);
+    mockDbTransaction.mockRejectedValueOnce(new Error('Failed query: select\nparams: bound-value'));
+    const result = await triggerTools.set_calendar_trigger.execute!(
+      { triggerAt: TRIGGER_AT, driveId: 'drive-1', agentPageId: 'agent-1', prompt: 'Run' },
+      ctx(),
+    ) as unknown as TR;
+    expect(mockDbTransaction).toHaveBeenCalled();
+    expect(result).toEqual({ success: false, error: 'Failed to save trigger' });
   });
 
   it('rejects when no calendarEventId and no triggerAt/driveId', async () => {

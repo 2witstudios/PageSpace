@@ -165,7 +165,7 @@ export async function POST(
           providerId,
           name,
           driveId,
-          returnUrl: returnUrl || `/drives/${driveId}/settings`,
+          returnUrl: returnUrl || `/d/${driveId}/settings/integrations`,
         },
         process.env.OAUTH_STATE_SECRET
       );

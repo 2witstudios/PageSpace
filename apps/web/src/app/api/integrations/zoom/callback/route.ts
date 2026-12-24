@@ -19,7 +19,7 @@ export async function GET(req: Request) {
   try {
     if (!process.env.ZOOM_OAUTH_CLIENT_ID || !process.env.ZOOM_OAUTH_CLIENT_SECRET || !process.env.OAUTH_STATE_SECRET) {
       loggers.auth.error('Missing required Zoom OAuth environment variables for callback');
-      return NextResponse.redirect(new URL('/settings/integrations/zoom?error=oauth_config', baseUrl));
+      return NextResponse.redirect(new URL('/account/integrations?error=oauth_config', baseUrl));
     }
 
     const { searchParams } = new URL(req.url);
@@ -29,11 +29,11 @@ export async function GET(req: Request) {
 
     if (error) {
       const errorParam = error === 'access_denied' ? 'access_denied' : 'oauth_error';
-      return NextResponse.redirect(new URL(`/settings/integrations/zoom?error=${errorParam}`, baseUrl));
+      return NextResponse.redirect(new URL(`/account/integrations?error=${errorParam}`, baseUrl));
     }
 
     if (!code || !state) {
-      return NextResponse.redirect(new URL('/settings/integrations/zoom?error=invalid_request', baseUrl));
+      return NextResponse.redirect(new URL('/account/integrations?error=invalid_request', baseUrl));
     }
 
     // Verify HMAC-signed state
@@ -49,16 +49,16 @@ export async function GET(req: Request) {
 
       if (!secureCompare(String(parsed.sig), expectedSig)) {
         loggers.auth.warn('Zoom OAuth state signature mismatch');
-        return NextResponse.redirect(new URL('/settings/integrations/zoom?error=invalid_state', baseUrl));
+        return NextResponse.redirect(new URL('/account/integrations?error=invalid_state', baseUrl));
       }
 
       stateData = parsed.data;
 
       if (Date.now() - stateData.timestamp > STATE_MAX_AGE_MS) {
-        return NextResponse.redirect(new URL('/settings/integrations/zoom?error=state_expired', baseUrl));
+        return NextResponse.redirect(new URL('/account/integrations?error=state_expired', baseUrl));
       }
     } catch {
-      return NextResponse.redirect(new URL('/settings/integrations/zoom?error=invalid_state', baseUrl));
+      return NextResponse.redirect(new URL('/account/integrations?error=invalid_state', baseUrl));
     }
 
     const { userId, returnUrl } = stateData;
@@ -84,7 +84,7 @@ export async function GET(req: Request) {
 
     if (!tokenRes.ok) {
       loggers.auth.error('Zoom token exchange failed', { status: tokenRes.status });
-      return NextResponse.redirect(new URL('/settings/integrations/zoom?error=token_exchange_failed', baseUrl));
+      return NextResponse.redirect(new URL('/account/integrations?error=token_exchange_failed', baseUrl));
     }
 
     const tokens = await tokenRes.json() as {
@@ -95,7 +95,7 @@ export async function GET(req: Request) {
     };
 
     if (!tokens.access_token) {
-      return NextResponse.redirect(new URL('/settings/integrations/zoom?error=missing_tokens', baseUrl));
+      return NextResponse.redirect(new URL('/account/integrations?error=missing_tokens', baseUrl));
     }
 
     // Fetch Zoom user identity for webhook mapping
@@ -105,13 +105,13 @@ export async function GET(req: Request) {
 
     if (!meRes.ok) {
       loggers.auth.error('Zoom /users/me failed', { status: meRes.status });
-      return NextResponse.redirect(new URL('/settings/integrations/zoom?error=user_info_failed', baseUrl));
+      return NextResponse.redirect(new URL('/account/integrations?error=user_info_failed', baseUrl));
     }
 
     const me = await meRes.json() as { id: string; account_id: string; email: string };
 
     if (!me.id || !me.account_id || !me.email) {
-      return NextResponse.redirect(new URL('/settings/integrations/zoom?error=user_info_incomplete', baseUrl));
+      return NextResponse.redirect(new URL('/account/integrations?error=user_info_incomplete', baseUrl));
     }
 
     // ZERO-TRUST: Encrypt tokens before storage
@@ -159,6 +159,6 @@ export async function GET(req: Request) {
     return NextResponse.redirect(redirectUrl);
   } catch (error) {
     loggers.auth.error('Zoom OAuth callback error', error as Error);
-    return NextResponse.redirect(new URL('/settings/integrations/zoom?error=unexpected', baseUrl));
+    return NextResponse.redirect(new URL('/account/integrations?error=unexpected', baseUrl));
   }
 }

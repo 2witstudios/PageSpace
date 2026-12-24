@@ -1,4 +1,5 @@
 import { convertToModelMessages, generateText, stepCountIs, type ToolSet } from 'ai';
+import { byokRefusalMessage } from '@/lib/ai/core/plane-inference-fetch';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
@@ -37,6 +38,8 @@ import { workflowRunSteps } from '@pagespace/db/schema/workflow-run-steps'
 import type { WorkflowStep, WorkflowToolStep } from '@pagespace/db/schema/workflows'
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
+import { redactDbError } from '@pagespace/lib/logging/db-error-redaction';
 import { MAX_WORKFLOW_STEPS, hasAiStep, resolveSteps } from './core/step-plan';
 import { resolveStepArgs } from './core/resolve-step-args';
 import { applyImplicitStepArgs } from './core/implicit-step-args';
@@ -47,7 +50,7 @@ import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
 import { agentsAutonomousDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import { readWorkflowOwnership } from '@pagespace/lib/organizations/automation-ownership';
-import { claimedRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { AUTOMATION_UNRESERVED_ERROR, claimedRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 import { type AccessActor, automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import type { GateReason } from '@pagespace/lib/billing/credit-core';
 import {
@@ -279,7 +282,7 @@ export async function executeWorkflow(
         const failed: WorkflowExecutionResult = {
           success: false,
           durationMs: Date.now() - startTime,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLogFields(error).error,
         };
         if (shouldRetryRefusal({ kind: 'transient', source: input.source, now: new Date() })) {
           return await abandonClaim(runId, failed);
@@ -319,7 +322,7 @@ export async function executeWorkflow(
       })) {
         // SPEND-6, fail closed: with no reserved drive wallet this run's usage would settle
         // on the recorded person's personal root (consumeCredits' fallback). Skip instead.
-        result = { success: false, skipped: true, durationMs: Date.now() - startTime, error: 'AI credit gate denied: no drive wallet reserved for this automation' };
+        result = { success: false, skipped: true, durationMs: Date.now() - startTime, error: AUTOMATION_UNRESERVED_ERROR };
       } else {
         // SPEND-10: a run no person is present for is listed as this workflow on the drive's spend.
         const automationRef = automationRefFor(creditSpend.spend, input.workflowId);
@@ -327,7 +330,7 @@ export async function executeWorkflow(
       }
     }
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = errorLogFields(error).error;
     result = {
       success: false,
       durationMs: Date.now() - startTime,
@@ -362,8 +365,7 @@ async function abandonClaim(runId: string, result: WorkflowExecutionResult): Pro
     await db.delete(workflowRuns).where(eq(workflowRuns.id, runId));
     return { ...result, retryable: true };
   } catch (err) {
-    const errorMessage = err instanceof Error ? err.message : String(err);
-    loggers.api.error('Failed to release workflow_run claim for retry', { runId, error: errorMessage });
+    loggers.api.error('Failed to release workflow_run claim for retry', { runId, ...redactDbError(err) });
     return settleRun(runId, result);
   }
 }
@@ -398,6 +400,8 @@ async function runClaimed(
  * 'error' after STUCK_RUN_TIMEOUT_MS.
  */
 async function finalizeRun(runId: string, result: WorkflowExecutionResult): Promise<string | null> {
+  // Only the id: the error can hold page titles and query values, which stay on the run's row and out of the logs.
+  if (!result.success && !result.skipped) loggers.api.error('Workflow run failed', { runId });
   try {
     await db
       .update(workflowRuns)
@@ -411,12 +415,10 @@ async function finalizeRun(runId: string, result: WorkflowExecutionResult): Prom
       .where(eq(workflowRuns.id, runId));
     return null;
   } catch (err) {
-    const errorMessage = err instanceof Error ? err.message : String(err);
-    loggers.api.error('Failed to finalize workflow_run', {
-      runId,
-      error: errorMessage,
-    });
-    return errorMessage;
+    // The failed query's message repeats the run's error, so neither the logs nor the caller gets it.
+    const cause = redactDbError(err);
+    loggers.api.error('Failed to finalize workflow_run', { runId, ...cause });
+    return [cause.errorName, cause.code].filter(Boolean).join(' ');
   }
 }
 
@@ -611,13 +613,13 @@ async function runToolStep(
     if (failed) {
       const message =
         'error' in (result as Record<string, unknown>)
-          ? String((result as Record<string, unknown>).error)
+          ? errorLogFields((result as Record<string, unknown>).error).error
           : 'tool reported failure';
       return { ok: false, error: message };
     }
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    return { ok: false, error: errorLogFields(error).error };
   }
 }
 
@@ -929,7 +931,7 @@ async function runExecution(
           loggers.api.warn('Workflow executor: session conversation bind failed — running without session-backed tools', {
             workflowId: input.workflowId,
             workspaceId: spawned.session.id,
-            error: error instanceof Error ? error.message : String(error),
+            ...errorLogFields(error),
           });
         }
       } else {
@@ -1148,11 +1150,12 @@ async function runExecution(
 
   } catch (error) {
     const durationMs = Date.now() - startTime;
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const refusal = byokRefusalMessage(error);
+    const errorMessage = refusal ? `AI provider error: ${refusal}` : errorLogFields(error).error;
 
     loggers.api.error('Workflow execution failed', {
       workflowId: input.workflowId,
-      error: errorMessage,
+      ...redactDbError(error),
       durationMs,
     });
 

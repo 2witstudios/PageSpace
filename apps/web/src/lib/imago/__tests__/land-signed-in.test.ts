@@ -33,7 +33,7 @@ describe('landSignedIn', () => {
     }
   });
 
-  it('given a browser, should replace with a full page load so the middleware can forward it', () => {
+  it('given a browser, should replace with a full page load', () => {
     const { router, location } = setup();
     landSignedIn('/dashboard', { router, location });
     expect(location.replace).toHaveBeenCalledWith('/dashboard');

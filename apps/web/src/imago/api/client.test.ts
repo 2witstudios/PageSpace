@@ -13,7 +13,7 @@ type Route = (call: Call) => Response | Promise<Response>;
 const fakeBrowser = (
   routes: Record<string, Route>,
   {
-    pathname = '/imago/drive-1/files',
+    pathname = '/d/drive-1/files',
     refreshSession = async () => false,
   }: { pathname?: string; refreshSession?: () => Promise<boolean> } = {},
 ) => {
@@ -485,14 +485,14 @@ describe('apiFetch() 401', () => {
   const unauthorized = () => Response.json({ error: 'Authentication required' }, { status: 401 });
 
   test('redirect to sign-in', async () => {
-    const browser = fakeBrowser({ '/api/drives': unauthorized }, { pathname: '/imago/drive-1/files' });
+    const browser = fakeBrowser({ '/api/drives': unauthorized }, { pathname: '/d/drive-1/files' });
     const error = await rejection(browser.client.apiFetch('/api/drives'));
 
     assert({
       given: 'a 401 on a signed-in imago path',
       should: "navigate to classic's sign-in with next= the current imago path",
       actual: browser.navigations,
-      expected: ['/auth/signin?next=%2Fimago%2Fdrive-1%2Ffiles'],
+      expected: ['/auth/signin?next=%2Fd%2Fdrive-1%2Ffiles'],
     });
 
     assert({
@@ -514,17 +514,17 @@ describe('apiFetch() 401', () => {
       given: 'a 401 body naming its own redirect or next',
       should: 'ignore it',
       actual: fromBody.navigations,
-      expected: ['/auth/signin?next=%2Fimago%2Fdrive-1%2Ffiles'],
+      expected: ['/auth/signin?next=%2Fd%2Fdrive-1%2Ffiles'],
     });
 
-    for (const pathname of ['/imago//evil.com', '/auth/signin', '/imago/%2e%2e/admin']) {
+    for (const pathname of ['/d//evil.com', '/auth/signin', '/d/%2e%2e/admin']) {
       const browser = fakeBrowser({ '/api/x': unauthorized }, { pathname });
       await rejection(browser.client.apiFetch('/api/x'));
       assert({
         given: `the browser path ${pathname}`,
-        should: 'fall back to next=/imago',
+        should: 'fall back to next=/d',
         actual: new URL(browser.navigations[0] ?? '', 'http://x').searchParams.get('next'),
-        expected: '/imago',
+        expected: '/d',
       });
     }
   });

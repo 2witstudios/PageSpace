@@ -140,7 +140,7 @@ describe('POST /api/auth/apple/signin', () => {
 
     it('accepts valid optional fields', async () => {
       const request = createPostRequest({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'web',
         deviceId: 'device-123',
         deviceName: 'My Device',
@@ -237,7 +237,7 @@ describe('POST /api/auth/apple/signin', () => {
     it('allows safe return URLs', async () => {
       vi.mocked(isSafeReturnUrl).mockReturnValue(true);
 
-      const request = createPostRequest({ returnUrl: '/settings' });
+      const request = createPostRequest({ returnUrl: '/account' });
       const response = await POST(request);
 
       expect(response.status).toBe(200);
@@ -315,7 +315,7 @@ describe('POST /api/auth/apple/signin', () => {
     });
 
     it('encodes state with signed HMAC', async () => {
-      const request = createPostRequest({ returnUrl: '/settings', platform: 'desktop' });
+      const request = createPostRequest({ returnUrl: '/account', platform: 'desktop' });
       const response = await POST(request);
       const body = await response.json();
       const url = new URL(body.url);
@@ -326,13 +326,13 @@ describe('POST /api/auth/apple/signin', () => {
       expect(typeof decoded.data).toBe('object');
       expect(typeof decoded.sig).toBe('string');
       expect(decoded.sig.length).toBeGreaterThan(0);
-      expect(decoded.data.returnUrl).toBe('/settings');
+      expect(decoded.data.returnUrl).toBe('/account');
       expect(decoded.data.platform).toBe('desktop');
     });
 
     it('includes deviceId and deviceName in state when provided', async () => {
       const request = createPostRequest({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'ios',
         deviceId: 'dev-123',
         deviceName: 'iPhone',
@@ -357,7 +357,7 @@ describe('POST /api/auth/apple/signin', () => {
       const stateParam = url.searchParams.get('state')!;
       const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
 
-      expect(decoded.data.returnUrl).toBe('/dashboard');
+      expect(decoded.data.returnUrl).toBe('/d');
       expect(decoded.data.platform).toBe('web');
       expect(decoded.data.deviceId).toBeUndefined();
       expect(decoded.data.deviceName).toBeUndefined();
@@ -538,7 +538,7 @@ describe('GET /api/auth/apple/signin', () => {
       const stateParam = url.searchParams.get('state')!;
       const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
 
-      expect(decoded.data.returnUrl).toBe('/dashboard');
+      expect(decoded.data.returnUrl).toBe('/d');
       expect(decoded.data.platform).toBe('web');
       expect(typeof decoded.data.timestamp).toBe('number');
       expect(typeof decoded.sig).toBe('string');

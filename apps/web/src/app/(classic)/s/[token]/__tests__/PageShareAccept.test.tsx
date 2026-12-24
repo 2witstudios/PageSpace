@@ -96,7 +96,7 @@ describe('PageShareAccept', () => {
       '/api/share/tok-page/accept',
       expect.objectContaining({ method: 'POST', signal: expect.any(AbortSignal) })
     );
-    expect(pushMock).toHaveBeenCalledWith('/dashboard/d1/p1');
+    expect(pushMock).toHaveBeenCalledWith('/d/d1/files/p1');
   });
 
   it('Given component unmounts before accept resolves, should abort fetch', async () => {

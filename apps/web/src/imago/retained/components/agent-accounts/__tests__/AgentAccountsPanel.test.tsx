@@ -37,7 +37,7 @@ describe('AgentAccountsPanel inside a form', () => {
     vi.mocked(window.confirm).mockReturnValue(true);
     render(<AgentAccountsPanel scope={{ kind: 'user' }} />);
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
-    expect(mockPost).toHaveBeenCalledWith('/api/agent-accounts/oauth/google/start', { reconnectAccountId: 'legacy-google', returnTo: '/imago/account/agent-accounts' });
+    expect(mockPost).toHaveBeenCalledWith('/api/agent-accounts/oauth/google/start', { reconnectAccountId: 'legacy-google', returnTo: '/account/agent-accounts' });
     await waitFor(() => expect((screen.getByRole('button', { name: 'Reconnect' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
     expect(mockPost).toHaveBeenCalledWith('/api/agent-accounts/legacy-google/revoke', {});

@@ -27,7 +27,7 @@ import {
  * ## Requires
  *
  * The same topology as 27-imago-shell.spec.ts (the CI `e2e` job): web's production build
- * with IMAGO_ENABLED=true behind the e2e proxy, and realtime on the same origin at
+ * behind the e2e proxy, and realtime on the same origin at
  * /socket.io — the shipped CSP is `connect-src 'self'`, so a realtime on another origin
  * connects no socket at all and nothing here could arrive.
  *

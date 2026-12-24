@@ -281,6 +281,18 @@ describe('task-management-tools', () => {
       ).rejects.toThrow('You do not have permission to update this task');
     });
 
+    it('keeps the values of a failed query out of its error and out of the console', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockDb.query.taskItems.findFirst = vi.fn().mockRejectedValue(new Error('Failed query: select\nparams: bound-value'));
+      const context = { toolCallId: '1', messages: [], experimental_context: { userId: 'user-123' } as ToolExecutionContext };
+      await expect(
+        taskManagementTools.update_task.execute!({ taskId: 'task-1', status: 'completed' }, context),
+      ).rejects.toThrow(/^Failed to update task: Failed query: select\nparams: \[redacted\]$/);
+      expect(consoleError).toHaveBeenCalled();
+      expect(JSON.stringify(consoleError.mock.calls)).not.toContain('bound-value');
+      consoleError.mockRestore();
+    });
+
     describe('completion guard', () => {
       it('returns structured failure when completing a task with incomplete sub-tasks', async () => {
         mockDb.query.taskItems.findFirst = vi.fn().mockResolvedValue({

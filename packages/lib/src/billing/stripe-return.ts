@@ -14,7 +14,8 @@ export function stripeReturnDestination(params: URLSearchParams): string | null 
     || (flow !== 'credits' && flow !== 'plan')
     || (result !== 'success' && result !== 'canceled')) return null;
 
-  const base = surface === 'imago' ? '/imago/account' : '/settings';
+  // Both surfaces return to the account area: `classic` is still in returns begun before it moved.
+  const base = '/account';
   // The provider's query string is a hint for the signed-in UI, never proof of payment.
   const failed = params.get('redirect_status') === 'failed';
   if (flow === 'credits') {

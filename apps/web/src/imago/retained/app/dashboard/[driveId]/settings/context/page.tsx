@@ -24,7 +24,7 @@ export default function ContextSettingsPage() {
   const drive = drives.find((d) => d.id === driveId);
   const canManage = drive?.isOwned || drive?.role === 'ADMIN';
 
-  if (isLoading) {
+  if (isLoading && !drive) {
     return (
       <div className="container mx-auto px-4 py-10 sm:px-6 lg:px-10 max-w-2xl">
         <Skeleton className="h-8 w-48 mb-2" />

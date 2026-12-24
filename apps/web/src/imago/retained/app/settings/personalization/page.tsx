@@ -1,5 +1,6 @@
 'use client';
 
+import { signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useRouter } from '@/imago/retained-adapters/navigation';
@@ -76,7 +77,7 @@ export default function PersonalizationSettingsPage() {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/auth/signin');
+      router.push(signinRouteFromHere());
     }
   }, [authLoading, user, router]);
 

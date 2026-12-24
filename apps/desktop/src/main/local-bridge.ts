@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { accessLevelSchema, type AccessLevel } from '@pagespace/lib/env-bridge/access-level';
 import {
   DESKTOP_PAIRING_POLL_GRACE_MS, desktopPairingDecision, desktopPairingDetails, desktopPairingId, desktopPairingProof,
-  desktopPairingStart, desktopPairingSurfaces, desktopConsentContent, desktopPermissions, oneLine,
+  desktopPairingStart, desktopPairingLinks, desktopConsentContent, desktopPermissions, oneLine,
   type DesktopConsentDetails, type DesktopPairingSurface,
 } from '@pagespace/lib/env-bridge/desktop-pairing';
 import { withPairingDeadline } from '@pagespace/lib/env-bridge/desktop-pairing-client';
@@ -232,7 +232,7 @@ export async function startLocalBridgePairing(driveId: string, surface: DesktopP
 }
 
 async function openPairingBrowser(origin: string, surface: DesktopPairingSurface, userCode: string) {
-  const url = new URL(`${desktopPairingSurfaces[surface]}/${userCode}`, origin);
+  const url = new URL(`${desktopPairingLinks[surface]}/${userCode}`, origin);
   const opened = await withPairingDeadline(() => shell.openExternal(url.href), 5_000).then(() => true, () => false);
   return { userCode, url: url.href, opened };
 }

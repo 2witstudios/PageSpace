@@ -48,8 +48,10 @@ vi.mock('@/lib/auth/platform-storage', () => ({
 }));
 
 let authFailedPermanently = false;
+const endSession = vi.fn();
+const rehydrate = vi.fn();
 vi.mock('@/stores/useAuthStore', () => ({
-  useAuthStore: { getState: () => ({ authFailedPermanently }) },
+  useAuthStore: { getState: () => ({ authFailedPermanently, endSession }), persist: { rehydrate: () => rehydrate() } },
 }));
 
 // check-me result via fetchWithAuth('/api/auth/me').
@@ -71,6 +73,8 @@ beforeEach(() => {
   fetchWithAuth.mockReset();
   refreshAuthSession.mockReset();
   getStoredSession.mockReset();
+  endSession.mockReset();
+  rehydrate.mockReset();
   getStoredSession.mockResolvedValue(null); // default: no device token
   storagePlatform = 'web';
   authFailedPermanently = false;
@@ -96,7 +100,7 @@ describe('useSigninRecovery', () => {
     storagePlatform = 'desktop';
     mockMe(true);
 
-    const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+    const { result } = renderHook(() => useSigninRecovery('/d', true));
 
     await waitFor(() => expect(result.current.recovering).toBe(false));
     expect(replace).not.toHaveBeenCalled();
@@ -108,11 +112,11 @@ describe('useSigninRecovery', () => {
     getStoredSession.mockResolvedValue({ sessionToken: 'fixture' });
     mockMe(true);
 
-    const first = renderHook(() => useSigninRecovery('/dashboard', true));
+    const first = renderHook(() => useSigninRecovery('/d', true));
     await waitFor(() => expect(replace).toHaveBeenCalledOnce());
     first.unmount();
 
-    const second = renderHook(() => useSigninRecovery('/dashboard', true));
+    const second = renderHook(() => useSigninRecovery('/d', true));
     await waitFor(() => expect(second.result.current.recovering).toBe(false));
     expect(replace).toHaveBeenCalledOnce();
   });
@@ -125,14 +129,14 @@ describe('useSigninRecovery', () => {
       mockBearerMe();
       fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 204 }));
 
-      renderHook(() => useSigninRecovery('/dashboard/deep', true));
+      renderHook(() => useSigninRecovery('/d/deep', true));
       await act(() => vi.advanceTimersByTimeAsync(DEVICE_TOKEN_TIMEOUT_MS));
 
       expect(fetchWithAuth).toHaveBeenCalledWith(
         '/api/auth/mobile/navigation-session',
         expect.objectContaining({ method: 'POST', maxRetries: 0 }),
       );
-      expect(replaceDocument).toHaveBeenCalledWith('/dashboard/deep');
+      expect(replaceDocument).toHaveBeenCalledWith('/d/deep');
       expect(replace).not.toHaveBeenCalled();
       expect(refreshAuthSession).not.toHaveBeenCalled();
     } finally {
@@ -148,9 +152,9 @@ describe('useSigninRecovery', () => {
       return Promise.resolve(new Response(null, { status: 200 }));
     });
 
-    renderHook(() => useSigninRecovery('/dashboard/deep', true));
+    renderHook(() => useSigninRecovery('/d/deep', true));
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard/deep'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/d/deep'));
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
     expect(replaceDocument).not.toHaveBeenCalled();
     expect(refreshAuthSession).not.toHaveBeenCalled();
@@ -159,7 +163,7 @@ describe('useSigninRecovery', () => {
   it.each([null, 'dt_valid'])(
     'restores the iOS navigation cookie before requesting the rewritten deep link (device token: %s)',
     async (deviceToken) => {
-      const deepLink = '/dashboard/drv_abc/pg_xyz?tab=chat#message';
+      const deepLink = '/d/drv_abc/files/pg_xyz?tab=chat#message';
       window.history.replaceState(null, '', deepLink);
       storagePlatform = 'ios';
       getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid', deviceToken });
@@ -196,7 +200,7 @@ describe('useSigninRecovery', () => {
     mockBearerMe();
     fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 503 }));
 
-    const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+    const { result } = renderHook(() => useSigninRecovery('/d', true));
 
     await waitFor(() => expect(result.current.recovering).toBe(false));
     expect(replaceDocument).not.toHaveBeenCalled();
@@ -209,7 +213,7 @@ describe('useSigninRecovery', () => {
     getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid' });
     mockBearerMe();
     fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 204 }));
-    const nextPath = '/dashboard/drv_abc?tab=chat';
+    const nextPath = '/d/drv_abc?tab=chat';
     const first = renderHook(() => useSigninRecovery(nextPath, true));
     await waitFor(() => expect(replaceDocument).toHaveBeenCalledWith(nextPath));
     first.unmount();
@@ -233,7 +237,7 @@ describe('useSigninRecovery', () => {
         completeRepair = resolve;
       }));
 
-      const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+      const { result } = renderHook(() => useSigninRecovery('/d', true));
       await act(() => vi.advanceTimersByTimeAsync(RECOVERY_FAILSAFE_TIMEOUT_MS));
 
       expect(result.current.recovering).toBe(false);
@@ -253,9 +257,9 @@ describe('useSigninRecovery', () => {
     mockMe(false);
     refreshAuthSession.mockResolvedValue({ success: true, shouldLogout: false });
 
-    renderHook(() => useSigninRecovery('/dashboard', true));
+    renderHook(() => useSigninRecovery('/d', true));
 
-    await waitFor(() => expect(replaceDocument).toHaveBeenCalledWith('/dashboard'));
+    await waitFor(() => expect(replaceDocument).toHaveBeenCalledWith('/d'));
     expect(refreshAuthSession).toHaveBeenCalledTimes(1);
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
   });
@@ -286,7 +290,7 @@ describe('useSigninRecovery', () => {
     getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid' });
     mockBearerMe();
     fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 204 }));
-    const destination = '/dashboard?reauthenticate=1#step_up_token=secret-grant';
+    const destination = '/d?reauthenticate=1#step_up_token=secret-grant';
 
     renderHook(() => useSigninRecovery(destination, true));
 
@@ -300,9 +304,9 @@ describe('useSigninRecovery', () => {
     getStoredSession.mockResolvedValue({ sessionToken: 'ps_sess_valid', deviceToken: 'dt_valid' });
     mockMe(true);
 
-    renderHook(() => useSigninRecovery('/dashboard', true));
+    renderHook(() => useSigninRecovery('/d', true));
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/d'));
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
     expect(replaceDocument).not.toHaveBeenCalled();
   });
@@ -310,26 +314,27 @@ describe('useSigninRecovery', () => {
   it('redirects to the next path when the session is already live', async () => {
     mockMe(true);
 
-    const { result } = renderHook(() => useSigninRecovery('/dashboard/deep', true));
+    const { result } = renderHook(() => useSigninRecovery('/d/deep', true));
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard/deep'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/d/deep'));
     // Stays in the recovering state through the navigation so the form never flashes.
     expect(result.current.recovering).toBe(true);
+    expect(endSession).not.toHaveBeenCalled();
   });
 
-  it('defaults to /dashboard when no next path is resolved', async () => {
+  it('defaults to /d when no next path is resolved', async () => {
     mockMe(true);
 
     renderHook(() => useSigninRecovery(undefined, true));
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/d'));
   });
 
   it('checks the session through fetchWithAuth (Bearer-attaching), not raw fetch', async () => {
     mockMe(true);
     const rawFetch = vi.spyOn(globalThis, 'fetch');
 
-    renderHook(() => useSigninRecovery('/dashboard', true));
+    renderHook(() => useSigninRecovery('/d', true));
 
     await waitFor(() => expect(replace).toHaveBeenCalled());
     expect(fetchWithAuth).toHaveBeenCalledWith('/api/auth/me', expect.objectContaining({ credentials: 'include' }));
@@ -341,21 +346,24 @@ describe('useSigninRecovery', () => {
     getStoredSession.mockResolvedValue({ deviceToken: 'dt_valid' });
     refreshAuthSession.mockResolvedValue({ success: true, shouldLogout: false });
 
-    renderHook(() => useSigninRecovery('/dashboard', true));
+    renderHook(() => useSigninRecovery('/d', true));
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/d'));
     expect(refreshAuthSession).toHaveBeenCalledTimes(1);
+    expect(endSession).not.toHaveBeenCalled();
   });
 
   it('renders the form (no redirect) when the cookie is expired and there is no device token', async () => {
     mockMe(false);
     getStoredSession.mockResolvedValue(null);
 
-    const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+    const { result } = renderHook(() => useSigninRecovery('/d', true));
 
     await waitFor(() => expect(result.current.recovering).toBe(false));
     expect(replace).not.toHaveBeenCalled();
     expect(refreshAuthSession).not.toHaveBeenCalled();
+    // The client is reset with the session.
+    expect(endSession).toHaveBeenCalledTimes(1);
   });
 
   it('renders the form when the device-token refresh fails, without looping', async () => {
@@ -363,22 +371,24 @@ describe('useSigninRecovery', () => {
     getStoredSession.mockResolvedValue({ deviceToken: 'dt_revoked' });
     refreshAuthSession.mockResolvedValue({ success: false, shouldLogout: true });
 
-    const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+    const { result } = renderHook(() => useSigninRecovery('/d', true));
 
     await waitFor(() => expect(result.current.recovering).toBe(false));
     expect(replace).not.toHaveBeenCalled();
     expect(refreshAuthSession).toHaveBeenCalledTimes(1);
+    expect(endSession).toHaveBeenCalledTimes(1);
   });
 
   it('renders the form immediately when auth has permanently failed (no check-me, no loop)', async () => {
     authFailedPermanently = true;
     getStoredSession.mockResolvedValue({ deviceToken: 'dt_valid' });
 
-    const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+    const { result } = renderHook(() => useSigninRecovery('/d', true));
 
     await waitFor(() => expect(result.current.recovering).toBe(false));
     expect(fetchWithAuth).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
+    expect(endSession).toHaveBeenCalledTimes(1);
   });
 
   // ── D1 acceptance: native shells now run the SAME recovery machine ───────────────────────
@@ -392,9 +402,9 @@ describe('useSigninRecovery', () => {
       getStoredSession.mockResolvedValue({ deviceToken: 'safe_dt' });
       mockMe(true);
 
-      const { result } = renderHook(() => useSigninRecovery('/dashboard/deep', true));
+      const { result } = renderHook(() => useSigninRecovery('/d/deep', true));
 
-      await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard/deep'));
+      await waitFor(() => expect(replace).toHaveBeenCalledWith('/d/deep'));
       expect(result.current.recovering).toBe(true); // stays recovering through the nav — no form
     });
 
@@ -402,7 +412,7 @@ describe('useSigninRecovery', () => {
       getStoredSession.mockResolvedValue({ deviceToken: 'safe_dt' });
       mockMe(true);
 
-      renderHook(() => useSigninRecovery('/dashboard', true));
+      renderHook(() => useSigninRecovery('/d', true));
 
       await waitFor(() => expect(replace).toHaveBeenCalled());
       // Bearer path: goes through the auth-fetch wrapper, never raw fetch.
@@ -412,14 +422,14 @@ describe('useSigninRecovery', () => {
       expect(getStoredSession).toHaveBeenCalled();
     });
 
-    it('a successful device refresh redirects to /dashboard (acceptance #3)', async () => {
+    it('a successful device refresh redirects to /d (acceptance #3)', async () => {
       getStoredSession.mockResolvedValue({ deviceToken: 'safe_dt' });
       mockMe(false); // cookie/session gone
       refreshAuthSession.mockResolvedValue({ success: true, shouldLogout: false });
 
-      renderHook(() => useSigninRecovery('/dashboard', true));
+      renderHook(() => useSigninRecovery('/d', true));
 
-      await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard'));
+      await waitFor(() => expect(replace).toHaveBeenCalledWith('/d'));
       expect(fetchWithAuth).toHaveBeenCalledWith('/api/auth/me', expect.objectContaining({ maxRetries: 0 }));
       expect(refreshAuthSession.mock.calls).toEqual([[{ allowSignOut: false }]]);
     });
@@ -430,7 +440,7 @@ describe('useSigninRecovery', () => {
       authFailedPermanently = true;
       getStoredSession.mockResolvedValue({ deviceToken: 'safe_dt' });
 
-      const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+      const { result } = renderHook(() => useSigninRecovery('/d', true));
 
       await waitFor(() => expect(result.current.recovering).toBe(false));
       expect(fetchWithAuth).not.toHaveBeenCalled();
@@ -442,7 +452,7 @@ describe('useSigninRecovery', () => {
       mockMe(false);
       getStoredSession.mockResolvedValue({ deviceToken: null });
 
-      const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+      const { result } = renderHook(() => useSigninRecovery('/d', true));
 
       await waitFor(() => expect(result.current.recovering).toBe(false));
       expect(replace).not.toHaveBeenCalled();
@@ -457,9 +467,9 @@ describe('useSigninRecovery', () => {
     getStoredSession.mockResolvedValue({ deviceToken: 'dt_valid' });
     refreshAuthSession.mockResolvedValue({ success: true, shouldLogout: false });
 
-    renderHook(() => useSigninRecovery('/dashboard', true));
+    renderHook(() => useSigninRecovery('/d', true));
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/d'));
     expect(refreshAuthSession).toHaveBeenCalledTimes(1);
   });
 
@@ -490,10 +500,10 @@ describe('useSigninRecovery', () => {
     expect(replace).not.toHaveBeenCalled();
 
     // browserPath resolves → ready flips true with the recovered deep link.
-    rerender({ nextPath: '/dashboard/drv_abc/pg_xyz', ready: true });
+    rerender({ nextPath: '/d/drv_abc/files/pg_xyz', ready: true });
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard/drv_abc/pg_xyz'));
-    expect(replace).not.toHaveBeenCalledWith('/dashboard');
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/d/drv_abc/files/pg_xyz'));
+    expect(replace).not.toHaveBeenCalledWith('/d');
   });
 
   it('fails open to the form if the device-token refresh rejects (never strands on loading)', async () => {
@@ -503,7 +513,7 @@ describe('useSigninRecovery', () => {
     getStoredSession.mockResolvedValue({ deviceToken: 'dt_valid' });
     refreshAuthSession.mockRejectedValue(new Error('boom'));
 
-    const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+    const { result } = renderHook(() => useSigninRecovery('/d', true));
 
     await waitFor(() => expect(result.current.recovering).toBe(false));
     expect(replace).not.toHaveBeenCalled();
@@ -512,17 +522,34 @@ describe('useSigninRecovery', () => {
   it('fails open to the form if the check-me fetch itself rejects', async () => {
     fetchWithAuth.mockRejectedValue(new Error('network down'));
 
-    const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+    const { result } = renderHook(() => useSigninRecovery('/d', true));
 
     await waitFor(() => expect(result.current.recovering).toBe(false));
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('shows the form when the reset fails, as it does when storage is full', async () => {
+    mockMe(false);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    endSession.mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    const { result } = renderHook(() => useSigninRecovery('/d', true));
+    await waitFor(() => expect(result.current.recovering).toBe(false));
+  });
+
+  it('goes by what another browser tab stored since: a sign-in there ends a permanent failure here', async () => {
+    authFailedPermanently = true;
+    rehydrate.mockImplementation(() => { authFailedPermanently = false; });
+    mockMe(true);
+    renderHook(() => useSigninRecovery('/d', true));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/d'));
+    expect(endSession).not.toHaveBeenCalled();
   });
 
   it('runs recovery only once even if the component re-renders while ready stays true', async () => {
     mockMe(false);
 
     const { rerender, result } = renderHook(
-      ({ n }: { n: number }) => useSigninRecovery(`/dashboard?r=${n}`, true),
+      ({ n }: { n: number }) => useSigninRecovery(`/d?r=${n}`, true),
       { initialProps: { n: 1 } },
     );
 
@@ -542,7 +569,7 @@ describe('useSigninRecovery', () => {
       mockMe(false);
       getStoredSession.mockReturnValue(new Promise(() => {})); // never resolves
 
-      const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+      const { result } = renderHook(() => useSigninRecovery('/d', true));
 
       expect(result.current.recovering).toBe(true);
 
@@ -555,12 +582,13 @@ describe('useSigninRecovery', () => {
     } finally {
       vi.useRealTimers();
     }
+    expect(endSession).toHaveBeenCalledTimes(1);
   });
 
   it('completes recovery under React StrictMode (does not get stuck on loading)', async () => {
     mockMe(false); // unrecoverable → terminal 'show-form' → recovering flips false
 
-    const { result } = renderHook(() => useSigninRecovery('/dashboard', true), {
+    const { result } = renderHook(() => useSigninRecovery('/d', true), {
       wrapper: StrictMode,
     });
 
@@ -588,7 +616,7 @@ describe('useSigninRecovery', () => {
       );
       getStoredSession.mockResolvedValue(null); // no device token → terminal show-form
 
-      const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+      const { result } = renderHook(() => useSigninRecovery('/d', true));
 
       expect(result.current.recovering).toBe(true);
 
@@ -606,9 +634,9 @@ describe('useSigninRecovery', () => {
   it('control: a fast check-me success is unaffected by the new timeout', async () => {
     mockMe(true);
 
-    const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+    const { result } = renderHook(() => useSigninRecovery('/d', true));
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/d'));
     expect(result.current.recovering).toBe(true); // still recovering through the nav
   });
 
@@ -622,7 +650,7 @@ describe('useSigninRecovery', () => {
       getStoredSession.mockReturnValue(new Promise(() => {}));
       fetchWithAuth.mockReturnValue(new Promise(() => {}));
 
-      const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+      const { result } = renderHook(() => useSigninRecovery('/d', true));
 
       expect(result.current.recovering).toBe(true);
 
@@ -654,7 +682,7 @@ describe('useSigninRecovery', () => {
         delayedResolve({ success: true, shouldLogout: false }, 10900),
       );
 
-      const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+      const { result } = renderHook(() => useSigninRecovery('/d', true));
 
       // Just before the chain's own ~21.7s completion: still legitimately in progress.
       await act(async () => {
@@ -667,7 +695,7 @@ describe('useSigninRecovery', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(200);
       });
-      expect(replace).toHaveBeenCalledWith('/dashboard');
+      expect(replace).toHaveBeenCalledWith('/d');
       expect(result.current.recovering).toBe(true); // stays true through the nav
 
       // The navigation returned but the sign-in screen stayed mounted, as it does when
@@ -700,7 +728,7 @@ describe('useSigninRecovery', () => {
         }),
       );
 
-      const { result } = renderHook(() => useSigninRecovery('/dashboard', true));
+      const { result } = renderHook(() => useSigninRecovery('/d', true));
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(RECOVERY_FAILSAFE_TIMEOUT_MS);

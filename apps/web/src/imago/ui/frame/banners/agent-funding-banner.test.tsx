@@ -6,7 +6,7 @@ import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { fakeWeb } from '../../test-support/fake-web';
 import { mount, unmountAll } from '../../test-support/dom';
 
-vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ refresh: () => {} }), useSearchParams: () => new URLSearchParams() }));
 
 const { AppBanner } = await import('./app-banner');
 

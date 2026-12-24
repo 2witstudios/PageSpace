@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 import {
   startOfWeek,
   endOfWeek,
@@ -37,8 +37,6 @@ const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const HOUR_HEIGHT = 48; // pixels per hour
 
 export function WeekView({ currentDate, events, tasks, handlers, driveColorMap, context = 'drive' }: WeekViewProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-
   // Calculate the days of the current week
   const weekDays = useMemo(() => {
     const weekStart = startOfWeek(currentDate);
@@ -91,76 +89,78 @@ export function WeekView({ currentDate, events, tasks, handlers, driveColorMap, 
   };
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* Header with day names */}
-      <div className="flex border-b bg-background sticky top-0 z-10">
-        {/* Time gutter spacer */}
-        <div className="w-16 shrink-0 border-r" />
+    // Isolated, so the layers in here never rise above an event popover beside it
+    <div className="isolate flex flex-col h-full overflow-hidden">
+      {/* The header scrolls with the grid, so a scrollbar narrows both and their columns stay aligned */}
+      <div data-calendar-scroller className="flex flex-1 min-h-0 flex-col overflow-auto">
+        {/* Header with day names: above the current time indicator (z-20) */}
+        <div className="flex shrink-0 border-b bg-background sticky top-0 z-30">
+          {/* Time gutter spacer */}
+          <div className="w-16 shrink-0 border-r" />
 
-        {/* Day columns header */}
-        {weekDays.map((day) => {
-          const isTodayDate = isToday(day);
-          const dayAllDayEvents = allDayEvents.filter((e) => {
-            const start = new Date(e.startAt);
-            const end = new Date(e.endAt);
-            return day >= start && day <= end;
-          });
-          const dayTasks = getTasksForDay(tasks, day);
+          {/* Day columns header */}
+          {weekDays.map((day) => {
+            const isTodayDate = isToday(day);
+            const dayAllDayEvents = allDayEvents.filter((e) => {
+              const start = new Date(e.startAt);
+              const end = new Date(e.endAt);
+              return day >= start && day <= end;
+            });
+            const dayTasks = getTasksForDay(tasks, day);
 
-          return (
-            <div key={day.toISOString()} className="flex-1 border-r last:border-r-0">
-              {/* Day header */}
-              <button
-                className={cn(
-                  'w-full px-2 py-2 text-center hover:bg-muted/50 transition-colors',
-                  isTodayDate && 'bg-primary/5'
-                )}
-                onClick={() => {
-                  handlers.onDateChange(day);
-                  handlers.onViewChange('day');
-                }}
-              >
-                <div className="text-xs text-muted-foreground">
-                  {format(day, 'EEE')}
-                </div>
-                <div
+            return (
+              <div key={day.toISOString()} data-calendar-heading className="flex-1 min-w-0 border-r last:border-r-0">
+                {/* Day header */}
+                <button
                   className={cn(
-                    'text-lg font-semibold w-8 h-8 mx-auto flex items-center justify-center rounded-full',
-                    isTodayDate && 'bg-primary text-primary-foreground'
+                    'w-full px-2 py-2 text-center hover:bg-muted/50 transition-colors',
+                    isTodayDate && 'bg-primary/5'
                   )}
+                  onClick={() => {
+                    handlers.onDateChange(day);
+                    handlers.onViewChange('day');
+                  }}
                 >
-                  {format(day, 'd')}
-                </div>
-              </button>
+                  <div className="text-xs text-muted-foreground">
+                    {format(day, 'EEE')}
+                  </div>
+                  <div
+                    className={cn(
+                      'text-lg font-semibold w-8 h-8 mx-auto flex items-center justify-center rounded-full',
+                      isTodayDate && 'bg-primary text-primary-foreground'
+                    )}
+                  >
+                    {format(day, 'd')}
+                  </div>
+                </button>
 
-              {/* All-day events section */}
-              {(dayAllDayEvents.length > 0 || dayTasks.length > 0) && (
-                <div className="px-1 py-1 border-t bg-muted/20 space-y-0.5 max-h-20 overflow-y-auto">
-                  {dayAllDayEvents.map((event) => (
-                    <AllDayEventPill
-                      key={`${event.id}-${event.startAt}`}
-                      event={event}
-                      colors={resolveEventColor(event, context, driveColorMap ?? null)}
-                      onClick={() => handlers.onEventClick(event)}
-                    />
-                  ))}
-                  {dayTasks.map((task) => (
-                    <TaskPill
-                      key={task.id}
-                      task={task}
-                      onClick={() => handlers.onTaskClick?.(task)}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                {/* All-day events section */}
+                {(dayAllDayEvents.length > 0 || dayTasks.length > 0) && (
+                  <div className="px-1 py-1 border-t bg-muted/20 space-y-0.5 max-h-20 overflow-y-auto">
+                    {dayAllDayEvents.map((event) => (
+                      <AllDayEventPill
+                        key={`${event.id}-${event.startAt}`}
+                        event={event}
+                        colors={resolveEventColor(event, context, driveColorMap ?? null)}
+                        onClick={() => handlers.onEventClick(event)}
+                      />
+                    ))}
+                    {dayTasks.map((task) => (
+                      <TaskPill
+                        key={task.id}
+                        task={task}
+                        onClick={() => handlers.onTaskClick?.(task)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
 
-      {/* Time grid */}
-      <div ref={containerRef} className="flex-1 overflow-auto">
-        <div className="flex min-h-full">
+        {/* Time grid: the scroll margin keeps a focused event clear of the headings at their tallest */}
+        <div className="flex flex-1 [&_button]:scroll-mt-40">
           {/* Time gutter */}
           <div className="w-16 shrink-0 border-r sticky left-0 bg-background z-10">
             {HOURS.map((hour) => (
@@ -189,7 +189,8 @@ export function WeekView({ currentDate, events, tasks, handlers, driveColorMap, 
             return (
               <div
                 key={day.toISOString()}
-                className="flex-1 border-r last:border-r-0 relative"
+                data-calendar-column
+                className="flex-1 min-w-0 border-r last:border-r-0 relative"
               >
                 {/* Hour slots */}
                 {HOURS.map((hour) => (

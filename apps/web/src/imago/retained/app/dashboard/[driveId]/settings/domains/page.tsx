@@ -122,9 +122,11 @@ export default function DomainsSettingsPage() {
   // mirroring the backend's wantsPlatformDomain path.
   const isPlatformAdmin = user?.role === 'admin';
 
+  // Keyed on the saved page, not the drive: a refresh of the list must not undo a choice not yet saved.
+  const savedNotFoundPageId = drive?.notFoundPageId ?? null;
   useEffect(() => {
-    if (drive) setNotFoundPageId(drive.notFoundPageId ?? null);
-  }, [drive]);
+    setNotFoundPageId(savedNotFoundPageId);
+  }, [driveId, savedNotFoundPageId]);
 
   const ogImageSetting = useUploadableImageSetting({
     driveId,
@@ -417,7 +419,7 @@ export default function DomainsSettingsPage() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && !drive) {
     return (
       <div className="container mx-auto px-4 py-10 sm:px-6 lg:px-10 max-w-2xl space-y-6">
         <Skeleton className="h-8 w-48" />

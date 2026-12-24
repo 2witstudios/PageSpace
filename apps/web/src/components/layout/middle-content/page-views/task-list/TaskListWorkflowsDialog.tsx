@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { post, patch } from '@/lib/auth/auth-fetch';
+import { useAutomationSpendContext } from '@/hooks/useAutomationSpendContext';
 import { useWorkflows } from '@/hooks/useWorkflows';
 import { WorkflowList } from '@/components/workflows/WorkflowList';
 import { WorkflowForm, type WorkflowFormData } from '@/components/workflows/WorkflowForm';
@@ -35,6 +36,7 @@ export function TaskListWorkflowsDialog({
   taskListTitle,
 }: TaskListWorkflowsDialogProps) {
   const { workflows, isLoading, mutate, runWorkflow, toggleWorkflow, deleteWorkflow } = useWorkflows(open ? driveId : '');
+  const spendContext = useAutomationSpendContext(open ? driveId : null);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Workflow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Workflow | null>(null);
@@ -134,6 +136,7 @@ export function TaskListWorkflowsDialog({
             ) : (
               <WorkflowList
                 workflows={scoped}
+                spendContext={spendContext}
                 onRun={handleRun}
                 onToggle={handleToggle}
                 onEdit={(wf) => { setEditing(wf); setFormOpen(true); }}

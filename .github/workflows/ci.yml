@@ -537,7 +537,7 @@ jobs:
   # proved by Playwright specs that, until this job, ran only when a human remembered to run
   # them. The specs' own headers said so ("There is no e2e job in CI, so these run locally").
   #
-  # SCOPE: specs 15-20 and 30-34, not the whole e2e suite. 15-20 are the live-delivery gate; the
+  # SCOPE: specs 11 (task tree), 15-20 and 30-34, not the whole e2e suite. 15-20 are the live-delivery gate; the
   # metering and storage specs (09-14, 08) need Stripe and real S3 credentials and cost far
   # more runner time than their regression risk here justifies. Widening the list means
   # widening `E2E_SPECS` below AND the citations in the evidence manifest. During the Imago C v3
@@ -546,11 +546,8 @@ jobs:
   # behaviour); per-screen and visual-baseline specs were removed, and new e2e is added per user
   # story from PageSpace "E2E backlog — Imago C v3".
   #
-  # 11 (task tree) is outside for the storage reason, not a coverage judgement: every spec
-  # in it creates pages, and page creation writes a first version to object storage
-  # unconditionally (page-service.ts -> createPageVersion -> writePageContent), which this
-  # job has no credentials for. Giving the job an object store would let 11 and 08 in
-  # together, and is worth doing as its own change.
+  # 11 (task tree) creates pages, whose first version goes to object storage; the mock bucket below
+  # (AWS_ENDPOINT_URL_S3) lets it in. 08 tests that storage itself, so it still needs a real one.
   #
   # 19 joins for the same reason 18 did: the sidebar Channels count is delivered over the
   # same socket topology, both ends of its seam are unit- and integration-tested, and a typo
@@ -609,7 +606,7 @@ jobs:
       WEB_APP_URL: http://127.0.0.1:3000
       NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
       E2E_BASE_URL: http://127.0.0.1:3000
-      # The same build without IMAGO_ENABLED, on which classic's specs run until classic is
+      # The same build with E2E_SERVE_CLASSIC, on which classic's specs run until classic is
       # deleted (apps/e2e/support/origins.ts).
       E2E_CLASSIC_BASE_URL: http://127.0.0.1:3010
       # Server-to-server broadcast hop. Not the browser's path — this one may be cross-origin.
@@ -630,7 +627,7 @@ jobs:
       BUCKET_NAME: pagespace-e2e
       # Org lapse tests reach the publishing policy guard before any upload.
       PUBLISH_BUCKET: pagespace-e2e-published
-      E2E_SPECS: tests/15-chat-fixture-smoke.spec.ts tests/16-dispatch-multiplayer.spec.ts tests/17-agent-workspace-grid.spec.ts tests/18-sidebar-directory-live.spec.ts tests/19-channels-badge-live.spec.ts tests/20-pane-lifecycle.spec.ts tests/26-imago-dev-server.spec.ts tests/27-imago-shell.spec.ts tests/29-imago-messages.spec.ts tests/31-imago-chat.spec.ts tests/33-imago-tasks.spec.ts tests/36-imago-reuse.spec.ts tests/37-imago-org-wallet-cutover.spec.ts tests/30-org-membership-ui.spec.ts tests/31-org-lapsed.spec.ts tests/32-org-settings-pages.spec.ts tests/33-org-spend-surfaces.spec.ts tests/34-org-realtime-live.spec.ts tests/38-agent-signup-browser.spec.ts tests/39-agent-signup-api-door.spec.ts tests/40-agent-dreams-settings.spec.ts tests/41-dream-check-in-notify.spec.ts tests/42-existing-imago-check-in-tools.spec.ts tests/43-chat-page-presentation.spec.ts tests/44-chat-input-alignment.spec.ts tests/45-personal-billing.spec.ts tests/46-v3-edge-flows.spec.ts tests/47-imago-access-revoked.spec.ts tests/48-imago-notifications.spec.ts
+      E2E_SPECS: tests/11-task-tree.spec.ts tests/15-chat-fixture-smoke.spec.ts tests/16-dispatch-multiplayer.spec.ts tests/17-agent-workspace-grid.spec.ts tests/18-sidebar-directory-live.spec.ts tests/19-channels-badge-live.spec.ts tests/20-pane-lifecycle.spec.ts tests/26-imago-dev-server.spec.ts tests/27-imago-shell.spec.ts tests/29-imago-messages.spec.ts tests/31-imago-chat.spec.ts tests/33-imago-tasks.spec.ts tests/36-imago-reuse.spec.ts tests/37-imago-org-wallet-cutover.spec.ts tests/30-org-membership-ui.spec.ts tests/31-org-lapsed.spec.ts tests/32-org-settings-pages.spec.ts tests/33-org-spend-surfaces.spec.ts tests/34-org-realtime-live.spec.ts tests/38-agent-signup-browser.spec.ts tests/39-agent-signup-api-door.spec.ts tests/40-agent-dreams-settings.spec.ts tests/41-dream-check-in-notify.spec.ts tests/42-existing-imago-check-in-tools.spec.ts tests/43-chat-page-presentation.spec.ts tests/44-chat-input-alignment.spec.ts tests/45-personal-billing.spec.ts tests/46-v3-edge-flows.spec.ts tests/47-imago-access-revoked.spec.ts tests/48-imago-notifications.spec.ts tests/49-calendar-column-alignment.spec.ts
 
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -760,24 +757,21 @@ jobs:
       - name: Start web (production server)
         run: nohup bun run start --port 3100 > /tmp/web.log 2>&1 &
         working-directory: apps/web
-        env:
-          # Serves /imago and redirects classic's /dashboard there, as production's web does.
-          IMAGO_ENABLED: 'true'
 
-      - name: Start web without Imago (production server, for classic's specs)
+      - name: Start web with classic's pages (production server, for classic's specs)
         run: nohup bun run start --port 3110 > /tmp/web-classic.log 2>&1 &
         working-directory: apps/web
         env:
           WEB_APP_URL: http://127.0.0.1:3010
+          E2E_SERVE_CLASSIC: 'true'
 
-      # Spec 26 opens /imago on this server to prove Imago hydrates under `next dev`, whose CSP
+      # Spec 26 opens Imago on this server to prove Imago hydrates under `next dev`, whose CSP
       # differs from production's. NEXT_DIST_DIR keeps it out of the production build's .next,
       # which the server above is serving from.
       - name: Start web (dev server)
         run: nohup bun run dev --port 3101 > /tmp/web-dev.log 2>&1 &
         working-directory: apps/web
         env:
-          IMAGO_ENABLED: 'true'
           NEXT_DIST_DIR: .next-dev
 
       # THE PIECE THAT IS EASY TO GET WRONG AND FAILS SILENTLY.

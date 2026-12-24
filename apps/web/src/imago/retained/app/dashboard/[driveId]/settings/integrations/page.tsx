@@ -25,7 +25,7 @@ export default function IntegrationsSettingsPage() {
   const drive = drives.find((d) => d.id === driveId);
   const canManage = drive?.isOwned || drive?.role === 'ADMIN';
 
-  if (isLoading) {
+  if (isLoading && !drive) {
     return (
       <SettingsScreen title="Integrations">
         <Skeleton className="h-8 w-48" />

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { createApiClient } from '@/imago/api/client';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { runPersonChange } from '@/lib/auth/session-end';
 import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
 import { mount, unmountAll } from '../../test-support/dom';
@@ -27,7 +28,7 @@ const PAGES: Readonly<Record<string, unknown>> = {
 const client = createApiClient({
   fetch: async (input) => Response.json(PAGES[new URL(input, 'http://x').pathname] ?? {}, { status: 200 }),
   navigate: () => {},
-  location: () => ({ pathname: '/imago/d1' }),
+  location: () => ({ pathname: '/d/d1' }),
   refreshSession: async () => false,
 });
 
@@ -54,12 +55,24 @@ beforeEach(() => {
 afterEach(unmountAll);
 
 describe('TabBar (IMC-1.5)', () => {
+  test('a different person signing in while the page stays open', async () => {
+    const root = render();
+    await settle(() => expect(tabs(root)).toHaveLength(3));
+    act(runPersonChange);
+    assert({
+      given: 'three open tabs and an address that did not change',
+      should: 'leave one tab, for that address, and make it the active one',
+      actual: getUiState().resources.openTabs.map((tab) => ({ path: tab.path, active: tab.id === getUiState().resources.activeTab })),
+      expected: [{ path: '/d1/files/plan', active: true }],
+    });
+  });
+
   test('a tab on a page the viewer can no longer open', async () => {
     window.localStorage.setItem(tabsStorageKey('d1'), JSON.stringify([{ path: '/d1/files/plan' }, { path: '/d1/files/gone' }]));
     const refusing = createApiClient({
       fetch: async (input) => (input.includes('gone') ? Response.json({ error: 'Forbidden' }, { status: 403 }) : Response.json(PAGES['/api/pages/plan'])),
       navigate: () => {},
-      location: () => ({ pathname: '/imago/d1' }),
+      location: () => ({ pathname: '/d/d1' }),
       refreshSession: async () => false,
     });
     const root = mount(
@@ -75,7 +88,7 @@ describe('TabBar (IMC-1.5)', () => {
     window.localStorage.removeItem(tabsStorageKey('d1'));
     const root = render();
     const anchor = document.createElement('a');
-    anchor.href = '/imago/d2/files/pricing?scope=all';
+    anchor.href = '/d/d2/files/pricing?scope=all';
     document.body.append(anchor);
     act(() => {
       anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
@@ -200,7 +213,7 @@ describe('TabBar (IMC-1.5)', () => {
       if (tabs(root).length !== 3) throw new Error('tabs not loaded');
     });
     const link = document.createElement('a');
-    link.href = '/imago/d1/files/notes';
+    link.href = '/d/d1/files/notes';
     document.body.append(link);
     const event = new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
     act(() => {

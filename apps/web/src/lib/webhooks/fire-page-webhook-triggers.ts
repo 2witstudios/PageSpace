@@ -8,6 +8,7 @@ import {
   type RateLimitConfig,
 } from '@pagespace/lib/security/distributed-rate-limit';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { resolveSteps } from '@/lib/workflows/core/step-plan';
 import { selectTriggerBudgets, type TriggerBudgetPlan } from '@/lib/workflows/core/trigger-budget';
 import { claimTriggerFired, setTriggerError } from './page-webhook-trigger-queries';
@@ -84,7 +85,7 @@ export async function firePageWebhookTriggers(
       .where(inArray(workflows.id, workflowIds));
   } catch (e) {
     logger.error('Page webhook fan-out: batch workflow lookup failed, falling back to AI plan for every trigger', {
-      error: e instanceof Error ? e.message : String(e),
+      ...errorLogFields(e),
     });
   }
   const budgetByWorkflowId = new Map<string, TriggerBudgetPlan>(
@@ -169,7 +170,7 @@ export async function firePageWebhookTriggers(
           await setTriggerError(trigger.id, result.error ?? 'Workflow execution failed');
         }
       } catch (e) {
-        await setTriggerError(trigger.id, e instanceof Error ? e.message : String(e));
+        await setTriggerError(trigger.id, errorLogFields(e).error);
       }
     }),
   );

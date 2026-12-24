@@ -123,7 +123,7 @@ export function useAccessRevocation() {
         if (reason === 'session_revoked') {
           router.push('/auth/login');
         } else {
-          router.push('/dashboard');
+          router.push('/d');
         }
       }
     },
