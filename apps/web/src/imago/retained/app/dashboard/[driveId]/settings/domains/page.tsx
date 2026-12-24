@@ -24,6 +24,7 @@ import { PageType } from '@pagespace/lib/utils/enums';
 import { isBillingEnabled } from '@/lib/deployment-mode';
 import { SettingsScreen, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import {
+  dnsRecordsCopy,
   domainCountLabel,
   domainStatusLabel,
   imageUrlError,
@@ -874,7 +875,8 @@ function CustomDomainsCard({ driveId, domains, limit, apps, newDomain, onNewDoma
       actions={planCount === null ? undefined : <span className="text-xs text-muted-foreground tabular-nums">{planCount}</span>}
     >
       <div className="flex flex-col gap-4">
-        {notAvailable ? (
+        {/* An unpaid organization is served the free plan's limit of none: the reason is the pause, not the plan. */}
+        {notAvailable && lapsed ? null : notAvailable ? (
           <p className="text-sm text-muted-foreground">
             Custom domains are available on Pro and higher plans.
           </p>
@@ -991,13 +993,6 @@ function DomainRow({
   anyBusy: boolean;
   verifyReason: string | undefined;
 }) {
-  // Open by default until the domain is live: a domain that is not active yet is
-  // waiting on records the customer has to publish, so hiding them behind a
-  // toggle hides the next step. Derived from the CURRENT status until the user
-  // toggles it, so a domain that goes active on Check SSL folds its records away
-  // without a reload.
-  const [dnsToggled, setDnsToggled] = useState<boolean | null>(null);
-  const showDns = dnsToggled ?? needsDnsRecords(domain.status);
   const instructions = buildDnsInstructions({
     hostname: domain.hostname,
     edgeIpv4: EDGE_IPV4,
@@ -1007,8 +1002,13 @@ function DomainRow({
 
   const ownershipRecord = domain.status === 'provisioning' ? domain.ownershipRecord ?? null : null;
   const zone = registrableDomain(domain.hostname);
+  // Open by default while a record is still owed: hiding it behind a toggle hides the next step.
+  // Derived from the CURRENT state until the person toggles it, so a domain whose records are found
+  // folds them away without a reload.
+  const [dnsToggled, setDnsToggled] = useState<boolean | null>(null);
+  const showDns = dnsToggled ?? (needsDnsRecords(domain.status) || ownershipRecord !== null);
   const dnsRows: DnsRow[] = [
-    ...instructions.records.map((r) => ({ type: r.type, host: r.name, value: r.value })),
+    ...instructions.records.map((r) => ({ type: r.type, host: r.name, fullName: domain.hostname, value: r.value })),
     ...(ownershipRecord
       ? [{
           type: ownershipRecord.type,
@@ -1134,6 +1134,7 @@ function DomainRow({
             size="sm"
             className="text-xs h-7"
             onClick={() => setDnsToggled(!showDns)}
+            aria-expanded={showDns}
           >
             {showDns ? 'Hide DNS' : 'Show DNS'}
           </Button>
@@ -1168,7 +1169,9 @@ function DomainRow({
               ? 'SSL is waiting on a DNS record that needs correcting.'
               : ownershipRecord?.problem === 'mismatched'
                 ? 'SSL is waiting on a DNS record whose value needs correcting.'
-                : 'SSL is waiting on a DNS record you still need to add.'}
+                : ownershipRecord
+                  ? 'SSL is waiting on a DNS record you still need to add.'
+                  : 'SSL is waiting on proof that you own this domain.'}
           </p>
           {/*
             `break-words`, not `break-all`: a prose sentence with record names
@@ -1183,7 +1186,7 @@ function DomainRow({
         <DnsRecordsPanel
           records={dnsRows}
           zone={zone}
-          waitingOnOwnership={Boolean(ownershipRecord)}
+          copy={dnsRecordsCopy(domain.status, { count: dnsRows.length, waitingOnOwnership: ownershipRecord !== null })}
         />
       )}
 
@@ -1258,7 +1261,7 @@ interface DnsRow {
    * last-two-labels zone heuristic, which is wrong for suffixes like `.co.uk`;
    * the full name is right regardless, so it stays visible as the fallback.
    */
-  fullName?: string;
+  fullName: string;
   /** A record SSL is currently blocked on. */
   highlight?: boolean;
 }
@@ -1273,11 +1276,11 @@ interface DnsRow {
 function DnsRecordsPanel({
   records,
   zone,
-  waitingOnOwnership,
+  copy,
 }: {
   records: DnsRow[];
   zone: string;
-  waitingOnOwnership: boolean;
+  copy: ReturnType<typeof dnsRecordsCopy>;
 }) {
   const copyRecordValue = (value: string) => {
     navigator.clipboard.writeText(value).then(
@@ -1289,29 +1292,28 @@ function DnsRecordsPanel({
   return (
     <div className="bg-muted rounded p-3 space-y-2">
       <p className="text-xs text-muted-foreground">
-        {records.length > 1 ? 'Add these records at your DNS provider:' : 'Add this record at your DNS provider:'}
+        {copy.intro}
       </p>
       <div role="table" aria-label="DNS records" className="text-xs font-mono">
-        <div role="row" className="grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,2fr)_1.5rem] gap-3 pb-1 text-muted-foreground font-sans">
+        <div role="row" className="relative grid grid-cols-[3.5rem_minmax(0,1fr)_1.5rem] sm:grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,2fr)_1.5rem] gap-3 pb-1 text-muted-foreground font-sans">
           <span role="columnheader">Type</span>
           <span role="columnheader">Host</span>
-          <span role="columnheader">Value</span>
+          <span role="columnheader" className="sr-only sm:not-sr-only">Value</span>
           <span role="columnheader" aria-label="Copy" />
         </div>
         {records.map((r) => (
           <div
             key={`${r.type}:${r.host}`}
             role="row"
-            className={`grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,2fr)_1.5rem] gap-3 py-1 ${r.highlight ? 'text-orange-600 dark:text-orange-400' : ''}`}
+            className="relative grid grid-cols-[3.5rem_minmax(0,1fr)_1.5rem] sm:grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,2fr)_1.5rem] gap-x-3 gap-y-1 py-1"
           >
-            <span role="cell" className={r.highlight ? '' : 'text-muted-foreground'}>{r.type}</span>
-            <span role="cell" className="break-all">
+            <span role="cell" className={r.highlight ? 'font-semibold text-orange-700 dark:text-orange-400' : 'text-muted-foreground'}>{r.type}</span>
+            {/* On a phone the value goes under the host: side by side, a name breaks every few letters. */}
+            <span role="cell" className="col-span-2 break-all sm:col-span-1">
               {r.host}
-              {r.fullName && (
-                <span className="block font-sans text-[11px] text-muted-foreground">full name: {r.fullName}</span>
-              )}
+              <span className="block font-sans text-2xs text-muted-foreground">full name: {r.fullName}</span>
             </span>
-            <span role="cell" className="break-all">
+            <span role="cell" className="col-start-2 break-all sm:col-start-auto">
               {r.value}
               {r.highlight && <span className="sr-only"> (required for SSL)</span>}
             </span>
@@ -1333,9 +1335,7 @@ function DnsRecordsPanel({
       <p className="text-xs text-muted-foreground">
         Enter each Host exactly as shown — most DNS providers add <span className="font-mono">.{zone}</span> themselves. If yours wants the full name, use the full name shown.
         {' '}
-        {waitingOnOwnership
-          ? 'Once the TXT record propagates, click Check SSL — the certificate cannot be issued until it resolves.'
-          : 'Once records propagate, click Verify DNS to confirm setup and automatically provision SSL.'}
+        {copy.next}
       </p>
     </div>
   );

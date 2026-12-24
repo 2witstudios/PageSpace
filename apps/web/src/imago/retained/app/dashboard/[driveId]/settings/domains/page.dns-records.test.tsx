@@ -102,16 +102,17 @@ function domainsPayload(ownershipInstruction: string | null, status = 'provision
   };
 }
 
-function serve(ownershipInstruction: string | null, status = 'provisioning') {
+function servePayload(payload: () => ReturnType<typeof domainsPayload>) {
   mockFetchWithAuth.mockImplementation((url: string) =>
     Promise.resolve({
       ok: true,
-      json: () =>
-        Promise.resolve(
-          url.includes('/subdomain') ? { subdomain: null } : domainsPayload(ownershipInstruction, status),
-        ),
+      json: () => Promise.resolve(url.includes('/subdomain') ? { subdomain: null } : payload()),
     }),
   );
+}
+
+function serve(ownershipInstruction: string | null, status = 'provisioning') {
+  servePayload(() => domainsPayload(ownershipInstruction, status));
 }
 
 /**
@@ -188,6 +189,47 @@ describe('DomainsSettingsPage — a stuck certificate names the record it is wai
     expect(screen.queryByText(/still need to add/)).not.toBeInTheDocument();
   });
 
+  it('given a record with the wrong value, should say the value needs correcting', async () => {
+    const payload = domainsPayload(INSTRUCTION);
+    payload.domains[0].ownershipRecord = { ...OWNERSHIP_RECORD, problem: 'mismatched', found: ['org-OLD'] };
+    servePayload(() => payload);
+
+    renderPage();
+
+    expect(await screen.findByText(/whose value needs correcting/)).toBeInTheDocument();
+  });
+
+  it('given a certificate that failed, should keep the records closed and, once opened, name the button on the row', async () => {
+    serve(null, 'cert_failed');
+
+    renderPage();
+
+    const toggle = await screen.findByRole('button', { name: 'Show DNS' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(screen.getByText(/click Retry SSL/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Verify DNS/)).not.toBeInTheDocument();
+    expect(screen.getByText('Retry SSL')).toBeInTheDocument();
+  });
+
+  it('given a domain that goes live, should fold its records away without a reload', async () => {
+    let status = 'pending';
+    servePayload(() => domainsPayload(null, status));
+    renderPage();
+    expect(await screen.findByRole('table', { name: 'DNS records' })).toBeInTheDocument();
+
+    status = 'active';
+    fireEvent.click(screen.getByText('Verify DNS'));
+
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'DNS records' })).not.toBeInTheDocument());
+  });
+
+  it('given a domain waiting on DNS, should show the full name of each record', async () => {
+    serve(null, 'pending');
+    renderPage();
+    expect(await screen.findByText('full name: docs.acme.com')).toBeInTheDocument();
+  });
+
   it('given a domain that is not active yet, should show the DNS records without a click', async () => {
     serve(null, 'pending');
 
@@ -242,6 +284,16 @@ describe('DomainsSettingsPage — an organization that has not paid', () => {
     await typeDomain();
     expect(add().hasAttribute('disabled')).toBe(paused);
     expect(screen.queryByTestId('lapsed-loosen-note') !== null).toBe(paused);
+    expect(screen.getByRole('button', { name: 'Remove domain docs.acme.com' })).toBeEnabled();
+  });
+
+  it('given the plan limit of none an unpaid organization is served, should give the pause as the reason, not the plan', async () => {
+    org.lapsed = true;
+    servePayload(() => ({ ...domainsPayload(null, 'active'), limit: 0 }));
+    renderPage();
+    expect(await screen.findByTestId('lapsed-loosen-note')).toBeInTheDocument();
+    expect(screen.queryByText(/available on Pro/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add domain/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove domain docs.acme.com' })).toBeEnabled();
   });
 });

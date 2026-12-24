@@ -2396,8 +2396,8 @@
     .grid-cols-\[1fr_6rem\] {
       grid-template-columns: 1fr 6rem;
     }
-    .grid-cols-\[3\.5rem_minmax\(0\,1fr\)_minmax\(0\,2fr\)_1\.5rem\] {
-      grid-template-columns: 3.5rem minmax(0,1fr) minmax(0,2fr) 1.5rem;
+    .grid-cols-\[3\.5rem_minmax\(0\,1fr\)_1\.5rem\] {
+      grid-template-columns: 3.5rem minmax(0,1fr) 1.5rem;
     }
     .grid-cols-\[auto_1fr\] {
       grid-template-columns: auto 1fr;
@@ -6504,14 +6504,36 @@
         flex-direction: column;
       }
     }
+    .sm\:not-sr-only {
+      @media (width >= 40rem) {
+        position: static;
+        width: auto;
+        height: auto;
+        padding: 0;
+        margin: 0;
+        overflow: visible;
+        clip-path: none;
+        white-space: normal;
+      }
+    }
     .sm\:bottom-36 {
       @media (width >= 40rem) {
         bottom: calc(var(--spacing) * 36);
       }
     }
+    .sm\:col-span-1 {
+      @media (width >= 40rem) {
+        grid-column: span 1 / span 1;
+      }
+    }
     .sm\:col-span-2 {
       @media (width >= 40rem) {
         grid-column: span 2 / span 2;
+      }
+    }
+    .sm\:col-start-auto {
+      @media (width >= 40rem) {
+        grid-column-start: auto;
       }
     }
     .sm\:mx-6 {
@@ -6707,6 +6729,11 @@
     .sm\:grid-cols-3 {
       @media (width >= 40rem) {
         grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+    .sm\:grid-cols-\[3\.5rem_minmax\(0\,1fr\)_minmax\(0\,2fr\)_1\.5rem\] {
+      @media (width >= 40rem) {
+        grid-template-columns: 3.5rem minmax(0,1fr) minmax(0,2fr) 1.5rem;
       }
     }
     .sm\:flex-row {
