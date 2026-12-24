@@ -223,8 +223,8 @@ export function MagicLinkRedeem({ token, next }: { token: string; next?: string 
       {status.kind === 'open-in-browser' ? (
         <AuthProgressStatus
           kind="notice"
-          title="Open this link in your browser"
-          lines={['Open this link in your web browser to finish signing in.']}
+          title="Open PageSpace in your browser"
+          lines={['This sign-in link needs your web browser. Open PageSpace there to finish signing in.']}
           action={
             <Button asChild variant="outline" size="sm" className={authControlClass()}>
               <FullPageLink href="/">Go to PageSpace</FullPageLink>

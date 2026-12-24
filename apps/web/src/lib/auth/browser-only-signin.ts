@@ -22,8 +22,8 @@ const OPEN_IN_BROWSER_HTML = `<!doctype html>
   </head>
   <body>
     <main>
-      <h1>Open this link in your browser</h1>
-      <p>Copy this link into your web browser and open it there to continue signing in.</p>
+      <h1>Open PageSpace in your browser</h1>
+      <p>This sign-in link needs your web browser. Open PageSpace there to finish signing in.</p>
       <p><a href="/">Go to PageSpace</a></p>
     </main>
   </body>

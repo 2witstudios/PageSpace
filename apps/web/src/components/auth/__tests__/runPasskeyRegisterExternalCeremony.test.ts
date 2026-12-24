@@ -176,6 +176,49 @@ describe('runPasskeyRegisterExternalCeremony', () => {
     expect(result.error).toMatch(/different device|security key|iCloud/i);
   });
 
+  it('flags sessionMismatch (not a generic error) when options reports SESSION_MISMATCH', async () => {
+    const fetchImpl = mockFetch({
+      '/api/auth/passkey/register/options': () =>
+        jsonResponse(
+          { error: 'This browser is signed in as a different account', code: 'SESSION_MISMATCH' },
+          403,
+        ),
+    });
+
+    const result = await runPasskeyRegisterExternalCeremony({
+      handoffToken: 'handoff',
+      deviceName: 'd',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected error');
+    expect(result.sessionMismatch).toBe(true);
+    expect(startRegistration).not.toHaveBeenCalled();
+  });
+
+  it('flags retryable when options fails the session check with a 503', async () => {
+    const fetchImpl = mockFetch({
+      '/api/auth/passkey/register/options': () =>
+        jsonResponse(
+          { error: 'Could not check your session, please try again', code: 'SESSION_CHECK_FAILED', retryable: true },
+          503,
+        ),
+    });
+
+    const result = await runPasskeyRegisterExternalCeremony({
+      handoffToken: 'handoff',
+      deviceName: 'd',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected error');
+    expect(result.retryable).toBe(true);
+    expect(result.sessionMismatch).toBeUndefined();
+    expect(startRegistration).not.toHaveBeenCalled();
+  });
+
   it('surfaces the raw message for unknown errors with no code field', async () => {
     vi.mocked(startRegistration).mockRejectedValueOnce(new Error('network failure'));
 

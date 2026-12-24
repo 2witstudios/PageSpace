@@ -16,7 +16,7 @@ interface AuthProgressStatusProps {
   kind: keyof typeof KIND;
   title: string;
   /** Body copy, one paragraph each. */
-  lines?: string[];
+  lines?: ReactNode[];
   action?: ReactNode;
 }
 
@@ -35,7 +35,7 @@ export function AuthProgressStatus({ kind, title, lines = [], action }: AuthProg
         title={title}
         action={action}
       >
-        {lines.length > 0 && lines.map((line) => <p key={line}>{line}</p>)}
+        {lines.length > 0 && lines.map((line, i) => <p key={i}>{line}</p>)}
       </AuthStatusCard>
     );
   }
@@ -46,7 +46,7 @@ export function AuthProgressStatus({ kind, title, lines = [], action }: AuthProg
       <div>
         <p className="text-sm font-medium text-foreground">{title}</p>
         {lines.map((line, i) => (
-          <p key={line} className={`${i === 0 ? 'mt-1' : 'mt-4'} text-xs text-muted-foreground`}>
+          <p key={i} className={`${i === 0 ? 'mt-1' : 'mt-4'} text-xs text-muted-foreground`}>
             {line}
           </p>
         ))}

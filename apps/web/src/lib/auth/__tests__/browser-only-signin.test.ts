@@ -41,6 +41,6 @@ describe('openInBrowserResponse', () => {
     expect(response.headers.get('content-type')).toContain('text/html');
     expect(response.headers.get('cache-control')).toContain('no-store');
     expect(response.headers.get('set-cookie')).toBeNull();
-    expect((await response.text()).toLowerCase()).toContain('open this link in your browser');
+    expect((await response.text()).toLowerCase()).toContain('open pagespace in your browser');
   });
 });

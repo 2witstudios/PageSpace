@@ -410,6 +410,7 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       pathname === '/api/auth/signup-passkey/options' ||
       pathname === '/api/auth/passkey/register' ||
       pathname === '/api/auth/passkey/register/options' ||
+      pathname === '/api/auth/passkey/register/account' ||
       pathname === '/api/auth/verify-email' ||
       pathname === '/api/auth/step-up/magic-link/verify' ||
       pathname === '/api/auth/logout' ||
