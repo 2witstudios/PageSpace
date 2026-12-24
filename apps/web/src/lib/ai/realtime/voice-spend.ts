@@ -69,9 +69,6 @@ const fromAgentPage = async (deps: VoiceSpendDeps, agentPageId: string): Promise
   return page?.type === 'AI_CHAT' ? { kind: 'drive', driveId: page.driveId } : UNRESOLVED;
 };
 
-const mayViewAgent = async (deps: VoiceSpendDeps, agentPageId: string | null): Promise<boolean> =>
-  agentPageId !== null && (await deps.canViewPage(agentPageId).catch(() => false));
-
 /** A call with no drive of its own: the drive the caller stands in, else personal credits (SPEND-8). */
 const placed = (request: VoiceSpendRequest): VoiceSpend =>
   request.contextDriveId ? { kind: 'drive', driveId: request.contextDriveId } : PERSONAL;
@@ -103,10 +100,14 @@ export async function resolveVoiceSpend(deps: VoiceSpendDeps, request: VoiceSpen
 
   // One created through the API is its owner's, whose access to its agent may have ended since: a message typed there
   // is refused then, and so is voice.
-  const unplaced = conversation.type === 'client' ? AGENT_UNAVAILABLE : UNRESOLVED;
-  if (conversation.type === 'client' && !(await mayViewAgent(deps, conversation.agentPageId))) return unplaced;
+  if (conversation.type === 'client') {
+    if (conversation.agentPageId === null) return AGENT_UNAVAILABLE;
+    const mayView = await deps.canViewPage(conversation.agentPageId).catch(() => undefined);
+    if (mayView === undefined) return UNRESOLVED;
+    if (!mayView) return AGENT_UNAVAILABLE;
+  }
   const session = await conversationSession(conversation, async (pageId) => (await pageDrive(deps, pageId))?.driveId);
-  return session.kind === 'drive' ? session : unplaced;
+  return session.kind === 'drive' ? session : UNRESOLVED;
 }
 
 /**

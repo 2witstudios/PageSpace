@@ -1,5 +1,5 @@
 - **Voice in chats created through the API**: calls and read-aloud now work there. They run as the chat's agent, under the same rules as a page chat, and spend from the source shown above the message field.
 - **Voice that can't be paid for** now says which source refused and why.
-- **Side questions (`/btw`)** say why they were refused, and Imago says when a drive's rule moved one to your own credits.
+- **Side questions (`/btw`)** that can't be paid for say which source refused and why, and Imago says when a drive's rule moved one to your own credits.
 - **Task agent triggers**: a trigger that is refused no longer leaves the task's other changes saved.
 - **General settings** keep a space typed at the end of a drive's name while you are typing.

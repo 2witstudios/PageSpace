@@ -123,11 +123,16 @@ describe('resolveVoiceSpend — a conversation created through the API', () => {
 
   it.each<[string, Partial<VoiceSpendDeps>]>([
     ['they can no longer open its agent', { canViewPage: vi.fn(async () => false) }],
-    ['that cannot be checked', { canViewPage: vi.fn(async () => { throw new Error('db down'); }) }],
-    ['its agent cannot be read', { loadPage: vi.fn(async () => { throw new Error('db down'); }) }],
     ['it has no agent', { loadConversation: client({ agentPageId: null }) }],
   ])('is refused, never moved to personal credits, when %s', async (_label, over) => {
     expect(await ask({ loadConversation: client(), ...over })).toEqual(unavailable);
+  });
+
+  it.each<[string, Partial<VoiceSpendDeps>]>([
+    ['whether they may open its agent cannot be checked', { canViewPage: vi.fn(async () => { throw new Error('db down'); }) }],
+    ['its agent cannot be read', { loadPage: vi.fn(async () => { throw new Error('db down'); }) }],
+  ])('is refused as not placed, not as lost access, when %s', async (_label, over) => {
+    expect(await ask({ loadConversation: client(), ...over })).toEqual({ kind: 'refused', reason: 'voice_spend_unresolved' });
   });
 
   it('is refused to anyone who may not read it', async () => {

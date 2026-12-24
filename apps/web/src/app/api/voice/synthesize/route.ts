@@ -20,6 +20,7 @@ import { aiSettingsRepository } from '@/lib/repositories/ai-settings-repository'
 import { isBillingEnabled } from '@pagespace/lib/deployment-mode';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { PERSONAL_SPEND, conversationSpend } from '@pagespace/lib/billing/spend-target';
+import { spendFallbackHeaders, spendFallbackNotice } from '@pagespace/lib/billing/spend-fallback';
 import { VOICE_PLAN_REQUIRED, voiceEntitled } from '@/lib/ai/realtime/voice-entitlement';
 import { resolveVoiceSpend } from '@/lib/ai/realtime/voice-spend';
 import { unplacedVoiceRefusal, voiceSourceRefusalMessage } from '@/lib/ai/realtime/voice-refusal';
@@ -273,6 +274,8 @@ export async function POST(request: Request) {
         'Content-Type': 'audio/mpeg',
         'Content-Length': audioData.byteLength.toString(),
         'Cache-Control': 'no-cache',
+        // A drive's rule can move this to another source; the caller is told which (SPEND-4).
+        ...spendFallbackHeaders(spendFallbackNotice(gate)),
       },
     });
   } catch (error) {

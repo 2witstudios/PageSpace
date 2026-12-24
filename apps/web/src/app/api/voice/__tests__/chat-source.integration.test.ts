@@ -38,6 +38,7 @@ import { startCallMeter } from '../../../../../../realtime/src/voice/call-meteri
 import { RealtimeCallRegistry } from '../../../../../../realtime/src/voice/realtime-call-registry';
 import { POST as postCall } from '../realtime/call/route';
 import { POST as postReadAloud } from '../synthesize/route';
+import { readSpendFallbackHeaders } from '@pagespace/lib/billing/spend-fallback';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -202,7 +203,7 @@ async function speak(voice: Voice, conversationId: string, { claims = {}, during
     expect(await holds()).toEqual([]);
     if (response.ok) expect((await charged()).length).toBe(voice === 'a call' ? windows : 1);
   }, { timeout: 20_000 });
-  return { status: response.status, body, reserved, charged: await charged() };
+  return { status: response.status, body, told: readSpendFallbackHeaders(response.headers), reserved, charged: await charged() };
 }
 
 const paidBy = (voice: Voice, walletId: string) => voice === 'a call'
@@ -307,9 +308,13 @@ describe.each(['client', 'page'] as const)('the source of a call in a %s chat', 
     expect(limits).toEqual(['credit_exhausted']);
   });
 
-  it('should start on the source the drive’s own rule names when the picked one is empty, and say so', async () => {
+  it.each(VOICE)('should start %s on the source the drive’s own rule names when the picked one is empty, and say so', async (voice) => {
     await db.update(wallets).set({ spentCents: ALLOWANCE, fallbackRule: 'own_credits' }).where(eq(wallets.id, friendWalletId));
-    const call = await speak('a call', await chat(friendWalletId, { kind, agent: friendAgentId }));
-    expect(call).toMatchObject({ ...paidBy('a call', owner.walletId), body: { spendFallback: { from: 'drive_wallet', to: 'own_credits' } } });
+    const spoken = await speak(voice, await chat(friendWalletId, { kind, agent: friendAgentId }));
+    expect(spoken).toMatchObject({ ...paidBy(voice, owner.walletId), told: { from: 'drive_wallet', to: 'own_credits' } });
+  });
+
+  it.each(VOICE)('should say nothing of a rule when %s was paid by the picked source', async (voice) => {
+    expect(await speak(voice, await chat(friendWalletId, { kind, agent: friendAgentId }))).toMatchObject({ ...paidBy(voice, friendWalletId), told: null });
   });
 });

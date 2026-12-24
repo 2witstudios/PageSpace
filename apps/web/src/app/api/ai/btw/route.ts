@@ -11,6 +11,7 @@ import { checkActorResourceAuthentication } from '@pagespace/lib/permissions/act
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { canConsumeAI, resolveEntitlementTier } from '@pagespace/lib/billing/credit-gate';
 import { conversationSpend } from '@pagespace/lib/billing/spend-target';
+import { conversationPageId } from '@pagespace/lib/billing/conversation-session';
 import { spendFallbackHeaders, spendFallbackNotice, type SpendFallbackNotice } from '@pagespace/lib/billing/spend-fallback';
 import { getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
@@ -112,7 +113,7 @@ export async function POST(request: Request) {
     // the conversation whose snapshot the side question carries: one that ever ran on PageSpace's key may hold an
     // org's content in its tool results, so it stays there (I10). On the person's own OpenRouter key there is no hold
     // and no charge. The drives whose prompts the chat's agent carries count too, as they do for a message typed there.
-    const chatPageId = conversation.type === 'page' ? conversation.contextId : agentPageId;
+    const chatPageId = conversationPageId(conversation);
     const contentDriveIds = chatPageId ? (await getAgentContextDrives(chatPageId)).map((drive) => drive.driveId) : [];
     const keyDecision = await resolveModelKeySource({ userId, provider: effectiveProvider, driveId: sessionDriveId, contentDriveIds, conversationId });
     if (keyDecision.source === 'refused') return createByokUnavailableResponse();
