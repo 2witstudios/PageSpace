@@ -1,11 +1,9 @@
 import { normalizeEmptyDocumentContent as sanitizeEmptyContent } from '@pagespace/lib/documents/page-save';
 import { db } from '@pagespace/db/db'
 import { DEFAULT_PROVIDER, DEFAULT_MODEL } from '@/lib/ai/core/ai-providers-config';
-import { eq, and, asc, desc, isNull } from '@pagespace/db/operators'
+import { eq, and, desc, isNull } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth'
 import { pages, drives } from '@pagespace/db/schema/core';
-import { conversations, messages as unifiedMessages } from '@pagespace/db/schema/conversations';
-import { unifiedPageScope, derivedPageId } from '@/lib/repositories/unified-message-scope';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { canUserViewPage, canUserEditPage, canUserDeletePage } from '@pagespace/lib/permissions/permissions'
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger'
@@ -93,23 +91,6 @@ function toPageData(dbPage: {
 export type PageType = PageTypeValue;
 
 /**
- * Message with user info for page details
- */
-export interface MessageWithUser {
-  id: string;
-  content: string;
-  createdAt: Date;
-  user: {
-    id: string;
-    name: string | null;
-    email: string;
-    image: string | null;
-    /** `agent` marks a self-named AI agent account wherever the name is shown (Phase 2b). */
-    accountType?: 'human' | 'agent';
-  } | null;
-}
-
-/**
  * Page data structure
  */
 export interface PageData {
@@ -136,11 +117,15 @@ export interface PageData {
 }
 
 /**
- * Extended page data with children and messages
+ * Page data with its children
  */
 export interface PageWithDetails extends PageData {
   children: PageData[];
-  messages: MessageWithUser[];
+  /**
+   * Always empty. The published SDK schema requires the field; a chat's
+   * messages load through the conversation routes, a page of them at a time.
+   */
+  messages: never[];
 }
 
 /**
@@ -326,58 +311,6 @@ async function recursivelyTrash(
  * Page service - encapsulates all DB operations for page CRUD
  * This is the boundary seam that route tests should mock
  */
-/**
- * A page's chat messages for the page payload, author included.
- *
- * Reads the one `messages` table (epic "Agent-Session Single Source of
- * Truth", Phase 4 / D6). Page scope is `unifiedPageScope` - the join through
- * `conversations`, which is what `chat_messages.pageId` became.
- *
- * Deliberately keeps the legacy shape verbatim, including the ABSENCE of a
- * `status` filter (this payload has always included mid-flight 'streaming'
- * placeholders) and the nested `user` object the drizzle relational query
- * produced. Unbounded like its predecessor.
- */
-async function fetchPageChatMessages(pageId: string) {
-  const rows = await db
-    .select({
-      id: unifiedMessages.id,
-      pageId: derivedPageId(),
-      conversationId: unifiedMessages.conversationId,
-      userId: unifiedMessages.userId,
-      role: unifiedMessages.role,
-      content: unifiedMessages.content,
-      messageType: unifiedMessages.messageType,
-      isActive: unifiedMessages.isActive,
-      createdAt: unifiedMessages.createdAt,
-      editedAt: unifiedMessages.editedAt,
-      toolCalls: unifiedMessages.toolCalls,
-      toolResults: unifiedMessages.toolResults,
-      sourceAgentId: unifiedMessages.sourceAgentId,
-      status: unifiedMessages.status,
-      authorId: users.id,
-      authorName: users.name,
-      authorEmail: users.email,
-      authorImage: users.image,
-    })
-    .from(unifiedMessages)
-    .innerJoin(conversations, eq(conversations.id, unifiedMessages.conversationId))
-    .leftJoin(users, eq(users.id, unifiedMessages.userId))
-    .where(and(unifiedPageScope(pageId), eq(unifiedMessages.isActive, true)))
-    .orderBy(asc(unifiedMessages.createdAt));
-
-  return rows.map(({ authorId, authorName, authorEmail, authorImage, ...message }) => ({
-    ...message,
-    // The LEFT JOIN types every `users` column as nullable, but `authorId`
-    // being present means the row joined — `users.email` is NOT NULL in the
-    // schema, so the assertion restates a database guarantee rather than
-    // papering over an unknown.
-    user: authorId === null
-      ? null
-      : { id: authorId, name: authorName, email: authorEmail!, image: authorImage },
-  }));
-}
-
 export const pageService = {
   /**
    * Check if user can view a page
@@ -415,7 +348,7 @@ export const pageService = {
   },
 
   /**
-   * Get page with children and messages
+   * Get page with its children
    */
   async getPage(
     pageId: string,
@@ -439,14 +372,10 @@ export const pageService = {
       return { success: false, error: 'Page not found', status: 404 };
     }
 
-    // Fetch related data in parallel
-    const [children, messages] = await Promise.all([
-      // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
-      db.query.pages.findMany({
-        where: eq(pages.parentId, pageId)
-      }),
-      fetchPageChatMessages(pageId)
-    ]);
+    // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
+    const children = await db.query.pages.findMany({
+      where: eq(pages.parentId, pageId)
+    });
 
     const pageData = toPageData(page);
 
@@ -468,7 +397,7 @@ export const pageService = {
         ...pageData,
         content,
         children: children.map(toPageData),
-        messages,
+        messages: [],
       },
       driveId: page.driveId,
     };
@@ -614,7 +543,7 @@ export const pageService = {
     }
 
     // Related data may be fresh, but the acknowledged body and lock must agree.
-    const [updatedPage, children, messages] = await Promise.all([
+    const [updatedPage, children] = await Promise.all([
       committedPage ?? db.query.pages.findFirst({
         where: eq(pages.id, pageId),
       }),
@@ -622,7 +551,6 @@ export const pageService = {
       db.query.pages.findMany({
         where: eq(pages.parentId, pageId)
       }),
-      fetchPageChatMessages(pageId)
     ]);
 
     if (!updatedPage) {
@@ -646,7 +574,7 @@ export const pageService = {
         ...pageData,
         content: responseContent,
         children: children.map(toPageData),
-        messages,
+        messages: [],
       },
       driveId: updatedPage.driveId,
       updatedFields,

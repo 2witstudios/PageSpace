@@ -1,0 +1,1 @@
+- **Pages with long chats open faster.** Opening or saving a page no longer loads its whole chat history; the chat loads the messages it shows.
