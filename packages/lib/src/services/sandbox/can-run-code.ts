@@ -255,6 +255,31 @@ async function authorizeSandboxTierEligibility(
   return payerId && (await deps.hasFreeCredits?.(payerId)) ? { ok: true } : deny('no_credits');
 }
 
+/**
+ * The payer's half of {@link canRunCode}: the kill switch, and whether the payer's plan covers this machine. It says
+ * nothing about who is asking, or about credits, so it never permits a start or a wake. Fail-closed like
+ * `canRunCode`: a check that could not be made is `error`.
+ */
+export async function canPayerRunCode({
+  driveId,
+  envId,
+  ownerId,
+  deps = defaultDeps,
+}: {
+  driveId?: string;
+  envId?: string | null;
+  /** The payer when there is no drive. */
+  ownerId: string;
+  deps?: CanRunCodeDeps;
+}): Promise<CanRunCodeResult> {
+  try {
+    if (!deps.isCodeExecutionEnabled()) return deny('kill_switch_off');
+    return await authorizeSandboxTierEligibility(ownerId, driveId, ownerId, envId, false, deps);
+  } catch {
+    return deny('error');
+  }
+}
+
 export async function canRunCode({
   actor,
   driveId,

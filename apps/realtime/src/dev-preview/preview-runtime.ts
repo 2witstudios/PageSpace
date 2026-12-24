@@ -8,7 +8,7 @@
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
-import { canRunCode } from '@pagespace/lib/services/sandbox/can-run-code';
+import { canPayerRunCode, canRunCode } from '@pagespace/lib/services/sandbox/can-run-code';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { getSandboxSessionSecret } from '@pagespace/lib/services/sandbox/machine-session-manager';
 import { resolveDriveMembership } from '@pagespace/lib/services/agent-workspaces/agent-workspace-tenant';
@@ -20,6 +20,7 @@ import type { SandboxHost } from '@pagespace/lib/services/sandbox/sandbox-host';
 import { isDevPreviewEnabled } from '@pagespace/lib/services/sandbox/preview/dev-preview-env';
 import { createDbDevPreviewStore, type DevPreviewStore } from '@pagespace/lib/services/sandbox/preview/dev-preview-store';
 import type { PreviewAccessDeps } from '@pagespace/lib/services/sandbox/preview/preview-access';
+import { createPreviewPayerGate } from '@pagespace/lib/services/sandbox/preview/preview-payer-gate';
 import { derivePreviewCookieKey } from '@pagespace/lib/services/sandbox/preview/preview-grant';
 import type { DevPreviewHolderRef } from '@pagespace/lib/services/sandbox/preview/dev-preview-core';
 import { resolveLiveSandboxId } from '@pagespace/lib/services/agent-workspaces/workspace-status';
@@ -44,6 +45,11 @@ export function getRealtimePreviewCookieKey(): Buffer {
 const sessionStorePromise = createDbAgentSessionStore();
 const envStorePromise = createDbDriveEnvStore();
 
+/** One per process: the gather asks it at each upgrade, and every open socket again while it lives. */
+export const checkRealtimePreviewPayer = createPreviewPayerGate({
+  check: ({ driveId, ownerId, envId }) => canPayerRunCode({ driveId: driveId ?? undefined, ownerId, envId }),
+});
+
 export function buildRealtimePreviewAccessDeps(): PreviewAccessDeps {
   return {
     findSession: async (workspaceId) => {
@@ -64,6 +70,7 @@ export function buildRealtimePreviewAccessDeps(): PreviewAccessDeps {
       return drive ? { payerId: drive.ownerId } : null;
     },
     canRunCode: ({ actor, driveId, ownerId, envId }) => canRunCode({ actor, driveId: driveId ?? undefined, ownerId, envId, startsMachine: true, requestOrigin: 'user' }),
+    canPayerRunCode: checkRealtimePreviewPayer,
     // The cookie's minting session, as the actor (its ceremony evidence) every drive's org sign-in policy is asked of.
     loadSessionActor: ({ sessionId, userId }) => sessionService.loadUsableSessionActor(sessionId, userId),
     attach: async (sandboxId) => {

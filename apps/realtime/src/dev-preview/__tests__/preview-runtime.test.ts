@@ -16,7 +16,7 @@ const { sessionStore, envStore, dbSelect, attach } = vi.hoisted(() => ({
 vi.mock('@pagespace/db/db', () => ({ db: { select: vi.fn(() => dbSelect) } }));
 vi.mock('@pagespace/db/operators', () => ({ eq: vi.fn() }));
 vi.mock('@pagespace/db/schema/core', () => ({ drives: { id: 'drives.id', ownerId: 'drives.ownerId' } }));
-vi.mock('@pagespace/lib/services/sandbox/can-run-code', () => ({ canRunCode: vi.fn(async () => ({ ok: true })) }));
+vi.mock('@pagespace/lib/services/sandbox/can-run-code', () => ({ canRunCode: vi.fn(async () => ({ ok: true })), canPayerRunCode: vi.fn(async () => ({ ok: true })) }));
 vi.mock('@pagespace/lib/services/sandbox/machine-session-manager', () => ({ getSandboxSessionSecret: () => 's'.repeat(40) }));
 vi.mock('@pagespace/lib/services/agent-workspaces/agent-workspace-tenant', () => ({ resolveDriveMembership: vi.fn(async () => 'member') }));
 vi.mock('@pagespace/lib/services/agent-workspaces/agent-workspaces-store', () => ({ createDbAgentSessionStore: async () => sessionStore }));
@@ -30,7 +30,7 @@ vi.mock('@pagespace/lib/services/sandbox/preview/dev-preview-store', () => ({ cr
 const { getRealtimeSpritesSdk } = vi.hoisted(() => ({ getRealtimeSpritesSdk: vi.fn(async () => ({ getSprite: vi.fn() })) }));
 vi.mock('../../terminal/realtime-sprites-client', () => ({ getRealtimeSpritesSdk }));
 
-import { canRunCode } from '@pagespace/lib/services/sandbox/can-run-code';
+import { canPayerRunCode, canRunCode } from '@pagespace/lib/services/sandbox/can-run-code';
 import { buildRealtimePreviewAccessDeps, createConnectScopedSandboxHost, getRealtimePreviewCookieKey, getRealtimePreviewStore, resolveHolderSandboxId } from '../preview-runtime';
 
 const session = (over: Record<string, unknown> = {}) => ({ id: 'ws1', ownerId: 'o', driveId: 'd', envId: null, sandboxId: 'sbx-ws', spriteTornDownAt: null, endedAt: null, extra: 'ignored', ...over });
@@ -68,6 +68,15 @@ describe('buildRealtimePreviewAccessDeps', () => {
     expect(canRunCode).toHaveBeenCalledWith({ actor, driveId: undefined, ownerId: 'o', envId: null, startsMachine: true, requestOrigin: 'user' });
     await deps.canRunCode({ actor, driveId: 'd', ownerId: 'o', envId: 'env-1' });
     expect(canRunCode).toHaveBeenLastCalledWith({ actor, driveId: 'd', ownerId: 'o', envId: 'env-1', startsMachine: true, requestOrigin: 'user' });
+  });
+
+  it('asks the payer check for the drive, once for repeated requests', async () => {
+    const subject = { driveId: 'd', ownerId: 'o', envId: 'env-1' };
+    await buildRealtimePreviewAccessDeps().canPayerRunCode(subject);
+    await buildRealtimePreviewAccessDeps().canPayerRunCode(subject);
+    expect(vi.mocked(canPayerRunCode).mock.calls).toEqual([[{ driveId: 'd', ownerId: 'o', envId: 'env-1' }]]);
+    await buildRealtimePreviewAccessDeps().canPayerRunCode({ driveId: null, ownerId: 'o', envId: null });
+    expect(canPayerRunCode).toHaveBeenLastCalledWith({ driveId: undefined, ownerId: 'o', envId: null });
   });
 
   it('attaches through a connect-scoped host and maps an attach failure to null', async () => {

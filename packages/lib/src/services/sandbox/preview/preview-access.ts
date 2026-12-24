@@ -16,7 +16,8 @@
  * authorization is decided from DATABASE rows only, before any control-plane
  * read; a refused user never causes a `getSprite`, let alone a wake. The
  * wake gate (`canRunCode` on the holder's PAYER, the same posture a session
- * ensure applies) is consulted only when the forward decision asks for it.
+ * ensure applies) is consulted only when the forward decision asks for it; on a
+ * machine that is already running it asks the payer check instead.
  *
  * NEVER PROBE TO RENDER: the preview's state is folded from the row and a
  * control-plane service read (`services.get`) with `listeners: null` —
@@ -75,6 +76,8 @@ export interface PreviewAccessDeps {
   resolveDrivePayer(driveId: string): Promise<{ payerId: string } | null>;
   /** The centralized code-execution gate — consulted ONLY when a forward would be a wake. */
   canRunCode(input: { actor: AccessActor } & PreviewWakeSubject): Promise<CanRunCodeResult>;
+  /** May the payer still run compute? Asked of a RUNNING machine on every forward, so bind it through `createPreviewPayerGate`. */
+  canPayerRunCode(subject: PreviewWakeSubject): Promise<CanRunCodeResult>;
   /**
    * Is the PageSpace session that minted this preview's cookie still usable?
    * The preview origin holds a signed cookie naming the session, never the
@@ -174,7 +177,8 @@ export type PreviewTarget =
 /**
  * The whole gather for one request: authorize → attach (control plane) →
  * fold state → decide, consulting the wake gate only if asked. The returned
- * `decision` is never `needs-wake-gate`; that loop is closed here.
+ * `decision` is never `needs-wake-gate` or `needs-payer-check`; that loop is
+ * closed here.
  */
 export async function resolvePreviewTarget({
   holder,
@@ -199,7 +203,7 @@ export async function resolvePreviewTarget({
   // so the two proxy tiers cannot drift from the gate.
   if (!featureEnabled) {
     const authorization: PreviewAuthorization = { allowed: false, reason: 'feature-disabled' };
-    const decision = decidePreviewForward({ featureEnabled, authz: authorization, state: null, power: null, wakeAuthorization: 'not-consulted' });
+    const decision = decidePreviewForward({ featureEnabled, authz: authorization, state: null, power: null, wakeAuthorization: 'not-consulted', payerAuthorization: 'not-consulted' });
     return { decision: decision as Extract<PreviewForwardDecision, { kind: 'refuse' }>, authorization };
   }
 
@@ -227,7 +231,7 @@ export async function resolvePreviewTarget({
 
   const handle = authorization.sandboxId === null ? null : await deps.attach(authorization.sandboxId);
   if (handle === null) {
-    return { decision: decidePreviewForward({ featureEnabled, authz, state: null, power: null, wakeAuthorization: 'not-consulted' }) as Extract<PreviewForwardDecision, { kind: 'refuse' }>, authorization };
+    return { decision: decidePreviewForward({ featureEnabled, authz, state: null, power: null, wakeAuthorization: 'not-consulted', payerAuthorization: 'not-consulted' }) as Extract<PreviewForwardDecision, { kind: 'refuse' }>, authorization };
   }
 
   // A substrate with no preview surface is refused BEFORE the gather below:
@@ -261,10 +265,12 @@ export async function resolvePreviewTarget({
   // gate is consulted — nothing about it is transient or wakeable.
   const state = describeServiceState({ liveInstanceId: handle.spriteInstanceId, row, relay, listeners: null, urlRoutable: isRoutableSpriteUrl(urlInfo.url) });
 
-  let decision = decidePreviewForward({ featureEnabled, authz, state, power, wakeAuthorization: 'not-consulted' });
+  const asked = { featureEnabled, authz, state, power, wakeAuthorization: 'not-consulted', payerAuthorization: 'not-consulted' } as const;
+  let decision = decidePreviewForward(asked);
   if (decision.kind === 'needs-wake-gate') {
-    const wakeAuthorization = await deps.canRunCode({ actor, ...authorization.wakeSubject });
-    decision = decidePreviewForward({ featureEnabled, authz, state, power, wakeAuthorization });
+    decision = decidePreviewForward({ ...asked, wakeAuthorization: await deps.canRunCode({ actor, ...authorization.wakeSubject }) });
+  } else if (decision.kind === 'needs-payer-check') {
+    decision = decidePreviewForward({ ...asked, payerAuthorization: await deps.canPayerRunCode(authorization.wakeSubject) });
   }
   if (decision.kind !== 'forward') {
     return { decision: decision as Extract<PreviewForwardDecision, { kind: 'refuse' }>, authorization };

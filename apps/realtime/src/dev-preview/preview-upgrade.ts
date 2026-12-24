@@ -20,6 +20,7 @@ import type { DevPreviewHolderRef } from '@pagespace/lib/services/sandbox/previe
 import { parsePreviewHost } from '@pagespace/lib/services/sandbox/preview/preview-host';
 import { readPreviewCookie, verifyPreviewCookie } from '@pagespace/lib/services/sandbox/preview/preview-grant';
 import type { PreviewTarget } from '@pagespace/lib/services/sandbox/preview/preview-access';
+import { endsRunningPreview, type PreviewPayerCheck } from '@pagespace/lib/services/sandbox/preview/preview-payer-gate';
 import { buildPreviewAccessLog, buildPreviewUpstreamUrl, type HeaderMap } from '@pagespace/lib/services/sandbox/preview/preview-proxy-policy';
 import { formatSocketHttpError, type TunnelSummary, type TunnelWebSocketUpgradeInput } from '@pagespace/lib/services/sandbox/preview/preview-ws-tunnel';
 
@@ -28,6 +29,8 @@ export interface PreviewUpgradeDeps {
   resolveApex(): string | null;
   cookieKey(): Buffer;
   resolveTarget(holder: DevPreviewHolderRef, userId: string, sessionId: string): Promise<PreviewTarget>;
+  /** The payer check, asked again while a socket is open. */
+  checkPayer: PreviewPayerCheck;
   tunnel(input: TunnelWebSocketUpgradeInput): void;
   spritesToken(): string;
   log: {
@@ -109,6 +112,7 @@ export function buildPreviewUpgradeHandler(deps: PreviewUpgradeDeps) {
     }
 
     const { wake } = target.decision;
+    const { wakeSubject } = target.authorization;
     let upstreamUrl: URL;
     try {
       upstreamUrl = buildPreviewUpstreamUrl(target.spriteUrl, path);
@@ -134,6 +138,8 @@ export function buildPreviewUpgradeHandler(deps: PreviewUpgradeDeps) {
       // and goes back through the gather, which is where every one of those
       // checks lives.
       maxLifetimeMs: Math.max(1, verified.claims.expiresAt - deps.now().getTime()),
+      // The plan can change sooner than the cookie expires, so an open socket asks again on the payer check's interval.
+      mayContinue: async () => !endsRunningPreview(await deps.checkPayer(wakeSubject)),
       onClose: (summary: TunnelSummary) => {
         deps.log.info('dev-preview.access', buildPreviewAccessLog({
           userId,
@@ -141,7 +147,7 @@ export function buildPreviewUpgradeHandler(deps: PreviewUpgradeDeps) {
           method: 'GET',
           path,
           outcome: summary.outcome === 'established' ? 'forwarded' : 'upstream-error',
-          reason: summary.outcome,
+          reason: summary.refusedWhileOpen ? 'payer-ineligible' : summary.outcome,
           ...(summary.upstreamStatus !== undefined ? { status: summary.upstreamStatus } : {}),
           wake,
           bytesOut: summary.bytesToClient,

@@ -12,6 +12,7 @@ function input(overrides: Partial<PreviewForwardInput> = {}): PreviewForwardInpu
     state: LIVE,
     power: 'running',
     wakeAuthorization: 'not-consulted',
+    payerAuthorization: { ok: true },
     ...overrides,
   };
 }
@@ -85,6 +86,48 @@ describe('decidePreviewForward — order of refusal', () => {
       should: `refuse ${reason} ${status} without asking for the wake gate`,
       actual: decision,
       expected: { kind: 'refuse', reason, status, message: state.message },
+    });
+  });
+});
+
+describe('decidePreviewForward — the payer check on a running sprite', () => {
+  it('asks for it before forwarding', () => {
+    assert({
+      given: 'a live preview on a running sprite, payer not consulted',
+      should: 'ask the caller to consult canPayerRunCode',
+      actual: decidePreviewForward(input({ payerAuthorization: 'not-consulted' })),
+      expected: { kind: 'needs-payer-check' },
+    });
+  });
+
+  it('refuses when the payer is no longer covered, naming the reason only in detail', () => {
+    assert({
+      given: 'a running sprite whose payer has no plan for it',
+      should: 'refuse 403 payer-ineligible',
+      actual: decidePreviewForward(input({ payerAuthorization: { ok: false, reason: 'tier_ineligible' } })),
+      expected: {
+        kind: 'refuse',
+        reason: 'payer-ineligible',
+        status: 403,
+        message: 'Running code is not available here on the current plan, so this preview is closed.',
+        detail: 'tier_ineligible',
+      },
+    });
+  });
+
+  it('keeps a running preview when the check errored, but never wakes on it', () => {
+    const payerAuthorization = { ok: false, reason: 'error' } as const;
+    assert({
+      given: 'a running sprite and a check that could not be made',
+      should: 'forward',
+      actual: decidePreviewForward(input({ payerAuthorization })),
+      expected: { kind: 'forward', wake: false },
+    });
+    assert({
+      given: 'a paused sprite and a wake gate that could not be asked',
+      should: 'refuse the wake',
+      actual: decidePreviewForward(input({ power: 'paused', payerAuthorization, wakeAuthorization: { ok: false, reason: 'error' } })).kind,
+      expected: 'refuse',
     });
   });
 });

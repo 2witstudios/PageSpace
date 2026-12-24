@@ -1,0 +1,1 @@
+- **Previews follow the drive's current plan while they are open.** If the plan stops including code execution, an open dev-server preview closes within about two minutes. Members who can only view a drive can still view its previews.

@@ -1701,6 +1701,11 @@
       "import": "./dist/services/sandbox/preview/preview-host.js",
       "require": "./dist/services/sandbox/preview/preview-host.js"
     },
+    "./services/sandbox/preview/preview-payer-gate": {
+      "types": "./dist/services/sandbox/preview/preview-payer-gate.d.ts",
+      "import": "./dist/services/sandbox/preview/preview-payer-gate.js",
+      "require": "./dist/services/sandbox/preview/preview-payer-gate.js"
+    },
     "./services/sandbox/preview/preview-access": {
       "types": "./dist/services/sandbox/preview/preview-access.d.ts",
       "import": "./dist/services/sandbox/preview/preview-access.js",

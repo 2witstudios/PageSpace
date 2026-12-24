@@ -23,7 +23,11 @@
  *     the live service read — rendered from a control-plane read only,
  *     never a probe (the never-probe-to-render rule): `stale` (the row names
  *     a VM that no longer exists) is refused, never routed, never woken;
- *  4. the WAKE gate — only reached for a live preview on a sprite that is not
+ *  4. for a live preview on a `running` sprite, the PAYER check
+ *     (`preview-payer-gate.ts`): the payer's plan must still cover running
+ *     code. It is not about the viewer, so view-only members keep viewing. A
+ *     check that ERRORED does not end a running preview;
+ *  5. the WAKE gate — only reached for a live preview on a sprite that is not
  *     currently `running`. A request to a paused sprite IS a wake, and a wake
  *     is a billable act on the holder's payer, so it is authorized on the
  *     same posture as a session ensure: the centralized `canRunCode` check
@@ -42,6 +46,7 @@
 import type { CanRunCodeResult } from '../can-run-code';
 import type { SandboxPowerState } from '../sandbox-host';
 import type { DevPreviewServiceState } from './dev-preview-core';
+import { endsRunningPreview } from './preview-payer-gate';
 
 export type PreviewAuthz = { allowed: true } | { allowed: false; reason: string };
 
@@ -65,6 +70,11 @@ export interface PreviewForwardInput {
    * sprite is `running`.
    */
   wakeAuthorization: CanRunCodeResult | 'not-consulted';
+  /**
+   * The payer check's answer, once the caller has consulted it; `'not-consulted'` on the first pass. Asked only
+   * when the sprite is `running`: a wake asks the stricter gate, which covers the payer too.
+   */
+  payerAuthorization: CanRunCodeResult | 'not-consulted';
 }
 
 export type PreviewForwardDecision =
@@ -76,6 +86,10 @@ export type PreviewForwardDecision =
   | {
       /** The sprite is not running: consult `canRunCode` on the holder's payer and ask again. */
       kind: 'needs-wake-gate';
+    }
+  | {
+      /** The sprite is running: consult `canPayerRunCode` and ask again. */
+      kind: 'needs-payer-check';
     }
   | {
       kind: 'refuse';
@@ -91,6 +105,8 @@ export type PreviewForwardDecision =
         | 'preview-down'
         | 'preview-starting'
         | 'wake-denied'
+        /** The machine is running, and its payer's plan no longer covers running code. */
+        | 'payer-ineligible'
         /**
          * The machine's substrate has no dev-preview surface at all — a LOCAL
          * environment (the user's own computer) advertises `preview: false`
@@ -152,7 +168,19 @@ export function decidePreviewForward(input: PreviewForwardInput): PreviewForward
       break;
   }
 
-  if (input.power === 'running') return { kind: 'forward', wake: false };
+  if (input.power === 'running') {
+    if (input.payerAuthorization === 'not-consulted') return { kind: 'needs-payer-check' };
+    if (!input.payerAuthorization.ok && endsRunningPreview(input.payerAuthorization)) {
+      return {
+        kind: 'refuse',
+        reason: 'payer-ineligible',
+        status: 403,
+        message: 'Running code is not available here on the current plan, so this preview is closed.',
+        detail: input.payerAuthorization.reason,
+      };
+    }
+    return { kind: 'forward', wake: false };
+  }
 
   // Not running (paused), or not provably running (unknown / unreadable):
   // forwarding is a wake, and a wake needs the code-execution posture.
