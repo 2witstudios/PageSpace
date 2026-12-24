@@ -56,6 +56,12 @@ beforeEach(async () => {
 const messages = async () =>
   (await db.select().from(notifications).where(eq(notifications.userId, member.id))).map((n) => n.message);
 
+// A page save answers before it sends its notifications. An expected one is polled for, as long as a slow
+// machine may need; only the absence of one is judged after a fixed wait.
+const SENT_WITHIN = { timeout: 15_000 };
+const SAVE_TEST_TIMEOUT_MS = 30_000;
+const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+
 describe('a mention', () => {
   it('should notify only someone who can open the page', async () => {
     const open = await factories.createPage(driveId, { title: 'Open page' });
@@ -79,11 +85,11 @@ describe('a mention', () => {
     await save('Private page', true);
     await save('Open page', false);
 
-    // Sent after the save answers
-    await vi.waitFor(async () => expect((await messages()).length).toBeGreaterThan(0));
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await vi.waitFor(async () => expect((await messages()).length).toBeGreaterThan(0), SENT_WITHIN);
+    // The private page must have sent none
+    await settle();
     expect(await messages()).toEqual([expect.stringContaining('Open page')]);
-  });
+  }, SAVE_TEST_TIMEOUT_MS);
 
   it.each([{ from: false, to: true, notified: 0 }, { from: true, to: false, notified: 1 }])(
     'should judge the page as saved when its privacy goes from $from to $to in the same save', async ({ from, to, notified }) => {
@@ -92,10 +98,10 @@ describe('a mention', () => {
       const saved = await pageService.updatePage(page.id, credentialActor(owner.id, null), { isPrivate: to, content: `Hey @[Member](${member.id}:user)` });
 
       expect(saved.success).toBe(true);
-      // Sent after the save answers
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      if (notified > 0) await vi.waitFor(async () => expect(await messages()).toHaveLength(notified), SENT_WITHIN);
+      else await settle();
       expect(await messages()).toHaveLength(notified);
-    });
+    }, SAVE_TEST_TIMEOUT_MS);
 });
 
 describe('a task assignment', () => {
