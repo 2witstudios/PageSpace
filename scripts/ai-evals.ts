@@ -117,6 +117,8 @@ interface WorkerResultLine {
   id: string;
   provider: string;
   model: string;
+  /** PageSpace credits the run would have been charged. */
+  credits?: number;
   result: { parts: TranscriptPart[]; error?: string; usage: { inputTokens: number; outputTokens: number }; latencyMs: number };
 }
 
@@ -138,7 +140,13 @@ async function main(): Promise<void> {
   for (const pattern of args.globs) for (const f of globSync(pattern, { cwd: scenarioRoot })) files.add(f);
   if (files.size === 0) throw new Error(`No .sudo files match ${args.globs.join(' ')}${args.scenarios ? ` on ${args.scenarios}` : ''}`);
   const scenarios = new Map<string, SudoScenario>();
-  for (const file of [...files].sort()) scenarios.set(file, parseSudo(file, await readFile(join(scenarioRoot, file), 'utf8')));
+  for (const file of [...files].sort()) {
+    const scenario = parseSudo(file, await readFile(join(scenarioRoot, file), 'utf8'));
+    // The real sandbox is macOS sandbox-exec: elsewhere (CI) the scenario cannot say anything.
+    if (scenario.realSandbox && process.platform !== 'darwin') console.log(`SKIP ${file} (realSandbox needs macOS)`);
+    else scenarios.set(file, scenario);
+  }
+  if (scenarios.size === 0) return;
 
   await mkdir(args.out, { recursive: true });
   const now = Date.now();
@@ -200,7 +208,7 @@ async function main(): Promise<void> {
     const tap = renderTap(file, perAssertion);
     const ok = perAssertion.every((a) => a.passed);
     if (!ok) failed += 1;
-    const cost = usageSummary(results.filter((r) => r.id.slice(0, r.id.lastIndexOf('::')) === file).map((r) => r.result));
+    const cost = usageSummary(results.filter((r) => r.id.slice(0, r.id.lastIndexOf('::')) === file).map((r) => ({ ...r.result, credits: r.credits })));
     summary.push(`${ok ? 'PASS' : 'FAIL'} ${file} (${perAssertion.filter((a) => a.passed).length}/${perAssertion.length} assertions; ${cost})`);
     const base = join(args.out, relative('apps/web/ai-evals', file).replace(/[\\/]/g, '__').replace(/\.sudo$/, ''));
     await writeFile(`${base}.tap.md`, `${tap}\n# ${cost}\n`);

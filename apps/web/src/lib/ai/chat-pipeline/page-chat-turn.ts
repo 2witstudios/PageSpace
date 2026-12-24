@@ -135,6 +135,8 @@ import { repairDeferredToolCall } from '@/lib/ai/tools/execute-tool-envelope';
 import { buildBuiltinSkillCatalog, listEligibleSkills } from '@/lib/ai/core/skill-catalog';
 import { buildNonCoreToolNamesPrompt } from '@/lib/ai/core/system-prompt';
 import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
+import { isFirstConversation } from '@pagespace/lib/onboarding/onboarding-state';
+import { buildFirstConversationPrompt } from '@/lib/ai/core/first-conversation-prompt';
 import {
   EMPTY_USER_COMMAND_CATALOG,
   loadUserCommandCatalog,
@@ -1980,6 +1982,14 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       });
     }
 
+    // A new person's first conversation with their own Imago, until they finish or skip
+    // onboarding. Volatile, so no other turn and no stored prompt ever carries it. A
+    // drive-scoped credential is never given the Home drive's id.
+    const firstConversationPrompt =
+      imagoContext && isFirstConversation(user, conversationId) && getAllowedDriveIds(authResult).length === 0
+        ? buildFirstConversationPrompt({ homeDriveId: imagoContext.homeDriveId, availableTools: Object.keys(preExposureTools) })
+        : undefined;
+
     turnTimer.mark('system_prompt');
 
     loggers.ai.debug('AI Chat API: Loading conversation history', {
@@ -2182,6 +2192,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
                 timestampPrompt: timestampSystemPrompt,
                 locationPrompt,
                 environmentPrompt: envApproval.environmentPrompt,
+                firstConversationPrompt,
                 mentionPrompt: mentionSystemPrompt,
                 commandCatalogPrompt: userCommandCatalog.catalogPrompt,
                 commandPrompt: commandSystemPrompt,

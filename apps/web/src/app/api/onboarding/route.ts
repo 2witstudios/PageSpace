@@ -3,8 +3,9 @@ import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { audit } from '@pagespace/lib/audit/audit-log';
 import {
-  hasCompletedOnboarding,
+  getOnboardingState,
   markOnboardingComplete,
+  startOnboarding,
 } from '@pagespace/lib/onboarding/onboarding-state';
 import { recordOnboardingContext } from '@pagespace/lib/onboarding/onboarding-memory';
 
@@ -12,7 +13,8 @@ const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
 
 /**
- * GET /api/onboarding — should the first-run flow be shown?
+ * GET /api/onboarding — should the first-run flow be shown, and which conversation
+ * is their first one, if they have started (`conversationId`, else null)?
  *
  * Deliberately a distinct endpoint rather than a field on display-preferences:
  * that surface is a settings-facing store of display toggles whose GET returns a
@@ -26,8 +28,8 @@ export async function GET(request: Request) {
     const auth = await authenticateRequestWithOptions(request, AUTH_OPTIONS_READ);
     if (isAuthError(auth)) return auth.error;
 
-    const completed = await hasCompletedOnboarding(auth.userId);
-    return NextResponse.json({ needsOnboarding: !completed });
+    const { completed, conversationId } = await getOnboardingState(auth.userId);
+    return NextResponse.json({ needsOnboarding: !completed, conversationId });
   } catch (error) {
     loggers.api.error('Failed to read onboarding state', { error });
     return NextResponse.json({ error: 'Failed to read onboarding state' }, { status: 500 });
@@ -35,7 +37,40 @@ export async function GET(request: Request) {
 }
 
 /**
- * POST /api/onboarding — remember what they told us, then record completion.
+ * Start: `{ action: 'start', conversationId, firstRequest? }`. Answers with the
+ * person's first conversation, which is an earlier one if they had already started.
+ */
+async function start(userId: string, conversationId: unknown, firstRequest: string) {
+  if (typeof conversationId !== 'string' || !conversationId) {
+    return NextResponse.json({ error: 'conversationId is required' }, { status: 400 });
+  }
+  const result = await startOnboarding(userId, conversationId);
+  if (result.status === 'already_completed') {
+    return NextResponse.json({ error: 'Onboarding is already complete' }, { status: 409 });
+  }
+  if (result.status === 'not_eligible') {
+    return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+  }
+
+  // Only the conversation that IS their first one brings the first request. A failed
+  // memory write does not stop the conversation: the request is in the chat too, and
+  // sending the same start again retries the write.
+  let remembered = false;
+  if (result.conversationId === conversationId && firstRequest.trim()) {
+    try {
+      remembered = (await recordOnboardingContext(userId, { firstRequest })).written;
+    } catch (error) {
+      loggers.api.error('Failed to save the first request to About You', { error });
+    }
+  }
+
+  audit({ eventType: 'admin.settings.changed', userId, resourceType: 'onboarding_start' });
+  return NextResponse.json({ ok: true, conversationId: result.conversationId, remembered });
+}
+
+/**
+ * POST /api/onboarding — `action: 'start'` (above), or finish, the default: remember
+ * what they told us, then record completion.
  *
  * Order matters: completion is the irreversible step. See the note at the write
  * itself.
@@ -51,6 +86,9 @@ export async function POST(request: Request) {
     const body = await request.json();
     const scaleLabel = typeof body?.scaleLabel === 'string' ? body.scaleLabel : '';
     const firstRequest = typeof body?.firstRequest === 'string' ? body.firstRequest : '';
+    const action = body?.action ?? 'finish';
+    if (action === 'start') return await start(auth.userId, body.conversationId, firstRequest);
+    if (action !== 'finish') return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
 
     // Memory FIRST, completion second. Completion is the irreversible half: once
     // it is stamped the modal never returns, so if the order were reversed a
@@ -58,7 +96,7 @@ export async function POST(request: Request) {
     // promises "it remembers". Writing first means a failure here leaves the
     // flow available to try again.
     let remembered = false;
-    if (scaleLabel && firstRequest.trim()) {
+    if (firstRequest.trim()) {
       const result = await recordOnboardingContext(auth.userId, { scaleLabel, firstRequest });
       remembered = result.written;
     }

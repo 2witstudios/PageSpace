@@ -469,6 +469,17 @@ describe('PATCH /api/pages/[pageId]/agent-config', () => {
   });
 
   describe('tool validation', () => {
+    it('keeps a saved tool the agent already has, and refuses one it does not', async () => {
+      setupPatchSelectChain([{ ...mockPage, enabledTools: ['read_page', 'tool__quote_job'] }], [mockPage]);
+      const kept = await PATCH(createPatchRequest({ enabledTools: ['tool__quote_job'] }), mockParams);
+      expect(kept.status).toBe(200);
+
+      setupPatchSelectChain([{ ...mockPage, enabledTools: ['read_page', 'gone_tool'] }], [mockPage]);
+      const added = await PATCH(createPatchRequest({ enabledTools: ['tool__quote_job', 'gone_tool'] }), mockParams);
+      expect(added.status).toBe(400);
+      expect((await added.json()).error).toBe('Invalid tools: tool__quote_job, gone_tool');
+    });
+
     it('returns 400 for invalid tools', async () => {
       const response = await PATCH(
         createPatchRequest({ enabledTools: ['invalid_tool', 'read_page'] }),

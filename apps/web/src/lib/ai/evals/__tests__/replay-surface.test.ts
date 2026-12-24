@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { UIMessage } from 'ai';
 import { renderReplaySurface, makeHermetic, type ReplayAgentConfig, type HermeticCall } from '../replay-surface';
+import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
 import { CORE_TOOL_NAMES } from '../../core/stub-tools';
 
 const agent = (over: Partial<ReplayAgentConfig> = {}): ReplayAgentConfig => ({
@@ -42,6 +43,21 @@ describe('renderReplaySurface', () => {
   it('given a custom prompt, should build a blank-slate page prompt that carries it', async () => {
     const { surface } = await render({ systemPrompt: 'You are the Blog Writer.' });
     expect(surface.system).toContain('You are the Blog Writer.');
+  });
+
+  it("given surface imago, should send Imago's persona and take code away from a payer without a sandbox", async () => {
+    const paid = await render({ surface: 'imago', sandboxEnabled: true });
+    expect(paid.surface.system).toContain(getBuiltinAgent('imago').systemPrompt);
+    expect(paid.surface.allowedToolNames).toEqual(expect.arrayContaining(['bash', 'create_tool', 'create_page']));
+    const free = await render({ surface: 'imago', sandboxEnabled: false });
+    expect(free.surface.allowedToolNames).not.toContain('bash');
+  });
+
+  it('given firstConversation, should put the procedure on the last user message only', async () => {
+    const lastUser = async (over: Partial<ReplayAgentConfig>) => JSON.stringify((await render({ surface: 'imago', ...over })).surface.messages.at(-1)?.content);
+    expect(await lastUser({ firstConversation: true, sandboxEnabled: true })).toContain('Code can run this turn');
+    expect(await lastUser({ firstConversation: true })).toContain('Code cannot run in this conversation');
+    expect(await lastUser({})).not.toContain('FIRST CONVERSATION');
   });
 
   it('given upfront mode, should send every allowed tool directly and no tool_search', async () => {

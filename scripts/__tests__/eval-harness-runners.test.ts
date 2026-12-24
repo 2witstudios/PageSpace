@@ -435,7 +435,34 @@ describe('router eval export', () => {
   });
 });
 
+describe('scripted conversations', () => {
+  const src = (agent: string) => `agent = """\n${agent}\n"""\nuserPrompt = """\nhi\n"""\nanswers = """\nSmall jobs\n"""\nreplies = """\nnice\n\nthanks\n"""\n- Given a, should b\n`;
+
+  it('given answers and replies, should put them on the job, one per line', () => {
+    const [job] = scenarioJobs('x.sudo', parseSudo('x.sudo', src('surface: imago\nfirstConversation: true\nsandboxEnabled: true\nrealSandbox: true')), { runs: 1, maxSteps: 8, now: 5 });
+    expect(job.script).toEqual({ answers: ['Small jobs'], replies: ['nice', 'thanks'] });
+    expect(job.realSandbox).toBe(true);
+    expect(job.agent).toMatchObject({ surface: 'imago', firstConversation: true });
+  });
+
+  it('given a setting that would silently do nothing, should refuse the file', () => {
+    expect(() => parseSudo('x.sudo', src('firstConversation: true'))).toThrow(/surface: imago/);
+    expect(() => parseSudo('x.sudo', src('realSandbox: true'))).toThrow(/sandboxEnabled/);
+  });
+
+  it("should show the judge the person's later messages in place", () => {
+    expect(renderTurn([{ type: 'text', text: 'Made it.' }, { type: 'user-text', text: 'nice' }, { type: 'text', text: 'One job each.' }])).toMatch(
+      /Made it\.[\s\S]*THE USER THEN SAID:\nnice[\s\S]*One job each\./,
+    );
+  });
+});
+
 describe('scenario usage summary', () => {
+  it('given priced runs, should report mean and max credits', () => {
+    const run = (credits: number) => ({ usage: { inputTokens: 1, outputTokens: 1 }, latencyMs: 1, credits });
+    expect(usageSummary([run(2), run(4)])).toContain('credits 3.00 mean / 4.00 max per run');
+  });
+
   it('given runs, should report mean input/output tokens and mean and max latency over completed runs, and count errored ones', () => {
     const run = (input: number, output: number, latencyMs: number, error?: string) => ({ usage: { inputTokens: input, outputTokens: output }, latencyMs, ...(error && { error }) });
     expect(usageSummary([run(1000, 100, 2000), run(3000, 300, 4000), run(0, 0, 50, 'boom')])).toBe(

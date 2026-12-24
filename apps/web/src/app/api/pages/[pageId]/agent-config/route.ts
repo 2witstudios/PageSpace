@@ -17,6 +17,7 @@ import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { getDreamOwnerId } from '@/lib/dreams/dream-owner';
 import { agentSkillSettings, parseSkillSettingsUpdate } from '@pagespace/lib/commands/skill-access';
 import { AGENT_ORB_COLORS, isAgentOrbColor } from '@pagespace/lib/agents/orb-color';
+import { isCallableToolKey } from '@pagespace/lib/callable-tools/callable-tool-core';
 import { listSelectableSkills } from '@/lib/commands/selectable-skills';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
@@ -193,9 +194,14 @@ export async function PATCH(
     // (e.g. create_drive) — mirrors the runtime chat/consult tool-list
     // filtering, so a scoped caller can't configure a tool it will never be
     // permitted to invoke.
+    // A saved tool (`tool__<name>`) an agent was given is in no registry; keeping one the
+    // agent already has is always allowed, so editing the rest of the list still saves.
     if (enabledTools && Array.isArray(enabledTools)) {
       const availableToolNames = Object.keys(filterToolsForMcpScope(pageSpaceTools, mcpScoped));
-      const invalidTools = enabledTools.filter(tool => !availableToolNames.includes(tool));
+      const storedTools = (page.enabledTools as string[] | null) ?? [];
+      const invalidTools = enabledTools.filter(
+        tool => !availableToolNames.includes(tool) && !(storedTools.includes(tool) && isCallableToolKey(tool)),
+      );
       if (invalidTools.length > 0) {
         return NextResponse.json(
           { error: `Invalid tools: ${invalidTools.join(', ')}` },

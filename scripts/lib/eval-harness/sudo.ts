@@ -8,9 +8,11 @@
  *   import 'apps/web/ai-evals/x/spec.mdc'     # riteway context file (shown to the judge)
  *
  *   agent = """                               # optional; defaults in DEFAULT_SCENARIO_AGENT
- *   surface: page
+ *   surface: page                            # page | global | imago (the person's own Imago)
+ *   firstConversation: true                  # imago only: their first conversation, before onboarding is finished
  *   toolExposureMode: search
  *   sandboxEnabled: true
+ *   realSandbox: true                        # bash and the file tools really run (macOS only; skipped elsewhere)
  *   enabledTools: bash, readFile, read_page
  *   model: glm:glm-5.3                        # provider:model, as stored on an agent
  *   systemPrompt: You are the release manager.
@@ -25,11 +27,21 @@
  *   What the user says this turn.
  *   """
  *
+ *   answers = """                             # optional; one per line, used when the agent pauses on ask_user
+ *   A small landscaping business
+ *   """
+ *
+ *   replies = """                             # optional; one per line, sent as the person's next messages
+ *   Looks good, what else?
+ *   """
+ *
  *   - Given <condition>, should <observable behaviour>
  */
 
 export interface ScenarioAgent {
-  surface: 'page' | 'global';
+  surface: 'page' | 'global' | 'imago';
+  /** Imago only: the turn is in the person's first conversation. */
+  firstConversation?: boolean;
   toolExposureMode: 'upfront' | 'search';
   sandboxEnabled: boolean;
   webSearchEnabled: boolean;
@@ -54,6 +66,12 @@ export interface SudoScenario {
   maxSteps: number | null;
   fixtures: ScenarioFixture[];
   userPrompt: string;
+  /** What the person answers when the agent pauses on `ask_user`, in order. */
+  answers: string[];
+  /** Run bash and the file tools for real, in a macOS sandbox (harness/real-sandbox.ts). */
+  realSandbox: boolean;
+  /** The person's messages after each finished turn, in order. */
+  replies: string[];
   assertions: string[];
 }
 
@@ -86,10 +104,11 @@ const bool = (file: string, key: string, value: string): boolean => {
   throw new SudoParseError(file, `agent.${key} must be true or false, got "${value}"`);
 };
 
-function parseAgent(file: string, text: string | null): { agent: ScenarioAgent; maxSteps: number | null } {
+function parseAgent(file: string, text: string | null): { agent: ScenarioAgent; maxSteps: number | null; realSandbox: boolean } {
   const agent: ScenarioAgent = { ...DEFAULT_SCENARIO_AGENT };
   let maxSteps: number | null = null;
-  if (!text) return { agent, maxSteps };
+  let realSandbox = false;
+  if (!text) return { agent, maxSteps, realSandbox };
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (!line) continue;
@@ -99,8 +118,11 @@ function parseAgent(file: string, text: string | null): { agent: ScenarioAgent; 
     const value = line.slice(i + 1).trim();
     switch (key) {
       case 'surface':
-        if (value !== 'page' && value !== 'global') throw new SudoParseError(file, 'agent.surface must be page or global');
+        if (value !== 'page' && value !== 'global' && value !== 'imago') throw new SudoParseError(file, 'agent.surface must be page, global or imago');
         agent.surface = value;
+        break;
+      case 'firstConversation':
+        agent.firstConversation = bool(file, key, value);
         break;
       case 'toolExposureMode':
         if (value !== 'upfront' && value !== 'search') throw new SudoParseError(file, 'agent.toolExposureMode must be upfront or search');
@@ -108,6 +130,9 @@ function parseAgent(file: string, text: string | null): { agent: ScenarioAgent; 
         break;
       case 'sandboxEnabled':
         agent.sandboxEnabled = bool(file, key, value);
+        break;
+      case 'realSandbox':
+        realSandbox = bool(file, key, value);
         break;
       case 'webSearchEnabled':
         agent.webSearchEnabled = bool(file, key, value);
@@ -135,8 +160,12 @@ function parseAgent(file: string, text: string | null): { agent: ScenarioAgent; 
         throw new SudoParseError(file, `unknown agent key "${key}"`);
     }
   }
-  return { agent, maxSteps };
+  if (agent.firstConversation && agent.surface !== 'imago') throw new SudoParseError(file, 'agent.firstConversation needs surface: imago');
+  if (realSandbox && !agent.sandboxEnabled) throw new SudoParseError(file, 'agent.realSandbox needs sandboxEnabled: true');
+  return { agent, maxSteps, realSandbox };
 }
+
+const lines = (text: string | null): string[] => (text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
 
 function parseFixtures(file: string, text: string | null): ScenarioFixture[] {
   if (!text) return [];
@@ -168,14 +197,17 @@ export function parseSudo(file: string, source: string): SudoScenario {
   const outside = source.replace(/"""[\s\S]*?"""/g, '');
   const assertions = [...outside.matchAll(/^\s*-\s+(Given .+)$/gim)].map((m) => m[1].trim());
   if (assertions.length === 0) throw new SudoParseError(file, 'no "- Given X, should Y" assertions');
-  const { agent, maxSteps } = parseAgent(file, block(source, 'agent'));
+  const { agent, maxSteps, realSandbox } = parseAgent(file, block(source, 'agent'));
   return {
     skills: imports.filter((i) => i.startsWith('skill:')).map((i) => i.slice('skill:'.length)),
     contextImports: imports.filter((i) => !i.startsWith('skill:')),
     agent,
     maxSteps,
+    realSandbox,
     fixtures: parseFixtures(file, block(source, 'fixtures')),
     userPrompt,
+    answers: lines(block(source, 'answers')),
+    replies: lines(block(source, 'replies')),
     assertions,
   };
 }
@@ -194,6 +226,9 @@ export interface ScenarioJob {
   modelOverride?: { provider: string; model: string };
   /** Scenario fixtures: partial-argument matching, and no fixture means a tool error, not a fake success. */
   executor: 'fixtures';
+  realSandbox?: boolean;
+  /** The person's scripted side after the first turn; absent for a one-turn scenario. */
+  script?: { answers: string[]; replies: string[] };
 }
 
 /** One worker job per run: the user prompt as a fresh conversation, fixtures as recorded results. */
@@ -223,6 +258,8 @@ export function scenarioJobs(
     recordedConversation: recorded.length > 0 ? [{ parts: recorded }] : [],
     maxSteps: scenario.maxSteps ?? options.maxSteps,
     executor: 'fixtures' as const,
+    ...(scenario.realSandbox && { realSandbox: true }),
+    ...((scenario.answers.length > 0 || scenario.replies.length > 0) && { script: { answers: scenario.answers, replies: scenario.replies } }),
     ...(options.modelOverride && { modelOverride: options.modelOverride }),
   }));
 }

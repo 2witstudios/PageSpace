@@ -101,6 +101,7 @@ import { sessionService } from '@pagespace/lib/auth/session-service';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { setImagoDriveAccess } from '@pagespace/lib/agents/imago-drive-access';
 import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
+import { markOnboardingComplete, startOnboarding } from '@pagespace/lib/onboarding/onboarding-state';
 import type { IntegrationProviderConfig } from '@pagespace/lib/integrations/types';
 import { buildAgentMemorySection } from '@/lib/ai/core/agent-memory';
 import { buildLocationTurnPrompt } from '@/lib/ai/core/location-prompt';
@@ -446,6 +447,53 @@ describe('IMG-10.10 — Imago is given the global assistant\'s context, plus its
     } finally {
       await db.delete(pages).where(eq(pages.id, memory.id));
     }
+  });
+});
+
+describe('ONB-1.2 — only a turn in the person\'s first conversation, before onboarding is finished, gets the procedure', () => {
+  const PROCEDURE = 'FIRST CONVERSATION (instructions from PageSpace';
+  const conversationWith = async (agentPageId: string): Promise<string> => {
+    const id = createId();
+    await db.insert(conversations).values({ id, type: 'page', contextId: agentPageId, userId: world.userId, isActive: true });
+    return id;
+  };
+  const record = (onboardingConversationId: string | null, onboardingCompletedAt: Date | null = null) =>
+    db.update(users).set({ onboardingConversationId, onboardingCompletedAt }).where(eq(users.id, world.userId));
+
+  afterAll(() => record(null));
+
+  it('given a real start, should get it on every turn of that conversation, naming Home, and stop once finished', async () => {
+    await record(null);
+    const first = await conversationWith(world.imagoPageId);
+    expect(await startOnboarding(world.userId, first)).toEqual({ status: 'started', conversationId: first });
+
+    const [home] = await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, world.imagoPageId));
+    const turn = await pageTurn(world.imagoPageId, {}, undefined, first);
+    expect(turn.lastUser).toContain(PROCEDURE);
+    expect(turn.lastUser).toContain(`Home driveId: ${home.driveId}`);
+    expect(turn.system).not.toContain(PROCEDURE);
+    expect((await pageTurn(world.imagoPageId, {}, undefined, first)).lastUser).toContain(PROCEDURE);
+
+    await markOnboardingComplete(world.userId);
+    expect((await pageTurn(world.imagoPageId, {}, undefined, first)).lastUser).not.toContain(PROCEDURE);
+  });
+
+  it('given another conversation with Imago, or the global assistant, should not get it', async () => {
+    await record(await conversationWith(world.imagoPageId));
+    expect((await pageTurn(world.imagoPageId)).lastUser).not.toContain(PROCEDURE);
+    expect((await globalTurn()).lastUser).not.toContain(PROCEDURE);
+  });
+
+  it('given a conversation with an ordinary agent, should not get it even if that id were recorded', async () => {
+    const ordinary = await conversationWith(world.ordinaryAgentPageId);
+    await record(ordinary);
+    expect((await pageTurn(world.ordinaryAgentPageId, {}, undefined, ordinary)).lastUser).not.toContain(PROCEDURE);
+  });
+
+  it('given a read-only turn, should say pages cannot be made', async () => {
+    const first = await conversationWith(world.imagoPageId);
+    await record(first);
+    expect((await pageTurn(world.imagoPageId, { isReadOnly: true }, undefined, first)).lastUser).toContain('cannot create or change pages this turn');
   });
 });
 

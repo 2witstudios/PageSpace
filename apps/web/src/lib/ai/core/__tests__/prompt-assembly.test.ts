@@ -79,6 +79,25 @@ describe('buildVolatileTurnContext', () => {
     });
   });
 
+  describe('given firstConversationPrompt', () => {
+    const base = { timestampPrompt: 'TIME', environmentPrompt: 'ENV', mentionPrompt: 'MENTION', commandPrompt: '' };
+
+    it('places it after the environment and before what this message asked for', () => {
+      expect(buildVolatileTurnContext({ ...base, firstConversationPrompt: 'FIRST' })).toBe('TIME\n\nENV\n\nFIRST\n\nMENTION');
+    });
+
+    it('drops the experience check, which would interrupt what it teaches', () => {
+      const parts = Array.from({ length: 10 }, (_, n) => ({ type: 'tool-read_page', toolCallId: `c${n}`, state: 'output-available', input: {}, output: {} }));
+      const history = [
+        { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hi' }] },
+        { id: 'a1', role: 'assistant', parts: [...parts, { type: 'text', text: 'Done.' }] },
+        { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'hi' }] },
+      ] as unknown as UIMessage[];
+      expect(buildVolatileTurnContext({ ...base, experience: { history } })).toContain('EXPERIENCE CHECK');
+      expect(buildVolatileTurnContext({ ...base, experience: { history }, firstConversationPrompt: 'FIRST' })).not.toContain('EXPERIENCE CHECK');
+    });
+  });
+
   describe('determinism', () => {
     it('produces identical output for identical inputs', () => {
       const input = {

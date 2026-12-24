@@ -11,15 +11,18 @@
  * completion order. The orchestrator (`scripts/eval-replay.ts`) writes the
  * jobs, starts one worker per variant and scores the results.
  *
- * Nothing here touches a database or a sandbox: the app's modules are imported
+ * Nothing here touches a database or a product sandbox: the app's modules are imported
  * with placeholder connection settings (a pg Pool is constructed at import but
- * never connects), and every tool runs through the recorded executor.
+ * never connects), and every tool runs through the recorded executor
+ * (a `realSandbox` job also runs commands, in its own throwaway directory).
  */
 import { readFile, appendFile } from 'node:fs/promises';
 import type { UIMessage } from 'ai';
 import type { ReplayAgentConfig } from '../../src/lib/ai/evals/replay-surface';
 import type { ExecutorStats } from '../../src/lib/ai/evals/hermetic-executor';
-import type { ReplayTurnResult } from './replay-turn';
+import type { ReplaySurface } from '../../src/lib/ai/evals/replay-surface';
+import type { ConversationScript } from './replay-conversation';
+import type { ReplayTurnResult, ReplayUsage } from './replay-turn';
 
 export interface WorkerJob {
   id: string;
@@ -39,6 +42,10 @@ export interface WorkerJob {
    * results with a stub fallback.
    */
   executor?: 'fixtures';
+  /** Run bash and the file tools for real (real-sandbox.ts) instead of from fixtures. macOS only. */
+  realSandbox?: boolean;
+  /** The person's scripted side of the conversation after the first turn (replay-conversation.ts). */
+  script?: ConversationScript;
 }
 
 export interface WorkerResult {
@@ -48,6 +55,8 @@ export interface WorkerResult {
   systemChars: number;
   toolNames: string[];
   executor: ExecutorStats;
+  /** PageSpace credits the run would have been charged (the product's markup and credit rate). */
+  credits?: number;
   result: ReplayTurnResult;
 }
 
@@ -74,7 +83,11 @@ async function main(): Promise<void> {
   const { renderReplaySurface } = await import('../../src/lib/ai/evals/replay-surface');
   const { createFixtureExecutor, createRecordedExecutor, recordingsFrom } = await import('../../src/lib/ai/evals/hermetic-executor');
   const { runReplayTurn } = await import('./replay-turn');
+  const { runReplayConversation } = await import('./replay-conversation');
+  const { withRealSandbox } = await import('./real-sandbox');
   const { createReplayModel } = await import('./replay-model');
+  const { calculateCost, extractOpenRouterCostDollars } = await import('@pagespace/lib/monitoring/ai-monitoring');
+  const { chargedCentsFromProviderDollars, creditsFromCents } = await import('@pagespace/lib/billing/money-model');
 
   const jobs = (await readFile(jobsPath, 'utf8'))
     .split('\n')
@@ -84,32 +97,45 @@ async function main(): Promise<void> {
   const runJob = async (job: WorkerJob): Promise<WorkerResult> => {
     const recorded = recordingsFrom(job.recordedConversation);
     const executor = job.executor === 'fixtures' ? createFixtureExecutor(recorded) : createRecordedExecutor(recorded);
-    const surface = await renderReplaySurface({
+    const sandbox = job.realSandbox ? withRealSandbox(executor.execute) : null;
+    const render = (history: UIMessage[]) => renderReplaySurface({
       agent: job.agent,
-      history: job.history,
+      history,
       now: job.now,
       timezone: job.timezone,
       codeExecutionEnabled: job.codeExecutionEnabled,
-      execute: executor.execute,
+      execute: sandbox?.execute ?? executor.execute,
     });
-    const provider = job.modelOverride?.provider ?? surface.provider;
-    const model = job.modelOverride?.model ?? surface.model;
+    // Rendered once up front too: which model runs, and the prompt and tools the report describes.
+    const first = await render(job.history);
+    const provider = job.modelOverride?.provider ?? first.provider;
+    const model = job.modelOverride?.model ?? first.model;
+    // As billing does: the provider's own reported cost, else the pricing-table estimate.
+    const priceTurn = (steps: ReadonlyArray<{ providerMetadata?: Record<string, unknown> }>, usage: ReplayUsage) =>
+      extractOpenRouterCostDollars(steps)
+      ?? calculateCost(model, usage.inputTokens, usage.outputTokens, { cachedInputTokens: usage.cachedInputTokens });
     // Provider rate limits are waited out, not scored: a 429 says nothing
     // about the agent. Backoff 30s, 60s, ... capped at 5 minutes.
-    let result = await runReplayTurn({ surface, model: createReplayModel(provider, model), maxSteps: job.maxSteps });
-    for (let attempt = 0; attempt < RATE_LIMIT_RETRIES && isRateLimited(result.error); attempt += 1) {
-      const waitMs = Math.min(30_000 * 2 ** attempt, 300_000);
-      console.error(`[worker] ${job.id} rate limited; retrying in ${waitMs / 1000}s`);
-      await new Promise((r) => setTimeout(r, waitMs));
-      result = await runReplayTurn({ surface, model: createReplayModel(provider, model), maxSteps: job.maxSteps });
-    }
+    const runTurn = async (surface: ReplaySurface): Promise<ReplayTurnResult> => {
+      const attemptTurn = () => runReplayTurn({ surface, model: createReplayModel(provider, model), maxSteps: job.maxSteps, priceTurn });
+      let result = await attemptTurn();
+      for (let attempt = 0; attempt < RATE_LIMIT_RETRIES && isRateLimited(result.error); attempt += 1) {
+        const waitMs = Math.min(30_000 * 2 ** attempt, 300_000);
+        console.error(`[worker] ${job.id} rate limited; retrying in ${waitMs / 1000}s`);
+        await new Promise((r) => setTimeout(r, waitMs));
+        result = await attemptTurn();
+      }
+      return result;
+    };
+    const result = await runReplayConversation({ history: job.history, script: job.script ?? {}, render, runTurn }).finally(() => sandbox?.dispose());
     return {
       id: job.id,
       provider,
       model,
-      systemChars: surface.system.length,
-      toolNames: Object.keys(surface.tools),
+      systemChars: first.system.length,
+      toolNames: Object.keys(first.tools),
       executor: executor.stats(),
+      ...(result.costDollars !== undefined && { credits: creditsFromCents(chargedCentsFromProviderDollars(result.costDollars)) }),
       result,
     };
   };
