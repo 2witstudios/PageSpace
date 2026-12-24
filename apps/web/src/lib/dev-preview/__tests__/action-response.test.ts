@@ -87,6 +87,12 @@ describe('respondToDevPreviewUserAction', () => {
     expect(vi.mocked(auditRequest).mock.calls[0]?.[1]).toMatchObject({ eventType: 'authz.access.denied', riskScore: 0.5 });
   });
 
+  it('a wake an organization wallet cannot fund names the wallet, not credits to add', async () => {
+    const res = respond({ ok: false, reason: 'wake-not-allowed', detail: 'org_wallet_paused' });
+    expect(res.status).toBe(402);
+    expect(await res.json()).toEqual({ error: expect.stringContaining('wallet is paused'), reason: 'org_wallet_paused' });
+  });
+
   it('a wake that lacks credits is 402 and says so, for an action and for the ports list', async () => {
     const refused = { ok: false, reason: 'wake-not-allowed', detail: 'no_credits' } as const;
     const ports = respondToDevPreviewPorts({ request: new Request('https://x/'), userId: 'u1', route: 'r', holder: WS, result: refused });

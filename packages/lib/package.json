@@ -1106,6 +1106,11 @@
       "import": "./dist/billing/compute-gate.js",
       "require": "./dist/billing/compute-gate.js"
     },
+    "./billing/machine-funding": {
+      "types": "./dist/billing/machine-funding.d.ts",
+      "import": "./dist/billing/machine-funding.js",
+      "require": "./dist/billing/machine-funding.js"
+    },
     "./billing/sandbox-eligibility": {
       "types": "./dist/billing/sandbox-eligibility.d.ts",
       "import": "./dist/billing/sandbox-eligibility.js",

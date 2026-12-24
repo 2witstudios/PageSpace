@@ -6,7 +6,7 @@
 
 import { NextResponse } from 'next/server';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
-import { SANDBOX_NO_CREDITS_MESSAGE } from '@pagespace/lib/billing/sandbox-eligibility';
+import { MACHINE_FUNDING_MESSAGES, isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 import type { DevPreviewHolderRef } from '@pagespace/lib/services/sandbox/preview/dev-preview-core';
 import type { DevPreviewUserAction, DevPreviewUserActionResult } from '@pagespace/lib/services/sandbox/preview/dev-preview-status';
 import type { PortProbeFailure } from '@pagespace/lib/services/sandbox/preview/port-probe';
@@ -22,8 +22,8 @@ export function describeProbeFailure(detail: PortProbeFailure): string {
 
 /** The answer to an action the code-execution gate refused. Credits are named: the person can do something about those. */
 export function wakeNotAllowed(detail: string, message: string): NextResponse {
-  return detail === 'no_credits'
-    ? NextResponse.json({ error: SANDBOX_NO_CREDITS_MESSAGE, reason: detail }, { status: 402 })
+  return isMachineFundingRefusal(detail)
+    ? NextResponse.json({ error: MACHINE_FUNDING_MESSAGES[detail], reason: detail }, { status: 402 })
     : NextResponse.json({ error: message, reason: detail }, { status: 403 });
 }
 

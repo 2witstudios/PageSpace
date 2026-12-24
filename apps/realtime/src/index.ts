@@ -25,6 +25,7 @@ import {
   shouldRefreshMeasurement,
   SESSION_STORAGE_MEASUREMENT_THROTTLE_MS,
 } from '@pagespace/lib/services/sandbox/sandbox-storage-measure';
+import { isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 import { toSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 import {
   decideFullEgressEnablement,
@@ -352,8 +353,8 @@ async function ensureShellSessionSandbox({ workspaceId, actor }: { workspaceId: 
       now: () => new Date(),
     },
   });
-  // Out of credits is the one refusal the person can fix from here, so the pane names it.
-  if (!result.ok) return { ok: false, reason: result.detail === 'no_credits' ? 'no_credits' : result.denial ?? result.reason };
+  // Who pays and why they can't is something a person can act on, so the pane names it.
+  if (!result.ok) return { ok: false, reason: isMachineFundingRefusal(result.detail) ? result.detail : result.denial ?? result.reason };
 
   // Opportunistic measurement for a RESUMED session. The create-arm hook above
   // only ever sees an empty disk; this is the moment a shell-only session — one
