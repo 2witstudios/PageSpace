@@ -306,8 +306,8 @@ either platform, so a captured link never reached the path it named. That is no 
 `appUrlOpen` listener for a warm one, where `Bridge.onNewIntent` only notifies plugins and never
 calls `loadUrl`. It lives in the shared web layer, so Android gets it for free the moment it
 starts receiving links. Which URLs resolve to which route is
-`apps/web/src/lib/navigation/deep-links.ts` — an allowlist, currently `https://pagespace.ai/invite/<token>`
-only; anything else on the claimed host is handed to the browser rather than swallowed.
+`apps/web/src/lib/navigation/deep-links.ts` — an allowlist: invites, magic links, share links and the app's own
+screens; anything else on the claimed host is handed to the browser rather than swallowed.
 
 Two things the resolver does **not** do, both on purpose: it ignores the `pagespace://` scheme
 entirely (the exchange-binding precondition above), and it does not route `/auth/callback/*` or
@@ -362,9 +362,8 @@ certificate and a real `assetlinks.json`. Until those exist **Android captures n
 https intent-filter is registered.
 
 When it does, mirror `apps/marketing/public/.well-known/apple-app-site-association` (the copy
-Caddy actually serves), currently `/invite/*` and `/auth/magic-link/*`, so both platforms capture
-the same links. Widening beyond those two paths is a separate decision from prerequisite 1:
-whole-host capture would strand users on `/imago` from every marketing, blog, or docs link,
+Caddy actually serves), including what it excludes, so both platforms capture
+the same links. Never claim the whole host: that would strand users on `/imago` from every marketing, blog, or docs link,
 whatever the certificate situation.
 
 **Magic links reach the same wall.** The shared web layer already treats Android as a

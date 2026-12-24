@@ -66,13 +66,17 @@ Xcode console, a cold start should show `App getLaunchUrl` followed by `TO JS {"
 
 ### Universal links (associated domains)
 
-`https://pagespace.ai/invite/*` and `https://pagespace.ai/auth/magic-link/*` open in the app.
+Links to the app's own screens (`/d`, `/p`, `/dm`, `/c`, `/account`, `/orgs`, `/notifications`, and their
+old `/dashboard`, `/settings` and `/imago` addresses), share links (`/s/*`), invites and
+`/auth/magic-link/*` open in the app. Marketing pages, web billing, and the pages an OAuth or Stripe flow
+returns to stay in the browser that started them (the AASA's `exclude` entries, which must come first:
+the first match wins).
 Three pieces have to agree, and they broke independently before:
 
 1. **Entitlement** — `applinks:pagespace.ai` in `App.entitlements`.
 2. **The AASA** — Caddy routes `/.well-known/*` to **marketing** (only `oauth-*` reaches web), so
    the single source of truth is `apps/marketing/public/.well-known/apple-app-site-association`.
-   `appID` is team plus bundle id (`M96WTV3CKX.ai.pagespace.ios`), and it must be served as
+   `appIDs` holds team plus bundle id (`M96WTV3CKX.ai.pagespace.ios`), and it must be served as
    `application/json` — the file is deliberately extensionless, so `apps/marketing/next.config.ts`
    sets the header.
 3. **Routing** — `apps/web/src/components/DeepLinkHandler.tsx`, mounted in the **root**
@@ -84,7 +88,7 @@ Three pieces have to agree, and they broke independently before:
    simply stays put). Which URLs resolve to which route is
    `apps/web/src/lib/navigation/deep-links.ts`.
 
-**Keep `paths` and the resolver in step.** Claiming a path the resolver returns `null` for stops
+**Keep the AASA's `components` and the resolver in step** (`lib/navigation/__tests__/deep-links.test.ts` checks it)**.** Claiming a path the resolver returns `null` for stops
 the link working in Safari and does nothing in the app — strictly worse than never claiming it. The
 resolver hands any unrecognised URL on the claimed host to the browser rather than swallowing it,
 which limits the blast radius but is not a licence to claim loosely.
@@ -98,8 +102,9 @@ gets there with a page load. That load stays in the WebView only because `allowN
 `App.getLaunchUrl()` keeps returning the same link for the life of the process, and every page load
 between the two UIs asks it again. Both handlers therefore record what they opened in
 `sessionStorage` (`packages/lib/src/imago/handled-deep-links.ts`); without that, landing on Imago
-after an invite would reopen the invite. A link is recorded when its page is reached, so an
-interrupted load is retried.
+after an invite would reopen the invite. An invite, magic or share link is recorded when its
+page is reached, so an interrupted load is retried; an app screen is recorded as it opens, because signed
+out it redirects to sign-in and would otherwise be opened again from there.
 
 ### Magic links, and why they are a universal link
 

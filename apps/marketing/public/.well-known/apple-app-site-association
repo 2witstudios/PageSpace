@@ -1,19 +1,44 @@
 {
   "applinks": {
-    "apps": [],
     "details": [
       {
-        "appID": "M96WTV3CKX.ai.pagespace.ios",
-        "paths": [
-          "/invite/*",
-          "/auth/magic-link/*"
+        "appIDs": ["M96WTV3CKX.ai.pagespace.ios"],
+        "components": [
+          { "?": { "auth": "?*" }, "exclude": true, "comment": "Google/Apple sign-in finishing in Safari" },
+          { "?": { "connected": "?*" }, "exclude": true, "comment": "Integration OAuth finishing in Safari" },
+          { "?": { "error": "?*" }, "exclude": true, "comment": "A failed OAuth flow returning to Safari" },
+          { "?": { "redirect_status": "?*" }, "exclude": true, "comment": "Stripe payment returning to Safari" },
+          { "?": { "credits": "?*" }, "exclude": true, "comment": "Stripe credit checkout returning to Safari" },
+          { "/": "/account/billing*", "exclude": true, "comment": "Web billing stays on the web" },
+          { "/": "/account/plan*", "exclude": true, "comment": "Web billing stays on the web" },
+          { "/": "/settings/billing*", "exclude": true, "comment": "Web billing stays on the web" },
+          { "/": "/settings/plan*", "exclude": true, "comment": "Web billing stays on the web" },
+          { "/": "/orgs/*/settings/billing*", "exclude": true, "comment": "Web billing stays on the web" },
+          { "/": "/invite/*" },
+          { "/": "/auth/magic-link/*" },
+          { "/": "/s/*" },
+          { "/": "/d" },
+          { "/": "/d/*" },
+          { "/": "/account" },
+          { "/": "/account/*" },
+          { "/": "/c/*" },
+          { "/": "/dm" },
+          { "/": "/dm/*" },
+          { "/": "/notifications" },
+          { "/": "/orgs/*" },
+          { "/": "/p/*" },
+          { "/": "/dashboard/*/view", "exclude": true, "comment": "Serves a file's bytes, not a page" },
+          { "/": "/dashboard" },
+          { "/": "/dashboard/*" },
+          { "/": "/settings" },
+          { "/": "/settings/*" },
+          { "/": "/imago" },
+          { "/": "/imago/*" }
         ]
       }
     ]
   },
   "webcredentials": {
-    "apps": [
-      "M96WTV3CKX.ai.pagespace.ios"
-    ]
+    "apps": ["M96WTV3CKX.ai.pagespace.ios"]
   }
 }

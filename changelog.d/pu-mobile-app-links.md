@@ -1,0 +1,1 @@
+- **PageSpace links open in the iOS app.** Tapping a link to a page, drive, direct message, conversation, notification or share link, in an email or another app, now opens it in the PageSpace app instead of Safari. Before, only invites and sign-in links did.

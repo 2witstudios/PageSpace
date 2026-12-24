@@ -211,6 +211,22 @@ describe('DeepLinkHandler', () => {
     expect(mockPush).toHaveBeenCalledTimes(2);
   });
 
+  it('opens an app screen from a cold start once, not again in the next document', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { assign });
+    // Signed out, the screen redirects to sign-in, where the launch URL is read again.
+    mockGetLaunchUrl.mockResolvedValue({ url: 'https://pagespace.ai/d/d1/files/p1' });
+    const first = render(<DeepLinkHandler />);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/d/d1/files/p1'));
+    first.unmount();
+
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockGetLaunchUrl).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(assign).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
   it('removes the listener on unmount', async () => {
     const { unmount } = render(<DeepLinkHandler />);
     await waitFor(() => expect(mockAddListener).toHaveBeenCalled());

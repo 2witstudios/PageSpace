@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
+import { IMAGO_FIXED_ROUTES } from '@pagespace/lib/imago/imago-routes';
 import { resolveDeepLink } from '../deep-links';
 
 describe('resolveDeepLink', () => {
@@ -135,5 +138,78 @@ describe('resolveDeepLink', () => {
     it('still refuses a lookalike host', () => {
       expect(resolveDeepLink('https://pagespace.ai.evil.example/auth/magic-link/ps_magic_abc')).toBeNull();
     });
+  });
+});
+
+describe('links to the app\'s own screens', () => {
+  it.each([
+    ['home', '/d', '/d'],
+    ['a page in a drive', '/d/d1/files/p1', '/d/d1/files/p1'],
+    ['a page by its id', '/p/p1', '/p/p1'],
+    ['a direct message', '/dm/c1', '/dm/c1'],
+    ['a conversation', '/c/c1', '/c/c1'],
+    ['notifications', '/notifications', '/notifications'],
+    ['query and hash kept', '/account/connections?tab=pending#x', '/account/connections?tab=pending#x'],
+    ['an old page address', '/dashboard/d1/p1', '/d/d1/files/p1'],
+    ['an old settings address', '/settings/ai', '/account/ai'],
+    ['an old imago address', '/imago/d1/files/p1', '/d/d1/files/p1'],
+  ])('opens %s', (_label, link, screen) => {
+    expect(resolveDeepLink(`https://pagespace.ai${link}`)).toEqual({ kind: 'screen', path: screen });
+  });
+
+  it('routes a share link, which answers signed-out visitors', () => {
+    expect(resolveDeepLink('https://pagespace.ai/s/tok')).toEqual({ kind: 'route', path: '/s/tok' });
+  });
+
+  it.each(['/', '/blog/post', '/dashboardx', '/s/a/b', '/s/%', '/oauth/consent', '/dashboard/d1/f1/view', '/d//evil.example'])(
+    'leaves %s to the browser',
+    (link) => {
+      expect(resolveDeepLink(`https://pagespace.ai${link}`)).toMatchObject({ kind: 'external' });
+    },
+  );
+});
+
+type Component = { readonly '/'?: string; readonly '?'?: Record<string, string>; readonly exclude?: boolean };
+
+/** Apple's matching: components in order, the first that matches decides. `*` is any run, `?*` at least one character. */
+const claims = (components: readonly Component[], link: string): boolean => {
+  const url = new URL(link, 'https://pagespace.ai');
+  const matches = (pattern: string, value: string) =>
+    new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\?/g, '.').replace(/\*/g, '.*')}$`).test(value);
+  const hit = components.find((component) =>
+    matches(component['/'] ?? '*', url.pathname) &&
+    Object.entries(component['?'] ?? {}).every(([name, pattern]) => matches(pattern, url.searchParams.get(name) ?? '')));
+  return hit !== undefined && hit.exclude !== true;
+};
+
+describe('the apple-app-site-association file', () => {
+  const file = path.resolve(__dirname, '../../../../../marketing/public/.well-known/apple-app-site-association');
+  const aasa = JSON.parse(readFileSync(file, 'utf8')) as {
+    applinks: { details: { appIDs: string[]; components: Component[] }[] };
+  };
+  const [{ appIDs, components }] = aasa.applinks.details;
+
+  it('names the iOS app', () => {
+    expect(appIDs).toEqual(['M96WTV3CKX.ai.pagespace.ios']);
+  });
+
+  it.each([
+    '/invite/t', '/auth/magic-link/t', '/s/t', '/d', '/d/d1', '/d/d1/files/p1', '/dashboard/d1/p1', '/settings/ai', '/imago',
+    '/account/connections?tab=pending',
+    ...IMAGO_FIXED_ROUTES.map((name) => `/${name}/x`).filter((link) => link !== '/notifications/x'),
+    '/notifications',
+  ])('claims %s, and the resolver opens it in the app', (link) => {
+    expect(claims(components, link)).toBe(true);
+    expect(resolveDeepLink(`https://pagespace.ai${link}`)?.kind).toMatch(/^(route|screen)$/);
+  });
+
+  it.each([
+    '/', '/pricing', '/blog/x', '/docs', '/terms', '/api/auth/google/callback', '/auth/signin', '/oauth/consent', '/activate',
+    // Flows that started in Safari have to finish there.
+    '/d?auth=success', '/d/d1?invited=1&auth=success', '/account/integrations?connected=true', '/account/integrations?error=x',
+    '/account/billing', '/account/plan?checkout=pending', '/account/usage?credits=pending', '/orgs/o1/settings/billing',
+    '/orgs/o1/settings?redirect_status=succeeded', '/dashboard/d1/f1/view',
+  ])('leaves %s to the browser', (link) => {
+    expect(claims(components, link)).toBe(false);
   });
 });
