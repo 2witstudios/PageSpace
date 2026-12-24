@@ -100,6 +100,7 @@
     "./agent-accounts/canonicalize-request": "./dist/agent-accounts/canonicalize-request.js",
     "./agent-accounts/digest-request": "./dist/agent-accounts/digest-request.js",
     "./agent-accounts/render-approval-subject": "./dist/agent-accounts/render-approval-subject.js",
+    "./agent-accounts/render-approval-body": "./dist/agent-accounts/render-approval-body.js",
     "./agent-accounts/decide-replay": "./dist/agent-accounts/decide-replay.js",
     "./agent-accounts/decide-retry": "./dist/agent-accounts/decide-retry.js",
     "./agent-accounts/replay-store-repository": "./dist/agent-accounts/replay-store-repository.js",

@@ -971,7 +971,7 @@ test('persisted approval cards use the session API and retain a real service ref
   expect(response.request().postDataJSON()).toEqual({ accountId, requestDigest });
   expect(response.status()).toBe(503);
   expect(await response.json()).toEqual({ error: 'not_configured' });
-  await expect(chat.getByText('Could not record the approval. Nothing was approved.', { exact: true })).toBeVisible();
+  await expect(chat.getByText('This attempt was refused and approved nothing new.', { exact: true })).toBeVisible();
   await expect(chat.getByRole('button', { name: 'Approve once', exact: true })).toBeEnabled();
 });
 

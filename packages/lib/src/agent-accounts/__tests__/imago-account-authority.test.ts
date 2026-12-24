@@ -656,8 +656,44 @@ describe('Imago account boundaries', () => {
       approvalId, accountId: personal.id, requestDigest: pending.digest, expiresAt: now + 60_000, consumed: false, steppedUp: true,
     }]);
     accounts.consumeApproval.mockResolvedValue(false);
+    expect(pending.subject.account).toBe(personal.name);
     expect(await authority.requestOperation(use)).toEqual(pending);
     expect(accounts.consumeApproval).toHaveBeenCalledWith({ approvalId, grantId: expect.any(String), now });
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('names the account on a command and a website sign-in waiting for approval', async () => {
+    const { authority, rows } = setup();
+    const key = account('server-key', { name: 'Build server', kind: 'ssh_key', allowedOrigins: ['ssh://build.example.com:22'] });
+    const login = account('site-login', { name: 'Shop', kind: 'password', loginName: 'site-user' });
+    rows.push(key, login);
+    expect(await authority.requestSshCommand({ actor, caller, accountId: key.id, command: 'uptime', stdin: '' })).toMatchObject({
+      reason: 'approval_required', subject: { account: 'Build server', command: 'uptime' },
+    });
+    expect(await authority.requestBrowserLogin({ actor, caller, accountId: login.id, origin: 'https://api.example.com', prepareSeal: async () => null })).toMatchObject({
+      reason: 'approval_required', subject: { account: 'Shop', login: { username: 'site-user' } },
+    });
+  });
+
+  it('shows the body of the exact request that is waiting, from its bytes', async () => {
+    const { authority } = setup();
+    const send = (body: string) => authority.requestOperation({ actor, caller, accountId: personal.id, request: { ...request, method: 'POST', headers: { 'content-type': 'application/json' }, body: new TextEncoder().encode(body) } });
+    expect(await send('{"to":"a@example.com"}')).toMatchObject({
+      reason: 'approval_required', subject: { bodyBytes: 22, body: { kind: 'text', type: 'application/json', text: '{"to":"a@example.com"}', redacted: false } },
+    });
+    const bare = await authority.requestOperation({ actor, caller, accountId: personal.id, request });
+    if (bare.ok || bare.reason !== 'approval_required') throw new Error('Expected an approval request');
+    expect(bare.subject.body).toBeUndefined();
+  });
+
+  it('records no approval from a person who may not use the account', async () => {
+    const { authority, accounts } = setup();
+    const recordApproval = vi.fn().mockResolvedValue({ approvalId: 'approval', expiresAt: now + 60_000 });
+    Object.assign(accounts, { recordApproval });
+    const approval = { sessionId: 'session', accountId: personal.id, requestDigest: 'digest' };
+    expect(await authority.approveRequest({ ...approval, actor: credentialActor('visitor', null) })).toEqual({ ok: false, reason: 'account_unavailable' });
+    expect(recordApproval).not.toHaveBeenCalled();
+    expect(await authority.approveRequest({ ...approval, actor })).toMatchObject({ ok: true });
+    expect(recordApproval).toHaveBeenCalledTimes(1);
   });
 });

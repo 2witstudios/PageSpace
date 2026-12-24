@@ -77,6 +77,9 @@ function scrub(text: string, knownValues: readonly string[]): { readonly text: s
   return { text: out, redacted: known.redacted || out !== before };
 }
 
+/** The same patterns for text whose secret values are not known here. */
+export const scrubCredentialShapes = (text: string): { readonly text: string; readonly redacted: boolean } => scrub(text, []);
+
 /** The scrub reads UTF-8: a body declared in any other charset (UTF-16 would hide an echoed key) is not released as text. */
 function isUtf8Charset(contentType: string): boolean {
   const charset = /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(contentType)?.[1]?.toLowerCase();
