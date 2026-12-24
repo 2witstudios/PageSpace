@@ -15,6 +15,7 @@ vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(() => Promise.res
 vi.mock('@/imago/retained/components/layout/left-sidebar/CreateDriveDialog', () => ({ default: () => null }));
 vi.mock('@/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ organizations: [] }) }));
 
+import DrivePickerDialog from '@/imago/retained/components/agents/DrivePickerDialog';
 import DriveSwitcherDialog from '../DriveSwitcherDialog';
 import { useDriveStore } from '@/hooks/useDrive';
 import { useFavorites } from '@/imago/retained/hooks/useFavorites';
@@ -63,6 +64,23 @@ describe('DriveSwitcherDialog and the on-screen keyboard', () => {
       should: 'keep the keyboard for the first and dismiss it for the second',
       actual: { afterOwnScroll, afterDrag: document.activeElement === search },
       expected: { afterOwnScroll: true, afterDrag: false },
+    });
+  });
+
+  test.each([true, false])('the agents drive picker (touch: %s)', (coarse) => {
+    pointer.coarse = coarse;
+    const onOpenChange = vi.fn();
+    render(<DrivePickerDialog open onOpenChange={onOpenChange} onPick={vi.fn()} />);
+    const search = screen.getByPlaceholderText('Search drives…');
+    const focusedOnOpen = document.activeElement === search;
+    search.focus();
+    const at = [{ clientX: 10, clientY: 10 }];
+    fireEvent.touchMove(screen.getByRole('listbox'), { touches: at, changedTouches: at });
+    assert({
+      given: `the "Choose a drive" picker, ${coarse ? 'on touch' : 'with a mouse'}`,
+      should: 'focus its search on open only with a mouse, and drop it on a drag without closing',
+      actual: { focusedOnOpen, afterDrag: document.activeElement === search, closed: onOpenChange.mock.calls.length > 0 },
+      expected: { focusedOnOpen: !coarse, afterDrag: false, closed: false },
     });
   });
 });

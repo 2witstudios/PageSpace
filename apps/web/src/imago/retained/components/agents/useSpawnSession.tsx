@@ -24,6 +24,7 @@ import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/
 import { useDriveEnvs, driveEnvsKey } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
 import { reportDriveEnvWriteFailure } from '@/hooks/drive-envs/drive-env-writes';
 import { useDriveStore } from '@/hooks/useDrive';
+import { useTouchDevice } from '@/hooks/useTouchDevice';
 import { canManageDrive } from '@/imago/retained/hooks/usePermissions';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
 import { useEditingSession } from '@/stores/useEditingSession';
@@ -723,6 +724,8 @@ function SpawnSessionPalette({
   // server puts a session nobody chose a place for, so it is what the picker
   // offers first — with "New sandbox" still right below it.
   const agentDefaultEnv = pickedImago ? null : envs.find((env) => env.id === pickedAgent?.defaultEnvId) ?? null;
+  // On touch a search waits for a tap, so the on-screen keyboard does not cover the choices.
+  const isTouch = useTouchDevice();
   const defaultEnv = agentDefaultEnv ?? envs.find((env) => env.isHome) ?? null;
   const otherEnvs = defaultEnv ? envs.filter((env) => env.id !== defaultEnv.id) : envs;
 
@@ -816,7 +819,7 @@ function SpawnSessionPalette({
         </div>
       ) : step === 'env' ? (
         <>
-          <CommandInput placeholder="Search environments…" autoFocus />
+          <CommandInput placeholder="Search environments…" autoFocus={!isTouch} />
           <CommandList>
             <CommandGroup>
               {/* Ordering decides cmdk's INITIAL highlight, not just visual
@@ -909,7 +912,7 @@ function SpawnSessionPalette({
         </div>
       ) : (
         <>
-          <CommandInput placeholder="Search agents…" autoFocus />
+          <CommandInput placeholder="Search agents…" autoFocus={!isTouch} />
           <CommandList>
             <CommandGroup>
               <CommandItem

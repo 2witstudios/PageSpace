@@ -1,1 +1,1 @@
-- **The drive selector no longer opens the keyboard on phones.** It opens on your list of drives; tap the search to type, and drag the list to put the keyboard away.
+- **Pickers no longer open the keyboard on phones.** The drive selector, the agents drive picker and the new session picker open on their list; tap the search to type, and drag the list to put the keyboard away.
