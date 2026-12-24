@@ -18,6 +18,7 @@ import {
   appendWebSessionIfNonceValid,
   hasValidLoginNonce,
   usesWebSessionNonce,
+  deriveOidcNonce,
   type OAuthLoginProvider,
 } from '../oauth-login-nonce';
 import { appendSessionCookie, createDeviceTokenHandoffCookie } from '../cookie-config';
@@ -422,5 +423,23 @@ describe('oauth-login-nonce', () => {
 
     it('Google: production cookie binds the web session end to end', () => roundTrip('google'));
     it('Apple: production cookie binds the web session end to end', () => roundTrip('apple'));
+  });
+
+  describe('deriveOidcNonce', () => {
+    it('is deterministic for a given login nonce', () => {
+      const n = createLoginNonce();
+      expect(deriveOidcNonce(n)).toBe(deriveOidcNonce(n));
+    });
+
+    it('is not the login nonce itself and is base64url', () => {
+      const n = createLoginNonce();
+      const derived = deriveOidcNonce(n);
+      expect(derived).not.toBe(n);
+      expect(derived).toMatch(/^[A-Za-z0-9_-]+$/);
+    });
+
+    it('differs for different login nonces', () => {
+      expect(deriveOidcNonce(createLoginNonce())).not.toBe(deriveOidcNonce(createLoginNonce()));
+    });
   });
 });

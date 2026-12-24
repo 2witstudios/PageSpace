@@ -167,6 +167,7 @@ import {
   consumeAnyInviteIfPresent,
   consumeAllInvitesForEmail,
 } from '@/lib/auth/native-invite-acceptance';
+import { deriveOidcNonce } from '@/lib/auth/oauth-login-nonce';
 
 // Helper to create signed state
 // Default browser-binding nonce shared by the signed state and the request's
@@ -226,6 +227,7 @@ describe('POST /api/auth/apple/callback', () => {
       NEXTAUTH_URL: 'https://example.com',
       WEB_APP_URL: 'https://example.com',
       OAUTH_STATE_SECRET: 'test-oauth-state-secret',
+      APPLE_SERVICE_ID: 'com.example.app',
     };
     vi.mocked(getClientIP).mockReturnValue('127.0.0.1');
     vi.mocked(isSafeReturnUrl).mockReturnValue(true);
@@ -241,6 +243,10 @@ describe('POST /api/auth/apple/callback', () => {
     });
     vi.mocked(verifyAppleIdToken).mockResolvedValue({
       success: true,
+      // The token nonce Apple echoed: the hash of the state's login nonce, so
+      // the callback's return-binding check passes by default. Tests override it
+      // to exercise a mismatch or a missing nonce.
+      nonce: deriveOidcNonce(TEST_LOGIN_NONCE),
       // @ts-expect-error - partial mock data
       userInfo: {
         providerId: 'apple-sub-123',
@@ -525,6 +531,7 @@ describe('POST /api/auth/apple/callback', () => {
     it('redirects with oauth_error when email is missing from token', async () => {
       vi.mocked(verifyAppleIdToken).mockResolvedValue({
         success: true,
+        nonce: deriveOidcNonce(TEST_LOGIN_NONCE),
         // @ts-expect-error - partial mock data
         userInfo: {
           providerId: 'apple-sub-123',
@@ -647,6 +654,7 @@ describe('POST /api/auth/apple/callback', () => {
     it('redirects to oauth_error and never links when email matches an existing account but is unverified', async () => {
       vi.mocked(verifyAppleIdToken).mockResolvedValue({
         success: true,
+        nonce: deriveOidcNonce(TEST_LOGIN_NONCE),
         // @ts-expect-error - partial mock data
         userInfo: {
           providerId: 'attacker-apple-sub',
@@ -1350,6 +1358,7 @@ describe('POST /api/auth/apple/callback', () => {
     it('appends inviteError=EMAIL_MISMATCH when Apple returns private-relay email mismatch', async () => {
       vi.mocked(verifyAppleIdToken).mockResolvedValueOnce({
         success: true,
+        nonce: deriveOidcNonce(TEST_LOGIN_NONCE),
         // @ts-expect-error - partial mock data
         userInfo: {
           providerId: 'apple-sub-123',
@@ -1439,6 +1448,7 @@ describe('POST /api/auth/apple/callback', () => {
       vi.mocked(captureAppleRefreshToken).mockResolvedValue('stored');
       vi.mocked(verifyAppleIdToken).mockResolvedValue({
         success: true,
+        nonce: deriveOidcNonce(TEST_LOGIN_NONCE),
         // @ts-expect-error - partial mock data
         userInfo: { providerId: 'apple-sub-123', email: 'test@example.com', emailVerified: true },
         audience: 'ai.pagespace.web',
@@ -1507,6 +1517,59 @@ describe('POST /api/auth/apple/callback', () => {
       await POST(webRequest({ code: 'apple-web-code' }));
 
       expect(captureAppleRefreshToken).not.toHaveBeenCalled();
+    });
+  });
+
+  // The return is tied to the sign-in that started it: the token must be the web
+  // Services ID's, and must carry the nonce this sign-in sent (the hash of its
+  // login nonce). Both are checked before any account work.
+  describe('return binding', () => {
+    it('given a web return, verifies the token against the web Services ID only', async () => {
+      await POST(createCallbackRequest({
+        id_token: 'valid-token',
+        state: createSignedState({ returnUrl: '/d', platform: 'web' }),
+      }));
+
+      expect(verifyAppleIdToken).toHaveBeenCalledWith('valid-token', {
+        audiences: ['com.example.app'],
+      });
+    });
+
+    it('given a token whose nonce does not match the sign-in, starts again and does no account work', async () => {
+      vi.mocked(verifyAppleIdToken).mockResolvedValue({
+        success: true,
+        nonce: deriveOidcNonce('a-different-login-nonce'),
+        // @ts-expect-error - partial mock data
+        userInfo: { providerId: 'apple-sub-123', email: 'test@example.com', emailVerified: true },
+      });
+
+      const response = await POST(createCallbackRequest({
+        id_token: 'valid-token',
+        state: createSignedState({ returnUrl: '/d', platform: 'web' }),
+      }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toContain('/auth/signin?error=apple_login_retry');
+      expect(appendSessionCookie).not.toHaveBeenCalled();
+      expect(authRepository.createUser).not.toHaveBeenCalled();
+      expect(sessionService.createSession).not.toHaveBeenCalled();
+    });
+
+    it('given a token with no nonce (a sign-in begun before this shipped), starts again', async () => {
+      vi.mocked(verifyAppleIdToken).mockResolvedValue({
+        success: true,
+        // @ts-expect-error - partial mock data
+        userInfo: { providerId: 'apple-sub-123', email: 'test@example.com', emailVerified: true },
+      });
+
+      const response = await POST(createCallbackRequest({
+        id_token: 'valid-token',
+        state: createSignedState({ returnUrl: '/d', platform: 'web' }),
+      }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toContain('/auth/signin?error=apple_login_retry');
+      expect(sessionService.createSession).not.toHaveBeenCalled();
     });
   });
 });

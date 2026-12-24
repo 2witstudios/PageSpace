@@ -19,7 +19,8 @@ import { desktopDeepLink } from '@/lib/auth/desktop-shell';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { getClientIP, isSafeReturnUrl } from '@/lib/auth';
 import { verifyOAuthState } from '@/lib/auth/oauth-state';
-import { appendWebSessionIfNonceValid, hasValidLoginNonce, usesWebSessionNonce } from '@/lib/auth/oauth-login-nonce';
+import { appendWebSessionIfNonceValid, hasValidLoginNonce, usesWebSessionNonce, deriveOidcNonce } from '@/lib/auth/oauth-login-nonce';
+import { secureCompare } from '@pagespace/lib/auth/secure-compare';
 import { isDesktopShellRequest, openInBrowserResponse } from '@/lib/auth/browser-only-signin';
 import { authRepository } from '@/lib/repositories/auth-repository';
 import { resolveOAuthAccount } from '@/lib/auth/oauth-account-resolver';
@@ -167,14 +168,44 @@ export async function POST(req: Request) {
       return NextResponse.redirect(new URL('/auth/signin?error=rate_limit', baseUrl), { status: 303 });
     }
 
-    // Verify the ID token with Apple
-    const verificationResult = await verifyAppleIdToken(idToken);
+    // Verify the ID token with Apple. This callback finishes web sign-ins only,
+    // so the token must be the web Services ID's — an id_token minted for the
+    // native client is not accepted here.
+    if (!process.env.APPLE_SERVICE_ID) {
+      loggers.auth.error('Apple callback missing APPLE_SERVICE_ID');
+      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
+    }
+    const verificationResult = await verifyAppleIdToken(idToken, {
+      audiences: [process.env.APPLE_SERVICE_ID],
+    });
 
     if (!verificationResult.success || !verificationResult.userInfo) {
       loggers.auth.error('Apple ID token verification failed', {
         error: verificationResult.error,
       });
       return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
+    }
+
+    // Tie the returned token to the sign-in that started it: Apple echoed the
+    // `nonce` this browser's sign-in sent (a hash of its login nonce), and it
+    // must match the hash of the login nonce in the signed state. Checked before
+    // any account work. A sign-in that began before this shipped carries no
+    // matching nonce and simply starts again.
+    const expectedOidcNonce = typeof verifiedState.nonce === 'string' && verifiedState.nonce.length > 0
+      ? deriveOidcNonce(verifiedState.nonce)
+      : null;
+    if (
+      !expectedOidcNonce ||
+      !verificationResult.nonce ||
+      !secureCompare(verificationResult.nonce, expectedOidcNonce)
+    ) {
+      loggers.auth.warn('Apple sign-in return did not match the sign-in that started it', { provider: 'apple' });
+      auditRequest(req, {
+        eventType: 'auth.login.failure',
+        riskScore: 0.1,
+        details: { reason: 'login_retry', provider: 'apple' },
+      });
+      return NextResponse.redirect(signinRetryUrl(baseUrl, verifiedState), { status: 303 });
     }
 
     const { providerId: appleId, email, emailVerified } = verificationResult.userInfo;

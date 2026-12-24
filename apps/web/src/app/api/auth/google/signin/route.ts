@@ -8,7 +8,7 @@ import { createSignedState } from '@pagespace/lib/integrations/oauth/oauth-state
 import { getClientIP, isSafeReturnUrl } from '@/lib/auth';
 import { INVITE_TOKEN_MAX_LENGTH } from '@/lib/auth/oauth-state';
 import { DESKTOP_SHELLS } from '@/lib/auth/desktop-shell';
-import { createLoginNonce, appendLoginNonceCookie, usesWebSessionNonce } from '@/lib/auth/oauth-login-nonce';
+import { createLoginNonce, appendLoginNonceCookie, usesWebSessionNonce, deriveOidcNonce } from '@/lib/auth/oauth-login-nonce';
 import { generatePKCE } from '@pagespace/lib/auth/pkce';
 
 // Length bounds must match verifyOAuthState's oauthStateDataSchema — otherwise
@@ -84,10 +84,22 @@ export async function POST(req: Request) {
       );
     }
 
-    // Only browser sign-ins set a web session, so only they carry the
-    // browser-binding nonce. Desktop/iOS hand off via a one-time exchange code
-    // and get neither the nonce in the state nor the cookie.
     const platformValue = platform || 'web';
+
+    // The iOS app signs in natively (/api/auth/google/native); nothing shipped
+    // drives this web flow with 'ios'. Refuse it here with a clear message
+    // rather than sending the person to Google and failing the return.
+    if (platformValue === 'ios') {
+      loggers.auth.warn('Google sign-in refused for a native platform', { platform: platformValue });
+      return Response.json(
+        { error: 'Sign in with Google is not available in this app.' },
+        { status: 400 }
+      );
+    }
+
+    // Only browser sign-ins set a web session, so only they carry the
+    // browser-binding nonce. Desktop hands off via a one-time exchange code and
+    // gets neither the nonce in the state nor the cookie.
     const loginNonce = usesWebSessionNonce(platformValue) ? createLoginNonce() : null;
 
     // Create signed state with HMAC-SHA256 + timestamp for tamper protection and expiration.
@@ -116,6 +128,10 @@ export async function POST(req: Request) {
       access_type: 'offline',
       prompt: 'consent',
       state: stateParam,
+      // Browser sign-ins carry a login nonce; send Google a hash of it. Google
+      // echoes it in the ID token, and the callback requires it to match before
+      // completing — tying the returned token to the sign-in that started it.
+      ...(loginNonce && { nonce: deriveOidcNonce(loginNonce) }),
       ...(pkce && {
         code_challenge: pkce.codeChallenge,
         code_challenge_method: pkce.codeChallengeMethod,

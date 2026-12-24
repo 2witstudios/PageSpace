@@ -12,7 +12,7 @@
  *   each nonce is single-use and lives NONCE_TTL_MS.
  */
 import { serialize, parse } from 'cookie';
-import { randomBytes } from 'crypto';
+import { randomBytes, createHash } from 'crypto';
 import { secureCompare } from '@pagespace/lib/auth/secure-compare';
 import { appendSessionCookie, createDeviceTokenHandoffCookie } from './cookie-config';
 
@@ -61,6 +61,20 @@ function cookieName(provider: OAuthLoginProvider): string {
 
 export function createLoginNonce(): string {
   return randomBytes(32).toString('base64url');
+}
+
+/**
+ * The OIDC `nonce` to send a provider: a hash of this sign-in's login nonce, not
+ * the login nonce itself. The provider echoes it back in the ID token, and the
+ * callback requires it to equal the hash of the login nonce carried in the
+ * signed state — tying the returned token to the sign-in that started it.
+ *
+ * It is the hash, never the login nonce, that travels to the provider and lands
+ * in the ID token: the login nonce stays the browser-cookie secret, so a leaked
+ * ID token does not reveal it.
+ */
+export function deriveOidcNonce(loginNonce: string): string {
+  return createHash('sha256').update(loginNonce).digest('base64url');
 }
 
 function readRing(req: Request, provider: OAuthLoginProvider): NonceEntry[] {

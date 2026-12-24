@@ -52,6 +52,7 @@ import { POST, GET } from '../route';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { checkDistributedRateLimit } from '@pagespace/lib/security/distributed-rate-limit';
 import { getClientIP, isSafeReturnUrl } from '@/lib/auth';
+import { deriveOidcNonce } from '@/lib/auth/oauth-login-nonce';
 
 const createPostRequest = (
   payload: Record<string, unknown>,
@@ -160,6 +161,16 @@ describe('/api/auth/google/signin', () => {
         const response = await POST(request);
 
         expect(response.status).toBe(200);
+      });
+
+      it('refuses ios with a clear message and mints no Google URL', async () => {
+        const request = createPostRequest({ platform: 'ios' });
+        const response = await POST(request);
+        const body = await response.json();
+
+        expect(response.status).toBe(400);
+        expect(body.error).toBe('Sign in with Google is not available in this app.');
+        expect(body.url).toBeUndefined();
       });
 
       it('accepts valid optional fields', async () => {
@@ -444,6 +455,34 @@ describe('/api/auth/google/signin', () => {
         const stateParam = new URL(body.url).searchParams.get('state')!;
         const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
         expect(decoded.data.nonce).toBe(cookieNonce);
+      });
+
+      it('sends Google a hash of the login nonce as the OIDC nonce, not the login nonce itself', async () => {
+        const response = await POST(createPostRequest({ returnUrl: '/d', platform: 'web' }));
+        const body = await response.json();
+
+        const nonceCookie = response.headers
+          .getSetCookie()
+          .find((c) => c.startsWith('oauth_login_nonce_google='));
+        const eq = nonceCookie!.indexOf('=');
+        const semi = nonceCookie!.indexOf(';');
+        const ring = JSON.parse(
+          decodeURIComponent(nonceCookie!.slice(eq + 1, semi)),
+        ) as Array<{ n: string }>;
+        const loginNonce = ring[0].n;
+
+        const oidcNonce = new URL(body.url).searchParams.get('nonce');
+        expect(oidcNonce).toBe(deriveOidcNonce(loginNonce));
+        expect(oidcNonce).not.toBe(loginNonce);
+      });
+
+      it('sends no OIDC nonce for a desktop sign-in', async () => {
+        const response = await POST(
+          createPostRequest({ returnUrl: '/d', platform: 'desktop', deviceId: 'd1', deviceName: 'Mac' }),
+        );
+        const body = await response.json();
+
+        expect(new URL(body.url).searchParams.get('nonce')).toBeNull();
       });
 
       it('sets no nonce cookie and embeds no nonce for a desktop sign-in', async () => {
