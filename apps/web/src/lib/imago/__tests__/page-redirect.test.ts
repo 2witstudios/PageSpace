@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { pageRedirect, REAUTHENTICATE_PATH, servesClassicPages, type PageRequest } from '../page-redirect';
+import { pageRedirect, REAUTHENTICATE_PATH, type PageRequest } from '../page-redirect';
 
 const request = (overrides: Partial<PageRequest> = {}): PageRequest => ({
   pathname: '/dashboard',
   search: '',
   method: 'GET',
   signsInHere: false,
-  servesClassic: false,
   ...overrides,
 });
 
@@ -44,19 +43,7 @@ describe('pageRedirect', () => {
     ['it is a POST', { method: 'POST' }],
     ['sign-in renders in place there', { signsInHere: true }],
     ['sign-in renders in place on a step-up link', { signsInHere: true, search: '?reauthenticate=1' }],
-    ['classic\'s own pages are being tested', { servesClassic: true }],
-    ['classic\'s own settings are being tested', { servesClassic: true, pathname: '/settings/plan' }],
   ])('given %s, should serve it where it is', (_name, overrides) => {
     expect(pageRedirect(request(overrides))).toBeNull();
-  });
-
-  it('given classic\'s pages are being tested, should still move /imago', () => {
-    expect(pageRedirect(request({ servesClassic: true, pathname: '/imago/drive1' }))?.location).toBe('/d/drive1');
-  });
-});
-
-describe('servesClassicPages', () => {
-  it.each([[undefined, false], ['', false], ['false', false], ['1', false], ['true', true]])('given %s, should be %s', (value, expected) => {
-    expect(servesClassicPages({ E2E_SERVE_CLASSIC: value })).toBe(expected);
   });
 });

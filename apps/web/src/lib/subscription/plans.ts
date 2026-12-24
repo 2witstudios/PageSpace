@@ -317,20 +317,6 @@ export function getPersonalPlans(): PlanDefinition[] {
   return personalTiers().map(tier => PLANS[tier]);
 }
 
-export function getTierFromPriceId(priceId: string): SubscriptionTier | null {
-  for (const tier of PLAN_ORDER) {
-    if (PLANS[tier].stripePriceId === priceId) {
-      return tier;
-    }
-  }
-  return null;
-}
-
-export function getPlanFromPriceId(priceId: string): PlanDefinition | null {
-  const tier = getTierFromPriceId(priceId);
-  return tier ? PLANS[tier] : null;
-}
-
 /**
  * SEAT-2 P1 fix (independent review, allowlist inversion — Vision principle 6,
  * "fail closed, deny by default"): whether `priceId` is a price a LONE user

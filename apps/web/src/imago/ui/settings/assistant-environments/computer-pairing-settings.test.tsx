@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import ConnectComputerPage from '../page';
+import { ComputerPairingSettings } from './computer-pairing-settings';
 
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),
@@ -12,12 +12,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchJSON: mocks.fetchJSON, post: mocks.post }));
 
 function renderPage() {
-  return render(<SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}><ConnectComputerPage /></SWRConfig>);
+  return render(<SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}><ComputerPairingSettings /></SWRConfig>);
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
-  window.history.replaceState(null, '', '/settings/local-envs/connect?drive=project-drive');
+  window.history.replaceState(null, '', '/account/local-envs/connect?drive=project-drive');
   mocks.fetchJSON.mockResolvedValue([
     { id: 'project-drive', name: 'Project', isTrashed: false, isOwned: true },
     { id: 'other-drive', name: 'Other drive', isTrashed: false, isOwned: false, role: 'MEMBER' },
@@ -25,6 +25,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -127,18 +128,18 @@ describe('Connect this computer', () => {
     await act(() => vi.advanceTimersByTimeAsync(20_000));
     expect(screen.getByRole('alert').textContent).toContain('Try again or copy the pairing page address');
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Pairing page address for your system browser' }).value)
-      .toBe(`${window.location.origin}/settings/local-envs/connect?drive=project-drive`);
+      .toBe(`${window.location.origin}/account/local-envs/connect?drive=project-drive`);
 
     openSetup.mockResolvedValueOnce(true);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Open in system browser' })));
     expect(screen.getByRole('status').textContent).toContain('Continue pairing in your browser');
-    expect(openSetup).toHaveBeenLastCalledWith('project-drive');
+    expect(openSetup).toHaveBeenLastCalledWith('project-drive', 'imago');
     expect(mocks.post).not.toHaveBeenCalled();
   });
 
   test('LEN-5: reviews a device code naming the computer, the drive and what will be possible on it, and Allow is ONE click with no passkey', async () => {
     const userCode = 'ABCD-EFGH';
-    window.history.replaceState(null, '', `/settings/local-envs/connect/${userCode}`);
+    window.history.replaceState(null, '', `/account/local-envs/connect/${userCode}`);
     mocks.post.mockResolvedValueOnce({ machineName: 'My Mac', driveId: 'project-drive', driveName: 'Project', accessLevel: 'ask_me' })
       .mockResolvedValueOnce({ status: 'approved' });
     renderPage();
@@ -165,7 +166,7 @@ describe('Connect this computer', () => {
   });
 
   test('the approval page says "local environment" only when the request came from an older Desktop build that named no level', async () => {
-    window.history.replaceState(null, '', '/settings/local-envs/connect/ABCD-EFGH');
+    window.history.replaceState(null, '', '/account/local-envs/connect/ABCD-EFGH');
     mocks.post.mockResolvedValueOnce({ machineName: 'My Mac', driveId: 'project-drive', driveName: 'Project' });
     renderPage();
     expect((await screen.findAllByText('My Mac')).length).toBeGreaterThan(0);

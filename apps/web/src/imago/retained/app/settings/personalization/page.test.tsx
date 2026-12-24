@@ -174,6 +174,21 @@ describe('PersonalizationSettingsPage (/account/personalization)', () => {
     });
   });
 
+  test('a toggle that cannot be saved goes back, and a second click while it saves sends nothing', async () => {
+    let refuse: (error: Error) => void = () => undefined;
+    patchMock.mockClear();
+    patchMock.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    respondWith(populated);
+    await renderPage();
+    const sw = screen.getByRole('switch', { name: 'Use personalization in AI' });
+    fireEvent.click(sw);
+    fireEvent.click(sw);
+    expect(patchMock).toHaveBeenCalledTimes(1);
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    await act(async () => refuse(new Error('offline')));
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+  });
+
   test('a disabled personalization renders the switch unchecked and the pages dimmed', async () => {
     respondWith({ ...populated, enabled: false });
     await renderPage();

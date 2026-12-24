@@ -1,5 +1,7 @@
 # Universal Commands — UX Specification (Phase 0)
 
+> The `(classic)` files named here were deleted in IMX-4.3. Their screens are in `apps/web/src/imago/retained/app/`.
+
 **Status:** Locked behavior contract. Every UI phase (picker, settings, transcripts, execution) builds against this document; acceptance criteria below become test specs.
 
 **Feature summary:** Users register pages as slash commands. Typing `/` at the start of a message in any AI input opens a command picker; selecting a command inserts an inline chip that, on send, injects the command's entry page into AI context. Commands implement the [Agent Skills open standard](https://agentskills.io): the command's **entry page is the SKILL.md** (injected on use) and its **direct children are discoverable resources** the AI reads on demand.

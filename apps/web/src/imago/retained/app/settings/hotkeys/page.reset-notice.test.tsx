@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Keyboard Shortcuts settings page — the reset notice.
  *
@@ -17,8 +18,8 @@
  *  - a failure *after* them is not reported, because the dismiss succeeded.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
 
 const { mockMutate, mockDelete, mockFetch, mockSave, mockSWRState, mockToast } = vi.hoisted(() => ({
   mockMutate: vi.fn(),
@@ -33,11 +34,10 @@ const { mockMutate, mockDelete, mockFetch, mockSave, mockSWRState, mockToast } =
   mockToast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn() }) }));
 vi.mock('sonner', () => ({ toast: mockToast }));
-vi.mock('@/hooks/useHotkeyPreferences', async (importOriginal) => {
+vi.mock('@/imago/retained/hooks/useHotkeyPreferences', async (importOriginal) => {
   // `unusablePreferences` is the real thing — it is the subject here.
-  const actual = await importOriginal<typeof import('@/hooks/useHotkeyPreferences')>();
+  const actual = await importOriginal<typeof import('@/imago/retained/hooks/useHotkeyPreferences')>();
   return {
     ...actual,
     useHotkeyPreferences: () => ({
@@ -56,7 +56,7 @@ vi.mock('@/hooks/useHotkeyPreferences', async (importOriginal) => {
   };
 });
 
-import HotkeysSettingsPage from '../page';
+import HotkeysSettingsPage from './page';
 
 /** Set what the server holds, for both the rendered payload and a fresh read. */
 function serverHolds(preferences: { hotkeyId: string; binding: string }[]) {
@@ -87,6 +87,7 @@ async function clickDismiss() {
 }
 
 describe('HotkeysSettingsPage reset notice', () => {
+  afterEach(cleanup);
   beforeEach(() => {
     vi.clearAllMocks();
     mockSWRState.revalidationFails = false;
@@ -172,7 +173,7 @@ describe('HotkeysSettingsPage reset notice', () => {
     const { rerender } = renderPage([{ hotkeyId: 'pages.quick-create', binding: 'Alt+Π' }]);
 
     await act(async () => {
-      screen.getAllByRole('button', { name: 'Alt+N' })[0].click();
+      screen.getByRole('button', { name: 'Change shortcut for Quick Create Page' }).click();
     });
     await act(async () => {
       window.dispatchEvent(
