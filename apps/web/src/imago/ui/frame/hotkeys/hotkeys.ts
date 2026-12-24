@@ -31,13 +31,15 @@ export const isTypingTarget = (target: EventTarget | null): boolean =>
 export type TabHotkey =
   | { readonly kind: 'step'; readonly step: 1 | -1 }
   | { readonly kind: 'go'; readonly index: number }
-  | { readonly kind: 'close' };
+  | { readonly kind: 'close' }
+  | { readonly kind: 'new' };
 
 const GO_TO = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 /**
  * Classic's tab keys (TabBar.tsx): Ctrl-Tab / Ctrl-Shift-Tab step through the tabs and ⌘1–⌘9 go to
- * one, in a field too (they type nothing); ⌘W closes the active tab, but not while typing.
+ * one, in a field too (they type nothing). ⌘W closes the active tab and Alt-T opens a new one, but not
+ * while typing (Alt-T types a † on a Mac).
  */
 export const tabHotkeyOf = (event: HotkeyEvent, typing: boolean, bindingOf: BindingOf = getEffectiveBinding): TabHotkey | null => {
   if (firesHotkey('tabs.cycle-next', event, bindingOf)) return { kind: 'step', step: 1 };
@@ -45,5 +47,6 @@ export const tabHotkeyOf = (event: HotkeyEvent, typing: boolean, bindingOf: Bind
   const go = GO_TO.find((n) => firesHotkey(`tabs.go-to-${n}`, event, bindingOf));
   if (go !== undefined) return { kind: 'go', index: go - 1 };
   if (!typing && firesHotkey('tabs.close', event, bindingOf)) return { kind: 'close' };
+  if (!typing && firesHotkey('tabs.new', event, bindingOf)) return { kind: 'new' };
   return null;
 };

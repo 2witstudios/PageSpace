@@ -63,14 +63,15 @@ describe('tabHotkeyOf()', () => {
 
   test('classic’s tab keys', () => {
     assert({
-      given: 'Ctrl-Tab, Ctrl-Shift-Tab, ⌘1, ⌘9 and ⌘W outside a field',
-      should: 'step to the next and previous tab, go to the first and ninth, and close the active one',
+      given: 'Ctrl-Tab, Ctrl-Shift-Tab, ⌘1, ⌘9, ⌘W and Alt-T (a † on a Mac) outside a field',
+      should: 'step to the next and previous tab, go to the first and ninth, close the active one, and open a new one',
       actual: [
         tabHotkeyOf(key({ key: 'Tab', code: 'Tab', ctrlKey: true }), false, mac),
         tabHotkeyOf(key({ key: 'Tab', code: 'Tab', ctrlKey: true, shiftKey: true }), false, mac),
         tabHotkeyOf(key({ key: '1', code: 'Digit1', metaKey: true }), false, mac),
         tabHotkeyOf(key({ key: '9', code: 'Digit9', metaKey: true }), false, mac),
         tabHotkeyOf(key({ key: 'w', code: 'KeyW', metaKey: true }), false, mac),
+        tabHotkeyOf(key({ key: '†', code: 'KeyT', altKey: true }), false, mac),
       ],
       expected: [
         { kind: 'step', step: 1 },
@@ -78,20 +79,22 @@ describe('tabHotkeyOf()', () => {
         { kind: 'go', index: 0 },
         { kind: 'go', index: 8 },
         { kind: 'close' },
+        { kind: 'new' },
       ],
     });
   });
 
   test('in a text field', () => {
     assert({
-      given: '⌘W and Ctrl-Tab while typing, and a plain W',
-      should: 'leave ⌘W to the field (as classic does) but still step tabs; a plain key is nothing',
+      given: '⌘W, Alt-T and Ctrl-Tab while typing, and a plain W',
+      should: 'leave ⌘W and Alt-T to the field (as classic does) but still step tabs; a plain key is nothing',
       actual: [
         tabHotkeyOf(key({ key: 'w', code: 'KeyW', metaKey: true }), true, mac),
+        tabHotkeyOf(key({ key: '†', code: 'KeyT', altKey: true }), true, mac),
         tabHotkeyOf(key({ key: 'Tab', code: 'Tab', ctrlKey: true }), true, mac),
         tabHotkeyOf(key({ key: 'w', code: 'KeyW' }), false, mac),
       ],
-      expected: [null, { kind: 'step', step: 1 }, null],
+      expected: [null, null, { kind: 'step', step: 1 }, null],
     });
   });
 });
