@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { environmentIdSchema } from '../services/sandbox/environment-directory';
 import { driveEnvNameSchema, MAX_DRIVE_ENV_NAME_LENGTH } from './env-contract';
 
 /**
@@ -11,13 +12,13 @@ import { driveEnvNameSchema, MAX_DRIVE_ENV_NAME_LENGTH } from './env-contract';
  * `POST` on the same route, and the SERVER writes the outcome onto the tool
  * call. No client-sent tool result is ever accepted for these tools.
  *
- * To add another change (e.g. moving a session to a different environment):
- * add its tool name here, its `tool()` in `environment-change-tools.ts` and its
+ * To add another change: add its tool name here, its `tool()` in `environment-change-tools.ts` and its
  * handler in `lib/drive-envs/environment-changes.ts`. The card, the route and
  * the single-use rule are shared.
  */
 export const CREATE_ENVIRONMENT_TOOL_NAME = 'create_environment';
-export const ENVIRONMENT_CHANGE_TOOL_NAMES = [CREATE_ENVIRONMENT_TOOL_NAME] as const;
+export const SWITCH_ENVIRONMENT_TOOL_NAME = 'switch_environment';
+export const ENVIRONMENT_CHANGE_TOOL_NAMES = [CREATE_ENVIRONMENT_TOOL_NAME, SWITCH_ENVIRONMENT_TOOL_NAME] as const;
 export type EnvironmentChangeToolName = (typeof ENVIRONMENT_CHANGE_TOOL_NAMES)[number];
 
 export function isEnvironmentChangeToolName(name: string): name is EnvironmentChangeToolName {
@@ -31,12 +32,21 @@ export const createEnvironmentInputSchema = z
   })
   .strict();
 
+export const switchEnvironmentInputSchema = z
+  .object({
+    environmentId: environmentIdSchema.describe('The environment to move this conversation to: an id copied exactly from reachableEnvironments or list_environments.'),
+  })
+  .strict();
+
 /** What the card shows, written by the server from the stored tool call and the database, never by the assistant. */
 export interface EnvironmentChangeView {
   readonly title: string;
   /** The environment and its drive: what an Allow is bound to. */
   readonly name: string;
-  readonly driveId: string;
+  /** Null only when blocked: an environment out of reach is not described. */
+  readonly driveId: string | null;
+  /** The existing environment a switch goes to. A name can be reused, so an Allow is bound to the id as well. */
+  readonly environmentId?: string;
   /** Null when the person may not make this change there, so the drive is not named. */
   readonly driveName: string | null;
   /** What allowing costs or changes, in one sentence. */
@@ -52,7 +62,7 @@ export const environmentChangeClickSchema = z.discriminatedUnion('decision', [
     .object({
       decision: z.literal('allow'),
       conversationId: z.string().min(1).max(128),
-      shown: z.object({ name: z.string().min(1).max(1_024), driveId: z.string().min(1).max(128) }).strict(),
+      shown: z.object({ name: z.string().min(1).max(1_024), driveId: z.string().min(1).max(128), environmentId: z.string().min(1).max(128).optional() }).strict(),
     })
     .strict(),
 ]);
@@ -63,6 +73,8 @@ export const environmentChangeOutcomeSchema = z.discriminatedUnion('outcome', [
   z.object({
     outcome: z.literal('allowed'),
     environment: z.object({ id: z.string(), label: z.string(), substrate: z.enum(['sprite', 'local']), driveId: z.string() }),
+    /** The workspace a switch moved the conversation to, so an open pane can follow it. */
+    workspaceId: z.string().optional(),
     message: z.string(),
   }),
   z.object({ outcome: z.literal('denied'), message: z.string() }),
