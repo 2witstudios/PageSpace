@@ -41,10 +41,8 @@ describe('mayRecordReplay', () => {
     expect(mayRecordReplay()).toBe(false);
   });
 
-  it('given analytics allowed, then withdrawn, should follow the choice', () => {
+  it('given analytics allowed, should still be no: recording is switched off for everyone', () => {
     useConsentStore.getState().acceptAll();
-    expect(mayRecordReplay()).toBe(true);
-    useConsentStore.getState().rejectNonEssential();
     expect(mayRecordReplay()).toBe(false);
   });
 
