@@ -163,7 +163,7 @@ function DrawerPanel({ stage, driveId, drive, list, open }: PhoneDrawerProps & {
 
 /**
  * The phone's left drawer, bound to the store's open state and the URL: any navigation (a new
- * path, or a Console pick that rewrites the query) closes it, as the narrow pane sheet does.
+ * path, or a Console pick that rewrites the query) closes it.
  */
 export function PhoneDrawer(props: PhoneDrawerProps) {
   const open = useUiState(selectOpen);

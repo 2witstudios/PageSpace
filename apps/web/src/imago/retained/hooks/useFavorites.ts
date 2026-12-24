@@ -102,9 +102,8 @@ export const useFavorites = create<FavoritesState>()(
 
       addFavorite: async (id: string, itemType: 'page' | 'drive' = 'page') => {
         const sameSession = sessionGuard();
-        // Snapshot the lookup Sets so we can roll back if the server can't be reached
-        const prevPageIds = new Set(get().pageIds);
-        const prevDriveIds = new Set(get().driveIds);
+        // For taking it back if the server can't be reached: a star that was there already stays.
+        const wasFavorite = get().isFavorite(id, itemType);
 
         // Optimistic update using functional set to prevent race conditions
         if (itemType === 'page') {
@@ -137,8 +136,12 @@ export const useFavorites = create<FavoritesState>()(
             }
             throw error;
           }
-          // Couldn't reach the server to confirm — roll back the optimistic update
-          if (sameSession()) set({ pageIds: prevPageIds, driveIds: prevDriveIds });
+          // Couldn't reach the server to confirm — take back this one only: others can have changed meanwhile
+          if (sameSession() && !wasFavorite) set(state => {
+            const ids = new Set(itemType === 'page' ? state.pageIds : state.driveIds);
+            ids.delete(id);
+            return itemType === 'page' ? { pageIds: ids } : { driveIds: ids };
+          });
           throw error;
         }
       },

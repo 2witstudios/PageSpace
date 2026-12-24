@@ -1,0 +1,1 @@
+ALTER TABLE "ai_stream_sessions" ADD COLUMN "answered_message_id" text;

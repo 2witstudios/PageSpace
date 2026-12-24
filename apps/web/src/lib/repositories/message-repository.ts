@@ -48,6 +48,7 @@ import { ContentBlockedError } from '@pagespace/lib/content-safety/policy';
 import type { UIMessage } from 'ai';
 import { db } from '@pagespace/db/db';
 import { eq, and, ne, lt, gte, asc, desc, sql } from '@pagespace/db/operators';
+import { aiStreamSessions } from '@pagespace/db/schema/ai-streams';
 import { users } from '@pagespace/db/schema/auth';
 import { userProfiles } from '@pagespace/db/schema/members';
 import { authorDisplayName, messageAuthorsById } from './message-authors';
@@ -1428,6 +1429,34 @@ export const messageRepository = {
     const target = await resolveRegenerateTarget(db, args);
     if (target.outcome !== 'ok') return [];
     return target.later.filter((row) => row.role === 'assistant' && row.status === 'streaming').map((row) => row.id);
+  },
+
+  /**
+   * The active replies to one user message, oldest first, by the message each generation recorded
+   * that it answers. Each comes with its stream's timestamps, which say whether a reply that is
+   * still being written is alive.
+   */
+  async repliesTo(args: { conversationId: string; userMessageId: string }) {
+    return db
+      .select({
+        id: messages.id,
+        status: messages.status,
+        createdAt: messages.createdAt,
+        content: messages.content,
+        toolCalls: messages.toolCalls,
+        startedAt: aiStreamSessions.startedAt,
+        lastHeartbeatAt: aiStreamSessions.lastHeartbeatAt,
+      })
+      .from(aiStreamSessions)
+      .innerJoin(messages, eq(messages.id, aiStreamSessions.messageId))
+      .where(and(
+        eq(aiStreamSessions.conversationId, args.conversationId),
+        eq(aiStreamSessions.answeredMessageId, args.userMessageId),
+        eq(messages.conversationId, args.conversationId),
+        eq(messages.role, 'assistant'),
+        eq(messages.isActive, true),
+      ))
+      .orderBy(asc(messages.createdAt), asc(messages.id));
   },
 
   /**

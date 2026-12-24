@@ -121,6 +121,7 @@ vi.mock('@/lib/workflows/calendar-trigger-helpers', () => ({
   createCalendarTriggerWorkflow: vi.fn().mockResolvedValue({ workflowId: 'wf-1', triggerId: 'trg-1' }),
   upsertCalendarTriggerWorkflowInTx: vi.fn().mockResolvedValue({ workflowId: 'wf-1', triggerId: 'trg-1' }),
   removeCalendarTrigger: vi.fn().mockResolvedValue(undefined),
+  resyncCalendarTriggerTimings: vi.fn().mockResolvedValue(undefined),
   validateCalendarAgentTrigger: vi.fn().mockResolvedValue({ agentPageId: 'agent-1' }),
 }));
 
@@ -190,7 +191,7 @@ import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { getAllMemberUserIdsForEvent } from '@pagespace/lib/services/calendar-event-drive-service';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
-import { upsertCalendarTriggerWorkflowInTx } from '@/lib/workflows/calendar-trigger-helpers';
+import { resyncCalendarTriggerTimings, upsertCalendarTriggerWorkflowInTx } from '@/lib/workflows/calendar-trigger-helpers';
 import type { ToolExecutionContext } from '../../core/types';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -1154,67 +1155,37 @@ describe('calendar-write-tools', () => {
       });
     });
 
-    it('syncs trigger triggerAt when updating startAt on trigger-linked event', async () => {
-      const triggerMeta = { isTrigger: true, triggerType: 'agent_execution', triggerId: 'trg-1' };
-      const existingEvent = createMockEvent({
-        createdById: 'user-123',
-        metadata: triggerMeta,
-        startAt: new Date('2024-01-15T10:00:00Z'),
-        endAt: new Date('2024-01-15T12:00:00Z'),
-      });
-      mockDb.query.calendarEvents.findFirst = vi.fn().mockResolvedValue(existingEvent);
-
-      // Track update calls: first = event update, second = trigger sync
-      const triggerSyncSetSpy = vi.fn();
-      let updateIdx = 0;
-      (mockDb.update as ReturnType<typeof vi.fn>).mockImplementation(() => {
-        updateIdx++;
-        if (updateIdx === 1) {
-          // Event update returns updated event with trigger metadata
-          return {
-            set: vi.fn().mockReturnValue({
-              where: vi.fn().mockReturnValue({
-                returning: vi.fn().mockResolvedValue([{
-                  ...existingEvent,
-                  startAt: new Date('2024-01-15T10:30:00Z'),
-                  metadata: triggerMeta,
-                }]),
-              }),
-            }),
-          };
-        }
-        // Trigger sync
-        return {
-          set: triggerSyncSetSpy.mockReturnValue({
-            where: vi.fn().mockResolvedValue(undefined),
-          }),
-        };
-      });
-
-      // Attendees for broadcast
-      (mockDb.select as ReturnType<typeof vi.fn>).mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue([{ userId: 'user-123' }]),
+    it.each([
+      { change: 'a new start', input: { startAt: '2024-01-15T10:30:00Z' }, start: '2024-01-15T10:30:00Z', rule: { frequency: 'DAILY', interval: 1 } },
+      { change: 'a new repeat rule', input: { recurrence: { frequency: 'WEEKLY', interval: 1 } }, start: '2024-01-15T10:00:00Z', rule: { frequency: 'WEEKLY', interval: 1 } },
+      { change: 'the repeat rule removed', input: { recurrence: null }, start: '2024-01-15T10:00:00Z', rule: null },
+      { change: 'only a new title', input: { title: 'Standup' }, start: null, rule: null },
+    ] as const)('given $change and no agentTrigger, should move the waiting runs only when the times change', async ({ input, start, rule }) => {
+      const event = {
+        ...createMockEvent({
+          createdById: 'user-123',
+          startAt: new Date('2024-01-15T10:00:00Z'),
+          endAt: new Date('2024-01-15T12:00:00Z'),
         }),
+        recurrenceRule: { frequency: 'DAILY', interval: 1 },
+        recurrenceExceptions: ['2024-01-17'],
+      };
+      mockDb.query.calendarEvents.findFirst = vi.fn().mockResolvedValue(event);
+      (mockDb.update as ReturnType<typeof vi.fn>).mockReturnValue({
+        set: vi.fn((values: object) => ({
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ ...event, ...values }]) }),
+        })),
       });
-
-      const input = { eventId: 'event-1', startAt: '2024-01-15T10:30:00Z' };
-
-      const result = await calendarWriteTools.update_calendar_event.execute!(
-        input,
-        createAuthContext()
-      );
-
-      assert({
-        given: 'startAt change on trigger-linked event',
-        should: 'return success',
-        actual: (result as { success: boolean }).success,
-        expected: true,
+      (mockDb.select as ReturnType<typeof vi.fn>).mockReturnValue({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ userId: 'user-123' }]) }),
       });
+      vi.mocked(resyncCalendarTriggerTimings).mockClear();
 
-      // Verify trigger sync happened
-      expect(triggerSyncSetSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ triggerAt: expect.any(Date) })
+      const result = await calendarWriteTools.update_calendar_event.execute!({ eventId: 'event-1', ...input }, createAuthContext());
+
+      expect((result as { success: boolean }).success).toBe(true);
+      expect(vi.mocked(resyncCalendarTriggerTimings).mock.calls.map((call) => call.slice(1))).toEqual(
+        start === null ? [] : [['event-1', new Date(start), rule, ['2024-01-17']]],
       );
     });
 

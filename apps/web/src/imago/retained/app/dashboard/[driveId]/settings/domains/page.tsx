@@ -661,6 +661,8 @@ function UploadableImageSettingCard({
             placeholder="https://…"
             aria-invalid={urlError !== null}
             aria-describedby={urlError === null ? undefined : errorId}
+            // The save puts the saved address here: anything typed meanwhile would be lost.
+            disabled={isSaving}
           />
           {urlError !== null && (
             <p id={errorId} role="alert" className="text-xs text-destructive">

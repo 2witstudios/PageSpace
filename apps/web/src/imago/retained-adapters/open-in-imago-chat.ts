@@ -1,9 +1,8 @@
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { useRetainedChatSelection, type RetainedChatSelection } from './session-selection';
 
-/** Closes the narrow pane sheet and the phone drawer: a change that keeps the address closes neither. */
+/** Closes the phone drawer: a change that keeps the address would not. */
 export function uncoverStage(): void {
-  dispatch(transactions.closePaneSheet, undefined);
   dispatch(transactions.closePhoneDrawer, undefined);
 }
 

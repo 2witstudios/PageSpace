@@ -1001,6 +1001,7 @@ describe('POST /api/ai/chat — lifecycle handoff', () => {
         channelId: 'page-1',
         conversationId: CONV_ID,
         userId: 'user-1',
+        answeredMessageId: 'msg_1',
         displayName: 'Profile User',
         browserSessionId: 'session-7',
         // Persisted on the row so an abort landing on ANY instance can resolve the streamId it was

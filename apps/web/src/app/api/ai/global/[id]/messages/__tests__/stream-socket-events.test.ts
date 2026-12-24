@@ -745,6 +745,7 @@ describe('POST /api/ai/global/[id]/messages — lifecycle handoff', () => {
         channelId: 'user:user-1:global',
         conversationId: 'conv-1',
         userId: 'user-1',
+        answeredMessageId: 'msg_1',
         displayName: 'Display User',
         browserSessionId: 'session-y',
         // Persisted on the row so an abort landing on ANY instance can resolve the streamId it was

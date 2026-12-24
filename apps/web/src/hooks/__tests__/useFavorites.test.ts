@@ -436,6 +436,25 @@ describe.each([['classic', useFavorites], ['Imago', useRetainedFavorites]])('%s 
     expect(store.getState().favorites).toEqual([kept, added]);
   });
 
+  it('should take back only the failed ones when two are added while offline', async () => {
+    vi.mocked(post).mockRejectedValue(new Error('offline'));
+    vi.mocked(fetchWithAuth).mockRejectedValue(new Error('offline'));
+
+    await Promise.allSettled([store.getState().addFavorite('page-2', 'page'), store.getState().addFavorite('page-3', 'page'), store.getState().addFavorite('drive-2', 'drive')]);
+
+    expect([...store.getState().pageIds]).toEqual(['page-123']);
+    expect([...store.getState().driveIds]).toEqual([]);
+  });
+
+  it('should keep a star that was already there when adding it again fails', async () => {
+    vi.mocked(post).mockRejectedValue(new Error('offline'));
+    vi.mocked(fetchWithAuth).mockRejectedValue(new Error('offline'));
+
+    await expect(store.getState().addFavorite('page-123', 'page')).rejects.toThrow('offline');
+
+    expect([...store.getState().pageIds]).toEqual(['page-123']);
+  });
+
   it('should answer everyone who asks during a read with that one read', async () => {
     const { reading, finish } = slowRead();
     const second = store.getState().fetchFavorites();

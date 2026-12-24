@@ -22,7 +22,6 @@ const markup = (
     collapsedSections,
     imagoCollapsed: imago.imagoCollapsed ?? false,
     imagoClosed: imago.imagoClosed ?? false,
-    paneSheetOpen: false,
     phoneDrawerOpen: false,
     phoneAsking: false,
     sizes: NO_SIZES,
