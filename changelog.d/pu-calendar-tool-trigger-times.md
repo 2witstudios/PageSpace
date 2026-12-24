@@ -1,0 +1,2 @@
+- When an agent moves a repeating calendar event, the agent runs waiting on it now move with each day. Before, they were all set to the same moment and could start together.
+- An event that stops repeating keeps one agent run at most, instead of one for every day it used to repeat.

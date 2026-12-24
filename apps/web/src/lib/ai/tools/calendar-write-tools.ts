@@ -9,6 +9,7 @@ import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import type { CalendarTriggerMetadata } from '@pagespace/db/schema/calendar-triggers';
 import {
   removeCalendarTrigger,
+  resyncCalendarTriggerTimings,
   upsertCalendarTriggerWorkflowInTx,
   validateCalendarAgentTrigger,
 } from '@/lib/workflows/calendar-trigger-helpers';
@@ -580,25 +581,10 @@ export const calendarWriteTools = {
             .where(eq(calendarEvents.id, eventId))
             .returning();
 
-          const meta = updated.metadata as CalendarTriggerMetadata | null;
-          if (meta?.isTrigger && parsedStartAt && agentTrigger === undefined) {
-            await tx
-              .update(calendarTriggers)
-              .set({ triggerAt: parsedStartAt })
-              .where(and(
-                eq(calendarTriggers.calendarEventId, eventId),
-                sql`NOT EXISTS (
-                  SELECT 1 FROM ${workflowRuns}
-                  WHERE ${workflowRuns.sourceTable} = 'calendarTriggers'
-                    AND ${workflowRuns.sourceId} = ${calendarTriggers.id}
-                )`,
-              ));
-          }
-
+          const effectiveRecurrenceRule = recurrence !== undefined ? recurrence : event.recurrenceRule;
           if (agentTrigger === null) {
             await removeCalendarTrigger(tx, eventId);
           } else if (agentTrigger && event.driveId) {
-            const effectiveRecurrenceRule = recurrence !== undefined ? recurrence : event.recurrenceRule;
             await upsertCalendarTriggerWorkflowInTx(tx, {
               driveId: event.driveId,
               scheduledById: userId,
@@ -609,6 +595,16 @@ export const calendarWriteTools = {
               recurrenceRule: effectiveRecurrenceRule,
               recurrenceExceptions: event.recurrenceExceptions ?? [],
             });
+          } else if (agentTrigger === undefined && (parsedStartAt || recurrence !== undefined)) {
+            // The times moved but the trigger wasn't sent: its waiting runs follow the event,
+            // as they do in PATCH /api/calendar/events/[eventId].
+            await resyncCalendarTriggerTimings(
+              tx,
+              eventId,
+              updated.startAt,
+              effectiveRecurrenceRule,
+              event.recurrenceExceptions ?? [],
+            );
           }
 
           return updated;
