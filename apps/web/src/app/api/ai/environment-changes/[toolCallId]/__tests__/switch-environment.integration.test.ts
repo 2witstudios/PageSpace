@@ -47,7 +47,8 @@ import { buildAssistantPersistencePayload } from '@/lib/ai/core/persistAssistant
 import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { copyContentTools } from '@/lib/ai/tools/copy-content-tools-runtime';
-import { buildSandboxTools, productionResolveEnvironmentTarget, resolveOwnSandboxContext, resolveSandboxActorContext } from '@/lib/ai/tools/sandbox-tools-runtime';
+import { buildGitSandboxTools } from '@/lib/ai/tools/sandbox-git-tools-runtime';
+import { buildSandboxTools, productionResolveEnvironmentTarget, resolveSandboxActorContext } from '@/lib/ai/tools/sandbox-tools-runtime';
 import { buildSessionToolsDeps, resolveCallerSessionForWorker } from '@/lib/ai/tools/session-tools-runtime';
 import { readAssistantEnvironmentDefault, writeAssistantEnvironmentDefault } from '@/lib/drive-envs/assistant-environment-default';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
@@ -188,10 +189,7 @@ describe('when the conversation\'s own environment is unavailable', { timeout: 3
     expect(bash).toMatchObject({ success: false, reason: 'assistant_default_unavailable', error: expect.stringContaining('switch_environment') });
     expectList(bash.reachableEnvironments);
 
-    const ctx = await resolveSandboxActorContext(context);
-    if ('error' in ctx) throw new Error(ctx.error);
-    const git = await resolveOwnSandboxContext(ctx, person.actor);
-    expectList('reachableEnvironments' in git ? git.reachableEnvironments : null);
+    expectList((await call(buildGitSandboxTools(), 'git_status', {}, context)).reachableEnvironments);
 
     const copied = await call(copyContentTools, 'copy_content', { from: { kind: 'file', path: 'a.txt' }, to: { kind: 'file', path: 'b.txt' } }, context);
     expect(copied).toMatchObject({ success: false });
@@ -281,12 +279,11 @@ describe('moving the conversation', { timeout: 30_000 }, () => {
     expect(outcome).toMatchObject({ outcome: 'allowed', workspaceId, environment: { id: staging.id, label: 'staging', substrate: 'sprite', driveId: teamDriveId } });
     expect((await findServerAnsweredToolCall(proposal))?.output).toEqual(outcome);
 
-    // Omitted ids: bash and files; git, gh and copy; workers and shells.
+    // Omitted ids: the one resolver bash, files, git and copy ask, and the session workers and shells join.
     const ctx = await resolveSandboxActorContext(contextOf(surface, conversationId));
     if ('error' in ctx) throw new Error(ctx.error);
     expect(ctx).toMatchObject({ boundEnvironmentId: staging.id });
-    expect(await productionResolveEnvironmentTarget({ ctx, actor: person.actor, environmentId: conversationId })).toMatchObject({ ok: true, target: { label: 'staging', substrate: 'sprite' } });
-    expect(await resolveOwnSandboxContext(ctx, person.actor)).toMatchObject({ driveId: teamDriveId, environment: { label: 'staging' } });
+    expect(await productionResolveEnvironmentTarget({ ctx, actor: person.actor, environmentId: conversationId })).toMatchObject({ ok: true, target: { label: 'staging', substrate: 'sprite', driveId: teamDriveId }, payer: { driveId: teamDriveId } });
     expect(await resolveCallerSessionForWorker(conversationId, person.actor)).toMatchObject({ ok: true, session: { id: workspaceId, envId: staging.id } });
 
     // Nothing else moved.
