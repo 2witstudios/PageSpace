@@ -23,8 +23,14 @@ export const tourPlugin = {
     readonly helloPassed: boolean;
   } => ({ tour: null, tourRuns: 0, toured: false, helloPassed: false }),
   transactions: {
-    passHello: (state: UiState): UiState =>
-      state.resources.helloPassed ? state : { ...state, resources: { ...state.resources, helloPassed: true } },
+    /** `empty`: what they are writing in is an empty chat, which stays one: it must not become an earlier conversation. */
+    passHello: (state: UiState, empty: boolean): UiState =>
+      state.resources.helloPassed
+        ? state
+        : { ...state, resources: { ...state.resources, helloPassed: true, chatNew: empty || state.resources.chatNew } },
+    /** Someone else signed in: the first run and the tour are theirs. The count of runs goes on, so their first tour is not taken for the last one. */
+    resetTour: (state: UiState): UiState =>
+      ({ ...state, resources: { ...state.resources, ...tourPlugin.resources(), tourRuns: state.resources.tourRuns } }),
     startTour: (state: UiState, request: TourRequest): UiState => {
       const run = state.resources.tourRuns + 1;
       return { ...state, resources: { ...state.resources, tour: { ...request, run }, tourRuns: run } };

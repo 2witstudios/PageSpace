@@ -81,7 +81,7 @@ import { OrgSurfaceBanner } from '@/imago/retained/components/orgs/OrgSurfaceBan
 import { parseAgentSelection } from '@/lib/agents/agent-selection';
 import { SessionToolbar } from '../../tools/agents/session-toolbar';
 import { AgentOrbColorSync } from '../../metal/agent-orb/use-agent-orb-color';
-import { useHello } from '../../onboarding/first-conversation/use-first-conversation';
+import { useFirstRunPerPerson, useHello } from '../../onboarding/first-conversation/use-first-conversation';
 import { Tour } from '../../onboarding/tour/tour';
 import { TimezoneSync } from '@/imago/ui/frame/timezone-sync/timezone-sync';
 
@@ -291,6 +291,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   const row = useRowWidth();
   // A new person's Hello screen has the frame to itself, but for the drive and the account. In a
   // drive they were invited to, the frame stays as it is.
+  useFirstRunPerPerson();
   const hello = useHello(stage, homeDriveId);
   const quiet = !phone && hello.shown && hello.invitation === null;
   const workspace = layoutFor(stage, {

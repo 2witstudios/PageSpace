@@ -150,7 +150,7 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
   const folderTitle = (pageId: string) => findNodeAndParent(tree, pageId)?.node.title;
   // Neither the first-run answer nor who invited them holds an empty chat back for long.
   const asking = imagoChat && (first.state.status === 'loading' || (helloShown && invitation === undefined));
-  const holding = useFirstRunWait(asking);
+  const holding = useFirstRunWait(asking, conversationId === null);
   const listing = !chatNew && chosen === null && conversations === undefined && conversationsError === undefined;
   const resolving = helloShown ? holding : listing || (holding && !chatNew && chosen === null);
   const agentPhase = useChatPhase(retainedSelection?.conversationId ?? conversationId);
