@@ -139,7 +139,7 @@ describe('Imago saved sign-ins', () => {
     const { sessions, accounts, plane } = setup();
     const decision = await sessions.requestSessionRestore(restoreRequest);
     expect(decision).toMatchObject({ ok: false, reason: 'approval_required', sessionAccountId: signIn.id,
-      subject: { login: { site: 'example.com', username: 'site-user', saved: true } } });
+      subject: { account: login.name, login: { site: 'example.com', username: 'site-user', saved: true } } });
     if (decision.ok || decision.reason !== 'approval_required') throw new Error('Expected a restore approval');
     accounts.openApprovals.mockResolvedValue([{
       approvalId: 'approval' as ApprovalId, accountId: signIn.id, requestDigest: decision.digest,

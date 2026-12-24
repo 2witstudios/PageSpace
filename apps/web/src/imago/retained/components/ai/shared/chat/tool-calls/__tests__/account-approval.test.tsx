@@ -19,7 +19,8 @@ const waiting = (stepUp: boolean) => ({
 const show = (toolName: string, output: Record<string, unknown>) =>
   render(<>{renderToolContent({ toolName, parsedInput: {}, parsedOutput: output, output })}</>);
 
-const approve = () => fireEvent.click(screen.getByRole('button', { name: /approve/i }));
+const approve = () => fireEvent.click(screen.getByRole('button', { name: 'Approve once' }));
+const close = () => fireEvent.click(screen.getByRole('button', { name: 'Close without approving' }));
 
 describe('approving an agent account request in the chat', () => {
   beforeEach(() => {
@@ -44,13 +45,50 @@ describe('approving an agent account request in the chat', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it.each([true, false])('given the server refuses the approval (passkey asked for: %s), should say so without blaming the passkey, and never say Approved', async (stepUp) => {
-    post.mockRejectedValue(new ApiRequestError('Failed to approve request', 500));
+  it.each([
+    [true, new ApiRequestError('invalid_request', 400)],
+    [false, new ApiRequestError('invalid_request', 400)],
+    [false, new ApiRequestError('not_configured', 503)],
+  ])('given the server refuses the approval (passkey asked for: %s, %s), should say so without blaming the passkey, and never say Approved', async (stepUp, refusal) => {
+    post.mockRejectedValue(refusal);
     show('http_request', waiting(stepUp));
     approve();
     await screen.findByText('Could not record the approval. Nothing was approved.');
     expect(screen.queryByText(/a passkey is needed/)).toBeNull();
     expect(screen.queryByText(/^Approved/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Approve once' })).toBeEnabled();
+  });
+
+  it.each([new ApiRequestError('Failed to approve request', 500), new TypeError('Failed to fetch')])('given no clear answer (%s), should not claim that nothing was approved, open or closed', async (error) => {
+    post.mockRejectedValue(error);
+    show('http_request', waiting(false));
+    approve();
+    await screen.findByText(/^Could not confirm the approval\. It may have been recorded/);
+    expect(screen.queryByText(/Nothing was/)).toBeNull();
+    close();
+    expect(screen.getByRole('status')).toHaveTextContent('it may have been recorded');
+    expect(screen.queryByText(/Nothing was/)).toBeNull();
+  });
+
+  it.each(['http_request', 'ssh_exec', 'browser_login'])('given %s is closed without approving, should send nothing, say so, and let the person open it again', (toolName) => {
+    show(toolName, waiting(true));
+    close();
+    expect(screen.getByRole('status')).toHaveTextContent('Closed without approving. Nothing was sent, and the agent has not been told.');
+    expect(screen.getByRole('status')).toHaveTextContent('Send an email');
+    expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+    expect(runWebauthnStepUp).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Show again' }));
+    expect(screen.getByRole('button', { name: 'Approve once' })).toBeEnabled();
+  });
+
+  it.each(['http_request', 'ssh_exec', 'browser_login'])('given %s, should name the account, and still work for a request made before the name was recorded', (toolName) => {
+    const request = waiting(false);
+    const { unmount } = show(toolName, { ...request, approval: { ...request.approval, subject: { ...request.approval.subject, account: 'Work inbox' } } });
+    expect(screen.getByText('Account: Work inbox')).toBeInTheDocument();
+    unmount();
+    show(toolName, request);
+    expect(screen.queryByText(/^Account:/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Approve once' })).toBeEnabled();
   });
 
