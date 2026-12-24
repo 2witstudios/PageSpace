@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
+import type { TreePage } from '@/hooks/usePageTree';
 import { mount, unmountAll, click } from '../../test-support/dom';
+import { pressFind } from '../../test-support/press-find';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import type { SheetToolsControls } from '@/imago/retained/components/layout/middle-content/page-views/sheet/SheetView';
 import { SheetFormulaBar } from '@/imago/retained/components/layout/middle-content/page-views/sheet/components/SheetFormulaBar';
 
-// The retained grid is a dynamic import; the strip and formula bar are what these tests cover.
-vi.mock('next/dynamic', () => ({ default: () => () => null }));
+// The retained grid is a dynamic import; its strips and the formula bar are what these tests cover.
+vi.mock('next/dynamic', () => ({
+  default: () => ({ renderTools }: { readonly renderTools: (tools: SheetToolsControls) => ReactNode }) => renderTools(controls()),
+}));
 
-const { SheetPageTools } = await import('./sheet-page');
+const { SheetPage, SheetPageTools } = await import('./sheet-page');
 
 const controls = (overrides: Partial<SheetToolsControls> = {}): SheetToolsControls => ({
   rowCount: 5,
@@ -93,6 +97,22 @@ describe('SheetPageTools (IMC-3.3)', () => {
       should: 'open the formatting tools in a panel',
       actual: document.body.textContent?.includes('Font size'),
       expected: true,
+    });
+  });
+});
+
+describe('SheetPage', () => {
+  test('⌘F opens the find strip under the Page tools', () => {
+    const page = { id: 'p1', driveId: 'd1', title: 'Budget', type: 'SHEET' } as unknown as TreePage;
+    const container = mount(<SheetPage page={page} driveId="d1" pageId="p1" />);
+    const strips = () => [...container.querySelectorAll('[role="toolbar"]')].map((strip) => strip.getAttribute('aria-label'));
+    const before = strips();
+    const swallowed = pressFind();
+    assert({
+      given: 'a sheet, then the find key',
+      should: 'add the find strip after the Page tools and keep the browser’s find closed',
+      actual: [before, strips(), swallowed],
+      expected: [['Page tools'], ['Page tools', 'Find in page'], true],
     });
   });
 });

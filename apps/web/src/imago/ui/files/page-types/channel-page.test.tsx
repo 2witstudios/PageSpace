@@ -4,6 +4,7 @@ import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
 import type { TreePage } from '@/hooks/usePageTree';
+import { pressFind } from '@/imago/ui/test-support/press-find';
 import { ChannelPage } from './channel-page';
 
 const route = vi.hoisted(() => ({ path: '/d1/files/c1' }));
@@ -101,6 +102,19 @@ describe('ChannelPage', () => {
       should: 'pass floatingWebhooks=false to ChannelView',
       actual: container.querySelector('[data-testid="channel-view"]')?.getAttribute('data-floating'),
       expected: 'false',
+    });
+  });
+
+  test('⌘F opens the find strip over the posts', () => {
+    access.webhooks = false;
+    const container = mount(createElement(ChannelPage, { page, driveId: 'd1', pageId: 'c1' }));
+    const before = container.querySelector('[aria-label="Find in page"]');
+    const swallowed = pressFind();
+    assert({
+      given: 'a channel, then the find key',
+      should: 'show the find strip and keep the browser’s find closed',
+      actual: [before, container.querySelector('[aria-label="Find in page"]') !== null, swallowed],
+      expected: [null, true, true],
     });
   });
 });

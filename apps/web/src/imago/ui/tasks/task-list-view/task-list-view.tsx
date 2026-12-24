@@ -4,6 +4,7 @@ import { withAllDrives } from '@/imago/ui/frame/drives/section-scope';
 import { useAllDrives } from '@/imago/ui/frame/drives/use-section-scope';
 
 import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useFindKey } from '../../frame/hotkeys/use-find-key';
 import { edgeOf, renderErrorState } from '../../frame/edge-state/edge-state.render';
 import { TASK_LIST_NOT_FOUND, renderNotFound } from '../../frame/not-found/not-found.render';
 import { useUiState } from '../../store/store';
@@ -165,6 +166,18 @@ export function TaskListView({ driveId, pageId, viewerId, title: pageTitle, cloc
     [filtering, shown, storedExpanded],
   );
 
+  const openSearch = () => {
+    setSearchOpen(true);
+    // The field mounts on this render; the caret goes in once it is there.
+    requestAnimationFrame(() => strip.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus());
+  };
+  // The filter is this screen's find. With no strip on screen (an error, no such list) there is none.
+  useFindKey(() => {
+    if (strip.current === null) return false;
+    openSearch();
+    return true;
+  });
+
   // The drive's lists are the authority on which ids are its task lists; a
   // refused or unknown id says the same, so it never tells which it was. A
   // caller that names the page itself (a task's page opened from Files) is
@@ -203,11 +216,7 @@ export function TaskListView({ driveId, pageId, viewerId, title: pageTitle, cloc
     query,
     typeQuery: setQuery,
     searching: searchOpen || query !== '',
-    openSearch: () => {
-      setSearchOpen(true);
-      // The field mounts on this render; the caret goes in once it is there.
-      requestAnimationFrame(() => strip.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus());
-    },
+    openSearch,
     closeSearch: () => setSearchOpen(false),
     progress: list === undefined ? undefined : listProgress(list),
     tools: (

@@ -5,6 +5,7 @@ import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import { renderIconButton } from '@/imago/ui/components/icon-button/icon-button.render';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { SheetToolsControls } from '@/imago/retained/components/layout/middle-content/page-views/sheet/SheetView';
+import { FindStrip, useFindShortcut } from './find-in-page';
 import { SaveStatus, type PageTypeProps } from './shared';
 
 const SheetView = dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/sheet/SheetView'), { ssr: false });
@@ -31,9 +32,18 @@ export function SheetPageTools({ controls, pageId }: { readonly controls: SheetT
 
 /** A sheet in the v3 middle (C-Files-Sheet): its Page tools strip, then classic's formula bar and grid. */
 export function SheetPage({ page }: PageTypeProps) {
+  useFindShortcut(page.id);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <SheetView page={page} renderTools={(controls) => <SheetPageTools controls={controls} pageId={page.id} />} />
+      <SheetView
+        page={page}
+        renderTools={(controls) => (
+          <>
+            <SheetPageTools controls={controls} pageId={page.id} />
+            <FindStrip />
+          </>
+        )}
+      />
     </div>
   );
 }

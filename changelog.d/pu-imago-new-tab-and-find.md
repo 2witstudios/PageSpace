@@ -1,0 +1,2 @@
+- **Alt+T opens a new tab in Imago.** Account → Hotkeys listed the shortcut, but it did nothing.
+- **Find in Page (Cmd+F, or Ctrl+F) works on more pages.** Sheets and channels open the find bar, and task lists open their task filter. Folders and canvas pages keep your browser's own find.
