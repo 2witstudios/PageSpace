@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Shield, Loader2, Home } from 'lucide-react';
 import Link from '@/imago/retained-adapters/link';
 import { useDriveStore } from '@/hooks/useDrive';
+import { drivePublishes } from '@/lib/drives/drive-publishes';
 import type { TreePage } from '@/hooks/usePageTree';
 import { usePageTree } from '@/hooks/usePageTree';
 import { findNodeAndParent } from '@/lib/tree/tree-utils';
@@ -113,9 +114,9 @@ export default function GeneralSettingsPage() {
     try {
       await patch(`/api/drives/${driveId}`, { homePageId: pageId });
       updateDriveInStore(driveId, { homePageId: pageId });
-      toast.success('Home page set');
+      toast.success('Site front page set');
     } catch {
-      toast.error('Failed to set home page');
+      toast.error('Failed to set the site front page');
     }
   };
 
@@ -125,9 +126,9 @@ export default function GeneralSettingsPage() {
     try {
       await patch(`/api/drives/${driveId}`, { homePageId: null });
       updateDriveInStore(driveId, { homePageId: null });
-      toast.success('Home page cleared');
+      toast.success('Site front page cleared');
     } catch {
-      toast.error('Failed to clear home page');
+      toast.error('Failed to clear the site front page');
     } finally {
       setIsClearingHomePage(false);
     }
@@ -234,9 +235,9 @@ export default function GeneralSettingsPage() {
 
       <OrgDriveCard drive={drive} leadName={membersData?.members?.find(member => member.source === 'lead')?.user?.name ?? null} onChanged={() => void fetchDrives(false, true)} />
 
-      <SettingsSection
-        title="Home page"
-        description="The page people land on when they enter this drive."
+      {drivePublishes(drive) && <SettingsSection
+        title="Site front page"
+        description="The first page of this drive's published site. It shows once the page itself is published."
       >
         <SettingsGroup>
           {homePageId ? (
@@ -260,14 +261,14 @@ export default function GeneralSettingsPage() {
               </Button>
             </SettingsRow>
           ) : (
-            <SettingsRow label="No home page" hint="Right-click a page in the sidebar to set one">
+            <SettingsRow label="No front page" hint="Choose one here, or from a page's menu">
               <div className="w-56">
                 <PagePickerPopover driveId={driveId} value={null} onChange={handleSetHomePage} placeholder="Choose a page" />
               </div>
             </SettingsRow>
           )}
         </SettingsGroup>
-      </SettingsSection>
+      </SettingsSection>}
 
       <ImagoAccessSection driveId={driveId} />
 

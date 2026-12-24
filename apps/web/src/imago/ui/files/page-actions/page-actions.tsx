@@ -13,6 +13,7 @@ import { objectMenuItemClass, objectMenuSeparatorClass } from '../../components/
 import { ObjectMenuTrigger } from '../../components/object-menu/object-menu';
 import { useRowMenuState } from '../../components/object-menu/object-menu-row';
 import { useDriveStore } from '@/hooks/useDrive';
+import { drivePublishes } from '@/lib/drives/drive-publishes';
 import { useMultiSelectStore } from '@/stores/useMultiSelectStore';
 import { isNativeApp } from '@/lib/capacitor-bridge';
 import { isPageTypeValue, type PageTypeValue } from '@pagespace/lib/utils/enums';
@@ -183,14 +184,14 @@ function OpenPageActions({
   const isFavorite = favorites.some((favorite) => favorite.id === pageId);
   // Read at open, never on the server: the menu's content renders only once opened.
   const isNative = isNativeApp();
-  const canManageDrive = drive !== undefined && (drive.isOwned || drive.role === 'ADMIN');
+  const canSetFrontPage = drive !== undefined && (drive.isOwned || drive.role === 'ADMIN') && drivePublishes(drive);
   const isHomePage = drive?.homePageId === pageId;
   const groups = pageActionGroups({
     pageType: page.type,
     isFavorite,
     isPrivate: page.isPrivate,
     isHomePage,
-    canManageDrive,
+    canSetFrontPage,
     surface,
     publish: tools?.publish ?? null,
     browserTabs: !isNative,
@@ -229,13 +230,13 @@ function OpenPageActions({
 
   const toggleHomePage = async () => {
     const next = isHomePage ? null : pageId;
-    const toastId = toast.loading(next ? 'Setting home page...' : 'Removing home page...');
+    const toastId = toast.loading(next ? 'Setting front page...' : 'Removing front page...');
     try {
       await setHomePage(client, driveId, next);
       updateDrive(driveId, { homePageId: next });
-      toast.success(next ? 'Home page set.' : 'Home page removed.', { id: toastId });
+      toast.success(next ? 'Site front page set.' : 'Site front page removed.', { id: toastId });
     } catch {
-      toast.error('Error updating home page.', { id: toastId });
+      toast.error('Error updating the site front page.', { id: toastId });
     }
   };
 

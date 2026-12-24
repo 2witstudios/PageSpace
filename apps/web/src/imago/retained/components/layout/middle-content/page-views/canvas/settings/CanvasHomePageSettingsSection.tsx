@@ -14,11 +14,11 @@ interface CanvasHomePageSettingsSectionProps {
 }
 
 /**
- * Home / 404 page category: lets this page be assigned as the drive's home
- * page or default 404 page. Reuses the exact same
+ * Front / 404 page category: lets this page be assigned as the front page or
+ * the default 404 page of the drive's published site. Reuses the exact same
  * `patch('/api/drives/:driveId', { homePageId | notFoundPageId })` +
  * `useDriveStore().updateDrive` calls already used by the sidebar's "Set as
- * home page" context-menu action and the domains settings page's 404-page
+ * site front page" context-menu action and the domains settings page's 404-page
  * picker, rather than inventing a new mechanism.
  */
 export function CanvasHomePageSettingsSection({ pageId }: CanvasHomePageSettingsSectionProps) {
@@ -40,7 +40,7 @@ export function CanvasHomePageSettingsSection({ pageId }: CanvasHomePageSettings
   const handleHomeToggle = async () => {
     if (!driveId) return;
     const next = isHomePage ? null : pageId;
-    const toastId = toast.loading(next ? 'Setting home page…' : 'Removing home page…');
+    const toastId = toast.loading(next ? 'Setting front page…' : 'Removing front page…');
     try {
       await patch(`/api/drives/${driveId}`, { homePageId: next });
       updateDriveInStore(driveId, { homePageId: next });
@@ -53,9 +53,9 @@ export function CanvasHomePageSettingsSection({ pageId }: CanvasHomePageSettings
       // (reading the row from before this mutation) — reusing it here would
       // apply that stale read once it resolves instead of a fresh one.
       usePublishStatusStore.getState().fetchStatus(pageId, { force: true });
-      toast.success(next ? 'Home page set.' : 'Home page removed.', { id: toastId });
+      toast.success(next ? 'Site front page set.' : 'Site front page removed.', { id: toastId });
     } catch {
-      toast.error('Error updating home page.', { id: toastId });
+      toast.error('Error updating the site front page.', { id: toastId });
     }
   };
 
@@ -79,7 +79,7 @@ export function CanvasHomePageSettingsSection({ pageId }: CanvasHomePageSettings
   if (!canManageDrive) {
     return (
       <p className="text-sm text-muted-foreground">
-        Only the drive owner or an admin can assign the home or 404 page.
+        Only the drive owner or an admin can assign the front or 404 page.
       </p>
     );
   }
@@ -90,14 +90,14 @@ export function CanvasHomePageSettingsSection({ pageId }: CanvasHomePageSettings
         <div className="flex items-center gap-2 min-w-0">
           <Home className="h-4 w-4 text-muted-foreground flex-shrink-0" />
           <div className="min-w-0">
-            <div className="font-medium text-sm">Home page</div>
+            <div className="font-medium text-sm">Site front page</div>
             <p className="text-xs text-muted-foreground">
-              {isHomePage ? 'This is the drive\'s landing page.' : 'The page people land on when they enter this drive.'}
+              {isHomePage ? 'This is the first page of this drive\'s published site.' : 'The first page of this drive\'s published site. It shows once this page is published.'}
             </p>
           </div>
         </div>
         <Button variant={isHomePage ? 'outline' : 'default'} size="sm" onClick={handleHomeToggle}>
-          {isHomePage ? 'Remove' : 'Set as home page'}
+          {isHomePage ? 'Remove' : 'Set as front page'}
         </Button>
       </div>
       <div className="flex items-center justify-between gap-4">

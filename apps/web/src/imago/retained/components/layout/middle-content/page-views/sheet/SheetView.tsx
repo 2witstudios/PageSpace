@@ -70,6 +70,7 @@ import { useExternalSheets } from '@/components/layout/middle-content/page-views
 import { useSheetPersistence } from './hooks/useSheetPersistence';
 import { useSheetKeyboardShortcuts } from '@/components/layout/middle-content/page-views/sheet/hooks/useSheetKeyboardShortcuts';
 import { useEditingSession } from '@/stores/useEditingSession';
+import { useTypedTextWarning } from '@/imago/ui/frame/unsaved-warning/use-unsaved-warning';
 import { shouldRegisterSheetEditing } from '@/components/layout/middle-content/page-views/sheet/core/editing';
 import { sheetTriggerPattern } from '@/components/layout/middle-content/page-views/sheet/core/constants';
 import { SheetStatusBar } from './components/SheetStatusBar';
@@ -172,6 +173,8 @@ const SheetViewComponent: React.FC<SheetViewProps> = ({ page, renderTools }) => 
 
   // Floating editor state
   const [editingCell, setEditingCell] = useState<GridSelection | null>(null);
+  // What the cell held when its edit began: someone else may change the cell meanwhile.
+  const [editingFrom, setEditingFrom] = useState('');
   const [editingValue, setEditingValue] = useState('');
   const [initialKey, setInitialKey] = useState<string | undefined>(undefined);
 
@@ -393,6 +396,8 @@ const SheetViewComponent: React.FC<SheetViewProps> = ({ page, renderTools }) => 
     isFormulaFocused,
     isDirty: !!documentState?.isDirty,
   });
+  // A cell being typed in is not in the page yet, so nothing else knows it would be lost.
+  useTypedTextWarning(editingCell !== null && !isReadOnly && formulaValue !== editingFrom);
   // instanceId distinguishes this mount from any other simultaneous mount of
   // the SAME page (main center panel vs. an agent-session pane) — without it,
   // both compute the identical `sheet-${page.id}` key and collide in
@@ -516,6 +521,7 @@ const SheetViewComponent: React.FC<SheetViewProps> = ({ page, renderTools }) => 
       revealCell(row, column);
 
       setEditingCell({ row, column });
+      setEditingFrom(currentValue);
       setEditingValue(initialValue);
       setInitialKey(key && key.length === 1 ? key : undefined);
 

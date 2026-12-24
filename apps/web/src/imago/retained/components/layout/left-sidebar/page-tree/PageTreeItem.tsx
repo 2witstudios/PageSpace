@@ -47,6 +47,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { useFavorites } from "@/imago/retained/hooks/useFavorites";
 import { useDriveStore } from "@/hooks/useDrive";
+import { drivePublishes } from '@/lib/drives/drive-publishes';
 import { toast } from "sonner";
 import { DeletePageDialog } from "@/imago/retained/components/dialogs/DeletePageDialog";
 import { RenameDialog } from "@/imago/retained/components/dialogs/RenameDialog";
@@ -168,15 +169,18 @@ export const PageTreeItem = React.memo(function PageTreeItem({
   const hasChildren = item.children && item.children.length > 0;
   const driveId = params.driveId as string;
 
-  // Drive home page (owner/admin can set any page as the drive's landing page).
+  // Front page of the drive's published site (owner/admin, where the drive can publish).
   // Primitive selectors: a tree row only re-renders when these booleans flip,
   // not on every drives-store refresh.
-  const canManageDrive = useDriveStore((state) => {
+  const canSetFrontPage = useDriveStore((state) => {
     const drive = state.drives.find((d) => d.id === driveId);
-    return !!drive && (drive.isOwned || drive.role === 'ADMIN');
+    return !!drive && (drive.isOwned || drive.role === 'ADMIN') && drivePublishes(drive);
   });
   const isHomePage = useDriveStore(
-    (state) => state.drives.find((d) => d.id === driveId)?.homePageId === item.id
+    (state) => {
+      const drive = state.drives.find((d) => d.id === driveId);
+      return drive?.homePageId === item.id && drivePublishes(drive);
+    }
   );
   const updateDriveInStore = useDriveStore((state) => state.updateDrive);
 
@@ -309,15 +313,15 @@ export const PageTreeItem = React.memo(function PageTreeItem({
 
   const handleHomePageToggle = async () => {
     const next = isHomePage ? null : item.id;
-    const toastId = toast.loading(next ? "Setting home page..." : "Removing home page...");
+    const toastId = toast.loading(next ? "Setting front page..." : "Removing front page...");
     try {
       await patch(`/api/drives/${driveId}`, { homePageId: next });
       // No tree mutate: the page tree itself didn't change. The server's
       // drive:updated broadcast refreshes other clients.
       updateDriveInStore(driveId, { homePageId: next });
-      toast.success(next ? "Home page set." : "Home page removed.", { id: toastId });
+      toast.success(next ? "Site front page set." : "Site front page removed.", { id: toastId });
     } catch {
-      toast.error("Error updating home page.", { id: toastId });
+      toast.error("Error updating the site front page.", { id: toastId });
     }
   };
 
@@ -414,10 +418,10 @@ export const PageTreeItem = React.memo(function PageTreeItem({
           <Users className="mr-2 h-4 w-4" />
           <span>Permissions</span>
         </Item>
-        {canManageDrive && (
+        {canSetFrontPage && (
           <Item onSelect={handleHomePageToggle}>
             <Home className="mr-2 h-4 w-4" />
-            <span>{isHomePage ? "Remove as home page" : "Set as home page"}</span>
+            <span>{isHomePage ? "Remove as site front page" : "Set as site front page"}</span>
           </Item>
         )}
         {onMoveStep && (
@@ -582,9 +586,9 @@ export const PageTreeItem = React.memo(function PageTreeItem({
                 <Lock className="h-3 w-3 flex-shrink-0 text-muted-foreground ml-1" aria-label="Private page" />
               )}
 
-              {/* Drive home page indicator */}
+              {/* Site front page indicator */}
               {isHomePage && (
-                <Home className="h-3 w-3 flex-shrink-0 text-muted-foreground ml-1" aria-label="Drive home page" />
+                <Home className="h-3 w-3 flex-shrink-0 text-muted-foreground ml-1" aria-label="Site front page" />
               )}
 
               {/* Currently viewing indicators */}

@@ -110,16 +110,22 @@ describe('PageActionsMenu (IMC-9.3)', () => {
     expect(within(menu).getByText('Unprotect page')).toBeTruthy();
   });
 
-  it('offers Set as home page only to a viewer who can manage the drive', () => {
+  it('offers Set as site front page only to a viewer who can manage the drive', () => {
     useDriveStore.setState({ drives: [{ id: 'd1', isOwned: true, homePageId: null } as never] });
     openMenu();
-    expect(screen.getByRole('menuitem', { name: 'Set as home page' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Set as site front page' })).toBeTruthy();
+  });
+
+  it.each([['a Home drive', { kind: 'HOME' }], ['a drive that cannot publish', { canPublish: false }]])('hides it in %s, which has no site', (_name, drive) => {
+    useDriveStore.setState({ drives: [{ id: 'd1', isOwned: true, homePageId: null, ...drive } as never] });
+    openMenu();
+    expect(screen.queryByRole('menuitem', { name: 'Set as site front page' })).toBeNull();
   });
 
   it('hides home page from a member', () => {
     useDriveStore.setState({ drives: [{ id: 'd1', isOwned: false, role: 'MEMBER' } as never] });
     openMenu();
-    expect(screen.queryByRole('menuitem', { name: 'Set as home page' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Set as site front page' })).toBeNull();
   });
 
   it('hands a dialog item to the page container once the menu has closed', async () => {
