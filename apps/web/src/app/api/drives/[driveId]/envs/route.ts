@@ -41,6 +41,7 @@ import { createDriveEnvRequestSchema } from '@pagespace/lib/drive-envs/env-contr
 import { accessLevelOps, DEFAULT_ACCESS_LEVEL } from '@pagespace/lib/env-bridge/access-level';
 import { sessionOnlyRefusal } from '@/lib/drive-envs/session-only';
 import { createEnvInDrive, listEnvsInDrive, toDriveEnvDTO } from '@/lib/drive-envs/drive-envs-runtime';
+import { isFreeHomeComputeEnabled } from '@pagespace/lib/billing/sandbox-eligibility';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
@@ -173,7 +174,9 @@ export async function POST(request: Request, context: { params: Promise<{ driveI
         {
           error:
             result.denial === 'tier_ineligible'
-              ? 'Environments are not available on this plan'
+              ? isFreeHomeComputeEnabled()
+                ? 'The Free plan includes your Home environment. Creating another one requires a Pro plan or above.'
+                : 'Environments are not available on this plan'
               : 'Environment limit reached for this plan',
           reason: result.denial,
           limit: result.limit,

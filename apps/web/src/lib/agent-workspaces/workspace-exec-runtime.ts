@@ -16,6 +16,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 import { computeTierForDrive } from '@pagespace/lib/billing/sandbox-eligibility';
+import { resolveHomeEnvId } from '@pagespace/lib/services/drive-envs/home-env';
 import {
   runBashInSandbox,
   type BashToolResult,
@@ -52,6 +53,8 @@ export async function resolveWorkspaceExecActorContext(
     where: eq(users.id, payerId),
     columns: { subscriptionTier: true },
   });
+  // WAL-9: an org drive's compute runs on the org's tier, not the lead's own plan.
+  const tier = computeTierForDrive(drive, toPersonalSubscriptionTier(payer?.subscriptionTier), await isOrgLapsedForDrive(drive));
 
   return {
     userId,
@@ -62,8 +65,8 @@ export async function resolveWorkspaceExecActorContext(
     requestOrigin: 'user',
     actorEmail: actorInfo.actorEmail,
     actorDisplayName: actorInfo.actorDisplayName,
-    // WAL-9: an org drive's compute runs on the org's tier, not the lead's own plan.
-    tier: computeTierForDrive(drive, toPersonalSubscriptionTier(payer?.subscriptionTier), await isOrgLapsedForDrive(drive)),
+    tier,
+    homeEnvId: await resolveHomeEnvId({ tier, envId: session.envId, driveId: session.driveId }),
   };
 }
 

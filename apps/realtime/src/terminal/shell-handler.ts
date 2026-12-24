@@ -13,6 +13,7 @@ import { ORG_COMPUTE_REFUSAL_MESSAGES, isOrgComputeRefusal, sameCharge, type Com
 import { parseShellConnectPayload } from './validation';
 import { clampShellDimensions, type ShellConnectPayload } from '@pagespace/lib/agent-workspaces/shells-contract';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { SANDBOX_NO_CREDITS_MESSAGE } from '@pagespace/lib/billing/sandbox-eligibility';
 import { scrollbackLines, capTailBytes } from '@pagespace/lib/services/agent-workspaces/shell-scrollback';
 
 /**
@@ -1753,6 +1754,7 @@ export function connectFailureMessage(failure: Extract<EnsureShellSessionResult,
       if (failure.message === 'local_not_allowed') return 'Terminals are not allowed on this environment: allow "Terminal" in its settings.';
       if (failure.message === 'local_owner_only') return 'This terminal runs on its owner\'s own computer: only they can open or use it.';
       if (failure.message === 'local_refused') return 'This terminal runs on your own computer, which PageSpace cannot reach right now. Run "pagespace env connect" on it and try again.';
+      if (failure.message === 'no_credits') return SANDBOX_NO_CREDITS_MESSAGE;
       return `Shell access denied: ${failure.message ?? 'unknown'}`;
     case 'insolvent':
       return failure.message ?? 'Insufficient credits to open a shell session.';

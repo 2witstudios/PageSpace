@@ -62,7 +62,7 @@ export async function GET(request: Request) {
     const driveIds = await getPrincipalDriveIds(auth, { includeUnlisted: true });
     const accessibleDrives = driveIds.length
       ? await db
-          .select({ id: drives.id, name: drives.name, slug: drives.slug, ownerId: drives.ownerId, orgId: drives.orgId, orgVisibility: drives.orgVisibility })
+          .select({ id: drives.id, name: drives.name, slug: drives.slug, ownerId: drives.ownerId, orgId: drives.orgId, orgVisibility: drives.orgVisibility, kind: drives.kind })
           .from(drives)
           .where(and(inArray(drives.id, driveIds), eq(drives.isTrashed, false)))
       : [];
@@ -126,6 +126,8 @@ export async function GET(request: Request) {
       agents: AgentSummary[];
       /** Whether THIS REQUESTER can use the sandbox in this drive (payer tier + actor edit access + kill switch). */
       sandboxEligible: boolean;
+      /** The payer's plan covers only the Home env here: no ephemeral sandbox and no other environment. */
+      sandboxHomeOnly?: boolean;
       canCreateEnvironment?: boolean;
       /** Kept for clients that read this flag from the agent directory. */
       localEnvsEnabled: boolean;
@@ -221,7 +223,8 @@ export async function GET(request: Request) {
           driveSlug: drive.slug,
           agentCount: accessibleAgentsInDrive.length,
           agents: accessibleAgentsInDrive,
-          sandboxEligible: sandboxEligibleByDrive.get(drive.id) ?? false,
+          sandboxEligible: Boolean(sandboxEligibleByDrive.get(drive.id)),
+          ...(sandboxEligibleByDrive.get(drive.id) === 'home' && { sandboxHomeOnly: true }),
           ...(auth.tokenType === 'session' && {
             canCreateEnvironment: relationship ? canAdministerDrive(relationship) : false,
           }),

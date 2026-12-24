@@ -72,6 +72,7 @@ import {
   nextUniqueSessionName,
 } from '@pagespace/lib/agent-workspaces/session-contract';
 import type { LocalEnvRefusal } from '@pagespace/lib/services/drive-envs/local-env-gate';
+import { SANDBOX_NO_CREDITS_MESSAGE, sandboxTierIneligibleMessage } from '@pagespace/lib/billing/sandbox-eligibility';
 import { ORG_LAPSED_MESSAGE } from '@pagespace/lib/organizations/status-core';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 
@@ -705,11 +706,14 @@ export async function POST(request: Request) {
         if (provisioned.detail === 'org_lapsed') {
           return NextResponse.json({ error: ORG_LAPSED_MESSAGE, code: 'org_lapsed' }, { status: 402 });
         }
+        if (provisioned.detail === 'no_credits') {
+          return NextResponse.json({ error: SANDBOX_NO_CREDITS_MESSAGE, code: 'no_credits' }, { status: 402 });
+        }
         return NextResponse.json(
           {
             error:
               provisioned.detail === 'tier_ineligible'
-                ? 'Running the agent sandbox requires a Pro plan or above'
+                ? sandboxTierIneligibleMessage('Running the agent sandbox requires a Pro plan or above')
                 : 'You cannot open a terminal in this drive',
           },
           { status: 403 },

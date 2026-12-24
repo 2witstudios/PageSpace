@@ -58,25 +58,28 @@ export function getCodeExecutionConcurrencyLimit(tier: SubscriptionTier): number
   return CONCURRENCY_LIMITS[resolveEffectiveSandboxTier(tier)];
 }
 
+export interface CodeExecutionSlotRequest {
+  userId: string;
+  tier: SubscriptionTier;
+  /** The run is in the payer's own Home env, the one machine the Free plan includes. */
+  homeEnv?: boolean;
+}
+
 export function canAcquireCodeExecutionSlot({
   userId,
   tier,
-}: {
-  userId: string;
-  tier: SubscriptionTier;
-}): boolean {
-  if (!isSandboxAvailable(tier)) return false;
+  homeEnv,
+}: CodeExecutionSlotRequest): boolean {
+  if (!isSandboxAvailable(tier, { homeEnv })) return false;
   return (activeByUser.get(userId) ?? 0) < getCodeExecutionConcurrencyLimit(tier);
 }
 
 export function acquireCodeExecutionSlot({
   userId,
   tier,
-}: {
-  userId: string;
-  tier: SubscriptionTier;
-}): boolean {
-  if (!canAcquireCodeExecutionSlot({ userId, tier })) return false;
+  homeEnv,
+}: CodeExecutionSlotRequest): boolean {
+  if (!canAcquireCodeExecutionSlot({ userId, tier, homeEnv })) return false;
   activeByUser.set(userId, (activeByUser.get(userId) ?? 0) + 1);
   return true;
 }
@@ -102,7 +105,7 @@ export type CodeExecutionQuotaDecision =
   | { allowed: false; reason: QuotaDenialReason };
 
 export interface CodeExecutionQuotaDeps {
-  canAcquireSlot: (args: { userId: string; tier: SubscriptionTier }) => boolean;
+  canAcquireSlot: (args: CodeExecutionSlotRequest) => boolean;
 }
 
 const defaultDeps: CodeExecutionQuotaDeps = {
@@ -115,21 +118,24 @@ export interface CheckCodeExecutionQuotaInput {
   driveId?: string;
   tenantId?: string;
   tier: SubscriptionTier;
+  /** See {@link CodeExecutionSlotRequest.homeEnv}. */
+  homeEnv?: boolean;
   deps?: CodeExecutionQuotaDeps;
 }
 
 export async function checkCodeExecutionQuota({
   userId,
   tier,
+  homeEnv,
   deps = defaultDeps,
 }: CheckCodeExecutionQuotaInput): Promise<CodeExecutionQuotaDecision> {
   // Defense in depth, ahead of (not instead of) can-run-code.ts's own
   // tier-eligibility gate — checked explicitly, and BEFORE the concurrency
   // slot check, so a free-tier denial is never mislabeled `concurrency_limit`.
-  if (!isSandboxAvailable(tier)) {
+  if (!isSandboxAvailable(tier, { homeEnv })) {
     return { allowed: false, reason: 'tier_ineligible' };
   }
-  if (!deps.canAcquireSlot({ userId, tier })) {
+  if (!deps.canAcquireSlot({ userId, tier, homeEnv })) {
     return { allowed: false, reason: 'concurrency_limit' };
   }
   return { allowed: true };
@@ -323,8 +329,8 @@ export function sessionActivityMapSize(): number {
  * moment the persistence is committed to, and an env that has never been
  * provisioned is still an env the payer holds.
  *
- * **Ceilings.** Free 0 (an env is a paid-tier feature; `isSandboxAvailable`
- * already says so, and this table agrees rather than contradicting it). Pro and
+ * **Ceilings.** Free 0: the Free plan's one machine is the Home env, which nobody
+ * creates on purpose and this count excludes (`ensureHomeDriveEnv`). Pro and
  * business sit at the listing cap: since org-wallet billing, an env's storage
  * and compute are metered against the payer, so the old per-tier counts (pro 2,
  * business 10) only refused work the wallet would have paid for. Each is still

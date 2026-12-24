@@ -11,7 +11,10 @@ import { computeChargeFor, computeChargeTier } from './compute-charge';
 import { orgEntitlementTier } from './spend-target';
 import type { SubscriptionTier } from './subscription-tiers';
 
-/** Tiers for which the sandbox (Sprite compute, code execution, terminal) is available. */
+/**
+ * Tiers whose plan covers ANY cloud machine: ephemeral sandboxes and every env. The Free
+ * plan covers exactly one, the payer's Home env (§ {@link isSandboxAvailable}).
+ */
 export const SANDBOX_ELIGIBLE_TIERS: readonly SubscriptionTier[] = ['pro', 'business'];
 
 /**
@@ -45,15 +48,49 @@ export function resolveEffectiveSandboxTier(tier: SubscriptionTier): Subscriptio
 }
 
 /**
+ * Operator switch for the Free plan's Home compute, OFF by default for a staged rollout. Only
+ * `FREE_HOME_COMPUTE_ENABLED=true`, on web AND realtime, turns it on. While it is off a Free
+ * payer is refused everywhere, in the same words as before Home was included; paid plans and
+ * billing-disabled installations are unaffected either way.
+ *
+ * Read from `process.env` directly because realtime's lean env cannot use `getValidatedEnv()`.
+ */
+export function isFreeHomeComputeEnabled(): boolean {
+  return process.env.FREE_HOME_COMPUTE_ENABLED?.trim().toLowerCase() === 'true';
+}
+
+/**
  * The GATE: may a payer holding this stored tier have cloud machines here?
  *
- * The sandbox is a paid feature on cloud; free-tier payers get session/chat/panes
- * but no compute. On billing-disabled installations capability follows the deployment, so the
- * stored personal tier is normalized away first (§ {@link resolveEffectiveSandboxTier}).
+ * Paid plans may use any machine. A Free payer may use one: their own Home env. `homeEnv`
+ * says the run is in it, and a caller may only pass true off the env's row
+ * (`services/drive-envs/home-env.ts`), never off a request. Omitted is false, so a call
+ * site that has not been told about Home refuses Free as before. The operator switches it on
+ * (§ {@link isFreeHomeComputeEnabled}).
+ *
+ * On billing-disabled installations capability follows the deployment, so the stored
+ * personal tier is normalized away first (§ {@link resolveEffectiveSandboxTier}).
  */
-export function isSandboxAvailable(tier: SubscriptionTier): boolean {
-  return isSandboxTierEligible(resolveEffectiveSandboxTier(tier));
+export function isSandboxAvailable(tier: SubscriptionTier, { homeEnv = false }: { homeEnv?: boolean } = {}): boolean {
+  return isSandboxTierEligible(resolveEffectiveSandboxTier(tier)) || (homeEnv && isFreeHomeComputeEnabled());
 }
+
+/** What a `tier_ineligible` refusal says once Free includes Home. */
+export const SANDBOX_TIER_INELIGIBLE_MESSAGE =
+  "This workspace is on the Free plan, which runs code only in its owner's Home environment. Running it here requires a Pro plan or above.";
+
+/**
+ * The words for a `tier_ineligible` refusal: Home is named only where Free includes it.
+ * `withoutHome` is the surface's own wording for when it does not. Call it when refusing, never
+ * at module load, so it follows the switch.
+ */
+export function sandboxTierIneligibleMessage(withoutHome: string): string {
+  return isFreeHomeComputeEnabled() ? SANDBOX_TIER_INELIGIBLE_MESSAGE : withoutHome;
+}
+
+/** What a `no_credits` refusal says, everywhere it is said. */
+export const SANDBOX_NO_CREDITS_MESSAGE =
+  "This account is out of credits, so its Home environment can't start. Its files are kept. Add credits to run code again.";
 
 export interface ResolveSandboxPayerTierInput {
   /** The session's own drive; null for a user-scoped global-assistant session. */

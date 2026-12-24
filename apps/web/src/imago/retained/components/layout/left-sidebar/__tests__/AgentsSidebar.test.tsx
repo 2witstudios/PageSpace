@@ -214,6 +214,7 @@ interface EnvFixture {
   enrolled?: boolean;
   ownerId?: string;
   visibleToGlobalAssistant?: boolean;
+  isHome?: boolean;
 }
 
 /**
@@ -2560,6 +2561,26 @@ describe('AgentsSidebar', () => {
           name: '',
         }),
       );
+    });
+
+    test('given a plan that covers only Home, only Home can be picked and the rest are marked Pro', async () => {
+      mockUsePageAgents.mockImplementation((driveId, options) => {
+        const base = defaultPageAgents(driveId, options);
+        return { ...base, agentsByDrive: base.agentsByDrive.map((group) => ({ ...group, sandboxHomeOnly: true })) };
+      });
+      const user = userEvent.setup();
+      respondWithSessions([], [{ id: 'env-1', name: 'scratch', status: 'none' }, { id: 'env-home', name: 'Home', status: 'running', isHome: true }]);
+      renderSidebar();
+
+      await screen.findByTestId('sidebar-env-env-home');
+      await user.click(screen.getByLabelText('New session'));
+      await user.click(await screen.findByText('Researcher'));
+      const option = async (text: string) => (await screen.findByText(text)).closest('[role="option"]')!;
+      expect((await option('in Home')).getAttribute('aria-disabled')).toBe('false');
+      for (const refused of [await option('New sandbox'), await option('in scratch')]) {
+        expect(refused.getAttribute('aria-disabled')).toBe('true');
+        expect(refused.textContent).toContain('Pro');
+      }
     });
 
     test('WAITS for the environments listing rather than treating an in-flight fetch as "this drive has none"', async () => {
