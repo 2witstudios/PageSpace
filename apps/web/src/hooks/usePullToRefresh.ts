@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { triggerHaptic } from '@/lib/haptics';
 
 export interface UsePullToRefreshOptions {
@@ -214,6 +214,12 @@ export function usePullToRefresh({
     setHasReachedThreshold(false);
     setPullDistance(0);
   }, []);
+
+  // Disabled during a pull (the phone was turned, a field took the focus): the finger's end is no
+  // longer heard, so the pull ends here rather than coming back, still offset, once enabled again.
+  useEffect(() => {
+    if (disabled) onTouchCancel();
+  }, [disabled, onTouchCancel]);
 
   return {
     pullDistance,
