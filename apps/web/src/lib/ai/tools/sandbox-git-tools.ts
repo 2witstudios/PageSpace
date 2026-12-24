@@ -33,7 +33,7 @@ import { nameEnvironmentOnResult, type SandboxActorContext } from '@pagespace/li
 import type { SandboxToolGateResult } from '@pagespace/lib/services/sandbox/tool-gate';
 import { SANDBOX_MAX_OUTPUT_BYTES } from '@pagespace/lib/services/sandbox/execution-policy';
 import { truncateToBytes } from '@pagespace/lib/services/sandbox/output-limit';
-import type { ResolveEnvironmentTarget, ResolveSandboxContext, SandboxGate } from './sandbox-tools';
+import { environmentRefusal, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from './sandbox-tools';
 import type { ToolExecutionContext } from '../core/types';
 import {
   generateSandboxGitTools,
@@ -106,10 +106,7 @@ export function createSandboxGitTools({
     if (!caller.ok) return caller;
     const { conversationId } = caller.ctx;
     const resolved = await resolveEnvironment({ ctx: caller.ctx, actor: caller.actor, environmentId: environmentId ?? conversationId });
-    if (!resolved.ok) {
-      const { error, reason } = resolved;
-      return { ok: false, error: { success: false, error, ...(reason && { reason, recovery: { kind: 'conversation', conversationId } }) } };
-    }
+    if (!resolved.ok) return { ok: false, error: { success: false, ...environmentRefusal(resolved, conversationId) } };
     const { gateDriveId, ...payer } = resolved.payer;
     const ctx: SandboxActorContext = { ...caller.ctx, homeEnvId: undefined, ...payer, environment: resolved.target };
     const decision = await gate({ ...ctx, driveId: gateDriveId }, caller.actor);

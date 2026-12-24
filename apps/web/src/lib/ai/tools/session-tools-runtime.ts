@@ -1,4 +1,4 @@
-import { ASSISTANT_DEFAULT_UNAVAILABLE, ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE } from '@pagespace/lib/drive-envs/env-contract';
+import { ASSISTANT_DEFAULT_UNAVAILABLE, ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE, type ReachableEnvironment } from '@pagespace/lib/drive-envs/env-contract';
 import { MACHINE_FUNDING_MESSAGES, isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 /**
  * Production wiring for the session + shell tool families.
@@ -39,6 +39,7 @@ import { assistantIsAskedFirst, resolveAssistantWorkspaceAccess } from '@/lib/dr
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
 import { authorizeAssistantWorkspace } from '@/lib/ai/core/assistant-workspace-access';
+import { SWITCH_ENVIRONMENT_HINT, listSwitchableEnvironments } from '@/lib/drive-envs/assistant-environment-default';
 import { conversationRanOnManagedKey } from '@/lib/ai/core/model-key-source';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
@@ -728,6 +729,13 @@ async function readSessionTranscript(input: {
 // The wired deps
 // ---------------------------------------------------------------------------
 
+/** Where the person's own assistant could move this conversation, and the words for it. Nothing for a page agent. */
+async function whereElse(actor: AccessActor, conversationId: string): Promise<{ hint: string; reachableEnvironments?: ReachableEnvironment[] }> {
+  if (!(await resolveUserAssistantIdentity(actor, conversationId))) return { hint: '' };
+  const reachableEnvironments = await listSwitchableEnvironments(actor, { conversationId }).catch(() => []);
+  return { hint: reachableEnvironments.length > 0 ? SWITCH_ENVIRONMENT_HINT : '', reachableEnvironments };
+}
+
 type CallerSessionResolution =
   | { ok: true; session: NonNullable<Awaited<ReturnType<typeof findSessionForConversation>>> }
   | { ok: false; reason: 'no_session' | 'session_limit_reached' | 'not_permitted' | 'assistant_default_unavailable' };
@@ -876,16 +884,20 @@ async function resolveWorkerPlacement(input: {
     const resolved = await resolveCallerSessionForWorker(callerConversationId, actor);
     if (!resolved.ok) {
       if (resolved.reason === 'assistant_default_unavailable') {
+        const { hint, ...reachable } = await whereElse(actor, callerConversationId);
         return {
-          ok: false, reason: ASSISTANT_DEFAULT_UNAVAILABLE, detail: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE,
+          ok: false, reason: ASSISTANT_DEFAULT_UNAVAILABLE, detail: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE + hint,
           recovery: { kind: 'conversation', conversationId: callerConversationId },
+          ...reachable,
         };
       }
       if (resolved.reason === 'session_limit_reached') {
         return { ok: false, reason: 'session_limit_reached', detail: 'You are at your active-session limit — end an existing session first.' };
       }
       if (resolved.reason === 'not_permitted') {
-        return { ok: false, reason: 'not_permitted', detail: 'You are not permitted to start a session for this agent\'s drive.' };
+        // For an assistant this is its bound workspace: gone from reach, as `bash` there would say.
+        const { hint, ...reachable } = await whereElse(actor, callerConversationId);
+        return { ok: false, reason: 'not_permitted', detail: `You are not permitted to start a session for this agent's drive.${hint}`, ...reachable };
       }
       return { ok: false, reason: 'no_session', detail: 'This conversation has no session for a worker to join.' };
     }
@@ -1587,10 +1599,14 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
         return { ok: false, error: "This conversation has no session — open it inside a session to use shells." };
       }
       if (await resolveUserAssistantIdentity(actor, conversationId) && !(await resolveAssistantWorkspaceAccess(actor, row)).ok) {
-        return { ok: false, error: 'This assistant can no longer use the bound environment. Check its drive access and machine visibility.' };
+        const { hint, ...reachable } = await whereElse(actor, conversationId);
+        return { ok: false, error: `This assistant can no longer use the bound environment. Check its drive access and machine visibility.${hint}`, ...reachable };
       }
       const provisioned = await provisionSessionSandbox(row, actor);
-      if (!provisioned.ok) return { ok: false, error: provisionFailureMessage(provisioned, "this session's sandbox") };
+      if (!provisioned.ok) {
+        const { hint, ...reachable } = provisioned.reason === 'local_refused' ? await whereElse(actor, conversationId) : { hint: '' };
+        return { ok: false, error: provisionFailureMessage(provisioned, "this session's sandbox") + hint, ...reachable };
+      }
       return { ok: true };
     },
 

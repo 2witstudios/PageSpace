@@ -54,8 +54,11 @@ export async function resolveLocalEnvBindingForConversation(conversationId: stri
  * names the turn must pause on (ask_user always; the approval tool when injected).
  *
  * The person's own assistant is also offered the environment changes
- * (`create_environment`), when its catalog holds `bash`: so never in read-only
- * mode, nor where code execution is off or the plan has none. `injected` is about
+ * (`create_environment`, `switch_environment`), when its catalog holds `bash`: so
+ * never in read-only mode, nor where code execution is off or the plan has none.
+ * An unavailable machine of its own does not take `bash` away while another
+ * environment is in reach (`resolveSandboxToolEligibilityForConversation`), which
+ * is exactly when there is somewhere to switch to. `injected` is about
  * the approval tool alone.
  */
 export async function withEnvApprovalTool<T extends Record<string, unknown>>(
@@ -92,7 +95,7 @@ export async function withEnvApprovalTool<T extends Record<string, unknown>>(
     bindingAllowed = bound?.substrate === 'local';
     alternateLocal = alternate.some((env) => env.substrate === 'local');
     if (bound) environmentPrompt = await resolveSessionEnvironmentPromptForConversation(conversationId);
-    else if (session?.envId) environmentPrompt = 'SESSION ENVIRONMENT: The bound environment is unavailable to this assistant. The binding remains in place.';
+    else if (session?.envId) environmentPrompt = 'SESSION ENVIRONMENT: The bound environment is unavailable to this assistant. The binding remains in place. Call list_environments for the ones you can reach, and propose moving this conversation with switch_environment.';
   } else {
     const [binding, prompt] = await Promise.all([
       resolveLocalEnvBindingForConversation(conversationId),
