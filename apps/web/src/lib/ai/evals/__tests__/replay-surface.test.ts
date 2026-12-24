@@ -122,7 +122,7 @@ describe('renderReplaySurface', () => {
   it('given the global surface, should always use search mode and the global prompt', async () => {
     const { surface } = await render({ surface: 'global' });
     expect(surface.tools.tool_search).toBeDefined();
-    expect(surface.system).toContain('Global Assistant');
+    expect(surface.system).toContain('You are Imago, the assistant for PageSpace');
   });
 
   it('should resolve the stored model through this ref\'s resolver', async () => {
