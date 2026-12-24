@@ -41,7 +41,7 @@ import { createDriveEnvRequestSchema } from '@pagespace/lib/drive-envs/env-contr
 import { accessLevelOps, DEFAULT_ACCESS_LEVEL } from '@pagespace/lib/env-bridge/access-level';
 import { sessionOnlyRefusal } from '@/lib/drive-envs/session-only';
 import { createEnvInDrive, listEnvsInDrive, toDriveEnvDTO } from '@/lib/drive-envs/drive-envs-runtime';
-import { isFreeHomeComputeEnabled } from '@pagespace/lib/billing/sandbox-eligibility';
+import { createEnvRefusalMessage } from '@/lib/drive-envs/create-env-refusal';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
@@ -143,10 +143,10 @@ export async function POST(request: Request, context: { params: Promise<{ driveI
     const result = await createEnvInDrive({ driveId, name: parsed.data.name, createdBy: auth.userId, local });
     if (!result.ok) {
       if (result.reason === 'drive_not_found') {
-        return NextResponse.json({ error: 'Drive not found' }, { status: 404 });
+        return NextResponse.json({ error: createEnvRefusalMessage(result) }, { status: 404 });
       }
       if (result.reason === 'name_taken') {
-        return NextResponse.json({ error: 'An environment with this name already exists' }, { status: 409 });
+        return NextResponse.json({ error: createEnvRefusalMessage(result) }, { status: 409 });
       }
       if (result.reason === 'org_policy') {
         return orgPolicyRefusalResponse({ code: 'org_policy', policy: 'persistentEnvironments', status: 403, message: result.message });
@@ -172,12 +172,7 @@ export async function POST(request: Request, context: { params: Promise<{ driveI
       });
       return NextResponse.json(
         {
-          error:
-            result.denial === 'tier_ineligible'
-              ? isFreeHomeComputeEnabled()
-                ? 'The Free plan includes your Home environment. Creating another one requires a Pro plan or above.'
-                : 'Environments are not available on this plan'
-              : 'Environment limit reached for this plan',
+          error: createEnvRefusalMessage(result),
           reason: result.denial,
           limit: result.limit,
         },

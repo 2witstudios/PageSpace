@@ -838,7 +838,7 @@ export function ThreadPanel({
                     {isAi && (
                       <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                         {reply.aiSenderType === 'global_assistant'
-                          ? 'Global assistant'
+                          ? 'Imago'
                           : reply.aiSenderType === 'webhook'
                             ? 'Webhook'
                             : 'Agent'}

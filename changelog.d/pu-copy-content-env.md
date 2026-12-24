@@ -1,0 +1,1 @@
+- **Agents can copy files to and from any environment they can use.** Filing a file into a drive, copying a page or an uploaded file onto a machine, and copying between two machines now work with a persistent environment, even when the conversation's own sandbox is unavailable. The result says which machine was used.

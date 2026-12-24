@@ -142,7 +142,7 @@ export type AgentSystemPromptInput = PageAgentPromptInput | GlobalAssistantPromp
  * reached from the dashboard with no page to anchor on and has to decide for
  * itself which drive "here" means.
  */
-const GLOBAL_ASSISTANT_PERSONA = 'You are the Global Assistant for PageSpace - accessible from both the dashboard and sidebar.';
+const GLOBAL_ASSISTANT_PERSONA = 'You are Imago, the assistant for PageSpace - accessible from both the dashboard and sidebar.';
 
 const globalAssistantGuidance = (
   conversationType: string,

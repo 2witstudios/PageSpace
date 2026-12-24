@@ -44,6 +44,7 @@ import { storeImagoDriveChoice } from '@pagespace/lib/agents/imago-reach';
 import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
 import { buildRealSandboxRunDeps, productionListReachableEnvironments, productionResolveEnvironmentTarget, productionSandboxDiscoveryGate, productionSandboxGate, resolveSandboxActorContext } from '@/lib/ai/tools/sandbox-tools-runtime';
 import { conversations } from '@pagespace/db/schema/conversations';
+import { ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
 import {
   claimConversationInSession,
   ensureDriveSessionForConversation,
@@ -297,7 +298,18 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     const blocked = { success: false, reason: 'assistant_default_unavailable', recovery: callerRecovery };
     const copy = { from: { kind: 'file', path: 'report.md' }, to: { kind: 'file', path: 'copy.md' } };
     expect(await buildGitSandboxTools().git_status.execute?.({}, options)).toMatchObject(blocked);
+    // #3320: an API-only GitHub tool is not stopped by the machine. It gets past the gate, to the account check.
+    expect(await buildGitSandboxTools().gh_search.execute?.({ type: 'repos', query: 'x' }, options))
+      .toMatchObject({ success: false, error: expect.stringContaining('No GitHub connection found') });
     expect(await copyContentTools.copy_content.execute?.(copy, options)).toMatchObject(blocked);
+    // Named, the healthy Home environment is reached past the unavailable default (#3319); an unknown id is refused.
+    const copyInto = (environmentId: string) => copyContentTools.copy_content.execute?.({ ...copy, from: { ...copy.from, environmentId }, to: { ...copy.to, environmentId } }, options);
+    const reached = await copyInto(home.envId);
+    expect(reached).toMatchObject({ environment: { id: home.envId } });
+    expect(reached).not.toHaveProperty('reason');
+    const unknown = await copyInto(createId());
+    expect(unknown).toMatchObject({ success: false, message: ENV_UNREACHABLE_MESSAGE });
+    expect(unknown).not.toHaveProperty('environment');
     expect(await workers.spawn_session.execute?.({ name: 'Worker', prompt: 'Check the report' }, options)).toMatchObject(blocked);
     const freshRecovery = {
       kind: 'worker_workspace',
@@ -527,9 +539,11 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     const tools = createSessionTools({ ...deps, findShell });
     const context = { userId: owner.id, accessActor: actor, conversationId };
     const options = { toolCallId: 'shell-call', messages: [], experimental_context: context };
-    expect(await tools.read_shell.execute?.({ shellId: 'stored-pty' }, options)).toMatchObject({ success: false });
-    expect(await tools.send_shell.execute?.({ shellId: 'stored-pty', keystrokes: 'pwd' }, options)).toMatchObject({ success: false });
-    expect(findShell).not.toHaveBeenCalled();
+    // The row is read (a shell is addressed by its own id), and nothing on it is answered:
+    // the refusal is the one an id that never existed gets.
+    const unknown = { success: false, error: 'There is no shell "stored-pty" in this conversation\'s session. Call list_sessions to see your shells, or spawn_shell to open one.' };
+    expect(await tools.read_shell.execute?.({ shellId: 'stored-pty' }, options)).toEqual(unknown);
+    expect(await tools.send_shell.execute?.({ shellId: 'stored-pty', keystrokes: 'pwd' }, options)).toEqual(unknown);
     expect((await findSessionForConversation(conversationId))?.id).toBe(bound.session.id);
   });
 
@@ -543,7 +557,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     const homeDriveId = await homeDriveIdOf(owner.id);
     const [home] = await homeEnvsOf(homeDriveId as string);
     expect(home).toMatchObject({ name: 'Home', isHome: true, createdBy: owner.id });
-    expect(ensured.session).toMatchObject({ driveId: homeDriveId, envId: home.id, name: 'Global Assistant' });
+    expect(ensured.session).toMatchObject({ driveId: homeDriveId, envId: home.id, name: 'Imago' });
   });
 
   it('given twelve Global Assistant conversations, should run them all on ONE machine — the Home env — with no per-conversation Sprite', async () => {

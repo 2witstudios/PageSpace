@@ -52,6 +52,17 @@ async function sandboxFacts(ctx: SandboxActorContext, facts: AccountRelayFacts):
   return { sessionOwnerUserId: ownerId, driveId, driveMemberUserIds: await membersOf(driveId) };
 }
 
+/**
+ * A waiting request goes back to the script, which may print it, and into the chat, which may be
+ * shared. The body, and the email read from it, is in neither yet, so it stays out.
+ */
+function withoutBody(result: HttpRequestToolResult): HttpRequestToolResult {
+  if (!('approval' in result)) return result;
+  const { subject } = result.approval;
+  if (subject.body === undefined) return result;
+  return { ...result, approval: { ...result.approval, subject: { ...subject, mail: undefined, body: { kind: 'from_script', type: subject.body.type } } } };
+}
+
 export function createAccountRelayResolver(facts: AccountRelayFacts): ResolveAccountRelay {
   return async ({ ctx, context, accountIds }) => {
     const substrateSupportsRelay = targetSubstrate(ctx) !== 'local';
@@ -65,6 +76,6 @@ export function createAccountRelayResolver(facts: AccountRelayFacts): ResolveAcc
       sandbox: substrateSupportsRelay ? await sandboxFacts(ctx, facts) : null,
     });
     if (!admission.ok) return admission;
-    return { ok: true, relay: { accountIds: admission.accountIds, forward: (request) => facts.send(context, request) } };
+    return { ok: true, relay: { accountIds: admission.accountIds, forward: async (request) => withoutBody(await facts.send(context, request)) } };
   };
 }

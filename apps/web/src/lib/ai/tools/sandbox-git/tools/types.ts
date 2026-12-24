@@ -7,6 +7,8 @@
  */
 import type { z } from 'zod';
 import type { ValidationResult } from '../core/validators';
+import type { GitHubClient } from '../api/github-client';
+import type { ApiOutput } from '../api/shared';
 
 export type GitCmd = 'git' | 'gh';
 export type ExecKind = 'local' | 'token';
@@ -27,26 +29,38 @@ export type ToolGroup =
  */
 export type BuildArgsResult = { args: string[] } | { error: string; reason?: 'path_escape' };
 
-export interface GitToolRow {
+interface ToolRowBase {
   key: string;
   group: ToolGroup;
-  cmd: GitCmd;
-  exec: ExecKind;
   description: string;
-  schema: z.ZodTypeAny;
+  schema: z.ZodObject;
   /** Pure precondition check — wired into the schema refine AND execute. */
   validate?: (input: unknown) => ValidationResult;
+}
+
+/** Runs `git`/`gh` in a working tree, so it needs a machine. The generator gives every such row `environmentId`. */
+export interface MachineToolRow extends ToolRowBase {
+  cmd: GitCmd;
+  exec: ExecKind;
   /** Pure argv builder — never reaches for an effect. */
   buildArgs: (input: unknown) => BuildArgsResult;
 }
 
+/** Talks to the GitHub API from the server and never resolves a sandbox (#3320). It names its repository. */
+export interface ApiToolRow extends ToolRowBase {
+  exec: 'api';
+  run: (gh: GitHubClient, input: unknown) => Promise<ApiOutput>;
+}
+
+export type GitToolRow = MachineToolRow | ApiToolRow;
+
 /**
- * Type-safe row builder: ties `schema`, `validate` and `buildArgs` to the
- * schema's inferred input type at the definition site, then erases to the
- * untyped `GitToolRow` the registry array and generator consume. The single
- * `as unknown` here is the erasure boundary — no `any` leaks into callers.
+ * Type-safe row builders: they tie `schema`, `validate` and `buildArgs`/`run`
+ * to the schema's inferred input type at the definition site, then erase to the
+ * untyped row the registry array and generator consume. The single `as unknown`
+ * in each is the erasure boundary — no `any` leaks into callers.
  */
-export function defineRow<S extends z.ZodTypeAny>(def: {
+export function defineRow<S extends z.ZodObject>(def: {
   key: string;
   group: ToolGroup;
   cmd: GitCmd;
@@ -55,6 +69,17 @@ export function defineRow<S extends z.ZodTypeAny>(def: {
   schema: S;
   validate?: (input: z.infer<S>) => ValidationResult;
   buildArgs: (input: z.infer<S>) => BuildArgsResult;
-}): GitToolRow {
-  return def as unknown as GitToolRow;
+}): MachineToolRow {
+  return def as unknown as MachineToolRow;
+}
+
+export function defineApiRow<S extends z.ZodObject>(def: {
+  key: string;
+  group: ToolGroup;
+  description: string;
+  schema: S;
+  validate?: (input: z.infer<S>) => ValidationResult;
+  run: (gh: GitHubClient, input: z.infer<S>) => Promise<ApiOutput>;
+}): ApiToolRow {
+  return { ...def, exec: 'api' } as unknown as ApiToolRow;
 }

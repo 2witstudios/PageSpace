@@ -6,6 +6,7 @@ import {
   validateShaOnly,
   validateWorkflowInputNames,
   validateRepoName,
+  validateRepoSlug,
   assertHttps,
 } from '../validators';
 
@@ -113,4 +114,17 @@ describe('assertHttps', () => {
     const r = assertHttps('http://github.com/o/r.git', 'git remote add');
     assert({ given: 'a plaintext http:// URL', should: 'reject with the operation named', actual: r.ok === false && r.error.includes('git remote add'), expected: true });
   });
+});
+
+describe('validateRepoSlug', () => {
+  for (const repo of ['octocat/hello-world', 'o/.github', 'emu_corp/a.b_c', 'o/...']) {
+    test(`accepts ${repo}`, () => {
+      assert({ given: repo, should: 'pass', actual: validateRepoSlug(repo).ok, expected: true });
+    });
+  }
+  for (const repo of ['', 'r', 'o/', '/r', 'o/.', 'o/..', '../r', 'o/r/pulls', 'o/r?x=1', 'o/r#x', 'o/r\n', '--help', 'https://github.com/o/r', 'o/%2e%2e']) {
+    test(`rejects ${JSON.stringify(repo)}`, () => {
+      assert({ given: JSON.stringify(repo), should: 'fail: the parts go into an API path', actual: validateRepoSlug(repo).ok, expected: false });
+    });
+  }
 });

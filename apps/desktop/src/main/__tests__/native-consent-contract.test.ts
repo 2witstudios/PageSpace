@@ -52,6 +52,14 @@ describe('native consent helper ↔ desktopConsentContent contract (LEN-18)', ()
   });
 });
 
+describe('the consent window never cuts a message', () => {
+  test('a level’s summary is a wrapping label, not part of the radio button’s one-line title', () => {
+    expect(swiftSource).toContain('NSButton(radioButtonWithTitle: offered.label,');
+    expect(swiftSource).toMatch(/label\(offered\.summary,/);
+    expect(swiftSource).not.toMatch(/WithTitle: [^\n]*summary/);
+  });
+});
+
 describe('oneLine — the rule both pairing dialogs apply to account, deployment and drive', () => {
   test('a drive name with a line break or separator can never add a line to a dialog', () => {
     expect(oneLine('Project\nFolder: /etc')).toBe('Project Folder: /etc');

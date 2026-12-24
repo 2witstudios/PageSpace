@@ -176,6 +176,17 @@ describe('middleware config.matcher for Imago', () => {
     });
   });
 
+  test('an address that has moved', () => {
+    const prefetches: Record<string, string>[] = [{ purpose: 'prefetch' }, { rsc: '1', 'next-router-prefetch': '1' }];
+    assert({
+      given: 'a prefetch by the browser or the router, of an address with no page of its own',
+      should: 'run middleware all the same, for its redirect',
+      actual: ['/dashboard', '/dashboard/drive-1/page-1', '/settings', '/settings/plan', '/imago/drive-1'].flatMap((url) =>
+        prefetches.map((headers) => matches(url, headers))),
+      expected: Array(10).fill(true),
+    });
+  });
+
   test('everything else', () => {
     const headers: Record<string, string>[] = [
       {},

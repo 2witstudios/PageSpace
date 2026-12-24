@@ -327,7 +327,7 @@ export function AgentAccountPermissionsDialog({
               <section className="space-y-2">
                 <h3 className="text-sm font-medium">Agents that can use it</h3>
                 <p className="text-xs text-muted-foreground">Attach this account to your agents. An attached agent can use it only when you run it — never for anyone else.</p>
-                {settings.bindings.length === 0 && <p className="text-sm text-muted-foreground">Only your global assistant can use it.</p>}
+                {settings.bindings.length === 0 && <p className="text-sm text-muted-foreground">Only Imago can use it.</p>}
                 {settings.bindings.map((binding) => (
                   <div key={binding.agentPageId} className="flex items-center justify-between gap-2 rounded-md border px-3 py-2">
                     <span className="text-sm truncate">{binding.title ?? 'An agent you can no longer see'}</span>

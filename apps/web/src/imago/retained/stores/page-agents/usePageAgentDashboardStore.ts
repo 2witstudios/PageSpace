@@ -192,7 +192,7 @@ export const usePageAgentDashboardStore = create<AgentState>()((set, get) => {
             conversationState.setActiveAgentId(null);
             // Clear URL params as well
             setChatParams({ agentId: null, conversationId: null }, 'replace');
-            toast.error('Agent no longer accessible. Switched to Global Assistant.');
+            toast.error('Agent no longer accessible. Switched to Imago.');
           }
         }
       }

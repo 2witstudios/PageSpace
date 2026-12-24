@@ -100,8 +100,8 @@ function pendingAskUserToolCallIds(parts: UIMessage['parts']): string[] {
  */
 interface FetchedAssistantMessage {
   message: UIMessage;
-  /** Result (the repository's MessageWriteResult) is intentionally ignored by callers. */
-  persist(payload: AssistantPersistencePayload): Promise<unknown>;
+  /** The ask_user callers ignore the result; a server-written outcome must know it was stored. */
+  persist(payload: AssistantPersistencePayload): Promise<{ saved: boolean }>;
 }
 
 /**
@@ -156,6 +156,54 @@ async function dismissPendingAskUser(adapter: AssistantMessageAdapter): Promise<
   if (!changed) return;
 
   await fetched.persist(buildAssistantPersistencePayload(fetched.message.id, parts));
+}
+
+/** A paused tool call whose outcome the SERVER writes (an environment change). */
+export interface ServerAnsweredToolCall {
+  readonly toolName: string;
+  /** The input as the turn stored it. */
+  readonly input: unknown;
+  /** The recorded outcome, or undefined while the question is open. */
+  readonly output: unknown;
+  /** Write the outcome onto the stored call. Throws when it was not stored. */
+  record(output: unknown): Promise<void>;
+}
+
+/**
+ * The call `toolCallId` on the conversation's LATEST assistant message, or null: an
+ * older question was passed over and can no longer be answered. `record` reads the
+ * message again, so an ask_user answer saved to it in the meantime is kept. The caller
+ * holds the lock that makes read-then-record single use.
+ */
+export async function findServerAnsweredToolCall(args: {
+  conversationId: string;
+  /** The agent page of a page conversation; null for a Global Assistant one. */
+  pageId: string | null;
+  toolCallId: string;
+}): Promise<ServerAnsweredToolCall | null> {
+  const { conversationId, pageId, toolCallId } = args;
+  const adapter = pageId === null ? globalAdapter({ conversationId }) : pageAdapter({ pageId, conversationId });
+  const isCall = (part: UIMessage['parts'][number]): part is UIMessage['parts'][number] & AskUserToolPart & { input?: unknown } =>
+    isAskUserPart(part) && part.toolCallId === toolCallId;
+
+  const fetched = await adapter.fetchLastAssistant();
+  const part = fetched?.message.parts.find(isCall);
+  if (!fetched || !part) return null;
+  if (part.state !== 'input-available' && part.state !== 'output-available') return null;
+
+  const messageId = fetched.message.id;
+  return {
+    toolName: part.type.slice('tool-'.length),
+    input: part.input,
+    output: part.state === 'output-available' ? part.output : undefined,
+    async record(output) {
+      const current = await adapter.fetchById(messageId);
+      if (!current?.message.parts.some(isCall)) throw new Error('The assistant message holding this tool call is gone');
+      const parts = current.message.parts.map((p) => (isCall(p) ? { ...p, state: 'output-available', output } : p)) as UIMessage['parts'];
+      const { saved } = await current.persist(buildAssistantPersistencePayload(messageId, parts));
+      if (!saved) throw new Error('The outcome of this tool call was not stored');
+    },
+  };
 }
 
 // --- Page (page-agent) conversations -------------------------------------

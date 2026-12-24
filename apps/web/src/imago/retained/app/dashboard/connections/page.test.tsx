@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import ConnectionsPage from './page';
+import { toast } from 'sonner';
 import { post } from '@/lib/auth/auth-fetch';
 
 const swr = vi.hoisted(() => ({ data: {} as Record<string, unknown> }));
@@ -129,5 +130,19 @@ describe('ConnectionsPage (/account/connections)', () => {
     await vi.waitFor(() => {
       expect(post).toHaveBeenCalledWith('/api/connections/invite', { email: 'ada@example.com' });
     });
+  });
+
+  test.each(['Already connected', 'You are blocked by this user', 'No account found'])('a refusal that says "%s" reads the same as a sent request', async (refusal) => {
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.error).mockClear();
+    vi.mocked(post).mockRejectedValueOnce(new Error(refusal));
+    setup({});
+    fireEvent.change(screen.getByLabelText('Send a connection request'), { target: { value: 'ada@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await vi.waitFor(() => {
+      expect(toast.success).toHaveBeenCalledWith('If ada@example.com can be reached, your connection request is on its way.');
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.queryByText(new RegExp(refusal))).toBeNull();
   });
 });

@@ -53,6 +53,7 @@
     "./agent-workspaces/workspace-sprite-key": "./dist/agent-workspaces/workspace-sprite-key.js",
     "./agent-workspaces/plan-workspace-lifecycle": "./dist/agent-workspaces/plan-workspace-lifecycle.js",
     "./drive-envs/env-contract": "./dist/drive-envs/env-contract.js",
+    "./drive-envs/environment-change-wire": "./dist/drive-envs/environment-change-wire.js",
     "./drive-envs/plan-env-delete": "./dist/drive-envs/plan-env-delete.js",
     "./services/agent-identities": "./dist/services/agent-identities.js",
     "./services/agent-ownership": "./dist/services/agent-ownership.js",
@@ -100,6 +101,8 @@
     "./agent-accounts/canonicalize-request": "./dist/agent-accounts/canonicalize-request.js",
     "./agent-accounts/digest-request": "./dist/agent-accounts/digest-request.js",
     "./agent-accounts/render-approval-subject": "./dist/agent-accounts/render-approval-subject.js",
+    "./agent-accounts/render-approval-body": "./dist/agent-accounts/render-approval-body.js",
+    "./agent-accounts/render-approval-mail": "./dist/agent-accounts/render-approval-mail.js",
     "./agent-accounts/decide-replay": "./dist/agent-accounts/decide-replay.js",
     "./agent-accounts/decide-retry": "./dist/agent-accounts/decide-retry.js",
     "./agent-accounts/replay-store-repository": "./dist/agent-accounts/replay-store-repository.js",
@@ -181,6 +184,7 @@
     "./memory/memory-pages": "./dist/memory/memory-pages.js",
     "./observability/operator-alert": "./dist/observability/operator-alert.js",
     "./observability/sentry-env": "./dist/observability/sentry-env.js",
+    "./observability/trim-addresses": "./dist/observability/trim-addresses.js",
     "./observability/clickhouse-buffer": "./dist/observability/clickhouse-buffer.js",
     "./observability/clickhouse-client": "./dist/observability/clickhouse-client.js",
     "./observability/clickhouse-env": "./dist/observability/clickhouse-env.js",
@@ -1300,6 +1304,9 @@
       ],
       "observability/sentry-env": [
         "./dist/observability/sentry-env.d.ts"
+      ],
+      "observability/trim-addresses": [
+        "./dist/observability/trim-addresses.d.ts"
       ],
       "services/page-content-store": [
         "./dist/services/page-content-store.d.ts"

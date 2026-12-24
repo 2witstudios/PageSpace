@@ -12,6 +12,8 @@
  * order, absent optionals encoded as `null`/`[]`/`{}` never as a missing key,
  * nothing outside the declared fields ever projected.
  */
+import type { ApprovalBody } from './render-approval-body';
+import type { ApprovalMail } from './render-approval-mail';
 import type { ExecutorChannel, OperationRef, RequestDigest, HashBytes } from './grant';
 
 export type HttpMethod = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -243,6 +245,8 @@ export type CanonicalizeResult =
  */
 export type ApprovalSubject = {
   readonly headline: string;
+  /** The name a person gave the account being used. From the account's row, not the canonical request: a label, not covered by the digest. */
+  readonly account?: string;
   readonly origin: CanonicalOrigin;
   readonly operation: OperationRef;
   /** `canonical.path`, verbatim. */
@@ -254,6 +258,10 @@ export type ApprovalSubject = {
   readonly resources: readonly (readonly [string, string])[];
   readonly bodySha256: string;
   readonly bodyBytes: number;
+  /** An HTTP request's body as the card shows it, rendered from the bytes `bodySha256` covers. */
+  readonly body?: ApprovalBody;
+  /** The email inside a Gmail send or draft request, decoded from the same bytes. */
+  readonly mail?: ApprovalMail;
   /** An SSH command, shown verbatim so the person approves exactly what will run (slice 5). */
   readonly command?: string;
   /** Its standard input, verbatim — the digest covers it, so the person must see it too ('' = none). */

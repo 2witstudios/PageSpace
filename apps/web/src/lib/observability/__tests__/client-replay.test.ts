@@ -1,3 +1,4 @@
+import { inflateSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { isCapacitorApp } = vi.hoisted(() => ({ isCapacitorApp: vi.fn(() => false) }));
@@ -41,10 +42,8 @@ describe('mayRecordReplay', () => {
     expect(mayRecordReplay()).toBe(false);
   });
 
-  it('given analytics allowed, then withdrawn, should follow the choice', () => {
+  it('given analytics allowed, should still be no: recording is switched off for everyone', () => {
     useConsentStore.getState().acceptAll();
-    expect(mayRecordReplay()).toBe(true);
-    useConsentStore.getState().rejectNonEssential();
     expect(mayRecordReplay()).toBe(false);
   });
 
@@ -149,8 +148,8 @@ describe('createReplayGate', () => {
 describe('withReplayGate', () => {
   const sent = async (type: string, maySend: boolean) => {
     const send = vi.fn(async () => ({ statusCode: 200 }));
-    const transport = withReplayGate(() => ({ send, flush: async () => true }), (run) => (maySend ? run() : Promise.resolve({})))({ url: 'https://sentry.test', recordDroppedEvent: () => {} });
-    await transport.send([{}, [[{ type }, {}]]] as unknown as Parameters<typeof transport.send>[0]);
+    const transport = withReplayGate(() => ({ send, flush: async () => true }), (run) => (maySend ? run(() => true) : Promise.resolve({})))({ url: 'https://sentry.test', recordDroppedEvent: () => {} });
+    await transport.send([{}, [[{ type }, type === 'replay_recording' ? '{"segment_id":0}\n[]' : {}]]] as unknown as Parameters<typeof transport.send>[0]);
     return send.mock.calls.length === 1;
   };
 
@@ -164,12 +163,25 @@ describe('withReplayGate', () => {
     expect(await sent(type, maySend)).toBe(expected);
   });
 
-  it('given Sentry adds its own list of what happened to a recording, should leave the list out', async () => {
+  it('given a recording, should leave the list Sentry adds out, shorten every address and compress it', async () => {
     const send = vi.fn(async (_envelope: unknown) => ({}));
-    const transport = withReplayGate(() => ({ send, flush: async () => true }), (run) => run())({ url: 'https://sentry.test', recordDroppedEvent: () => {} });
-    const event = { type: 'replay_event', urls: ['/a'], breadcrumbs: [{ category: 'ui.click', message: 'Delete Secret plan' }] };
-    await transport.send([{}, [[{ type: 'replay_event' }, event], [{ type: 'replay_recording' }, 'data']]] as unknown as Parameters<typeof transport.send>[0]);
-    expect(send).toHaveBeenCalledWith([{}, [[{ type: 'replay_event' }, { type: 'replay_event', urls: ['/a'] }], [{ type: 'replay_recording' }, 'data']]]);
+    const transport = withReplayGate(() => ({ send, flush: async () => true }), (run) => run(() => true))({ url: 'https://sentry.test', recordDroppedEvent: () => {} });
+    const recording = `{"segment_id":0}\n${JSON.stringify([
+      { type: 4, data: { href: 'https://example.com/d/1?note=b#c' } },
+      { type: 2, data: { node: { attributes: { href: '/a?note=b', _cssText: 'a{background:url(/x.png)}b{color:#fff}' } } } },
+    ])}`;
+    const event = { type: 'replay_event', urls: ['/a?note=b'], breadcrumbs: [{ category: 'ui.click', message: 'Delete Secret plan' }] };
+    await transport.send([{}, [[{ type: 'replay_event' }, event], [{ type: 'replay_recording', length: 3 }, recording]]] as unknown as Parameters<typeof transport.send>[0]);
+    const [, [[, sentEvent], [recordingHeader, sentRecording]]] = send.mock.calls[0][0] as [unknown, [[unknown, unknown], [{ length: number }, Uint8Array]]];
+    expect(sentEvent).toEqual({ type: 'replay_event', urls: ['/a'] });
+    expect(recordingHeader.length).toBe(sentRecording.length);
+    // One line of headers, then zlib, as Sentry's own worker sends it.
+    const end = sentRecording.indexOf(10) + 1;
+    expect(new TextDecoder().decode(sentRecording.slice(0, end))).toBe('{"segment_id":0}\n');
+    expect(JSON.parse(inflateSync(sentRecording.slice(end)).toString())).toEqual([
+      { type: 4, data: { href: 'https://example.com/d/1' } },
+      { type: 2, data: { node: { attributes: { href: '/a', _cssText: 'a{background:url(/x.png)}b{color:#fff}' } } } },
+    ]);
   });
 });
 

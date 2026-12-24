@@ -1,5 +1,7 @@
 # Universal Commands — Launch Checklist (Phase 6)
 
+> The `(classic)` files named here were deleted in IMX-4.3. Their screens are in `apps/web/src/imago/retained/app/`.
+
 **Status:** Launch-prep deliverable. Companion to the binding UX spec
 (`docs/specs/universal-commands-ux.md`). Three parts: (1) the desktop/mobile
 parity audit — code-verified items checked with file references, plus a manual

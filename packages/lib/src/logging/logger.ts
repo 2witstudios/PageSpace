@@ -10,6 +10,13 @@ import { scrubPII } from '../compliance/pii-scrubber';
 import { errorCauseChain, formatCauseChain, loggableMessage, loggableStack, type ErrorCauseLink } from './error-cause';
 import { fireSiemErrorHook, type SiemErrorPayload } from './siem-error-hook';
 import { createShutdownHandler } from './graceful-shutdown';
+import { trimReport } from '../observability/trim-addresses';
+
+/**
+ * Lines that copy the security audit log for a second record of it, which is compared with the first
+ * (audit/audit-log.ts, audit/org-audit.ts, CO_STREAM_LOG_MESSAGE in audit/co-stream.ts). Written exactly as given.
+ */
+const isAuditCopy = (message: string): boolean => message.startsWith('[Audit] ') || message === 'security_audit.costream';
 
 export enum LogLevel {
   TRACE = 0,
@@ -263,7 +270,9 @@ class Logger {
       };
     }
 
-    return entry;
+    if (isAuditCopy(message)) return entry;
+    const { message: line, context, metadata: details, error: failure } = entry;
+    return { ...entry, ...trimReport({ message: line, ...(context && { context }), ...(details && { metadata: details }), ...(failure && { error: failure }) }) };
   }
 
   private formatOutput(entry: LogEntry): string {

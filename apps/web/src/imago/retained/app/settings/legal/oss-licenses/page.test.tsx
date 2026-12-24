@@ -11,17 +11,28 @@ describe('OssLicensesPage', () => {
     const container = mount(<OssLicensesPage />);
     assert({
       given: 'the open-source licenses screen',
-      should: 'render its h1 and the three sections, and no Back to Settings button',
+      should: 'render its h1 and the four sections, and no Back to Settings button',
       actual: {
         h1: [...container.querySelectorAll('h1')].map((h) => h.textContent),
         sections: [...container.querySelectorAll('h2')].map((h) => h.textContent),
         back: container.textContent?.includes('Back to Settings') ?? false,
       },
       expected: {
-        h1: ['Open-source licenses'],
-        sections: ['MPL-2.0 attribution', 'Other notable attributions', 'Full inventory'],
+        h1: ['Legal'],
+        sections: ['PageSpace policies', 'MPL-2.0 attribution', 'Other notable attributions', 'Full inventory'],
         back: false,
       },
+    });
+  });
+
+  test('links the privacy policy and the terms, which the native app lists nowhere else', () => {
+    const container = mount(<OssLicensesPage />);
+    const policies = container.querySelector('section[aria-label="PageSpace policies"]');
+    assert({
+      given: 'the Legal screen',
+      should: 'link both documents',
+      actual: [...(policies?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('href')),
+      expected: ['/privacy', '/terms'],
     });
   });
 

@@ -75,6 +75,8 @@ import { authorize, pagePermissionSuffices } from './authorize';
 import type { AccessActor } from '../permissions/access-actor';
 import { signGrant } from './sign-grant';
 import { settleFirstPut } from './settle-first-put';
+import { renderApprovalBody } from './render-approval-body';
+import { renderApprovalMail } from './render-approval-mail';
 import { renderApprovalSubject } from './render-approval-subject';
 import { createSavedSessions, isSavedSessionRow, type SavedSessions } from './saved-session-authority';
 import { decideSessionPolicyEdit, sessionPolicyOf, sessionPolicySetterOf, storedSessionPolicy, type SessionPolicy, type SessionPolicyEditVerdict } from './password/session-policy';
@@ -1048,12 +1050,18 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
         ttlMs: GRANT_TTL_MS,
         hash: deps.hash,
       });
-      if (!verdict.ok) return verdict;
+      const requestSubject = (subject: ApprovalSubject): ApprovalSubject => ({
+        ...subject,
+        account: row?.name,
+        body: renderApprovalBody({ body: request.body, headers: request.headers }),
+        mail: renderApprovalMail({ method: request.method, origin: subject.origin, path: subject.path, headers: request.headers, body: request.body }),
+      });
+      if (!verdict.ok) return verdict.reason === 'approval_required' ? { ...verdict, subject: requestSubject(verdict.subject) } : verdict;
 
       if (verdict.approvalToConsume !== null) {
         // The approval is spent BY this grant (ADR 0004 §4.3): the verifier accepts it only for this grantId.
         const consumed = await deps.accounts.consumeApproval({ approvalId: verdict.approvalToConsume, grantId: verdict.grant.grantId, now });
-        if (!consumed) return { ok: false, reason: 'approval_required', digest: verdict.grant.requestDigest, subject: renderApprovalSubject({ canonical: verdict.canonical }), stepUp: verdict.approvalStepUp };
+        if (!consumed) return { ok: false, reason: 'approval_required', digest: verdict.grant.requestDigest, subject: requestSubject(renderApprovalSubject({ canonical: verdict.canonical })), stepUp: verdict.approvalStepUp };
       }
 
       const signature = signGrant({ grant: verdict.grant, key: deps.authorityKey });
@@ -1185,7 +1193,7 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       const loginSubject = (subject: ApprovalSubject): ApprovalSubject => {
         const site = subject.origin.replace(/^https:\/\//, '').replace(/:443$/, '');
         const username = row?.loginName ?? null;
-        return { ...subject, headline: username === null ? `Log in to ${site}` : `Log in to ${site} as ${username}`, login: { site, username } };
+        return { ...subject, account: row?.name, headline: username === null ? `Log in to ${site}` : `Log in to ${site} as ${username}`, login: { site, username } };
       };
       if (!verdict.ok) return verdict.reason === 'approval_required' ? { ...verdict, subject: loginSubject(verdict.subject) } : verdict;
       // The browser's one-time key BEFORE the approval is spent: a browser that cannot take a login costs no approval.
@@ -1248,12 +1256,12 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
       });
       const subjectOf = (canonical: Parameters<typeof renderApprovalSubject>[0]['canonical']): ApprovalSubject => {
         const target = sshTargetOf(canonical.origin);
-        return { ...renderApprovalSubject({ canonical }), headline: `Run a command on ${target?.host ?? canonical.origin}${stdin.length > 0 ? ' with the input below' : ''}`, command, stdin, bodyBytes: new TextEncoder().encode(stdin).byteLength };
+        return { ...renderApprovalSubject({ canonical }), account: row?.name, headline: `Run a command on ${target?.host ?? canonical.origin}${stdin.length > 0 ? ' with the input below' : ''}`, command, stdin, bodyBytes: new TextEncoder().encode(stdin).byteLength };
       };
       if (!verdict.ok) {
         if (verdict.reason !== 'approval_required') return verdict;
         const host = sshTargetOf(verdict.subject.origin)?.host ?? verdict.subject.origin;
-        return { ...verdict, subject: { ...verdict.subject, headline: `Run a command on ${host}${stdin.length > 0 ? ' with the input below' : ''}`, command, stdin, bodyBytes: new TextEncoder().encode(stdin).byteLength } };
+        return { ...verdict, subject: { ...verdict.subject, account: row?.name, headline: `Run a command on ${host}${stdin.length > 0 ? ' with the input below' : ''}`, command, stdin, bodyBytes: new TextEncoder().encode(stdin).byteLength } };
       }
       if (verdict.approvalToConsume !== null) {
         const consumed = await deps.accounts.consumeApproval({ approvalId: verdict.approvalToConsume, grantId: verdict.grant.grantId, now });

@@ -3,6 +3,7 @@
 import React from 'react';
 import { AgentOrb } from '@/imago/ui/metal/agent-orb/agent-orb';
 import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
+import { useImagoPageId } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { ChevronDown, Loader2 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -47,14 +48,14 @@ interface AISelectorProps {
   agents?: readonly AISelectorAgentOption[];
   /** Loading state for `agents`, when provided. */
   agentsLoading?: boolean;
-  /** Whether the Global Assistant is offerable. Defaults to true (existing behavior). */
+  /** Whether Imago (no agent page) is offerable. Defaults to true (existing behavior). */
   canPickAssistant?: boolean;
 }
 
 /**
- * Agent selector dropdown for switching between Global Assistant and custom AI agents.
+ * Agent selector dropdown for switching between Imago and custom AI agents.
  *
- * - Shows "Global Assistant" as the first option
+ * - Shows "Imago" as the first option, unless the list offers its own page
  * - Groups agents by drive when showing multiple drives
  * - Filters to single drive when driveId is provided
  */
@@ -64,17 +65,27 @@ export function AISelector({
   driveId,
   disabled = false,
   className,
-  agents: agentsOverride,
+  agents: allAgentsOverride,
   agentsLoading = false,
   canPickAssistant = true,
 }: AISelectorProps) {
-  const usingOverride = agentsOverride !== undefined;
-  const { agentsByDrive, isLoading: fetchedIsLoading, toAgentInfo } = usePageAgents(driveId, {
+  const usingOverride = allAgentsOverride !== undefined;
+  const { agentsByDrive: allAgentsByDrive, isLoading: fetchedIsLoading, toAgentInfo } = usePageAgents(driveId, {
     enabled: !usingOverride,
   });
 
+  // Imago is offered once. Its own page (listed in Home) stands for it, except while
+  // the assistant without a page is the one in use: that row is then the active one.
+  const imagoPageId = useImagoPageId();
+  const usingAssistant = canPickAssistant && selectedAgent === null;
+  const isListed = (agent: { id: string }) => !usingAssistant || agent.id !== imagoPageId;
+  const agentsOverride = allAgentsOverride?.filter(isListed);
+  const agentsByDrive = allAgentsByDrive.map((drive) => ({ ...drive, agents: drive.agents.filter(isListed) }));
+  const imagoPageListed = (agentsOverride ?? agentsByDrive.flatMap((drive) => drive.agents)).some((agent) => agent.id === imagoPageId);
+  const offersAssistant = canPickAssistant && !imagoPageListed;
+
   const isLoading = usingOverride ? agentsLoading : fetchedIsLoading;
-  const hasAgents = usingOverride
+  const hasAgents = agentsOverride !== undefined
     ? agentsOverride.length > 0
     : agentsByDrive.some(drive => drive.agents.length > 0);
   const showDriveLabels = !usingOverride && !driveId && agentsByDrive.length > 1;
@@ -106,15 +117,15 @@ export function AISelector({
               GlobalAssistantView), so a label with nowhere to go must end in
               an ellipsis rather than spill over its neighbours. */}
           <span className="truncate min-w-0">
-            {selectedAgent ? selectedAgent.title : 'Global Assistant'}
+            {selectedAgent ? selectedAgent.title : 'Imago'}
           </span>
           <ChevronDown className="h-4 w-4 opacity-50" />
         </Button>
       </DropdownMenuTrigger>
 
       <DropdownMenuContent align="start" className="w-[280px]">
-        {/* Global Assistant - always first, when offerable */}
-        {canPickAssistant && (
+        {/* Imago - always first, when offerable */}
+        {offersAssistant && (
           <DropdownMenuItem
             onClick={handleSelectGlobal}
             className={cn(
@@ -124,7 +135,7 @@ export function AISelector({
             aria-current={!selectedAgent ? 'true' : undefined}
           >
             <ImagoOrb size="glyph" className="size-4 shrink-0" />
-            <span className="font-medium">Global Assistant</span>
+            <span className="font-medium">Imago</span>
             {!selectedAgent && (
               <span className="ml-auto text-xs text-muted-foreground">Active</span>
             )}
@@ -144,7 +155,7 @@ export function AISelector({
           <>
             <DropdownMenuSeparator />
 
-            {usingOverride ? (
+            {agentsOverride !== undefined ? (
               <DropdownMenuGroup>
                 {agentsOverride.map((agent) => {
                   const isSelected = selectedAgent?.id === agent.id;

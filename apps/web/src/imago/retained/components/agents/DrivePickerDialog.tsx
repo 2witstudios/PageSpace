@@ -44,7 +44,7 @@ export default function DrivePickerDialog({
       onOpenChange={onOpenChange}
       title={onPickGlobalAssistant ? 'Choose a destination' : 'Choose a drive'}
       description={
-        onPickGlobalAssistant ? 'Pick a drive or the Global Assistant' : 'Pick which drive to create this in'
+        onPickGlobalAssistant ? 'Pick a drive or Imago' : 'Pick which drive to create this in'
       }
       showCloseButton={false}
       className="max-w-[420px]"
@@ -54,9 +54,9 @@ export default function DrivePickerDialog({
         <CommandEmpty>{onPickGlobalAssistant ? 'Nothing found.' : 'No drives found.'}</CommandEmpty>
         {onPickGlobalAssistant && (
           <CommandGroup>
-            <CommandItem value="assistant-Global Assistant" onSelect={onPickGlobalAssistant}>
+            <CommandItem value="assistant-Imago" onSelect={onPickGlobalAssistant}>
               <ImagoOrb size="glyph" className="size-4" />
-              <span className="truncate">Global Assistant</span>
+              <span className="truncate">Imago</span>
             </CommandItem>
           </CommandGroup>
         )}

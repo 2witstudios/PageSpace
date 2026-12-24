@@ -10,6 +10,12 @@ const post = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/auth/auth-fetch')>()), fetchJSON, post }));
 vi.mock('@/hooks/dev-preview/useDevPreviewCapability', () => ({ useDevPreviewCapability: () => true }));
 
+const imagoPage = vi.hoisted(() => ({ id: 'imago-page' as string | null }));
+vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', async (real) => ({
+  ...(await real<typeof import('@/imago/ui/chat/use-chat-data/use-chat-data')>()),
+  useImagoPageId: () => imagoPage.id,
+}));
+
 const { default: PanePicker } = await import('./PanePicker');
 
 const CLOSED = "This organization doesn't allow cloud sandboxes, so this preview is closed.";
@@ -38,5 +44,24 @@ describe('PanePicker ports', () => {
 
   test('previews that are closed say why and are never probed', async () => {
     assert({ given: 'a session whose previews are closed', should: 'show the reason and probe nothing', actual: await openPicker(CLOSED), expected: { closed: CLOSED, probes: 0 } });
+  });
+});
+
+describe('PanePicker assistant', () => {
+  const imagoRows = (agents: { id: string; title: string }[]) => {
+    const root = mount(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <PanePicker agents={agents} canRunSandbox canPickAssistant onPickAgent={() => {}} onPickShell={() => {}} />
+      </SWRConfig>,
+    );
+    return [...root.querySelectorAll('button')].filter((button) => button.textContent === 'Imago').map((button) => button.dataset.testid);
+  };
+
+  test('a list without Imago’s own page offers the assistant as Imago', () => {
+    assert({ given: 'a team drive’s agents', should: 'offer Imago once, as the assistant', actual: imagoRows([{ id: 'a1', title: 'Researcher' }]), expected: ['pick-global-assistant'] });
+  });
+
+  test('a list holding Imago’s own page offers Imago once', () => {
+    assert({ given: 'the Home drive’s agents', should: 'offer only the page', actual: imagoRows([{ id: 'imago-page', title: 'Imago' }]), expected: ['pick-agent-imago-page'] });
   });
 });

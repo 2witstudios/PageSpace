@@ -51,14 +51,14 @@ function buildKey(driveId: string | undefined, cursor: string | null): string {
 function rowLabel(row: PastConversationDTO): string {
   if (row.title) return row.title;
   if (row.type === 'page') return row.pageTitle ?? 'Untitled conversation';
-  if (row.type === 'global') return 'Global Assistant chat';
+  if (row.type === 'global') return 'Imago chat';
   if (row.type === 'client') return 'API conversation';
   return 'Untitled conversation';
 }
 
 function rowSubtitle(row: PastConversationDTO, showDrive: boolean, driveName: string | undefined): string {
   const parts: string[] = [];
-  if (row.type === 'global') parts.push('Global Assistant');
+  if (row.type === 'global') parts.push('Imago');
   else if (row.type === 'client') parts.push('Created via API');
   else if (row.pageTitle) parts.push(row.pageTitle);
   if (showDrive && driveName) parts.push(driveName);

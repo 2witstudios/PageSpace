@@ -1,6 +1,7 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { desktopPairingProof } from '@pagespace/lib/env-bridge/desktop-pairing';
+import { encryptField, looksEncrypted } from '@pagespace/lib/encryption/field-crypto';
 import type { AccessLevel } from '@pagespace/lib/env-bridge/access-level';
 import { POST } from '../route';
 
@@ -177,6 +178,32 @@ describe('Desktop pairing authorization — a signed-in owner and a device code'
 
   test('does not disclose a handoff on another deployment origin', async () => {
     expect((await post({ action: 'inspect', requestId }, 'https://other.test')).status).toBe(403);
+  });
+
+  test('inspect sends the account as a readable email; the handoff row keeps it encrypted', async () => {
+    const stored = await encryptField('owner@pagespace.test');
+    const values = vi.fn();
+    mocks.insert.mockReturnValue({ values });
+    mocks.select.mockReset().mockReturnValueOnce(select([{ email: stored }])).mockReturnValue(select([{ name: 'Project' }]));
+    expect((await post({ action: 'issue', driveId: 'drive' })).status).toBe(200);
+    const { payload } = values.mock.calls[0]![0] as { payload: typeof pairing };
+    expect(looksEncrypted(payload.account)).toBe(true);
+
+    mocks.select.mockReset().mockReturnValueOnce(select([{ payload }])).mockReturnValue(select([{ id: 'drive' }]));
+    const response = await post({ action: 'inspect', requestId });
+    expect(response.status).toBe(200);
+    const sent = await response.json();
+    expect(sent).toEqual({ ...payload, account: 'owner@pagespace.test' });
+    for (const value of Object.values(sent)) expect(looksEncrypted(value)).toBe(false);
+  });
+
+  test('the status check of a computer with no level sends the readable account for the dialog that asks for one', async () => {
+    const stored = await encryptField('owner@pagespace.test');
+    mocks.select.mockReset()
+      .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ revokedAt: null, accessLevel: null, driveTrashed: false }] }) }) }) }) })
+      .mockReturnValue(select([{ email: stored }]));
+    const response = await post({ action: 'status', driveId: 'drive', ownerId: 'owner', envId: 'environment' });
+    expect(await response.json()).toEqual({ enrolled: true, accessLevel: null, account: 'owner@pagespace.test' });
   });
 
   test('LEN-7: the status check names the level PageSpace holds for the computer — null for one paired before levels existed', async () => {

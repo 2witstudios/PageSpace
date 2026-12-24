@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
  * Each exception says why the old address is right there. A file that needs none is not listed:
  * the last test fails on a stale entry.
  */
-const CLASSIC = 'Classic’s own code, only served to its tests (E2E_SERVE_CLASSIC) and deleted with it in IMX-4.3.';
+const CLASSIC = 'Classic’s own code, which no page uses any more; deleted in IMX-4.3.';
 const MAPPED = 'Classic addresses that Imago’s navigation adapter maps to its own screens (retained-adapters/destinations.test.ts checks each one).';
 const STORED = 'The address format stored in documents, or its reader: old links in people’s pages must keep working.';
 const READS = 'Where the old addresses are recognised, to move them to the new ones.';
@@ -22,8 +22,6 @@ const INSTALLED = 'Baked into installed apps, which can meet a server from befor
 const BYTES = 'Not a page: the address that serves a file’s bytes, which has not moved.';
 
 const ALLOWED: readonly (readonly [where: string, why: string])[] = [
-  ['apps/web/src/app/(classic)/dashboard/', CLASSIC],
-  ['apps/web/src/app/(classic)/settings/', CLASSIC],
   ['apps/web/src/components/', CLASSIC],
   ['apps/web/src/hooks/useDashboardContext.ts', CLASSIC],
   ['apps/web/src/hooks/useDriveHomeRedirect.ts', CLASSIC],

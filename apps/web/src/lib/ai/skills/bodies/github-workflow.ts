@@ -11,26 +11,26 @@ Clone, branch, commit, push, review PRs, read CI and manage issues through the p
 
 ## The one rule: \`bash\` has no GitHub credentials
 
-\`git clone\`, \`git push\`, \`git fetch\` or \`gh ...\` in \`bash\` fail on auth or are refused with \`github_over_bash\`. Don't work around it (tokens in URLs, manual remotes). The git_* tools (\`git_clone\`, \`git_status\`, \`git_diff\`, \`git_checkout\`, \`git_add\`, \`git_commit\`, \`git_push\`, ...) and gh_* tools (\`gh_pr_*\`, \`gh_run_*\`, \`gh_issue_*\`, \`gh_repo_list\`, \`gh_search\`) run in the same sandbox with the person's auth. \`bash\` stays right for installs, tests and builds inside the clone.
+\`git clone\`, \`git push\`, \`git fetch\` or \`gh ...\` in \`bash\` fail on auth or are refused with \`github_over_bash\`. Don't work around it (tokens in URLs, manual remotes). The git_* tools (\`git_clone\`, \`git_status\`, \`git_diff\`, \`git_checkout\`, \`git_add\`, \`git_commit\`, \`git_push\`, ...), \`gh_pr_create\` and \`gh_pr_checkout\` run in the sandbox with the person's auth; \`environmentId\` points them at another machine. Every other gh_* tool (\`gh_pr_*\`, \`gh_run_*\`, \`gh_issue_*\`, \`gh_repo_list\`, \`gh_search\`) calls GitHub directly and needs no sandbox; where it works on one repository it takes \`repo: "owner/app"\`. \`bash\` stays right for installs, tests and builds inside the clone.
 
 Not connected? Ask the person to connect GitHub in Settings → Integrations.
 
-Without a sandbox, the read-only API tools are named like \`int__github__list_repos\`, \`int__github__get_repo_content\`, \`int__github__list_pr_files\` and \`int__github__compare_refs\`.
+Some agents instead have read-only API tools named like \`int__github__list_repos\`, \`int__github__get_repo_content\`, \`int__github__list_pr_files\` and \`int__github__compare_refs\`.
 
 ## Find the repo, don't ask
 
 \`gh_repo_list({ limit: 50 })\` (or \`int__github__list_repos\`), or \`gh_search({ type: "repos", query: "name-fragment" })\`. Ask only when results are ambiguous.
 
-## Clone, then pass \`cwd\` everywhere
+## Clone, then pass \`cwd\`
 
-\`git_clone({ repo_url: "https://github.com/owner/app.git", path: "app" })\`: HTTPS only, and always give \`path\`. Every call is a fresh process with \`cwd\` defaulting to \`/workspace\`: **pass \`cwd: "app"\` on every call** inside the clone, or you get "not a git repository". A fresh sandbox has no clone: check with \`git_status({ cwd: "app" })\`.
+\`git_clone({ repo_url: "https://github.com/owner/app.git", path: "app" })\`: HTTPS only, and always give \`path\`. Every call is a fresh process with \`cwd\` defaulting to \`/workspace\`: **pass \`cwd: "app"\` on every git_* call and \`gh_pr_create\`**, or you get "not a git repository". A fresh sandbox has no clone: check with \`git_status({ cwd: "app" })\`.
 
 ## Reviewing a pull request
 
-- Start from the PR: \`gh_pr_view({ number: 123, cwd: "app" })\`, then \`gh_pr_diff\` (\`gh_pr_diff({ number: 123, cwd: "app" })\`), which GitHub computes against the merge-base, whatever the clone depth.
+- Start from the PR: \`gh_pr_view({ repo: "owner/app", number: 123 })\`, then \`gh_pr_diff\` (\`gh_pr_diff({ repo: "owner/app", number: 123 })\`), which GitHub computes against the merge-base, whatever the clone depth.
 - **Never diff the tips** (\`git diff main feature\`): that shows main's later changes as the PR's. A local diff must be three-dot: \`git_diff({ base: "origin/main", head: "HEAD", cwd: "app" })\`.
-- CI: \`gh_pr_checks({ number: 123, cwd: "app" })\`, logs via \`gh_run_view({ runId: 456, log: true, cwd: "app" })\`.
-- Post on the PR, not in chat: \`gh_pr_review({ number: 123, action: "comment", body: "..." })\`; line comments with \`gh_pr_review_comment\`.
+- CI: \`gh_pr_checks({ repo: "owner/app", number: 123 })\`, logs via \`gh_run_view({ repo: "owner/app", runId: 456, log: true })\`.
+- Post on the PR, not in chat: \`gh_pr_review({ repo: "owner/app", number: 123, action: "comment", body: "..." })\`; line comments with \`gh_pr_review_comment\`.
 
 ## Making a change
 

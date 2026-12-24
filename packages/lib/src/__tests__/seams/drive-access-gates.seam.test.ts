@@ -93,6 +93,9 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
   'apps/web/src/components/settings/EnvironmentsManager.tsx': {
     EnvironmentsManager: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('client display: marks the viewer\u2019s own machines') },
   },
+  'apps/web/src/app/api/internal/env-bridge/pty/open/route.ts': {
+    POST: { ownerCompares: 1, reason: NOT_A_DRIVE('the shell\u2019s workspace (agent_workspaces.ownerId) must be the requester\u2019s own; gateLocalEnvTerminal and canAssistantUseLocalEnvironment decide the machine') },
+  },
   'apps/web/src/lib/env-bridge/bridge-client.ts': {
     recordRefusal: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('routes a refusal notice to the machine owner\u2019s room, or nobody for a dead env') },
   },
@@ -214,12 +217,6 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     },
   },
   // ── apps/web: client components (the API enforces) ──────────────────────
-  'apps/web/src/app/(classic)/dashboard/[driveId]/members/[userId]/page.tsx': {
-    MemberSettingsPage: { ownerCompares: 4, reason: "client display: hides role controls on the drive lead's own member row; the member routes enforce" },
-  },
-  'apps/web/src/app/(classic)/dashboard/trash/page.tsx': {
-    GlobalTrashPage: { ownerCompares: 1, reason: 'client display filter over the drives the API already returned to this user' },
-  },
   'apps/web/src/components/shared/PageWebhooksDialog.tsx': {
     PageWebhooksDialogImpl: { ownerCompares: 2, reason: NOT_A_DRIVE('revealed.ownerId is the owner of a revealed webhook secret (client state)') },
   },
@@ -242,6 +239,7 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     execute: { ownerCompares: 2, reason: "joins the drive lead's user and profile rows to show the owner in the member list, after checkDriveAccess; display" },
   },
   'apps/web/src/lib/ai/tools/session-tools-runtime.ts': {
+    isOwnActiveWorkspace: { ownerCompares: 1, reason: NOT_A_DRIVE('narrows to the caller\u2019s own workspace (agent_workspaces.ownerId); productionResolveEnvironmentTarget and checkSessionAccess decide access') },
     listSharedWorkspaces: { ownerCompares: 1, reason: NOT_A_DRIVE("session.ownerId is an agent session's owner") },
     killWorker: { ownerCompares: 1, reason: NOT_A_DRIVE("streamOwnerId is a worker stream's owner") },
     resolveCallerSessionForWorker: { ownerCompares: 1, reason: NOT_A_DRIVE("ownerId is an agent conversation's owner") },

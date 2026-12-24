@@ -13,6 +13,7 @@ import type { Tool } from 'ai';
 import { z } from 'zod';
 import { buildPageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { envApprovalTools } from '@/lib/ai/tools/env-approval-tools';
+import { environmentChangeTools } from '@/lib/ai/tools/environment-change-tools';
 import { createBrowserTools } from '@/lib/ai/tools/browser-tools';
 import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
 import { FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
@@ -34,11 +35,13 @@ function browserToolsForSchemaChecks(): Record<string, Tool> {
 /**
  * Registry tools with their input schemas: the code-execution registry plus
  * `request_env_approval`, which `local-env-binding.ts` injects only into a
- * conversation that can reach a local machine.
+ * conversation that can reach a local machine, and the environment changes it
+ * injects only for the person's own assistant.
  */
 export const AGENT_TOOLS: Readonly<Record<string, Tool>> = {
   ...buildPageSpaceTools({ codeExecutionEnabled: true }),
   ...envApprovalTools,
+  ...environmentChangeTools,
   ...browserToolsForSchemaChecks(),
 };
 

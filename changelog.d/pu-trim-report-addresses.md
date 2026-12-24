@@ -1,0 +1,1 @@
+- **Shorter addresses in error reports.** Error reports, request logs and usage analytics now keep only the parts of an address that help find a problem.

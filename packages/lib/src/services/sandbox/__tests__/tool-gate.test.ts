@@ -145,3 +145,18 @@ describe('gateSandboxToolCall in the Home env', () => {
       .toEqual({ ok: false, reason: 'tier_ineligible', error: 'Running code requires a Pro plan or above.' });
   });
 });
+
+describe('gateSandboxToolCall for a call that runs on no machine', () => {
+  it('asks the authorizer, and takes no notice of how many runs are in flight', async () => {
+    const authorize = vi.fn(async () => ({ ok: true as const }));
+    const checkQuota = vi.fn(async () => ({ allowed: false as const, reason: 'concurrency_limit' as const }));
+    expect(await gateSandboxToolCall({ ...input, machineless: true, deps: allowDeps({ authorize, checkQuota }) })).toEqual({ ok: true });
+    expect(authorize).toHaveBeenCalledWith(expect.objectContaining({ machineless: true, driveId: 'd1' }));
+    expect(checkQuota).not.toHaveBeenCalled();
+  });
+
+  it('is refused when the authorizer refuses', async () => {
+    const authorize = async () => ({ ok: false as const, reason: 'insufficient_role' as const });
+    expect(await gateSandboxToolCall({ ...input, machineless: true, deps: allowDeps({ authorize }) })).toMatchObject({ ok: false, reason: 'insufficient_role' });
+  });
+});

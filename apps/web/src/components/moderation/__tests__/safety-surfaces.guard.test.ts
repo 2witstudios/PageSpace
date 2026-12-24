@@ -11,17 +11,6 @@ const SRC = join(__dirname, '../../..');
 const read = (path: string) => readFileSync(join(SRC, path), 'utf8');
 
 describe('report and block surfaces', () => {
-  it('given a direct message conversation, should offer report and block for the other person in its header', () => {
-    const page = read('app/(classic)/dashboard/dms/[conversationId]/page.tsx');
-    expect(page).toMatch(/<UserSafetyMenu[\s\S]*?userId=\{otherUser\.id\}[\s\S]*?conversationId=\{/);
-  });
-
-  it('given the connections page, should offer block for a connection and list blocked users to unblock', () => {
-    const page = read('app/(classic)/dashboard/connections/page.tsx');
-    expect(page).toMatch(/\/api\/users\/\$\{[^}]+\}\/block/);
-    expect(page).toMatch(/<BlockedUsersList\s*\/>/);
-  });
-
   it("given an Imago direct message, should offer report and block for the other person in the shell's conversation head", () => {
     const head = read('imago/ui/messages/dm-head/conversation-head.tsx');
     expect(head).toMatch(/<UserSafetyMenu[\s\S]*?userId=\{thread\.otherUserId\}[\s\S]*?conversationId=\{/);

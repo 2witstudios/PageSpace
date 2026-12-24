@@ -46,7 +46,10 @@ const savedPairing = desktopPairingDetails.extend({
 });
 type SavedPairing = z.infer<typeof savedPairing>;
 // `accessLevel` is optional so a server that predates it still answers a status check (it then reads as none).
-const enrollmentStatusSchema = z.object({ enrolled: z.literal(true), accessLevel: accessLevelSchema.nullable().optional() });
+// `account` comes with an answer that has no level: the readable email for the dialog that asks for one.
+const enrollmentStatusSchema = z.object({
+  enrolled: z.literal(true), accessLevel: accessLevelSchema.nullable().optional(), account: z.string().min(1).optional(),
+});
 type Status = 'Connected' | 'Reconnecting' | 'Disconnected';
 type Journal = { label: string; envId: string };
 type Running = { child: ChildProcess; status: Status };
@@ -338,7 +341,7 @@ async function chooseAccessLevel(pairing: SavedPairing, expectedGeneration: numb
   updateMenu();
   let level: AccessLevel | null;
   try {
-    level = await askConsent({ account: pairing.account, origin, drive: pairing.driveName, folder: pairing.root }, controller.signal);
+    level = await askConsent({ account: status.account ?? pairing.account, origin, drive: pairing.driveName, folder: pairing.root }, controller.signal);
   } finally {
     permissionDialogs.close(envId, controller);
     updateMenu();

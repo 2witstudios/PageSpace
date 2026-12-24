@@ -270,10 +270,14 @@ function buildSandboxInstructions(availableTools?: string[]): string {
   const hasGitCwdTools =
     availableTools === undefined ||
     availableTools.some((t) => t.startsWith('git_') && t !== 'git_clone' && t !== 'git_init');
+  // Of the gh_* tools only these two work in a clone; the rest call the GitHub
+  // API, take `repo`, and run with no sandbox at all (#3320).
+  const ghCloneToolNames = namesPresent(['gh_pr_create', 'gh_pr_checkout']);
+  const hasGhApiTools = availableTools === undefined || availableTools.some((t) => t.startsWith('gh_') && !ghCloneToolNames.includes(t));
   const cwdFamilyNames = [
     hasBash ? 'bash' : null,
     hasGitCwdTools ? 'the rest of the git_* tools' : null,
-    hasGhTools ? 'the gh_* tools' : null,
+    ghCloneToolNames.length ? ghCloneToolNames.join('/') : null,
   ].filter((n): n is string => n !== null);
 
   // codex review: the non-executing fallback wording hardcoded "the file and
@@ -358,6 +362,7 @@ function buildSandboxInstructions(availableTools?: string[]): string {
   // Sessions & shells bullet: composed entirely from the exact verbs present
   // (codex review — a read-only surface can retain read_shell alone, which
   // survives filtering, while spawn_session/spawn_shell and friends do not).
+  const canAddressShells = has('spawn_shell') && has(LIST_ENVIRONMENTS_TOOL_NAME);
   const sessionParts: string[] = [];
   if (hasAnyOf(SESSION_FAMILY_TOOL_NAMES)) {
     sessionParts.push('this conversation lives in a SESSION — a workspace with ONE shared sandbox (filesystem) that every conversation and shell in it uses.');
@@ -386,7 +391,7 @@ function buildSandboxInstructions(availableTools?: string[]): string {
       has('read_shell') ? 'read_shell reads scrollback' : null,
     ].filter((p): p is string => p !== null);
     sessionParts.push(
-      `spawn_shell opens a persistent PTY in the session's sandbox for interactive or long-running processes${shellFollowUpPhrases.length ? ` (${shellFollowUpPhrases.join(', ')})` : ''}${hasBash ? ' — bash covers ordinary one-shot commands' : ''}.`,
+      `spawn_shell opens a persistent PTY in the session's sandbox${canAddressShells ? ' (or in another environment, by environmentId)' : ''} for interactive or long-running processes${shellFollowUpPhrases.length ? ` (${shellFollowUpPhrases.join(', ')})` : ''}${hasBash ? ' — bash covers ordinary one-shot commands' : ''}.`,
     );
   } else if (has('list_sessions')) {
     // No spawn_shell, but list_sessions can still find an existing shell's
@@ -403,10 +408,11 @@ function buildSandboxInstructions(availableTools?: string[]): string {
     }
   }
 
-  // WHERE a call runs, and how to know. Gated on actually holding one of the
-  // four addressed tools, because the addressing field is theirs alone (the
-  // git/gh toolkit and the shell family are fixed to this conversation's own
-  // sandbox and take no environmentId).
+  // WHERE a call runs, and how to know. Gated on actually holding an addressed
+  // tool: bash and the file tools, git_*, and the two gh tools that need a clone
+  // (gh_pr_create, gh_pr_checkout). spawn_shell takes the same field, and is named
+  // only beside the discovery tool: with no list_environments there is no id for
+  // it to be given.
   //
   // This bullet exists because of July's removed `target` (`cf576fbc1`): the
   // model habitually invented a plausible value and every call was refused,
@@ -416,7 +422,12 @@ function buildSandboxInstructions(availableTools?: string[]): string {
   // mandatory field succeed on the first call rather than fail on it — where
   // an id comes from — and the one thing that makes a wrong one recoverable:
   // read back the environment the result names.
-  const addressedToolNames = namesPresent(ADDRESSED_SANDBOX_TOOL_NAMES);
+  const addressedToolNames = [
+    ...namesPresent(ADDRESSED_SANDBOX_TOOL_NAMES),
+    ...(canAddressShells ? ['spawn_shell'] : []),
+    ...ghCloneToolNames,
+    ...(hasGitVerbTools ? ['git_* tools'] : []),
+  ];
   const addressingBullet = addressedToolNames.length
     ? `• ${addressedToolNames.join('/')} use this conversation's machine when environmentId is omitted. To use another machine, call ${LIST_ENVIRONMENTS_TOOL_NAME} and copy its opaque id exactly. Never invent an id or reuse one from another conversation. An unavailable target is refused without switching machines. Check the environment on each result. If an operation may already have run, inspect that environment before repeating it.`
     : null;
@@ -444,12 +455,16 @@ function buildSandboxInstructions(availableTools?: string[]): string {
         ? 'A field from the wrong family (e.g. cwd on writeFile) is rejected, not silently ignored.'
         : null,
     ].filter(Boolean).join(' '),
+    hasGhApiTools
+      ? `• ${ghCloneToolNames.length ? 'The other gh_* tools' : 'The gh_* tools'} call the GitHub API directly: they need no sandbox, so they work when a machine is unavailable, and those about one repository take repo ("owner/name").`
+      : null,
     persistenceBullet,
     // Drive files <-> sandbox. Said plainly because the failure it prevents is
     // an agent concluding "I can't work with that upload" (and writing that
     // into its memory) when copy_content would have put the file itself here.
     has('copy_content')
-      ? '• Drive files: copy_content copies an uploaded FILE page (PDF, image, archive, …) into /workspace as the REAL FILE — its original bytes, not its extracted text — so you can work on it with tools (pdfimages, tesseract, python). To put a sandbox file into the drive as a real file, copy it with to.kind "new_file_page" (a parentId and a title with its extension).'
+      ? '• Drive files: copy_content copies an uploaded FILE page (PDF, image, archive, …) into /workspace as the REAL FILE — its original bytes, not its extracted text — so you can work on it with tools (pdfimages, tesseract, python). To put a sandbox file into the drive as a real file, copy it with to.kind "new_file_page" (a parentId and a title with its extension).' +
+        (has(LIST_ENVIRONMENTS_TOOL_NAME) ? ' A file on another machine: put its environmentId on the file side.' : '')
       : null,
     hasBash ? '• Each tool call is a fresh process — cd does NOT persist between calls (the filesystem persists, the shell does not).' : null,
     hasBash && hasAnyGitFamily

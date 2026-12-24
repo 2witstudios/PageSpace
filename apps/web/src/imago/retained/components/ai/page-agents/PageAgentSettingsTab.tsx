@@ -776,9 +776,9 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
           <CardHeader>
             <div className="flex items-center justify-between">
               <div>
-                <CardTitle className="text-lg">Global Assistant Awareness</CardTitle>
+                <CardTitle className="text-lg">Imago Awareness</CardTitle>
                 <CardDescription>
-                  Control how the global assistant discovers and interacts with this agent.
+                  Control how Imago discovers and interacts with this agent.
                 </CardDescription>
               </div>
               <Controller
@@ -807,7 +807,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
               />
               <div className="flex justify-between mt-2">
                 <p className="text-xs text-muted-foreground">
-                  This description helps the global assistant know when to use this agent.
+                  This description helps Imago know when to use this agent.
                 </p>
                 <span className={`text-xs ${(watch('agentDefinition')?.length || 0) > 450 ? 'text-orange-500' : 'text-muted-foreground'}`}>
                   {watch('agentDefinition')?.length || 0}/500

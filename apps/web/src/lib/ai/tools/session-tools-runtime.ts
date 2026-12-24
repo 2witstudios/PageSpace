@@ -1,4 +1,4 @@
-import { ASSISTANT_DEFAULT_UNAVAILABLE, ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE } from '@pagespace/lib/drive-envs/env-contract';
+import { ASSISTANT_DEFAULT_UNAVAILABLE, ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE, type ReachableEnvironment } from '@pagespace/lib/drive-envs/env-contract';
 import { MACHINE_FUNDING_MESSAGES, isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 /**
  * Production wiring for the session + shell tool families.
@@ -35,10 +35,11 @@ import { MACHINE_FUNDING_MESSAGES, isMachineFundingRefusal } from '@pagespace/li
 
 import { authorizeGridSource } from '../chat-pipeline/presentation-host';
 import { filterToolsForPresentation, hasGridSource } from '../core/presentation-policy';
-import { resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
+import { assistantIsAskedFirst, resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
 import { authorizeAssistantWorkspace } from '@/lib/ai/core/assistant-workspace-access';
+import { SWITCH_ENVIRONMENT_HINT, listSwitchableEnvironments } from '@/lib/drive-envs/assistant-environment-default';
 import { conversationRanOnManagedKey } from '@/lib/ai/core/model-key-source';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
@@ -67,7 +68,7 @@ import {
   signAgentDispatch,
 } from '@pagespace/lib/auth/agent-dispatch-payload';
 import { deriveSandboxStatus } from '@pagespace/lib/services/agent-workspaces/workspace-status';
-import { getDriveEnvStore, localEnvShellAccess } from '@/lib/drive-envs/drive-envs-runtime';
+import { findSessionEnvironmentFacts, getDriveEnvStore, localEnvShellAccess } from '@/lib/drive-envs/drive-envs-runtime';
 import {
   checkAccessForSubject,
   checkSessionAccess,
@@ -75,6 +76,7 @@ import {
   createConversationInSession,
   endSession,
   ensureDriveSessionForConversation,
+  ensureEnvironmentSession,
   ensureGlobalSandboxSession,
   findSessionForConversation,
   findSessionRecord,
@@ -101,6 +103,7 @@ import {
   getSessionShellStore,
   killShellById,
   listShells,
+  listShellsBulk,
   spawnShell,
 } from '@/lib/agent-workspaces/workspace-shells-runtime';
 import { abortConversationStreams } from '@/lib/ai/core/abort-conversation-streams';
@@ -114,6 +117,12 @@ import {
   type TranscriptEntry,
 } from './session-tools';
 import { createShellIo, realtimeShellIoTransport } from './shell-io';
+import { productionResolveEnvironmentTarget, productionSandboxGate, resolveSandboxActorContext } from './sandbox-tools-runtime';
+import { toolActor } from './tool-actor';
+import type { ToolExecutionContext } from '../core/types';
+import { conversationMayReachPersistentEnvironments, ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
+import { OWN_SANDBOX_LABEL, sessionEnvironmentLabel } from '@pagespace/lib/services/sandbox/environment-directory';
+import { DENIAL_MESSAGES, localRefusalToToolDenial, nameEnvironmentOnResult, type SandboxActorContext, type SandboxEnvironmentTarget } from '@pagespace/lib/services/sandbox/tool-runners';
 import { conversationPageId } from '@pagespace/lib/conversations/conversation-page';
 import { derivedCredentialEvidence, type AccessActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -403,6 +412,11 @@ async function listWorkspaceWorkers({
   // 'none' and an agent concludes it has no machine.
   const env = row?.envId ? await (await getDriveEnvStore()).findById(row.envId) : null;
 
+  // Its shells all run where the conversation's own id runs, so that id is
+  // their environment's address, named as the directory names it.
+  const ownFacts = row?.envId && shells.length > 0 ? await findSessionEnvironmentFacts(row.envId) : null;
+  const environment = { id: callerConversationId, label: ownFacts ? sessionEnvironmentLabel(ownFacts) : OWN_SANDBOX_LABEL };
+
   return {
     sandbox: row ? deriveSandboxStatus(row, env) : 'none',
     workers: workerRows.map((worker) => ({
@@ -425,6 +439,7 @@ async function listWorkspaceWorkers({
       shellId: shell.shellId,
       name: shell.name,
       createdAt: shell.createdAt,
+      environment,
     })),
   };
 }
@@ -714,6 +729,13 @@ async function readSessionTranscript(input: {
 // The wired deps
 // ---------------------------------------------------------------------------
 
+/** Where the person's own assistant could move this conversation, and the words for it. Nothing for a page agent. */
+async function whereElse(actor: AccessActor, conversationId: string): Promise<{ hint: string; reachableEnvironments?: ReachableEnvironment[] }> {
+  if (!(await resolveUserAssistantIdentity(actor, conversationId))) return { hint: '' };
+  const reachableEnvironments = await listSwitchableEnvironments(actor, { conversationId }).catch(() => []);
+  return { hint: reachableEnvironments.length > 0 ? SWITCH_ENVIRONMENT_HINT : '', reachableEnvironments };
+}
+
 type CallerSessionResolution =
   | { ok: true; session: NonNullable<Awaited<ReturnType<typeof findSessionForConversation>>> }
   | { ok: false; reason: 'no_session' | 'session_limit_reached' | 'not_permitted' | 'assistant_default_unavailable' };
@@ -862,16 +884,20 @@ async function resolveWorkerPlacement(input: {
     const resolved = await resolveCallerSessionForWorker(callerConversationId, actor);
     if (!resolved.ok) {
       if (resolved.reason === 'assistant_default_unavailable') {
+        const { hint, ...reachable } = await whereElse(actor, callerConversationId);
         return {
-          ok: false, reason: ASSISTANT_DEFAULT_UNAVAILABLE, detail: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE,
+          ok: false, reason: ASSISTANT_DEFAULT_UNAVAILABLE, detail: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE + hint,
           recovery: { kind: 'conversation', conversationId: callerConversationId },
+          ...reachable,
         };
       }
       if (resolved.reason === 'session_limit_reached') {
         return { ok: false, reason: 'session_limit_reached', detail: 'You are at your active-session limit — end an existing session first.' };
       }
       if (resolved.reason === 'not_permitted') {
-        return { ok: false, reason: 'not_permitted', detail: 'You are not permitted to start a session for this agent\'s drive.' };
+        // For an assistant this is its bound workspace: gone from reach, as `bash` there would say.
+        const { hint, ...reachable } = await whereElse(actor, callerConversationId);
+        return { ok: false, reason: 'not_permitted', detail: `You are not permitted to start a session for this agent's drive.${hint}`, ...reachable };
       }
       return { ok: false, reason: 'no_session', detail: 'This conversation has no session for a worker to join.' };
     }
@@ -937,7 +963,7 @@ async function resolveWorkerPlacement(input: {
     if (name) {
       name = name.slice(0, MAX_SESSION_NAME_LENGTH);
     } else {
-      const baseLabel = agentPageId !== null ? (agentTitleForLabel || 'Agent') : 'Global Assistant';
+      const baseLabel = agentPageId !== null ? (agentTitleForLabel || 'Agent') : 'Imago';
       const existingNames = await listSessions({ ownerId })
         .then((sessions) => sessions.map((session) => session.name))
         .catch((error) => {
@@ -1084,6 +1110,113 @@ async function filterAssistantWorkspaces<T extends { driveId: string | null; env
   return workspaces.filter((_, index) => allowed[index].ok);
 }
 
+// ---------------------------------------------------------------------------
+// Shells on a named environment (#3318)
+// ---------------------------------------------------------------------------
+
+/**
+ * The environment an explicit id names, by THE resolver `bash` uses. A page
+ * conversation, a foreign id and an unknown id all refuse in its words.
+ */
+async function resolveNamedEnvironment(ctx: SandboxActorContext, context: ToolExecutionContext, environmentId: string) {
+  return productionResolveEnvironmentTarget({ ctx, actor: toolActor(context), environmentId });
+}
+
+/** `bash`'s order at the tool boundary: actor, target, then the gate on the TARGET's payer. */
+const resolveShellEnvironment: SessionToolsDeps['resolveShellEnvironment'] = async (context, environmentId) => {
+  const ctx = await resolveSandboxActorContext(context);
+  if ('error' in ctx) return { ok: false, refusal: { success: false, error: ctx.error, ...(ctx.reason && { reason: ctx.reason }) } };
+  const resolved = await resolveNamedEnvironment(ctx, context, environmentId);
+  if (!resolved.ok) return { ok: false, refusal: { success: false, error: resolved.error, ...(resolved.reason && { reason: resolved.reason }) } };
+  const { gateDriveId, ...payer } = resolved.payer;
+  const decision = await productionSandboxGate(
+    { ...ctx, homeEnvId: undefined, ...payer, environment: resolved.target, driveId: gateDriveId },
+    toolActor(context),
+  );
+  if (!decision.ok) {
+    return {
+      ok: false,
+      refusal: nameEnvironmentOnResult(resolved.target, {
+        success: false as const, error: decision.error, ...(decision.retryAfter && { retryAfter: decision.retryAfter }),
+      }),
+    };
+  }
+  return { ok: true, target: resolved.target };
+};
+
+/** Why a machine did not start, for the model. One wording for the own sandbox and a named environment. */
+function provisionFailureMessage(failure: Extract<Awaited<ReturnType<typeof provisionSessionSandbox>>, { ok: false }>, place: string): string {
+  if (isMachineFundingRefusal(failure.detail)) return MACHINE_FUNDING_MESSAGES[failure.detail];
+  if (failure.reason === 'denied') return 'You are not authorized to run a sandbox here.';
+  const local = failure.reason === 'local_refused' ? localRefusalToToolDenial(failure.refusal) : null;
+  return local ? DENIAL_MESSAGES[local] : `Could not provision ${place} (${failure.detail ?? failure.reason}).`;
+}
+
+function isOwnActiveWorkspace(row: { ownerId: string; endedAt: Date | null }, userId: string): boolean {
+  return row.endedAt === null && row.ownerId === userId;
+}
+
+const ensureEnvironmentWorkspace: SessionToolsDeps['ensureEnvironmentWorkspace'] = async (context, target) => {
+  const actor = toolActor(context);
+  // A conversation already running in this environment keeps its shell in its
+  // own workspace, where the person is looking. Otherwise: the SAME
+  // find-or-spawn `bash` runs through, so both land in one workspace.
+  const own = context.conversationId ? await findSessionForConversation(context.conversationId) : null;
+  const isCallerWorkspace = own !== null && own.envId === target.id && isOwnActiveWorkspace(own, actor.userId);
+  let row = own;
+  if (!isCallerWorkspace) {
+    const ensured = await ensureEnvironmentSession({ actor, envId: target.id, driveId: target.substrate === 'local' ? null : target.driveId });
+    if (!ensured.ok) {
+      const refusal = ensured.refusal;
+      const local = refusal && !refusal.ok && refusal.reason === 'env_bind_refused' ? localRefusalToToolDenial(refusal.refusal) : null;
+      const reason = local ?? (ensured.reason === 'session_limit_reached' ? 'session_limit_reached' : 'provision_failed');
+      return { ok: false, error: DENIAL_MESSAGES[reason], reason };
+    }
+    row = ensured.session;
+  }
+  if (!row) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
+  const provisioned = await provisionSessionSandbox(row, actor);
+  if (!provisioned.ok) return { ok: false, error: provisionFailureMessage(provisioned, 'this environment') };
+  return { ok: true, workspaceId: row.id, isCallerWorkspace };
+};
+
+/** The actor's own active workspace on an environment, resolved again on every call; null for anything else. */
+const findShellEnvironment: SessionToolsDeps['findShellEnvironment'] = async (context, workspaceId) => {
+  const row = await findSessionRecord(workspaceId);
+  if (!row?.envId || !isOwnActiveWorkspace(row, context.userId)) return null;
+  const ctx = await resolveSandboxActorContext(context);
+  if ('error' in ctx) return null;
+  const resolved = await resolveNamedEnvironment(ctx, context, row.envId);
+  return resolved.ok && resolved.target.kind === 'environment' ? resolved.target : null;
+};
+
+const listEnvironmentShells: SessionToolsDeps['listEnvironmentShells'] = async (context, excludeWorkspaceId) => {
+  if (!context.userId || !context.conversationId) return [];
+  const bound = (await listSessions({ ownerId: context.userId })).filter((session) => session.envId && session.workspaceId !== excludeWorkspaceId);
+  if (bound.length === 0) return [];
+  const shells = await listShellsBulk(bound.map((session) => session.workspaceId));
+  const occupied = bound.filter((session) => (shells.get(session.workspaceId) ?? []).length > 0);
+  if (occupied.length === 0) return [];
+  const ctx = await resolveSandboxActorContext(context);
+  // A page conversation reaches no environment at all, so there is nothing to resolve per workspace.
+  if ('error' in ctx || !conversationMayReachPersistentEnvironments(ctx.conversationKind ?? 'page')) return [];
+  // Once per environment: several workspaces can sit on one.
+  const targets = new Map<string, SandboxEnvironmentTarget | null>();
+  for (const envId of new Set(occupied.flatMap((session) => (session.envId ? [session.envId] : [])))) {
+    const resolved = await resolveNamedEnvironment(ctx, context, envId);
+    targets.set(envId, resolved.ok && resolved.target.kind === 'environment' ? resolved.target : null);
+  }
+  return occupied.flatMap((session) => {
+    const target = session.envId ? targets.get(session.envId) : null;
+    if (!target) return [];
+    return [{
+      workspaceId: session.workspaceId,
+      target,
+      shells: (shells.get(session.workspaceId) ?? []).map(({ shellId, name, createdAt }) => ({ shellId, name, createdAt })),
+    }];
+  });
+};
+
 export function buildSessionToolsDeps(): SessionToolsDeps {
   return {
     findOwnWorkspace: async (conversationId, actor) => {
@@ -1108,11 +1241,13 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
     // — drive membership can be revoked out from under a permanent binding.
     authorizeAssistantWorkspace,
     checkWorkspaceAccess: (actor, workspaceId) => checkSessionAccess(actor, workspaceId),
-    gateLocalShell: async (actor, workspaceId) => {
+    gateLocalShell: async (actor, workspaceId, assistantConversationId) => {
       const workspace = await findSessionRecord(workspaceId);
       if (!workspace?.envId) return { allowed: true };
       const access = await localEnvShellAccess({ envId: workspace.envId, requester: actor });
-      return access.allowed ? { allowed: true } : { allowed: false, levelDenied: access.refusal === 'level_denied' };
+      if (!access.allowed) return { allowed: false, levelDenied: access.refusal === 'level_denied' };
+      if (assistantConversationId && (await assistantIsAskedFirst(actor, assistantConversationId, workspace.envId))) return { allowed: false, asksFirst: true };
+      return { allowed: true };
     },
     // The END variant, through the SAME wrapper the verbs route uses — which is
     // where `canRunCode` is already gathered, so routing through it rather than
@@ -1464,23 +1599,27 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
         return { ok: false, error: "This conversation has no session — open it inside a session to use shells." };
       }
       if (await resolveUserAssistantIdentity(actor, conversationId) && !(await resolveAssistantWorkspaceAccess(actor, row)).ok) {
-        return { ok: false, error: 'This assistant can no longer use the bound environment. Check its drive access and machine visibility.' };
+        const { hint, ...reachable } = await whereElse(actor, conversationId);
+        return { ok: false, error: `This assistant can no longer use the bound environment. Check its drive access and machine visibility.${hint}`, ...reachable };
       }
       const provisioned = await provisionSessionSandbox(row, actor);
       if (!provisioned.ok) {
-        return {
-          ok: false,
-          error:
-            isMachineFundingRefusal(provisioned.detail) ? MACHINE_FUNDING_MESSAGES[provisioned.detail]
-              : provisioned.reason === 'denied'
-              ? 'You are not authorized to run a sandbox here.'
-              : `Could not provision this session's sandbox (${provisioned.detail ?? provisioned.reason}).`,
-        };
+        const { hint, ...reachable } = provisioned.reason === 'local_refused' ? await whereElse(actor, conversationId) : { hint: '' };
+        return { ok: false, error: provisionFailureMessage(provisioned, "this session's sandbox") + hint, ...reachable };
       }
       return { ok: true };
     },
 
-    spawnShell: async ({ conversationId, actor, name }) => {
+    resolveShellEnvironment,
+    ensureEnvironmentWorkspace,
+    findShellEnvironment,
+    listEnvironmentShells,
+
+    spawnShell: async ({ conversationId, actor, name, workspaceId }) => {
+      if (workspaceId !== undefined) {
+        const spawned = await spawnShell({ workspaceId, owner: actor, name });
+        return spawned.ok ? { ok: true, shell: spawned.shell, panes: spawned.panes } : { ok: false, reason: spawned.reason };
+      }
       // The pure layer hands the CALLER's conversation id; shells hang off the
       // WORKSPACE, so resolve the working context first.
       const session = await findSessionForConversation(conversationId);
