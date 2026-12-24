@@ -112,7 +112,7 @@ describe('what one person had not sent yet', () => {
     const save = vi.fn();
     const documents = useDocumentManagerStore.getState();
     documents.upsertDocument('p1', 'stored', 'html', 1);
-    documents.updateDocument('p1', { content: 'from Ada', isDirty: true, saveTimeout: setTimeout(save, 1000) });
+    documents.updateDocument('p1', { content: 'from Ada', isDirty: true, saveTimeout: setTimeout(() => save(), 1000) });
     useDirtyStore.getState().setDirty('p1', true);
     signIn('ben');
     vi.advanceTimersByTime(5000);
