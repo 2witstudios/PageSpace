@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { assert } from '@/test/riteway';
 import { useEditingStore } from '@/stores/useEditingStore';
-import { CalendarEvent, CalendarEventAttendee } from './calendar-types';
+import { CalendarEvent, CalendarEventAttendee } from '@/components/calendar/calendar-types';
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
