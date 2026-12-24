@@ -8,6 +8,7 @@ import { useObjectMenuGestures } from '../../components/object-menu/use-object-m
 import { MenuAnchor } from '../../components/object-menu/menu-anchor';
 import { dispatch, transactions } from '../../store/transactions';
 import { isHideableSection, type PaneLayout, type Stage } from '../stage/stage';
+import { useViewportTier } from '../viewport/use-viewport-tier';
 import { useUnreadBadges } from '../../messages/use-messages/use-messages';
 import { useNotificationCount } from './notification-count';
 import { NotificationBell } from './notification-bell';
@@ -30,6 +31,8 @@ import { focusFirstMenuItem } from '../disclosure/menu-keys';
 export type RailProps = {
   readonly stage: Stage;
   readonly layout: PaneLayout;
+  /** Imago's sheet is open over the page. */
+  readonly imagoOver?: boolean;
   /** Where the spine links on the stages that name no drive (DMs, the account). */
   readonly homeDriveId: string | null;
   /** The drive switcher's tile, above Search. */
@@ -70,11 +73,29 @@ export function RailTileMenu({ label, href, children }: { readonly label: string
  * notifications), which realtime keeps live on every stage. The shell mounts it once, so the
  * counts' requests survive every navigation.
  */
-export function Rail({ stage, layout, homeDriveId, brand, footer }: RailProps) {
+export function Rail({ stage, layout, imagoOver = false, homeDriveId, brand, footer }: RailProps) {
   const { badges } = useUnreadBadges();
   const notifications = useNotificationCount();
   const driveId = railDrive(stage, homeDriveId);
   const { section } = stage;
+  const narrow = useViewportTier() === 'narrow';
+  const foldImago = () => {
+    if (imagoOver) dispatch(transactions.foldImago, undefined);
+  };
+  const showList = () => {
+    if (isHideableSection(section)) dispatch(transactions.expandSection, section);
+    foldImago();
+  };
+  // At the narrow tier room is short, so the active tile also hides the list it is showing; with
+  // Imago's sheet over the page it folds that first.
+  const toggleList = () => {
+    if (imagoOver) foldImago();
+    else if (isHideableSection(section)) dispatch(transactions.collapseSection, section);
+  };
+  // The calendar's tile opens its screen, so with that closed it stays a link.
+  const opensScreen = narrow && section === 'calendar' && stage.object === null;
+  const toggles = narrow && !opensScreen && (layout.listHidden || layout.list !== 'closed');
+  const onReopen = opensScreen ? undefined : layout.listHidden ? showList : toggles ? toggleList : undefined;
 
   useEffect(() => attachRailTooltips(), []);
 
@@ -95,10 +116,14 @@ export function Rail({ stage, layout, homeDriveId, brand, footer }: RailProps) {
     unread: sectionCounts(badges),
     bell: <NotificationBell count={notifications} current={stage.section === 'notifications'} />,
     onSearch: () => dispatch(transactions.openPalette, undefined),
-    onReopen:
-      layout.listHidden && isHideableSection(section)
-        ? () => dispatch(transactions.expandSection, section)
-        : undefined,
+    onReopen,
+    listShown: toggles ? !layout.listHidden : undefined,
+    onNavigate: (id) => {
+      // More's current tool may already be at this address, so its list is shown here.
+      if (id === section && layout.listHidden) showList();
+      // At the narrow tier a section always arrives with its list, even one hidden there before.
+      else if (narrow) dispatch(transactions.expandSection, id);
+    },
     brand,
     footer,
     withTileMenu: (entry, tile) => (
