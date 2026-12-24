@@ -31,6 +31,14 @@ export interface UseAppStateRecoveryOptions {
   minBackgroundTime?: number;
 
   /**
+   * How long to wait after a return before calling onResume (ms), so a connection that is about
+   * to come back can do so first. Leaving again calls the wait off; the next return waits in full
+   * and still counts from the first departure.
+   * @default 0 (no wait)
+   */
+  settleTime?: number;
+
+  /**
    * Whether to use debug logging
    * @default false
    */
@@ -65,11 +73,15 @@ export function useAppStateRecovery({
   onResume,
   enabled = true,
   minBackgroundTime = 5000,
+  settleTime = 0,
   debug = false,
 }: UseAppStateRecoveryOptions): void {
   const backgroundStartRef = useRef<number | null>(null);
   const onResumeRef = useRef(onResume);
   const pendingRefreshRef = useRef(false);
+  /** A return that came while a refresh was still running, to be handled once it ends. */
+  const returnedMeanwhileRef = useRef(false);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Assigned during render so handleResume reads the latest gate without listing
   // `enabled` as a dependency (which would re-register the listeners on every flip).
   const enabledRef = useRef(enabled);
@@ -88,6 +100,28 @@ export function useAppStateRecovery({
     },
     [debug]
   );
+
+  const handleResumeRef = useRef<() => Promise<void>>(async () => {});
+
+  const refresh = useCallback(async () => {
+    log('Triggering recovery refresh');
+    pendingRefreshRef.current = true;
+    // Taken before the refresh, so a departure during it is not cleared with it.
+    backgroundStartRef.current = null;
+
+    try {
+      await onResumeRef.current();
+      log('Recovery refresh complete');
+    } catch (error) {
+      console.error('[useAppStateRecovery] Refresh failed:', error);
+    } finally {
+      pendingRefreshRef.current = false;
+      if (returnedMeanwhileRef.current) {
+        returnedMeanwhileRef.current = false;
+        void handleResumeRef.current();
+      }
+    }
+  }, [log]);
 
   const handleResume = useCallback(async () => {
     // Evaluated HERE, on resume — not captured at render. See `enabled` above.
@@ -112,23 +146,46 @@ export function useAppStateRecovery({
 
     // Prevent duplicate refresh calls
     if (pendingRefreshRef.current) {
-      log('Resume ignored - refresh already pending');
+      log('Resume deferred - refresh already pending');
+      returnedMeanwhileRef.current = true;
+      return;
+    }
+    if (settleTimerRef.current !== null) {
+      log('Resume ignored - already settling');
       return;
     }
 
-    log('Triggering recovery refresh', { backgroundDuration });
-    pendingRefreshRef.current = true;
-
-    try {
-      await onResumeRef.current();
-      log('Recovery refresh complete');
-    } catch (error) {
-      console.error('[useAppStateRecovery] Refresh failed:', error);
-    } finally {
-      pendingRefreshRef.current = false;
-      backgroundStartRef.current = null;
+    if (settleTime > 0) {
+      settleTimerRef.current = setTimeout(() => {
+        settleTimerRef.current = null;
+        void refresh();
+      }, settleTime);
+      return;
     }
-  }, [minBackgroundTime, log]);
+    await refresh();
+  }, [minBackgroundTime, settleTime, log, refresh]);
+
+  const handleBackground = useCallback(() => {
+    // A return whose refresh has not started: keep its departure for the next return.
+    const isUnhandled = settleTimerRef.current !== null || returnedMeanwhileRef.current;
+    if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = null;
+    returnedMeanwhileRef.current = false;
+    if (!isUnhandled) backgroundStartRef.current = Date.now();
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+      returnedMeanwhileRef.current = false;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    handleResumeRef.current = handleResume;
+  }, [handleResume]);
 
   // Capacitor app state listener
   useEffect(() => {
@@ -151,7 +208,7 @@ export function useAppStateRecovery({
             handleResume();
           } else {
             log('Capacitor: App went to background');
-            backgroundStartRef.current = Date.now();
+            handleBackground();
           }
         });
 
@@ -174,7 +231,7 @@ export function useAppStateRecovery({
       mounted = false;
       cleanup?.();
     };
-  }, [handleResume, log]);
+  }, [handleResume, handleBackground, log]);
 
   // Web visibility change listener
   useEffect(() => {
@@ -187,7 +244,7 @@ export function useAppStateRecovery({
         handleResume();
       } else {
         log('Web: Page hidden');
-        backgroundStartRef.current = Date.now();
+        handleBackground();
       }
     };
 
@@ -196,5 +253,5 @@ export function useAppStateRecovery({
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [handleResume, log]);
+  }, [handleResume, handleBackground, log]);
 }

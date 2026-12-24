@@ -62,6 +62,7 @@ export const watchedConversationIds = (): string[] => [...watches.keys()];
 export const resetConversationWatches = (): void => {
   watches.clear();
   inFlightSync = null;
+  inFlightResumeSync = null;
 };
 
 /**
@@ -126,8 +127,30 @@ export const syncWatchedConversationRevs = (): Promise<void> => {
   return run;
 };
 
-const doSyncWatchedConversationRevs = async (): Promise<void> => {
-  const entries = [...watches.entries()];
+// Kept apart from `inFlightSync`: a reconnect must never settle for a run that left chats out.
+let inFlightResumeSync: Promise<void> | null = null;
+
+/**
+ * The same check when the app comes back from the background on a connection that never dropped.
+ * A chat with a reply arriving is left out: its stream is already bringing it up to date, and its
+ * end refreshes the chat.
+ */
+export const syncWatchedConversationRevsOnResume = (
+  isReplyArriving: (conversationId: string) => boolean,
+): Promise<void> => {
+  if (inFlightSync) return inFlightSync;
+  if (inFlightResumeSync) return inFlightResumeSync;
+  const run = doSyncWatchedConversationRevs(isReplyArriving).finally(() => {
+    inFlightResumeSync = null;
+  });
+  inFlightResumeSync = run;
+  return run;
+};
+
+const doSyncWatchedConversationRevs = async (
+  isLeftOut: (conversationId: string) => boolean = () => false,
+): Promise<void> => {
+  const entries = [...watches.entries()].filter(([id]) => !isLeftOut(id));
   if (entries.length === 0) return;
   try {
     const res = await fetchWithAuth('/api/ai/conversations/revs', {
