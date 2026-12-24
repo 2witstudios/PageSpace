@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { domainCountLabel, domainStatusLabel, imageUrlError, needsDnsRecords } from './domain-settings-model';
+import { dnsRecordsCopy, domainCountLabel, domainStatusLabel, imageUrlError, needsDnsRecords } from './domain-settings-model';
 
 describe('domainStatusLabel', () => {
   test('a live certificate reads Secure, a domain waiting on DNS reads DNS not found', () => {
@@ -25,10 +25,48 @@ describe('domainStatusLabel', () => {
 describe('needsDnsRecords', () => {
   test('a pending or failed domain opens its DNS record table by default', () => {
     assert({
-      given: 'pending, failed and dns_failed domains, and an active one',
-      should: 'open the records for the first three and not for the active one',
-      actual: [needsDnsRecords('pending'), needsDnsRecords('failed'), needsDnsRecords('dns_failed'), needsDnsRecords('active')],
-      expected: [true, true, true, false],
+      given: 'domains waiting on DNS, on their certificate, and an active one',
+      should: 'open the records only while DNS is not found',
+      actual: [needsDnsRecords('pending'), needsDnsRecords('failed'), needsDnsRecords('dns_failed'), needsDnsRecords('verified'), needsDnsRecords('provisioning'), needsDnsRecords('cert_failed'), needsDnsRecords('active')],
+      expected: [true, true, true, false, false, false, false],
+    });
+  });
+});
+
+describe('dnsRecordsCopy', () => {
+  test.each([
+    ['pending', 'Verify DNS'],
+    ['dns_failed', 'Re-check DNS'],
+    ['failed', 'Re-check DNS'],
+    ['verified', 'Provision SSL'],
+    ['provisioning', 'Check SSL'],
+    ['cert_failed', 'Retry SSL'],
+  ] as const)('a %s domain is told to press %s', (status, button) => {
+    const copy = dnsRecordsCopy(status, { count: 1, waitingOnOwnership: false });
+    assert({
+      given: `a ${status} domain with nothing else owed`,
+      should: 'name the button its row shows, and ask for records only while DNS is not found',
+      actual: [copy.next.includes(`lick ${button}`), copy.intro.startsWith('Add')],
+      expected: [true, needsDnsRecords(status)],
+    });
+  });
+
+  test('a certificate waiting on the ownership record', () => {
+    const copy = dnsRecordsCopy('provisioning', { count: 2, waitingOnOwnership: true });
+    assert({
+      given: 'a provisioning domain that still owes its TXT record',
+      should: 'ask for the records, then Check SSL',
+      actual: [copy.intro, copy.next.includes('TXT record propagates, click Check SSL')],
+      expected: ['Add these records at your DNS provider:', true],
+    });
+  });
+
+  test('a live domain', () => {
+    assert({
+      given: 'an active domain',
+      should: 'ask for nothing',
+      actual: dnsRecordsCopy('active', { count: 1, waitingOnOwnership: false }),
+      expected: { intro: 'Keep these records at your DNS provider:', next: 'Your domain is live.' },
     });
   });
 });

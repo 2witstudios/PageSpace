@@ -10,11 +10,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Shield, Globe, Trash2, Plus, RefreshCw, CheckCircle2, XCircle, Lock, Loader2, Star, Copy } from 'lucide-react';
 import { useDriveStore, type Drive } from '@/hooks/useDrive';
+import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/hooks/useOrgLapsed';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { toast } from 'sonner';
 import { fetchWithAuth, del, patch } from '@/lib/auth/auth-fetch';
 import useSWR from 'swr';
-import { normalizeHostname, validateCustomDomain, buildDnsInstructions } from '@pagespace/lib/validators/custom-domain';
+import { normalizeHostname, validateCustomDomain, buildDnsInstructions, registrableDomain } from '@pagespace/lib/validators/custom-domain';
+import type { FlyOwnershipDnsRecord } from '@pagespace/lib/validators/fly-ownership';
 import { selectPrimaryActiveDomain, isEligibleForPrimaryHost } from '@pagespace/lib/canvas/primary-host';
 import { PagePickerPopover } from '@/imago/retained/components/common/PagePickerPopover';
 import { UpgradeLink } from '@/imago/retained/components/billing/UpgradeLink';
@@ -22,6 +24,7 @@ import { PageType } from '@pagespace/lib/utils/enums';
 import { isBillingEnabled } from '@/lib/deployment-mode';
 import { SettingsScreen, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import {
+  dnsRecordsCopy,
   domainCountLabel,
   domainStatusLabel,
   imageUrlError,
@@ -58,6 +61,11 @@ interface CustomDomain {
    * present for a domain still in a non-terminal cert state.
    */
   ownershipInstruction?: string | null;
+  /**
+   * The same outstanding `_fly-ownership` TXT, structured as a Type/Host/Value
+   * row for the DNS records panel, with the Host relative to the zone.
+   */
+  ownershipRecord?: FlyOwnershipDnsRecord | null;
 }
 
 interface DomainsResponse {
@@ -115,6 +123,8 @@ export default function DomainsSettingsPage() {
   }, [fetchDrives]);
 
   const drive = drives.find((d) => d.id === driveId);
+  // [D-OW-33] a lapsed org's drive takes no new domain (published content on a new host) until it pays.
+  const lapsed = useOrgLapsed(drive?.orgId);
   const canManage = drive?.isOwned || drive?.role === 'ADMIN';
   const { user } = useAuth();
   // Platform admin (users.role === 'admin') — distinct from drive-level admin.
@@ -487,6 +497,7 @@ export default function DomainsSettingsPage() {
         settingTargetId={settingTargetId}
         verifyReasons={verifyReasons}
         isPlatformAdmin={isPlatformAdmin}
+        lapsed={lapsed}
       />
 
       <UploadableImageSettingCard
@@ -807,19 +818,21 @@ interface CustomDomainsCardProps {
   settingTargetId: string | null;
   verifyReasons: Record<string, string | undefined>;
   isPlatformAdmin: boolean;
+  /** [D-OW-33] the drive's org is unpaid: no new domain; existing ones can still be removed. */
+  lapsed?: boolean;
 }
 
 const EDGE_IPV4 = process.env.NEXT_PUBLIC_PUBLISH_EDGE_IPV4 ?? '';
 const EDGE_IPV6 = process.env.NEXT_PUBLIC_PUBLISH_EDGE_IPV6 ?? '';
 const CNAME_TARGET = process.env.NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET ?? '';
 
-function CustomDomainsCard({ driveId, domains, limit, apps, newDomain, onNewDomainChange, onAdd, onRemove, onVerify, onRefreshCert, onSetPrimary, onSetLandingPage, onSetNotFoundPage, onSetTarget, isAdding, removingId, verifyingId, refreshingCertId, settingPrimaryId, savingLandingPageId, savingNotFoundPageId, settingTargetId, verifyReasons, isPlatformAdmin }: CustomDomainsCardProps) {
+function CustomDomainsCard({ driveId, domains, limit, apps, newDomain, onNewDomainChange, onAdd, onRemove, onVerify, onRefreshCert, onSetPrimary, onSetLandingPage, onSetNotFoundPage, onSetTarget, isAdding, removingId, verifyingId, refreshingCertId, settingPrimaryId, savingLandingPageId, savingNotFoundPageId, settingTargetId, verifyReasons, isPlatformAdmin, lapsed = false }: CustomDomainsCardProps) {
   // A platform admin keeps the input usable regardless of the drive's plan tier
   // — the backend's platform-domain path skips the subscription cap, and a
   // non-platform hostname over cap still gets the server's 403 + toast.
   const atCap = limit !== null && limit > 0 && domains.length >= limit && !isPlatformAdmin;
   const notAvailable = limit === 0 && !isPlatformAdmin;
-  const addDisabled = isAdding || !newDomain.trim() || atCap || notAvailable;
+  const addDisabled = isAdding || !newDomain.trim() || atCap || notAvailable || lapsed;
   // "Make primary" only matters once there's a choice to make between domains.
   const showPrimaryControls = domains.length > 1;
   // Any in-flight mutation (add/verify/cert/primary/remove/page-override) locks
@@ -862,7 +875,8 @@ function CustomDomainsCard({ driveId, domains, limit, apps, newDomain, onNewDoma
       actions={planCount === null ? undefined : <span className="text-xs text-muted-foreground tabular-nums">{planCount}</span>}
     >
       <div className="flex flex-col gap-4">
-        {notAvailable ? (
+        {/* An unpaid organization is served the free plan's limit of none: the reason is the pause, not the plan. */}
+        {notAvailable && lapsed ? null : notAvailable ? (
           <p className="text-sm text-muted-foreground">
             Custom domains are available on Pro and higher plans.
           </p>
@@ -883,6 +897,12 @@ function CustomDomainsCard({ driveId, domains, limit, apps, newDomain, onNewDoma
               Add domain
             </Button>
           </div>
+        )}
+
+        {lapsed && (
+          <p className="text-xs text-muted-foreground" data-testid="lapsed-loosen-note">
+            Adding a domain is paused. {LAPSED_LOOSEN_NOTE}
+          </p>
         )}
 
         {atCap && !notAvailable && (
@@ -973,14 +993,32 @@ function DomainRow({
   anyBusy: boolean;
   verifyReason: string | undefined;
 }) {
-  // A domain still waiting on its records opens the record table straight away.
-  const [showDns, setShowDns] = useState(() => needsDnsRecords(domain.status));
   const instructions = buildDnsInstructions({
     hostname: domain.hostname,
     edgeIpv4: EDGE_IPV4,
     edgeIpv6: EDGE_IPV6,
     cnameTarget: CNAME_TARGET,
   });
+
+  const ownershipRecord = domain.status === 'provisioning' ? domain.ownershipRecord ?? null : null;
+  const zone = registrableDomain(domain.hostname);
+  // Open by default while a record is still owed: hiding it behind a toggle hides the next step.
+  // Derived from the CURRENT state until the person toggles it, so a domain whose records are found
+  // folds them away without a reload.
+  const [dnsToggled, setDnsToggled] = useState<boolean | null>(null);
+  const showDns = dnsToggled ?? (needsDnsRecords(domain.status) || ownershipRecord !== null);
+  const dnsRows: DnsRow[] = [
+    ...instructions.records.map((r) => ({ type: r.type, host: r.name, fullName: domain.hostname, value: r.value })),
+    ...(ownershipRecord
+      ? [{
+          type: ownershipRecord.type,
+          host: ownershipRecord.host,
+          fullName: ownershipRecord.name,
+          value: ownershipRecord.values[0],
+          highlight: true,
+        }]
+      : []),
+  ];
 
   const statusIcon = () => {
     switch (domain.status) {
@@ -1021,13 +1059,6 @@ function DomainRow({
       {domainStatusLabel(domain.status)}
     </Badge>
   );
-
-  const copyRecordValue = (value: string) => {
-    navigator.clipboard.writeText(value).then(
-      () => toast.success('Record value copied'),
-      () => toast.error('Could not copy — select the value and copy it instead'),
-    );
-  };
 
   const showVerifyButton = domain.status === 'pending' || domain.status === 'failed' || domain.status === 'dns_failed';
   const showCertButton = domain.status === 'verified' || domain.status === 'provisioning' || domain.status === 'cert_failed';
@@ -1102,7 +1133,8 @@ function DomainRow({
             variant="ghost"
             size="sm"
             className="text-xs h-7"
-            onClick={() => setShowDns((p) => !p)}
+            onClick={() => setDnsToggled(!showDns)}
+            aria-expanded={showDns}
           >
             {showDns ? 'Hide DNS' : 'Show DNS'}
           </Button>
@@ -1125,75 +1157,37 @@ function DomainRow({
 
       {/*
         A certificate waiting on an ownership TXT is the ONE cert state that never
-        resolves on its own, so the instruction has to be visible without the
-        customer first guessing to press "Check SSL". Rendered in the row, beside
-        the DNS records panel it mirrors, rather than only as a toast that takes
-        the record name and value away with it.
+        resolves on its own, so what is owed has to be visible without the
+        customer first guessing to press "Check SSL". The record itself is a row
+        of the DNS panel below; this line says why it matters, and — for a record
+        published at the doubled name a Host field produces — what went wrong.
       */}
       {domain.status === 'provisioning' && domain.ownershipInstruction && (
-        <div className="bg-muted rounded p-3 space-y-2">
-          <p className="text-xs text-muted-foreground">
-            SSL is waiting on a DNS record you still need to add:
+        <div className="rounded border border-orange-500/30 bg-orange-500/5 p-3 space-y-1">
+          <p className="text-xs font-medium">
+            {ownershipRecord?.problem === 'misplaced'
+              ? 'SSL is waiting on a DNS record that needs correcting.'
+              : ownershipRecord?.problem === 'mismatched'
+                ? 'SSL is waiting on a DNS record whose value needs correcting.'
+                : ownershipRecord
+                  ? 'SSL is waiting on a DNS record you still need to add.'
+                  : 'SSL is waiting on proof that you own this domain.'}
           </p>
           {/*
-            `break-words`, not `break-all`, and no `font-mono`: this is a prose
-            sentence with a hostname and a record value embedded in it, unlike the
-            DNS panel below, which is a table of bare field values. `break-all`
-            would chop ordinary words mid-character, and monospacing the whole
-            sentence makes it harder to read to save the few tokens that benefit.
-            `break-words` still wraps the long `_fly-ownership.<host>` label rather
-            than letting it overflow the row.
+            `break-words`, not `break-all`: a prose sentence with record names
+            embedded in it. `break-words` still wraps a long `_fly-ownership.<host>`
+            label rather than letting it overflow the row.
           */}
-          <p className="text-xs break-words">{domain.ownershipInstruction}</p>
-          <p className="text-xs text-muted-foreground">
-            Once it propagates, click Check SSL — the certificate cannot be issued until this
-            record resolves.
-          </p>
+          <p className="text-xs break-words text-muted-foreground">{domain.ownershipInstruction}</p>
         </div>
       )}
 
       {showDns && (
-        <div className="bg-muted rounded p-3 space-y-2">
-          <p className="text-xs text-muted-foreground">
-            {instructions.isApex
-              ? 'Add these records at your DNS provider:'
-              : 'Add this record at your DNS provider:'}
-          </p>
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="text-left text-muted-foreground">
-                <th className="font-medium pb-1 pr-3">Type</th>
-                <th className="font-medium pb-1 pr-3">Name</th>
-                <th className="font-medium pb-1">Value</th>
-                <th className="pb-1" />
-              </tr>
-            </thead>
-            <tbody>
-              {instructions.records.map((r, i) => (
-                <tr key={i} className="font-mono align-top">
-                  <td className="py-1 pr-3">{r.type}</td>
-                  <td className="py-1 pr-3">{r.name}</td>
-                  <td className="py-1 break-all">{r.value}</td>
-                  <td className="py-1 pl-2 text-right">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 w-6 p-0"
-                      aria-label="Copy record value"
-                      title="Copy record value"
-                      onClick={() => copyRecordValue(r.value)}
-                    >
-                      <Copy className="h-3 w-3" />
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="text-xs text-muted-foreground mt-2">
-            Once records propagate, click Verify DNS to confirm setup and automatically provision SSL.
-          </p>
-        </div>
+        <DnsRecordsPanel
+          records={dnsRows}
+          zone={zone}
+          copy={dnsRecordsCopy(domain.status, { count: dnsRows.length, waitingOnOwnership: ownershipRecord !== null })}
+        />
       )}
 
       {domain.status === 'active' && (
@@ -1253,6 +1247,96 @@ function DomainRow({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+interface DnsRow {
+  type: string;
+  /** Relative to the zone — what goes in a DNS provider's Host/Name field. */
+  host: string;
+  value: string;
+  /**
+   * The fully-qualified name, shown under the Host. The Host is derived with a
+   * last-two-labels zone heuristic, which is wrong for suffixes like `.co.uk`;
+   * the full name is right regardless, so it stays visible as the fallback.
+   */
+  fullName: string;
+  /** A record SSL is currently blocked on. */
+  highlight?: boolean;
+}
+
+/**
+ * The records to publish, as a Type/Host/Value table.
+ *
+ * Every Host is relative to the zone, because that is what a provider's Host
+ * field takes: most of them append the domain themselves, so a full name pasted
+ * there lands at `<name>.<zone>.<zone>` and never resolves where it is checked.
+ */
+function DnsRecordsPanel({
+  records,
+  zone,
+  copy,
+}: {
+  records: DnsRow[];
+  zone: string;
+  copy: ReturnType<typeof dnsRecordsCopy>;
+}) {
+  const copyRecordValue = (value: string) => {
+    navigator.clipboard.writeText(value).then(
+      () => toast.success('Record value copied'),
+      () => toast.error('Could not copy — select the value and copy it instead'),
+    );
+  };
+
+  return (
+    <div className="bg-muted rounded p-3 space-y-2">
+      <p className="text-xs text-muted-foreground">
+        {copy.intro}
+      </p>
+      <div role="table" aria-label="DNS records" className="text-xs font-mono">
+        <div role="row" className="relative grid grid-cols-[3.5rem_minmax(0,1fr)_1.5rem] sm:grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,2fr)_1.5rem] gap-3 pb-1 text-muted-foreground font-sans">
+          <span role="columnheader">Type</span>
+          <span role="columnheader">Host</span>
+          <span role="columnheader" className="sr-only sm:not-sr-only">Value</span>
+          <span role="columnheader" aria-label="Copy" />
+        </div>
+        {records.map((r) => (
+          <div
+            key={`${r.type}:${r.host}`}
+            role="row"
+            className="relative grid grid-cols-[3.5rem_minmax(0,1fr)_1.5rem] sm:grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,2fr)_1.5rem] gap-x-3 gap-y-1 py-1"
+          >
+            <span role="cell" className={r.highlight ? 'font-semibold text-orange-700 dark:text-orange-400' : 'text-muted-foreground'}>{r.type}</span>
+            {/* On a phone the value goes under the host: side by side, a name breaks every few letters. */}
+            <span role="cell" className="col-span-2 break-all sm:col-span-1">
+              {r.host}
+              <span className="block font-sans text-2xs text-muted-foreground">full name: {r.fullName}</span>
+            </span>
+            <span role="cell" className="col-start-2 break-all sm:col-start-auto">
+              {r.value}
+              {r.highlight && <span className="sr-only"> (required for SSL)</span>}
+            </span>
+            <span role="cell">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 w-6 p-0"
+                aria-label={`Copy ${r.type} record value`}
+                title="Copy record value"
+                onClick={() => copyRecordValue(r.value)}
+              >
+                <Copy className="h-3 w-3" />
+              </Button>
+            </span>
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Enter each Host exactly as shown — most DNS providers add <span className="font-mono">.{zone}</span> themselves. If yours wants the full name, use the full name shown.
+        {' '}
+        {copy.next}
+      </p>
     </div>
   );
 }
