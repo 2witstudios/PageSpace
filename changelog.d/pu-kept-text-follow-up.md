@@ -1,0 +1,1 @@
+- **Newer description text is no longer lost when an older save finishes late.** If you could not save your latest text because someone else had signed in, it stays available to copy. Where the browser does not allow copying, PageSpace now says so.
