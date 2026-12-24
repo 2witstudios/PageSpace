@@ -1,0 +1,1 @@
+- **Settings and favorites hold on to the right thing.** Trash says it is loading, or that it could not load, instead of "No trashed drives." The image address fields wait while they save, so nothing typed is lost. A star that could not be saved no longer changes your other stars, and the drive name field follows the drive again after a rename fails.

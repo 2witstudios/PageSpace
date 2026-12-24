@@ -8,12 +8,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { useDriveStore, type Drive } from '@/hooks/useDrive';
 import { post, del } from '@/lib/auth/auth-fetch';
+import { renderButton } from '../../components/button/button.render';
 import { Icon } from '../../components/icon/icon';
 import { SettingsGroup, SettingsScreen } from '../settings-screen/settings-screen';
 import { confirmMatches, trashedDrivesOf, trashedLabel } from './account-trash-model';
 
 export type AccountTrashViewProps = {
   readonly drives: readonly Drive[];
+  /** Whether the list has been read: an empty one says so only then. */
+  readonly list?: 'loading' | 'failed' | 'read';
+  readonly onRetry?: () => void;
   readonly confirmingId: string | null;
   readonly typed: string;
   readonly onRestore: (drive: Drive) => void;
@@ -26,6 +30,8 @@ export type AccountTrashViewProps = {
 /** The trash page's markup, given its drives and handlers: no requests, so it renders the same in every test. */
 export function AccountTrashView({
   drives,
+  list = 'read',
+  onRetry,
   confirmingId,
   typed,
   onRestore,
@@ -40,7 +46,14 @@ export function AccountTrashView({
       lede="Drives you moved to trash. Restore one to bring it back, or delete it for good. Trashed pages live in each drive’s own Trash."
     >
       {drives.length === 0 ? (
-        <p className="text-sm text-ink-muted">No trashed drives.</p>
+        list === 'failed' ? (
+          <div className="flex items-center gap-3">
+            <p role="alert" className="text-sm text-ink-muted">Trashed drives could not be loaded.</p>
+            {renderButton({ variant: 'ghost', onClick: onRetry, children: 'Try again' })}
+          </div>
+        ) : (
+          <p role="status" className="text-sm text-ink-muted">{list === 'loading' ? 'Loading trashed drives…' : 'No trashed drives.'}</p>
+        )
       ) : (
         <SettingsGroup label="Trashed drives">
           {drives.map((drive) => (
@@ -112,6 +125,8 @@ export function AccountTrashView({
 /** The trash screen with its store: restore and permanent delete, each reloading the list when it is done. */
 export function AccountTrash({ viewerId }: { readonly viewerId: string }) {
   const drives = useDriveStore((state) => state.drives);
+  // Until the effect below asks for them, trashed drives are not in the list either.
+  const list = useDriveStore((state) => (state.isLoading || !state.withTrash ? 'loading' : state.loadFailed ? 'failed' : 'read'));
   const fetchDrives = useDriveStore((state) => state.fetchDrives);
   const dropTrash = useDriveStore((state) => state.dropTrash);
   const removeDrive = useDriveStore((state) => state.removeDrive);
@@ -155,6 +170,8 @@ export function AccountTrash({ viewerId }: { readonly viewerId: string }) {
   return (
     <AccountTrashView
       drives={trashed}
+      list={list}
+      onRetry={() => void fetchDrives(true, true)}
       confirmingId={confirmingId}
       typed={typed}
       onRestore={(drive) => void restore(drive)}

@@ -146,6 +146,9 @@ export default function GeneralSettingsPage() {
       // A list read sent before the rename can still answer with the old name.
       void refreshDrives();
     } catch {
+      // Typed back to the name the drive still has: nothing to save, so the field follows the drive again.
+      const kept = useDriveStore.getState().drives.find((d) => d.id === driveId)?.name;
+      setDraft((current) => (current?.driveId === driveId && current.name.trim() === kept ? null : current));
       toast.error('Failed to rename drive');
     } finally {
       setIsSaving(false);
