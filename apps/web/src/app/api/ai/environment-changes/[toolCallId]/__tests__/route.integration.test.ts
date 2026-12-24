@@ -25,6 +25,7 @@ import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
+import * as auditLog from '@pagespace/lib/audit/audit-log';
 import { factories } from '@pagespace/db/test/factories';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { setImagoDriveAccess } from '@pagespace/lib/agents/imago-drive-access';
@@ -52,11 +53,11 @@ async function seedPerson(): Promise<Person> {
 }
 
 /** A stored assistant message holding the paused call, as the turn leaves it. */
-async function propose(input: Record<string, unknown>, { pageId = person.imagoPageId, surface = 'imago' as 'imago' | 'classic' } = {}) {
+async function propose(input: Record<string, unknown>, { pageId = person.imagoPageId, surface = 'imago' as 'imago' | 'classic', alongside = [] as UIMessage['parts'] } = {}) {
   const conversationId = createId();
   const toolCallId = `call_${createId()}`;
   const messageId = createId();
-  const parts = [{ type: 'tool-create_environment', toolCallId, state: 'input-available', input }] as UIMessage['parts'];
+  const parts = [{ type: 'tool-create_environment', toolCallId, state: 'input-available', input }, ...alongside] as UIMessage['parts'];
   const payload = buildAssistantPersistencePayload(messageId, parts);
   if (surface === 'imago') {
     await db.insert(conversations).values({ id: conversationId, type: 'page', contextId: pageId, userId: person.userId, isActive: true });
@@ -144,6 +145,41 @@ describe('an environment the assistant proposed', () => {
     await db.delete(driveEnvs).where(eq(driveEnvs.driveId, person.homeId));
     await click(proposal, allowHome('staging'));
     expect(await envsIn(person.homeId)).toEqual([]);
+  });
+
+  it('given two proposals on one message allowed together, should record both outcomes and replay neither', async () => {
+    for (let round = 0; round < 5; round++) {
+      await db.delete(driveEnvs).where(eq(driveEnvs.driveId, person.homeId));
+      const secondId = `call_${createId()}`;
+      const first = await propose({ name: 'one' }, {
+        alongside: [{ type: 'tool-create_environment', toolCallId: secondId, state: 'input-available', input: { name: 'two' } }] as UIMessage['parts'],
+      });
+      const second = { ...first, toolCallId: secondId };
+      const answers = await Promise.all([[first, 'one'], [second, 'two']].map(async ([p, name]) => (await click(p as Proposal, allowHome(name as string))).json()));
+      expect(answers.map((answer) => answer.outcome.environment?.label)).toEqual(['one', 'two']);
+      expect([await recorded(first), await recorded(second)]).toEqual(answers.map((answer) => answer.outcome));
+
+      await db.delete(driveEnvs).where(eq(driveEnvs.driveId, person.homeId));
+      await click(first, allowHome('one'));
+      await click(second, allowHome('two'));
+      expect(await envsIn(person.homeId)).toEqual([]);
+    }
+  });
+
+  it('given a create whose outcome cannot be stored, should still audit the environment it made', async () => {
+    const proposal = await propose({ name: 'staging' });
+    const save = vi.spyOn(messageRepository, 'savePageMessage').mockRejectedValueOnce(new Error('write failed'));
+    const audited = vi.spyOn(auditLog, 'auditRequest');
+    try {
+      expect((await click(proposal, allowHome('staging'))).status).toBe(500);
+      expect(await envsIn(person.homeId)).toEqual(['staging']);
+      expect(audited).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        eventType: 'data.write', details: expect.objectContaining({ outcome: 'allowed', recorded: false, envId: expect.any(String) }),
+      }));
+    } finally {
+      save.mockRestore();
+      audited.mockRestore();
+    }
   });
 
   it('over the plan limit is refused in words, and creates nothing', async () => {

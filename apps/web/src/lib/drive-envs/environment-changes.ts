@@ -33,10 +33,12 @@ import { createEnvInDrive } from './drive-envs-runtime';
  *   route, and the conversation must be that person's own assistant's. A model
  *   can neither reach it nor send a result that counts: the resume merge
  *   accepts no client result for these tools.
- * - ONCE. Under a Postgres lock on the call (web runs several instances), an
- *   answered call returns its recorded outcome and does nothing more. If the
- *   outcome cannot be stored after a create, the call stays open; a second
- *   Allow is then refused as `name_taken`, not created twice.
+ * - ONCE. Under a Postgres lock (web runs several instances), an answered call
+ *   returns its recorded outcome and does nothing more. The lock is per
+ *   CONVERSATION: recording rewrites the whole message, so two proposals on one
+ *   message must take turns or one outcome is lost. If the outcome cannot be
+ *   stored after a create, the call stays open; a second Allow is then refused
+ *   as `name_taken`, not created twice.
  */
 interface EnvironmentChangeHandler {
   /** What the person is shown, or null for an input this tool could not have been called with. */
@@ -128,9 +130,11 @@ export type AnswerEnvironmentChangeResult =
   | { status: 'not_found' }
   /** The change is no longer the one the person was looking at. Nothing happened; show it again. */
   | { status: 'changed' }
-  /** Another click on the same question is still running. */
+  /** Another click in this conversation is still running. */
   | { status: 'busy' }
-  | { status: 'answered'; tool: EnvironmentChangeToolName; outcome: EnvironmentChangeOutcome; replayed: boolean; view: EnvironmentChangeView | null };
+  | { status: 'answered'; tool: EnvironmentChangeToolName; outcome: EnvironmentChangeOutcome; replayed: boolean; view: EnvironmentChangeView | null }
+  /** The click was carried out, but its outcome could not be stored on the call, which stays open. */
+  | { status: 'unrecorded'; tool: EnvironmentChangeToolName; outcome: EnvironmentChangeOutcome; view: EnvironmentChangeView; error: unknown };
 
 /** How long a second click waits for the first before it is told to try again. */
 const LOCK_WAIT_MS = 10_000;
@@ -156,11 +160,15 @@ export async function answerEnvironmentChange(ref: EnvironmentChangeRef, click: 
     } else {
       outcome = await HANDLERS[tool].apply(context, call.input, view.driveId);
     }
-    await call.record(outcome);
+    try {
+      await call.record(outcome);
+    } catch (error) {
+      return { status: 'unrecorded', tool, outcome, view, error };
+    }
     return { status: 'answered', tool, outcome, replayed: false, view };
   };
 
-  const locked = await withBlockingAdvisoryLock(getAdvisoryLockPool(), `environment-change:${ref.conversationId}:${ref.toolCallId}`, answer, { timeoutMs: LOCK_WAIT_MS });
+  const locked = await withBlockingAdvisoryLock(getAdvisoryLockPool(), `environment-change:${ref.conversationId}`, answer, { timeoutMs: LOCK_WAIT_MS });
   if (locked.outcome === 'lock_busy') return { status: 'busy' };
   if (locked.outcome === 'connection_error') throw locked.error;
   return locked.result;

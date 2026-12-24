@@ -59,8 +59,9 @@ export async function POST(request: Request, context: Params) {
     if (result.status === 'changed') return NextResponse.json({ error: 'This request changed. Check it again before you allow it.', reason: 'changed' }, { status: 409 });
     if (result.status === 'busy') return NextResponse.json({ error: 'Your answer is still being handled. Try again in a moment.', reason: 'busy' }, { status: 409 });
 
-    const { outcome, tool, view, replayed } = result;
-    if (!replayed) {
+    const { outcome, tool, view } = result;
+    const recorded = result.status === 'answered';
+    if (!recorded || !result.replayed) {
       auditRequest(request, {
         eventType: outcome.outcome === 'refused' ? 'authz.access.denied' : 'data.write',
         userId: auth.userId,
@@ -68,14 +69,22 @@ export async function POST(request: Request, context: Params) {
         resourceId: view?.driveId ?? toolCallId,
         details: {
           route: 'ai/environment-changes', tool, toolCallId, conversationId, decision, outcome: outcome.outcome, name: view?.name,
+          ...(!recorded && { recorded }),
           ...(outcome.outcome === 'refused' && { reason: outcome.reason }),
           ...(outcome.outcome === 'allowed' && { envId: outcome.environment.id }),
         },
       });
     }
+    if (result.status === 'unrecorded') {
+      loggers.api.error('An environment change was answered but its outcome was not stored', result.error instanceof Error ? result.error : new Error(String(result.error)));
+      const error = outcome.outcome === 'allowed'
+        ? `This was done for "${outcome.environment.label}", but your assistant could not be told. You do not need to allow it again.`
+        : 'Your answer could not be saved. Nothing was changed. Try again.';
+      return NextResponse.json({ error }, { status: 500 });
+    }
     return NextResponse.json({ outcome });
   } catch (error) {
     loggers.api.error('Failed to answer an environment change', error instanceof Error ? error : new Error(String(error)));
-    return NextResponse.json({ error: 'Your answer could not be saved. Nothing more happens until you try again.' }, { status: 500 });
+    return NextResponse.json({ error: 'Your answer could not be handled. Check your environments before you try again.' }, { status: 500 });
   }
 }
