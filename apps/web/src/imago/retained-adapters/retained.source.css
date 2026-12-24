@@ -1178,6 +1178,7 @@ body.keyboard-open {
 @source "../../components/agent-auth/AgentClaimLink.tsx";
 @source "../../components/agent-auth/CopyValueButton.tsx";
 @source "../../components/agent-auth/agent-claim-client.ts";
+@source "../../components/agents/EndSessionDialog.tsx";
 @source "../../components/agents/LocalEnvEnrollment.tsx";
 @source "../../components/agents/panes/close-pane.ts";
 @source "../../components/agents/panes/pane-surface.ts";
@@ -1236,6 +1237,7 @@ body.keyboard-open {
 @source "../../components/editors/use-editor-focus.ts";
 @source "../../components/integrations/DisconnectConfirmDialog.tsx";
 @source "../../components/integrations/IntegrationStatusBadge.tsx";
+@source "../../components/layout/left-sidebar/env-groups.ts";
 @source "../../components/layout/left-sidebar/session-groups.ts";
 @source "../../components/layout/left-sidebar/sidebar-states.tsx";
 @source "../../components/layout/middle-content/page-views/canvas/parse-form-tags.ts";

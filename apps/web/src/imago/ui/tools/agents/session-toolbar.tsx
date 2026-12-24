@@ -6,7 +6,7 @@ import { paneHeaderClass } from '../../frame/pane/pane-class';
 import { headControlClass, headDividerClass } from '../../frame/controls/controls-class';
 import { renderIcon } from '../../components/icon/icon.render';
 import { dispatch, transactions } from '../../store/transactions';
-import EndSessionDialog from '@/imago/retained/components/agents/EndSessionDialog';
+import EndSessionDialog from '@/components/agents/EndSessionDialog';
 import { useSessionRecord } from '@/components/agents/useSessionRecord';
 import { DevPreviewAffordance } from '@/imago/retained/components/dev-preview/DevPreviewAffordance';
 import { sessionDevPreviewPath } from '@/hooks/dev-preview/useDevPreviewStatus';

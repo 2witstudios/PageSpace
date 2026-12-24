@@ -25,7 +25,7 @@ vi.mock('@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore', () => 
   useAgentWorkspaceStore: { getState: () => ({ forgetWorkspace: fixtures.forget }) },
 }));
 vi.mock('@/imago/retained/components/dev-preview/DevPreviewAffordance', () => ({ DevPreviewAffordance: () => null }));
-vi.mock('@/imago/retained/components/agents/EndSessionDialog', () => ({
+vi.mock('@/components/agents/EndSessionDialog', () => ({
   default: (props: NonNullable<typeof fixtures.dialog.props>) => {
     fixtures.dialog.props = props;
     return null;

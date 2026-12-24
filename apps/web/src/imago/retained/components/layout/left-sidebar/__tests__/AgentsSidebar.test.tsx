@@ -171,6 +171,8 @@ interface SessionFixture {
   rev?: number;
   nodes?: WorkspaceNode[];
   targets?: WorkspaceNodeTarget[];
+  /** When the session was spawned: one from before Home is listed under "Previous sessions". */
+  createdAt?: string;
 }
 
 const WS = 'ses-1';
@@ -1915,6 +1917,88 @@ describe('AgentsSidebar', () => {
 
     beforeEach(() => {
       useDriveStore.setState({ drives: [driveFixture('drive-1', 'Alpha')] });
+    });
+
+    describe('previous sessions (single-sandbox migration)', () => {
+      const HOME_ENV = { id: 'env-home', name: 'Home', status: 'running' as const, isHome: true, createdAt: '2026-11-01T00:00:00.000Z' };
+      const old = (workspaceId: string, name: string): SessionFixture => ({ ...envSession(workspaceId, null, name), createdAt: '2026-10-01T00:00:00.000Z' });
+
+      test('in a drive with a Home env, lists the ephemeral sessions from before Home under "Previous sessions"; a later ephemeral one stays put', async () => {
+        respondWithSessions(
+          [old('ses-old-1', 'stale one'), old('ses-old-2', 'stale two'), { ...envSession('ses-new', null, 'chosen sandbox'), createdAt: '2026-11-02T00:00:00.000Z' }],
+          [HOME_ENV],
+        );
+        renderSidebar();
+
+        const previous = await screen.findByTestId('sidebar-previous-sessions-drive-1');
+        expect(within(previous).getByText('Previous sessions')).toBeDefined();
+        expect(within(previous).getByText('stale one')).toBeDefined();
+        expect(within(previous).getByText('stale two')).toBeDefined();
+        expect(within(previous).queryByText('chosen sandbox')).toBeNull();
+        expect(screen.getByText('chosen sandbox')).toBeDefined();
+      });
+
+      test('a drive with no Home env has no "Previous sessions" section — its ephemeral sessions are just sessions', async () => {
+        respondWithSessions([old('ses-old-1', 'stale one')], [{ id: 'env-1', name: 'staging', status: 'none' }]);
+        renderSidebar();
+
+        expect(await screen.findByText('stale one')).toBeDefined();
+        expect(screen.queryByText('Previous sessions')).toBeNull();
+      });
+
+      test('"End all" confirms that their files will be lost, then ends EACH previous session through the same DELETE the row uses, and refetches', async () => {
+        mockDel.mockResolvedValue(undefined);
+        respondWithSessions([old('ses-old-1', 'stale one'), old('ses-old-2', 'stale two')], [HOME_ENV]);
+        const user = userEvent.setup();
+        renderSidebar();
+
+        const previous = await screen.findByTestId('sidebar-previous-sessions-drive-1');
+        await user.click(within(previous).getByRole('button', { name: 'End all previous sessions' }));
+        const dialog = await screen.findByRole('alertdialog');
+        expect(within(dialog).getByText(/files.*lost/i)).toBeDefined();
+        const fetchesBefore = mockFetchWithAuth.mock.calls.length;
+        await user.click(within(dialog).getByRole('button', { name: 'End all' }));
+
+        await waitFor(() => expect(mockDel).toHaveBeenCalledTimes(2));
+        // Each is RELEASED first (its global threads move to Home rather than
+        // re-provisioning the session's own Sprite when reopened), then ended.
+        expect(mockPost).toHaveBeenCalledWith('/api/agent-workspaces/ses-old-1/release');
+        expect(mockPost).toHaveBeenCalledWith('/api/agent-workspaces/ses-old-2/release');
+        expect(mockDel).toHaveBeenCalledWith('/api/agent-workspaces/ses-old-1');
+        expect(mockDel).toHaveBeenCalledWith('/api/agent-workspaces/ses-old-2');
+        for (const id of ['ses-old-1', 'ses-old-2']) {
+          const released = mockPost.mock.invocationCallOrder[mockPost.mock.calls.findIndex(([url]) => url === `/api/agent-workspaces/${id}/release`)];
+          const ended = mockDel.mock.invocationCallOrder[mockDel.mock.calls.findIndex(([url]) => url === `/api/agent-workspaces/${id}`)];
+          expect(released).toBeLessThan(ended);
+        }
+        await waitFor(() => expect(mockFetchWithAuth.mock.calls.length).toBeGreaterThan(fetchesBefore));
+      });
+
+      test('cancelling "End all" ends nothing', async () => {
+        respondWithSessions([old('ses-old-1', 'stale one')], [HOME_ENV]);
+        const user = userEvent.setup();
+        renderSidebar();
+
+        const previous = await screen.findByTestId('sidebar-previous-sessions-drive-1');
+        await user.click(within(previous).getByRole('button', { name: 'End all previous sessions' }));
+        await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+
+        expect(mockDel).not.toHaveBeenCalled();
+      });
+
+      test('a failed end is reported, and the listing is refetched so the survivors come back', async () => {
+        mockDel.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(undefined);
+        respondWithSessions([old('ses-old-1', 'stale one'), old('ses-old-2', 'stale two')], [HOME_ENV]);
+        const user = userEvent.setup();
+        renderSidebar();
+
+        const previous = await screen.findByTestId('sidebar-previous-sessions-drive-1');
+        await user.click(within(previous).getByRole('button', { name: 'End all previous sessions' }));
+        await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'End all' }));
+
+        await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+        expect(mockDel).toHaveBeenCalledTimes(2);
+      });
     });
 
     test('renders an environment with no sessions in it — infrastructure does not disappear when idle', async () => {
