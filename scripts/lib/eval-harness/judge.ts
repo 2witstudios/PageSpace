@@ -25,9 +25,6 @@ export function renderTurn(parts: readonly TranscriptPart[]): string {
   for (const part of parts) {
     if (part.type === 'text' && part.text?.trim()) {
       lines.push(`ASSISTANT SAID:\n${part.text.trim()}`);
-    } else if (part.type === 'user-text' && part.text) {
-      // A scripted reply in a multi-turn scenario (ai-evals/harness/replay-conversation.ts).
-      lines.push(`THE USER THEN SAID:\n${part.text}`);
     } else if (part.type.startsWith('tool-')) {
       n += 1;
       const name = part.toolName ?? part.type.slice('tool-'.length);
@@ -157,17 +154,13 @@ export function renderTap(file: string, results: readonly AssertionResult[]): st
 }
 
 /** One line of cost for a scenario's runs: mean tokens, mean/max latency, errored count. */
-export function usageSummary(runs: ReadonlyArray<{ usage: { inputTokens: number; outputTokens: number }; latencyMs: number; error?: string; credits?: number }>): string {
+export function usageSummary(runs: ReadonlyArray<{ usage: { inputTokens: number; outputTokens: number }; latencyMs: number; error?: string }>): string {
   const done = runs.filter((r) => !r.error);
   const errored = runs.length - done.length;
   const avg = (f: (r: (typeof done)[number]) => number) => (done.length ? done.reduce((s, r) => s + f(r), 0) / done.length : 0);
   const max = done.reduce((m, r) => Math.max(m, r.latencyMs), 0);
-  const priced = done.flatMap((r) => (r.credits === undefined ? [] : [r.credits]));
-  const credits = priced.length
-    ? `, credits ${(priced.reduce((s, c) => s + c, 0) / priced.length).toFixed(2)} mean / ${Math.max(...priced).toFixed(2)} max per run`
-    : '';
   return (
     `tokens in ${Math.round(avg((r) => r.usage.inputTokens))} / out ${Math.round(avg((r) => r.usage.outputTokens))} (mean of ${done.length} completed runs), ` +
-    `latency ${(avg((r) => r.latencyMs) / 1000).toFixed(1)}s mean / ${(max / 1000).toFixed(1)}s max${credits}${errored ? `, ${errored} errored` : ''}`
+    `latency ${(avg((r) => r.latencyMs) / 1000).toFixed(1)}s mean / ${(max / 1000).toFixed(1)}s max${errored ? `, ${errored} errored` : ''}`
   );
 }

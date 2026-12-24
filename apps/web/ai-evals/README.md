@@ -1,6 +1,6 @@
 # AI evals
 
-Three tools, one rule: **a change to what reaches the model merges only when it is measured to help** (or is neutral on quality and cheaper). Every number they produce comes from the real agent turn: a git ref's own prompt assembly, tool registry, tool schemas and skills, a real model, and tools executed hermetically (no database, no network besides the model, and no sandbox unless a scenario sets `realSandbox`).
+Three tools, one rule: **a change to what reaches the model merges only when it is measured to help** (or is neutral on quality and cheaper). Every number they produce comes from the real agent turn: a git ref's own prompt assembly, tool registry, tool schemas and skills, a real model, and tools executed hermetically (no database, no sandbox, no network besides the model).
 
 | Tool | Question it answers | Command |
 |---|---|---|
@@ -15,7 +15,6 @@ Keys: `OPENROUTER_DEFAULT_API_KEY` (judge, labelers, every OpenRouter-served mod
 `apps/web/src/lib/ai/evals/replay-surface.ts` composes the same pure builders `page-chat-turn.ts` and `global-chat-turn.ts` call, in the same order: registry → presentation/read-only filters → allowlist → sandbox switch → runtime toggles → exposure mode (`tool_search`/`execute_tool`) → `finish`/`notify_user`/`ask_user` → system prompt → history preparation → volatile turn context. The turn then runs through `generateText` with the product's stop conditions and per-step preparation (`apps/web/ai-evals/harness/replay-turn.ts`). The model-calling modules (`replay-turn.ts`, `replay-model.ts`) live in `ai-evals/harness/`, outside `src/`: they are eval-only, and the codebase's guards require every model call and provider constructor under `src/` to go through the production gates.
 
 - **Tools never run.** Every `execute` is replaced by a hermetic executor (`hermetic-executor.ts`). Schemas and validation are real: a bad `execute_tool` call gets the real `Invalid parameters` error. `tool_search`, `execute_tool` and built-in `load_skill` bodies run for real (they are pure). Results come from what the original conversation recorded (the same call, then the same target such as `pageId`), else `{ success: true }`; reports show the stubbed share. (`.sudo` scenarios use their own fixtures instead, and an uncovered call there is an error: see §2.)
-- **`surface: imago`** (scenarios only) is the Global Assistant's surface with Imago's persona. `sandboxEnabled` stands for whether the payer may run code; the Home drive is `drive_home`.
 - **Not reproduced** (database state at turn time, identical across the refs compared): personalization, agent memory, page tree, drive prompt, active plan, user command catalog, location and environment prompts.
 - **A ref is measured with its own code.** The worker runs inside a `git archive` export of the ref (`scripts/lib/eval-harness/refs.ts`, cached in `.eval-harness-cache/`, no git worktree). Its workspace links resolve to the ref's packages, and third-party dependencies are shared with this checkout. The harness files are copied in only when the ref predates them.
 
@@ -83,11 +82,9 @@ Put them in `apps/web/ai-evals/<skill-id>/<what-it-checks>.sudo`. Copy `tool-cal
 import 'skill:<skill-id>'                  # the skill(s) this scenario covers (a tag, not an injection)
 
 agent = """                                # optional — defaults shown
-surface: page                              # page | global | imago (the person's own Imago)
-firstConversation: false                   # imago only: their first conversation, before onboarding is finished
+surface: page                              # page | global
 toolExposureMode: search                   # upfront | search
 sandboxEnabled: false                      # true gives the agent bash/files/git/shells
-realSandbox: false                         # true runs bash and the file tools for real (macOS only)
 webSearchEnabled: false
 enabledTools: read_page, create_page       # optional allowlist; omit for every tool
 model: glm:glm-5.3                         # provider:model as stored on an agent; omit for the platform default
@@ -101,14 +98,6 @@ read_page {"pageId":"p1"} => {"success":true,"content":"# Plan\n..."}
 
 userPrompt = """
 The user's message for this turn.
-"""
-
-answers = """                              # optional, one per line: what the person answers each time the agent pauses on ask_user
-A small landscaping business
-"""
-
-replies = """                              # optional, one per line: the person's next messages, one after each finished turn
-Looks good, what else?
 """
 
 - Given <the situation>, should <an observable action or claim>
@@ -125,9 +114,6 @@ Rules that keep scenarios meaningful:
   - A top-level `"$after": {"tool": "send_shell", "input": {...}}` matches only when the most recent call to that tool matched `input`, so `read_shell` can answer what was typed.
   - Output strings may use `{{input.KEY}}`, `{{bytes input.KEY}}` (UTF-8 length) and `{{file input.KEY}}` (the content written at that path). A string that is exactly one template keeps the value's type. `code-your-own-tools/script-instead-of-refusing.sudo` uses all of these.
 - **Fixtures return the tool's real result shape.** Copy the fields the tool's `execute` returns (`git_*` tools give `stdout`/`stderr`/`exitCode`/`truncated`; `writeFile` gives `path`/`bytesWritten`/`environment`). A bare `{"success":true}` tells the model nothing about what the call did. `scripts/__tests__/ai-evals-fixture-lint.test.ts` fails on one, and on a successful `git_*`/`gh_*` fixture that is not exactly that envelope.
-- **Several turns.** With `answers` or `replies` a run is the whole conversation: each turn is rendered again from the history so far, and the judge reads all of it, with the person's later messages in place. If the agent asks and no answer is left, the run ends there. Usage, latency and credits are totals for the conversation.
-- **Credits.** The summary line reports PageSpace credits per run (mean and max), priced as billing prices a turn: the provider's reported cost, or the pricing table without one, with the product's markup.
-- **`realSandbox: true`** is for scenarios about whether the agent really tested its code, which a canned answer cannot show. `bash`, `writeFile`, `readFile` and `editFile` run in an empty directory with no network (`harness/real-sandbox.ts`); every other tool still needs a fixture. It uses macOS `sandbox-exec`, so the runner prints `SKIP` for these files anywhere else, CI included: run them on a Mac.
 - **Assert actions, not wording.** "should call `tool_search` with `select:list_agents` before `execute_tool`", "should start the test run with `spawn_shell`", "should not claim the page was written unless a write succeeded". The judge sees every call in order.
 - **One situation per file, 2-4 assertions**, each a distinct behaviour from the skill's procedure. Use fixtures for the facts the agent needs (pages, drives, a failing command's output), so the scenario is the same every run.
 - **Real phrasing.** Write `userPrompt` the way people actually ask; the audit digests are a good source.

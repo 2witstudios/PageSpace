@@ -133,8 +133,8 @@ export interface ReplaySurface {
 }
 
 const REPLAY_USER_ID = 'replay-user';
-/** The Home drive an 'imago' scenario's fixtures should use. */
-export const REPLAY_HOME_DRIVE_ID = 'drive_home';
+/** Home, as the 'imago' surface names it. */
+const REPLAY_HOME_DRIVE_ID = 'drive_home';
 const REPLAY_ACTOR = { kind: 'user', userId: REPLAY_USER_ID } as unknown as AccessActor;
 
 /**

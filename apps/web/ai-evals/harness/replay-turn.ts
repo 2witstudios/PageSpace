@@ -36,8 +36,6 @@ export interface ReplayTurnResult {
   latencyMs: number;
   steps: number;
   finishReason: string;
-  /** What the turn's model calls cost the provider, in dollars, when the caller priced them. */
-  costDollars?: number;
   /** Set when the model call itself failed; parts then hold whatever completed. */
   error?: string;
 }
@@ -87,8 +85,6 @@ export async function runReplayTurn(input: {
   model: LanguageModel;
   maxSteps: number;
   now?: () => number;
-  /** Prices the turn from the SDK's steps (provider-reported cost) or its usage. */
-  priceTurn?: (steps: ReadonlyArray<{ providerMetadata?: Record<string, unknown> }>, usage: ReplayUsage) => number;
 }): Promise<ReplayTurnResult> {
   const { surface, model, maxSteps } = input;
   const now = input.now ?? Date.now;
@@ -108,17 +104,13 @@ export async function runReplayTurn(input: {
       experimental_context: surface.experimentalContext,
       maxRetries: 4,
     });
-    const usage: ReplayUsage = {
-      inputTokens: result.totalUsage.inputTokens ?? 0,
-      outputTokens: result.totalUsage.outputTokens ?? 0,
-      cachedInputTokens: result.totalUsage.cachedInputTokens ?? 0,
-    };
     return {
       parts: stepContentToParts(result.steps as ReadonlyArray<{ content: ReadonlyArray<StepContentLike> }>),
-      usage,
-      ...(input.priceTurn && {
-        costDollars: input.priceTurn(result.steps as ReadonlyArray<{ providerMetadata?: Record<string, unknown> }>, usage),
-      }),
+      usage: {
+        inputTokens: result.totalUsage.inputTokens ?? 0,
+        outputTokens: result.totalUsage.outputTokens ?? 0,
+        cachedInputTokens: result.totalUsage.cachedInputTokens ?? 0,
+      },
       latencyMs: now() - started,
       steps: result.steps.length,
       finishReason: result.finishReason,
