@@ -963,7 +963,7 @@ function SpawnSessionPalette({
                     // to Pro" is wrong advice for all but the tier case
                     // (codex round 9, same class as the PanePicker tooltip).
                     toast.error('Sandbox terminals aren\'t available here', {
-                      description: 'They need a Pro-plan workspace with edit access.',
+                      description: 'They need your Home environment, or a Pro-plan workspace with edit access.',
                     });
                     return;
                   }
