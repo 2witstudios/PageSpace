@@ -1,0 +1,1 @@
+- **Connecting a computer shows your account email.** The windows PageSpace Desktop shows while you connect a computer now name your account by its email, where they used to show a long code.
