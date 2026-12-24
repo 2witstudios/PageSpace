@@ -14,6 +14,7 @@ import {
   decideConflictOutcome,
   planConflictResolution,
   readContent,
+  SOMEONE_ELSE_SIGNED_IN,
   type ConflictResolutionChoice,
   type ConflictResponseBody,
   type RemotePageSnapshot,
@@ -24,9 +25,6 @@ import {
  * an agent pane at once, and both save on window blur.
  */
 const pageSaves = createPageSaveSerializer<boolean>();
-
-export const SOMEONE_ELSE_SIGNED_IN =
-  'Someone else is signed in to this browser now, so your changes are not saved. Copy anything you want to keep.';
 
 type SaveOptions = { expectedContentRevision?: number; resolvingConflict?: boolean; contentMode?: 'html' | 'markdown' };
 

@@ -5,6 +5,7 @@ import { act, renderHook } from '@testing-library/react';
 const api = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), post: vi.fn(), del: vi.fn(), clearCSRFToken: vi.fn(), refreshAuthSession: vi.fn(), clearSessionCache: vi.fn() }));
 vi.mock('@/lib/auth/auth-fetch', () => api);
 
+import { useDocument } from '@/hooks/useDocument';
 import { useDraft } from '@/hooks/useDraft';
 import { useDraft as useRetainedDraft } from '@/imago/retained/hooks/useDraft';
 import { buildDraftKey } from '@/lib/draft/draft';
@@ -137,6 +138,30 @@ describe('what one person had not sent yet', () => {
     expect(save).not.toHaveBeenCalled();
     expect(useDocumentManagerStore.getState().documents.size).toBe(0);
     expect(useDirtyStore.getState().hasDirtyDocuments()).toBe(false);
+  });
+
+  it('should not send a classic document save once someone else is signed in, by another tab or behind a save still out', async () => {
+    const patches = () => api.fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(String(init?.body)).content);
+    useDocumentManagerStore.getState().upsertDocument('p2', 'stored', 'html', 1);
+    const { result } = renderHook(() => useDocument('p2'));
+    localStorage.setItem(LAST_USER_KEY, 'ben');
+    act(() => result.current.updateContent('zero'));
+    await act(async () => void (await result.current.forceSave()));
+    expect(patches()).toEqual([]);
+    expect(useDocumentManagerStore.getState().documents.get('p2')).toMatchObject({ content: 'zero', isDirty: true });
+
+    localStorage.setItem(LAST_USER_KEY, 'ada');
+    let release: (answer: unknown) => void = () => {};
+    api.fetchWithAuth.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const saves: Promise<unknown>[] = [];
+    for (const text of ['one', 'two']) {
+      act(() => result.current.updateContent(text));
+      act(() => void saves.push(result.current.forceSave()));
+    }
+    act(() => signIn('ben'));
+    release({ ok: true, json: async () => ({ contentRevision: 2 }) });
+    await act(async () => void (await Promise.allSettled(saves)));
+    expect(patches()).toEqual(['one']);
   });
 
   it('should not leave the chosen agent and conversation in the cookies for the next person', () => {
