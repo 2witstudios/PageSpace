@@ -383,6 +383,8 @@ export const startVoiceCallRuntime = (
   /** Whether the provider writes down what the person says: asked for at the start of a call that has a chat. */
   let transcription: 'asked' | 'on' | 'refused' = 'refused';
   const turns = new Map<string, Turn>();
+  /** The person has started to speak and the provider has not yet taken it as a turn. */
+  let speaking = false;
 
   const turnOf = (role: Role, itemId: string | undefined): Turn => {
     const key = `${role}:${itemId ?? ''}`;
@@ -391,6 +393,13 @@ export const startVoiceCallRuntime = (
     if (known && !(known.done && itemId === undefined)) return known;
     const turn: Turn = { role, itemId, fill: order.take(), done: false };
     turns.set(key, turn);
+    // From its first sign, whichever event that is, so that no lost event can hold back what follows it.
+    if (role === 'user' && transcription !== 'refused') {
+      turn.timer = setTimeoutFn(() => {
+        loggers.realtime.warn('Realtime voice transcript never arrived', { callId, itemId });
+        abandonTurn(turn);
+      }, TRANSCRIPT_WAIT_MS);
+    }
     return turn;
   };
 
@@ -432,31 +441,27 @@ export const startVoiceCallRuntime = (
       }
     }
 
+    if (type === 'input_audio_buffer.speech_started') speaking = true;
     if (type === 'input_audio_buffer.committed') {
       const turn = turnOf('user', itemId);
+      speaking = false;
       if (transcription === 'refused') abandonTurn(turn);
-      else if (!turn.done && turn.timer === undefined) {
-        turn.timer = setTimeoutFn(() => {
-          loggers.realtime.warn('Realtime voice transcript never arrived', { callId, itemId });
-          abandonTurn(turn);
-        }, TRANSCRIPT_WAIT_MS);
-      }
       return;
     }
 
-    const speaking = transcriptRoleOf(event);
-    if (speaking === undefined) {
+    const spoken = transcriptRoleOf(event);
+    if (spoken === undefined) {
       unfinished = trackUnfinishedTranscripts(unfinished, event);
       // A reply that ended without its finished transcript must not hold back what is said next.
       if (type === 'response.done') abandonTurnsOf('assistant');
       return;
     }
-    const turn = turnOf(speaking.role, itemId);
-    if (speaking.phase === 'failed') abandonTurn(turn);
-    else if (speaking.phase === 'finished') {
+    const turn = turnOf(spoken.role, itemId);
+    if (spoken.phase === 'failed') abandonTurn(turn);
+    else if (spoken.phase === 'finished') {
       const text = extractTranscript(event)?.text;
       // Nothing was said: breath, or room noise.
-      finishTurn(turn, () => (text ? () => persistTranscript(speaking.role, text, false) : null));
+      finishTurn(turn, () => (text ? () => persistTranscript(spoken.role, text, false) : null));
     }
     unfinished = trackUnfinishedTranscripts(unfinished, event);
   };
@@ -543,6 +548,8 @@ export const startVoiceCallRuntime = (
       unsubscribe();
       // The turns the call ended in the middle of, as far as they got.
       for (const turn of [...turns.values()]) if (!turn.done) abandonTurn(turn);
+      // Cut off by a limit in the middle of speaking. Someone who hangs up ended it themselves.
+      if (speaking && reason !== 'call_ended') order.take()(unheard());
       // Metering settles BEFORE the call is torn down: the final window is
       // usually the most expensive part of the call, and a teardown that raced
       // it would drop it.

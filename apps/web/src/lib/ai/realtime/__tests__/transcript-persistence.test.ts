@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { MESSAGE_SOURCE_VOICE } from '@pagespace/db/schema/conversations';
 import {
   persistVoiceTranscript,
+  persistVoiceUnheard,
   type TranscriptConversation,
   type TranscriptPersistenceDeps,
   type TranscriptRequest,
@@ -171,6 +172,15 @@ describe('persistVoiceTranscript — refusals', () => {
     const { deps: d, saveGlobalMessage } = deps({ canAccess: vi.fn(async () => false) });
 
     const result = await persistVoiceTranscript(d, request({ userId: 'someone-else' }));
+
+    expect(result.skipped).toBe('no_access');
+    expect(saveGlobalMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('given a caller who cannot access the conversation, should note no missing words there either (refused: %s)', async (refused) => {
+    const { deps: d, saveGlobalMessage } = deps({ canAccess: vi.fn(async () => false) });
+
+    const result = await persistVoiceUnheard(d, { callId: 'rtc_1', userId: 'someone-else', conversationId: 'conv1', refused });
 
     expect(result.skipped).toBe('no_access');
     expect(saveGlobalMessage).not.toHaveBeenCalled();

@@ -16,7 +16,7 @@ afterEach(cleanup);
 describe.each([['MessageRenderer', MessageRenderer], ['CompactMessageRenderer', CompactMessageRenderer]] as const)('%s', (_name, Renderer) => {
   it('given words that could not be written down, should say so in a line, not as anyone’s message', () => {
     render(<Renderer message={{ id: 'm', role: 'assistant', source: VOICE_UNHEARD_MESSAGE_SOURCE, parts: [{ type: 'text', text: '' }] } as ConversationMessage} />);
-    expect(screen.getByTestId('unheard-turn').textContent).toBe('What you said on this call could not be written down.');
+    expect(screen.getByTestId('unheard-turn').textContent).toBe('What you said here could not be written down.');
     expect(screen.queryByTestId('chat-message')).toBeNull();
   });
 });

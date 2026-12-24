@@ -180,7 +180,8 @@ export const startCallMeter = async (
   }
 
   let holdId = opening.holdId;
-  // The wallet the current hold was placed on (WAL-5), settled against with it.
+  // The wallet the latest hold was placed on (WAL-5), settled against with it. It outlives that hold: what arrives
+  // after the next one was refused, while the call ends, is charged to the same wallet.
   let walletId = opening.walletId;
   // Later windows name the source the opening hold resolved, so a call never switches
   // wallets part-way through (SPEND-4).
@@ -251,14 +252,12 @@ export const startCallMeter = async (
       );
     }
 
-    const settledWalletId = walletId;
     for (const { costDollars, ...charge } of windowCharges(usage, transcriptionSeconds)) {
       billedDollars += costDollars;
       // The window has one hold. Its first charge takes it; a second one names the same wallet, and what the
       // hold would have said about a fallback.
       const settledHoldId = holdId;
       holdId = undefined;
-      walletId = undefined;
 
       try {
         const settle = await track({
@@ -272,7 +271,7 @@ export const startCallMeter = async (
           ...(settledHoldId === undefined
             ? fallbackFromWalletId ? { fallbackFromWalletId } : {}
             : { holdId: settledHoldId }),
-          ...(settledWalletId === undefined ? {} : { walletId: settledWalletId }),
+          ...(walletId === undefined ? {} : { walletId }),
           ...(conversationId === undefined ? {} : { conversationId }),
           // Deterministic: the exact quantity OpenAI reported, times the
           // published rate. Not a live provider figure and not a token guess.

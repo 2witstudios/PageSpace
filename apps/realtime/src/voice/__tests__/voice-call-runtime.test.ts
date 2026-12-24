@@ -15,7 +15,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 import { LAST_WORDS_WAIT_MS, startVoiceCallRuntime, TRANSCRIPT_WAIT_MS } from '../voice-call-runtime';
 import type { RealtimeCallSession } from '../realtime-call-session';
 import type { VoiceBridgeClient } from '../voice-bridge-client';
-import type { CallMeter } from '../call-metering';
+import { startCallMeter, type CallMeter, type CallMeterOptions } from '../call-metering';
 import type { VoiceBridgeRequest } from '@pagespace/lib/realtime/voice-bridge-contract';
 
 const SEED = [
@@ -778,7 +778,7 @@ describe('startVoiceCallRuntime — writing down what the person says', () => {
   beforeEach(() => vi.clearAllMocks());
 
   /** A call whose saves are listed as `role: text`, tool rows and notes by name, and whose timers fire by hand. */
-  const spokenCall = (over: Partial<RealtimeCallSession> = {}) => {
+  const spokenCall = <M extends CallMeter = ReturnType<typeof fakeMeter>>(over: Partial<RealtimeCallSession> = {}, meter: M = fakeMeter() as unknown as M) => {
     const session = fakeSession(over);
     const saved: string[] = [];
     const bridge = fakeBridge((request) => {
@@ -788,7 +788,6 @@ describe('startVoiceCallRuntime — writing down what the person says', () => {
       if (request.kind === 'transcript_missing') return { ok: true, kind: 'transcript_missing', saved: true };
       return request.kind === 'transcript' ? { ok: true, kind: 'transcript', saved: true, messageId: 'm1', rev: 1 } : defaultRespond(request);
     });
-    const meter = fakeMeter();
     const timers = new Map<number, { fn: () => void; ms: number }>();
     const runtime = startVoiceCallRuntime({
       session, bridge: bridge.client, meter, secret: 'ek_1', seed: SEED, hangUp: async () => true,
@@ -946,6 +945,63 @@ describe('startVoiceCallRuntime — writing down what the person says', () => {
     expect(call.saved).toEqual(['user: One last thing.']);
     expect(call.meter.recordTranscription.mock.invocationCallOrder[0]).toBeLessThan(call.meter.stop.mock.invocationCallOrder[0]);
     expect(call.timers.size).toBe(0);
+  });
+
+  it('given credit runs out just after someone spoke, should charge what still arrives to the call’s own wallet', async () => {
+    let holds = 0;
+    const charges: Record<string, unknown>[] = [];
+    let ending: Promise<void> | undefined;
+    const started = await startCallMeter({
+      callId: 'rtc_1', userId: 'u1', conversationId: 'conv1', tier: 'pro', model: 'gpt-realtime-2.1',
+      spend: { kind: 'drive', driveId: 'd1', chosen: 'drive_wallet' },
+      gate: (async () => (++holds === 1
+        ? { allowed: true, reason: 'ok', holdId: 'hold-1', walletId: 'w-drive', spendSource: 'drive_wallet' }
+        : { allowed: false, reason: 'source_refused' })) as unknown as CallMeterOptions['gate'],
+      track: (async (charge: Record<string, unknown>) => { charges.push(charge); return { persisted: true, creditsSettled: true }; }) as unknown as CallMeterOptions['track'],
+      release: async () => {},
+      onLimit: (reason) => { ending = call.runtime.stop(reason); },
+    });
+    if (!started.ok) throw new Error('the call did not start');
+    const call = spokenCall({}, started.meter);
+    const usage = { input_tokens: 10, output_tokens: 5, input_token_details: { audio_tokens: 10 }, output_token_details: { audio_tokens: 5 } };
+    call.accept();
+    call.session.emit(responseDone({ usage }));
+    call.spoke('u1');
+    await started.meter.settle();
+    expect(ending).toBeDefined();
+
+    call.session.emit(responseDone({ usage }));
+    call.heard('u1', 'One last thing.');
+    await ending;
+    expect(charges.map(({ model, holdId, walletId }) => ({ model, holdId, walletId }))).toEqual([
+      { model: 'gpt-realtime-2.1', holdId: 'hold-1', walletId: 'w-drive' },
+      { model: 'gpt-realtime-2.1', holdId: undefined, walletId: 'w-drive' },
+      { model: 'gpt-transcribe', holdId: undefined, walletId: 'w-drive' },
+    ]);
+    expect(call.saved).toEqual(['user: One last thing.']);
+  });
+
+  it('given a turn whose other events were lost, should still stop waiting for it', async () => {
+    const call = spokenCall();
+    call.accept();
+    call.event('conversation.item.input_audio_transcription.delta', { item_id: 'u1', delta: 'Where are' });
+    call.replied('a1', 'In your Inbox.');
+    await flush();
+    expect(call.saved).toEqual([]);
+    call.fire(TRANSCRIPT_WAIT_MS);
+    await flush();
+    expect(call.saved).toEqual(['user: Where are', 'assistant: In your Inbox.']);
+  });
+
+  it.each([
+    ['a limit cuts someone off while they speak, should note it', 'duration_cap', ['not written down']],
+    ['someone hangs up while speaking, should note nothing', 'call_ended', []],
+  ] as const)('given %s', async (_label, reason, saved) => {
+    const call = spokenCall();
+    call.accept();
+    call.event('input_audio_buffer.speech_started', { item_id: 'u1' });
+    await call.runtime.stop(reason);
+    expect(call.saved).toEqual(saved);
   });
 
   it('given the last words do not come, should wait only so long', async () => {

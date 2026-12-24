@@ -15,7 +15,7 @@ export function UnheardTurnNote({ messageId }: { messageId: string }) {
       className="my-2 flex items-center justify-center gap-1.5 px-3 text-xs text-muted-foreground"
     >
       <MicOff className="h-3 w-3 shrink-0" aria-hidden="true" />
-      What you said on this call could not be written down.
+      What you said here could not be written down.
     </p>
   );
 }
