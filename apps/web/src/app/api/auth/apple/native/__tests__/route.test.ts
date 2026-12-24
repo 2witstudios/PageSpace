@@ -918,4 +918,14 @@ describe('POST /api/auth/apple/native', () => {
       expect(response.status).toBe(400);
     });
   });
+
+  describe('token audience', () => {
+    it('verifies the Apple ID token pinned to the native app client id', async () => {
+      await POST(createNativeRequest(validPayload));
+
+      expect(verifyAppleIdToken).toHaveBeenCalledWith('valid-apple-id-token', {
+        audiences: ['com.example.app'],
+      });
+    });
+  });
 });

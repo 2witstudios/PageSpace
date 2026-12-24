@@ -86,7 +86,8 @@ export async function POST(req: Request) {
     const returnUrl = rawReturnUrl && isSafeReturnUrl(rawReturnUrl) ? rawReturnUrl : undefined;
 
     // Validate required environment variables
-    if (!process.env.APPLE_CLIENT_ID) {
+    const configuredAppleClientId = process.env.APPLE_CLIENT_ID;
+    if (!configuredAppleClientId) {
       loggers.auth.error('Missing Apple client ID', {
         hasAppleClientId: !!process.env.APPLE_CLIENT_ID,
         hasAppleServiceId: !!process.env.APPLE_SERVICE_ID,
@@ -94,8 +95,12 @@ export async function POST(req: Request) {
       return Response.json({ error: 'Apple sign-in not configured' }, { status: 500 });
     }
 
-    // Verify the ID token with Apple
-    const verificationResult = await verifyAppleIdToken(idToken);
+    // Verify the ID token with Apple, pinned to the native app's own client id.
+    // Native Sign in with Apple runs only on iOS (Android falls back to the web
+    // flow), and the iOS SDK mints its token for APPLE_CLIENT_ID — so this route
+    // accepts only that audience. The web Services id belongs to the web
+    // callback alone; a token minted for one surface does not finish on the other.
+    const verificationResult = await verifyAppleIdToken(idToken, { audiences: [configuredAppleClientId] });
 
     if (!verificationResult.success || !verificationResult.userInfo) {
       loggers.auth.warn('Invalid Apple ID token', {
