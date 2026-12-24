@@ -95,7 +95,7 @@ export interface EnvironmentDirectory {
 
 /** The sentence every directory ends with. The anti-invention instruction, in one place. */
 export const COPY_THE_ID_NOTICE =
-  'Omit environmentId for the conversation’s machine, or pass an explicit id on bash, writeFile, readFile and editFile. Copy it exactly from this list — never construct, shorten or guess an id, and never reuse an id from an earlier conversation.';
+  'Omit environmentId for the conversation’s machine, or pass an explicit id on bash, writeFile, readFile, editFile and spawn_shell. Copy it exactly from this list — never construct, shorten or guess an id, and never reuse an id from an earlier conversation.';
 
 /**
  * What the caller is told when nothing but their own sandbox is reachable.

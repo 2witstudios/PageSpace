@@ -530,9 +530,11 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     const tools = createSessionTools({ ...deps, findShell });
     const context = { userId: owner.id, accessActor: actor, conversationId };
     const options = { toolCallId: 'shell-call', messages: [], experimental_context: context };
-    expect(await tools.read_shell.execute?.({ shellId: 'stored-pty' }, options)).toMatchObject({ success: false });
-    expect(await tools.send_shell.execute?.({ shellId: 'stored-pty', keystrokes: 'pwd' }, options)).toMatchObject({ success: false });
-    expect(findShell).not.toHaveBeenCalled();
+    // The row is read (a shell is addressed by its own id), and nothing on it is answered:
+    // the refusal is the one an id that never existed gets.
+    const unknown = { success: false, error: 'There is no shell "stored-pty" in this conversation\'s session. Call list_sessions to see your shells, or spawn_shell to open one.' };
+    expect(await tools.read_shell.execute?.({ shellId: 'stored-pty' }, options)).toEqual(unknown);
+    expect(await tools.send_shell.execute?.({ shellId: 'stored-pty', keystrokes: 'pwd' }, options)).toEqual(unknown);
     expect((await findSessionForConversation(conversationId))?.id).toBe(bound.session.id);
   });
 

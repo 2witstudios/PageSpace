@@ -362,6 +362,7 @@ function buildSandboxInstructions(availableTools?: string[]): string {
   // Sessions & shells bullet: composed entirely from the exact verbs present
   // (codex review — a read-only surface can retain read_shell alone, which
   // survives filtering, while spawn_session/spawn_shell and friends do not).
+  const canAddressShells = has('spawn_shell') && has(LIST_ENVIRONMENTS_TOOL_NAME);
   const sessionParts: string[] = [];
   if (hasAnyOf(SESSION_FAMILY_TOOL_NAMES)) {
     sessionParts.push('this conversation lives in a SESSION — a workspace with ONE shared sandbox (filesystem) that every conversation and shell in it uses.');
@@ -390,7 +391,7 @@ function buildSandboxInstructions(availableTools?: string[]): string {
       has('read_shell') ? 'read_shell reads scrollback' : null,
     ].filter((p): p is string => p !== null);
     sessionParts.push(
-      `spawn_shell opens a persistent PTY in the session's sandbox for interactive or long-running processes${shellFollowUpPhrases.length ? ` (${shellFollowUpPhrases.join(', ')})` : ''}${hasBash ? ' — bash covers ordinary one-shot commands' : ''}.`,
+      `spawn_shell opens a persistent PTY in the session's sandbox${canAddressShells ? ' (or in another environment, by environmentId)' : ''} for interactive or long-running processes${shellFollowUpPhrases.length ? ` (${shellFollowUpPhrases.join(', ')})` : ''}${hasBash ? ' — bash covers ordinary one-shot commands' : ''}.`,
     );
   } else if (has('list_sessions')) {
     // No spawn_shell, but list_sessions can still find an existing shell's
@@ -408,7 +409,10 @@ function buildSandboxInstructions(availableTools?: string[]): string {
   }
 
   // WHERE a call runs, and how to know. Gated on actually holding an addressed
-  // tool: bash and the file tools, git_*, and the two gh tools that need a clone.
+  // tool: bash and the file tools, git_*, and the two gh tools that need a clone
+  // (gh_pr_create, gh_pr_checkout). spawn_shell takes the same field, and is named
+  // only beside the discovery tool: with no list_environments there is no id for
+  // it to be given.
   //
   // This bullet exists because of July's removed `target` (`cf576fbc1`): the
   // model habitually invented a plausible value and every call was refused,
@@ -420,6 +424,7 @@ function buildSandboxInstructions(availableTools?: string[]): string {
   // read back the environment the result names.
   const addressedToolNames = [
     ...namesPresent(ADDRESSED_SANDBOX_TOOL_NAMES),
+    ...(canAddressShells ? ['spawn_shell'] : []),
     ...ghCloneToolNames,
     ...(hasGitVerbTools ? ['git_* tools'] : []),
   ];

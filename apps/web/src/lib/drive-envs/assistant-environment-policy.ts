@@ -5,7 +5,7 @@ import { canRunCode } from '@pagespace/lib/services/sandbox/can-run-code';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import type { DriveEnvLocalRecord, DriveEnvRecord } from '@pagespace/lib/services/drive-envs/drive-envs-store';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
-import { agentExceptionFor, parseAgentExceptions } from '@pagespace/lib/env-bridge/agent-exceptions';
+import { agentExceptionFor, askMeApplies, parseAgentExceptions } from '@pagespace/lib/env-bridge/agent-exceptions';
 import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
 import { askingAgentForConversation, isRequestersBuiltInAssistantPage, type BuiltInAssistantLookup } from './asking-agent';
 
@@ -78,6 +78,7 @@ async function createEnvironmentPolicy(actor: AccessActor, origin: AssistantEnvi
     // grants nothing here: it is refused, not skipped. (An Ask me exception is
     // not reach: it is the per-request mark the signing path puts on the
     // grant, LEN-14.)
+    let asksFirst = false;
     if (local !== null) {
       const exceptions = parseAgentExceptions(local.agentExceptions ?? []);
       if (exceptions === null) return null;
@@ -86,6 +87,11 @@ async function createEnvironmentPolicy(actor: AccessActor, origin: AssistantEnvi
       // terminal pane (LEN-21), which no exception names — the signing step's answer too.
       const cutOff = agentUnresolved ? exceptions.length > 0 : agentPageId !== undefined && agentExceptionFor(exceptions, agentPageId)?.level === 'no_access';
       if (cutOff) return null;
+      const exception = agentPageId === undefined ? null : agentExceptionFor(exceptions, agentPageId);
+      // The signing step's question (`grantNeedsApprovalMark`), from the row alone: Full access must be
+      // stored AND be what the machine last signed for, and this agent must not be lowered to Ask me.
+      asksFirst = local.accessLevel !== 'full_access' || local.effectiveAccessLevel !== 'full_access' ||
+        (exception !== null && askMeApplies(exception.level, local.accessLevel));
     }
     const verdict = decideEnvReach({
       actorId: actor.userId,
@@ -100,6 +106,8 @@ async function createEnvironmentPolicy(actor: AccessActor, origin: AssistantEnvi
       id: env.id, label: local?.label ?? env.name, substrate: env.substrate, driveId: env.driveId, payer,
       /** Set when this is the only machine the payer's plan covers (`services/drive-envs/home-env.ts`). */
       ...(env.isHome && !isSandboxAvailable(payer.tier) && { homeEnvId: env.id }),
+      /** A computer where this assistant's commands wait for the owner's click. Never set for a cloud environment. */
+      asksFirst,
     };
   };
 }
@@ -143,6 +151,16 @@ export async function canAssistantUseLocalEnvironment(actor: AccessActor, conver
   if (!(await resolveUserAssistantIdentity(actor, conversationId))) return false;
   // The conversation names the agent (LEN-13): reach is decided for THAT agent, as the signing step decides it.
   return (await resolveAssistantEnvironment(actor, environmentId, { conversationId }))?.substrate === 'local';
+}
+
+/**
+ * Would a command from this conversation wait for the owner's click on this
+ * environment? A terminal is approved once, when it opens, and never again: an
+ * assistant typing into one that is already open runs commands nobody was asked
+ * about. True as well when the environment is out of reach.
+ */
+export async function assistantIsAskedFirst(actor: AccessActor, conversationId: string, environmentId: string): Promise<boolean> {
+  return (await resolveAssistantEnvironment(actor, environmentId, { conversationId }))?.asksFirst ?? true;
 }
 
 export function environmentMatchesWorkspaceDrive(

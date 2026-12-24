@@ -109,9 +109,15 @@ describe('buildSystemPrompt — sandbox guidance', () => {
     expect(result).toContain('inspect that environment before repeating it');
   });
 
-  it('given NO addressed execution tool, should not mention environmentId at all', () => {
-    // A shell-only surface takes no addressing field; telling it to pass one
-    // is the same class of mistake as July's.
+  it('names spawn_shell as addressed beside the discovery tool its ids come from', () => {
+    const result = buildSystemPrompt(false, undefined, true, ['list_environments', 'bash', 'spawn_shell', 'send_shell']);
+    expect(result).toContain("bash/spawn_shell use this conversation's machine when environmentId is omitted");
+    expect(result).toContain("a persistent PTY in the session's sandbox (or in another environment, by environmentId)");
+  });
+
+  it('given no tool that can supply an environment id, should not mention environmentId at all', () => {
+    // A shell with no list_environments has nowhere to get an id; telling it
+    // to pass one is the same class of mistake as July's.
     const result = buildSystemPrompt(false, undefined, true, ['spawn_shell', 'send_shell']);
     expect(result).toContain('/workspace');
     expect(result).not.toContain('environmentId');
