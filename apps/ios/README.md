@@ -66,9 +66,10 @@ Xcode console, a cold start should show `App getLaunchUrl` followed by `TO JS {"
 
 ### Universal links (associated domains)
 
-Links to the app's own screens (`/d`, `/p`, `/dm`, `/c`, `/account`, `/orgs`, `/notifications`, and their
+Links to the app's own screens (`/d`, `/p`, `/dm`, `/c`, listed `/account` pages, `/orgs`, `/notifications`, and their
 old `/dashboard`, `/settings` and `/imago` addresses), share links (`/s/*`), invites and
-`/auth/magic-link/*` open in the app. Marketing pages, web billing, and the pages an OAuth or Stripe flow
+`/auth/magic-link/*` open in the app. Marketing pages, web billing, device
+and computer approval, and the pages an OAuth or Stripe flow
 returns to stay in the browser that started them (the AASA's `exclude` entries, which must come first:
 the first match wins).
 Three pieces have to agree, and they broke independently before:
@@ -103,8 +104,9 @@ gets there with a page load. That load stays in the WebView only because `allowN
 between the two UIs asks it again. Both handlers therefore record what they opened in
 `sessionStorage` (`packages/lib/src/imago/handled-deep-links.ts`); without that, landing on Imago
 after an invite would reopen the invite. An invite, magic or share link is recorded when its
-page is reached, so an interrupted load is retried; an app screen is recorded as it opens, because signed
-out it redirects to sign-in and would otherwise be opened again from there.
+page is reached, so an interrupted load is retried; an app screen is recorded as Imago opens it.
+On the sign-in page a linked screen becomes the page's `next` instead of being loaded, so session recovery
+there isn't cut short.
 
 ### Magic links, and why they are a universal link
 

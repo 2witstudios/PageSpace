@@ -15,10 +15,11 @@ import { imagoHref } from '@/imago/retained-adapters/navigation';
  * - **Warm start**: the shell only notifies plugins (`appUrlOpen`); nothing loads the URL.
  *
  * Imago's own screens open through its router. The invite, magic-link and share pages are
- * classic's, outside Imago, so its router cannot reach them: the page navigates there instead, as the bell does for a classic destination. The app's
- * `server.allowNavigation` names pagespace.ai, so the WebView keeps the navigation rather than
- * handing it to Safari (apps/ios/capacitor.config.ts). Web's handler records the link once that
- * page is reached, so an interrupted load is retried by the next document.
+ * classic's, outside Imago, so its router cannot reach them: the page navigates there instead,
+ * as the bell does for a classic destination. The app's `server.allowNavigation` names
+ * pagespace.ai, so the WebView keeps the navigation rather than handing it to Safari
+ * (apps/ios/capacitor.config.ts). Web's handler records the link once that page is reached, so
+ * an interrupted load is retried by the next document.
  */
 export function DeepLinkHandler() {
   const router = useRouter();
@@ -75,6 +76,11 @@ export function DeepLinkHandler() {
         // It keeps answering with the same link in every later document.
         const target = launch?.url ? resolveDeepLink(launch.url) : null;
         if (target && wasDeepLinkHandled(deepLinkStorage(), deepLinkKey(target))) return;
+        // Sign-in already led here.
+        if (target?.kind === 'screen' && deepLinkKey(target) === window.location.pathname) {
+          markDeepLinkHandled(deepLinkStorage(), deepLinkKey(target));
+          return;
+        }
         handle(launch?.url);
       } catch {
         // Plugin unavailable: expected on the web, and never fatal.

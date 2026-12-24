@@ -3,6 +3,7 @@ import { render, waitFor } from '@testing-library/react';
 
 const {
   mockPush,
+  mockReplace,
   mockPathname,
   mockAddListener,
   mockGetLaunchUrl,
@@ -11,6 +12,7 @@ const {
   mockIsCapacitorApp,
 } = vi.hoisted(() => ({
   mockPush: vi.fn(),
+  mockReplace: vi.fn(),
   mockPathname: vi.fn(),
   mockAddListener: vi.fn(),
   mockGetLaunchUrl: vi.fn(),
@@ -20,7 +22,7 @@ const {
 }));
 
 // One router object, as Next returns: a new one per render would re-run the effect.
-const router = { push: mockPush };
+const router = { push: mockPush, replace: mockReplace };
 vi.mock('next/navigation', () => ({ useRouter: () => router, usePathname: () => mockPathname() }));
 
 // Spread the real module: other imports pull getPlatform etc. from here.
@@ -213,7 +215,7 @@ describe('DeepLinkHandler', () => {
 
   it('opens an app screen from a cold start once, not again in the next document', async () => {
     const assign = vi.fn();
-    vi.stubGlobal('location', { assign });
+    vi.stubGlobal('location', { assign, pathname: '/auth/signup', search: '' });
     // Signed out, the screen redirects to sign-in, where the launch URL is read again.
     mockGetLaunchUrl.mockResolvedValue({ url: 'https://pagespace.ai/d/d1/files/p1' });
     const first = render(<DeepLinkHandler />);
@@ -224,6 +226,31 @@ describe('DeepLinkHandler', () => {
     await waitFor(() => expect(mockGetLaunchUrl).toHaveBeenCalledTimes(2));
     await Promise.resolve();
     expect(assign).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['the sign-in page', '/auth/signin', '?invite=i1&next=%2Fd', '/auth/signin?invite=i1&next=%2Fdm%2Fc1'],
+    ['sign-in shown in place at /dashboard', '/dashboard', '', '/auth/signin?next=%2Fdm%2Fc1'],
+  ])('given %s, should make a linked screen where signing in leads, without a page load', async (_label, pathname, search, expected) => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { assign, pathname, search });
+    mockGetLaunchUrl.mockResolvedValue({ url: 'https://pagespace.ai/dm/c1' });
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(expected));
+    expect(assign).not.toHaveBeenCalled();
+    // Imago still opens it if session recovery had already chosen home.
+    expect(sessionStorage.length).toBe(0);
+    vi.unstubAllGlobals();
+  });
+
+  it('given sign-in already leads to the linked screen, should leave it alone', async () => {
+    vi.stubGlobal('location', { assign: vi.fn(), pathname: '/auth/signin', search: '?next=%2Fdm%2Fc1' });
+    mockGetLaunchUrl.mockResolvedValue({ url: 'https://pagespace.ai/dm/c1' });
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockGetLaunchUrl).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(mockReplace).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
 

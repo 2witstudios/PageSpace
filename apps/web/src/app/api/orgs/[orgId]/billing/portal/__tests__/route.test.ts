@@ -60,7 +60,7 @@ beforeEach(() => {
 });
 
 describe('POST /api/orgs/[orgId]/billing/portal', () => {
-  it('SEAT-6 (partial) an Owner or Admin gets a portal session for the ORG, returning to the org settings hub', async () => {
+  it('SEAT-6 (partial) an Owner or Admin gets a portal session for the ORG, returning to the org billing page', async () => {
     process.env.WEB_APP_URL = 'https://app.pagespace.test/';
     for (const role of ['OWNER', 'ADMIN'] as const) {
       as(role);
@@ -68,7 +68,7 @@ describe('POST /api/orgs/[orgId]/billing/portal', () => {
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ url: 'https://billing.stripe.com/p/session/abc' });
     }
-    expect(createOrgBillingPortalSession).toHaveBeenCalledWith(ORG_ID, `https://app.pagespace.test/orgs/${ORG_ID}/settings`);
+    expect(createOrgBillingPortalSession).toHaveBeenCalledWith(ORG_ID, `https://app.pagespace.test/orgs/${ORG_ID}/settings/billing`);
     expect(auditRequest).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ resourceType: 'organization', resourceId: ORG_ID, details: { operation: 'open_org_billing_portal' } }),

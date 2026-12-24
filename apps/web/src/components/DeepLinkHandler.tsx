@@ -61,8 +61,19 @@ export function DeepLinkHandler() {
       const target = resolveDeepLink(url);
       if (!target) return;
       if (target.kind === 'screen') {
-        // Recorded now, not on arrival: signed out, the screen redirects back to sign-in,
-        // carrying itself as `next`, and this handler would open it again without end.
+        const { pathname: here, search } = window.location;
+        // Sign-in, or /dashboard where the released app shows it in place. Loading the screen
+        // from here would cut short the page's own session recovery, so it becomes where
+        // signing in leads. Not recorded: if recovery had already picked home, Imago opens it.
+        const inPlace = here === '/dashboard' || here.startsWith('/dashboard/');
+        if (inPlace || here === '/auth/signin') {
+          const params = new URLSearchParams(inPlace ? '' : search);
+          if (params.get('next') === target.path) return;
+          params.set('next', target.path);
+          router.replace(`/auth/signin?${params}`);
+          return;
+        }
+        // Recorded now: a screen that sends them to sign-in must not be loaded again from there.
         markDeepLinkHandled(deepLinkStorage(), deepLinkKey(target));
         window.location.assign(target.path);
         return;

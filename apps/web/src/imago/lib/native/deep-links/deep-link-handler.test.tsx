@@ -212,6 +212,20 @@ describe('DeepLinkHandler', () => {
     expect(mockPush).toHaveBeenCalledTimes(1);
   });
 
+  it('given sign-in already led to the linked screen, should not open it again, then or later', async () => {
+    Object.defineProperty(window, 'location', { configurable: true, value: { assign: mockAssign, pathname: '/dm/c1' } });
+    mockGetLaunchUrl.mockResolvedValue({ url: 'https://pagespace.ai/dm/c1' });
+    const first = render(<DeepLinkHandler />);
+    await waitFor(() => expect(sessionStorage.length).toBe(1));
+    first.unmount();
+
+    Object.defineProperty(window, 'location', { configurable: true, value: { assign: mockAssign, pathname: '/d' } });
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockGetLaunchUrl).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
   it('opens a screen in place through the router, by its own path', async () => {
     render(<DeepLinkHandler />);
     await waitFor(() => expect(mockAddListener).toHaveBeenCalled());
