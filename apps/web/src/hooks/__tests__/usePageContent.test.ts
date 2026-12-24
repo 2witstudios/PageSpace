@@ -284,6 +284,15 @@ describe('usePageContent, once another tab has signed someone else in', () => {
     expect(open().result.current.content).toBe('stored');
   });
 
+  it('neither sends nor shows it to the next person when it closes after they signed in on this page', () => {
+    const first = open();
+    act(() => first.result.current.save('from Ada'));
+    act(() => useAuthStore.getState().setUser({ id: 'ben', name: 'Ben', email: null }));
+    first.unmount();
+    expect(patches()).toEqual([]);
+    expect(open().result.current.content).toBe('stored');
+  });
+
   it('does not send one page’s text to the page opened after it', async () => {
     const { result, rerender } = renderHook(({ pageId }) => usePageContent({ pageId, initialContent: 'stored', debounceMs: 10 }), { initialProps: { pageId: 'page-1' } });
     act(() => result.current.save('for page 1'));
