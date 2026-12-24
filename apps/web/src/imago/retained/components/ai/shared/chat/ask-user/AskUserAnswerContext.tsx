@@ -2,6 +2,8 @@ import { createContext, useContext } from 'react';
 import type { PausingToolName } from '@/imago/retained/lib/ai/tools/pausing-tools';
 
 export interface AskUserAnswerContextValue {
+  /** The conversation this surface shows; absent where nothing can be answered. */
+  conversationId?: string | null;
   /** toolCallIds currently answerable in THIS chat instance (last message, chat idle) — ask_user AND request_env_approval parts. */
   answerableToolCallIds: ReadonlySet<string>;
   /** Submit a pausing tool's client result; `tool` defaults to ask_user. */

@@ -15,6 +15,7 @@ import { isIntegrationTool, parseIntegrationToolName } from '@pagespace/lib/inte
 import { getBuiltinProvider } from '@pagespace/lib/integrations/providers/builtin-providers';
 import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
 import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/imago/retained/lib/ai/tools/env-approval-tools';
+import { isEnvironmentChangeToolName, type EnvironmentChangeToolName } from '@pagespace/lib/drive-envs/environment-change-wire';
 
 // Not imported from image-generation-tools.ts: that module pulls in the DB
 // client and billing services (server-only) and must never reach the client
@@ -41,6 +42,8 @@ export type ToolCallDispatchResult<TPart extends DispatchToolPart> =
   | { kind: 'question'; part: TPart }
   /** The Tier B approval click for a local environment (GA wave 2) — a full-width card like a question. */
   | { kind: 'env_approval'; part: TPart }
+  /** An environment change the person allows or denies: a full-width card like the approval. */
+  | { kind: 'environment_change'; part: TPart; tool: EnvironmentChangeToolName }
   | { kind: 'page_preview'; part: TPart }
   | { kind: 'image'; part: TPart }
   | { kind: 'generic'; part: TPart; toolName: string };
@@ -63,7 +66,7 @@ function recoveryOperation(toolName: string): EnvironmentRecoveryOperation | und
   if (toolName === 'spawn_session') return 'worker';
   if (toolName === 'copy_content') return 'copy';
   if (toolName.startsWith('git_') || toolName.startsWith('gh_')) return 'git';
-  if (['bash', 'readFile', 'writeFile', 'editFile', 'list_environments', 'create_environment'].includes(toolName)) return 'sandbox';
+  if (['bash', 'readFile', 'writeFile', 'editFile', 'list_environments'].includes(toolName)) return 'sandbox';
 }
 
 /**
@@ -112,6 +115,7 @@ export function dispatchToolCall<TPart extends DispatchToolPart>(
   if (toolName === 'ask_agent') return { kind: 'agent', part: resolvedPart };
   if (toolName === ASK_USER_TOOL_NAME) return { kind: 'question', part: resolvedPart };
   if (toolName === REQUEST_ENV_APPROVAL_TOOL_NAME) return { kind: 'env_approval', part: resolvedPart };
+  if (isEnvironmentChangeToolName(toolName)) return { kind: 'environment_change', part: resolvedPart, tool: toolName };
   if (toolName === GENERATE_IMAGE_TOOL_NAME) return { kind: 'image', part: resolvedPart };
   return { kind: 'generic', part: resolvedPart, toolName };
 }

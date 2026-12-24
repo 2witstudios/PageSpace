@@ -102,7 +102,6 @@ export const WRITE_TOOLS = new Set([
   // gh_pr_checks, gh_pr_thread_list, gh_run_list, gh_run_view, gh_workflow_list,
   // gh_issue_list, gh_issue_view, gh_repo_view, gh_repo_list, gh_search,
   // gh_label_list) are intentionally NOT listed and remain available.
-  'create_environment',
   'bash',
   'writeFile',
   'editFile',

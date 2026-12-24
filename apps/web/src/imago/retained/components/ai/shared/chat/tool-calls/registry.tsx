@@ -2,6 +2,7 @@ import React from 'react';
 
 import { TASK_TOOL_NAMES } from '@/components/ai/shared/chat/useAggregatedTasks';
 import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/imago/retained/lib/ai/tools/env-approval-tools';
+import { ENVIRONMENT_CHANGE_TOOL_NAMES } from '@pagespace/lib/drive-envs/environment-change-wire';
 import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
 import { RichContentRenderer } from './RichContentRenderer';
 import { RichDiffRenderer, isCompactLineDiff } from './RichDiffRenderer';
@@ -232,6 +233,7 @@ export const SPECIAL_HANDLED_TOOLS: Set<string> = new Set<string>([
   'ask_agent',
   ASK_USER_TOOL_NAME,
   REQUEST_ENV_APPROVAL_TOOL_NAME,
+  ...ENVIRONMENT_CHANGE_TOOL_NAMES,
   'generate_image',
 ]);
 
@@ -1582,13 +1584,6 @@ export const toolRenderers: Record<string, ToolRenderer> = {
         content={[rows.join('\n'), notice].filter(Boolean).join('\n\n')}
       />
     );
-  },
-
-  /** The environment just created, named the way list_environments names it; a refusal falls to the shared error card. */
-  create_environment: ({ parsedOutput }) => {
-    const environment = parsedOutput?.environment as { id?: unknown; label?: unknown } | undefined;
-    if (typeof environment?.label !== 'string' || typeof environment.id !== 'string') return null;
-    return <RichContentRenderer title="Environment created" content={`${environment.label} (cloud)\n  ${environment.id}`} />;
   },
 
   find: ({ parsedInput, output }) => {

@@ -1,7 +1,7 @@
-import { ASSISTANT_DEFAULT_UNAVAILABLE, driveEnvNameSchema, MAX_DRIVE_ENV_NAME_LENGTH, type AssistantDefaultRecoveryMetadata } from '@pagespace/lib/drive-envs/env-contract';
+import { ASSISTANT_DEFAULT_UNAVAILABLE, type AssistantDefaultRecoveryMetadata } from '@pagespace/lib/drive-envs/env-contract';
 /**
- * Agent code-execution tools: `list_environments`, `create_environment`,
- * `bash`, `writeFile`, `readFile`, `editFile`.
+ * Agent code-execution tools: `list_environments`, `bash`, `writeFile`,
+ * `readFile`, `editFile`.
  *
  * These are the thin AI SDK `tool()` wrappers over an ADDRESSED sandbox. Every
  * execution tool takes a MANDATORY, OPAQUE `environmentId`, and
@@ -138,19 +138,6 @@ export const editFileInputSchema = z
   })
   .strict();
 
-export const createEnvironmentInputSchema = z
-  .object({
-    name: driveEnvNameSchema.describe(
-      `The environment's name, unique in its drive (1-${MAX_DRIVE_ENV_NAME_LENGTH} characters), e.g. "staging".`,
-    ),
-    driveId: z
-      .string()
-      .min(1)
-      .optional()
-      .describe("The drive that owns it, copied from list_drives. Omit for the person's Home drive."),
-  })
-  .strict();
-
 /** Resolves the actor context for a turn, or an error to surface to the model. */
 export type ResolveSandboxContext = (
   context: ToolExecutionContext | undefined,
@@ -234,20 +221,6 @@ export interface SandboxPayerCoordinates {
   readonly gateDriveId?: string;
 }
 
-/**
- * Creates a persistent CLOUD environment. The implementation owns every
- * decision (drive owner/admin, plan allowance, org policy). A local one is
- * never created here: its one-time enrollment code must not enter a transcript.
- */
-export type CreateEnvironment = (input: {
-  context: ToolExecutionContext;
-  name: string;
-  driveId: string | undefined;
-}) => Promise<
-  | { ok: true; environment: { id: string; label: string; substrate: 'sprite'; driveId: string } }
-  | { ok: false; reason: string; error: string }
->;
-
 export interface SandboxToolsDeps {
   /** The run deps, bound to the actor the gate authorized (provisioning re-checks code execution as them). */
   runDeps: (actor: AccessActor) => SandboxRunDeps;
@@ -279,8 +252,6 @@ export interface SandboxToolsDeps {
    * has no account relay, and such a call is refused, never run without it.
    */
   resolveAccountRelay?: ResolveAccountRelay;
-  /** Backs `create_environment`. Absent = this build cannot create one, and the call is refused. */
-  createEnvironment?: CreateEnvironment;
 }
 
 function readContext(options: unknown): ToolExecutionContext | undefined {
@@ -318,13 +289,12 @@ export const ADDRESSED_SANDBOX_TOOL_NAMES: readonly string[] = ['bash', 'writeFi
 
 // A LITERAL on purpose: apps/web/scripts/build-tool-metadata.ts parses this
 // declaration as JSON to build Imago's tool filter. It is the discovery tool
-// (LIST_ENVIRONMENTS_TOOL_NAME), create_environment, then ADDRESSED_SANDBOX_TOOL_NAMES; the
+// (LIST_ENVIRONMENTS_TOOL_NAME) followed by ADDRESSED_SANDBOX_TOOL_NAMES; the
 // sandbox-tools suite pins that it stays exactly that.
-export const SANDBOX_CORE_TOOL_NAMES: readonly string[] = ['list_environments', 'create_environment', 'bash', 'writeFile', 'readFile', 'editFile'];
+export const SANDBOX_CORE_TOOL_NAMES: readonly string[] = ['list_environments', 'bash', 'writeFile', 'readFile', 'editFile'];
 
-export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscovery, listEnvironments, resolveEnvironment, resolveAccountRelay, createEnvironment }: SandboxToolsDeps): {
+export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscovery, listEnvironments, resolveEnvironment, resolveAccountRelay }: SandboxToolsDeps): {
   list_environments: Tool;
-  create_environment: Tool;
   bash: Tool;
   writeFile: Tool;
   readFile: Tool;
@@ -451,30 +421,6 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
           ownAvailable: own.ok,
           environments,
         });
-      },
-    }),
-
-    create_environment: tool({
-      description:
-        'Create a new persistent cloud environment: a named machine in a drive whose files survive between sessions. ' +
-        'Use it when the person asks for a new environment. It counts toward the plan of the drive\'s owner, so do not create one just to run a command: the conversation already has a machine. ' +
-        'Requires being an owner or admin of the drive. Returns the id to pass as environmentId; the machine starts on first use. ' +
-        "It cannot connect the person's own computer; they do that from New environment in the sidebar.",
-      inputSchema: createEnvironmentInputSchema,
-      execute: async ({ name, driveId }, options) => {
-        const opened = await openForDiscovery(options);
-        if (!opened.ok) return opened.error;
-        // Only the person's assistant can reach a persistent environment, so a page agent could never use what it made.
-        if (opened.ctx.conversationKind !== 'global') {
-          return { success: false, reason: 'assistant_only', error: "Only the person's own assistant can create environments. They can create one from New environment in the sidebar." };
-        }
-        const context = readContext(options);
-        if (!createEnvironment || !context) {
-          return { success: false, reason: 'unavailable', error: 'Creating environments is not available here.' };
-        }
-        const created = await createEnvironment({ context, name, driveId });
-        if (!created.ok) return { success: false, reason: created.reason, error: created.error };
-        return { success: true, environment: created.environment };
       },
     }),
 
