@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import useSWR, { type KeyedMutator } from 'swr';
 import { useApiClient } from '@/imago/api/swr-provider';
+import { useThreadInboxStore, type ThreadInboxSource } from '@/stores/useThreadInboxStore';
 import { useSocketEvent } from '@/imago/realtime/realtime-provider';
 import type { ChannelThread, DirectThread, MessageThread, SidebarBadges } from '../message-model/message';
 import { applyInboxEvent, concerns, inboxEventOf, type ThreadScope } from '../inbox-event/inbox-event';
@@ -121,7 +122,26 @@ export const useDirectThreads = () => {
   return { threads: data, error: error as unknown, isLoading, retry, refresh };
 };
 
-/** The viewer's unread totals from /api/sidebar/badges, refetched on inbox events and notifications. */
+/**
+ * Marks a thread as holding a reply the viewer has not opened (realtime sends these only to a
+ * thread's followers, never to the reply's author). Opening the thread clears it (ThreadPanel).
+ */
+const noteThreadReply = (payload: unknown) => {
+  const event = inboxEventOf(payload);
+  if (event?.operation !== 'thread_updated' || !event.rootMessageId) return;
+  useThreadInboxStore.getState().bump({ source: event.type, contextId: event.id, rootMessageId: event.rootMessageId });
+};
+
+/** How many threads in a channel or DM hold replies the viewer has not opened since this page loaded. */
+export const useThreadReplyCount = (): ((source: ThreadInboxSource, contextId: string) => number) => {
+  const contexts = useThreadInboxStore((state) => state.contexts);
+  return (source, contextId) => Object.keys(contexts[`${source}:${contextId}`]?.byRoot ?? {}).length;
+};
+
+/**
+ * The viewer's unread totals from /api/sidebar/badges, refetched on inbox events and notifications.
+ * Mounted on every stage, so it also notes thread replies that arrive while Messages is closed.
+ */
 export const useUnreadBadges = () => {
   const { data, error, isLoading, mutate } = useSWR<SidebarBadges>(messagePaths.badges);
 
@@ -144,7 +164,10 @@ export const useUnreadBadges = () => {
   useSocketEvent('inbox:channel_updated', refresh);
   useSocketEvent('inbox:dm_updated', refresh);
   useSocketEvent('inbox:read_status_changed', refresh);
-  useSocketEvent('inbox:thread_updated', refresh);
+  useSocketEvent('inbox:thread_updated', (payload: unknown) => {
+    noteThreadReply(payload);
+    refresh();
+  });
   useSocketEvent('notification:new', refresh);
   useRefetchOnReconnect(data, mutate);
 

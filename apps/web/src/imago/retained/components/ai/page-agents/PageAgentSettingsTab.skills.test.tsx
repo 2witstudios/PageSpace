@@ -23,7 +23,7 @@ vi.mock('@/imago/retained/hooks/drive-envs/useDriveEnvs', () => ({
   useDriveEnvs: () => ({ envs: [], isLoading: false }),
 }));
 vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoAgents: () => imago }));
-vi.mock('./AgentDrivesCard', () => ({ AgentDrivesCard: () => null }));
+vi.mock('@/components/ai/page-agents/AgentDrivesCard', () => ({ AgentDrivesCard: () => null }));
 vi.mock('./AgentIntegrationsPanel', () => ({ AgentIntegrationsPanel: () => null }));
 
 type Config = NonNullable<ComponentProps<typeof PageAgentSettingsTab>['config']>;

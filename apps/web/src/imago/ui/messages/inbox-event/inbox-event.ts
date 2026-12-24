@@ -25,11 +25,13 @@ export type InboxEvent = {
   readonly lastMessageSender?: string;
   /** The server's own count, when it sends one (read_status_changed sends 0). */
   readonly unreadCount?: number;
+  /** thread_updated only: the message the reply is under. */
+  readonly rootMessageId?: string;
 };
 
 const OPERATIONS: ReadonlySet<string> = new Set(INBOX_OPERATIONS);
 
-const OPTIONAL_STRINGS = ['driveId', 'lastMessageAt', 'lastMessagePreview', 'lastMessageSender'] as const;
+const OPTIONAL_STRINGS = ['driveId', 'lastMessageAt', 'lastMessagePreview', 'lastMessageSender', 'rootMessageId'] as const;
 
 const isCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0;

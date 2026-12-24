@@ -27,6 +27,9 @@ export const messageNameClass = 'min-w-0 flex-1 truncate';
 /** A row that carries its ⋯ (IMX-6.4): the link fills it, the ⋯ sits at its end. */
 export const messageItemClass = 'flex items-center gap-1';
 
+/** Threads with new replies: a small icon and a number in quiet ink, so it never competes with the unread pill. */
+export const messageThreadsClass = 'flex flex-none items-center gap-1 text-2xs text-ink-muted tabular-nums';
+
 export const messageGlyphClass = 'flex-none text-ink-faint';
 
 /** Why a section has no rows: loading, failed, empty or no drive. */

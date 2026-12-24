@@ -2,7 +2,7 @@ import { describe, test, expect } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { accountNav, activeNavHref, driveSettingsNav, type NavContext } from './settings-nav';
 
-const cloud: NavContext = { isDesktop: false, billingChannel: 'stripe', isNative: false, onPrem: false, hasOrganizations: false, canClaimAgents: true };
+const cloud: NavContext = { isDesktop: false, billingChannel: 'stripe', isNative: false, onPrem: false, hasOrganizations: false, canClaimAgents: true, isPlatformAdmin: false };
 const labels = (groups: ReturnType<typeof accountNav>) => groups.map((group) => [group.label, group.items.map((item) => item.label)]);
 
 describe('driveSettingsNav() (IMC-1.11)', () => {
@@ -59,6 +59,17 @@ describe('accountNav()', () => {
       should: 'leave Claimed agents out',
       actual: accountNav({ ...cloud, canClaimAgents: false }).flatMap((group) => group.items).some((item) => item.label === 'Claimed agents'),
       expected: false,
+    });
+  });
+
+  test('the Admin Console, for a platform admin only', () => {
+    const other = (isPlatformAdmin: boolean) =>
+      accountNav({ ...cloud, isPlatformAdmin }).find((group) => group.label === 'Other')?.items.map((item) => item.label);
+    assert({
+      given: 'a platform admin, then anyone else',
+      should: 'list the Admin Console under Other for the admin alone',
+      actual: [other(true), other(false)],
+      expected: [['Legal', 'Admin Console'], ['Legal']],
     });
   });
 

@@ -8,6 +8,7 @@ import { useBillingVisibility, type BillingChannel } from '@/imago/retained/hook
 import { isNativeApp } from '@/lib/capacitor-bridge';
 import { useDriveStore } from '@/hooks/useDrive';
 import { useMyOrganizations } from '@/hooks/useMyOrganizations';
+import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
 import { ListPane } from '../../frame/list-pane/list-pane';
 import { accountNav, activeNavHref, driveSettingsNav, type NavContext, type NavItem } from './settings-nav';
@@ -28,6 +29,7 @@ export const navContext = (billingChannel: BillingChannel = 'none'): NavContext 
   onPrem: isOnPrem(),
   hasOrganizations: false,
   canClaimAgents: false,
+  isPlatformAdmin: false,
 });
 
 /** Membership-based account visibility shares the org realtime cache with the retained surfaces. */
@@ -35,8 +37,9 @@ export function useAccountNav() {
   const { organizations } = useMyOrganizations();
   const { channel } = useBillingVisibility();
   const canClaimAgents = useCanClaimAgents();
+  const { user } = useAuth();
   useOrgRealtime();
-  return accountNav({ ...navContext(channel), hasOrganizations: organizations.length > 0, canClaimAgents });
+  return accountNav({ ...navContext(channel), hasOrganizations: organizations.length > 0, canClaimAgents, isPlatformAdmin: user?.role === 'admin' });
 }
 
 const rows = (items: readonly NavItem[], active: string | null): ReactNode =>

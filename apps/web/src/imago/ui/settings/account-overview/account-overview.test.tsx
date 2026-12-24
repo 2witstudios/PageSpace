@@ -8,7 +8,7 @@ import { overviewGroups } from './account-overview-model';
 
 afterEach(unmountAll);
 
-const cloud: NavContext = { isDesktop: false, billingChannel: 'stripe', isNative: false, onPrem: false, hasOrganizations: false, canClaimAgents: true };
+const cloud: NavContext = { isDesktop: false, billingChannel: 'stripe', isNative: false, onPrem: false, hasOrganizations: false, canClaimAgents: true, isPlatformAdmin: false };
 
 const view = (overrides: Partial<Parameters<typeof AccountOverviewView>[0]> = {}) =>
   mount(
