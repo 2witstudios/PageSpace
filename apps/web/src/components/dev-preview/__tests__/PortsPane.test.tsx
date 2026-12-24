@@ -263,7 +263,7 @@ describe('PortsPane — the chrome that governs the preview', () => {
   });
 
   test('NEEDS APPROVAL: no frame, the audience is stated, Share posts the PORT that was shown — and a viewer who may not manage is offered no way to share', async () => {
-    preview = status({ canOpen: false, canApprove: true, spriteInstanceId: 'inst-live', state: { status: 'needs-approval', targetPort: 9000, message: 'A dev server is running on port 9000. It is not a usual dev-server port, so it is not being shared until you say so.' } });
+    preview = status({ canOpen: false, canApprove: true, spriteInstanceId: 'inst-live', state: { status: 'needs-approval', targetPort: 9000, message: 'Port 9000 was detected in this sandbox. It is not a usual dev-server port, so it is not being shared until you say so.' } });
     const { unmount } = renderPane();
     await screen.findByTestId('ports-placeholder');
     expect(screen.queryByTestId('ports-frame')).toBeNull();
@@ -286,7 +286,7 @@ describe('PortsPane — the chrome that governs the preview', () => {
     preview = live({ spriteInstanceId: 'inst-live' });
     renderPane();
     await screen.findByTestId('ports-frame');
-    preview = live({ canOpen: false, canApprove: true, spriteInstanceId: 'inst-live', state: { status: 'needs-approval', targetPort: 9000, message: 'A dev server is running on port 9000.' } });
+    preview = live({ canOpen: false, canApprove: true, spriteInstanceId: 'inst-live', state: { status: 'needs-approval', targetPort: 9000, message: 'Port 9000 was detected in this sandbox.' } });
     fireEvent.click(screen.getByTestId('ports-reload'));
     await screen.findByTestId('ports-share');
     expect(screen.getByTestId('ports-frame')).toBeInTheDocument();
