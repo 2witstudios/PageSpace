@@ -14,7 +14,7 @@ import { operationConfig, resourceTypeIcons, defaultOperationConfig } from '@/co
 import { fieldChanges } from './field-changes';
 import { getInitials } from '@/components/activity/utils';
 import { AgentBadge } from '@/components/shared/AgentBadge';
-import { getUserFacingModelName } from '@/imago/retained/lib/ai/core/ai-providers-config';
+import { getUserFacingModelName } from '@/lib/ai/core/ai-providers-config';
 import type { ActivityLog } from '@/components/activity/types';
 import type { ActivityActionPreview, ActivityActionResult } from '@/types/activity-actions';
 

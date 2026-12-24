@@ -36,7 +36,7 @@ import { ImagoVoiceCallToggle } from './ImagoVoiceCallToggle';
 import { Conversation, ConversationScrollButton } from '@/imago/retained/components/ai/ui/conversation';
 import { SidebarMessagesContent } from '@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab';
 import { useEffectiveAgentChatModel } from '@/imago/retained-adapters/useEffectiveAgentChatModel';
-import { hasVisionCapability } from '@/imago/retained/lib/ai/core/vision-models';
+import { hasVisionCapability } from '@/lib/ai/core/vision-models';
 import { useChatAttachments } from '@/imago/retained-adapters/chat-attachments';
 import { useRetainedChatDraft } from '@/imago/retained-adapters/chat-draft';
 import { useImageAttachments } from '@/lib/ai/shared/hooks/useImageAttachments';

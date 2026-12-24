@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Bot, Zap } from 'lucide-react';
 import { toast } from 'sonner';
+import { AutomationSkipNote, isSpendSkip } from '@/imago/retained/components/wallets/AutomationSpendState';
 import useSWR, { useSWRConfig } from 'swr';
 import {
   Dialog,
@@ -313,7 +314,9 @@ export function TaskAgentTriggersDialog({
                         showAdvanced
                       />
 
-                      {existingStatus && existingStatus !== 'never_run' && (
+                      {existing && isSpendSkip(existing.lastFireError) ? (
+                        <AutomationSkipNote error={existing.lastFireError} driveId={driveId} />
+                      ) : existingStatus && existingStatus !== 'never_run' && (
                         <p className={statusToneClass(existingStatus)}>
                           {existingStatus === 'error' && (
                             <AlertCircle className="h-3 w-3 inline mr-1" aria-hidden="true" />

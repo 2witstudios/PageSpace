@@ -6,7 +6,7 @@ import { ChatInput, type ChatInputRef } from '@/imago/retained/components/ai/cha
 import { useSideQuestion, parseSideQuestionInput } from '@/imago/retained/components/ai/btw/useSideQuestion';
 import { SideQuestionCard } from '@/imago/retained/components/ai/btw/SideQuestionCard';
 import { useImageAttachments } from '@/lib/ai/shared/hooks/useImageAttachments';
-import { hasVisionCapability } from '@/imago/retained/lib/ai/core/vision-models';
+import { hasVisionCapability } from '@/lib/ai/core/vision-models';
 import { Loader2, Plus } from 'lucide-react';
 import { CompactMessageRenderer, AISelector, AiUsageMonitor, TasksDropdown, PlanChip } from '@/imago/retained/components/ai/shared';
 import { UndoAiChangesDialog, VirtualizedMessageList } from '@/imago/retained/components/ai/shared/chat';

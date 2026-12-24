@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
+import { AgentBadge } from '@/components/shared/AgentBadge';
 import { getRoleColorClasses } from '@/lib/utils';
 
 export interface PendingInvite {
@@ -25,6 +26,8 @@ export interface PendingInvite {
   customRoleName?: string | null;
   customRoleColor?: string | null;
   invitedByName: string;
+  /** `agent` renders the AgentBadge: the inviter's name is self-chosen. */
+  invitedByAccountType?: 'human' | 'agent';
   createdAt: string;
   expiresAt: string | null;
 }
@@ -110,7 +113,9 @@ export function PendingInviteRow({ invite, canRevoke = false, onRevoke }: Pendin
             </Badge>
           </div>
           <p className="text-sm text-gray-600 dark:text-gray-400">
-            Invited by {invite.invitedByName} · {invitedOn}
+            Invited by {invite.invitedByName}
+            <AgentBadge accountType={invite.invitedByAccountType} className="mx-1 align-middle" />
+            {' '}· {invitedOn}
             {expiryLabel && (
               <span className="ml-2 text-gray-400 dark:text-gray-500">· {expiryLabel}</span>
             )}

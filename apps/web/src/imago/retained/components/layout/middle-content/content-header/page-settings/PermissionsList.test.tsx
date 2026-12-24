@@ -69,6 +69,22 @@ describe("PermissionsList (share dialog, Permissions tab)", () => {
     expect(screen.getAllByRole("checkbox", { name: "Delete" })).toHaveLength(1)
   })
 
+  it("marks an AI agent account beside its self-chosen name, for the owner and for people", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...permissionsPayload,
+        owner: { ...permissionsPayload.owner, accountType: "agent" },
+        permissions: permissionsPayload.permissions.map((p) => ({ ...p, user: { ...p.user, accountType: "agent" } })),
+      }),
+    } as unknown as Response)
+    render(<PermissionsList pageId="plan" />)
+    await waitFor(() => expect(screen.getByText("Dana Whitfield")).toBeTruthy())
+
+    const marked = screen.getAllByLabelText("AI agent account").map((badge) => badge.parentElement?.textContent)
+    expect(marked).toEqual(["JonoAgent", "Dana WhitfieldAgent"])
+  })
+
   it("does not show a Guest badge or an outside-Studio line before the drive-membership API exists", async () => {
     render(<PermissionsList pageId="plan" />)
     await waitFor(() => expect(screen.getByText("Dana Whitfield")).toBeTruthy())
