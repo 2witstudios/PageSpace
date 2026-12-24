@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import useSWR, { useSWRConfig } from 'swr';
+import { useSWRConfig } from 'swr';
 import { AGENT_ORB_COLORS, isAgentOrbColor, type AgentOrbColor } from '@pagespace/lib/agents/orb-color';
 import { markColorName } from '@pagespace/lib/avatars/avatar-core';
 import { useApiClient } from '@/imago/api/swr-provider';
@@ -9,12 +9,13 @@ import { ApiError } from '@/imago/api/errors';
 import { automaticButtonClass, orbSwatchClass } from './agent-appearance-class';
 import { AgentOrb } from '../../metal/agent-orb/agent-orb';
 import { ImagoOrb } from '../../metal/imago-orb/imago-orb';
-import { ORB_COLORS_KEY, ORB_COLORS_PATH, chosenOrbColors, type ChosenColors, useAgentOrbColor } from '../../metal/agent-orb/use-agent-orb-color';
+import { ORB_COLORS_KEY, type ChosenColors, useAgentOrbColor, useChosenColors } from '../../metal/agent-orb/use-agent-orb-color';
 import { appearanceGroupClass, appearanceRowClass, swatchesClass } from '../drive-appearance/drive-appearance-class';
 import { settingsNoticeClass } from '../settings-screen/settings-screen-class';
 import { SettingsGroup, SettingsSection } from '../settings-screen/settings-screen';
 
 const OFFLINE = 'The color could not be saved. Try again.';
+const UNREADABLE = "This agent's color could not be loaded. Reload the page to change it.";
 
 /**
  * The colour of an agent's orb, for whoever may edit the agent. A pick is saved at once, apart from
@@ -23,12 +24,14 @@ const OFFLINE = 'The color could not be saved. Try again.';
 export function AgentAppearanceSection({ agentId }: { readonly agentId: string }): ReactNode {
   const client = useApiClient();
   const { mutate } = useSWRConfig();
-  const { data: chosen } = useSWR(ORB_COLORS_KEY, async () => chosenOrbColors(await client.apiFetch<unknown>(ORB_COLORS_PATH)));
+  const { chosen, failed } = useChosenColors();
   const isImago = useAgentOrbColor(agentId) === 'silver';
   const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const stored = chosen?.[agentId];
   const color = isAgentOrbColor(stored) ? stored : null;
+  const automatic = chosen !== undefined && color === null;
+  const notice = refusal ?? (failed ? UNREADABLE : null);
 
   const pick = async (next: AgentOrbColor | null): Promise<void> => {
     if (next === color) return;
@@ -80,16 +83,16 @@ export function AgentAppearanceSection({ agentId }: { readonly agentId: string }
               </ul>
               <button
                 type="button"
-                aria-pressed={color === null}
-                disabled={pending || chosen === undefined || color === null}
+                aria-pressed={automatic}
+                disabled={pending || chosen === undefined || automatic}
                 className={automaticButtonClass}
                 onClick={() => void pick(null)}
               >
-                {color === null ? 'Using its automatic color' : 'Use automatic color'}
+                {automatic ? 'Using its automatic color' : 'Use automatic color'}
               </button>
             </div>
           </div>
-          {refusal === null ? null : <p role="alert" className={settingsNoticeClass}>{refusal}</p>}
+          {notice === null ? null : <p role="alert" className={settingsNoticeClass}>{notice}</p>}
         </div>
       </SettingsGroup>
     </SettingsSection>

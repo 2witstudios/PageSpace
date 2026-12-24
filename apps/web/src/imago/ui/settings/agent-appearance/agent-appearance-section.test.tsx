@@ -69,6 +69,23 @@ describe('AgentAppearanceSection', () => {
     });
   });
 
+  test('colours that cannot be read', async () => {
+    const web = fakeWeb({
+      'GET /api/user/builtin-agents': () => Response.json({ agents: [] }),
+      [`GET ${ORB_COLORS_PATH}`]: () => Response.json({ error: 'no' }, { status: 403 }),
+    });
+    const root = mount(<ImagoSWRProvider client={web.client}><AgentAppearanceSection agentId="a1" /></ImagoSWRProvider>);
+    const automatic = () => [...root.querySelectorAll('button')].find((button) => button.textContent?.includes('automatic'));
+    const loading = [automatic()?.textContent, automatic()?.getAttribute('aria-pressed')];
+    await settle(() => root.querySelector('[role="alert"]') !== null);
+    assert({
+      given: 'a refused request for the colours',
+      should: 'never claim the agent uses its automatic colour, and say why nothing can be picked',
+      actual: [loading, automatic()?.textContent, root.querySelector('[role="alert"]')?.textContent],
+      expected: [['Use automatic color', 'false'], 'Use automatic color', "This agent's color could not be loaded. Reload the page to change it."],
+    });
+  });
+
   test('a refused pick', async () => {
     const { root, swatch, orb, picked } = await open('pink', true);
     click(swatch('Teal'));

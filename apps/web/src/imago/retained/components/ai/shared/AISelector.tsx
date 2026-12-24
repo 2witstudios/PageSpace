@@ -197,7 +197,7 @@ export function AISelector({
                           aria-current={isSelected ? 'true' : undefined}
                         >
                           <AgentOrb agentId={agent.id} size="glyph" className="size-4 shrink-0" />
-                      <span className="truncate">{agent.title || 'Unnamed Agent'}</span>
+                          <span className="truncate">{agent.title || 'Unnamed Agent'}</span>
                           {isSelected && (
                             <span className="ml-auto text-xs text-muted-foreground">Active</span>
                           )}

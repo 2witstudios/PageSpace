@@ -35,7 +35,7 @@ export type PaletteRow = {
   readonly id: string;
   readonly title: string;
   readonly icon: IconName;
-  /** Imago's own page: its orb in place of the type icon. */
+  /** An agent's page: its orb in place of the type icon. */
   readonly agentId?: string | undefined;
   /** The drive's name, shown while searching every drive; null otherwise or when it is not listed. */
   readonly driveName: string | null;

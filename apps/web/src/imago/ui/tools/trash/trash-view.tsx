@@ -150,7 +150,7 @@ export function TrashView({ driveId, filter, onFilterChange }: TrashViewProps): 
                     style={{ paddingLeft: `${row.depth * 16}px` }}
                   >
                     <span className={icon.hue} aria-hidden="true">
-                      {renderPageIcon({ icon: icon.icon, size: 16, agentId: agentIdOf(row) })}
+                      {renderPageIcon({ icon: icon.icon, size: 16, agentId: agentIdOf(row), orbColor: row.orbColor })}
                     </span>
                     <span className="truncate">{row.title}</span>
                     {meta === null ? null : <span className="shrink-0 text-xs text-ink-faint">{meta}</span>}

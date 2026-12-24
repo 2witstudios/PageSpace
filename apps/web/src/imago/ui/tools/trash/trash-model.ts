@@ -17,6 +17,8 @@ export type TrashPage = {
   readonly trashedAt: string | null;
   /** Bytes, for an uploaded file; null otherwise. */
   readonly fileSize?: number | null;
+  /** An agent's chosen orb colour; null for its automatic one. */
+  readonly orbColor?: string | null;
   readonly children?: readonly TrashPage[];
 };
 
@@ -33,6 +35,7 @@ export type TrashRow = {
   readonly parentTitle: string | null;
   readonly trashedAt: string | null;
   readonly fileSize: number | null;
+  readonly orbColor?: string | null | undefined;
   /** Pages inside this one, at any depth. */
   readonly descendants: number;
 };
@@ -62,6 +65,7 @@ export function trashRows(tree: readonly TrashPage[]): readonly TrashRow[] {
         parentTitle,
         trashedAt: node.trashedAt,
         fileSize: node.fileSize ?? null,
+        orbColor: node.orbColor,
         descendants: countDescendants(node),
       });
       walk(node.children ?? [], depth + 1, node.title);

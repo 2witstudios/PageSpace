@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
+import { SWRConfig } from 'swr';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
@@ -64,6 +65,43 @@ describe('AgentOrb', () => {
       actual: orbs(),
       expected: ['silver', orbColorOf('a1', null), orbColorOf('a2', null)],
     });
+  });
+
+  test('orbs that mount later', async () => {
+    const web = fakeWeb({ [BUILTINS]: imago, [COLORS]: () => Response.json({ colors: { a1: 'pink' } }) });
+    let more: () => void = () => {};
+    function Orbs() {
+      const [count, setCount] = useState(1);
+      more = () => setCount((n) => n + 1);
+      return <>{Array.from({ length: count }, (_, i) => <AgentOrb key={i} agentId="a1" size="row" />)}</>;
+    }
+    // No deduping: SWR would otherwise hide a second request for its first two seconds.
+    const root = mount(
+      <ImagoSWRProvider client={web.client}>
+        <SWRConfig value={{ dedupingInterval: 0 }}><Orbs /></SWRConfig>
+      </ImagoSWRProvider>,
+    );
+    const colors = () => [...root.querySelectorAll('canvas')].map((orb) => orb.dataset['orbColor']);
+    await settle(() => colors()[0] === 'pink');
+    act(() => more());
+    await settle(() => colors().length === 2 && colors()[1] === 'pink');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    assert({
+      given: 'an orb that mounts after the colours were read',
+      should: 'use them without asking again',
+      actual: [colors(), web.count(COLORS)],
+      expected: [['pink', 'pink'], 1],
+    });
+  });
+
+  test.each(['page:created', 'page:restored'])('an agent that arrives with a colour: %s', async (event) => {
+    let colors: Record<string, string> = {};
+    const { realtime, orbs } = show({ [COLORS]: () => Response.json({ colors }) });
+    await settle(() => !orbs().includes('pending'));
+    colors = { a1: orbColorOf('a1', null) === 'teal' ? 'pink' : 'teal' };
+    realtime.emit(event, { pageId: 'a1' });
+    await settle(() => orbs()[1] === colors['a1']);
+    assert({ given: 'a copied or restored agent', should: 'draw its chosen colour', actual: orbs()[1], expected: colors['a1'] });
   });
 
   test('a colour picked elsewhere', async () => {

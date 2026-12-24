@@ -113,6 +113,22 @@ describe('TrashView', () => {
     });
   });
 
+  test('draws a trashed agent in its own colour', async () => {
+    const { root } = await open(server({
+      'GET /api/user/builtin-agents': () => Response.json({ agents: [] }),
+      'GET /api/ai/page-agents/orb-colors': () => Response.json({ colors: {} }),
+      'GET /api/drives/d1/trash': () => Response.json(['teal', 'pink'].map((orbColor) => page({ id: `a-${orbColor}`, title: orbColor, type: 'AI_CHAT', orbColor }))),
+    }));
+    const colors = () => [...root.querySelectorAll('canvas')].map((orb) => orb.dataset['orbColor']);
+    await settle(() => { if (colors().includes(undefined)) throw new Error('not drawn'); });
+    assert({
+      given: 'trashed agents, which the shared colours leave out',
+      should: 'draw the colour each page stores',
+      actual: colors(),
+      expected: ['teal', 'pink'],
+    });
+  });
+
   test('lists trashed pages as a treegrid with the folder children indented under it', async () => {
     const { root } = await open(server());
     const rows = [...root.querySelectorAll<HTMLElement>('[role="row"]')].slice(1);
