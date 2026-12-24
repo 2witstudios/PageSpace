@@ -14,7 +14,9 @@ vi.mock('@/imago/retained/hooks/useFavorites', () => ({
   useFavorites: () => ({ addFavorite: vi.fn(), removeFavorite: vi.fn(), isFavorite: () => false }),
 }));
 vi.mock('@/imago/retained/components/common/PageViewers', () => ({ PageViewersInline: () => null }));
-vi.mock('@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({ ShareDialog: () => null }));
+vi.mock('@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({
+  ShareDialog: ({ open }: { open: boolean }) => <p>{open ? 'Permissions open' : 'Permissions mounted'}</p>,
+}));
 vi.mock('@/imago/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: () => null }));
 vi.mock('@/imago/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: () => null }));
 vi.mock('@/imago/retained/components/dialogs/RenameDialog', () => ({
@@ -66,6 +68,18 @@ describe('PageTreeItem row actions without a right-click (IMX-6.7)', () => {
     for (const token of ['opacity-0', 'group-hover:opacity-100', 'group-focus-within:opacity-100', '[@media(pointer:coarse)]:opacity-100']) {
       expect(classes.split(' ')).toContain(token);
     }
+  });
+});
+
+describe('PageTreeItem permissions', () => {
+  it('mounts the permissions dialog only once it is asked for, so a tree of rows asks the server nothing', () => {
+    show();
+    expect(screen.queryByText(/^Permissions (open|mounted)$/)).toBeNull();
+    act(() => {
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for Roadmap' }), { key: 'Enter' });
+    });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Permissions' }));
+    expect(screen.getByText('Permissions open')).toBeTruthy();
   });
 });
 

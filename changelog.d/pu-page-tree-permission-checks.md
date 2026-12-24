@@ -1,0 +1,1 @@
+- **The page list opens with fewer requests.** It used to ask the server for your permissions once for every page in the list; now it asks when you open a page's permissions.

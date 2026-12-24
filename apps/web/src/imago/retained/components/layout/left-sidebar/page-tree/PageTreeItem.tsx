@@ -157,7 +157,8 @@ export const PageTreeItem = React.memo(function PageTreeItem({
   const [isRenameOpen, setRenameOpen] = useState(false);
   const [isMoveOpen, setMoveOpen] = useState(false);
   const [isCopyOpen, setCopyOpen] = useState(false);
-  const [isPermissionsOpen, setPermissionsOpen] = useState(false);
+  // Null until first asked for: a mounted ShareDialog, even closed, asks the server what the viewer may do, once per row.
+  const [isPermissionsOpen, setPermissionsOpen] = useState<boolean | null>(null);
   const [isActionsOpen, setActionsOpen] = useState(false);
   const params = useParams();
   const { addFavorite, removeFavorite, isFavorite } = useFavorites();
@@ -695,12 +696,14 @@ export const PageTreeItem = React.memo(function PageTreeItem({
         onSuccess={() => mutate()}
       />
 
-      <ShareDialog
-        pageId={item.id}
-        defaultTab="permissions"
-        open={isPermissionsOpen}
-        onOpenChange={setPermissionsOpen}
-      />
+      {isPermissionsOpen !== null && (
+        <ShareDialog
+          pageId={item.id}
+          defaultTab="permissions"
+          open={isPermissionsOpen}
+          onOpenChange={setPermissionsOpen}
+        />
+      )}
     </>
   );
 });
