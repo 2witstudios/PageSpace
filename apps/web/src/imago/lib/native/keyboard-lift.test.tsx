@@ -172,6 +172,24 @@ describe('lifting what is typed in over the iOS app’s keyboard', () => {
     });
   });
 
+  test('a dock that comes back after the last keyboard event', () => {
+    const body = add(frame(), 'div', { 'data-phone-doc-body': '' });
+    const dock = place(add(body, 'div', { 'data-phone-toolbar': 'idle' }), 878, SCREEN);
+    dock.style.paddingBottom = '34px';
+    const page = place(add(body, 'div'), 100, 878, 3000);
+    place(add(page, 'div', { contenteditable: 'true', tabindex: '0' }), 300, 320).focus();
+    fire('keyboardWillShow', 345);
+    vi.advanceTimersByTime(50);
+    dock.setAttribute('data-phone-toolbar', 'editing');
+    settle();
+    assert({
+      given: 'a rotation back to portrait, where the document’s dock renders after the lift measured',
+      should: 'lift the dock onto the keyboard without waiting for another event',
+      actual: dock.style.translate,
+      expected: '0 -311px',
+    });
+  });
+
   test('a form', () => {
     const page = place(add(frame(), 'div'), 100, SCREEN, 900);
     const near = place(add(page, 'input'), 200, 240);
