@@ -124,6 +124,23 @@ test('the old name typed back while a rename is saving', async () => {
   });
 });
 
+test('the old name typed back while a rename is saving that then fails', async () => {
+  const { field, save } = open();
+  let failed = () => {};
+  fake.patch.mockReturnValueOnce(new Promise<void>((_resolve, reject) => { failed = () => reject(new Error('offline')); }));
+  act(() => typeInto(field, 'Brand'));
+  act(() => click(save));
+  act(() => typeInto(field, 'Design'));
+  await act(async () => failed());
+  rename('Studio');
+  assert({
+    given: 'the name the drive still has, then a rename made elsewhere',
+    should: 'follow the rename',
+    actual: { shown: field.value, saveDisabled: save.disabled },
+    expected: { shown: 'Studio', saveDisabled: true },
+  });
+});
+
 test('only a space typed after the name', () => {
   const { field, save } = open();
   act(() => field.focus());
