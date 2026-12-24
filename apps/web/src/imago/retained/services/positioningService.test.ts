@@ -3,9 +3,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getVisibleViewport, pickerMaxHeight, positioningService } from './positioningService';
 
 /**
- * iOS Safari's model (and the Capacitor app's): the on-screen keyboard never shrinks the layout
- * viewport, which `position: fixed` and getBoundingClientRect are measured in. Only the visual
- * viewport shrinks, and Safari may pan it down inside the layout one (offsetTop).
+ * iOS Safari's model: the on-screen keyboard never shrinks the layout viewport, which
+ * `position: fixed` and getBoundingClientRect are measured in. Only the visual viewport shrinks,
+ * and Safari may pan it down inside the layout one (offsetTop). In the iOS app neither shrinks:
+ * lib/native/keyboard-viewport.test.tsx.
  */
 const LAYOUT_HEIGHT = 844;
 const viewport = { height: LAYOUT_HEIGHT, offsetTop: 0, width: 390 };

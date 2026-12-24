@@ -1,7 +1,5 @@
-import { keyboardInset, type VisualViewportBox } from '../phone/phone-toolbar-dock-model';
-
-/** The visual viewport as the frame reads it: the dock's box, plus its pinch-zoom scale. */
-export type KeyboardViewportBox = VisualViewportBox & { readonly scale?: number };
+import type { KeyboardViewportBox } from '@/imago/lib/native/keyboard-viewport';
+import { keyboardInset } from '../phone/phone-toolbar-dock-model';
 
 /** Where the phone frame sits while a keyboard is up: the part of the layout viewport still visible. */
 export type KeyboardFrameBox = { readonly top: number; readonly height: number };
@@ -10,12 +8,12 @@ export type KeyboardFrameBox = { readonly top: number; readonly height: number }
  * The phone frame's box while the on-screen keyboard covers the layout viewport, or null when it
  * should just fill 100dvh.
  *
- * iOS Safari, Chrome without `interactive-widget=resizes-content`, and the Capacitor iOS app
- * (Keyboard resize: None) never shrink the layout viewport (nor 100dvh) for the keyboard: only the
- * visual viewport shrinks, and the browser may pan it down inside the layout one (offsetTop). A
- * frame left at 100dvh therefore runs on under the keyboard with its composer at the bottom. Sized
- * to the visual viewport and moved to where it was panned, the frame ends at the keyboard, so every
- * screen's foot (a composer, the end of a scroll) sits on top of it.
+ * iOS Safari and Chrome without `interactive-widget=resizes-content` never shrink the layout
+ * viewport (nor 100dvh) for the keyboard: only the visual viewport shrinks, and the browser may pan
+ * it down inside the layout one (offsetTop). A frame left at 100dvh therefore runs on under the
+ * keyboard with its composer at the bottom. Sized to the visual viewport and moved to where it was
+ * panned, the frame ends at the keyboard, so every screen's foot (a composer, the end of a scroll)
+ * sits on top of it. The Capacitor iOS app shrinks neither, and its frame stays (keyboard-lift.ts).
  *
  * A pinch zoom also shrinks the visual viewport, but it is not a keyboard: zoomed, the frame stays.
  */

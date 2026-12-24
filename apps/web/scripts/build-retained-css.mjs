@@ -150,11 +150,27 @@ root.walkRules(rule => {
   rule.selector = rule.selector.replace(/:root\b/g, ':scope').replace(/\bhtml\b/g, ':scope').replace(/\bbody\b/g, ':scope');
   if (rule.selector === '.dark') rule.selector = ':scope.dark';
 });
+// WebKit before 26.4 (iOS 26.3 and older) applies no @scope rule to an <input> or <textarea>, so the
+// composer lost its side padding and never grew with its text. The classes its textarea names are
+// repeated outside the scope: same layer, same specificity, same values, so where @scope works
+// nothing changes.
+const composerClasses = new Set(
+  (await readFile(path.join(appRoot, 'src/imago/retained/components/ai/chat/input/ChatTextarea.tsx'), 'utf8')).split(/[\s'"`]+/),
+);
+const composerLayer = postcss.atRule({ name: 'layer', params: 'utilities' });
+root.walkAtRules('layer', (layer) => {
+  if (layer.params !== 'utilities') return;
+  layer.each((rule) => {
+    if (rule.type !== 'rule' || !/^\.(?:\\.|[\w-])+$/.test(rule.selector)) return;
+    if (!composerClasses.has(rule.selector.slice(1).replace(/\\(.)/g, '$1'))) return;
+    composerLayer.append(rule.clone({ selector: `:where(.retained-ui textarea)${rule.selector}` }));
+  });
+});
 for (const node of [...root.nodes]) {
   if (node.type === 'atrule' && ['property', 'keyframes', '-webkit-keyframes', 'charset', 'layer'].includes(node.name) && (node.name !== 'layer' || !node.nodes)) output.append(node);
   else scoped.append(node);
 }
-output.append(scoped);
+output.append(scoped, composerLayer);
 output.append(postcss.parse(`
 @scope (.retained-ui) {
   :scope {
