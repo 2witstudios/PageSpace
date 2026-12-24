@@ -1,0 +1,1 @@
+- **The Messages list no longer scrolls sideways.** A channel, person or past chat with a long name now shortens to fit its sidebar instead of pushing the row past the edge.

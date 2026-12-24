@@ -3,9 +3,10 @@ import { cn } from '../../cn';
 /* One row of the messages list, as myimago's tree row draws it: 32px and
    quiet (13px, normal weight, muted ink) so the list recedes behind the
    thread. Hover brings a row to full ink; the open thread takes the soft
-   accent tint at full ink. The ink never turns blue. */
+   accent tint at full ink. The ink never turns blue.
+   min-w-0 lets a long name truncate beside the row's ⋯ instead of widening the pane. */
 const base =
-  'flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-sm no-underline transition-colors duration-120 ease-standard hover:no-underline phone:h-phone-row';
+  'flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-sm no-underline transition-colors duration-120 ease-standard hover:no-underline phone:h-phone-row';
 
 const state = (selected: boolean, unread: boolean): string => {
   if (selected) return 'bg-accent-soft font-normal text-ink';
