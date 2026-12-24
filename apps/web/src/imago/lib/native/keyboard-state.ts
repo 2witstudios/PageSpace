@@ -1,5 +1,6 @@
+import { useSyncExternalStore } from 'react';
 import { keyboardInset } from '@/imago/ui/frame/phone/phone-toolbar-dock-model';
-import { ACCESSORY_BAR_MAX, followKeyboardViewport, readKeyboardViewport, type KeyboardViewportBox } from './keyboard-viewport';
+import { ACCESSORY_BAR_MAX, followKeyboardViewport, readKeyboardOver, readKeyboardViewport, type KeyboardViewportBox } from './keyboard-viewport';
 
 /** Whether an on-screen keyboard is up, and how far it covers the foot of the layout viewport. */
 export type KeyboardState = { readonly open: boolean; readonly height: number };
@@ -66,6 +67,13 @@ export const readKeyboard = (): KeyboardState => {
 
 /** The keyboard as last measured (useSyncExternalStore's getSnapshot: stable between changes). */
 export const keyboardSnapshot = (): KeyboardState => current;
+
+/**
+ * How far the iOS app's keyboard lies over what the browser calls visible; 0 in a browser. A
+ * popover with a field gives it as collision padding, since Radix knows only the browser's part.
+ */
+export const useKeyboardOver = (): number =>
+  useSyncExternalStore(followKeyboardViewport, () => readKeyboardOver().over, () => 0);
 
 /** The server, and the first client render, see no keyboard. */
 export const serverKeyboard = (): KeyboardState => CLOSED_KEYBOARD;

@@ -164,3 +164,14 @@ export const readKeyboardViewport = (): KeyboardViewport => {
   const browserViewport = window.visualViewport ?? null;
   return { layoutHeight, browserViewport, viewport: clipToKeyboard(layoutHeight, browserViewport, covered) };
 };
+
+/**
+ * Where the visible part ends, and how much of what the browser calls visible the keyboard lies
+ * over: 0 with none, and always 0 in a browser, whose visualViewport already ends at it.
+ */
+export const readKeyboardOver = (): { readonly visibleBottom: number; readonly over: number } => {
+  const { layoutHeight, viewport, browserViewport } = readKeyboardViewport();
+  const bottomOf = (box: KeyboardViewportBox | null) => (box === null ? layoutHeight : box.offsetTop + box.height);
+  const visibleBottom = bottomOf(viewport);
+  return { visibleBottom, over: bottomOf(browserViewport) - visibleBottom };
+};

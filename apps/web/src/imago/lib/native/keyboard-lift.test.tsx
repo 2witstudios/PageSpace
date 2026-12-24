@@ -37,13 +37,17 @@ const add = <K extends keyof HTMLElementTagNameMap>(parent: Element, tag: K, mar
   for (const [name, value] of Object.entries(marks)) element.setAttribute(name, value);
   return element;
 };
+const room = (composer: HTMLElement) => composer.parentElement?.style.getPropertyValue('--keyboard-room');
 const frame = () => add(document.body, 'div', { 'data-tier': 'phone' });
 
 /** A chat: its thread, and a composer that ends the screen with 34px of padding for the home indicator. */
 const chat = (marks: Record<string, string> = { 'data-clears-home-indicator': '' }, foot = { bottom: SCREEN, padding: 34 }) => {
   const pane = add(frame(), 'div');
   const thread = place(add(pane, 'div'), 100, SCREEN, 3000);
-  const composer = place(add(pane, 'div', marks), 792, foot.bottom);
+  const composer = add(pane, 'div', marks);
+  // It moves with its lift, as the browser's own measure does.
+  composer.getBoundingClientRect = () =>
+    new DOMRect(0, 792 + (parseFloat(composer.style.translate.split(' ')[1] ?? '') || 0), 440, foot.bottom - 792);
   composer.style.paddingBottom = `${foot.padding}px`;
   const field = add(composer, 'textarea');
   return { thread, composer, field };
@@ -76,35 +80,29 @@ afterEach(() => {
 describe('lifting what is typed in over the iOS app’s keyboard', () => {
   test('a chat’s composer', () => {
     const { thread, composer, field } = chat();
-    thread.scrollTop = 3000 - thread.clientHeight;
-    const read = () => [composer.style.translate, thread.style.paddingBottom, thread.scrollTop];
+    const read = () => [composer.style.translate, room(composer), thread.style.paddingBottom];
     field.focus();
     open();
     const up = read();
     close();
     assert({
-      given: 'a composer 34px clear of the home indicator, its thread at the end, and a 345px keyboard',
-      should: 'lift it to 12px above the keyboard, give the thread the same room and keep its end, then put all back',
+      given: 'a composer 34px clear of the home indicator, and a 345px keyboard',
+      should: 'lift it to 12px above the keyboard and give the pane’s thread the same room as content, never as padding, then put all back',
       actual: { up, down: read() },
-      expected: { up: ['0 -323px', '323px', 3323], down: ['', '', 3000] },
+      expected: { up: ['0 -323px', '323px', ''], down: ['', '', ''] },
     });
   });
 
   test('a taller keyboard', () => {
-    const { thread, composer, field } = chat();
-    composer.getBoundingClientRect = () => {
-      const risen = parseFloat(composer.style.translate.split(' ')[1] ?? '') || 0;
-      return new DOMRect(0, 792 + risen, 440, 164);
-    };
-    thread.scrollTop = 1500;
+    const { composer, field } = chat();
     field.focus();
     open();
     open(420);
     assert({
-      given: 'a keyboard that grows from 345px to 420px, over a thread scrolled up',
-      should: 'lift from where the composer stands without a lift, and leave the thread where it was',
-      actual: [composer.style.translate, thread.style.paddingBottom, thread.scrollTop],
-      expected: ['0 -398px', '398px', 1500],
+      given: 'a keyboard that grows from 345px to 420px',
+      should: 'lift from where the composer stands without a lift',
+      actual: [composer.style.translate, room(composer)],
+      expected: ['0 -398px', '398px'],
     });
   });
 
@@ -118,16 +116,6 @@ describe('lifting what is typed in over the iOS app’s keyboard', () => {
       actual: composer.style.translate,
       expected: '0 -311px',
     });
-  });
-
-  test('a reader up the thread', () => {
-    const { thread, field } = chat();
-    thread.scrollTop = 400;
-    field.focus();
-    open();
-    const up = thread.scrollTop;
-    close();
-    assert({ given: 'a thread scrolled up', should: 'leave it where it is', actual: [up, thread.scrollTop], expected: [400, 400] });
   });
 
   test('a document', () => {
@@ -168,6 +156,83 @@ describe('lifting what is typed in over the iOS app’s keyboard', () => {
       actual: [first, [page.style.paddingBottom, page.scrollTop]],
       expected: [['345px', 0], ['345px', 361]],
     });
+  });
+
+  test('a page that fills its scroller', () => {
+    const body = place(add(frame(), 'div', { 'data-phone-doc-body': '' }), 100, SCREEN);
+    body.style.overflowY = 'auto';
+    const dock = place(add(body, 'div', { 'data-phone-toolbar': 'editing' }), 878, SCREEN);
+    dock.style.paddingBottom = '34px';
+    body.style.paddingBottom = '78px';
+    const page = place(add(body, 'div'), 100, 878, 700);
+    const editor = add(page, 'div', { contenteditable: 'true', tabindex: '0' });
+    editor.getBoundingClientRect = () => new DOMRect(0, 726 - page.scrollTop, 440, 20);
+    editor.focus();
+    open();
+    const up = [page.style.paddingBottom, page.scrollTop, body.style.paddingBottom];
+    // Done: the dock takes its own padding back before the keyboard goes.
+    body.style.paddingBottom = '';
+    close();
+    assert({
+      given: 'a document short enough to have nothing to scroll, in a body the dock pads',
+      should: 'pad and scroll the document’s own scroller, and leave the body to the dock',
+      actual: { up, down: [page.style.paddingBottom, body.style.paddingBottom] },
+      expected: { up: ['311px', 207, '78px'], down: ['', ''] },
+    });
+  });
+
+  test('padding its component wrote since', () => {
+    const page = place(add(frame(), 'div'), 100, SCREEN, 3000);
+    page.style.paddingBottom = '78px';
+    add(page, 'input').focus();
+    open();
+    page.style.paddingBottom = '';
+    close();
+    assert({ given: 'a scroller whose own padding was cleared while lifted', should: 'not bring it back', actual: page.style.paddingBottom, expected: '' });
+  });
+
+  test('a popover opened from the composer', () => {
+    const { composer, field } = chat();
+    field.focus();
+    open();
+    const search = add(add(document.body, 'div', { role: 'dialog' }), 'input');
+    search.focus();
+    settle();
+    const over = composer.style.translate;
+    open(420);
+    const taller = composer.style.translate;
+    close();
+    assert({
+      given: 'focus moving to a search field outside the frame, then a taller keyboard',
+      should: 'keep the composer it hangs from lifted until the keyboard goes',
+      actual: [over, taller, composer.style.translate],
+      expected: ['0 -323px', '0 -398px', ''],
+    });
+  });
+
+  test('a message edited in its thread', () => {
+    const pane = add(frame(), 'div');
+    const scroller = place(add(pane, 'div'), 100, 878, 3000);
+    const thread = add(scroller, 'div', { 'data-keyboard-thread': 'spaced' });
+    const edit = add(thread, 'textarea');
+    edit.getBoundingClientRect = () => new DOMRect(0, 700 - scroller.scrollTop, 440, 60);
+    edit.focus();
+    open();
+    assert({
+      given: 'a message low in the thread',
+      should: 'give that thread the room, and scroll the message clear',
+      actual: [thread.style.getPropertyValue('--keyboard-room'), scroller.style.paddingBottom, scroller.scrollTop],
+      expected: ['267px', '', 221],
+    });
+  });
+
+  test('a field fixed on the screen', () => {
+    const page = place(add(frame(), 'div'), 100, SCREEN, 3000);
+    const cell = add(page, 'div');
+    cell.style.position = 'fixed';
+    add(cell, 'input').focus();
+    open();
+    assert({ given: 'a sheet’s cell editor', should: 'not squeeze the sheet', actual: [page.style.paddingBottom, page.scrollTop], expected: ['', 0] });
   });
 
   test('what it leaves alone', () => {

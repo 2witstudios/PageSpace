@@ -60,7 +60,8 @@ browser addresses. Never point the integration suites at a database you want to 
   on-screen keyboard (`lib/native/keyboard-viewport.ts`: the keyboard plugin's events in the iOS app,
   `visualViewport` elsewhere). In a browser the frame is sized to what the keyboard leaves; in the iOS
   app it keeps its size, and the composer or the toolbar is lifted (`lib/native/keyboard-lift.ts`):
-  give a new composer `data-keyboard-foot`. The phone frame has its own palette
+  give a new composer `data-keyboard-foot`, and its
+  thread's content `data-keyboard-thread`. The phone frame has its own palette
   (`src/app/(imago)/theme/phone.css`): inside `[data-tier="phone"]` the shared tokens, and the retained
   surfaces' copies of them on `.retained-ui`, take the app's ice-blue ground (desktop's `--surface`)
   with cool greys in light (a warm charcoal in dark). Raised layers (the chat bubbles, the composer)

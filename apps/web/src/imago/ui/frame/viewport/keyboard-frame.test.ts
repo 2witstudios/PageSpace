@@ -80,6 +80,22 @@ describe('the home-indicator inset with the keyboard up', () => {
     });
   });
 
+  test('the app’s keyboard gets its room inside the thread’s content', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const read = (path: string) => readFileSync(join(__dirname, '../../../..', path), 'utf8');
+    const css = read('app/(imago)/theme/v3.css');
+    assert({
+      given: 'a composer lifted over the app’s keyboard, and use-stick-to-bottom following its thread’s content',
+      should: 'mark that content and give it a spacer as tall as the lift, which the library follows as growth',
+      actual: [
+        /<StickToBottom\.Content[^<]*data-keyboard-thread="spaced"/.test(read('imago/retained/components/ai/ui/conversation.tsx')),
+        /\[data-keyboard-over\] \[data-keyboard-thread\]::after \{[^}]*height: var\(--keyboard-room, 0px\)/.test(css),
+      ],
+      expected: [true, true],
+    });
+  });
+
   test('phone-safe-bottom gives way to the keyboard', async () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');

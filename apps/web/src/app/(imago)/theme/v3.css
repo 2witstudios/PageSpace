@@ -247,6 +247,27 @@
   transition-duration: 250ms;
   transition-timing-function: cubic-bezier(0.38, 0.7, 0.125, 1);
 }
+/* The room a thread keeps at its end while its composer is lifted over the app's keyboard
+   (keyboard-lift.ts sets --keyboard-room on the pane they share). A spacer after the last message
+   is part of the thread's content, so what follows its end sees it grow and shrink; padding on the
+   scroller would read as the reader scrolling away. A thread that spaces its messages (12px or
+   more) would space the spacer too. The scroll-to-end button rises with it, and the
+   composer, now over the thread, hides what runs on under it. */
+:root[data-keyboard-over] [data-keyboard-thread]::after {
+  flex: none;
+  display: block;
+  height: var(--keyboard-room, 0px);
+  content: '';
+}
+:root[data-keyboard-over] [data-keyboard-thread='spaced']::after {
+  margin-top: -0.75rem;
+}
+:root[data-keyboard-over] [data-keyboard-thread-end] {
+  margin-bottom: var(--keyboard-room, 0px);
+}
+:root[data-keyboard-over] [data-keyboard-foot] {
+  background-color: var(--background);
+}
 /* A layer fixed over the visible screen: from the visible top down to the on-screen keyboard. Fixed
    is measured in the layout viewport, which the iOS keyboard does not shrink, so `inset-0` would run
    on under it; the root carries the visible box while a keyboard is up (useKeyboardFrame) and
