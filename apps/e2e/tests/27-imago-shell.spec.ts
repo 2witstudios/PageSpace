@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import { devices, type Locator, type Page } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
 import { db } from '@pagespace/db/db';
 import { favorites } from '@pagespace/db/schema/core';
@@ -542,6 +542,23 @@ test.describe('signed in', () => {
     await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(filter).toHaveValue('Edited from phone');
+  });
+
+  test('a phone is served the phone frame, before anything runs on it', async ({ browser, page: signedIn }) => {
+    // A phone never seen before: the server knows it by its user agent alone, with no remembered tier.
+    const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['iPhone 13'];
+    const context = await browser.newContext({
+      viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, storageState: await signedIn.context().storageState(),
+    });
+    const page = await context.newPage();
+    try {
+      const document = await page.goto(imagoPath(homeDriveId, 'files'));
+      expect(await document?.text()).toContain('data-tier="phone"');
+      await hydrated(page);
+      await expect(shell(page)).toHaveAttribute('data-tier', 'phone');
+    } finally {
+      await context.close();
+    }
   });
 
   test('the middle sheet runs flush at undocked edges and to the bottom', async ({ page }, testInfo) => {

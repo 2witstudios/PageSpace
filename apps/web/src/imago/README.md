@@ -50,6 +50,10 @@ browser addresses. Never point the integration suites at a database you want to 
 - `ui/frame` is the shell: rail, panes, drive switcher, and the edge states (`edge-state`,
   `not-found`) that an empty section, a failed request and an unknown id render.
 - `ui/{files,messages,tasks}` are the sections, on web's routes through `api/`'s client and SWR.
+- The server cannot measure the window, so it draws the phone or the desktop frame, whichever this browser last had
+  (the `imago-tier` cookie), else its user agent's (`ui/frame/viewport/served-tier.ts`). Read the tier
+  only through `useViewportTier()`, which hydrates on that same guess; a wrong one shows plain ground
+  until then (`theme/phone.css`), never the other frame.
 - Under 600px (`src/imago/ui/frame/phone`) the shell shows one screen, chosen by the URL, running to the
   bottom edge with no bottom bar. Every screen's head starts with Open sidebar, which opens a left
   drawer: the drive switcher and Search, the rail's sections as rows (`railItems` then
