@@ -6,16 +6,21 @@ import { Button } from '@/components/ui/button';
 import { ApiRequestError, post } from '@/lib/auth/auth-fetch';
 import { runWebauthnStepUp } from '@/lib/auth/step-up-ceremony';
 import { cn } from '@/lib/utils';
+import type { ApprovalBody } from '@pagespace/lib/agent-accounts/render-approval-body';
 
 /** The server-rendered approval subject (ADR 0004 §3.3) — derived from the canonical request, never model text. */
 export type HttpRequestApprovalSubject = {
   readonly headline?: string;
+  /** The name a person gave the account being used; absent from requests made before it was recorded. */
+  readonly account?: string;
   readonly origin?: string;
   readonly path?: string;
   readonly query?: readonly (readonly [string, string])[];
   readonly operation?: { readonly class?: string; readonly name?: string };
   readonly bodySha256?: string;
   readonly bodyBytes?: number;
+  /** The body as the server rendered it; absent from requests made before it was recorded. */
+  readonly body?: ApprovalBody;
   readonly headerNames?: readonly string[];
   /** An SSH command, verbatim: what the person approves running. */
   readonly command?: string;
@@ -45,10 +50,35 @@ type HttpRequestRendererProps = {
   readonly output: HttpRequestToolOutput;
 };
 
+const count = (value: number) => value.toLocaleString('en-US');
+
+/** What the request sends. It always says how much there is, and what is cut or hidden. */
+function ApprovalBodyView({ body, bytes }: { readonly body: ApprovalBody | undefined; readonly bytes: number }) {
+  if (body?.kind !== 'text') {
+    const type = body === undefined || body.type === null ? '' : body.type;
+    if (body?.kind === 'from_script') {
+      return <div className="text-xs">This request came from a script. PageSpace can’t show its contents ({count(bytes)} bytes{type && `, ${type}`}). Approve only if you know what the script sends.</div>;
+    }
+    const why = body?.kind === 'binary' ? 'It is not plain text, so it can’t be shown.' : 'It is not shown here.';
+    return <div className="text-xs">Body: {count(bytes)} bytes{type && ` (${type})`}. {why}</div>;
+  }
+  const cut = body.shownChars < body.totalChars;
+  return (
+    <div className="space-y-1">
+      <div className="text-xs font-medium">Body ({body.type === null ? '' : `${body.type}, `}{count(bytes)} bytes):</div>
+      <pre tabIndex={0} aria-label="Request body" className="text-xs font-mono whitespace-pre-wrap break-all rounded bg-background/60 border p-2 max-h-60 overflow-auto">{body.text}</pre>
+      {cut && <div className="text-xs font-medium">Showing the first {count(body.shownChars)} of {count(body.totalChars)} characters. The rest is sent too.</div>}
+      {body.redacted && <div className="text-xs font-medium">Some values that look like keys or passwords are hidden here. They are sent as written.</div>}
+    </div>
+  );
+}
+
 /** The approval card: a person approves THIS exact request (its digest) once, from their own session. */
 export function AccountApprovalCard({ approval }: { readonly approval: NonNullable<HttpRequestToolOutput['approval']> }) {
-  const [state, setState] = useState<'idle' | 'sending' | 'approved' | 'failed'>('idle');
+  const [state, setState] = useState<'idle' | 'sending' | 'approved' | 'failed' | 'closed'>('idle');
   const [problem, setProblem] = useState('');
+  /** The approval was sent and no clear answer came back: the server may hold it. */
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const { subject } = approval;
   const fail = (sentence: string) => {
     setProblem(sentence);
@@ -69,11 +99,27 @@ export function AccountApprovalCard({ approval }: { readonly approval: NonNullab
       await post('/api/agent-accounts/approvals', body);
       setState('approved');
     } catch (error) {
+      // 404: the server's one answer for an account that is gone and one this person may not use.
+      if (error instanceof ApiRequestError && error.status === 404) return fail('This attempt was not approved: you can’t use this account, or it no longer exists.');
       // Only a refusal (or a server with no account service) says for certain that nothing was recorded; a lost or broken answer does not.
-      const refused = error instanceof ApiRequestError && (error.message === 'not_configured' || (error.status >= 400 && error.status < 500));
-      fail(refused ? 'Could not record the approval. Nothing was approved.' : 'Could not confirm the approval. It may have been recorded; approving again does not add a second one.');
+      if (error instanceof ApiRequestError && (error.message === 'not_configured' || (error.status >= 400 && error.status < 500))) return fail('This attempt was refused and approved nothing new.');
+      setUnconfirmed(true);
+      fail('Could not confirm the approval. It may have been recorded. Check whether the agent has already done it before approving again.');
     }
   };
+  if (state === 'closed') {
+    return (
+      <div className="flex items-center gap-2 rounded-lg border bg-card p-3 my-2 text-xs text-muted-foreground">
+        <div role="status" className="min-w-0 flex-1 space-y-1">
+          <div>{unconfirmed ? 'Closed. Your approval could not be confirmed; it may have been recorded.' : 'Card closed. Closing sends nothing: the agent has not been told, and an earlier approval is not cancelled.'}</div>
+          <div className={cn('truncate', subject.command !== undefined && 'font-mono')}>{subject.command ?? subject.headline}</div>
+        </div>
+        <Button size="sm" variant="ghost" onClick={() => setState(problem === '' ? 'idle' : 'failed')}>
+          Show again
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className="rounded-lg border border-amber-300/60 bg-amber-50/60 dark:bg-amber-950/20 p-3 my-2 space-y-2">
       <div className="flex items-center gap-2 text-sm font-medium">
@@ -81,6 +127,7 @@ export function AccountApprovalCard({ approval }: { readonly approval: NonNullab
         {subject.login?.saved === true ? 'Reuse your saved sign-in?' : subject.login !== undefined ? 'Approve this sign-in?' : subject.command !== undefined ? 'Approve this command?' : 'Approve this request?'}
       </div>
       {subject.headline && <div className="text-xs">{subject.headline}</div>}
+      {subject.account && <div className="text-xs break-words">Account: {subject.account}</div>}
       {subject.login !== undefined ? (
         <div className="text-xs font-mono break-all">
           {subject.login.username === null ? subject.login.site : `${subject.login.username}@${subject.login.site}`}
@@ -110,8 +157,8 @@ export function AccountApprovalCard({ approval }: { readonly approval: NonNullab
           ))}
         </ul>
       )}
+      {subject.command === undefined && subject.login === undefined && subject.bodyBytes ? <ApprovalBodyView body={subject.body} bytes={subject.bodyBytes} /> : null}
       <div className="text-xs text-muted-foreground">
-        {subject.bodyBytes ? `Body: ${subject.bodyBytes} bytes. ` : ''}
         {subject.login?.saved === true
           ? 'The agent’s isolated browser is signed in again from the sign-in you saved earlier; nothing is typed, and the agent never sees it. Once signed in, the agent can act on the site as this account. Approving allows this one reuse.'
           : subject.login !== undefined
@@ -131,6 +178,9 @@ export function AccountApprovalCard({ approval }: { readonly approval: NonNullab
         <div className="flex items-center gap-2">
           <Button size="sm" onClick={approve} disabled={state === 'sending'}>
             Approve once
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setState('closed')} disabled={state === 'sending'}>
+            Close without approving
           </Button>
           {state === 'failed' && <span className="text-xs text-destructive">{problem}</span>}
         </div>

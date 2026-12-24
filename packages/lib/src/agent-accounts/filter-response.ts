@@ -55,7 +55,8 @@ const RELEASED_HEADERS: ReadonlySet<string> = new Set([
 const TEXT_TYPE_RE = /^(text\/[a-z0-9.+-]+|application\/([a-z0-9.-]+\+)?(json|xml)|application\/(x-www-form-urlencoded|javascript|x-ndjson))\s*(;|$)/i;
 
 const BEARER_RE = /\b(bearer|token|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
-const JWT_RE = /\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}/g;
+// Each run of characters is read once, from its start: the first group is what stands before the token.
+const JWT_RE = /(?<![\w-])((?:(?!\beyJ)[\w-])*)\beyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]{4,}/g;
 const PREFIXED_KEY_RE = /\b(sk|pk|rk)[-_][A-Za-z0-9_-]{16,}|\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bxox[abprs]-[A-Za-z0-9-]{8,}|\bAKIA[A-Z0-9]{16}\b|\bAIza[A-Za-z0-9_-]{30,}/g;
 // A field whose NAME says it holds a credential: `"access_token": "…"`, `password=…`. Value is one run.
 const CREDENTIAL_FIELD_RE = /("?)\b((?:access|refresh|id)_token|api[_-]?key|apikey|client_secret|secret|password|passwd|token|authorization)\1(\s*[:=]\s*)("?)([^\s"&,;}]{1,})\4/gi;
@@ -70,15 +71,18 @@ function scrub(text: string, knownValues: readonly string[]): { readonly text: s
   let out = known.text;
   const before = out;
   out = out
-    .replace(JWT_RE, REDACTED_VALUE)
+    .replace(JWT_RE, (_match, before: string) => `${before}${REDACTED_VALUE}`)
     .replace(BEARER_RE, (_match, scheme: string) => `${scheme} ${REDACTED_VALUE}`)
     .replace(PREFIXED_KEY_RE, REDACTED_VALUE)
     .replace(CREDENTIAL_FIELD_RE, (_match, quote: string, name: string, separator: string, valueQuote: string) => `${quote}${name}${quote}${separator}${valueQuote}${REDACTED_VALUE}${valueQuote}`);
   return { text: out, redacted: known.redacted || out !== before };
 }
 
+/** The same patterns for text whose secret values are not known here. */
+export const scrubCredentialShapes = (text: string): { readonly text: string; readonly redacted: boolean } => scrub(text, []);
+
 /** The scrub reads UTF-8: a body declared in any other charset (UTF-16 would hide an echoed key) is not released as text. */
-function isUtf8Charset(contentType: string): boolean {
+export function isUtf8Charset(contentType: string): boolean {
   const charset = /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(contentType)?.[1]?.toLowerCase();
   return charset === undefined || charset === 'utf-8' || charset === 'utf8' || charset === 'us-ascii';
 }

@@ -1,0 +1,1 @@
+- **Approval cards show more of what you approve.** When an agent asks to use one of your accounts, the card now names the account and shows the text it is about to send. If that text is long or partly hidden, the card says so. "Close without approving" puts the card away without sending anything.

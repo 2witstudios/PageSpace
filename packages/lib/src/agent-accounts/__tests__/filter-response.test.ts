@@ -13,7 +13,8 @@
  * from us.
  */
 import { describe, expect, it } from 'vitest';
-import { filterResponse } from '../filter-response';
+import { filterResponse, scrubCredentialShapes } from '../filter-response';
+import { REDACTED_VALUE } from '../redact-known-values';
 
 const KEY = 'sk_live_4f9a2c7e1b3d5f7a9c1e';
 const enc = (text: string) => new TextEncoder().encode(text);
@@ -126,5 +127,15 @@ describe('filterResponse', () => {
     const actual = { body: verdict.body, bodyOmitted: verdict.bodyOmitted };
     const expected = { body: null, bodyOmitted: 'binary' };
     expect(actual).toEqual(expected);
+  });
+
+  it.each(['eyJaaaa-', 'aeyJ', '-', 'eyJaaaa.aaa.', 'bearer ', 'sk-', 'token='])('given a long body of %j, should answer without delay', (unit) => {
+    const started = performance.now();
+    scrubCredentialShapes(unit.repeat(1_000_000 / unit.length));
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it('given a token after other characters of its run, should hide the token and keep what stands before it', () => {
+    expect(scrubCredentialShapes('id-eyJhbGci.eyJzdWIi.c2lnbmF0').text).toBe(`id-${REDACTED_VALUE}`);
   });
 });

@@ -19,7 +19,8 @@ const waiting = (stepUp: boolean) => ({
 const show = (toolName: string, output: Record<string, unknown>) =>
   render(<>{renderToolContent({ toolName, parsedInput: {}, parsedOutput: output, output })}</>);
 
-const approve = () => fireEvent.click(screen.getByRole('button', { name: /approve/i }));
+const approve = () => fireEvent.click(screen.getByRole('button', { name: 'Approve once' }));
+const close = () => fireEvent.click(screen.getByRole('button', { name: 'Close without approving' }));
 
 describe('approving an agent account request in the chat', () => {
   beforeEach(() => {
@@ -52,19 +53,55 @@ describe('approving an agent account request in the chat', () => {
     post.mockRejectedValue(refusal);
     show('http_request', waiting(stepUp));
     approve();
-    await screen.findByText('Could not record the approval. Nothing was approved.');
+    await screen.findByText('This attempt was refused and approved nothing new.');
     expect(screen.queryByText(/a passkey is needed/)).toBeNull();
     expect(screen.queryByText(/^Approved/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Approve once' })).toBeEnabled();
   });
 
-  it.each([new ApiRequestError('Failed to approve request', 500), new TypeError('Failed to fetch')])('given no clear answer (%s), should not claim that nothing was approved', async (error) => {
+  it.each([new ApiRequestError('Failed to approve request', 500), new TypeError('Failed to fetch')])('given no clear answer (%s), should not claim that nothing was approved, open or closed', async (error) => {
     post.mockRejectedValue(error);
-    show('http_request', waiting(true));
+    show('http_request', waiting(false));
     approve();
     await screen.findByText(/^Could not confirm the approval\. It may have been recorded/);
     expect(screen.queryByText(/Nothing was/)).toBeNull();
-    expect(screen.queryByText(/a passkey is needed/)).toBeNull();
+    close();
+    expect(screen.getByRole('status')).toHaveTextContent('it may have been recorded');
+    expect(screen.queryByText(/Nothing was/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show again' }));
+    expect(screen.getByText(/^Could not confirm the approval/)).toBeInTheDocument();
+  });
+
+  it.each(['http_request', 'ssh_exec', 'browser_login'])('given %s is closed without approving, should send nothing, say so, and let the person open it again', (toolName) => {
+    show(toolName, waiting(true));
+    close();
+    expect(screen.getByRole('status')).toHaveTextContent('Card closed. Closing sends nothing: the agent has not been told, and an earlier approval is not cancelled.');
+    // After a reload the card cannot know whether this was approved before.
+    expect(screen.queryByText(/Nothing was sent/)).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('Send an email');
+    expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+    expect(runWebauthnStepUp).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Show again' }));
+    expect(screen.getByRole('button', { name: 'Approve once' })).toBeEnabled();
+  });
+
+  it.each(['http_request', 'ssh_exec', 'browser_login'])('given %s, should name the account, and still work for a request made before the name was recorded', (toolName) => {
+    const request = waiting(false);
+    const { unmount } = show(toolName, { ...request, approval: { ...request.approval, subject: { ...request.approval.subject, account: 'Work inbox' } } });
+    expect(screen.getByText('Account: Work inbox')).toBeInTheDocument();
+    unmount();
+    show(toolName, request);
+    expect(screen.queryByText(/^Account:/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Approve once' })).toBeEnabled();
+  });
+
+  it.each(['http_request', 'ssh_exec', 'browser_login'])('given %s and a person who may not use the account, should say they cannot approve it', async (toolName) => {
+    post.mockRejectedValue(new ApiRequestError('account_unavailable', 404));
+    show(toolName, waiting(false));
+    approve();
+    await screen.findByText(/you can’t use this account/);
+    expect(screen.queryByText(/^Approved/)).toBeNull();
   });
 
   it('given no passkey is needed, should send the approval alone', async () => {
@@ -73,5 +110,41 @@ describe('approving an agent account request in the chat', () => {
     await screen.findByText(/^Approved/);
     expect(runWebauthnStepUp).not.toHaveBeenCalled();
     expect(post).toHaveBeenCalledWith('/api/agent-accounts/approvals', { accountId: 'acct_1', requestDigest: 'digest_1' });
+  });
+
+  describe('the request body', () => {
+    const withBody = (body: unknown, bodyBytes = 12_345) => {
+      const request = waiting(false);
+      return { ...request, approval: { ...request.approval, subject: { headline: 'POST', origin: 'https://api.example.com', path: '/send', bodyBytes, body } } };
+    };
+
+    it('given text, should show it as plain text and nothing about a cut', () => {
+      show('http_request', withBody({ kind: 'text', type: 'application/json', text: '{"to":"<b>a</b>"}', shownChars: 17, totalChars: 17, redacted: false }));
+      expect(screen.getByLabelText('Request body')).toHaveTextContent('{"to":"<b>a</b>"}');
+      expect(screen.getByText('Body (application/json, 12,345 bytes):')).toBeInTheDocument();
+      expect(screen.queryByText(/Showing the first/)).toBeNull();
+      expect(screen.queryByText(/are hidden here/)).toBeNull();
+    });
+
+    it('given a cut and hidden values, should say both', () => {
+      show('http_request', withBody({ kind: 'text', type: null, text: 'start', shownChars: 5, totalChars: 12345, redacted: true }));
+      expect(screen.getByText('Showing the first 5 of 12,345 characters. The rest is sent too.')).toBeInTheDocument();
+      expect(screen.getByText(/look like keys or passwords are hidden here/)).toBeInTheDocument();
+    });
+
+    it.each([
+      [{ kind: 'binary', type: 'image/png', bytes: 12345 }, 'Body: 12,345 bytes (image/png). It is not plain text, so it can’t be shown.'],
+      [{ kind: 'from_script', type: 'application/json' }, 'This request came from a script. PageSpace can’t show its contents (12,345 bytes, application/json). Approve only if you know what the script sends.'],
+      [{ kind: 'from_script', type: null }, 'This request came from a script. PageSpace can’t show its contents (12,345 bytes). Approve only if you know what the script sends.'],
+      [undefined, 'Body: 12,345 bytes. It is not shown here.'],
+    ])('given %j, should give its size and why it is not shown', (body, sentence) => {
+      show('http_request', withBody(body));
+      expect(screen.getByText(sentence)).toBeInTheDocument();
+    });
+
+    it('given no body, should say nothing about one', () => {
+      show('http_request', withBody(undefined, 0));
+      expect(screen.queryByText(/^Body/)).toBeNull();
+    });
   });
 });

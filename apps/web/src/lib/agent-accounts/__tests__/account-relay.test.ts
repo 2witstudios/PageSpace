@@ -39,6 +39,18 @@ describe('createAccountRelayResolver', () => {
     });
   });
 
+  it('given a script’s request that waits for approval, should keep its body out of what the script and the chat get', async () => {
+    const waiting = {
+      ok: false, accountId: 'acct_1', error: 'approval_required', message: '',
+      approval: { accountId: 'acct_1', requestDigest: 'd', stepUp: false, subject: { headline: 'POST', bodyBytes: 7, body: { kind: 'text', type: 'text/plain', text: 'private' } } },
+    } as unknown as HttpRequestToolResult;
+    const resolved = await createAccountRelayResolver(facts({ send: async () => waiting }))({ ctx, context, accountIds: ['acct_1'] });
+    if (!resolved.ok) throw new Error(resolved.reason);
+    const result = await resolved.relay.forward({ accountId: 'acct_1', method: 'POST', url: 'https://api.example.com/', headers: {}, body: 'private' });
+    expect(JSON.stringify(result)).not.toContain('private');
+    expect(result).toMatchObject({ approval: { requestDigest: 'd', subject: { headline: 'POST', bodyBytes: 7, body: { kind: 'from_script', type: 'text/plain' } } } });
+  });
+
   it('given a drive session in a drive with another member, should refuse as a shared sandbox', async () => {
     const resolve = createAccountRelayResolver(facts({ findSession: async () => ({ ownerId: 'u1', driveId: 'd1' }), drivePrincipals: async () => ['u1', 'u2'] }));
     expect(await resolve({ ctx, context, accountIds: ['acct_1'] })).toEqual({ ok: false, reason: 'relay_shared_sandbox' });
