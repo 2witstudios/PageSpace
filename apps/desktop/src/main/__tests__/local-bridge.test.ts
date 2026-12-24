@@ -479,6 +479,19 @@ describe('LEN-7 — a pairing made before access levels chooses one the next tim
     expect(launch.credential).not.toHaveProperty('ownerApproval');
   });
 
+  test('a saved pairing whose account is stored ciphertext shows the readable account PageSpace sends', async () => {
+    const { bridge, state, current } = await legacyPairing();
+    state.replace({ ...current, accessLevel: undefined, account: `${'a'.repeat(32)}:${'b'.repeat(32)}:abcd` });
+    deps.fetch.mockImplementation(async (_url: URL, options: RequestInit) => {
+      const { action } = JSON.parse(String(options.body));
+      return Response.json(action === 'inspect' ? pairing : { enrolled: true, accessLevel: null, account: 'owner@pagespace.test' });
+    });
+    deps.consent.mockResolvedValueOnce(null);
+
+    await bridge.pairLocalBridge(requestId);
+    expect(deps.consent.mock.calls[1][0].identity[0]).toBe('PageSpace account: owner@pagespace.test');
+  });
+
   test('a cancelled dialog connects nothing, tells PageSpace nothing, and asks again next time', async () => {
     const { bridge, state } = await legacyPairing();
     const before = state.saved();
