@@ -228,7 +228,7 @@ describe('a side question, compared with a typed message in the same chat create
     ['the drive wallet', () => driveWalletId, () => driveWalletId],
     ['their seat', () => poolId, () => poolId],
     ['their own credits', () => owner.walletId, () => owner.walletId],
-    ['nothing', () => null, () => driveWalletId],
+    ['nothing', (): null => null, () => driveWalletId],
   ] as const)('should reserve from and charge what a typed message does when its owner picked %s', async (_label, picked, pays) => {
     // A chat each: the first call in a chat with nothing picked stores its source there.
     const side = await spend('side question', await apiChat(picked()));
@@ -288,7 +288,7 @@ describe('a side question, compared with a typed message in the same chat create
   );
 
   it.each([
-    ['nothing', () => null],
+    ['nothing', (): null => null],
     ['the drive wallet', () => friendDriveWalletId],
   ] as const)('should never spend from the drive once its owner has left it, having picked %s', async (_label, picked) => {
     await db.update(wallets).set({ monthlyAllowanceCents: ALLOWANCE }).where(eq(wallets.id, friendDriveWalletId));
@@ -305,7 +305,7 @@ describe('a side question, compared with a typed message in the same chat create
   });
 
   it.each([
-    ['that names no drive', () => null],
+    ['that names no drive', (): null => null],
     ['of another drive', () => ownDriveId],
   ] as const)('should refuse, in a chat %s, a sign-in the agent’s organization does not accept, as a typed message is refused', async (_label, drive) => {
     await db.update(organizations).set({ policies: { requireStrongSignIn: true } }).where(eq(organizations.id, orgId));
