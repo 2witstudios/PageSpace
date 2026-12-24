@@ -473,7 +473,7 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
 
   await page.setViewportSize({ width: 800, height: 820 });
   await expect(shell).toHaveAttribute('data-tier', 'narrow');
-  await chat(page).getByRole('button', { name: 'Collapse Imago' }).click();
+  await expect(chat(page)).toHaveCount(0);
   await expect(list).toHaveAttribute('data-placement', 'inline');
   await list.getByRole('button', { name: 'Close sidebar' }).click();
   await expect(list).toHaveAttribute('inert', '');

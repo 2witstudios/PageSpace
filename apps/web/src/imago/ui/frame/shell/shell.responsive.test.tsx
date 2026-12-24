@@ -48,7 +48,9 @@ vi.mock('@/imago/retained/components/layout/navbar/DriveSwitcherDialog', () => (
 
 // The messages pane loads through SWR and realtime; its own suite proves it
 // against the real hooks. Here it only shows what the shell handed it.
-vi.mock('@/imago/ui/messages/messages-pane/messages-pane', () => ({
+vi.mock('@/imago/ui/messages/messages-pane/messages-pane', async () => {
+  const { default: Link } = await import('@/imago/routing/link');
+  return {
   MessagesPane: ({
     driveId,
     selectedPageId,
@@ -62,8 +64,9 @@ vi.mock('@/imago/ui/messages/messages-pane/messages-pane', () => ({
       'data-messages-pane': driveId ?? '',
       'data-page': selectedPageId ?? '',
       'data-conversation': selectedConversationId ?? '',
-    }),
-}));
+    }, ['channel-1', 'channel-2'].map((id) => h(Link, { key: id, href: `/${driveId}/messages/${id}`, 'aria-label': id }))),
+  };
+});
 
 
 // The tasks pane loads through SWR; its own suite proves it against the real
@@ -191,10 +194,14 @@ vi.mock('@/imago/ui/chat/chat-history/chat-history', async () => {
 });
 
 // A drive tool's pane loads its own data; its suites prove it. Here it only has to be in the list slot.
-vi.mock('@/imago/ui/frame/tool-pane/tool-pane', () => ({
+vi.mock('@/imago/ui/frame/tool-pane/tool-pane', async () => {
+  const { default: Link } = await import('@/imago/routing/link');
+  return {
   ToolPane: ({ tool, driveId, variant, leading, trailing }: { tool: string; driveId: string; variant?: string; leading?: ReactNode; trailing?: ReactNode }) =>
-    h('div', { 'data-tool-pane': `${tool}:${driveId}`, 'data-variant': variant }, leading, trailing),
-}));
+    h('div', { 'data-tool-pane': `${tool}:${driveId}`, 'data-variant': variant }, leading, trailing,
+      tool === 'agents' ? ['s1', 's2'].map((id) => h(Link, { key: id, href: `/${driveId}/agents?workspace=${id}`, 'aria-label': id })) : null),
+  };
+});
 
 const { Shell } = await import('./shell');
 
@@ -220,20 +227,29 @@ const setWidth = (width: number) => {
   }) as typeof window.matchMedia;
 };
 
-/** Next's Link follows a click only under a router. Its navigation is played by hand: `render` the new address. */
-const linkRouter = { push: async () => true, replace: async () => true, prefetch: async () => {} } as unknown as NextRouter;
+/** Next's Link follows a click only under a router: this one puts the link's address on the stage. */
+const linkRouter = {
+  push: async (href: string) => {
+    const url = new URL(href, 'http://imago.test');
+    navigation.search = url.search.slice(1);
+    show(url.pathname);
+    return true;
+  },
+  replace: async () => true,
+  prefetch: async () => {},
+} as unknown as NextRouter;
 
-const render = (pathname: string) => {
+const render = (pathname: string) => act(() => show(pathname));
+
+function show(pathname: string) {
   navigation.pathname = pathname;
-  act(() => {
-    root?.render(
+  root?.render(
       h(RouterContext.Provider, { value: linkRouter }, h(RealtimeProvider, {
         client: realtime.client,
         children: h(Shell, { homeDriveId: 'home-1', initialDrives, children: h('p', { 'data-route': '' }, 'route') }),
       })),
-    );
-  });
-};
+  );
+}
 
 const slot = (name: string): HTMLElement => {
   const element = container.querySelector(`[data-slot="${name}"]`);
@@ -260,6 +276,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   container.remove();
+  navigation.search = '';
   // @ts-expect-error the jsdom default has no matchMedia
   delete window.matchMedia;
 });
@@ -326,28 +343,90 @@ describe('Shell at 1024 to 1279 (C-Resp-Tablet-Doc)', () => {
   });
 });
 
+const imago = () => container.firstElementChild?.getAttribute('data-imago');
+const askImago = () => {
+  const ask = Array.from(container.querySelectorAll('button')).find((button) => /^Ask/.test(button.textContent ?? '') && !button.closest('[inert]'));
+  if (ask === undefined) throw new Error('no Ask');
+  act(() => ask.click());
+};
+
 describe.each([['narrow', 694], ['overlay', 1100]])('opening something where Imago floats (%s)', (_tier, width) => {
-  test('uncovers it, and Ask brings Imago back', () => {
+  test('one click on another channel opens it and folds Imago', () => {
     setWidth(width);
-    const imago = () => container.firstElementChild?.getAttribute('data-imago');
     render('/drive-1/messages');
-    const ground = imago();
+    press('channel-1');
+    const first = [navigation.pathname, imago()];
+    askImago();
+    const scrim = byLabel('Dismiss Imago overlay')?.style.left;
+    const asked = [imago(), scrim !== undefined && scrim === slot('object').style.left && scrim !== '0px'];
+    press('channel-2');
+    assert({
+      given: 'a channel clicked, Ask, then another channel clicked',
+      should: 'open each uncovered, with the scrim over the page alone in between',
+      actual: [first, asked, [navigation.pathname, imago()]],
+      expected: [['/drive-1/messages/channel-1', 'collapsed'], ['overlay', true], ['/drive-1/messages/channel-2', 'collapsed']],
+    });
+  });
+
+  test('a click on the channel already open uncovers it', () => {
+    setWidth(width);
+    window.history.replaceState(null, '', '/drive-1/messages/channel-1');
     render('/drive-1/messages/channel-1');
-    const channel = imago();
+    if (imago() !== 'overlay') askImago();
+    press('channel-1');
+    window.history.replaceState(null, '', '/');
+    assert({ given: 'Imago open over a channel and its row clicked', should: 'fold Imago', actual: imago(), expected: 'collapsed' });
+  });
+
+  test('another Console session folds it too', () => {
+    setWidth(width);
+    render('/drive-1/agents');
+    press('s1');
+    const first = imago();
+    // The session's bar, which holds Ask, waits for a session this suite does not load.
     act(() => dispatch(transactions.expandImago, undefined));
     const asked = imago();
-    render('/drive-1/messages/channel-2');
-    const next = imago();
-    act(() => dispatch(transactions.expandImago, undefined));
-    setWidth(1440);
-    render('/drive-1/messages/channel-2');
-    render('/drive-1/messages/channel-1');
+    press('s2');
     assert({
-      given: 'a channel opened from Messages, Ask, another channel, then Ask and a channel in a wide window',
-      should: 'fold Imago for each channel it would cover, and keep it docked where it covers nothing',
-      actual: [ground, channel, asked, next, imago()],
-      expected: ['ground', 'collapsed', 'overlay', 'collapsed', 'docked'],
+      given: 'a session clicked, Ask, then another session, which changes only the query',
+      should: 'uncover each session',
+      actual: [first, asked, imago(), navigation.search],
+      expected: ['collapsed', 'overlay', 'collapsed', 'workspace=s2'],
     });
+  });
+
+  test('widening docks Imago again, unless the viewer collapsed it', () => {
+    const widened = (dismiss: boolean) => {
+      setWidth(width);
+      render('/drive-1/messages');
+      press('channel-1');
+      askImago();
+      if (dismiss) press('Collapse Imago');
+      else press('channel-2');
+      setWidth(1440);
+      render(navigation.pathname ?? '');
+      return imago();
+    };
+    assert({
+      given: 'Imago folded by opening a channel, then by Collapse Imago, and the window widened',
+      should: 'dock it after the first and leave it collapsed after the second',
+      actual: [widened(false), widened(true)],
+      expected: ['docked', 'collapsed'],
+    });
+  });
+});
+
+test('narrowing a window with a page open folds Imago, and widening brings it back', () => {
+  const at = (width: number) => {
+    setWidth(width);
+    render('/drive-1/files/page-1');
+    return [slot('list').dataset.placement, imago()];
+  };
+  assert({
+    given: 'a page beside the sidebar and docked Imago, taken to 1100px, 694px and back to 1440px',
+    should: 'float Imago at 1100px, fold it at 694px and dock it again',
+    actual: [at(1440), at(1100), at(694), at(1440)],
+    expected: [['inline', 'docked'], ['inline', 'overlay'], ['inline', 'collapsed'], ['inline', 'docked']],
   });
 });
 
@@ -380,14 +459,12 @@ describe('Shell at 600 to 1023', () => {
     press('Close sidebar');
     const closed = columns();
     render('/drive-1/files/page-1');
-    act(() => dispatch(transactions.expandImago, undefined));
+    askImago();
     act(() => rail('Tasks').click());
-    render('/drive-1/tasks');
     const tasks = [columns(), container.querySelector('[data-slot="list"] [data-tasks-pane]') !== null];
     act(() => rail('Messages').click());
-    render('/drive-1/messages');
     const messages = columns();
-    render('/drive-1/messages/channel-1');
+    press('channel-1');
     assert({
       given: 'Tasks hidden, Imago open over a page, Tasks then Messages pressed on the rail, then a channel picked',
       should: 'show each list beside Imago, then keep it beside the uncovered channel',
@@ -398,7 +475,7 @@ describe('Shell at 600 to 1023', () => {
 
   test('the active rail item toggles its list, and uncovers it from under Imago first', () => {
     render('/drive-1/files/page-1');
-    act(() => dispatch(transactions.expandImago, undefined));
+    askImago();
     const under = columns();
     const after = [0, 1, 2].map(() => {
       act(() => rail('Pages').click());
@@ -409,6 +486,59 @@ describe('Shell at 600 to 1023', () => {
       should: 'fold Imago, hide the list, then show it again',
       actual: [under, after],
       expected: [['inline', 'overlay'], [['inline', 'collapsed'], ['hidden', 'collapsed'], ['inline', 'collapsed']]],
+    });
+  });
+
+  test('every other destination arrives with its list', () => {
+    render('/drive-1');
+    const destinations: readonly [string, string][] = [['Calendar', 'calendar'], ['Console', 'agents'], ['Drive settings', 'settings']];
+    const shown = destinations.map(([label, section]) => {
+      act(() => dispatch(transactions.collapseSection, section as 'calendar'));
+      act(() => rail(label).click());
+      return [navigation.pathname, slot('list').dataset.placement, rail(label).getAttribute('aria-expanded')];
+    });
+    act(() => dispatch(transactions.collapseSection, 'members'));
+    const members = slot('rail').querySelector<HTMLAnchorElement>('[aria-label="More tools"] a[href="/drive-1/members"]');
+    act(() => members?.click());
+    assert({
+      given: 'Calendar, Console, Drive settings and Members under More, each with its list hidden before',
+      should: 'open each with its list showing',
+      actual: [...shown, [navigation.pathname, slot('list').dataset.placement]],
+      expected: [
+        ['/drive-1/calendar/view', 'inline', 'true'],
+        ['/drive-1/agents', 'inline', 'true'],
+        ['/drive-1/settings', 'inline', 'true'],
+        ['/drive-1/members', 'inline'],
+      ],
+    });
+  });
+
+  test('the calendar’s tile reopens a closed calendar', () => {
+    render('/drive-1/calendar');
+    const closed = rail('Calendar').getAttribute('aria-expanded');
+    act(() => rail('Calendar').click());
+    const reopened = [navigation.pathname, slot('list').dataset.placement];
+    act(() => rail('Calendar').click());
+    assert({
+      given: 'the calendar’s list with its screen closed, and its tile clicked twice',
+      should: 'open the screen with the list still there, then hide the list',
+      actual: [closed, reopened, slot('list').dataset.placement, rail('Calendar').getAttribute('aria-expanded')],
+      expected: [null, ['/drive-1/calendar/view', 'inline'], 'hidden', 'false'],
+    });
+  });
+
+  test('a modified click on the current tile stays the link’s', () => {
+    render('/drive-1/files/page-1');
+    let left = false;
+    const seen = (event: Event) => { left = !event.defaultPrevented; event.preventDefault(); };
+    window.addEventListener('click', seen);
+    act(() => { rail('Pages').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true })); });
+    window.removeEventListener('click', seen);
+    assert({
+      given: 'Pages ⌘-clicked while its list is showing',
+      should: 'leave the click to the browser and the list as it is',
+      actual: [left, slot('list').dataset.placement],
+      expected: [true, 'inline'],
     });
   });
 });

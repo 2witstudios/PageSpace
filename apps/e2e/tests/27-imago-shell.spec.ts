@@ -20,6 +20,7 @@ import {
   shell,
 } from '../fixtures/imago.fixture';
 import { getSeedState } from '../fixtures/seed-state';
+import { createGlobalConversation } from '../support/db';
 
 /**
  * # The imago shell never remounts (IMG-3.5)
@@ -407,22 +408,123 @@ test.describe('signed in', () => {
   });
 
   for (const width of [694, 1100]) {
-    test(`a channel picked from the sidebar is not covered by Imago at ${width}px`, async ({ page }, testInfo) => {
-      const channel = await factories.createPage(homeDriveId, { title: `Uncovered ${width}`, type: 'CHANNEL' });
+    test(`one click in the sidebar opens a channel from under Imago at ${width}px`, async ({ page }, testInfo) => {
+      const [first, second] = await Promise.all(['First', 'Second'].map((name) =>
+        factories.createPage(homeDriveId, { title: `${name} ${width}`, type: 'CHANNEL' })));
+      const row = (id: string) => listPane(page).locator(`a[href$="/messages/${id}"]`).first();
+      const ask = pageColumn(page).getByRole('button', { name: 'Ask', exact: true });
+      const uncovered = async (id: string) => {
+        await page.waitForURL(addressIs(imagoPath(homeDriveId, `messages/${id}`)));
+        await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+        await expect.poll(() => widthOf(imagoColumn(page))).toBe(0);
+      };
       await page.setViewportSize({ width, height: 985 });
       await page.goto(imagoPath(homeDriveId, 'messages'));
       await hydrated(page);
       await expect(shell(page)).toHaveAttribute('data-imago', 'ground');
-      await listPane(page).locator(`a[href$="/messages/${channel.id}"]`).first().click();
-      await page.waitForURL(addressIs(imagoPath(homeDriveId, `messages/${channel.id}`)));
-      await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
-      await expect(page.getByRole('button', { name: 'Dismiss Imago overlay' })).toHaveCount(0);
-      await expect.poll(() => widthOf(imagoColumn(page))).toBe(0);
-      await testInfo.attach(`channel at ${width}px`, { body: await page.screenshot(), contentType: 'image/png' });
-      await pageColumn(page).getByRole('button', { name: 'Ask', exact: true }).click();
+      await row(first.id).click();
+      await uncovered(first.id);
+      await ask.click();
       await expect(shell(page)).toHaveAttribute('data-imago', 'overlay');
+      // The scrim starts where the list ends, so the list stays in reach.
+      await row(second.id).click();
+      await uncovered(second.id);
+      await testInfo.attach(`second channel at ${width}px`, { body: await page.screenshot(), contentType: 'image/png' });
+      // The row of the channel already open changes no address, and still uncovers it.
+      await ask.click();
+      await expect(shell(page)).toHaveAttribute('data-imago', 'overlay');
+      await row(second.id).click();
+      await uncovered(second.id);
+
+      // None of those folds was the viewer's choice, so a wide window docks Imago again.
+      await page.setViewportSize({ width: 1440, height: 985 });
+      await expect(shell(page)).toHaveAttribute('data-imago', 'docked');
     });
   }
+
+  test('narrowing the window with a page open folds Imago, and widening docks it again', async ({ page }) => {
+    const file = await factories.createPage(homeDriveId, { title: 'Narrowed' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(imagoPath(homeDriveId, `files/${file.id}`));
+    await hydrated(page);
+    await expect(shell(page)).toHaveAttribute('data-imago', 'docked');
+    await page.setViewportSize({ width: 694, height: 900 });
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+    await expect(listPane(page)).toHaveAttribute('data-placement', 'inline');
+    await expect.poll(() => widthOf(pageColumn(page))).toBeGreaterThan(380);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(shell(page)).toHaveAttribute('data-imago', 'docked');
+  });
+
+  test('at a medium width Calendar, Console, Settings and a More tool arrive with their lists', async ({ page, context }) => {
+    await page.setViewportSize({ width: 694, height: 985 });
+    await page.goto(imagoPath(homeDriveId));
+    await hydrated(page);
+    const list = listPane(page);
+    const arrives = async (path: string) => {
+      await page.waitForURL(addressIs(imagoPath(homeDriveId, path)));
+      await expect(list).toHaveAttribute('data-placement', 'inline');
+      await expect.poll(() => widthOf(list)).toBeGreaterThanOrEqual(200);
+    };
+    const calendar = rail(page).getByRole('link', { name: /^Calendar/ });
+    await calendar.click();
+    await arrives('calendar/view');
+    await expect(calendar).toHaveAttribute('aria-expanded', 'true');
+    await pageColumn(page).getByRole('link', { name: 'Close page', exact: true }).click();
+    await arrives('calendar');
+    // With its screen closed the calendar's icon opens it again rather than hiding the list.
+    await calendar.click();
+    await arrives('calendar/view');
+    await calendar.click();
+    await expect(list).toHaveAttribute('data-placement', 'hidden');
+    await expect(calendar).toHaveAttribute('aria-expanded', 'false');
+
+    await railLink(page, 'Console').click();
+    await arrives('agents');
+    await railLink(page, 'Drive settings').click();
+    await arrives('settings');
+    await rail(page).getByLabel('More', { exact: true }).click();
+    await rail(page).getByRole('menuitem', { name: 'Members', exact: true }).click();
+    await arrives('members');
+
+    await rail(page).getByRole('link', { name: /^Pages/ }).click();
+    await arrives('files');
+    const opened = context.waitForEvent('page');
+    await rail(page).getByRole('link', { name: /^Pages/ }).click({ modifiers: ['ControlOrMeta'] });
+    await (await opened).close();
+    await expect(list).toHaveAttribute('data-placement', 'inline');
+  });
+
+  test('at a medium width another Console session is uncovered too', async ({ page }) => {
+    await page.setViewportSize({ width: 694, height: 985 });
+    await page.goto(imagoPath(homeDriveId, 'agents'));
+    await hydrated(page);
+    for (const name of ['Session one', 'Session two']) {
+      const conversationId = await createGlobalConversation(getSeedState().userId);
+      expect(await page.evaluate(async ({ driveId, conversationId, name }) => {
+        const { csrfToken } = await (await fetch('/api/auth/csrf')).json();
+        const response = await fetch('/api/agent-workspaces', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+          body: JSON.stringify({ firstThing: 'claim', name, driveId, conversationId, envId: null }),
+        });
+        return response.ok;
+      }, { driveId: homeDriveId, conversationId, name })).toBe(true);
+    }
+    await page.reload();
+    await hydrated(page);
+    const session = (name: string) => listPane(page).getByText(name, { exact: true }).first();
+    const opens = async (name: string) => {
+      const before = new URL(page.url()).searchParams.get('workspace');
+      await session(name).click();
+      await expect.poll(() => new URL(page.url()).searchParams.get('workspace')).not.toBe(before);
+      await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+    };
+    await opens('Session one');
+    await pageColumn(page).getByRole('button', { name: 'Ask', exact: true }).click();
+    await expect(shell(page)).toHaveAttribute('data-imago', 'overlay');
+    await opens('Session two');
+  });
 
   test('the Files filter survives a desktop to phone drawer round trip', async ({ page }) => {
     const file = await factories.createPage(homeDriveId, { title: 'Filter handoff' });
@@ -488,7 +590,7 @@ test.describe('signed in', () => {
     await expect(imagoColumn(page).locator('.floating-sheet')).toHaveCount(0);
     await geometryIs(true, false);
     await page.setViewportSize({ width: 850, height: 900 });
-    await page.getByRole('button', { name: 'Dismiss Imago overlay' }).click();
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
     await expect(listPane(page)).toHaveAttribute('data-placement', 'inline');
     await geometryIs(true, false);
 

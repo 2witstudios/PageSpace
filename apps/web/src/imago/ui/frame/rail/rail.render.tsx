@@ -33,6 +33,8 @@ export type RailRenderProps = {
    * the one it is showing, rather than navigating.
    */
   readonly onReopen?: (() => void) | undefined;
+  /** Where the active item toggles its section's list: whether the list is showing. */
+  readonly listShown?: boolean | undefined;
   /** A destination is being followed in this tab. */
   readonly onNavigate?: ((id: RailItemId) => void) | undefined;
   /** Above Search: the drive switcher's tile. */
@@ -115,6 +117,7 @@ export function renderRail(props: RailRenderProps): ReactNode {
                 unread: unread[entry.id] ?? 0,
                 size: 'primary',
                 onReopen: entry.id === activeId ? onReopen : undefined,
+                expanded: entry.id === activeId ? props.listShown : undefined,
                 onNavigate: () => props.onNavigate?.(entry.id),
               }),
             )}
@@ -134,6 +137,7 @@ export function renderRail(props: RailRenderProps): ReactNode {
                 current: current(entry.id),
                 unread: unread[entry.id] ?? 0,
                 onReopen: entry.id === activeId ? onReopen : undefined,
+                expanded: entry.id === activeId ? props.listShown : undefined,
                 onNavigate: () => props.onNavigate?.(entry.id),
               }),
             )}
@@ -189,6 +193,7 @@ export function renderRail(props: RailRenderProps): ReactNode {
               current: current(props.settings.id),
               unread: 0,
               onReopen: props.settings.id === activeId ? onReopen : undefined,
+              expanded: props.settings.id === activeId ? props.listShown : undefined,
               onNavigate: () => props.onNavigate?.(props.settings.id),
             }),
           )}

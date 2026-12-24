@@ -1,4 +1,4 @@
-import type { FocusEventHandler, ReactNode, Ref } from 'react';
+import type { FocusEventHandler, MouseEventHandler, ReactNode, Ref } from 'react';
 import type { Stage } from '../stage/stage';
 import { Pane } from '../pane/pane';
 import type { ViewportTier } from '../viewport/viewport-tier';
@@ -29,6 +29,7 @@ export type ShellRenderProps = {
   readonly palette: ReactNode;
   readonly drawer?: ReactNode;
   readonly onDismissImago?: () => void;
+  readonly onRowClickCapture?: MouseEventHandler<HTMLDivElement>;
   readonly leftHandle?: ReactNode;
   readonly imagoHandle?: ReactNode;
   readonly columnsRowRef?: Ref<HTMLDivElement>;
@@ -83,11 +84,12 @@ export function renderShell(props: ShellRenderProps): ReactNode {
         <div
           ref={props.columnsRowRef}
           className={columnsRowClass}
+          onClickCapture={props.onRowClickCapture}
           data-docked-left={workspace.docked.left === null ? undefined : ''}
           data-docked-right={workspace.docked.imago === null ? undefined : ''}
         >
           {workspace.chatOverlay ? (
-            <button type="button" className={scrimClass} data-pane-focus-owner="chat" aria-label="Dismiss Imago overlay" onClick={props.onDismissImago} />
+            <button type="button" className={scrimClass} style={{ left: slots.object.left }} data-pane-focus-owner="chat" aria-label="Dismiss Imago overlay" onClick={props.onDismissImago} />
           ) : null}
           <Pane layout={slots.list} slot="list" retain={!props.missing}>{list}</Pane>
           {props.leftHandle}

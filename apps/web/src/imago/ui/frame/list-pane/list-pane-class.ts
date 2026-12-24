@@ -8,14 +8,14 @@ import type { ListPane } from '../stage/stage';
 export type PaneVariant = Exclude<ListPane, 'closed'> | 'drawer';
 
 /**
- * The shell Pane owns column geometry for docked lists, trees and overlay sheets.
+ * The shell Pane owns column geometry for docked lists and trees.
  * Its content fills that allocation so headers, filters and rows follow a resize.
  * In the drawer it sits on the page ground below the spine block.
  */
 export const listPaneClass = (variant: PaneVariant): string =>
   variant === 'drawer'
     ? 'flex min-h-0 w-full min-w-0 flex-1 flex-col bg-background'
-    : 'flex h-full w-full min-w-0 flex-1 flex-col bg-shell-well pane-overlay:bg-tint phone:bg-tint';
+    : 'flex h-full w-full min-w-0 flex-1 flex-col bg-shell-well phone:bg-tint';
 
 /**
  * The pane's body scrolls under its head (SPEC v2: padding 10px 8px). On a phone nothing sits

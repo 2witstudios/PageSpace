@@ -29,6 +29,8 @@ export type RailButtonRenderProps = {
    * pane instead of navigating. A modified click (a new tab) stays the link's.
    */
   readonly onReopen?: (() => void) | undefined;
+  /** Where the click toggles the pane: whether the pane is showing. */
+  readonly expanded?: boolean | undefined;
   /** Void action: the link is being followed in this tab. */
   readonly onNavigate?: (() => void) | undefined;
 };
@@ -56,7 +58,7 @@ const ariaCurrent: Readonly<Record<RailPlace, 'page' | 'true'>> = { page: 'page'
  * count. Every link prefetches its full route, so a section opens from the cache.
  */
 export function renderRailButton(props: RailButtonRenderProps): ReactNode {
-  const { icon, imago = false, label, href, current, unread, onReopen, onNavigate, size = 'small' } = props;
+  const { icon, imago = false, label, href, current, unread, onReopen, expanded, onNavigate, size = 'small' } = props;
   const active = current !== null;
   const name = unreadName(label, unread);
   const inner = (
@@ -92,6 +94,7 @@ export function renderRailButton(props: RailButtonRenderProps): ReactNode {
       className={spineTileClass(size, active)}
       aria-label={name}
       aria-current={current === null ? undefined : ariaCurrent[current]}
+      aria-expanded={expanded}
       onClick={reopen}
       onNavigate={onNavigate}
     >

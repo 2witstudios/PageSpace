@@ -80,19 +80,22 @@ export function Rail({ stage, layout, imagoOver = false, homeDriveId, brand, foo
   const { section } = stage;
   const narrow = useViewportTier() === 'narrow';
   const foldImago = () => {
-    if (imagoOver) dispatch(transactions.collapseImago, undefined);
+    if (imagoOver) dispatch(transactions.foldImago, undefined);
   };
   const showList = () => {
     if (isHideableSection(section)) dispatch(transactions.expandSection, section);
     foldImago();
   };
-  // At the narrow tier room is short, so the active tile also hides the list it is showing. Under
-  // Imago's sheet the list is out of reach, so the tile uncovers it first.
+  // At the narrow tier room is short, so the active tile also hides the list it is showing; with
+  // Imago's sheet over the page it folds that first.
   const toggleList = () => {
     if (imagoOver) foldImago();
     else if (isHideableSection(section)) dispatch(transactions.collapseSection, section);
   };
-  const onReopen = layout.listHidden ? showList : narrow && layout.list !== 'closed' ? toggleList : undefined;
+  // The calendar's tile opens its screen, so with that closed it stays a link.
+  const opensScreen = narrow && section === 'calendar' && stage.object === null;
+  const toggles = narrow && !opensScreen && (layout.listHidden || layout.list !== 'closed');
+  const onReopen = opensScreen ? undefined : layout.listHidden ? showList : toggles ? toggleList : undefined;
 
   useEffect(() => attachRailTooltips(), []);
 
@@ -114,6 +117,7 @@ export function Rail({ stage, layout, imagoOver = false, homeDriveId, brand, foo
     bell: <NotificationBell count={notifications} current={stage.section === 'notifications'} />,
     onSearch: () => dispatch(transactions.openPalette, undefined),
     onReopen,
+    listShown: toggles ? !layout.listHidden : undefined,
     onNavigate: (id) => {
       // More's current tool may already be at this address, so its list is shown here.
       if (id === section && layout.listHidden) showList();
