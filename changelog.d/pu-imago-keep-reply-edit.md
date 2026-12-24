@@ -1,0 +1,1 @@
+- **Rotating a large phone, or resizing the window, no longer loses what you were typing in two more places.** An edit of a thread reply stays open with its text when the thread moves between the sheet and the side column, and a calendar event form keeps what you filled in.

@@ -495,8 +495,10 @@ export function CalendarView({ context, driveId, driveName: _driveName, classNam
 
   const popoverEvent = embedded?.openEventId ? events.find((e) => e.id === embedded.openEventId) ?? null : null;
 
+  // The key keeps an open form, and what is typed in it, when the narrow and wide layouts swap.
   const eventModal = (
     <EventModal
+      key="event-modal"
       isOpen={isEventModalOpen}
       onClose={closeEventModal}
       event={selectedEvent}
