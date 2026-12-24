@@ -3,6 +3,8 @@ import * as Sentry from '@sentry/node'
 import { healthRoute, tenantRoutes, stripeWebhookRoute, billingRoutes } from './routes'
 import { apiKeyAuth } from './middleware/api-key-auth'
 import type { TenantRouteDeps } from './routes/tenants'
+import type { StripeWebhookDeps } from './routes/stripe-webhooks'
+import { alertOperators as alertThroughSentry, type AlertOperators } from './services/operator-alert'
 
 type StripeClient = {
   webhooks: {
@@ -23,7 +25,6 @@ type StripeClient = {
 type WebhookRepo = {
   getTenantByStripeSubscription(subscriptionId: string): Promise<Record<string, unknown> | null>
   recordEvent(tenantId: string, eventType: string, metadata?: unknown): Promise<void>
-  updateTenantStripeIds(id: string, stripeCustomerId: string, stripeSubscriptionId: string): Promise<unknown>
 }
 
 export type AppDeps = {
@@ -31,11 +32,15 @@ export type AppDeps = {
   stripe?: StripeClient
   priceMap?: Record<string, string>
   repo?: TenantRouteDeps['repo'] & Partial<WebhookRepo>
-  provisioningEngine?: TenantRouteDeps['provisioningEngine']
+  provisioningEngine?: TenantRouteDeps['provisioningEngine'] & StripeWebhookDeps['provisioningEngine']
   lifecycle?: TenantRouteDeps['lifecycle']
+  alertOperators?: AlertOperators
 }
 
-export function createApp({ logger = false, repo, provisioningEngine, lifecycle, stripe, priceMap }: AppDeps = {}) {
+export function createApp({
+  logger = false, repo, provisioningEngine, lifecycle, stripe, priceMap,
+  alertOperators = alertThroughSentry,
+}: AppDeps = {}) {
   const app = Fastify({ logger })
   Sentry.setupFastifyErrorHandler(app)
 
@@ -43,11 +48,11 @@ export function createApp({ logger = false, repo, provisioningEngine, lifecycle,
   app.register(healthRoute)
 
   if (repo && provisioningEngine && lifecycle) {
-    app.register(tenantRoutes, { repo, provisioningEngine, lifecycle })
+    app.register(tenantRoutes, { repo, provisioningEngine, lifecycle, alertOperators })
 
-    if (stripe && repo.getTenantByStripeSubscription && repo.recordEvent && repo.updateTenantStripeIds) {
+    if (stripe && repo.recordEvent) {
       const webhookRepo = repo as TenantRouteDeps['repo'] & WebhookRepo
-      app.register(stripeWebhookRoute, { stripe, repo: webhookRepo, provisioningEngine, lifecycle })
+      app.register(stripeWebhookRoute, { stripe, repo: webhookRepo, provisioningEngine, lifecycle, alertOperators })
     }
   }
 

@@ -25,7 +25,9 @@
  *    `stopped` (§4). ⇒ stopped-by-user is OUR row's intent, never the status.
  *  - `port_opened` carries `{port, address: <sprite ip>, pid}`; `address` is
  *    never a per-port public URL (§9). ⇒ classification looks at port + pid
- *    only. `port_closed` is best-effort (§5, §9) ⇒ never a teardown signal.
+ *    only. `port_closed` is best-effort (§5, §9): one may never arrive, so it
+ *    never tears down a relay. It does drop an unshared, unpicked detection
+ *    (`isUnclaimedDetection`), where there is nothing to tear down.
  *  - A sprite with a running service still hibernates; an inbound URL request
  *    wakes it (§6). ⇒ a relay costs nothing on its own; waking is the proxy's
  *    gate, not this core's concern.
@@ -232,6 +234,33 @@ export function isPreviewShareable(row: Pick<DevPreviewRow, 'approvedPort'> | nu
   return !requiresPreviewApproval(port) || isPreviewApproved(row, port);
 }
 
+/** Pure: what to call whatever listens on `port`. Only a usual dev-server port earns "dev server"; anything else is a guess. */
+export function serverNoun(port: number): 'dev server' | 'server' {
+  return KNOWN_DEV_SERVER_PORTS.has(port) ? 'dev server' : 'server';
+}
+
+/**
+ * Pure: is this row ONLY a detection — a port that is not being shared and
+ * that no person has approved, picked or switched off?
+ *
+ * Such a row says nothing beyond "this port was seen open", so it must not
+ * outlive the port. Absence from a `watch` snapshot is evidence here, unlike
+ * in {@link isPortListening}: only the watch channel writes these rows, so
+ * the channel has already proven it can see this port. Every other row holds
+ * a person's decision or a relay, and survives a closed port.
+ *
+ * `DevPreviewStore.forgetDetection` repeats these conditions in SQL, against
+ * the stored row.
+ */
+export function isUnclaimedDetection(row: DevPreviewRow): boolean {
+  return (
+    row.relayServiceName === null
+    && row.selectedByUserAt === null
+    && row.stoppedByUserAt === null
+    && !isPreviewShareable(row, row.targetPort)
+  );
+}
+
 export type DevServerClassification =
   | {
       kind: 'dev-server';
@@ -244,7 +273,7 @@ export type DevServerClassification =
       kind: 'ignored';
       port: number;
       reason:
-        /** `port_closed` — best-effort on the wire (§5, §9); never acted on. */
+        /** `port_closed` — not a server coming up; the detector handles it separately. */
         | 'port-closed'
         /** Our own relay binding 8080 — not a new dev server. */
         | 'relay-own-listener'
@@ -764,7 +793,7 @@ function relayTargets(relay: SandboxServiceInfo, targetPort: number): boolean {
 
 /** The copy for a detected-but-unshared port — the ONE place it is worded. */
 export function needsApprovalMessage(targetPort: number): string {
-  return `A dev server is running on port ${targetPort}. It is not a usual dev-server port, so it is not being shared until you say so.`;
+  return `Port ${targetPort} was detected in this sandbox. It is not a usual dev-server port, so it is not being shared until you say so.`;
 }
 
 /**
@@ -799,7 +828,7 @@ export function describeServiceState({ liveInstanceId, row, relay, listeners, li
     return {
       status: 'stale',
       targetPort: row.targetPort,
-      message: `This sandbox was rebuilt since the preview on port ${row.targetPort} was set up. Start the dev server again to re-create it.`,
+      message: `This sandbox was rebuilt since the preview on port ${row.targetPort} was set up. Start the ${serverNoun(row.targetPort)} again to re-create it.`,
     };
   }
   if (row.stoppedByUserAt) {
@@ -909,9 +938,9 @@ export function describeServiceState({ liveInstanceId, row, relay, listeners, li
     if (targetListening === false) {
       // NOT ours to fix: the relay is up and correct, so the planner answers
       // `already-relaying`. The user's dev server has to come back first.
-      return { status: 'down', targetPort: row.targetPort, via: 'relay', error: null, repairable: false, message: `The dev server on port ${row.targetPort} is not listening any more.` };
+      return { status: 'down', targetPort: row.targetPort, via: 'relay', error: null, repairable: false, message: `The ${serverNoun(row.targetPort)} on port ${row.targetPort} is not listening any more.` };
     }
-    return { status: 'live', targetPort: row.targetPort, via: 'relay', message: `Relaying port ${SPRITE_HTTP_PORT} to your dev server on port ${row.targetPort}.` };
+    return { status: 'live', targetPort: row.targetPort, via: 'relay', message: `Relaying port ${SPRITE_HTTP_PORT} to your ${serverNoun(row.targetPort)} on port ${row.targetPort}.` };
   }
   // failed / stopped / stopping / unknown — with no stopped-by-user intent this is a crash, whatever the platform calls it (§4).
   // Ours to fix: a defined, correctly-pointed relay that is not running is

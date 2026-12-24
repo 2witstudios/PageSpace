@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
+import { withMigrationLock } from './migration-lock';
 import { runMigrations } from './migration-runner';
 import { resolveAdminMigrateDecision, type AdminMigrateEnv } from './admin-db-mode';
 
@@ -33,11 +34,13 @@ export async function migrateAdminDb(
 
   const pool = new Pool(decision.poolConfig);
   try {
-    await runMigrations(
-      drizzle(pool),
-      migrations,
-      { migrationsSchema: ADMIN_MIGRATIONS_SCHEMA, migrationsTable: ADMIN_MIGRATIONS_TABLE },
-      log,
+    await withMigrationLock(pool, log, (client) =>
+      runMigrations(
+        drizzle(client),
+        migrations,
+        { migrationsSchema: ADMIN_MIGRATIONS_SCHEMA, migrationsTable: ADMIN_MIGRATIONS_TABLE },
+        log,
+      ),
     );
   } finally {
     await pool.end();

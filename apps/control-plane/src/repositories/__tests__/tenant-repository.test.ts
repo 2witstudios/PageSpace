@@ -1,4 +1,6 @@
 import { describe, test, expect, vi } from 'vitest'
+import type { SQL } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
 import { createTenantRepository } from '../tenant-repository'
 
 // Factory for tenant test data
@@ -78,6 +80,15 @@ describe('createTenantRepository', () => {
 
       expect(result).toEqual(expected)
       expect(result.status).toBe('provisioning')
+    })
+
+    test('given a payment and an agent account as the owner, should refuse and record nothing', async () => {
+      const db = createMockDb([makeTenant()])
+      const repo = createTenantRepository(db as never)
+      const agent = { slug: 'test-tenant', name: 'Test Tenant', ownerEmail: 'Agent-1@agents.pagespace.invalid', tier: 'pro' }
+
+      await expect(repo.createTenant({ ...agent, stripeCustomerId: 'cus_1', stripeSubscriptionId: 'sub_1' })).rejects.toThrow('agent account')
+      expect(db.insert).not.toHaveBeenCalled()
     })
 
     test('given valid tenant data, should call db.insert', async () => {
@@ -362,39 +373,44 @@ describe('createTenantRepository', () => {
     })
   })
 
-  describe('updateTenantStripeIds', () => {
-    test('given valid ids, should return updated tenant', async () => {
-      const updated = makeTenant({ stripeCustomerId: 'cus_new', stripeSubscriptionId: 'sub_new' })
-      const db = createMockDb([updated])
-      const repo = createTenantRepository(db as never)
+  describe('provisions being worked on', () => {
+    const query = (condition: unknown) => new PgDialect().sqlToQuery(condition as SQL)
 
-      const result = await repo.updateTenantStripeIds('test-id-123', 'cus_new', 'sub_new')
-
-      expect(result).toEqual(updated)
-      expect(db.update).toHaveBeenCalled()
-    })
-
-    test('given valid ids, should pass correct fields to db.update.set', async () => {
-      const db = createMockDb([makeTenant()])
-      const repo = createTenantRepository(db as never)
-
-      await repo.updateTenantStripeIds('test-id-123', 'cus_abc', 'sub_abc')
-
-      expect(db._chain.set).toHaveBeenCalled()
-      const setArg = (db._chain.set as ReturnType<typeof vi.fn>).mock.calls[0][0]
-      expect(setArg).toMatchObject({
-        stripeCustomerId: 'cus_abc',
-        stripeSubscriptionId: 'sub_abc',
-      })
-      expect(setArg).toHaveProperty('updatedAt')
-    })
-
-    test('given nonexistent tenant, should throw', async () => {
+    test('given slugs, should refresh only those still provisioning', async () => {
       const db = createMockDb([])
+
+      await createTenantRepository(db as never).refreshProvisions(['acme', 'globex'])
+
+      const { params } = query((db._chain.where as ReturnType<typeof vi.fn>).mock.calls[0][0])
+      expect(params).toEqual(['acme', 'globex', 'provisioning'])
+    })
+
+    test('given nothing being provisioned, should not query', async () => {
+      const db = createMockDb([])
+
+      await createTenantRepository(db as never).refreshProvisions([])
+
+      expect(db.update).not.toHaveBeenCalled()
+    })
+
+    test('given provisions nobody refreshes, should find and fail only provisioning tenants that are old enough', async () => {
+      const stale = makeTenant()
+      const db = createMockDb([stale])
+
       const repo = createTenantRepository(db as never)
 
-      await expect(repo.updateTenantStripeIds('missing', 'cus_x', 'sub_x'))
-        .rejects.toThrow('Tenant not found')
+      expect(await repo.findStaleProvisions()).toEqual([stale])
+      expect(await repo.failStaleProvision('test-id-123')).toBe(true)
+
+      expect((db._chain.set as ReturnType<typeof vi.fn>).mock.calls[0][0]).toMatchObject({ status: 'failed' })
+      const [find, fail] = (db._chain.where as ReturnType<typeof vi.fn>).mock.calls.map(([where]) => query(where))
+      expect(find.params).toEqual(['provisioning'])
+      expect(fail.params).toEqual(['test-id-123', 'provisioning'])
+      for (const { sql } of [find, fail]) expect(sql).toContain("\"updated_at\" < now() - interval '2 minutes'")
+    })
+
+    test('given a tenant that is no longer stale, should say that nothing was marked', async () => {
+      expect(await createTenantRepository(createMockDb([]) as never).failStaleProvision('test-id-123')).toBe(false)
     })
   })
 })

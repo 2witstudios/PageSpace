@@ -49,7 +49,7 @@ export function respondToDevPreviewUserAction({
       return NextResponse.json({ error: 'This sandbox was rebuilt since the preview was shown. Check what is running and share it again.', reason: result.reason }, { status: 409 });
     }
     if (result.reason === 'port-changed') {
-      return NextResponse.json({ error: 'The dev server has moved to a different port since this was shown. Check the port and share it again.', reason: result.reason }, { status: 409 });
+      return NextResponse.json({ error: 'The detected port has changed since this was shown. Check the port and share it again.', reason: result.reason }, { status: 409 });
     }
     // THE SELECT FAILURES, each a sentence a person can act on. This is the
     // "deliberate error instead of silence" the ports pane exists to give:

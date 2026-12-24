@@ -2,7 +2,7 @@
  * Dev-preview STATUS — what the UI renders, and the two things a user may do
  * to it (switch the preview off, switch it back on).
  *
- * The preview pane and the "Dev server detected on :5173 — Preview"
+ * The preview pane and the "Dev server was detected on :5173 — Preview"
  * affordance are drawn from ONE read model, {@link DevPreviewStatus}, built
  * here by folding the core's answers — `describeServiceState` for the
  * preview, `describeHttpPortSlot` for the one 8080 slot — over the same
@@ -34,11 +34,13 @@
 import type { CanRunCodeResult } from '../can-run-code';
 import type { SandboxHandle, SandboxServiceInfo } from '../sandbox-host';
 import {
+  serverNoun,
   DETECTION_UNAVAILABLE_MESSAGE,
   HTTP_PORT_BUSY_MESSAGE,
   describeHttpPortSlot,
   classifyDetectedDevServer,
   describeServiceState,
+  isUnclaimedDetection,
   planDevServerService,
   type DevPreviewHolderRef,
   type DevPreviewRow,
@@ -180,7 +182,7 @@ export function describeSlotMessage({ holder, pid, targetPort }: { holder: HttpP
       return `Port ${SPRITE_HTTP_PORT} is free.`;
     case 'relay':
       return targetPort !== null && targetPort !== SPRITE_HTTP_PORT
-        ? `Port ${SPRITE_HTTP_PORT} is held by the preview relay, forwarding to your dev server on port ${targetPort}.`
+        ? `Port ${SPRITE_HTTP_PORT} is held by the preview relay, forwarding to your ${serverNoun(targetPort)} on port ${targetPort}.`
         : `Port ${SPRITE_HTTP_PORT} is held by the preview relay.`;
     case 'user-process':
       return targetPort === SPRITE_HTTP_PORT
@@ -522,6 +524,20 @@ export async function applyDevPreviewUserAction({
 
     const [relay, read] = await Promise.all([handle.services.get(PREVIEW_RELAY_SERVICE_NAME), deps.readListeners(holder)]);
     const listeners = read.listeners;
+    // The port closed while the preview was switched off, so no `port_closed`
+    // is coming. With the stop cleared the row is a bare detection of a port
+    // that has gone: drop it, as the detector would have.
+    if (
+      action.kind === 'resume'
+      && listeners !== null
+      && handle.spriteInstanceId !== null
+      && row.spriteInstanceId === handle.spriteInstanceId
+      && isUnclaimedDetection(row)
+      && !listeners.some((entry) => entry.port === row.targetPort)
+      && await deps.previewStore.forgetDetection({ holder, port: row.targetPort, spriteInstanceId: handle.spriteInstanceId })
+    ) {
+      return { ok: true, applied: null };
+    }
     // `listeners: null` is UNKNOWN, never "nothing is bound". Coercing it to an
     // empty set would let the core read 8080 as free and start a relay that may
     // fail to bind; `listenersKnown` makes the core refuse that instead, and the

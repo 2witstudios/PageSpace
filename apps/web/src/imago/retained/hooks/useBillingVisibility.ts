@@ -1,9 +1,11 @@
 'use client';
 
+import useSWR from 'swr';
 import { useCapacitor } from '@/hooks/useCapacitor';
 import { isBillingEnabled } from '@/lib/deployment-mode';
 import { isNativePluginAvailable } from '@/lib/capacitor-bridge';
 import { PAGESPACE_STORE_PLUGIN } from '@/lib/iap/apple-store-core';
+import { ME, profileFrom } from '@/imago/ui/frame/avatar-menu/profile';
 import { resolveBillingChannel, type BillingChannel } from '@/lib/billing/billing-visibility';
 
 export { resolveBillingChannel, type BillingChannel } from '@/lib/billing/billing-visibility';
@@ -20,7 +22,11 @@ export interface BillingVisibility {
   isReady: boolean;
   /** Which store may sell here. */
   channel: BillingChannel;
-  /** Whether surfaces that can sell on either store may show a purchase CTA. */
+  /**
+   * Whether surfaces that can sell on either store may show a purchase CTA: false for an AI agent
+   * account, which is billed through its owner. Its `channel` stays, so the app still syncs, restores
+   * and manages what the App Store already sold.
+   */
   showPurchases: boolean;
 }
 
@@ -36,6 +42,7 @@ export interface BillingVisibility {
  */
 export function useBillingVisibility(): BillingVisibility {
   const { isIOS, isReady, capabilities } = useCapacitor();
+  const { data: me } = useSWR<unknown>(ME);
 
   // Non-cloud (on-prem, tenant): always hide billing, immediately ready
   if (!isBillingEnabled()) {
@@ -61,6 +68,6 @@ export function useBillingVisibility(): BillingVisibility {
     hideBilling: isReady && isIOS,
     isReady,
     channel,
-    showPurchases: channel !== 'none',
+    showPurchases: channel !== 'none' && profileFrom(me).agent === null,
   };
 }

@@ -297,6 +297,11 @@ see rendered as `down` / "not listening any more", and the thrash guard
 released it to the next unlisted bind. Both were live in production for a
 few hours; nobody saw them because nothing rendered at all.
 
+One exception: a detection nobody shared, picked or switched off is deleted
+when its port closes or is missing from a fresh `port_list`. Only the watch
+channel writes those rows, so it is known to see the port. A later
+`port_opened` records it again.
+
 ### Worth a spike next: `WSS /v1/sprites/{name}/proxy`
 
 The Sprites API documents a bearer-authenticated WebSocket tunnel to ANY port

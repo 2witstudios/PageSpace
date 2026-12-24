@@ -35,8 +35,8 @@ export function upgradeLinkAllowed(channel: BillingChannel | undefined, showBill
  * platform detection finishes rather than flashing a link on iOS.
  */
 export function UpgradeLink({ href, children, fallback, className }: UpgradeLinkProps) {
-  const { showBilling, channel } = useBillingVisibility();
-  if (!upgradeLinkAllowed(channel, showBilling, href)) return <>{fallback}</>;
+  const { showBilling, showPurchases, channel } = useBillingVisibility();
+  if (!showPurchases || !upgradeLinkAllowed(channel, showBilling, href)) return <>{fallback}</>;
   return (
     <Link href={href} className={className}>
       {children}

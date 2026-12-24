@@ -134,6 +134,15 @@ describe('apple-store', () => {
     });
   });
 
+  describe('an AI agent account', () => {
+    it('is refused by the server before StoreKit is asked to charge anybody', async () => {
+      mocks.post.mockRejectedValue(new mocks.ApiRequestError('Agent accounts are billed through their owner', 403));
+      const result = await purchaseAppleProduct(APPLE_PRO_MONTHLY.productId);
+      expect(result).toEqual({ status: 'error', message: 'Agent accounts are billed through their owner' });
+      expect(mocks.plugin.purchase).not.toHaveBeenCalled();
+    });
+  });
+
   describe('syncAppleTransaction', () => {
     it('shares one round-trip between concurrent syncs of the same transaction', async () => {
       let resolve: (value: unknown) => void = () => undefined;

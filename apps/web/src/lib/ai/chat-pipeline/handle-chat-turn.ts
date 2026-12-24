@@ -134,6 +134,7 @@ import { createTurnTimer, endTurnAfter, type TurnTimer } from '@/lib/ai/core/tur
 import { CHAT_BODY_TOO_LARGE_BODY, CHAT_MAX_BODY_BYTES } from './chat-body-limit';
 import { readBytesWithCap } from '@/lib/http/read-body-with-cap';
 import { resolveTurnIntent } from './turn-request';
+import { queuedByOf } from '@/lib/ai/shared/queued-by';
 
 /**
  * Which public URL the turn arrived on. It decides the AUTH OPTIONS and the
@@ -395,6 +396,14 @@ async function selectAndRunTurn({
   }
   const { intent } = resolved;
   timer.annotate({ turnKind: intent.kind, turnSource: resolved.source });
+
+  // A queued message sends itself, and goes out with whatever session the browser holds by then. Another
+  // tab can have signed someone else in since, which the sending tab may not know yet; this can't miss it.
+  const queuedBy = intent.kind === 'user_message' ? queuedByOf(intent.message) : null;
+  if (queuedBy !== null && queuedBy !== auth.userId) {
+    (isPageSurface ? loggers.ai : loggers.api).warn('Chat turn refused: queued by another account');
+    return NextResponse.json({ error: 'queued_by_another_account' }, { status: 409 });
+  }
 
   if (!isPageSurface) {
     timer.annotate({ strategy: 'global' });

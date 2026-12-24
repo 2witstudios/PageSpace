@@ -1062,7 +1062,7 @@ function DriveEnvRow({
         </div>
       )}
       {/*
-          The environment's dev-server preview affordance — "Dev server detected
+          The environment's dev-server preview affordance — "Dev server was detected
           on :5173 — Preview" — beneath its sessions. Withheld from an ORPHAN (no env to read) and a
           LOCAL env (no sprite, so no preview — the status route would 404 it
           as `env_not_sprite`). Polls only while the row is EXPANDED (its one
