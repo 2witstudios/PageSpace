@@ -2,34 +2,24 @@ name: AI Evals
 
 # Scenario evals (`apps/web/ai-evals/**/*.sudo`) run against the real agent
 # turn: this branch's prompt assembly, tools and skills, a real model, tools
-# executed hermetically (no database, no sandbox). A PR that changes what
-# reaches the model is measured before it merges (plan §4 "proof before
-# anything merges"). See apps/web/ai-evals/README.md.
+# executed hermetically (no database, no sandbox). See apps/web/ai-evals/README.md.
+#
+# MANUAL ONLY: every run spends real model tokens (each scenario 4 times, plus a
+# judge call per assertion), and automated testing must not spend money on
+# tokens. Do not add a pull_request, push or schedule trigger without the
+# owner's approval. Start a run from the Actions tab, or with
+# `gh workflow run ai-evals.yml --ref <branch>`.
 #
 # Needs the OPENROUTER_API_KEY repository secret (the judge and every
 # OpenRouter-served model) and GLM_CODER_API_KEY for glm scenarios.
 #
-# REPORT-ONLY for now: the OpenRouter key's credit is exhausted and no new
-# spend is approved, so every run errors. The evals still run on every PR and
-# the job summary states the outcome (credit exhausted, passed, or failed), but
-# the check does not block. Once credit returns, runs complete and the summary
-# shows real results with no change here. To make it a gate again, remove
-# `continue-on-error` and the `exit 0` in "Report outcome".
+# REPORT-ONLY: the job summary states the outcome (credit exhausted, passed, or
+# failed) and the job itself stays green.
 on:
-  pull_request:
-    branches: [main, master, 'pu/**']
-    paths:
-      - 'apps/web/src/lib/ai/**'
-      - 'apps/web/ai-evals/**'
-      - 'packages/lib/src/commands/**'
-      - 'scripts/ai-evals.ts'
-      - 'scripts/lib/eval-harness/**'
-      - '.github/workflows/ai-evals.yml'
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.run_id }}
 
 permissions:
   contents: read
@@ -69,9 +59,9 @@ jobs:
             if [ "$OUTCOME" = success ]; then
               echo 'All scenario files passed.'
             elif grep -qE 'Key limit exceeded|Insufficient credits|\b402\b' ai-evals.log 2>/dev/null; then
-              echo '**OpenRouter credit is exhausted.** The agent and judge calls were refused, so no scenario ran and this result says nothing about the change. The check is report-only until credit returns.'
+              echo '**OpenRouter credit is exhausted.** The agent and judge calls were refused, so no scenario ran and this result says nothing about the change. Run it again once credit returns.'
             else
-              echo '**Scenario evals failed.** This check is report-only, so it does not block merging. Read the results below and the ai-eval-results artifact before merging.'
+              echo '**Scenario evals failed.** This run is report-only. Read the results below and the ai-eval-results artifact before merging.'
             fi
             echo
             echo '```'
