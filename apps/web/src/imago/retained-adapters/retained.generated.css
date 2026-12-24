@@ -2865,6 +2865,10 @@
       border-bottom-style: var(--tw-border-style);
       border-bottom-width: 1px;
     }
+    .border-b-0 {
+      border-bottom-style: var(--tw-border-style);
+      border-bottom-width: 0px;
+    }
     .border-b-2 {
       border-bottom-style: var(--tw-border-style);
       border-bottom-width: 2px;

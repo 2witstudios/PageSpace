@@ -1,0 +1,1 @@
+- **A way back to a running voice call.** While you're on a call and open another screen, Imago shows the call at the top with mute, hang up and Back to call. A call that fails now says why on any screen.

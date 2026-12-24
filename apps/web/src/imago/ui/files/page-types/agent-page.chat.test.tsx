@@ -36,7 +36,7 @@ vi.mock('@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarCh
 }));
 vi.mock('@/imago/retained/components/ai/shared/chat', () => ({ UndoAiChangesDialog: () => null }));
 vi.mock('@/imago/retained/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesArea: () => null }));
-vi.mock('@/imago/retained/components/ai/voice/realtime', () => ({ VoiceCallBarForConversation: () => null }));
+vi.mock('@/imago/retained-adapters/running-call', () => ({ CallBarInChat: () => null }));
 vi.mock('@/imago/retained/components/agents/chat/ImagoVoiceCallToggle', () => ({ ImagoVoiceCallToggle: () => null }));
 vi.mock('@/imago/retained/components/ai/chat/input/ProviderModelSelector', () => ({ ProviderModelSelector: () => null }));
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));

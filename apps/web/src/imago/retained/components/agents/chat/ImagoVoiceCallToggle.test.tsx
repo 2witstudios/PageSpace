@@ -92,17 +92,6 @@ describe('ImagoVoiceCallToggle', () => {
     });
   });
 
-  test('a session error is surfaced as a toast', () => {
-    session.state = { ...idle, status: 'error', error: 'Microphone access was refused.', failure: 'mic-denied', target: null };
-    mount(<ImagoVoiceCallToggle agentId="a-1" conversationId="c-1" />);
-    assert({
-      given: 'the session failed to start',
-      should: 'show the session\'s own sentence',
-      actual: toast.error.mock.calls[0]?.[0],
-      expected: 'Microphone access was refused.',
-    });
-  });
-
   test('hidden on-prem', () => {
     vi.stubEnv('NEXT_PUBLIC_DEPLOYMENT_MODE', 'onprem');
     const container = mount(<ImagoVoiceCallToggle agentId="a-1" conversationId="c-1" />);
