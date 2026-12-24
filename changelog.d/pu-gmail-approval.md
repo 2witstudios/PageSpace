@@ -1,0 +1,1 @@
+- **Approval cards show the email you are about to send.** When an agent asks to send or draft an email with your Gmail, the card shows the recipients, subject, text and attachments instead of the encoded message. If the card can't show part of the email, it says so.
