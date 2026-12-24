@@ -1,0 +1,2 @@
+- **On a phone, the sidebar always takes you there.** Tapping Chat, Pages, Messages, Tasks, Calendar or Console in Imago's sidebar now opens that section on the screen and closes the sidebar. Before, the first tap only changed the list inside the sidebar and it took a second tap to go there.
+- **The sidebar opens on the Console.** On a phone, Open sidebar did nothing on the Console's own screen. It now opens there as everywhere else.

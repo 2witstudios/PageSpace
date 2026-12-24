@@ -20,7 +20,6 @@ import {
   drawerSectionFor,
   drawerUnread,
   type DrawerCounts,
-  type DrawerSection,
 } from './phone-drawer-model';
 import { renderOpenSidebar, renderPhoneDrawer } from './phone-drawer.render';
 
@@ -77,30 +76,27 @@ const trapFocus = (event: KeyboardEvent<HTMLDivElement>, panel: HTMLElement): vo
 };
 
 export type PhoneDrawerProps = {
-  /** The URL's stage: it picks the section the drawer opens on. */
+  /** The URL's stage: it alone picks the row marked and the list under the rows. */
   readonly stage: Stage;
   /** The drive the rows link into: the URL's, or Home on the driveless stages. */
   readonly driveId: string | null;
   /** That drive as the drive list has it, for the switcher's mark; undefined until listed. */
   readonly drive?: Pick<DriveSummary, 'name' | 'avatarUrl' | 'color' | 'orgId'>;
-  /** The section's list in the drawer variant: the shell's left pane for it. */
-  readonly list: (section: DrawerSection) => ReactNode;
+  /** The list under the rows: the shell's left pane for the stage, in the drawer variant. */
+  readonly list: ReactNode;
+  /** Void action, as a section row is followed: the shell shows it before its route arrives. */
+  readonly onGo?: (href: string) => void;
+  /** Void action: any row or link in the drawer was tapped, the open page's own included. */
+  readonly onFollow?: () => void;
 };
 
-/** The open drawer: mounted only while open, so each opening starts on the URL's section. */
-function DrawerPanel({ stage, driveId, drive, list, open }: PhoneDrawerProps & { readonly open: boolean }) {
+/** The open drawer: mounted only while open and while it slides away. */
+function DrawerPanel({ stage, driveId, drive, list, onGo, onFollow, open }: PhoneDrawerProps & { readonly open: boolean }) {
   const counts = useContext(PhoneCountsContext);
   const { orgById } = useMyOrganizations();
-  const [picked, setPicked] = useState<DrawerSection | null>(null);
   const switcher = useDriveSwitcher();
   const settingsMenu = useDisclosure();
   const panel = useRef<HTMLDivElement>(null);
-  const [lastOpen, setLastOpen] = useState(open);
-  if (lastOpen !== open) {
-    setLastOpen(open);
-    if (open) setPicked(null);
-  }
-  const selected = picked ?? drawerSectionFor(stage);
 
   // Focus moves into the drawer on open and back to Open sidebar on close: the button that
   // opened it, or the one the screen behind now shows after a navigation closed it.
@@ -119,9 +115,7 @@ function DrawerPanel({ stage, driveId, drive, list, open }: PhoneDrawerProps & {
 
   return renderPhoneDrawer({
     open,
-    rows: drawerRows(driveId, selected, counts.sections, stage),
-    onSelect: setPicked,
-    onLand: close,
+    rows: drawerRows(driveId, drawerSectionFor(stage), counts.sections, stage),
     drive: drive === undefined ? { name: 'All drives' } : {
       name: drive.name,
       avatarUrl: drive.avatarUrl,
@@ -135,7 +129,8 @@ function DrawerPanel({ stage, driveId, drive, list, open }: PhoneDrawerProps & {
       close();
       dispatch(transactions.openPalette, undefined);
     },
-    list: list(selected),
+    list,
+    onGo,
     account: <AvatarMenu active={stage.section === 'account'} drawer />,
     notifications: { href: '/notifications', unread: counts.notifications, current: stage.section === 'notifications' },
     housekeeping: drawerHousekeeping(driveId, stage),
@@ -144,7 +139,10 @@ function DrawerPanel({ stage, driveId, drive, list, open }: PhoneDrawerProps & {
     // Any link followed in the drawer closes it, the open page or screen included: tapping the
     // item already in view changes no URL, so the route effect alone would leave it up.
     onClickCapture: (event) => {
-      if (event.target instanceof Element && panel.current?.contains(event.target) === true && event.target.closest('a[href]') !== null) close();
+      if (event.target instanceof Element && panel.current?.contains(event.target) === true && event.target.closest('a[href]') !== null) {
+        onFollow?.();
+        close();
+      }
     },
     onKeyDown: (event) => {
       const element = panel.current;

@@ -5,6 +5,7 @@ import { ObjectMenu } from '../../components/object-menu/object-menu';
 import { ObjectMenuRow } from '../../components/object-menu/object-menu-row';
 import { objectMenuLabel, type ObjectMenuGroups } from '../../components/object-menu/object-menu-model';
 import { renderListGroup } from '../../components/list-group/list-group.render';
+import { ListBody } from '../../frame/list-pane/list-body';
 import { listBodyClassFor, listPaneClass } from '../../frame/list-pane/list-pane-class';
 import { paneControlClass } from '../../frame/pane/pane-class';
 import { renderPaneHeader } from '../../frame/pane/pane-header';
@@ -32,8 +33,12 @@ export type ChatHistoryRenderProps = {
   readonly selectConversation: (conversationId: string) => void;
   /** Void action: opens an empty thread. */
   readonly startNewChat: () => void;
-  /** Void action: hides the history so the chat takes the frame. */
-  readonly hide: () => void;
+  /** Void action: hides the history so the chat takes the frame; none on a phone, whose list is a screen. */
+  readonly hide?: () => void;
+  /** Ahead of the title: the phone screen's Open sidebar. */
+  readonly leading?: ReactNode;
+  /** Last in the head: the phone screen's Ask. */
+  readonly trailing?: ReactNode;
   readonly loadMore: () => void;
   readonly retry: () => void;
   /** "Search chats": filters the loaded rows by title. */
@@ -123,21 +128,23 @@ export function renderChatHistory(props: ChatHistoryRenderProps): ReactNode {
       {renderPaneHeader({
         title: drawer ? 'Recent chats' : 'Chats',
         drawer,
+        leading: props.leading,
         scope: props.scope,
         actions: (
           <>
             <button type="button" aria-label="New chat" className={paneControlClass} onClick={props.startNewChat}>
               <Plus {...icon} />
             </button>
-            {drawer ? null : (
+            {drawer || props.hide === undefined ? null : (
               <button type="button" aria-label="Close sidebar" title="Close sidebar" className={paneControlClass} onClick={props.hide}>
                 <PanelLeftClose {...icon} />
               </button>
             )}
+            {props.trailing}
           </>
         ),
       })}
-      <div className={listBodyClassFor(drawer ? 'drawer' : 'list')}>
+      <ListBody className={listBodyClassFor(drawer ? 'drawer' : 'list')}>
         <label className={chatHistoryFilterClass}>
           <Search {...icon} />
           <input
@@ -149,7 +156,7 @@ export function renderChatHistory(props: ChatHistoryRenderProps): ReactNode {
           />
         </label>
         {renderRows(props)}
-      </div>
+      </ListBody>
     </section>
   );
 }

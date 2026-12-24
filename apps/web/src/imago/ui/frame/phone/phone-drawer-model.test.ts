@@ -4,10 +4,9 @@ import { stageFor } from '../stage/stage';
 import {
   drawerCounts,
   drawerHousekeeping,
+  drawerListStage,
   drawerRows,
   drawerSectionFor,
-  drawerStageFor,
-  drawerTap,
   drawerUnread,
   openSidebarName,
 } from './phone-drawer-model';
@@ -19,7 +18,7 @@ describe('drawerRows()', () => {
       should: 'list Home, Pages, Messages, Tasks, Calendar and Console in order, each landing in the drive',
       actual: drawerRows('d1', 'files', {}).map((row) => [row.id, row.label, row.icon, row.href, row.selected]),
       expected: [
-        ['chat', 'Chat', 'home', '/d1', false],
+        ['chat', 'Chat', 'home', '/d1?list=chats', false],
         ['files', 'Pages', 'files', '/d1/files', true],
         ['messages', 'Messages', 'messages', '/d1/messages', false],
         ['tasks', 'Tasks', 'tasks', '/d1/tasks', false],
@@ -66,74 +65,33 @@ describe('drawerSectionFor()', () => {
     });
   });
 
-  test('stages with no row fall back to Home', () => {
+  test('stages with no row', () => {
     assert({
       given: 'the account, the notifications, Drive settings and Trash',
-      should: 'open on Home',
+      should: 'be in no section, so no row is marked',
       actual: ['/account', '/notifications', '/d1/settings', '/d1/trash'].map((path) => drawerSectionFor(stageFor(path))),
-      expected: ['chat', 'chat', 'chat', 'chat'],
+      expected: [null, null, null, null],
     });
   });
 });
 
-describe('drawerTap()', () => {
-  const [home, pages] = drawerRows('d1', 'chat', {});
-
-  test('another section swaps the list', () => {
+describe('drawerListStage()', () => {
+  test('a section lists itself', () => {
+    const paths = ['/d1/files/p1', '/p/p1', '/dm/c1', '/d1/calendar/view', '/d1?list=chats'];
     assert({
-      given: 'a tap on Pages while Home is selected',
-      should: 'select Pages without navigating',
-      actual: pages === undefined ? null : drawerTap(pages),
-      expected: { kind: 'select', section: 'files' },
+      given: 'an open page, a page with no drive in its address, a DM and the calendar',
+      should: 'keep the route\u2019s own stage, so what is open stays marked',
+      actual: paths.map((path) => drawerListStage(stageFor(path), 'd1')),
+      expected: paths.map(stageFor),
     });
   });
 
-  test('the selected section lands on its route', () => {
+  test('a stage with no row', () => {
     assert({
-      given: 'a tap on Home while Home is selected',
-      should: 'navigate to the drive home',
-      actual: home === undefined ? null : drawerTap(home),
-      expected: { kind: 'navigate', href: '/d1' },
-    });
-  });
-
-  test('no drive', () => {
-    const [row] = drawerRows(null, 'chat', {});
-    assert({ given: 'a row with no drive', should: 'do nothing', actual: row === undefined ? null : drawerTap(row), expected: { kind: 'none' } });
-  });
-});
-
-describe('drawerStageFor()', () => {
-  const page = stageFor('/d1/files/p1');
-
-  test('the URL section keeps its selection', () => {
-    assert({ given: 'Files selected on a Files page', should: 'keep the route stage', actual: drawerStageFor(page, 'files', 'd1'), expected: page });
-  });
-
-  test('a driveless address keeps All drives', () => {
-    assert({
-      given: 'Files selected on /p/p1 (a page with no drive in its address) in the Home drive\u2019s drawer',
-      should: 'keep the aggregate scope and mark the open page',
-      actual: drawerStageFor(stageFor('/p/p1'), 'files', 'home'),
-      expected: stageFor('/p/p1'),
-    });
-  });
-
-  test('another section shows as its landing route', () => {
-    assert({
-      given: 'Tasks selected on a Files page',
-      should: 'show the Tasks list of the drive, nothing open',
-      actual: drawerStageFor(page, 'tasks', 'd1'),
-      expected: { driveId: 'd1', section: 'tasks', list: 'list', object: null },
-    });
-  });
-
-  test('a landing route that opens a screen', () => {
-    assert({
-      given: 'Calendar selected on a Files page, and Tasks with no drive',
-      should: 'show Calendar as its row\u2019s route opens it (the calendar screen beside its pane), and Tasks with nothing open',
-      actual: [drawerStageFor(page, 'calendar', 'd1'), drawerStageFor(page, 'tasks', null)],
-      expected: [stageFor('/d1/calendar/view'), { driveId: null, section: 'tasks', list: 'list', object: null }],
+      given: 'Drive settings, then the account before any drive exists',
+      should: 'list the drive\u2019s chats, then a driveless chat',
+      actual: [drawerListStage(stageFor('/d1/settings'), 'd1'), drawerListStage(stageFor('/account'), null)].map(({ driveId, section, object }) => [driveId, section, object]),
+      expected: [['d1', 'chat', null], [null, 'chat', null]],
     });
   });
 });

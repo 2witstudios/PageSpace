@@ -6,7 +6,7 @@ import { drawerMenuClass } from '../avatar-menu/avatar-menu-class';
 import { renderSpineCount } from '../rail-button/rail-button.render';
 import { unreadName } from '../rail/rail-items';
 import { renderToolMenuRow } from '../rail/rail.render';
-import { drawerTap, openSidebarName, type DrawerLink, type DrawerRow, type DrawerSection } from './phone-drawer-model';
+import { openSidebarName, type DrawerLink, type DrawerRow } from './phone-drawer-model';
 import { phoneSheetScrimClass } from './phone-doc-class';
 import { phoneHitControlClass } from './phone-head-class';
 import {
@@ -38,10 +38,6 @@ const DRAWER_NAV_LABEL = 'Sidebar navigation';
 export type PhoneDrawerRenderProps = {
   readonly open?: boolean;
   readonly rows: readonly DrawerRow[];
-  /** Void action: a row that is not the selected one was tapped; its list swaps in. */
-  readonly onSelect: (section: DrawerSection) => void;
-  /** Void action: the selected row's link was followed, so the drawer closes. */
-  readonly onLand: () => void;
   /** The open drive; null until the drive list has it. */
   readonly drive: DriveMarkDrive | null;
   /** Void action: the drive tile was pressed. */
@@ -51,7 +47,9 @@ export type PhoneDrawerRenderProps = {
   readonly switcher?: ReactNode;
   /** Void action: opens the ⌘K palette. */
   readonly onSearch: () => void;
-  /** The selected section's list: its pane in the drawer variant. */
+  /** Void action, as a section row or a Drive settings row is followed: the shell shows it before its route arrives. */
+  readonly onGo?: (href: string) => void;
+  /** The list of the section the URL is in: its pane in the drawer variant. */
   readonly list: ReactNode;
   /** The account menu, at the foot. */
   readonly account: ReactNode;
@@ -72,7 +70,9 @@ export type PhoneDrawerRenderProps = {
   readonly panelRef?: Ref<HTMLDivElement>;
 };
 
-const renderRow = (row: DrawerRow, props: PhoneDrawerRenderProps): ReactNode => {
+/** A section row is a link to its landing route; with no drive to link into it is a disabled button. */
+const renderRow = (row: DrawerRow, onGo: PhoneDrawerRenderProps['onGo']): ReactNode => {
+  const { href } = row;
   const inner = (
     <>
       {renderIcon({ name: row.icon, size: 20, className: phoneDrawerRowIconClass(row.selected) })}
@@ -80,28 +80,22 @@ const renderRow = (row: DrawerRow, props: PhoneDrawerRenderProps): ReactNode => 
       {renderSpineCount(row.count, phoneDrawerCountClass)}
     </>
   );
-  // The selected row lands on its section's route; any other swaps the list below in place.
-  const tap = drawerTap(row);
-  switch (tap.kind) {
-    case 'none':
-      return (
-        <button type="button" className={phoneDrawerRowClass(false, false)} aria-label={row.name} disabled>
-          {inner}
-        </button>
-      );
-    case 'navigate':
-      return (
-        <Link href={tap.href} prefetch={true} className={phoneDrawerRowClass(true)} aria-label={row.name} aria-current="true" onClick={props.onLand}>
-          {inner}
-        </Link>
-      );
-    case 'select':
-      return (
-        <button type="button" className={phoneDrawerRowClass(false)} aria-label={row.name} onClick={() => props.onSelect(tap.section)}>
-          {inner}
-        </button>
-      );
-  }
+  return href === null ? (
+    <button type="button" className={phoneDrawerRowClass(false, false)} aria-label={row.name} disabled>
+      {inner}
+    </button>
+  ) : (
+    <Link
+      href={href}
+      prefetch={true}
+      className={phoneDrawerRowClass(row.selected)}
+      aria-label={row.name}
+      aria-current={row.selected ? 'true' : undefined}
+      onNavigate={() => onGo?.(href)}
+    >
+      {inner}
+    </Link>
+  );
 };
 
 const renderDriveSwitch = (props: PhoneDrawerRenderProps): ReactNode => (
@@ -161,8 +155,8 @@ const renderFooter = (props: PhoneDrawerRenderProps): ReactNode => {
 
 /**
  * The phone's left drawer (Imago's rail and list pane in one): over a scrim, a modal panel with
- * the drive row (switcher, Search), the section rows on the drawer's ground, the selected
- * section's list, and the account, Notifications and Drive settings at the foot.
+ * the drive row (switcher, Search), the section rows on the drawer's ground, the list of the
+ * section the URL is in, and the account, Notifications and Drive settings at the foot.
  */
 export function renderPhoneDrawer(props: PhoneDrawerRenderProps): ReactNode {
   const open = props.open ?? true;
@@ -190,12 +184,12 @@ export function renderPhoneDrawer(props: PhoneDrawerRenderProps): ReactNode {
           <nav aria-label={DRAWER_NAV_LABEL}>
             <ul className={phoneDrawerRowsClass}>
               {props.rows.map((row) => (
-                <li key={row.id}>{renderRow(row, props)}</li>
+                <li key={row.id}>{renderRow(row, props.onGo)}</li>
               ))}
             </ul>
           </nav>
         </div>
-        <div className={phoneDrawerListClass} data-drawer-list={props.rows.find((row) => row.selected)?.id}>
+        <div className={phoneDrawerListClass}>
           {props.list}
         </div>
         {renderFooter(props)}

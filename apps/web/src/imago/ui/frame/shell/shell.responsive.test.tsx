@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement as h, type ReactNode } from 'react';
+import { act, createElement as h, startTransition, use, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
@@ -103,7 +103,8 @@ vi.mock('@/imago/ui/files/files-pane/files-pane', async () => {
       h(
         ListPane,
         { section: 'files', variant, title, leading, trailing, actions: h('button', { type: 'button', 'aria-label': 'New page' }) },
-        h('div', { 'data-files-pane': driveId, 'data-selected': selectedPageId ?? '', 'data-variant': variant }),
+        h('div', { 'data-files-pane': driveId, 'data-selected': selectedPageId ?? '', 'data-variant': variant },
+          selectedPageId === null ? null : h('a', { href: `/${driveId}/files/${selectedPageId}`, 'data-files-row': '', onClick: (event: { preventDefault: () => void }) => event.preventDefault() }, 'open page')),
       ),
   };
 });
@@ -178,7 +179,7 @@ vi.mock('@/imago/ui/chat/chat-history/chat-history', async () => {
   const { useState } = await import('react');
   const { dispatch, transactions } = await import('../../store/transactions');
   return {
-    ChatHistory: ({ drawer = false, onPick }: { drawer?: boolean; onPick?: () => void }) => {
+    ChatHistory: ({ drawer = false, onPick, leading, trailing }: { drawer?: boolean; onPick?: () => void; leading?: ReactNode; trailing?: ReactNode }) => {
       useState(() => {
         historyMounts.count += 1;
         return historyMounts.count;
@@ -188,6 +189,9 @@ vi.mock('@/imago/ui/chat/chat-history/chat-history', async () => {
         : h(
             'section',
             { 'aria-label': 'Chat history' },
+            leading,
+            trailing,
+            onPick === undefined ? null : h('button', { type: 'button', 'aria-label': 'Open Q3 launch', onClick: onPick }),
             h('button', { type: 'button', 'aria-label': 'Close sidebar', onClick: () => dispatch(transactions.collapseSection, 'chat') }),
           );
     },
@@ -460,8 +464,8 @@ test('narrowing a window with a page open folds Imago, and widening brings it ba
   });
 });
 
-describe('Shell at 600 to 1023', () => {
-  beforeEach(() => setWidth(694));
+describe.each([['600 to 1023', 694], ['1024 to 1279', 1100], ['1280 and up', 1440]])('the rail at %s', (_name, width) => {
+  beforeEach(() => setWidth(width));
 
   const rail = (label: string): HTMLAnchorElement => {
     const link = slot('rail').querySelector<HTMLAnchorElement>(`a[aria-label="${label}"]`);
@@ -470,7 +474,7 @@ describe('Shell at 600 to 1023', () => {
   };
   const columns = () => [slot('list').dataset.placement, container.firstElementChild?.getAttribute('data-imago')];
 
-  test('the pane is a column that pushes the middle, and a loaded page is not covered', () => {
+  test.runIf(width < 1024)('the pane is a column that pushes the middle, and a loaded page is not covered', () => {
     render('/drive-1/files');
     const ground = [columns(), slot('chat').style.left === slot('list').style.right.replace('calc(100% - ', '').slice(0, -1)];
     act(() => root?.unmount());
@@ -484,7 +488,7 @@ describe('Shell at 600 to 1023', () => {
     });
   });
 
-  test('a rail item opens its section with its list showing, even one hidden before', () => {
+  test.runIf(width < 1280)('a rail item opens its section with its list showing, even one hidden before', () => {
     render('/drive-1/tasks');
     press('Close sidebar');
     const closed = columns();
@@ -503,7 +507,22 @@ describe('Shell at 600 to 1023', () => {
     });
   });
 
-  test('the active rail item toggles its list, and uncovers it from under Imago first', () => {
+  test('the section you are in shows and hides its list, and its open page stays open', () => {
+    render('/drive-1/files/page-1');
+    act(() => dispatch(transactions.foldImago, undefined));
+    const after = [0, 1].map(() => {
+      act(() => rail('Pages').click());
+      return [navigation.pathname, slot('list').dataset.placement, slot('object').dataset.placement];
+    });
+    assert({
+      given: 'Pages pressed twice with a page open',
+      should: 'hide the list, then show it, with the page there throughout',
+      actual: after,
+      expected: [['/drive-1/files/page-1', 'hidden', 'inline'], ['/drive-1/files/page-1', 'inline', 'inline']],
+    });
+  });
+
+  test.runIf(width < 1024)('the active rail item toggles its list, and uncovers it from under Imago first', () => {
     render('/drive-1/files/page-1');
     askImago();
     const under = columns();
@@ -752,29 +771,77 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
     });
   });
 
-  test('the drawer swaps lists in place and lands on the selected section', () => {
+  test('a section tapped in the drawer moves the middle, and the drawer lists that section next', () => {
     render('/drive-1/files/page-1');
     openDrawer();
-    press('Messages');
-    const swapped = [container.querySelector('[role="dialog"] [data-messages-pane]')?.getAttribute('data-messages-pane'), drawer() !== null, navigation.pathname];
-    press('Console');
-    const tool = container.querySelector('[role="dialog"] [data-tool-pane]');
+    const row = drawer()?.querySelector<HTMLElement>('[aria-label="Messages"]');
+    const href = row?.getAttribute('href') ?? '';
+    act(() => row?.click());
+    const closed = drawer();
+    render(href);
+    const middle = container.querySelector('[data-slot="list"]:not([inert]) [data-messages-pane]')?.getAttribute('data-messages-pane');
+    openDrawer();
     assert({
-      given: 'Messages, then Console tapped in the drawer over a page',
-      should: 'show the drive\u2019s channels, then its Console pane in the drawer variant, with no navigation and the drawer open',
-      actual: [swapped, tool?.getAttribute('data-tool-pane'), tool?.getAttribute('data-variant'), navigation.pushed],
-      expected: [['drive-1', true, '/drive-1/files/page-1'], 'agents:drive-1', 'drawer', []],
+      given: 'Messages tapped once in the drawer over a page, then the drawer opened again',
+      should: 'close the drawer, show Messages on the screen, and mark and list Messages in the drawer',
+      actual: [href, closed, middle, drawer()?.querySelector('nav [aria-current]')?.getAttribute('aria-label'), drawer()?.querySelector('[data-messages-pane]')?.getAttribute('data-messages-pane')],
+      expected: ['/drive-1/messages', null, 'drive-1', 'Messages', 'drive-1'],
     });
   });
 
-  test('a chat picked from the drawer\u2019s Home list shows the Home chat', () => {
+  test('Chat in the drawer lands on the list of chats, and a chat picked there opens', () => {
     render('/drive-1/files/page-1');
     openDrawer();
-    press('Chat');
+    const row = drawer()?.querySelector<HTMLElement>('nav [aria-label="Chat"]');
+    act(() => row?.click());
+    const listed = [navigation.pathname, navigation.search, byLabel('Chat history') !== null, byLabel('Imago'), opener() !== null, askOf()?.getAttribute('href')];
+    press('Open Q3 launch');
+    const picked = [...navigation.pushed];
+    navigation.search = '';
+    render('/drive-1');
+    assert({
+      given: 'Chat tapped over a page, then a past chat',
+      should: 'show the chats full screen with Open sidebar and Ask, then the chat itself',
+      actual: [listed, picked, byLabel('Chat history'), byLabel('Imago') !== null],
+      expected: [['/drive-1', 'list=chats', true, null, true, '/drive-1'], ['/drive-1'], null, true],
+    });
+  });
+
+  test('a row tapped in the drawer closes full-screen Imago, the open page\u2019s own row included', () => {
+    render('/drive-1/files/page-1');
+    act(() => (askOf() as HTMLElement | undefined)?.click());
+    const asking = byLabel('Imago') !== null;
+    openDrawer();
+    act(() => drawer()?.querySelector<HTMLElement>('[data-files-row]')?.click());
+    assert({
+      given: 'Imago full screen over a page, then that page\u2019s row tapped in the drawer',
+      should: 'close the drawer and Imago, and show the page',
+      actual: [asking, drawer(), byLabel('Imago'), container.querySelector('[data-slot="object"]:not([inert]) [data-route]') !== null],
+      expected: [true, null, null, true],
+    });
+  });
+
+  test('focus lands on the new screen\u2019s Open sidebar', () => {
+    render('/drive-1/files/page-1');
+    openDrawer();
+    const row = drawer()?.querySelector<HTMLElement>('nav [aria-label="Messages"]');
+    act(() => { row?.focus(); row?.click(); });
+    const focused = document.activeElement;
+    assert({
+      given: 'Messages tapped in the drawer over a page',
+      should: 'close the drawer and focus Open sidebar in the Messages head, out of anything inert',
+      actual: [drawer(), focused?.getAttribute('aria-label'), focused?.closest('section')?.getAttribute('aria-label'), focused?.closest('[inert]')],
+      expected: [null, 'Open sidebar', 'Messages', null],
+    });
+  });
+
+  test('a chat picked from the drawer where no section is shows the chat', () => {
+    render('/drive-1/settings');
+    openDrawer();
     press('Open Q3 launch');
     assert({
-      given: 'a past chat picked from Home\u2019s list over a page',
-      should: 'close the drawer and go to the drive\u2019s Home chat',
+      given: 'a past chat picked from the drawer\u2019s recent chats over Drive settings',
+      should: 'close the drawer and go to the drive\u2019s chat',
       actual: [drawer(), navigation.pushed],
       expected: [null, ['/drive-1']],
     });
@@ -1015,5 +1082,69 @@ describe('a running voice call on another screen', () => {
       actual: [bar !== null, bar?.closest('[data-slot="object"], [data-slot="chat"], [data-slot="list"]')],
       expected: [true, null],
     });
+  });
+});
+
+describe('a tap shows at once, before the route arrives', () => {
+  /** A router as Next's behaves: the address moves when the route's payload does, in a transition. */
+  let arrive: () => void = () => {};
+  let go: (href: string) => void = () => {};
+  function Slow({ from }: { readonly from: string }) {
+    const [route, setRoute] = useState<string | Promise<string>>(from);
+    navigation.pathname = typeof route === 'string' ? route : use(route);
+    go = (href) => {
+      const landing = new Promise<string>((resolve) => { arrive = () => resolve(new URL(href, 'http://imago.test').pathname); });
+      startTransition(() => setRoute(landing));
+    };
+    return h(Shell, { homeDriveId: 'home-1', initialDrives, children: h('p', { 'data-route': '' }, `route ${navigation.pathname}`) });
+  }
+  const slowRouter = { ...linkRouter, push: async (href: string) => { go(href); return true; } } as unknown as NextRouter;
+  const start = (from: string) => act(async () => {
+    root?.render(h(RouterContext.Provider, { value: slowRouter }, h(RealtimeProvider, { client: realtime.client, children: h(Slow, { from }) })));
+  });
+  const tap = (element: HTMLElement | null) => act(async () => { element?.click(); });
+
+  test('on a phone', async () => {
+    setWidth(390);
+    await start('/drive-1/files/page-1');
+    await tap(container.querySelector<HTMLElement>('[data-phone-drawer-opener]'));
+    await tap(container.querySelector<HTMLElement>('[role="dialog"] nav [aria-label="Messages"]'));
+    const waiting = [navigation.pathname, getUiState().resources.phoneDrawerOpen, container.querySelector('[data-slot="list"]:not([inert]) [data-messages-pane]') !== null];
+    await act(async () => arrive());
+    assert({
+      given: 'Messages tapped while its route has not arrived',
+      should: 'close the drawer and show the Messages list already, and keep it once the route lands',
+      actual: [waiting, navigation.pathname, container.querySelector('[data-slot="list"]:not([inert]) [data-messages-pane]') !== null],
+      expected: [['/drive-1/files/page-1', false, true], '/drive-1/messages', true],
+    });
+  });
+
+  test('a section that opens a screen waits on that screen, not on the old page', async () => {
+    setWidth(390);
+    await start('/drive-1/files/page-1');
+    await tap(container.querySelector<HTMLElement>('[data-phone-drawer-opener]'));
+    await tap(container.querySelector<HTMLElement>('[role="dialog"] nav [aria-label="Calendar"]'));
+    const object = slot('object');
+    const waiting = [object.querySelector('section')?.getAttribute('aria-label'), object.querySelector('[data-route]'), object.querySelector('[role="status"]')?.textContent];
+    await act(async () => arrive());
+    assert({
+      given: 'Calendar tapped over a page, its route still on the way, then landed',
+      should: 'show the Calendar screen loading without the page under it, then the route',
+      actual: [waiting, slot('object').querySelector('[data-route]')?.textContent],
+      expected: [['Calendar', null, 'Loading\u2026'], 'route /drive-1/calendar/view'],
+    });
+  });
+
+  test('on the rail', async () => {
+    setWidth(1440);
+    await start('/drive-1/files');
+    await tap(slot('rail').querySelector<HTMLElement>('a[aria-label="Tasks"]'));
+    assert({
+      given: 'Tasks pressed on the rail while its route has not arrived',
+      should: 'mark Tasks and show its list already',
+      actual: [navigation.pathname, slot('rail').querySelector('a[aria-label="Tasks"]')?.getAttribute('aria-current'), container.querySelector('[data-slot="list"] [data-tasks-pane]') !== null],
+      expected: ['/drive-1/files', 'page', true],
+    });
+    await act(async () => arrive());
   });
 });

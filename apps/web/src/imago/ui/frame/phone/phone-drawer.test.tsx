@@ -7,7 +7,6 @@ import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
 import { mount, unmountAll } from '../../test-support/dom';
 import { stageFor } from '../stage/stage';
-import type { DrawerSection } from './phone-drawer-model';
 
 const navigation = vi.hoisted(() => ({ pathname: '/d1/files', search: '' }));
 vi.mock('@/imago/routing/navigation', () => ({
@@ -29,11 +28,7 @@ vi.mock('../avatar-menu/avatar-menu', () => ({
 
 const { OpenSidebar, PhoneCountsProvider, PhoneDrawer } = await import('./phone-drawer');
 
-const listed: DrawerSection[] = [];
-const list = (section: DrawerSection): ReactNode => {
-  listed.push(section);
-  return h('section', { 'data-list': section }, h('a', { href: `/${section}/item` }, `${section} item`));
-};
+const list: ReactNode = h('section', { 'data-list': '' }, h('a', { href: '/d1/files/item' }, 'item'));
 
 const tree = (driveId: string | null) =>
   h(
@@ -80,7 +75,6 @@ beforeEach(() => {
   navigation.search = '';
   counts.badges = { dms: 2, channels: 3, files: 1, tasks: 0, calendar: 0 };
   counts.notifications = 2;
-  listed.length = 0;
   document.addEventListener('click', noNavigation, { capture: true });
 });
 
@@ -130,13 +124,13 @@ describe('PhoneDrawer', () => {
     const panel = dialog(root);
     assert({
       given: 'the drawer open on a Files screen in Studio',
-      should: 'carry the drive switcher and Search, the six rows with their counts (Pages current), Pages’ list, and the footer controls',
+      should: 'carry the drive switcher and Search, the six rows with their counts (Pages current), the list it was given, and the footer controls',
       actual: [
         byLabel(root, 'Switch drive: Studio') !== null,
         byLabel(root, 'Search') !== null,
         [...(panel?.querySelectorAll('nav[aria-label="Sidebar navigation"] li > *') ?? [])].map((row) => row.getAttribute('aria-label')),
         panel?.querySelector('[aria-current]')?.getAttribute('aria-label'),
-        panel?.querySelector('[data-list]')?.getAttribute('data-list'),
+        panel?.querySelector('[data-list]') !== null,
         panel?.querySelector('[data-account]')?.getAttribute('data-account'),
         byLabel(root, 'Notifications, 2 unread')?.getAttribute('href'),
         [...(panel?.querySelectorAll('ul[aria-label="Drive settings"] li') ?? [])].map((row) => row.textContent),
@@ -146,7 +140,7 @@ describe('PhoneDrawer', () => {
         true,
         ['Chat', 'Pages, 1 unread', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console'],
         'Pages, 1 unread',
-        'files',
+        true,
         'drawer',
         '/notifications',
         ['Drive settings', 'Workflows', 'Activity', 'Members', 'Trash'],
@@ -154,44 +148,32 @@ describe('PhoneDrawer', () => {
     });
   });
 
-  test('another section swaps the list in place; the drawer stays', () => {
+  test('every section row is a link that closes the drawer', () => {
     const root = render();
-    open(root);
-    press(byLabel(root, 'Messages, 5 unread'));
-    const messages = [dialog(root)?.querySelector('[data-list]')?.getAttribute('data-list'), getUiState().resources.phoneDrawerOpen];
-    press(byLabel(root, 'Console'));
+    const taps = ['Chat', 'Pages, 1 unread', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console'].map((label) => {
+      open(root);
+      const row = byLabel(root, label);
+      const href = row?.getAttribute('href');
+      press(row);
+      return [href, getUiState().resources.phoneDrawerOpen];
+    });
     assert({
-      given: 'Messages, then Console tapped',
-      should: 'show each section’s list under the rows, mark it current and keep the drawer open',
-      actual: [messages, dialog(root)?.querySelector('[data-list]')?.getAttribute('data-list'), dialog(root)?.querySelector('[aria-current]')?.getAttribute('aria-label')],
-      expected: [['messages', true], 'agents', 'Console'],
+      given: 'each section tapped once, the one the URL is in included',
+      should: 'go to the section’s landing route and close the drawer, every time',
+      actual: taps,
+      expected: ['/d1?list=chats', '/d1/files', '/d1/messages', '/d1/tasks', '/d1/calendar/view', '/d1/agents'].map((href) => [href, false]),
     });
   });
 
-  test('the selected section lands on its route and closes', () => {
+  test('no row is marked where no section is', () => {
+    navigation.pathname = '/account';
     const root = render();
     open(root);
-    press(byLabel(root, 'Tasks'));
-    const tasks = byLabel(root, 'Tasks');
-    const href = tasks?.getAttribute('href');
-    press(tasks);
     assert({
-      given: 'Tasks tapped, then tapped again',
-      should: 'link the selected row to the drive’s Tasks and close the drawer',
-      actual: [href, getUiState().resources.phoneDrawerOpen, dialog(root)],
-      expected: ['/d1/tasks', false, null],
-    });
-  });
-
-  test('a list per section', () => {
-    const root = render();
-    open(root);
-    for (const label of ['Chat', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console']) press(byLabel(root, label));
-    assert({
-      given: 'each section tapped in turn',
-      should: 'ask the shell for each section’s list',
-      actual: [...new Set(listed)],
-      expected: ['files', 'chat', 'messages', 'tasks', 'calendar', 'agents'],
+      given: 'the account open',
+      should: 'mark no section row',
+      actual: dialog(root)?.querySelector('nav [aria-current]') ?? null,
+      expected: null,
     });
   });
 
