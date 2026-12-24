@@ -22,7 +22,10 @@ let shownUserId: string | null = null;
 let heldForUserId: string | null = null;
 /** Whom the session itself named on this page. Null until it has, and once it ends. */
 let namedUserId: string | null = null;
-/** The same, for the page this browser tab loads next: signing in is a page load away. */
+/** Whether the session has named anyone on this page, and who had signed in last in this browser when the page was loaded. */
+let hasNamed = false;
+const storedAtLoad = lastStoredUserId();
+/** Who this page showed, for the page this browser tab loads next: signing in is a page load away. */
 const SHOWN_USER_KEY = 'ps-shown-user-id';
 
 const readShownUser = (): string | null => {
@@ -68,6 +71,30 @@ export function onPagePersonChange(reset: () => void): () => void {
 /** Whom the session has named on this page. The auth store can hold somebody else before that, restored from storage. */
 export const namedPersonId = (): string | null => namedUserId;
 
+/**
+ * Whether a request from a page loaded for `viewerId` still goes out as them: false once the session named someone else
+ * here, or another browser tab signed someone else in. Until this page has named anyone, the person stored last can be
+ * the one before them.
+ */
+export function pageIsStillFor(viewerId: string): boolean {
+  if (namedUserId !== null && namedUserId !== viewerId) return false;
+  const stored = lastStoredUserId();
+  return stored === null || stored === viewerId || (!hasNamed && stored === storedAtLoad);
+}
+
+/**
+ * Taken when something is written; the answer says, as it is sent, whether it still goes out as its writer: `viewerId`, or
+ * whoever the session named, the auth store holds or this page showed. When none of them is known, it is refused once
+ * anyone else may have signed in since.
+ */
+export function writerGuard(viewerId: string | null, restoredUserId: string | null): () => boolean {
+  const writer = viewerId ?? namedUserId ?? restoredUserId ?? shownUserId;
+  if (writer !== null) return () => pageIsStillFor(writer);
+  const sameSession = sessionGuard();
+  const stored = lastStoredUserId();
+  return () => sameSession() && (stored === null || lastStoredUserId() === stored);
+}
+
 /** Runs each time the session names someone, the same person included. It comes before the auth store holds them. */
 export function onPersonNamed(listener: () => void): () => void {
   namedListeners.add(listener);
@@ -85,6 +112,26 @@ const runAll = (resets: ReadonlySet<() => void>) => {
   }
 };
 
+/** Does something that empties shared storage, then puts back what was stored under `keys`: it is another person's. */
+const keepingStored = (keys: readonly string[], run: () => void) => {
+  const values = keys.map((key) => {
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  });
+  run();
+  keys.forEach((key, i) => {
+    const value = values[i];
+    try {
+      if (value !== null) window.localStorage.setItem(key, value);
+    } catch {
+      // Storage can be blocked or full.
+    }
+  });
+};
+
 const removeFromStorage = (keys: readonly string[], prefixes: readonly string[] = []) => {
   try {
     if (typeof window === 'undefined') return;
@@ -98,16 +145,23 @@ const removeFromStorage = (keys: readonly string[], prefixes: readonly string[] 
 /** `restoredUserId` is who the auth store held, as for `noticePerson`: what stays open is theirs, so they are remembered. */
 export function runSessionEnd(restoredUserId: string | null): void {
   turn += 1;
-  runAll(sessionResets);
-  removeFromStorage(LIST_KEYS);
   // On the server this module is shared by every request.
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined') return runAll(sessionResets);
   namedUserId = null;
   shownUserId ??= readShownUser() ?? restoredUserId;
+  const stored = lastStoredUserId();
+  if (shownUserId && stored !== null && stored !== shownUserId) {
+    // Another browser tab signed someone else in since: what is stored is theirs, and they go on using it. This tab
+    // forgets what it holds in memory, and remembers whom it showed, so the next sign-in here can still tell.
+    keepingStored(LIST_KEYS, () => runAll(sessionResets));
+    storeShownUser(shownUserId);
+    return;
+  }
+  runAll(sessionResets);
+  removeFromStorage(LIST_KEYS);
   if (!shownUserId) return;
   try {
-    // Stored too, as signing in again loads the page anew. When another browser tab stored someone else since, this
-    // also clears what is stored for them: once their id is replaced, the next sign-in could not tell it isn't theirs.
+    // Stored too, as signing in again loads the page anew.
     clearStoresIfUserChanged(shownUserId);
     storeShownUser(null);
   } catch {
@@ -171,6 +225,7 @@ export function noticePerson(userId: string, restoredUserId: string | null): voi
   shownUserId = userId;
   heldForUserId = userId;
   namedUserId = userId;
+  hasNamed = true;
   storeShownUser(null);
   if (changed) runPersonChange(knownElsewhere, heldFor === userId);
   runAll(namedListeners);

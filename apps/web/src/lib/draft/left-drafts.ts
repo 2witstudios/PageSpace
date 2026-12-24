@@ -29,7 +29,8 @@ const send = async ({ owner, key, text, before }: LeftDraft): Promise<void> => {
     await saveDraft(key, text);
     return;
   }
-  // Emptied: only the text it held goes. Whatever else is in the account was written on another device.
+  // Emptied: only the text it held goes. Whatever else is in the account was written on another device, and so may be
+  // what could not be read.
   const account = await fetchDraft(key);
   if (account && account === before && currentPersonId() === owner) await deleteDraft(key);
 };

@@ -5,12 +5,14 @@ import { isOlderContentRevision, useDocumentManagerStore, DocumentState } from '
 import { useDirtyStore } from '@/stores/useDirtyStore';
 import { toast } from 'sonner';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { useWriterGuard } from '@/lib/auth/writer';
 import { useSocket } from './useSocket';
 import {
   canScheduleSave,
   decideConflictOutcome,
   planConflictResolution,
   readContent,
+  SOMEONE_ELSE_SIGNED_IN,
   type ConflictResolutionChoice,
   type ConflictResponseBody,
   type RemotePageSnapshot,
@@ -22,7 +24,7 @@ import {
  */
 const pageSaves = createPageSaveSerializer<boolean>();
 
-type SaveOptions = { expectedContentRevision?: number; resolvingConflict?: boolean; contentMode?: 'html' | 'markdown' };
+type SaveOptions = { expectedContentRevision?: number; resolvingConflict?: boolean; contentMode?: 'html' | 'markdown'; mayWrite?: () => boolean };
 
 export const useDocumentState = (pageId: string) => {
   const document = useDocumentManagerStore(
@@ -66,6 +68,7 @@ export const useDocumentSaving = (pageId: string) => {
   const markAsSaved = useDocumentManagerStore((state) => state.markAsSaved);
   const socket = useSocket();
 
+  const writerGuard = useWriterGuard();
   const [sessionId] = useState(() => createId());
 
   const clearSavingState = useCallback((id: string) => {
@@ -91,6 +94,12 @@ export const useDocumentSaving = (pageId: string) => {
           hasPendingConflict: useDocumentManagerStore.getState().conflicts.has(pageId),
         })
       ) {
+        return false;
+      }
+
+      // Asked as the save goes out: it can have waited behind another while someone else signed in.
+      if (options?.mayWrite && !options.mayWrite()) {
+        toast.error(SOMEONE_ELSE_SIGNED_IN, { id: `not-saved-${pageId}` });
         return false;
       }
 
@@ -249,9 +258,10 @@ export const useDocumentSaving = (pageId: string) => {
       // working alone told that someone else had saved.
       const contentMode = options?.contentMode ?? useDocumentManagerStore.getState().documents.get(pageId)?.contentMode ?? 'html';
       const identity = JSON.stringify({ content, contentMode, expectedContentRevision: options?.expectedContentRevision, resolvingConflict: options?.resolvingConflict });
-      return pageSaves.run(pageId, identity, () => sendSave(content, { ...options, contentMode }));
+      const mayWrite = writerGuard();
+      return pageSaves.run(pageId, identity, () => sendSave(content, { ...options, contentMode, mayWrite }));
     },
-    [pageId, sendSave]
+    [pageId, sendSave, writerGuard]
   );
 
   return {

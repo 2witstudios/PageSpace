@@ -33,11 +33,15 @@ export const storeUnsent = (userId: string, key: string, text: string): void => 
   }
 };
 
-export const fetchDraft = (key: string): Promise<string | null> =>
+/** The account's draft: null when it holds none, undefined when that could not be read. */
+export const fetchDraft = (key: string): Promise<string | null | undefined> =>
   fetchWithAuth(`/api/drafts?key=${encodeURIComponent(key)}`)
-    .then((r) => r.json())
-    .then((d: { content?: string | null }) => d.content ?? null)
-    .catch(() => null);
+    .then(async (r) => {
+      if (!r.ok) return undefined;
+      const { content }: { content?: string | null } = await r.json();
+      return content ?? null;
+    })
+    .catch(() => undefined);
 
 export const saveDraft = (key: string, content: string): Promise<void> =>
   fetchWithAuth('/api/drafts', {

@@ -49,6 +49,7 @@ import { MessageDateSeparator } from '@/components/messages/MessageDateSeparator
 import { formatDistanceToNow } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { useFindStore } from '@/stores/useFindStore';
+import { mayKeepFor } from '@/lib/auth/current-person';
 import { useDraft } from '@/hooks/useDraft';
 import { buildDraftKey } from '@/lib/draft/draft';
 
@@ -441,6 +442,8 @@ function ChannelView({ page }: ChannelViewProps) {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       console.error('Error sending message:', error);
       toast.error('Failed to send message. Please try again.');
+      // Someone else's field now.
+      if (!mayKeepFor(user.id)) return;
       // Put the files back too. They are already in S3, but the composer
       // cleared on send, so without this a failed ten-photo send would make the
       // user pick and re-upload all ten.
