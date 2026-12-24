@@ -82,6 +82,15 @@ describe('createTenantRepository', () => {
       expect(result.status).toBe('provisioning')
     })
 
+    test('given a payment and an agent account as the owner, should refuse and record nothing', async () => {
+      const db = createMockDb([makeTenant()])
+      const repo = createTenantRepository(db as never)
+      const agent = { slug: 'test-tenant', name: 'Test Tenant', ownerEmail: 'Agent-1@agents.pagespace.invalid', tier: 'pro' }
+
+      await expect(repo.createTenant({ ...agent, stripeCustomerId: 'cus_1', stripeSubscriptionId: 'sub_1' })).rejects.toThrow('agent account')
+      expect(db.insert).not.toHaveBeenCalled()
+    })
+
     test('given valid tenant data, should call db.insert', async () => {
       const expected = makeTenant()
       const db = createMockDb([expected])

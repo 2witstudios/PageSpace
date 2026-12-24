@@ -86,6 +86,8 @@ describe('Stripe customer creation guard', () => {
     ...GUARDED_SITES,
     // The human-only WHERE (eq(users.accountType, 'human')) follows the set; the route test pins it.
     'apps/web/src/app/api/stripe/webhook/route.ts': '!isAgentReservedEmail(customerEmail)',
+    // The customer who paid for a TENANT, in the control plane's own database, which has no users rows.
+    'apps/control-plane/src/repositories/tenant-repository.ts': 'isAgentReservedEmail(input.ownerEmail)',
   };
   const NON_NULL_WRITE = /\.(?:set|values)\(\s*\{[^()]*?\bstripeCustomerId\s*:\s*(?!\s|null\b)/g;
   const writeOffsets = (src: string): number[] => [...src.matchAll(NON_NULL_WRITE)].map((m) => m.index ?? 0);

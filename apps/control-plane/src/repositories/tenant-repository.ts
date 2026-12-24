@@ -1,4 +1,5 @@
 import { eq, and, desc, inArray, lt, sql } from 'drizzle-orm'
+import { isAgentReservedEmail } from '@pagespace/lib/auth/agent/reserved-email'
 import { tenants, tenantEvents } from '../schema'
 import { canTransition, type TenantStatus } from '../validation/status-transitions'
 
@@ -33,6 +34,10 @@ const STALE_PROVISION = and(eq(tenants.status, 'provisioning'), lt(tenants.updat
 export function createTenantRepository(db: TenantDb) {
   return {
     async createTenant(input: CreateTenantInput) {
+      // An agent never holds a Stripe customer (ADR 0008 Decision 8), so it cannot own a paid tenant either
+      if (input.stripeCustomerId && isAgentReservedEmail(input.ownerEmail)) {
+        throw new Error('An agent account cannot own a paid tenant')
+      }
       const [tenant] = await db.insert(tenants).values({
         slug: input.slug,
         name: input.name,
