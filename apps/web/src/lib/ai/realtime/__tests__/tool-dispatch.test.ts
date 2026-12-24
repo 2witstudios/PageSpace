@@ -344,6 +344,17 @@ describe('dispatchRealtimeToolCall', () => {
     expect(seen?.conversationId).toBe('conv1');
   });
 
+  it('should tell the tools where the caller stands, but not when it is a drive they keep their Imago out of', async () => {
+    const locationContext = { currentDrive: { id: 'd1', name: 'Private', slug: 'private' }, currentPage: { id: 'p1', title: 'N', type: 'DOCUMENT', path: '/n' } };
+    const told = async (excluded: string[]) => {
+      let seen: ToolExecutionContext | undefined;
+      const tools = { read_page: spyTool((_args, options) => { seen = (options as { experimental_context: ToolExecutionContext }).experimental_context; return 'ok'; }) };
+      await dispatchRealtimeToolCall({ ...deps(tools), isOwnerImago: true, excludedDriveIds: new Set(excluded) }, request({ locationContext }), 'gpt-realtime-2.1');
+      return seen?.locationContext;
+    };
+    expect([await told(['d2']), await told(['d1'])]).toEqual([locationContext, undefined]);
+  });
+
   it('should pass the options bag under experimental_context, as the tools read it', async () => {
     let options: unknown;
     await dispatchRealtimeToolCall(

@@ -21,6 +21,7 @@ import { driveAgentMembers, driveMembers, pagePermissions } from '@pagespace/db/
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { storeImagoDriveChoice } from '@pagespace/lib/agents/imago-reach';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { FULL_SKILL_ACCESS } from '@pagespace/lib/commands/skill-access';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -309,6 +310,9 @@ describe('a call with the person’s own Imago', () => {
     const { assistant } = calls[0].attached;
     expect(await voiceToolDispatchDeps(assistant, owner.id)).toMatchObject({ isOwnerImago: true, skillAccess: { settings: FULL_SKILL_ACCESS } });
     expect(await voiceToolDispatchDeps(assistant, editor.id)).not.toHaveProperty('isOwnerImago');
+    await storeImagoDriveChoice(db, owner.id, driveId, false);
+    expect((await voiceToolDispatchDeps(assistant, owner.id)).excludedDriveIds).toEqual(new Set([driveId]));
+    await storeImagoDriveChoice(db, owner.id, driveId, true);
   });
 });
 
