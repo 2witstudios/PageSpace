@@ -431,7 +431,7 @@ describe('backfill-imago-agents (Postgres)', () => {
     expect(migrateOutcome(noTable)).toEqual({ exitCode: 1, warning: null });
   });
 
-  it('given every one of several accounts failing, should stop, by hand and inside migrate', async () => {
+  it('given a first upgrade where everyone fails, should stop, by hand and inside migrate', async () => {
     await seedUser('bf_u_all_1', { home: true });
     await seedUser('bf_u_all_2', { home: true });
 
@@ -439,9 +439,35 @@ describe('backfill-imago-agents (Postgres)', () => {
       provisionAgents: async () => { throw new Error('simulated provisioning failure'); },
     }));
 
-    expect(summary).toMatchObject({ scanned: 2, failed: 2, databaseErrors: 0 });
+    expect(summary).toMatchObject({ scanned: 2, failed: 2, databaseErrors: 0, someoneHasAgents: false });
     expect(exitCodeFor(summary)).toBe(1);
     expect(migrateOutcome(summary)).toEqual({ exitCode: 1, warning: null });
+  });
+
+  it('given two accounts that keep failing beside one that works, should let web start on every restart', async () => {
+    await seedUser('bf_u_works', { home: true });
+    await seedUser('bf_u_stuck_1', { home: true });
+    await seedUser('bf_u_stuck_2', { home: true });
+    const start = () => quietly(() => runBackfill({
+      provisionAgents: async (userId, client) => {
+        if (userId.startsWith('bf_u_stuck')) throw new Error('simulated provisioning failure');
+        const { provisionImagoAgents } = await import('@pagespace/lib/agents/provision-imago-agents');
+        return provisionImagoAgents(userId, client);
+      },
+    }));
+
+    const { result: upgrade } = await start();
+    const { result: restart } = await start();
+
+    expect(upgrade).toMatchObject({ scanned: 3, failed: 2, someoneHasAgents: true });
+    // Only the two are left, so every attempted account fails, and still the others get in.
+    expect(restart).toMatchObject({ scanned: 2, failed: 2, someoneHasAgents: true });
+    for (const summary of [upgrade, restart]) {
+      expect(migrateOutcome(summary)).toMatchObject({
+        exitCode: 0, warning: expect.stringMatching(/2 account\(s\).*bf_u_stuck_1, bf_u_stuck_2/),
+      });
+    }
+    expect(exitCodeFor(restart)).toBe(1);
   });
 
   it('given a driver error whose message echoes a row value, should print the user id and SQLSTATE but not the value', async () => {
@@ -613,7 +639,7 @@ async function waitForLockWaiter(): Promise<void> {
 
 describe('migrateOutcome', () => {
   const summary = (overrides: Partial<Parameters<typeof migrateOutcome>[0]>) => ({
-    scanned: 3, failed: 0, failedUserIds: [], databaseErrors: 0, ...overrides,
+    scanned: 3, failed: 0, failedUserIds: [], databaseErrors: 0, someoneHasAgents: true, ...overrides,
   });
 
   it('given no failure, should exit 0 without a warning', () => {

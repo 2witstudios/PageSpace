@@ -3,7 +3,7 @@ import { describeError, exitCodeFor, isDatabaseProblem, parseArgs as parseBackfi
 import { getMigrationDb } from '@pagespace/db/db';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
-import { and, asc, eq, gt, isNull, lt, or, sql } from '@pagespace/db/operators';
+import { and, asc, eq, gt, gte, isNull, lt, or, sql } from '@pagespace/db/operators';
 import { BUILTIN_AGENT_KEYS, RETIRED_BUILTIN_AGENT_KEYS } from '@pagespace/lib/agents/builtin-agents';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
@@ -134,6 +134,8 @@ export interface BackfillSummary {
   failedUserIds: string[];
   /** Of `failed`, those whose error says the database is the problem, not the account. */
   databaseErrors: number;
+  /** After a real run: whether anyone at all has a working agent (null on a dry run). */
+  someoneHasAgents: boolean | null;
   /** After a real run: users still without a Home drive (null on a dry run). */
   remainingMissingHome: number | null;
   /** After a real run: users still missing an agent or cleanup (null on a dry run). */
@@ -208,6 +210,7 @@ export async function runBackfill({
     failed: 0,
     failedUserIds: [],
     databaseErrors: 0,
+    someoneHasAgents: null,
     remainingMissingHome: null,
     remainingMissingAgents: null,
   };
@@ -307,6 +310,8 @@ export async function runBackfill({
       .where(needsWork);
     summary.remainingMissingHome = Number(counts?.missingHome ?? 0);
     summary.remainingMissingAgents = Number(counts?.missingAgents ?? 0);
+    const working = await db.select({ id: users.id }).from(users).where(gte(liveAgentCount, AGENT_COUNT)).limit(1);
+    summary.someoneHasAgents = working.length > 0;
   }
 
   printSummary(summary);
@@ -358,15 +363,18 @@ const WARNING_IDS = 20;
 /**
  * How a run inside `migrate` ends. An account that cannot get its agent is stuck whether or not web
  * starts, so it must not keep everyone else out. The run itself failed when the database was the
- * problem, or when every one of several accounts failed. The warning is one line, because the control
+ * problem, or when every one of several accounts failed and nobody has a working agent yet, as in a
+ * broken first upgrade. Once someone has one, the same accounts failing on every restart are only
+ * the ones left over. The warning is one line, because the control
  * plane finds it in the output by its start and stores it (tenant-lifecycle.ts): ids and counts only.
  */
 export function migrateOutcome(
-  summary: Pick<BackfillSummary, 'scanned' | 'failed' | 'failedUserIds' | 'databaseErrors'>,
+  summary: Pick<BackfillSummary, 'scanned' | 'failed' | 'failedUserIds' | 'databaseErrors' | 'someoneHasAgents'>,
 ): { exitCode: number; warning: string | null } {
-  const { scanned, failed, failedUserIds, databaseErrors } = summary;
+  const { scanned, failed, failedUserIds, databaseErrors, someoneHasAgents } = summary;
   if (failed === 0) return { exitCode: 0, warning: null };
-  if (databaseErrors > 0 || (scanned > 1 && failed === scanned)) return { exitCode: 1, warning: null };
+  const nobodyWorks = scanned > 1 && failed === scanned && !someoneHasAgents;
+  if (databaseErrors > 0 || nobodyWorks) return { exitCode: 1, warning: null };
   const more = failed > WARNING_IDS ? ` and ${failed - WARNING_IDS} more` : '';
   return {
     exitCode: 0,

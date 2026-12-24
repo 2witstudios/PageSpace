@@ -141,9 +141,15 @@ describe('infrastructure/UPGRADE.md (operator upgrade note)', () => {
       expect(section).toMatch(/still missing an agent:\s+0/);
     });
 
-    it('given the run, should say it grants the agents MEMBER on every owned STANDARD drive', () => {
-      expect(section).toMatch(/MEMBER/);
-      expect(section).toMatch(/STANDARD drive/);
+    it('given the run, should say what it removes: old drive memberships and the retired agents’ pages', () => {
+      expect(section).toMatch(/removes the memberships/);
+      expect(section).toMatch(/Imago Planner and Imago Researcher pages to the trash/);
+      expect(section).not.toMatch(/never deletes anything/);
+    });
+
+    it('given a run that keeps web from starting, should name every service to start without migrate', () => {
+      expect(section).toContain('up -d --no-deps processor web realtime cron admin`');
+      expect(section).toContain('up --no-deps processor-permissions`');
     });
 
     it('given the activity chain lock, should warn about contention (off-peak, smaller --batch-size)', () => {

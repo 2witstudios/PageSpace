@@ -46,9 +46,9 @@ migrations, then recreate the processor, web, realtime and cron.
   [Every agent session has a drive](#2026-12--every-agent-session-has-a-drive-imx-50-migration-0411).
 - **Every existing account gets its Imago agent,** at the end of the migrations and before web starts.
   The upgrade stops there and says why if `ENCRYPTION_KEY` does not reach the script, the database is the
-  problem, or every one of several accounts fails. If only some accounts fail, or the only one left does, it
-  finishes with an `Imago backfill warning` naming them; the control plane keeps that warning in its `upgraded`
-  event (`GET /api/tenants/<slug>`). Running it again is safe; see
+  problem, or every one of several accounts fails and nobody has a working Imago agent yet. If accounts fail
+  for any other reason, it finishes with an `Imago backfill warning` naming them; the control plane keeps that
+  warning in its `upgraded` event (`GET /api/tenants/<slug>`). Running it again is safe; see
   [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
 - The control plane upgrades only an `active` tenant. Resume a suspended one first.
 - Neither runs the other manual steps below. Do those first, starting with the
@@ -936,8 +936,8 @@ listed by id; output never names a user beyond their id.
 
 ## Home drives and Imago agents for existing users (IMG-4.3)
 
-Every user now gets the built-in Imago agents (Imago, Imago Planner, Imago
-Researcher) as AI_CHAT pages in their Home drive, provisioned by
+Every user now gets the built-in Imago agent as an AI_CHAT page in their Home
+drive, provisioned by
 `provisionHomeDriveIfNeeded` at sign-in. A user who never signs in again would
 never get them — nor a Home drive, if they predate it (the old Home-drive
 backfill was archived). Run once, after deploying the release that provisions
@@ -948,17 +948,19 @@ the agents (its migrations, `0333_user_builtin_agents` and
 service, so on every upgrade and every `docker compose up`. Once every account
 has its agent it finds nothing to do and changes nothing.
 
-- **Some accounts fail, or the only one left does:** web starts, and
+- **Some accounts fail:** web starts, and
   `docker compose logs migrate` ends with `Imago backfill warning`, the ids and
   the command to retry. Those people have no working Imago until it succeeds;
   everyone else is unaffected. Every later `up` tries them again.
 - **The run itself fails:** `ENCRYPTION_KEY` is missing or too short while there
   is work to do, the database is the problem, or every one of several accounts
-  fails. That last one includes a restart where two or more failing accounts are
-  all that is left. Then `migrate` fails and Compose does not start web. Read
+  fails and nobody has a working Imago agent yet. Then `migrate` fails and Compose does not start web. Read
   `docker compose logs migrate`, fix the cause and run the same command again. To
-  bring web up in the meantime, start it without its dependencies:
-  `docker compose up -d --no-deps web`.
+  bring the server up in the meantime, start the services without waiting for
+  `migrate`. Self-host:
+  `docker compose up -d --no-deps processor web realtime cron admin`. Tenant stack:
+  `docker compose up --no-deps processor-permissions`, then
+  `docker compose up -d --no-deps processor web realtime cron`.
 
 On a tenant stack, add its usual `-p`, `-f` and `--env-file` options to these
 commands. The rest of this section is for running it by hand, where any failed
@@ -986,14 +988,14 @@ For each user without a Home drive it calls `provisionHomeDriveIfNeeded` (the
 sign-in path, so the drive gets its subdomain, starter skills and Memory pages;
 a user who owns no drive at all also gets the "Getting Started" folder), then
 `provisionImagoAgents` for every user missing an agent, recreating deleted or
-trashed agent pages. It never deletes anything.
+trashed agent pages. For users from before Imago became one agent, it also moves
+the retired Imago Planner and Imago Researcher pages to the trash, with the pages
+under them.
 
-**Drive grants.** Every agent the run creates is also added as a **MEMBER of
-every STANDARD drive the user owns** (unless Imago access is switched off for
-that drive), exactly as at sign-in, so the drive's members will see the
-owner's agents in its member list. A grant that fails is logged
-(`Imago agent grants` / `Imago agent grant failed`) and not retried by a later
-run, which only grants newly created agents; check the logs after the run.
+**Drive grants.** Imago reaches what its user can reach, so it needs no drive
+membership. The run gives it none, and removes the memberships an earlier release
+gave a user's Imago pages in their drives. The owner's agents then no longer show
+in those drives' member lists.
 
 **Contention.** Each user's provisioning writes its activity under the
 activity log's single global advisory lock, held until that user's transaction
