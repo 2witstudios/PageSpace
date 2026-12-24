@@ -332,11 +332,13 @@ describe('ChannelView find in page', () => {
       await settle(() => {});
       const onFind = [...scrolled];
 
-      const chip = () =>
-        container.querySelector('[data-message-id="m2"] button[aria-label="Add reaction"]')?.previousElementSibling ?? null;
+      const chip = () => {
+        const beside = container.querySelector('[data-message-id="m2"] button[aria-label="Add reaction"]')?.previousElementSibling;
+        return beside instanceof HTMLElement ? beside : null;
+      };
       const before = chip();
       if (before === null) throw new Error('no reaction chip');
-      click(before.matches('button') ? before : (before.querySelector('button') ?? before));
+      click(before.querySelector('button') ?? before);
       await settle(() => {});
       const afterReaction = [...scrolled];
       const chipLeft = chip()?.textContent ?? null;
