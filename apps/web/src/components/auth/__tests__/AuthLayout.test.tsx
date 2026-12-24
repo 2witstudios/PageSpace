@@ -65,6 +65,7 @@ describe('AuthLayout', () => {
     // The fade must be the topmost layer, from the opaque page color to that same color at zero alpha
     // (WebKit draws a fade to `transparent` as a gray band).
     expect(frame?.className).toContain('bg-[linear-gradient(var(--background),oklch(from_var(--background)_l_c_h/0)_120px),radial-gradient(');
+    expect(frame?.className).not.toContain('transparent');
   });
 
   it('given the v3 frame, shows the site links under the card, with working cookie preferences', () => {
