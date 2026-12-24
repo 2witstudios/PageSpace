@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { buttonClass } from '../../components/button/button-class';
+import { Button } from '@/components/ui/button';
 import { renderIcon } from '../../components/icon/icon.render';
 import {
-  helloClass, helloColumnClass, helloFailedClass, helloHeadlineClass, helloLineClass, helloLinkClass, helloStarterClass, helloStartersClass,
+  helloClass, helloColumnClass, helloComposerClass, helloFailedClass, helloHeadlineClass, helloLineClass, helloLinkClass, helloStarterClass, helloStartersClass,
 } from './hello-class';
 import { LOOK_AROUND } from './hello-content';
 
@@ -35,12 +35,13 @@ export function renderHello(props: HelloRenderProps): ReactNode {
           <div role="alert" className={helloFailedClass}>
             <p className="m-0"><strong>I couldn’t start on that.</strong> Your request is still here, and nothing was made.</p>
             <div className="mt-3 flex gap-2">
-              <button type="button" className={buttonClass('primary')} onClick={props.onRetry}>Try again</button>
-              <button type="button" className={buttonClass('secondary')} onClick={props.onLookAround}>Look around</button>
+              <Button size="sm" onClick={props.onRetry}>Try again</Button>
+              <Button size="sm" variant="outline" onClick={props.onLookAround}>Look around</Button>
             </div>
           </div>
         ) : null}
-        {props.composer}
+        <div className={helloComposerClass}>{props.composer}</div>
+        <div className="phone:px-3">
         <ul className={helloStartersClass} aria-label="Ways to start">
           {props.starters.map((text) => (
             <li key={text}>
@@ -51,6 +52,7 @@ export function renderHello(props: HelloRenderProps): ReactNode {
             </li>
           ))}
         </ul>
+        </div>
         <button type="button" className={helloLinkClass} onClick={props.onLookAround}>{LOOK_AROUND}</button>
       </section>
       {props.showcase}

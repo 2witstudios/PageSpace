@@ -1,7 +1,7 @@
 /** The outline over the part a stop is about. It takes no clicks: the screen under it stays usable. */
 export const tourOutlineClass = 'pointer-events-none fixed z-tour rounded-lg border-2 border-solid border-accent';
 
-export const tourFlagClass = 'absolute top-2 left-2 rounded-sm bg-accent px-2 py-1 text-xs font-semibold text-accent-ink';
+export const tourFlagClass = 'absolute bottom-full left-0 mb-1 rounded-sm bg-accent px-2 py-1 text-xs font-semibold text-accent-ink';
 
 const card = 'z-tour flex flex-col gap-2 border border-solid border-hairline bg-surface-raised p-4 text-ink shadow-3 outline-none';
 
@@ -17,5 +17,5 @@ export const tourBodyClass = 'm-0 text-base leading-normal text-ink-muted';
 export const tourPlacesClass = 'm-0 grid grid-cols-3 gap-x-4 gap-y-1 text-sm';
 export const tourPlaceClass = 'm-0 font-semibold';
 export const tourPlaceWhatClass = 'col-span-2 m-0 text-ink-muted';
-export const tourNavClass = 'mt-2 flex items-center gap-3';
+export const tourNavClass = 'mt-2 flex phone:mb-4 items-center gap-3';
 export const tourCountClass = 'flex-1 text-sm text-ink-muted';

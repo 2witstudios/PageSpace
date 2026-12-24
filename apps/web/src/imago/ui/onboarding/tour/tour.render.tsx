@@ -23,6 +23,8 @@ export type TourRenderProps = {
   readonly cardRef: Ref<HTMLDivElement>;
 };
 
+const FLAG_ROOM = 28;
+
 /** One stop: the outline around the real thing, and the card that says what it is. */
 export function renderTour(props: TourRenderProps): ReactNode {
   const { stop, anchor, phone } = props;
@@ -36,8 +38,8 @@ export function renderTour(props: TourRenderProps): ReactNode {
           className={tourOutlineClass}
           style={{ top: anchor.top, left: anchor.left, width: anchor.width, height: anchor.height }}
         >
-          {/* A control is smaller than the label would be. */}
-          {anchor.height < 80 || anchor.width < 120 ? null : <span className={tourFlagClass}>{stop.flag}</span>}
+          {/* Over the outline, not on the title it points at; left out over a control, or with no room above. */}
+          {anchor.height < 80 || anchor.width < 120 || anchor.top < FLAG_ROOM ? null : <span className={tourFlagClass}>{stop.flag}</span>}
         </div>
       )}
       <div

@@ -14,7 +14,7 @@ import { useFirstConversation, useHello } from '@/imago/ui/onboarding/first-conv
 import { Hello, startsTour } from '@/imago/ui/onboarding/hello/hello';
 import { SKIPPED_STARTERS } from '@/imago/ui/onboarding/hello/hello-content';
 import { focusComposerAtEnd } from './focus-composer';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import { RetainedChat } from '@/imago/retained-adapters/retained-chat';
 import { useChatPhase } from '@/imago/retained-adapters/imago-phase';
@@ -23,6 +23,7 @@ import { useUiState } from '@/imago/ui/store/store';
 import type { UiState } from '@/imago/ui/store/state';
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { usePageTrail } from '@/imago/ui/tasks/use-tasks/use-tasks';
+import { usePhone } from '../../frame/viewport/use-viewport-tier';
 import { railDrive, railHref } from '../../frame/rail/rail-items';
 import { chatContextFor, type Stage } from '../../frame/stage/stage';
 import type { ImagoPlace } from '../../frame/stage/columns';
@@ -130,6 +131,15 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
     firstRun !== null ? firstRun.conversationId : conversations?.[0]?.id ?? null,
   );
   const { shown: helloShown, invitation } = useHello(stage, homeDriveId);
+  // The Hello screen's composer goes when the conversation opens; the conversation's takes the caret.
+  // Not on a phone, where that would put the keyboard over the reply.
+  const phone = usePhone();
+  const fromHello = useRef(false);
+  useEffect(() => { if (helloShown) fromHello.current = true; }, [helloShown]);
+  const onFirstShown = useCallback(() => {
+    if (fromHello.current && !phone) focusComposerAtEnd(chatHost.current);
+    fromHello.current = false;
+  }, [phone]);
   // Someone who looked around first, and has not talked to Imago yet.
   const looking = imagoChat && first.state.status === 'done' && conversations?.length === 0;
 
@@ -178,7 +188,7 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
       render: (slots) => <Hello {...slots} invitation={invitation} driveId={stage.driveId} driveName={driveName} onLookAround={first.finish} />,
     } : undefined}
     starters={looking ? SKIPPED_STARTERS : undefined} onStarter={startsTour}
-    aboveComposer={<><FirstBar conversationId={conversationId} agentId={agentId} />{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} agentName={headerAgent?.title ?? agentName} /></>} /></div>;
+    aboveComposer={<><FirstBar conversationId={conversationId} agentId={agentId} onShown={onFirstShown} />{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} agentName={headerAgent?.title ?? agentName} /></>} /></div>;
   return renderChatPane({
     density: context.density,
     placement,

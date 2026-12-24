@@ -111,6 +111,8 @@ test('a new person says who they need, sees the agent it makes, and takes the to
   await expect(seeAgent).toBeVisible({ timeout: TURN_MS });
   await expect(page.locator('[data-first-bar]')).toContainText('Quotes');
   expect((await stateOf(sam.id)).conversation).not.toBeNull();
+  // The caret goes on from the Hello screen's composer to the conversation's.
+  await expect(composer(page)).toBeFocused();
   await shoot(page, info, 'agent-made-desktop');
 
   // A refresh comes back to the same conversation, with nothing made again.

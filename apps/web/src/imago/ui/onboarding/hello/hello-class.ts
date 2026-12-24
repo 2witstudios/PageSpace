@@ -12,13 +12,16 @@ export const helloHeadlineClass = 'm-0 text-2xl leading-tight font-semibold trac
 
 export const helloLineClass = 'm-0 mt-2 mb-5 text-chat leading-normal text-ink-muted phone:mb-3 phone:px-3';
 
-export const helloStartersClass = 'm-0 mt-3 flex list-none flex-col p-0 phone:px-3';
+export const helloStartersClass = 'm-0 mt-3 flex list-none flex-col p-0';
+
+/** The composer brings its own side padding, which lines it up on a phone and would indent it on a computer. */
+export const helloComposerClass = '-mx-3 phone:mx-0';
 
 export const helloStarterClass =
-  'flex w-full cursor-pointer items-center justify-between gap-3 border-0 border-b border-solid border-hairline bg-transparent px-1 py-3 text-left text-base text-ink hover:text-accent';
+  'flex w-full cursor-pointer items-center justify-between gap-3 border-0 border-b border-solid border-hairline bg-transparent px-0 py-3 text-left text-base text-ink hover:text-accent-deep';
 
 export const helloLinkClass =
-  'mt-2 cursor-pointer self-start rounded-sm border-0 bg-transparent px-1 py-2 text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline phone:mx-3';
+  'mt-2 cursor-pointer self-start rounded-sm border-0 bg-transparent px-0 py-2 text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline phone:mx-3';
 
 export const helloFailedClass = 'm-0 mb-3 rounded-lg border border-solid border-hairline bg-fill p-3 text-sm text-ink phone:mx-3';
 

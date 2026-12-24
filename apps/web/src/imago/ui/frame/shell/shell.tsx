@@ -381,7 +381,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
           ? <PhoneChatBack pageId={pageObject.pageId} onBack={() => setAskedAt(null)} />
           : null}</>
       ) : chatLeading}
-      trailing={phone ? null : columns.collapseImago ? <CollapseImago /> : columns.closeImago ? <CloseImago /> : null}
+      trailing={phone || quiet ? null : columns.collapseImago ? <CollapseImago /> : columns.closeImago ? <CloseImago /> : null}
     />
   );
   const onScopeChat = stage.section === 'chat' && stage.object === null && stage.driveId === phoneDrive;

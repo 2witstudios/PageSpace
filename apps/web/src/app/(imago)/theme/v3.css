@@ -203,6 +203,8 @@
   --container-hello: 560px;
   --spacing-hello-role: 300px;
   --spacing-hello-role-phone: 240px;
+  /* The first conversation's bar: the least an agent's name is given beside the buttons. */
+  --spacing-hello-agent: 140px;
   /* The tour's card. */
   --container-tour: 360px;
   --spacing-segment: 28px;
