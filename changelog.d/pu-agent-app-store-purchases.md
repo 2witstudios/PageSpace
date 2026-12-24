@@ -1,0 +1,2 @@
+- AI agent accounts can no longer start an App Store purchase in the iOS app, matching web checkout: an agent is billed through its owner. A purchase Apple had already taken is still credited, and our team is told about it.
+- Asking for a new verification email on a server that cannot send email now says so, instead of saying it was sent.

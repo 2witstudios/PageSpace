@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 
 const mocks = vi.hoisted(() => ({
   channel: 'apple' as 'apple' | 'stripe' | 'none',
+  agent: false,
   post: vi.fn(),
   purchase: vi.fn(),
   push: vi.fn(),
@@ -17,7 +18,7 @@ vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   useBillingVisibility: () => ({
     channel: mocks.channel,
     showBilling: mocks.channel === 'stripe',
-    showPurchases: mocks.channel !== 'none',
+    showPurchases: mocks.channel !== 'none' && !mocks.agent,
     hideBilling: mocks.channel !== 'stripe',
     isReady: true,
   }),
@@ -52,6 +53,7 @@ import { BuyCreditsButton } from '../BuyCreditsButton';
 describe('BuyCreditsButton by billing channel (Imago)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.agent = false;
   });
 
   test('Apple channel: App Store packs only', () => {
@@ -94,6 +96,21 @@ describe('BuyCreditsButton by billing channel (Imago)', () => {
       should: 'keep the Stripe packs and the custom amount',
       actual: screen.queryByText(/custom amount/i) !== null,
       expected: true,
+    });
+  });
+
+  test('an AI agent account', () => {
+    mocks.agent = true;
+    const shown = (['apple', 'stripe'] as const).map((channel) => {
+      mocks.channel = channel;
+      return render(<BuyCreditsButton />).container.innerHTML;
+    });
+
+    assert({
+      given: 'an agent in the iOS app, and in a browser',
+      should: 'render nothing: it is billed through its owner',
+      actual: shown,
+      expected: ['', ''],
     });
   });
 

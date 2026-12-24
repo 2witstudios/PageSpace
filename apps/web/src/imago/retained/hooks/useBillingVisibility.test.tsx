@@ -2,6 +2,8 @@
 import { beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { renderHook } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { SWRConfig } from 'swr';
 
 const mocks = vi.hoisted(() => ({
   capacitor: { isIOS: false, isReady: false, capabilities: { storeKit: false } },
@@ -21,12 +23,32 @@ const platform = ({ isIOS, isReady }: { isIOS: boolean; isReady: boolean }) => (
   capabilities: { storeKit: isReady && isIOS },
 });
 
-const visibility = () => renderHook(() => useBillingVisibility()).result.current;
+const visibility = (me?: Record<string, unknown>) =>
+  renderHook(() => useBillingVisibility(), {
+    wrapper: ({ children }: { children: ReactNode }) => createElement(SWRConfig, { value: { fallback: me ? { '/api/auth/me': me } : {} } }, children),
+  }).result.current;
 
 describe('useBillingVisibility (Imago)', () => {
   beforeEach(() => {
     mocks.billingEnabled = true;
     mocks.pluginAvailable = () => false;
+  });
+
+  test('an AI agent account in the iOS app', () => {
+    mocks.capacitor = platform({ isIOS: true, isReady: true });
+    mocks.pluginAvailable = () => true;
+    const seen = [
+      { accountType: 'agent', agent: { ownerUserId: null } },
+      { accountType: 'agent', agent: { ownerUserId: 'owner-1' } },
+      { accountType: 'human' },
+    ].map((me) => visibility(me));
+
+    assert({
+      given: 'an unclaimed agent, a claimed agent and a person',
+      should: 'offer purchases to the person alone, and keep the Apple channel for all: it syncs what Apple already sold',
+      actual: seen.map(({ showPurchases, channel }) => [showPurchases, channel]),
+      expected: [[false, 'apple'], [false, 'apple'], [true, 'apple']],
+    });
   });
 
   test('iOS binary with the PageSpaceStore plugin', () => {
