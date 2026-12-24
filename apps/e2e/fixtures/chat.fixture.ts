@@ -27,8 +27,7 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  *
  * `baseURL` must be passed through to `newContext`: a manually-created context does NOT
  * inherit the project's `use.baseURL`, so without it every relative `page.goto`
- * in `gotoChatPage` fails on an invalid URL before the chat UI is ever reached. Same reason
- * `07-file-uploads.spec.ts:99` passes it.
+ * in `gotoChatPage` fails on an invalid URL before the chat UI is ever reached.
  *
  * The cookie mirrors the exact shape global-setup writes into storageState (name `session`,
  * httpOnly, sameSite Strict, domain from baseURL, secure only on https) — that shape IS the

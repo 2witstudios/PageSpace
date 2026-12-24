@@ -39,7 +39,7 @@ import { imagoPath } from '../fixtures/imago.fixture';
  * ## Topology
  *
  * Two independent `BrowserContext`s for the SAME user — the same two-window
- * shape `openTwoWindows` (`fixtures/dispatch.fixture.ts`) builds for the chat
+ * shape `openChatWindow` (`fixtures/dispatch.fixture.ts`) gives the chat
  * surface, rebuilt here for the AGENTS surface because that fixture navigates to
  * an AI_CHAT page and this grid lives in the drive's Console (`?workspace=…`).
  * Independent contexts mean independent `X-Browser-Session-Id`s, which is the
