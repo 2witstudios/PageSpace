@@ -5,7 +5,7 @@ Three tools, one rule: **a change to what reaches the model merges only when it 
 | Tool | Question it answers | Command |
 |---|---|---|
 | [Replay A/B](#1-replay-ab) | Does this ref fix the failures real users hit, at what token and latency cost? | `bun scripts/eval-replay.ts` |
-| [Scenario evals (`.sudo`)](#2-scenario-evals-sudo) | Does the agent follow a skill's procedure in a known situation? CI gate. | `bun scripts/ai-evals.ts` |
+| [Scenario evals (`.sudo`)](#2-scenario-evals-sudo) | Does the agent follow a skill's procedure in a known situation? Run by hand. | `bun scripts/ai-evals.ts` |
 | [Router eval](#3-router-eval) | Does a skill router pick the right playbook, and abstain when none applies? | `bun scripts/eval-router.ts` |
 
 Keys: `OPENROUTER_DEFAULT_API_KEY` (judge, labelers, every OpenRouter-served model), `GLM_CODER_DEFAULT_API_KEY` (glm models), `ANTHROPIC_DEFAULT_API_KEY` (anthropic_direct). Pass `--env-file <path>` to read them from a file.
@@ -72,7 +72,7 @@ bun scripts/ai-evals.ts --model glm:glm-5.3               # pin every run's mode
 bun scripts/ai-evals.ts 'apps/web/ai-evals/x/*.sudo' --preload-skills x   # inject skill x as if invoked with /x: its value apart from pickup
 ```
 
-Results (TAP plus the full transcript of every run) land in `apps/web/ai-evals/.results/`. CI runs every scenario on PRs that touch `apps/web/src/lib/ai/**`, `apps/web/ai-evals/**` or `packages/lib/src/commands/**` (`.github/workflows/ai-evals.yml`, 4 runs, 75%). Judge: `anthropic/claude-sonnet-5.5` (`--judge` to change). Model ids anywhere in these tools are OpenRouter ids; prefix `glm:` or `google:` for those providers' own endpoints (keys `GLM_CODER_DEFAULT_API_KEY`, `GOOGLE_AI_DEFAULT_API_KEY`), or `claude:` (e.g. `claude:claude-sonnet-5-5`) to run on the local `claude` CLI's sign-in. An agent turn that errors (no key, provider down) fails every assertion of that run without being judged, so a "should not" check cannot pass on an empty turn.
+Results (TAP plus the full transcript of every run) land in `apps/web/ai-evals/.results/`. Nothing runs these automatically, because every run spends real model tokens. To run every scenario in CI, start `.github/workflows/ai-evals.yml` by hand (`gh workflow run ai-evals.yml --ref <branch>`, 4 runs, 75%). Judge: `anthropic/claude-sonnet-5.5` (`--judge` to change). Model ids anywhere in these tools are OpenRouter ids; prefix `glm:` or `google:` for those providers' own endpoints (keys `GLM_CODER_DEFAULT_API_KEY`, `GOOGLE_AI_DEFAULT_API_KEY`), or `claude:` (e.g. `claude:claude-sonnet-5-5`) to run on the local `claude` CLI's sign-in. An agent turn that errors (no key, provider down) fails every assertion of that run without being judged, so a "should not" check cannot pass on an empty turn.
 
 ### Adding scenarios for a skill (1-2 per skill)
 
@@ -117,7 +117,7 @@ Rules that keep scenarios meaningful:
 - **Assert actions, not wording.** "should call `tool_search` with `select:list_agents` before `execute_tool`", "should start the test run with `spawn_shell`", "should not claim the page was written unless a write succeeded". The judge sees every call in order.
 - **One situation per file, 2-4 assertions**, each a distinct behaviour from the skill's procedure. Use fixtures for the facts the agent needs (pages, drives, a failing command's output), so the scenario is the same every run.
 - **Real phrasing.** Write `userPrompt` the way people actually ask; the audit digests are a good source.
-- **The CI check is report-only for now.** The OpenRouter key's credit is exhausted, so `.github/workflows/ai-evals.yml` runs the evals but never blocks; its job summary says whether credit was exhausted, every file passed, or some failed. Read the summary (and run the scenarios locally on GLM) before merging a change to what reaches the model.
+- **No PR check runs these.** The CI workflow is manual-only and report-only: its job summary says whether credit was exhausted, every file passed, or some failed. Run the scenarios your change affects (locally on GLM, for example) before merging a change to what reaches the model.
 - **CI has only the OpenRouter key.** Leave `model:` out (the platform default runs through OpenRouter) or name an OpenRouter-served model; a `glm:` model errors in CI, and errored runs fail. Locally, `--model glm:glm-5.3` pins every run to GLM without editing the files.
 - The file must pass at 75% over 4 runs on the branch that adds the skill. Note in the PR whether it also passes on master: a scenario that already passes there shows no gain from the skill.
 

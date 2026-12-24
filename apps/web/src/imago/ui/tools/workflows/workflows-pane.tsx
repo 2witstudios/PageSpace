@@ -14,6 +14,7 @@ import {
 import type { Workflow } from '@/imago/retained/components/workflows/types';
 import { renderToolPane, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
 import { toolScreenHref } from '../../frame/tool-pane/tool-screen';
+import { dispatch, transactions } from '../../store/transactions';
 import {
   lastRunBadgeClass,
   newWorkflowClass,
@@ -62,7 +63,14 @@ export function WorkflowsPane({ driveId, ...chrome }: ToolPaneProps): ReactNode 
     ...chrome,
     title: 'Workflows',
     actions: (
-      <button type="button" className={newWorkflowClass} onClick={() => router.push(toolScreenHref(driveId, 'workflows', '?new=1'))}>
+      <button
+        type="button"
+        className={newWorkflowClass}
+        onClick={() => {
+          dispatch(transactions.foldImago, undefined);
+          router.push(toolScreenHref(driveId, 'workflows', '?new=1'));
+        }}
+      >
         <Icon name="plus" />
         New
       </button>
