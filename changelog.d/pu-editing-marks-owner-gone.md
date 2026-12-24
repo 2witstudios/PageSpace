@@ -1,0 +1,1 @@
+- **Lists stay up to date after you leave an editor.** A stuck upload or save, or leaving the seat allowance field open, could keep lists from refreshing until you reloaded.
