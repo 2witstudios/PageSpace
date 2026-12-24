@@ -88,6 +88,17 @@ describe('update_calendar_event and the agent runs waiting on it — real Postgr
     expect(await runTimes(eventId)).toEqual(at(day(-2), day(-1)));
   });
 
+  it('given an event that no longer repeats, its first day over and the agent never run, should keep the setup but not run', async () => {
+    const eventId = await daily({ first: -2, count: 6 });
+    await update(eventId, { recurrence: null });
+    const rows = await db.select({ at: calendarTriggers.triggerAt, status: workflowRuns.status }).from(calendarTriggers)
+      .leftJoin(workflowRuns, eq(workflowRuns.sourceId, calendarTriggers.id)).where(eq(calendarTriggers.calendarEventId, eventId));
+    expect(rows).toEqual([{ at: day(-2), status: 'cancelled' }]);
+
+    await update(eventId, { recurrence: { frequency: 'DAILY', interval: 1, count: 6 } });
+    expect((await runTimes(eventId)).slice(-3)).toEqual(at(day(1), day(2), day(3)));
+  });
+
   it('given only a new title, should leave the runs alone', async () => {
     const eventId = await daily({ first: 1, count: 3 });
     await update(eventId, { title: 'Morning brief' });

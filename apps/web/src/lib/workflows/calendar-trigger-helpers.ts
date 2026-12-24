@@ -377,7 +377,13 @@ export async function resyncCalendarTriggerTimings(
     });
   } else {
     const waiting = await tx
-      .select({ id: calendarTriggers.id, occurrenceDate: calendarTriggers.occurrenceDate })
+      .select({
+        id: calendarTriggers.id,
+        occurrenceDate: calendarTriggers.occurrenceDate,
+        workflowId: calendarTriggers.workflowId,
+        driveId: calendarTriggers.driveId,
+        scheduledById: calendarTriggers.scheduledById,
+      })
       .from(calendarTriggers)
       .where(and(
         eq(calendarTriggers.calendarEventId, calendarEventId),
@@ -396,5 +402,23 @@ export async function resyncCalendarTriggerTimings(
     const surplus = waiting.filter((row) => row !== kept).map((row) => row.id);
     if (surplus.length > 0) await tx.delete(calendarTriggers).where(inArray(calendarTriggers.id, surplus));
     if (kept) await tx.update(calendarTriggers).set({ triggerAt: newBaseAt }).where(eq(calendarTriggers.id, kept.id));
+
+    // The rows are also where the event's agent setup is found. When none of them ran, one stays
+    // with a cancelled run, so the setup is still there and nothing starts. It holds no day of the
+    // series: a repeat rule put back later gets every day.
+    const [config] = waiting;
+    if (config && !kept) {
+      const [ran] = await tx.select({ id: calendarTriggers.id }).from(calendarTriggers)
+        .where(eq(calendarTriggers.calendarEventId, calendarEventId)).limit(1);
+      if (!ran) {
+        const [row] = await tx.insert(calendarTriggers).values({
+          workflowId: config.workflowId, calendarEventId, driveId: config.driveId, scheduledById: config.scheduledById, triggerAt: newBaseAt,
+        }).returning({ id: calendarTriggers.id });
+        await tx.insert(workflowRuns).values({
+          workflowId: config.workflowId, sourceTable: 'calendarTriggers', sourceId: row.id, triggerAt: newBaseAt,
+          status: 'cancelled', endedAt: new Date(), error: 'The event stopped repeating after its first day',
+        });
+      }
+    }
   }
 }
