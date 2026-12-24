@@ -183,6 +183,13 @@ vi.mock('@/imago/ui/tools/agents/session-toolbar', () => ({
   SessionToolbar: ({ driveId }: { driveId?: string }) => h('div', { role: 'toolbar', 'aria-label': 'Session', 'data-drive': driveId ?? 'all' }),
 }));
 
+// Whether the Hello screen is up is its own suite's; here it is only what the frame does about it.
+const hello = vi.hoisted(() => ({ shown: false, invitation: null as { invitedBy: string | null } | null | undefined }));
+vi.mock('../../onboarding/first-conversation/use-first-conversation', async (original) => ({
+  ...(await original<typeof import('../../onboarding/first-conversation/use-first-conversation')>()),
+  useHello: () => hello,
+}));
+
 const { Shell } = await import('./shell');
 
 let root: Root | null = null;
@@ -265,6 +272,7 @@ const click = (selector: string) => {
 };
 
 beforeEach(() => {
+  Object.assign(hello, { shown: false, invitation: null });
   push.mockClear();
   setUiState(createInitialState());
   routeMounts = 0;
@@ -1038,6 +1046,29 @@ describe('Shell', () => {
           [true, 'Search Home…', true],
         ],
         true,
+      ],
+    });
+  });
+
+  test('the Hello screen has the frame to itself, except in a drive the person was added to', () => {
+    const look = (state: Partial<typeof hello>) => {
+      Object.assign(hello, { shown: false, invitation: null }, state);
+      navigate('/home-1');
+      const tasks = slot('rail').querySelector('[aria-label="Tasks"]');
+      return {
+        list: !slot('list').hasAttribute('inert'),
+        destinations: tasks?.closest('.invisible') === null,
+        account: slot('rail').querySelector('[aria-label="Account menu"]')?.closest('li')?.classList.contains('visible') ?? false,
+      };
+    };
+    assert({
+      given: 'no Hello screen, a new person’s, and one in a drive somebody added them to',
+      should: 'hide the chat list and the destinations only around the new person’s, always leaving the account',
+      actual: [look({}), look({ shown: true }), look({ shown: true, invitation: { invitedBy: 'Dana' } })],
+      expected: [
+        { list: true, destinations: true, account: true },
+        { list: false, destinations: false, account: true },
+        { list: true, destinations: true, account: true },
       ],
     });
   });

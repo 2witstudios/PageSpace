@@ -191,6 +191,23 @@ describe('renderAvatarMenu()', () => {
     });
   });
 
+  test('Show me around', () => {
+    let started = 0;
+    let picked = 0;
+    const row = (over: Partial<Parameters<typeof props>[0]>) => findElement<{ onClick?: () => void }>(
+      renderAvatarMenu(props(over)),
+      (element) => element.type === 'button' && element.props.children === 'Show me around',
+    );
+    const shown = row({ onShowAround: () => (started += 1), onPick: () => (picked += 1) });
+    shown?.props.onClick?.();
+    assert({
+      given: 'the first conversation on for the person, and off',
+      should: 'offer the tour, closing the menu as it starts, and otherwise not mention it',
+      actual: [started, picked, row({})],
+      expected: [1, 1, undefined],
+    });
+  });
+
   test('picking Feedback runs the feedback action', () => {
     let opened = 0;
     let picked = 0;

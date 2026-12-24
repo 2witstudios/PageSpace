@@ -31,6 +31,9 @@ vi.mock('../../services/drive-service', () => ({
 vi.mock('@paralleldrive/cuid2', () => ({
   createId: vi.fn().mockReturnValue('cuid-folder-1'),
 }));
+vi.mock('../../feature-flags/feature-flag-repository', () => ({ isFeatureEnabled: vi.fn() }));
+// Real behaviour: onboarding-restart.integration.test.ts.
+vi.mock('../how-to-build-page', () => ({ ensureHowToBuildPage: vi.fn() }));
 vi.mock('../drive-setup', () => ({
   populateUserDrive: vi.fn(),
 }));
@@ -72,7 +75,9 @@ import { loggers } from '../../logging/logger-config';
 import { allocatePublishSubdomain } from '../../services/drive-service';
 import { drives } from '@pagespace/db/schema/core';
 import { HOME_DRIVE_NAME, resolveUniqueSlug } from '../../services/drive-guards';
+import { isFeatureEnabled } from '../../feature-flags/feature-flag-repository';
 import { populateUserDrive } from '../drive-setup';
+import { ensureHowToBuildPage } from '../how-to-build-page';
 import { installStarterSkills } from '../../commands/starter-skill-installer';
 import { provisionMemoryPages } from '../../memory/memory-pages';
 import {
@@ -115,6 +120,7 @@ function makeTx(ownedDrives: OwnedDrive[] = []): MockTx {
 describe('provisionHomeDriveIfNeeded', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(isFeatureEnabled).mockResolvedValue(false);
     vi.mocked(resolveUniqueSlug).mockReturnValue('home');
     vi.mocked(provisionImagoAgents).mockResolvedValue({
       homeDriveId: 'drive',
@@ -377,5 +383,39 @@ describe('provisionHomeDriveIfNeeded', () => {
 
     expect(tx.execute).toHaveBeenCalled();
     expect(sql).toHaveBeenCalled();
+  });
+
+  describe('the first conversation (ONB-3.1)', () => {
+    const newHome = async (ownedDrives: OwnedDrive[] = []) => {
+      const tx = makeTx(ownedDrives);
+      vi.mocked(populateUserDrive).mockResolvedValue({ seeded: true });
+      vi.mocked(db.transaction).mockImplementation((async (cb: (t: typeof tx) => unknown) => cb(tx)) as never);
+      const result = await provisionHomeDriveIfNeeded('user-new');
+      return { tx, result };
+    };
+
+    test('given it is on, a new account should get the one page instead of the folder', async () => {
+      vi.mocked(isFeatureEnabled).mockResolvedValue(true);
+      const { tx, result } = await newHome();
+      expect(isFeatureEnabled).toHaveBeenCalledWith('first_conversation', 'user-new');
+      expect(ensureHowToBuildPage).toHaveBeenCalledWith('drive-new', tx);
+      expect(populateUserDrive).not.toHaveBeenCalled();
+      expect(result).toEqual({ driveId: 'drive-new', created: true });
+    });
+
+    test('given it is off, or cannot be read, a new account should get the folder as before', async () => {
+      await newHome();
+      vi.mocked(isFeatureEnabled).mockRejectedValue(new Error('db down'));
+      await newHome();
+      expect(populateUserDrive).toHaveBeenCalledTimes(2);
+      expect(ensureHowToBuildPage).not.toHaveBeenCalled();
+    });
+
+    test('given someone who already has drives, should add neither', async () => {
+      vi.mocked(isFeatureEnabled).mockResolvedValue(true);
+      await newHome([{ id: 'other', kind: 'STANDARD', slug: 'mine' }]);
+      expect(ensureHowToBuildPage).not.toHaveBeenCalled();
+      expect(populateUserDrive).not.toHaveBeenCalled();
+    });
   });
 });

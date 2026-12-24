@@ -2,7 +2,7 @@
  * The feature flags PageSpace knows. A key not listed here is never read from the
  * database and never offered in Admin: the code decides what a flag can switch.
  */
-export const FEATURE_FLAG_KEYS = ['byok_model_key', 'skill_router'] as const;
+export const FEATURE_FLAG_KEYS = ['byok_model_key', 'first_conversation', 'skill_router'] as const;
 export type FeatureFlagKey = (typeof FEATURE_FLAG_KEYS)[number];
 
 export type FeatureFlagDefinition = {
@@ -18,6 +18,12 @@ export const FEATURE_FLAGS: Readonly<Record<FeatureFlagKey, FeatureFlagDefinitio
     description:
       "Lets a person add their own OpenRouter API key in Settings → AI. Their own model calls then run on their key through the credential plane (PageSpace never holds it) and are not charged PageSpace credits. Calls an org pays for always use PageSpace's key.",
     availableOnPrem: false,
+  },
+  first_conversation: {
+    label: 'First conversation',
+    description:
+      "New people start by talking to Imago instead of the welcome pop-up, and get a \"How to build here\" page instead of the Getting Started folder. To see it on an account that has already started, turn it on for that person, then use Start again.",
+    availableOnPrem: true,
   },
   skill_router: {
     label: 'Skill router (live test)',

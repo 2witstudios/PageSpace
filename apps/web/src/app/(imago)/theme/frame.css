@@ -29,6 +29,8 @@
      overlays inside the rail. */
   --z-index-rail: 10;
   --z-index-popover: 30;
+  /* The tour's outline and card, over every pane and the phone drawer. */
+  --z-index-tour: 35;
   /* A docked column's resize seam sits over the panes it straddles but
      under the scrims and sheets. */
   --z-index-resize: 5;

@@ -62,8 +62,8 @@ const LEDGER = new Map<string, Entry>([
     reason: '[D-OW-33] snapshotDriveAccess compares a drive before and after a write; a GUEST row is compared as a GUEST (page grants only), so a guest made a member is a loosening and a member made a guest is not. It grants nothing.',
   }],
   ['packages/lib/src/permissions/membership-queries.ts', {
-    reads: 1, decision: 'excludes',
-    reason: 'holdsAcceptedGuestRow is the one read that asks for the GUEST row itself, for the callers that also admit page collaborators (the page-tree gate, the agent-binding granter). getMemberCustomRoleId now reads drive_roles, not drive_members (the always-on cutover).',
+    reads: 2, decision: 'excludes',
+    reason: 'holdsAcceptedGuestRow is the one read that asks for the GUEST row itself, for the callers that also admit page collaborators (the page-tree gate, the agent-binding granter). getMemberCustomRoleId now reads drive_roles, not drive_members (the always-on cutover). acceptedInvitationTo says who added a new member, to greet them there: a GUEST was shared a page, not added to the drive, so it answers null.',
   }],
   ['packages/lib/src/services/drive-member-service.ts', {
     reads: 3, decision: 'excludes',

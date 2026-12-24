@@ -160,6 +160,7 @@ const AUDIT_EXEMPT_ROUTES = new Map<string, string>([
   ['drives/[driveId]/history', 'Drive history view — follow-up'],
   ['drives/[driveId]/integrations', 'Integration list for drive — follow-up'],
   ['drives/[driveId]/integrations/audit', 'Integration audit log — follow-up'],
+  ['onboarding/invitation', 'GET-only read of the caller\'s OWN accepted membership of a drive and who added them — a drive they are not in answers the same null as one they own, so there is no denial path to audit and nothing is written'],
   ['drives/[driveId]/members', 'Read-only after Epic 4 retired the legacy POST; writes now go through members/invite which is audited'],
   ['drives/[driveId]/pages', 'Page list for drive — follow-up'],
   ['drives/[driveId]/permissions-tree', 'Permissions tree view — follow-up'],

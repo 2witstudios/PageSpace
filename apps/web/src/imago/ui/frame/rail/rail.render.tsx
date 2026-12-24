@@ -37,6 +37,8 @@ export type RailRenderProps = {
   readonly listShown?: boolean | undefined;
   /** A destination is being followed in this tab. */
   readonly onNavigate?: ((id: RailItemId) => void) | undefined;
+  /** The Hello screen is open: only the drive and the account show, and nothing else can be reached. */
+  readonly quiet?: boolean;
   /** Above Search: the drive switcher's tile. */
   readonly brand: ReactNode;
   /** At the foot, below Drive settings: the avatar menu. */
@@ -97,8 +99,8 @@ export function renderRail(props: RailRenderProps): ReactNode {
     props.withTileMenu === undefined ? tile : props.withTileMenu(entry, tile);
   return (
     <>
-      <div className={spineScrollClass}>
-      {props.brand === null ? null : <div className="mb-2">{props.brand}</div>}
+      <div className={props.quiet ? `${spineScrollClass} invisible` : spineScrollClass}>
+      {props.brand === null ? null : <div className="visible mb-2">{props.brand}</div>}
       <button type="button" className={`${spineTileClass('small', false)} mb-2`} aria-label="Search" onClick={props.onSearch}>
         {renderIcon({ name: 'search', size: 18 })}
         {renderRailTooltip('Search  ⌘K')}
@@ -145,7 +147,7 @@ export function renderRail(props: RailRenderProps): ReactNode {
         ))}
       </ul>
       </div>
-      <ul className={spineListClass}>
+      <ul className={props.quiet ? `${spineListClass} invisible` : spineListClass}>
         <li className="relative">
           <details
             ref={moreMenu.ref}
@@ -198,7 +200,7 @@ export function renderRail(props: RailRenderProps): ReactNode {
             }),
           )}
         </li>
-        {props.footer === null ? null : <li className="mt-2">{props.footer}</li>}
+        {props.footer === null ? null : <li className="visible mt-2">{props.footer}</li>}
       </ul>
     </>
   );
