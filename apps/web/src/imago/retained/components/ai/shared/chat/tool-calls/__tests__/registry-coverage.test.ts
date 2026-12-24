@@ -245,3 +245,19 @@ describe('list_environments renderer — user language, never the code token', (
     expect(text).not.toContain('sprite');
   });
 });
+
+describe('create_environment renderer', () => {
+  const render = (parsedOutput: Record<string, unknown>) =>
+    renderToolContent({ toolName: 'create_environment', parsedInput: { name: 'staging' }, parsedOutput, output: null });
+
+  it('names the new environment in user language, with the id the next call uses', () => {
+    const text = JSON.stringify(render({ success: true, environment: { id: 'e1', label: 'staging', substrate: 'sprite', driveId: 'd1' } }));
+    expect(text).toContain('staging (cloud)');
+    expect(text).toContain('e1');
+    expect(text).not.toContain('sprite');
+  });
+
+  it('never says an environment was created when the call was refused', () => {
+    expect(JSON.stringify(render({ success: false, error: 'An environment with this name already exists' })) ?? '').not.toContain('Environment created');
+  });
+});

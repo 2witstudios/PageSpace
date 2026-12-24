@@ -1558,6 +1558,13 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     );
   },
 
+  /** The environment just created, named the way list_environments names it; a refusal falls to the shared error card. */
+  create_environment: ({ parsedOutput }) => {
+    const environment = parsedOutput?.environment as { id?: unknown; label?: unknown } | undefined;
+    if (typeof environment?.label !== 'string' || typeof environment.id !== 'string') return null;
+    return <RichContentRenderer title="Environment created" content={`${environment.label} (cloud)\n  ${environment.id}`} />;
+  },
+
   find: ({ parsedInput, output }) => {
     const pattern = parsedInput?.pattern as string | undefined;
     const content = typeof output === 'string' ? output : null;

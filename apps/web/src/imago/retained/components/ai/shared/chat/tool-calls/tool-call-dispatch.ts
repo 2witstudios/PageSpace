@@ -63,7 +63,7 @@ function recoveryOperation(toolName: string): EnvironmentRecoveryOperation | und
   if (toolName === 'spawn_session') return 'worker';
   if (toolName === 'copy_content') return 'copy';
   if (toolName.startsWith('git_') || toolName.startsWith('gh_')) return 'git';
-  if (['bash', 'readFile', 'writeFile', 'editFile', 'list_environments'].includes(toolName)) return 'sandbox';
+  if (['bash', 'readFile', 'writeFile', 'editFile', 'list_environments', 'create_environment'].includes(toolName)) return 'sandbox';
 }
 
 /**

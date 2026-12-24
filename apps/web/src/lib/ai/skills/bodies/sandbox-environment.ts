@@ -21,7 +21,7 @@ If these tools are deferred in this conversation (listed by name, not callable d
 ## What persists, and what doesn't
 
 - **The sandbox belongs to the workspace (session), not to one turn.** Files stay between turns of this conversation, and workers in the same workspace share one sandbox. So a worker you spawn into this workspace sees your \`/workspace\`.
-- **A new conversation, a new workspace, or a scheduled run usually gets a fresh sandbox**, with \`/workspace\` empty: no clone, no node_modules, no \`.env\`. A **persistent cloud environment** keeps its files between sessions. The person creates one in the sidebar ("New environment").
+- **A new conversation, a new workspace, or a scheduled run usually gets a fresh sandbox**, with \`/workspace\` empty: no clone, no node_modules, no \`.env\`. A **persistent cloud environment** keeps its files between sessions. When the person asks for one, make it with \`create_environment\` and pass the id it returns as \`environmentId\`. They can also create one in the sidebar ("New environment").
 - **Check before you assume.** Start any multi-step job with \`ls -la /workspace\` (plus \`git -C /workspace/<repo> status\` if you expect a repo). If it's empty, it's a fresh sandbox. That's not an error. Re-create what you need: clone, install, restore config.
 - **Durable state belongs somewhere durable.** Results go to pages, not just to \`/workspace\`. Before risky or long work, write a short resume plan (what you're doing, where the files are, the next step) to a page, so a later turn or a fresh sandbox can pick up from it.
 

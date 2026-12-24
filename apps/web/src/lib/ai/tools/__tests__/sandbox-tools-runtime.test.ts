@@ -1043,8 +1043,8 @@ describe('buildRealSandboxRunDeps({ actor, resolveSession }) — a caller that a
 });
 
 describe('buildSandboxTools', () => {
-  it('should return exactly the four execution tools plus the discovery tool they take their id from', () => {
-    expect(Object.keys(buildSandboxTools()).sort()).toEqual(['bash', 'editFile', 'list_environments', 'readFile', 'writeFile']);
+  it('should return exactly the four execution tools, the discovery tool they take their id from, and create_environment', () => {
+    expect(Object.keys(buildSandboxTools()).sort()).toEqual(['bash', 'create_environment', 'editFile', 'list_environments', 'readFile', 'writeFile']);
   });
 });
 

@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 // The factory is provider-agnostic and imports no DB or backing-provider SDK, so
 // it is exercised directly with injected fakes (the production wiring + the Fly
@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest';
 // context resolution + gate + environment resolution + delegation, and nothing
 // else: every access decision it makes is a pure function's, and the rows it
 // lists are already filtered by the store.
-import { createSandboxTools, ADDRESSED_SANDBOX_TOOL_NAMES, LIST_ENVIRONMENTS_TOOL_NAME, SANDBOX_CORE_TOOL_NAMES, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from '../sandbox-tools';
+import { createEnvironmentInputSchema, createSandboxTools, ADDRESSED_SANDBOX_TOOL_NAMES, LIST_ENVIRONMENTS_TOOL_NAME, SANDBOX_CORE_TOOL_NAMES, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from '../sandbox-tools';
 import { dispatchRealtimeToolCall } from '@/lib/ai/realtime/tool-dispatch';
 import type { SandboxRunDeps, SandboxActorContext } from '@pagespace/lib/services/sandbox/tool-runners';
 import { ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
@@ -410,9 +410,9 @@ describe('createSandboxTools', () => {
     expect(schema.safeParse({ environmentId: CONVERSATION_ID, path: 'a', oldString: 'x' }).success).toBe(false);
   });
 
-  it('should expose exactly five tools: the four execution tools plus the ONE discovery tool they take their id from — no mutable machine directory remains', () => {
+  it('should expose exactly six tools: the four execution tools, the ONE discovery tool they take their id from, and create_environment — no mutable machine directory remains', () => {
     const tools = createSandboxTools({ gateDiscovery: okGate, resolveEnvironment: ownSandbox, listEnvironments: noEnvironments, runDeps: () => fakeRunDeps(), resolveContext: okResolve, gate: okGate });
-    expect(Object.keys(tools).sort()).toEqual(['bash', 'editFile', 'list_environments', 'readFile', 'writeFile']);
+    expect(Object.keys(tools).sort()).toEqual(['bash', 'create_environment', 'editFile', 'list_environments', 'readFile', 'writeFile']);
     // The deleted apparatus stays deleted: there is no switch_machine, no
     // list_machines, and no way to CHANGE where later calls go.
     expect(Object.keys(tools)).not.toContain('switch_machine');
@@ -863,8 +863,42 @@ describe('DISCOVERY gates on where you can run, not on this conversation\'s paye
   });
 });
 
+describe('create_environment', () => {
+  const assistantCtx: ResolveSandboxContext = async () => ({ ...ctx, conversationKind: 'global' });
+  const created = { id: OTHER_ID, label: 'staging', substrate: 'sprite' as const, driveId: 'd1' };
+  const build = (overrides: Partial<Parameters<typeof createSandboxTools>[0]> = {}) =>
+    createSandboxTools({ gateDiscovery: okGate, resolveEnvironment: ownSandbox, listEnvironments: noEnvironments, runDeps: () => fakeRunDeps(), resolveContext: assistantCtx, gate: okGate, ...overrides });
+
+  it('given the assistant, should create the environment and return the id to run in', async () => {
+    const createEnvironment = vi.fn(async () => ({ ok: true as const, environment: created }));
+    const result = await exec(build({ createEnvironment }).create_environment, { name: 'staging', driveId: 'd1' }, {});
+    expect(result).toEqual({ success: true, environment: created });
+    expect(createEnvironment).toHaveBeenCalledWith(expect.objectContaining({ name: 'staging', driveId: 'd1' }));
+  });
+
+  it('given a refusal, should say why', async () => {
+    const createEnvironment = async () => ({ ok: false as const, reason: 'name_taken', error: 'taken' });
+    expect(await exec(build({ createEnvironment }).create_environment, { name: 'staging' }, {})).toEqual({ success: false, reason: 'name_taken', error: 'taken' });
+  });
+
+  it('given a page agent, a closed gate, or no implementation, should create nothing', async () => {
+    const createEnvironment = vi.fn(async () => ({ ok: true as const, environment: created }));
+    const closed: SandboxGate = async () => ({ ok: false, reason: 'kill_switch_off', error: 'disabled' });
+    expect(await exec(build({ createEnvironment, resolveContext: okResolve }).create_environment, { name: 'a' }, {})).toMatchObject({ success: false, reason: 'assistant_only' });
+    expect(await exec(build({ createEnvironment, gateDiscovery: closed }).create_environment, { name: 'a' }, {})).toEqual({ success: false, error: 'disabled' });
+    expect(await exec(build().create_environment, { name: 'a' }, {})).toMatchObject({ success: false, reason: 'unavailable' });
+    expect(createEnvironment).not.toHaveBeenCalled();
+  });
+
+  it('should trim the name, and refuse a blank one or a request for a local computer', () => {
+    expect(createEnvironmentInputSchema.parse({ name: ' staging ' })).toEqual({ name: 'staging' });
+    expect(createEnvironmentInputSchema.safeParse({ name: '  ' }).success).toBe(false);
+    expect(createEnvironmentInputSchema.safeParse({ name: 'mac', substrate: 'local' }).success).toBe(false);
+  });
+});
+
 describe('SANDBOX_CORE_TOOL_NAMES', () => {
-  it('should be the discovery tool followed by the addressed tools — kept a literal for the Imago build script that parses it', () => {
-    expect(SANDBOX_CORE_TOOL_NAMES).toEqual([LIST_ENVIRONMENTS_TOOL_NAME, ...ADDRESSED_SANDBOX_TOOL_NAMES]);
+  it('should be the discovery tool and create_environment, followed by the addressed tools — kept a literal for the Imago build script that parses it', () => {
+    expect(SANDBOX_CORE_TOOL_NAMES).toEqual([LIST_ENVIRONMENTS_TOOL_NAME, 'create_environment', ...ADDRESSED_SANDBOX_TOOL_NAMES]);
   });
 });

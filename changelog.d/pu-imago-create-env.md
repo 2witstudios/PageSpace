@@ -1,0 +1,1 @@
+- **Imago can create environments.** Ask Imago for a new environment and it makes a persistent cloud one, in your Home drive or a drive you own or administer, then can run in it straight away. It counts toward the plan the same as one you create from **New environment**. Connecting your own computer is still done from the sidebar.

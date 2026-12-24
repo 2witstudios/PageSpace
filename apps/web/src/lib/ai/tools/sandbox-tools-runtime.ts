@@ -59,7 +59,7 @@ import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-
 import { isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 import { computeTierForDrive, isFreeHomeComputeEnabled, isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
 import { isHomeEnvOfDrive, resolveHomeEnvId, type HomeEnvRef } from '@pagespace/lib/services/drive-envs/home-env';
-import { createSandboxTools, type ListReachableEnvironments, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from './sandbox-tools';
+import { createSandboxTools, type CreateEnvironment, type ListReachableEnvironments, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from './sandbox-tools';
 import { conversationMayReachPersistentEnvironments, ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
 import { OWN_SANDBOX_LABEL, sessionEnvironmentLabel, type SessionEnvironment } from '@pagespace/lib/services/sandbox/environment-directory';
 import type { SandboxActorContext, SandboxEnvironmentTarget } from '@pagespace/lib/services/sandbox/tool-runners';
@@ -74,8 +74,12 @@ import {
   type AgentSessionRecord,
   type EnsureGlobalSandboxSessionFailureReason,
   ensureHomeEnvForOwner,
+  findOrProvisionHomeDriveId,
 } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { toolActor } from './tool-actor';
+import { canActorAdministerDrive } from './actor-permissions';
+import { createEnvRefusalMessage } from '@/lib/drive-envs/create-env-refusal';
+import { audit } from '@pagespace/lib/audit/audit-log';
 import { productionAccountRelayResolver } from '@/lib/agent-accounts/account-relay-runtime';
 import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
@@ -882,6 +886,35 @@ export async function resolveOwnSandboxContext(
   return { ...ctx, driveId, ownerId, tenantId, tier, homeEnvId, environment: resolved.target };
 }
 
+/**
+ * `create_environment`: the same create, and the same owner/admin bar, as
+ * `POST /api/drives/[driveId]/envs`. `canActorAdministerDrive` also holds a
+ * scoped token to its drives and Imago out of the drives its person excluded.
+ */
+export const productionCreateEnvironment: CreateEnvironment = async ({ context, name, driveId: requestedDriveId }) => {
+  const { userId } = toolActor(context);
+  const driveId = requestedDriveId ?? (await findOrProvisionHomeDriveId(userId));
+  const details = { tool: 'create_environment', operation: 'create', conversationId: context.conversationId };
+  if (!(await canActorAdministerDrive(context, driveId))) {
+    audit({ eventType: 'authz.access.denied', userId, resourceType: 'drive', resourceId: driveId, details });
+    return {
+      ok: false,
+      reason: 'not_permitted',
+      error: 'You cannot create an environment in that drive. It needs an owner or admin of a drive this assistant may use: copy the driveId from list_drives, or omit it for the Home drive.',
+    };
+  }
+  const { createEnvInDrive } = await import('@/lib/drive-envs/drive-envs-runtime');
+  const result = await createEnvInDrive({ driveId, name, createdBy: userId });
+  if (!result.ok) {
+    if (result.reason === 'quota_exceeded') {
+      audit({ eventType: 'authz.access.denied', userId, resourceType: 'drive', resourceId: driveId, details: { ...details, denial: result.denial, limit: result.limit } });
+    }
+    return { ok: false, reason: result.reason === 'quota_exceeded' ? result.denial : result.reason, error: createEnvRefusalMessage(result) };
+  }
+  audit({ eventType: 'data.write', userId, resourceType: 'drive', resourceId: driveId, details: { ...details, envId: result.env.id, name: result.env.name, substrate: 'sprite' } });
+  return { ok: true, environment: { id: result.env.id, label: result.env.name, substrate: 'sprite', driveId } };
+};
+
 /** Discovery uses the same eligibility rules as an operation. */
 export const productionSandboxDiscoveryGate: SandboxGate = async (ctx, actor) => {
   const own = await productionResolveEnvironmentTarget({ ctx, actor, environmentId: ctx.conversationId });
@@ -923,6 +956,7 @@ export const productionSandboxGate: SandboxGate = async (ctx, actor) => {
  */
 export function buildSandboxTools(): {
   list_environments: Tool;
+  create_environment: Tool;
   bash: Tool;
   writeFile: Tool;
   readFile: Tool;
@@ -936,5 +970,6 @@ export function buildSandboxTools(): {
     listEnvironments: productionListReachableEnvironments,
     resolveEnvironment: productionResolveEnvironmentTarget,
     resolveAccountRelay: productionAccountRelayResolver,
+    createEnvironment: productionCreateEnvironment,
   });
 }
