@@ -34,7 +34,7 @@ import { WELL_KNOWN_REWRITES } from '@/lib/well-known/rewrites';
 import { getClientIP } from '@/lib/security/edge-client-ip';
 import { imagoPathAt } from '@pagespace/lib/imago/imago-routes';
 import { PATHNAME_HEADER } from '@/imago/lib/auth/sign-in-url';
-import { pageRedirect, servesClassicPages } from '@/lib/imago/page-redirect';
+import { pageRedirect } from '@/lib/imago/page-redirect';
 
 // Edge-safe middleware: only checks presence of auth tokens, not validity.
 // Full validation happens in route handlers via verifyAuth()/validateMCPToken().
@@ -454,8 +454,6 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       search: req.nextUrl.search,
       method: req.method,
       signsInHere: !sessionToken && !isDesktop && isShellEntryPath(pathname),
-      // Literal property access: Next exposes only env vars named literally to the edge.
-      servesClassic: servesClassicPages({ E2E_SERVE_CLASSIC: process.env.E2E_SERVE_CLASSIC }),
     });
     if (redirect !== null) {
       return NextResponse.redirect(new URL(redirect.location, req.url), {
@@ -590,6 +588,9 @@ export const config = {
       source: '/(d|account|c|dm|notifications|orgs|p)/:path*',
       missing: [{ type: 'header', key: 'next-router-prefetch', value: '1' }],
     },
+    // The addresses that have moved have no page any more, so nothing may skip their redirect. A
+    // browser prefetches a bookmark while its address is still being typed, and would keep the 404.
+    { source: '/(dashboard|settings|imago)/:path*' },
     // Dev-preview hosts (`<kind>-<id>.preview.<apex>`): EVERY request must reach
     // the middleware so it is rewritten onto the preview route — including
     // `/_next/static/*` and `/_next/image` (a proxied Next dev server serves

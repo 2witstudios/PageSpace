@@ -214,12 +214,6 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     },
   },
   // ── apps/web: client components (the API enforces) ──────────────────────
-  'apps/web/src/app/(classic)/dashboard/[driveId]/members/[userId]/page.tsx': {
-    MemberSettingsPage: { ownerCompares: 4, reason: "client display: hides role controls on the drive lead's own member row; the member routes enforce" },
-  },
-  'apps/web/src/app/(classic)/dashboard/trash/page.tsx': {
-    GlobalTrashPage: { ownerCompares: 1, reason: 'client display filter over the drives the API already returned to this user' },
-  },
   'apps/web/src/components/shared/PageWebhooksDialog.tsx': {
     PageWebhooksDialogImpl: { ownerCompares: 2, reason: NOT_A_DRIVE('revealed.ownerId is the owner of a revealed webhook secret (client state)') },
   },

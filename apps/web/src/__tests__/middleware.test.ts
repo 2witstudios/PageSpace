@@ -696,13 +696,6 @@ describe('middleware — old addresses redirect to the root ones (IMX-1.3, IMX-4
     expect(res.headers.get('location')).toBe('http://localhost/d/drive1/files/page1?conversationId=c1');
   });
 
-  it('given the end-to-end tests serve classic, should serve it', async () => {
-    vi.stubEnv('E2E_SERVE_CLASSIC', 'true');
-    const res = await middleware(buildRequest('/dashboard', BROWSER));
-    expect(res.headers.get('location')).toBeNull();
-    expect(mockCreateSecureResponse).toHaveBeenCalled();
-  });
-
   it('given a deep link and nobody signed in, should move first, so sign-in returns to the new address', async () => {
     mockGetSessionFromCookies.mockReturnValue(null);
     const moved = await middleware(buildRequest('/imago/drive1/files/page1?tab=chat', BROWSER));
