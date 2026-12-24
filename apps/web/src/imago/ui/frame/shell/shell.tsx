@@ -281,7 +281,8 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     const opens = before !== null && before.opened !== opened;
     const narrows = tier === 'narrow' && before?.tier !== 'narrow';
     if (opened !== null && (opens || narrows)) dispatch(transactions.foldImago, undefined);
-  }, [hydrated, opened, tier]);
+    // `imagoFolded` is a dependency so a list pick made while Imago is docked leaves no fold behind.
+  }, [hydrated, opened, tier, imagoFolded]);
   const missing = driveStatus(drives, stage.driveId) === 'missing';
   useAccessRevoked(stage, homeDriveId);
   const { sizes, setSize } = usePaneSizes();
@@ -405,11 +406,13 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
       <ResizeHandle column="imago" {...docked.imago} edge={workspace.slots.chat.left} onResize={(width) => setSize('imago', width)} />
     ),
     onDismissImago: () => dispatch(transactions.collapseImago, undefined),
-    // A row for what is already open changes no address, so its click uncovers it here.
+    // A row for what is already open, or for the same screen with another query, opens nothing new
+    // for the effect above, so its click uncovers it here. Lists whose controls are buttons fold
+    // Imago themselves: the address alone cannot tell their picks from a redirect.
     onRowClickCapture: !workspace.chatOverlay ? undefined : (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
       const link = event.target.closest<HTMLAnchorElement>('[data-slot="list"] a[href]');
-      if (link?.href === window.location.href) dispatch(transactions.foldImago, undefined);
+      if (link && link.target !== '_blank' && link.origin === window.location.origin && link.pathname === window.location.pathname) dispatch(transactions.foldImago, undefined);
     },
     hydrated,
     desktopFrame,

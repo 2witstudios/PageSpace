@@ -3,12 +3,23 @@ import type { ReactNode } from 'react';
 import { act } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
 
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({
   RetainedSurface: ({ children }: { children: ReactNode }) => <div data-retained="">{children}</div>,
 }));
-vi.mock('@/imago/retained/components/layout/left-sidebar/AgentsSidebar', () => ({ default: () => <div data-agents-sidebar="" /> }));
+vi.mock('@/imago/retained/components/layout/left-sidebar/AgentsSidebar', async () => {
+  const { useAgentSurfaceStore: store } = await import('@/imago/retained/stores/agents/useAgentSurfaceStore');
+  return {
+    default: () => (
+      <div data-agents-sidebar="">
+        <button type="button" data-row="s1" onClick={() => store.getState().selectSession('s1')} />
+        <button type="button" data-row="expand" />
+        <button type="button" data-row="end" onClick={() => store.getState().selectSession(null)} />
+      </div>
+    ),
+  };
+});
 
 vi.mock('@/imago/retained/components/agents/AgentsPastConversationsList', () => ({
   default: ({ driveId }: { driveId?: string }) => <div data-past={driveId ?? 'all'} />,
@@ -65,6 +76,29 @@ describe('ConsolePane', () => {
       should: 'scope picks to that drive, then to every drive',
       actual: [drive, useAgentSurfaceStore.getState().driveId],
       expected: ['d1', null],
+    });
+  });
+
+  test('a click on the session already open folds Imago off it; nothing else does', () => {
+    const root = mount(<ConsolePane driveId="d1" close={null} />);
+    const folds = (change: () => void) => {
+      act(() => useAgentSurfaceStore.getState().selectSession('s1'));
+      act(() => dispatch(transactions.unfoldImago, undefined));
+      change();
+      return getUiState().resources.imagoFolded;
+    };
+    const row = (name: string) => () => click(root.querySelector(`[data-row="${name}"]`)!);
+    assert({
+      given: 'session s1 open, then its row, an expander and End clicked, the address read again and the grid selecting',
+      should: 'fold Imago for the row alone',
+      actual: [
+        folds(row('s1')),
+        folds(row('expand')),
+        folds(row('end')),
+        folds(() => act(() => useAgentSurfaceStore.getState().hydrateFromSearch({ search: 'workspace=s1' }))),
+        folds(() => act(() => useAgentSurfaceStore.getState().selectConversation({ sessionId: 's1', conversationId: 'c2', agentId: null }))),
+      ],
+      expected: [true, false, false, false, false],
     });
   });
 

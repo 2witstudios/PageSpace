@@ -8,6 +8,8 @@ import { DRIVES } from './drives';
 import { HomeDriveProvider } from './home-drive-context';
 import { scopeDriveOf } from './section-scope';
 import { ScopeSwitch } from './scope-switch';
+import { getUiState } from '../../store/store';
+import { dispatch, transactions } from '../../store/transactions';
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push }) }));
@@ -34,14 +36,24 @@ const show = (path: string) => {
   ).querySelector<HTMLButtonElement>('button')!;
 };
 
-test('shows the current scope and navigates in both directions', () => {
-  const pick = (trigger: HTMLElement, label: string) => {
-    press(trigger, 'Enter');
-    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((row) => row.textContent === label);
-    expect(item).toBeDefined();
-    act(() => item?.click());
-  };
+const pick = (trigger: HTMLElement, label: string) => {
+  press(trigger, 'Enter');
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((row) => row.textContent === label);
+  expect(item).toBeDefined();
+  act(() => item?.click());
+};
 
+test.each([
+  ['/home/calendar/view', 'All drives', '/home/calendar/view?scope=all', true],
+  ['/home/calendar/view?scope=all', 'Home', '/home/calendar/view', true],
+  ['/home/calendar/view', 'Home', undefined, false],
+])('on %s, picking %s folds a floating Imago only when the scope changes', (path, label, href, folded) => {
+  dispatch(transactions.unfoldImago, undefined);
+  pick(show(path), label);
+  expect([push.mock.lastCall?.[0], getUiState().resources.imagoFolded]).toEqual([href, folded]);
+});
+
+test('shows the current scope and navigates in both directions', () => {
   const drive = show('/d1/tasks/task-a');
   expect(drive.getAttribute('aria-label')).toBe('Showing Alpha');
   pick(drive, 'All drives');
