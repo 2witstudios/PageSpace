@@ -8,7 +8,6 @@ import { useAllDrives } from '@/imago/ui/frame/drives/use-section-scope';
 // the Files strip, the sortable table or tiles, each row's one page menu, the
 // keys, drag to move, multi-select, and the empty and drop states.
 
-import { useImagoPageId } from '../../chat/use-chat-data/use-chat-data';
 import { useRouter } from '@/imago/routing/navigation';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
@@ -42,7 +41,6 @@ export function FilesBrowser({ driveId, folderIds }: FilesBrowserProps): ReactNo
   const allDrives = useAllDrives(driveId);
   const folderHref = (path: Parameters<typeof browseHref>[1]) => withAllDrives(browseHref(driveId, path), allDrives);
   const tree = useFileTree(driveId);
-  const imagoPageId = useImagoPageId();
   const pending = useUiState(selectPending);
   const createError = useUiState(selectCreateError);
   const drivesData = useSWR<unknown>(DRIVES);
@@ -112,7 +110,6 @@ export function FilesBrowser({ driveId, folderIds }: FilesBrowserProps): ReactNo
       id: node.id,
       title: node.name,
       pageType: node.pageType,
-      ...(node.id === imagoPageId ? { imago: true as const } : {}),
       typeLabel: typeLabelOf(node.pageType),
       updated: node.updatedAt === undefined ? null : shortDate(node.updatedAt),
       created: node.createdAt === undefined ? null : shortDate(node.createdAt),

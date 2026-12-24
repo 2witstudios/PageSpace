@@ -1,7 +1,8 @@
 'use client';
 
 import { useRouter } from '@/imago/retained-adapters/navigation';
-import { FileText, Hash, CheckSquare, Bot, Folder, FileImage, Table, Code, File } from 'lucide-react';
+import { AgentOrb } from '@/imago/ui/metal/agent-orb/agent-orb';
+import { FileText, Hash, CheckSquare, Folder, FileImage, Table, Code, File } from 'lucide-react';
 import type { LinkPreviewData } from '@/hooks/useLinkPreview';
 
 export function getPageTypeLabel(type: string): string {
@@ -34,13 +35,13 @@ export function getPreviewSubtext(preview: LinkPreviewData): string | undefined 
   return undefined;
 }
 
-function PageTypeIcon({ type }: { type: string }) {
+function PageTypeIcon({ type, pageId }: { type: string; pageId: string }) {
   const cls = 'h-4 w-4 shrink-0 text-muted-foreground';
   switch (type) {
     case 'DOCUMENT': return <FileText className={cls} />;
     case 'CHANNEL': return <Hash className={cls} />;
     case 'TASK_LIST': return <CheckSquare className={cls} />;
-    case 'AI_CHAT': return <Bot className={cls} />;
+    case 'AI_CHAT': return <AgentOrb agentId={pageId} size="glyph" className="h-4 w-4 shrink-0" />;
     case 'FOLDER': return <Folder className={cls} />;
     case 'CANVAS': return <FileImage className={cls} />;
     case 'SHEET': return <Table className={cls} />;
@@ -73,7 +74,7 @@ export function PageLinkPreview({ preview }: PageLinkPreviewProps) {
         }
       }}
     >
-      <PageTypeIcon type={preview.type} />
+      <PageTypeIcon type={preview.type} pageId={preview.id} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate text-sm font-medium">{preview.title}</span>

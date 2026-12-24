@@ -1454,6 +1454,7 @@ body.keyboard-open {
 @source "../../lib/auth/platform-storage/types.ts";
 @source "../../lib/auth/platform-storage/web-storage.ts";
 @source "../../lib/auth/resolve-signin-next.ts";
+@source "../../lib/auth/session-end.ts";
 @source "../../lib/auth/step-up-ceremony.ts";
 @source "../../lib/auth/url-utils.ts";
 @source "../../lib/avatars/avatar-api.ts";
@@ -1525,6 +1526,7 @@ body.keyboard-open {
 @source "../../lib/pointer-capability.ts";
 @source "../../lib/realtime/conversation-apply.ts";
 @source "../../lib/realtime/conversation-room-membership.ts";
+@source "../../lib/remove-service-worker.ts";
 @source "../../lib/request-nonce.ts";
 @source "../../lib/tabs/tab-navigation-utils.ts";
 @source "../../lib/tabs/tab-navigation.ts";

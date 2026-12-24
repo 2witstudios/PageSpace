@@ -93,4 +93,5 @@ export const AGENT_CONFIG_ROLLBACK_FIELDS = [
   // Which skills the agent may use and which load every turn (skill-access).
   'enabledSkills',
   'pinnedSkills',
+  'orbColor',
 ] as const;

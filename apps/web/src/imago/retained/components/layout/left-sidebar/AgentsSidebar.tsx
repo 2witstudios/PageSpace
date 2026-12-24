@@ -17,6 +17,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
+import { AgentOrb } from '@/imago/ui/metal/agent-orb/agent-orb';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 
@@ -1532,6 +1534,7 @@ function SessionRow({
               key={conversation.conversationId}
               placement={placement}
               label={conversationLabel(conversation)}
+              agentPageId={conversation.agentPageId}
               isSelected={selectedConversationId === conversation.conversationId}
               onOpen={() => openConversation(conversation)}
               onClose={() => closeConversationRow(conversation.conversationId, placement, nodeId)}
@@ -1604,12 +1607,15 @@ function SessionRow({
 function ConversationRow({
   placement,
   label,
+  agentPageId,
   isSelected,
   onOpen,
   onClose,
 }: {
   placement: MemberPlacement;
   label: string;
+  /** The agent the thread is with; null is the assistant. */
+  agentPageId: string | null;
   isSelected: boolean;
   onOpen: () => void;
   onClose: () => void;
@@ -1638,10 +1644,12 @@ function ConversationRow({
     >
       <button
         type="button"
-        className="flex min-w-0 flex-1 items-center text-left"
+        className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
         onClick={onOpen}
         title={placement === 'grid' ? label : `${label} (not in this session)`}
       >
+        {/* Who the thread is with, as its orb (Imago maintained edit). */}
+        {agentPageId === null ? <ImagoOrb size="glyph" className="size-4 shrink-0" /> : <AgentOrb agentId={agentPageId} size="glyph" className="size-4 shrink-0" />}
         <span className="truncate">{label}</span>
       </button>
     </RowMenu>

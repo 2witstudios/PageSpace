@@ -1,6 +1,7 @@
 'use client';
 
-import { Bot, Folder } from 'lucide-react';
+import { Folder } from 'lucide-react';
+import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
 
 import {
   CommandDialog,
@@ -54,7 +55,7 @@ export default function DrivePickerDialog({
         {onPickGlobalAssistant && (
           <CommandGroup>
             <CommandItem value="assistant-Global Assistant" onSelect={onPickGlobalAssistant}>
-              <Bot className="size-3.5" aria-hidden="true" />
+              <ImagoOrb size="glyph" className="size-4" />
               <span className="truncate">Global Assistant</span>
             </CommandItem>
           </CommandGroup>

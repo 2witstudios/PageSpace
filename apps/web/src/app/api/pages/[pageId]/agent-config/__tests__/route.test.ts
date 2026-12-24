@@ -1114,3 +1114,40 @@ describe('PUT /api/pages/[pageId]/agent-config', () => {
     expect(PUT).toBe(PATCH);
   });
 });
+
+describe('PATCH /api/pages/[pageId]/agent-config orbColor', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mockAuthenticateRequest.mockResolvedValue(mockWebAuth(mockUserId));
+    mockIsAuthError.mockImplementation((result: unknown) => result != null && typeof result === 'object' && 'error' in result);
+    mockCheckMCPPageScope.mockResolvedValue(null);
+    mockCanUserEditPage.mockResolvedValue(true);
+    mockGetActorInfo.mockResolvedValue({ actorEmail: 'test@example.com', actorDisplayName: 'Test User' });
+    setupPatchSelectChain([mockPage], [{ ...mockPage, orbColor: 'teal' }]);
+  });
+
+  it('stores a palette colour and answers with it', async () => {
+    const response = await PATCH(createPatchRequest({ orbColor: 'teal' }), mockParams);
+    expect(response.status).toBe(200);
+    expect((await response.json()).orbColor).toBe('teal');
+    expect(mockApplyPageMutation).toHaveBeenCalledWith(expect.objectContaining({ updates: { orbColor: 'teal' } }));
+  });
+
+  it('clears the colour with null', async () => {
+    await PATCH(createPatchRequest({ orbColor: null }), mockParams);
+    expect(mockApplyPageMutation).toHaveBeenCalledWith(expect.objectContaining({ updates: { orbColor: null } }));
+  });
+
+  it.each(['#ff0000', 'silver', 'slate'])('refuses %s: outside the palette, or Imago\'s silver', async (orbColor) => {
+    const response = await PATCH(createPatchRequest({ orbColor }), mockParams);
+    expect(response.status).toBe(400);
+    expect(mockApplyPageMutation).not.toHaveBeenCalled();
+  });
+
+  it('refuses a page that is not an agent', async () => {
+    setupPatchSelectChain([{ ...mockPage, type: 'DOCUMENT' }], []);
+    const response = await PATCH(createPatchRequest({ orbColor: 'teal' }), mockParams);
+    expect(response.status).toBe(400);
+    expect(mockApplyPageMutation).not.toHaveBeenCalled();
+  });
+});

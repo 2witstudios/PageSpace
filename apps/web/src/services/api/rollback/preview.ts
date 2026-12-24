@@ -705,6 +705,7 @@ export async function previewFromActivity(
         userScopedAccess: pages.userScopedAccess,
         enabledSkills: pages.enabledSkills,
         pinnedSkills: pages.pinnedSkills,
+        orbColor: pages.orbColor,
       })
       .from(pages)
       .where(eq(pages.id, activity.pageId))
@@ -730,6 +731,7 @@ export async function previewFromActivity(
       userScopedAccess: currentAgent[0].userScopedAccess,
       enabledSkills: currentAgent[0].enabledSkills,
       pinnedSkills: currentAgent[0].pinnedSkills,
+      orbColor: currentAgent[0].orbColor,
     };
 
     // Check for conflicts and distinguish internal vs external

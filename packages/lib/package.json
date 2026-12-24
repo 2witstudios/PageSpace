@@ -136,6 +136,11 @@
       "import": "./dist/agents/builtin-agents.js",
       "require": "./dist/agents/builtin-agents.js"
     },
+    "./agents/orb-color": {
+      "types": "./dist/agents/orb-color.d.ts",
+      "import": "./dist/agents/orb-color.js",
+      "require": "./dist/agents/orb-color.js"
+    },
     "./agents/imago-reach": {
       "types": "./dist/agents/imago-reach.d.ts",
       "import": "./dist/agents/imago-reach.js",

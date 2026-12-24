@@ -17,5 +17,5 @@ export const assigneeLabel = (entry: Assignee): string =>
 export const assigneeFace = (person: Assignee) => ({
   name: assigneeLabel(person),
   src: person.image,
-  agent: person.type === 'agent',
+  ...(person.type === 'agent' ? { agentId: person.id } : {}),
 });
