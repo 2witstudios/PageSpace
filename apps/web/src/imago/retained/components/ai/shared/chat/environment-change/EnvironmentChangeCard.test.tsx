@@ -9,6 +9,8 @@ import { useChatSession } from '@/imago/retained/lib/ai/shared/hooks/useChatSess
 import { ADMISSION_ENVELOPE_CONTENT_TYPE, STREAM_MODE_DETACHED } from '@/lib/ai/core/detached-stream-mode';
 import { AskUserAnswerProvider } from '../ask-user/AskUserAnswerContext';
 import { ToolCallRenderer } from '../tool-calls/ToolCallRenderer';
+import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
+import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/ai/streams/streamSessionRegistry', () => ({ openStreamSession: vi.fn() }));
@@ -99,8 +101,48 @@ describe('the environment change card', () => {
   });
 });
 
+describe('moving this chat to another environment', () => {
+  const switching = { ...pending, type: 'tool-switch_environment', input: { environmentId: 'env-1' } };
+  const moveView = { title: 'Move this chat?', name: 'staging', driveId: 'd1', environmentId: 'env-1', driveName: 'Acme', consequence: 'This chat continues there.', blocked: null };
+  const moved = { ...allowed, workspaceId: 'w-new', message: 'Moved.' };
+  const inConsole = (conversationId: string, address: string) => {
+    window.history.replaceState({}, '', address);
+    useAgentSurfaceStore.setState({ selectedSessionId: 'w-old', selectedConversationId: 'other', selectedAgentId: null });
+    useAgentWorkspaceStore.setState({
+      workspaces: { 'w-old': { nodes: [{ nodeType: 'pane', target: { kind: 'chat', id: conversationId } }], targets: [{ kind: 'chat', id: conversationId, agentPageId: 'imago-page' }] } },
+    } as never);
+  };
+  const allow = async () => {
+    serve(() => Response.json({ outcome: moved }), { view: moveView });
+    show(switching);
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow' }));
+    await waitFor(() => expect(submitAnswers).toHaveBeenCalledWith('call-1', moved, 'switch_environment'));
+  };
+
+  it('Allow is bound to the environment id it showed, and the Console follows the chat after it resumes', async () => {
+    inConsole('conv-1', '/home/agents?workspace=w-old&c=other');
+    submitAnswers.mockImplementationOnce(() => expect(useAgentSurfaceStore.getState().selectedSessionId).toBe('w-old'));
+    await allow();
+    expect(posts()[0].body.shown).toEqual({ name: 'staging', driveId: 'd1', environmentId: 'env-1' });
+    expect(useAgentSurfaceStore.getState()).toMatchObject({ selectedSessionId: 'w-new', selectedConversationId: 'conv-1', selectedAgentId: 'imago-page' });
+  });
+
+  it.each([
+    ['the Console shows another workspace without this chat', 'conv-2', '/home/agents?workspace=w-old'],
+    ['the person is not in the Console', 'conv-1', '/home/some-page'],
+  ])('given %s, should leave the address alone', async (_label, held, address) => {
+    inConsole(held, address);
+    await allow();
+    expect(window.location.pathname + window.location.search).toBe(address);
+    expect(useAgentSurfaceStore.getState().selectedSessionId).toBe('w-old');
+  });
+});
+
 describe('resuming after the server recorded the outcome', () => {
-  it('resumes once even when the recorded message arrives before the answer to the click', async () => {
+  it.each([
+    ['the recorded message arrives before the answer to the click', false],
+    ['the chat leaves its pane before the answer to the click', true],
+  ])('resumes once even when %s', async (_label, leaves) => {
     const message = (part: Record<string, unknown>) => [{ id: 'm1', role: 'assistant', parts: [part] }] as unknown as UIMessage[];
     let history = message(pending);
     let deliver = () => {};
@@ -137,14 +179,14 @@ describe('resuming after the server recorded the outcome', () => {
         return Response.json({ mode: STREAM_MODE_DETACHED, messageId: 'm2', conversationId: 'conv-1', channelId: 'imago-page', streamId: 's1', startedAt: new Date().toISOString() }, { headers: { 'content-type': ADMISSION_ENVELOPE_CONTENT_TYPE } });
       }
       if (init?.method !== 'POST') return Response.json({ view });
-      act(() => deliver());
+      act(() => (leaves ? unmount() : deliver()));
       return Response.json({ outcome: allowed });
     });
 
-    render(<Conversation />);
+    const { unmount } = render(<Conversation />);
     fireEvent.click(await screen.findByRole('button', { name: 'Allow' }));
     await waitFor(() => expect(resumes).toHaveLength(1));
     expect(JSON.stringify(resumes[0])).toContain('call-1');
-    expect(screen.getByText('Allowed: staging')).toBeInTheDocument();
+    if (!leaves) expect(screen.getByText('Allowed: staging')).toBeInTheDocument();
   });
 });
