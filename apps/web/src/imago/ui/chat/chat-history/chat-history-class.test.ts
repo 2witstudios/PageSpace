@@ -29,8 +29,8 @@ describe('chat history classes', () => {
       should: 'draw a quiet 32px row that lifts to full ink on hover and takes the soft accent when open',
       actual: [chatHistoryRowClass(false), chatHistoryRowClass(true), chatHistoryTitleClass, chatHistoryNoteClass, chatHistoryItemClass],
       expected: [
-        'flex h-8 w-full cursor-pointer items-center rounded-lg px-2 text-left text-sm font-normal transition-colors duration-120 ease-standard text-ink-muted hover:bg-surface-overlay hover:text-ink',
-        'flex h-8 w-full cursor-pointer items-center rounded-lg px-2 text-left text-sm font-normal transition-colors duration-120 ease-standard bg-accent-soft text-ink',
+        'flex h-8 w-full min-w-0 cursor-pointer items-center rounded-lg px-2 text-left text-sm font-normal transition-colors duration-120 ease-standard text-ink-muted hover:bg-surface-overlay hover:text-ink',
+        'flex h-8 w-full min-w-0 cursor-pointer items-center rounded-lg px-2 text-left text-sm font-normal transition-colors duration-120 ease-standard bg-accent-soft text-ink',
         'min-w-0 flex-1 truncate',
         'px-2 text-sm text-ink-muted',
         'flex items-center gap-1',
