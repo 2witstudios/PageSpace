@@ -1,0 +1,3 @@
+- **The sidebar works in medium-width windows.** Between 600 and 1023px, each section's list now sits beside Imago or the page and pushes it right, as in wider windows. Before, it was hidden until you pressed Show sidebar, and then floated on top.
+  - **Every side rail item shows its list.** Click the current section's icon to hide its list or bring it back.
+  - **What you open isn't covered by Imago.** Below 1280px, opening a channel, page or anything else folds Imago to its Ask button instead of leaving it on top.

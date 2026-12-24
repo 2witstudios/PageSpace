@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter, useSearchParams } from '@/imago/routing/navigation';
-import { Fragment, useLayoutEffect, useState, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import useSWR, { SWRConfig } from 'swr';
 import { useUiState } from '../../store/store';
 import type { UiState } from '../../store/state';
@@ -51,6 +51,7 @@ import { drawerStageFor } from '../phone/phone-drawer-model';
 import { phoneDocBodyClass } from '../phone/phone-doc-class';
 import type { PaneVariant } from '../list-pane/list-pane-class';
 import { useViewportTier } from '../viewport/use-viewport-tier';
+import { floatsOver } from '../viewport/viewport-tier';
 import { ResizeHandle } from '../pane-resize/resize-handle';
 import { usePaneSizes } from '../pane-resize/use-pane-sizes';
 import { useRowWidth } from '../pane-resize/use-row-width';
@@ -91,7 +92,6 @@ export type ShellProps = {
 };
 
 const selectCollapsed = (state: UiState) => state.resources.collapsedSections;
-const selectPaneSheetOpen = (state: UiState) => state.resources.paneSheetOpen;
 const selectImagoCollapsed = (state: UiState) => state.resources.imagoCollapsed;
 const selectImagoClosed = (state: UiState) => state.resources.imagoClosed;
 
@@ -252,7 +252,6 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   const consoleAllDrives = scopeDriveOf(stage) === null;
   const tier = useViewportTier();
   const phone = tier === 'phone';
-  const paneSheetOpen = useUiState(selectPaneSheetOpen);
   const phoneDrawerOpen = useUiState(selectPhoneDrawerOpen);
   const [previousAddress, setPreviousAddress] = useState(address);
   const [askedAt, setAskedAt] = useState<string | null>(null);
@@ -261,9 +260,19 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     setPreviousAddress(address);
     setAskedAt(null);
   }
+  const hydrated = useHydrated();
+  // What was just opened is what the viewer wants to see: where Imago would float over it, it folds
+  // to Ask. Resizing the window opens nothing. Loading a page folds it only at the narrow tier,
+  // where the sidebar and Imago's sheet together would leave none of the page in view. The tier is
+  // unknown until hydration.
+  const opened = stage.object === null ? null : pathname;
+  const lastOpened = useRef<string | null | undefined>(undefined);
   useLayoutEffect(() => {
-    dispatch(transactions.closePaneSheet, undefined);
-  }, [address, routeStage.scopeDriveId, tier]);
+    if (!hydrated || lastOpened.current === opened) return;
+    const loading = lastOpened.current === undefined;
+    lastOpened.current = opened;
+    if (opened !== null && (loading ? tier === 'narrow' : floatsOver(tier))) dispatch(transactions.collapseImago, undefined);
+  }, [hydrated, opened, tier]);
   const missing = driveStatus(drives, stage.driveId) === 'missing';
   useAccessRevoked(stage, homeDriveId);
   const { sizes, setSize } = usePaneSizes();
@@ -272,7 +281,6 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     collapsedSections,
     imagoCollapsed,
     imagoClosed: !pageClosed && imagoClosed,
-    paneSheetOpen,
     phoneDrawerOpen,
     phoneAsking: askedAt === address,
     sizes,
@@ -290,7 +298,6 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   const focus = useWorkspaceFocus(workspace);
   const drive = drives?.find((entry) => entry.id === stage.driveId);
   const title = missing ? 'Not found' : stageTitle(stage);
-  const hydrated = useHydrated();
   const desktopFrame = useDesktopFrame();
   // The frame ends at the on-screen keyboard on every tier, so the composer and every screen's foot stay above it.
   const keyboardFrame = useKeyboardFrame();
@@ -389,9 +396,6 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
       <ResizeHandle column="imago" {...docked.imago} edge={workspace.slots.chat.left} onResize={(width) => setSize('imago', width)} />
     ),
     onDismissImago: () => dispatch(transactions.collapseImago, undefined),
-    onDismissPane: () => {
-      if (isHideableSection(stage.section)) dispatch(transactions.collapseSection, stage.section);
-    },
     hydrated,
     desktopFrame,
     keyboardFrame,
@@ -399,6 +403,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
       <Rail
         stage={routeStage}
         layout={layout}
+        imagoOver={workspace.chatOverlay}
         homeDriveId={homeDriveId}
         brand={
           <BrandChip currentId={scopeDriveOf(stage)} drives={drives} />

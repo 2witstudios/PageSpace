@@ -340,7 +340,7 @@ test.describe('signed in', () => {
     }
   });
 
-  test('focus survives a disappearing resize seam and keyboard dismissal of both sheets', async ({ page }) => {
+  test('focus survives a disappearing resize seam and keyboard dismissal of Imago and the sidebar', async ({ page }) => {
     const file = await factories.createPage(homeDriveId, { title: 'Focus handoffs' });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(imagoPath(homeDriveId, `files/${file.id}`));
@@ -355,13 +355,74 @@ test.describe('signed in', () => {
     await expect(pageColumn(page).getByRole('button', { name: 'Ask' })).toBeFocused();
 
     await page.setViewportSize({ width: 800, height: 900 });
-    const show = showSidebar(pageColumn(page));
-    await show.click();
-    const dismissSidebar = page.getByRole('button', { name: 'Dismiss sidebar' });
-    await dismissSidebar.focus();
+    await expect(listPane(page)).toHaveAttribute('data-placement', 'inline');
+    await listPane(page).getByRole('button', { name: 'Close sidebar', exact: true }).focus();
     await page.keyboard.press('Enter');
-    await expect(show).toBeFocused();
+    await expect(showSidebar(pageColumn(page))).toBeFocused();
   });
+
+  test('at a medium width the rail shows each section’s list beside the middle', async ({ page }, testInfo) => {
+    const file = await factories.createPage(homeDriveId, { title: 'Medium width' });
+    await page.setViewportSize({ width: 694, height: 985 });
+    await page.goto(imagoPath(homeDriveId, `files/${file.id}`));
+    await hydrated(page);
+    const sections = rail(page);
+    const list = listPane(page);
+    // The list pushes the middle: it ends where the middle starts.
+    const pushes = async (middle: Locator) => {
+      await expect(list).toHaveAttribute('data-placement', 'inline');
+      await expect.poll(async () => {
+        const [left, right] = await Promise.all([list.boundingBox(), middle.boundingBox()]);
+        return left === null || right === null || left.width < 200 ? null : Math.round(right.x - left.x - left.width);
+      }).toBe(0);
+    };
+    await pushes(page.locator('[data-slot="object"]'));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+
+    await sections.getByRole('link', { name: /^Tasks/ }).click();
+    await page.waitForURL(addressIs(imagoPath(homeDriveId, 'tasks')));
+    await pushes(page.locator('[data-slot="chat"]'));
+    await sections.getByRole('link', { name: /^Pages/ }).click();
+    await page.waitForURL(addressIs(imagoPath(homeDriveId, 'files')));
+    await pushes(page.locator('[data-slot="chat"]'));
+    // The page is in Recents too once its view is recorded.
+    const row = list.locator(`a[href$="/files/${file.id}"]`).first();
+    await expect(row).toBeVisible();
+    await testInfo.attach('Pages from the rail at 694px', { body: await page.screenshot(), contentType: 'image/png' });
+
+    await row.click();
+    await page.waitForURL(addressIs(imagoPath(homeDriveId, `files/${file.id}`)));
+    await pushes(page.locator('[data-slot="object"]'));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+
+    await pageColumn(page).getByRole('button', { name: 'Ask', exact: true }).click();
+    await expect(shell(page)).toHaveAttribute('data-imago', 'overlay');
+    await sections.getByRole('link', { name: /^Pages/ }).click();
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+    await pushes(page.locator('[data-slot="object"]'));
+    await sections.getByRole('link', { name: /^Pages/ }).click();
+    await expect(list).toHaveAttribute('data-placement', 'hidden');
+    await sections.getByRole('link', { name: /^Pages/ }).click();
+    await pushes(page.locator('[data-slot="object"]'));
+  });
+
+  for (const width of [694, 1100]) {
+    test(`a channel picked from the sidebar is not covered by Imago at ${width}px`, async ({ page }, testInfo) => {
+      const channel = await factories.createPage(homeDriveId, { title: `Uncovered ${width}`, type: 'CHANNEL' });
+      await page.setViewportSize({ width, height: 985 });
+      await page.goto(imagoPath(homeDriveId, 'messages'));
+      await hydrated(page);
+      await expect(shell(page)).toHaveAttribute('data-imago', 'ground');
+      await listPane(page).locator(`a[href$="/messages/${channel.id}"]`).first().click();
+      await page.waitForURL(addressIs(imagoPath(homeDriveId, `messages/${channel.id}`)));
+      await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+      await expect(page.getByRole('button', { name: 'Dismiss Imago overlay' })).toHaveCount(0);
+      await expect.poll(() => widthOf(imagoColumn(page))).toBe(0);
+      await testInfo.attach(`channel at ${width}px`, { body: await page.screenshot(), contentType: 'image/png' });
+      await pageColumn(page).getByRole('button', { name: 'Ask', exact: true }).click();
+      await expect(shell(page)).toHaveAttribute('data-imago', 'overlay');
+    });
+  }
 
   test('the Files filter survives a desktop to phone drawer round trip', async ({ page }) => {
     const file = await factories.createPage(homeDriveId, { title: 'Filter handoff' });
@@ -427,11 +488,9 @@ test.describe('signed in', () => {
     await expect(imagoColumn(page).locator('.floating-sheet')).toHaveCount(0);
     await geometryIs(true, false);
     await page.setViewportSize({ width: 850, height: 900 });
-    await geometryIs(false, false);
     await page.getByRole('button', { name: 'Dismiss Imago overlay' }).click();
-    await showSidebar(object).click();
-    await expect(listPane(page)).toHaveAttribute('data-placement', 'overlay');
-    await geometryIs(false, false);
+    await expect(listPane(page)).toHaveAttribute('data-placement', 'inline');
+    await geometryIs(true, false);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(object.locator('.floating-sheet')).toHaveCount(0);
@@ -950,52 +1009,6 @@ test.describe('signed in', () => {
       body: Buffer.from(JSON.stringify(trace, null, 2)), contentType: 'application/json',
     });
   });
-
-  for (const colorScheme of ['light', 'dark'] as const) {
-    test(`the narrow sidebar keeps its ${colorScheme} overlay tint while closing and reversing`, async ({ page }, testInfo) => {
-      await page.setViewportSize({ width: 850, height: 900 });
-      await page.emulateMedia({ colorScheme });
-      await page.goto(imagoPath(homeDriveId, 'files'));
-      await hydrated(page);
-      await showSidebar(imagoColumn(page)).click();
-      const list = listPane(page);
-      await expect.poll(() => widthOf(list)).toBe(236);
-      const frames = await list.evaluate(async (slot) => {
-        const content = slot.firstElementChild!;
-        const swatch = document.createElement('span');
-        swatch.hidden = true;
-        content.append(swatch);
-        swatch.style.backgroundColor = 'var(--tint)';
-        const tint = getComputedStyle(swatch).backgroundColor;
-        swatch.style.backgroundColor = 'var(--shell-well)';
-        const well = getComputedStyle(swatch).backgroundColor;
-        swatch.remove();
-        const close = slot.querySelector<HTMLButtonElement>('[aria-label="Close sidebar"]')!;
-        const sample = () => ({
-          width: slot.getBoundingClientRect().width,
-          material: getComputedStyle(content).backgroundColor,
-          sameContent: slot.firstElementChild === content,
-          inert: slot.hasAttribute('inert'),
-        });
-        const open = sample();
-        close.click();
-        for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
-        const closing = sample();
-        document.querySelector<HTMLButtonElement>('[data-slot="chat"] [aria-label="Show sidebar"]')!.click();
-        for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
-        return { open, closing, reversing: sample(), tint, well };
-      });
-      expect(frames.open.material).toBe(frames.tint);
-      expect(frames.open.material).not.toBe(frames.well);
-      expect(frames.closing.width).toBeGreaterThan(0);
-      expect(frames.closing.width).toBeLessThan(frames.open.width);
-      expect(frames.closing).toMatchObject({ material: frames.open.material, sameContent: true, inert: true });
-      expect(frames.reversing).toMatchObject({ material: frames.open.material, sameContent: true, inert: false });
-      await testInfo.attach('overlay tint during close and reversal', {
-        body: Buffer.from(JSON.stringify(frames, null, 2)), contentType: 'application/json',
-      });
-    });
-  }
 
   /**
    * Every list-pane width painted from the click until the pane settles, one sample per

@@ -25,10 +25,12 @@ export type RailButtonRenderProps = {
   readonly unread: number;
   readonly size?: SpineTileSize;
   /**
-   * Void action, present only on the active item while its section's pane is
-   * hidden: the click reopens the pane instead of navigating.
+   * Void action, present only on the active item when a click should show or hide its section's
+   * pane instead of navigating. A modified click (a new tab) stays the link's.
    */
   readonly onReopen?: (() => void) | undefined;
+  /** Void action: the link is being followed in this tab. */
+  readonly onNavigate?: (() => void) | undefined;
 };
 
 /** The label beside the control on hover and focus; the control carries the name. */
@@ -54,7 +56,7 @@ const ariaCurrent: Readonly<Record<RailPlace, 'page' | 'true'>> = { page: 'page'
  * count. Every link prefetches its full route, so a section opens from the cache.
  */
 export function renderRailButton(props: RailButtonRenderProps): ReactNode {
-  const { icon, imago = false, label, href, current, unread, onReopen, size = 'small' } = props;
+  const { icon, imago = false, label, href, current, unread, onReopen, onNavigate, size = 'small' } = props;
   const active = current !== null;
   const name = unreadName(label, unread);
   const inner = (
@@ -78,6 +80,7 @@ export function renderRailButton(props: RailButtonRenderProps): ReactNode {
     onReopen === undefined
       ? undefined
       : (event: MouseEvent) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
           onReopen();
         };
@@ -90,6 +93,7 @@ export function renderRailButton(props: RailButtonRenderProps): ReactNode {
       aria-label={name}
       aria-current={current === null ? undefined : ariaCurrent[current]}
       onClick={reopen}
+      onNavigate={onNavigate}
     >
       {inner}
     </Link>

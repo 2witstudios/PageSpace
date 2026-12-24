@@ -29,7 +29,6 @@ export type ShellRenderProps = {
   readonly palette: ReactNode;
   readonly drawer?: ReactNode;
   readonly onDismissImago?: () => void;
-  readonly onDismissPane?: () => void;
   readonly leftHandle?: ReactNode;
   readonly imagoHandle?: ReactNode;
   readonly columnsRowRef?: Ref<HTMLDivElement>;
@@ -87,9 +86,6 @@ export function renderShell(props: ShellRenderProps): ReactNode {
           data-docked-left={workspace.docked.left === null ? undefined : ''}
           data-docked-right={workspace.docked.imago === null ? undefined : ''}
         >
-          {workspace.sidebarSheet ? (
-            <button type="button" className={scrimClass} data-pane-focus-owner="list" aria-label="Dismiss sidebar" onClick={props.onDismissPane} />
-          ) : null}
           {workspace.chatOverlay ? (
             <button type="button" className={scrimClass} data-pane-focus-owner="chat" aria-label="Dismiss Imago overlay" onClick={props.onDismissImago} />
           ) : null}

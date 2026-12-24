@@ -29,10 +29,12 @@ export type RailRenderProps = {
   /** Opens the ⌘K palette. */
   readonly onSearch: () => void;
   /**
-   * Void action, present only while the open section's pane is hidden: the active item then
-   * reopens it rather than navigating.
+   * Void action, present while the active item shows its section's hidden pane, or hides
+   * the one it is showing, rather than navigating.
    */
   readonly onReopen?: (() => void) | undefined;
+  /** A destination is being followed in this tab. */
+  readonly onNavigate?: ((id: RailItemId) => void) | undefined;
   /** Above Search: the drive switcher's tile. */
   readonly brand: ReactNode;
   /** At the foot, below Drive settings: the avatar menu. */
@@ -54,7 +56,7 @@ export type MoreMenu = {
 };
 
 /** A menu row's role and its choice handler: given, the row is a menu item that closes its menu when followed. */
-export type ToolMenuItem = { readonly onPick: () => void };
+export type ToolMenuItem = { readonly onPick: () => void; readonly onNavigate?: () => void };
 
 /** One row of a tools menu (the rail's More, the phone drawer's Drive settings): icon and label, disabled with no drive. */
 export const renderToolMenuRow = (
@@ -74,6 +76,7 @@ export const renderToolMenuRow = (
       className={accountItemClass}
       role={item === undefined ? undefined : 'menuitem'}
       onClick={item?.onPick}
+      onNavigate={item?.onNavigate}
     >
       {renderIcon({ name: entry.icon, size: 16 })}
       {entry.label}
@@ -112,6 +115,7 @@ export function renderRail(props: RailRenderProps): ReactNode {
                 unread: unread[entry.id] ?? 0,
                 size: 'primary',
                 onReopen: entry.id === activeId ? onReopen : undefined,
+                onNavigate: () => props.onNavigate?.(entry.id),
               }),
             )}
           </li>
@@ -130,6 +134,7 @@ export function renderRail(props: RailRenderProps): ReactNode {
                 current: current(entry.id),
                 unread: unread[entry.id] ?? 0,
                 onReopen: entry.id === activeId ? onReopen : undefined,
+                onNavigate: () => props.onNavigate?.(entry.id),
               }),
             )}
           </li>
@@ -167,7 +172,7 @@ export function renderRail(props: RailRenderProps): ReactNode {
             >
               {props.more.map((entry) => (
                 <li key={entry.id} role="none">
-                  {renderToolMenuRow(entry, entry.id === activeId, { onPick: moreMenu.onPick })}
+                  {renderToolMenuRow(entry, entry.id === activeId, { onPick: moreMenu.onPick, onNavigate: () => props.onNavigate?.(entry.id) })}
                 </li>
               ))}
             </ul>
@@ -184,6 +189,7 @@ export function renderRail(props: RailRenderProps): ReactNode {
               current: current(props.settings.id),
               unread: 0,
               onReopen: props.settings.id === activeId ? onReopen : undefined,
+              onNavigate: () => props.onNavigate?.(props.settings.id),
             }),
           )}
         </li>

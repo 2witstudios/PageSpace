@@ -77,9 +77,9 @@ describe('expandSection()', () => {
 
     assert({
       given: 'a section expanded that was never collapsed',
-      should: 'leave the collapsed list as it is and only open the narrow pane sheet',
-      actual: [expandSection(state, 'files').resources.collapsedSections === state.resources.collapsedSections, expandSection(state, 'files').resources.paneSheetOpen],
-      expected: [true, true],
+      should: 'return the same snapshot',
+      actual: expandSection(state, 'files') === state,
+      expected: true,
     });
   });
 });
@@ -169,11 +169,11 @@ describe('stagePlugin slice', () => {
   test('its own resources and transactions', () => {
     assert({
       given: 'the stage slice',
-      should: 'start with no pane hidden, the narrow sheet and phone drawer shut and Imago open, and own the pane, drawer and Imago transactions',
+      should: 'start with no pane hidden, the phone drawer shut and Imago open, and own the pane, drawer and Imago transactions',
       actual: [stagePlugin.resources(), Object.keys(stagePlugin.transactions).sort()],
       expected: [
-        { collapsedSections: [], imagoCollapsed: false, imagoClosed: false, paneSheetOpen: false, phoneDrawerOpen: false },
-        ['closeImago', 'closePaneSheet', 'closePhoneDrawer', 'collapseImago', 'collapseSection', 'expandImago', 'expandSection', 'openImago', 'openImagoGround', 'openPhoneDrawer'],
+        { collapsedSections: [], imagoCollapsed: false, imagoClosed: false, phoneDrawerOpen: false },
+        ['closeImago', 'closePhoneDrawer', 'collapseImago', 'collapseSection', 'expandImago', 'expandSection', 'openImago', 'openImagoGround', 'openPhoneDrawer'],
       ],
     });
   });

@@ -8,6 +8,8 @@ import { ThemeSwitcher } from '../../components/theme-switcher/theme-switcher';
 import { TextSizeSwitcher } from '../../components/text-size-switcher/text-size-switcher';
 import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
+import { dispatch, transactions } from '../../store/transactions';
+import { useViewportTier } from '../viewport/use-viewport-tier';
 import { useDisclosure } from '../disclosure/use-disclosure';
 import { useVerifyEmail } from '../banners/verify-email-banner';
 import { creditsCardOf } from './avatar-menu-model';
@@ -21,6 +23,7 @@ import { ME, profileFrom } from './profile';
  * `drawer`: the phone drawer's footer, which opens this same menu upwards.
  */
 export function AvatarMenu({ active = false, drawer = false }: { readonly active?: boolean; readonly drawer?: boolean } = {}) {
+  const narrow = useViewportTier() === 'narrow';
   const { data } = useSWR<unknown>(ME);
   // The live balance: /api/credits once, then each authoritative credits:updated push applied
   // in place (and a refetch when the tab is shown again), so the card follows every turn.
@@ -46,6 +49,8 @@ export function AvatarMenu({ active = false, drawer = false }: { readonly active
         open,
         onToggle: setOpen,
         onPick: () => setOpen(false),
+        // Settings is the account's nav, so at the narrow tier it arrives showing, as a rail item's list does.
+        onSettings: narrow ? () => dispatch(transactions.expandSection, 'account') : undefined,
         theme: <ThemeSwitcher />,
         textSize: <TextSizeSwitcher />,
         onSignOut,

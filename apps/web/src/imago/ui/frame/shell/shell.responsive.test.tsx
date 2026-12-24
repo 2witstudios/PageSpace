@@ -3,8 +3,11 @@ import { act, createElement as h, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
+import { RouterContext } from 'next/dist/shared/lib/router-context.shared-runtime';
+import type { NextRouter } from 'next/router';
 import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
+import { dispatch, transactions } from '../../store/transactions';
 import type { Stage } from '../stage/stage';
 import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { fakeRealtime } from '../../test-support/fake-realtime';
@@ -217,14 +220,17 @@ const setWidth = (width: number) => {
   }) as typeof window.matchMedia;
 };
 
+/** Next's Link follows a click only under a router. Its navigation is played by hand: `render` the new address. */
+const linkRouter = { push: async () => true, replace: async () => true, prefetch: async () => {} } as unknown as NextRouter;
+
 const render = (pathname: string) => {
   navigation.pathname = pathname;
   act(() => {
     root?.render(
-      h(RealtimeProvider, {
+      h(RouterContext.Provider, { value: linkRouter }, h(RealtimeProvider, {
         client: realtime.client,
         children: h(Shell, { homeDriveId: 'home-1', initialDrives, children: h('p', { 'data-route': '' }, 'route') }),
-      }),
+      })),
     );
   });
 };
@@ -320,20 +326,89 @@ describe('Shell at 1024 to 1279 (C-Resp-Tablet-Doc)', () => {
   });
 });
 
-describe('Shell at 600 to 1023', () => {
-  beforeEach(() => setWidth(800));
-
-  test('the pane is a left sheet, shut until Show sidebar, and Imago stays an overlay', () => {
-    render('/drive-1/files/page-1');
-    const first = [byLabel('Dismiss sidebar'), byLabel('Show sidebar') !== null, container.firstElementChild?.getAttribute('data-imago')];
-    press('Show sidebar');
-    const opened = [slot('list').dataset.placement === 'overlay', byLabel('Dismiss sidebar') !== null];
-    press('Dismiss sidebar');
+describe.each([['narrow', 694], ['overlay', 1100]])('opening something where Imago floats (%s)', (_tier, width) => {
+  test('uncovers it, and Ask brings Imago back', () => {
+    setWidth(width);
+    const imago = () => container.firstElementChild?.getAttribute('data-imago');
+    render('/drive-1/messages');
+    const ground = imago();
+    render('/drive-1/messages/channel-1');
+    const channel = imago();
+    act(() => dispatch(transactions.expandImago, undefined));
+    const asked = imago();
+    render('/drive-1/messages/channel-2');
+    const next = imago();
+    act(() => dispatch(transactions.expandImago, undefined));
+    setWidth(1440);
+    render('/drive-1/messages/channel-2');
+    render('/drive-1/messages/channel-1');
     assert({
-      given: 'a page at 800px',
-      should: 'start with the pane sheet shut, open it over the page from Show sidebar, and close it from its scrim',
-      actual: [first, opened, byLabel('Dismiss sidebar'), byLabel('Show sidebar') !== null],
-      expected: [[null, true, 'overlay'], [true, true], null, true],
+      given: 'a channel opened from Messages, Ask, another channel, then Ask and a channel in a wide window',
+      should: 'fold Imago for each channel it would cover, and keep it docked where it covers nothing',
+      actual: [ground, channel, asked, next, imago()],
+      expected: ['ground', 'collapsed', 'overlay', 'collapsed', 'docked'],
+    });
+  });
+});
+
+describe('Shell at 600 to 1023', () => {
+  beforeEach(() => setWidth(694));
+
+  const rail = (label: string): HTMLAnchorElement => {
+    const link = slot('rail').querySelector<HTMLAnchorElement>(`a[aria-label="${label}"]`);
+    if (link === null) throw new Error(`no ${label} on the rail`);
+    return link;
+  };
+  const columns = () => [slot('list').dataset.placement, container.firstElementChild?.getAttribute('data-imago')];
+
+  test('the pane is a column that pushes the middle, and a loaded page is not covered', () => {
+    render('/drive-1/files');
+    const ground = [columns(), slot('chat').style.left === slot('list').style.right.replace('calc(100% - ', '').slice(0, -1)];
+    act(() => root?.unmount());
+    root = createRoot(container);
+    render('/drive-1/files/page-1');
+    assert({
+      given: 'the Files index, then a page loaded, at 694px',
+      should: 'start Imago, then the page, where the pane ends, with no scrim and Imago folded beside the page',
+      actual: [ground, columns(), slot('object').style.left !== '0px', byLabel('Dismiss sidebar')],
+      expected: [[['inline', 'ground'], true], ['inline', 'collapsed'], true, null],
+    });
+  });
+
+  test('a rail item opens its section with its list showing, even one hidden before', () => {
+    render('/drive-1/tasks');
+    press('Close sidebar');
+    const closed = columns();
+    render('/drive-1/files/page-1');
+    act(() => dispatch(transactions.expandImago, undefined));
+    act(() => rail('Tasks').click());
+    render('/drive-1/tasks');
+    const tasks = [columns(), container.querySelector('[data-slot="list"] [data-tasks-pane]') !== null];
+    act(() => rail('Messages').click());
+    render('/drive-1/messages');
+    const messages = columns();
+    render('/drive-1/messages/channel-1');
+    assert({
+      given: 'Tasks hidden, Imago open over a page, Tasks then Messages pressed on the rail, then a channel picked',
+      should: 'show each list beside Imago, then keep it beside the uncovered channel',
+      actual: [closed, tasks, messages, columns()],
+      expected: [['hidden', 'ground'], [['inline', 'ground'], true], ['inline', 'ground'], ['inline', 'collapsed']],
+    });
+  });
+
+  test('the active rail item toggles its list, and uncovers it from under Imago first', () => {
+    render('/drive-1/files/page-1');
+    act(() => dispatch(transactions.expandImago, undefined));
+    const under = columns();
+    const after = [0, 1, 2].map(() => {
+      act(() => rail('Pages').click());
+      return columns();
+    });
+    assert({
+      given: 'Pages pressed three times, starting with Imago open over a page and its list',
+      should: 'fold Imago, hide the list, then show it again',
+      actual: [under, after],
+      expected: [['inline', 'overlay'], [['inline', 'collapsed'], ['hidden', 'collapsed'], ['inline', 'collapsed']]],
     });
   });
 });
@@ -599,7 +674,7 @@ describe('Shell resize seams (classic resizable panels)', () => {
     assert({ given: 'a page open at 1100px', should: 'offer only the sidebar seam', actual: seams(), expected: ['Resize sidebar'] });
   });
 
-  test('sheets and the phone never resize', () => {
+  test('600 to 1023: the docked pane resizes; the phone never does', () => {
     setWidth(800);
     render('/drive-1/files/page-1');
     const narrow = seams();
@@ -607,7 +682,7 @@ describe('Shell resize seams (classic resizable panels)', () => {
     root = createRoot(container);
     setWidth(390);
     render('/drive-1/files/page-1');
-    assert({ given: 'the narrow tier, then a phone', should: 'offer no seams', actual: [narrow, seams()], expected: [[], []] });
+    assert({ given: 'the narrow tier, then a phone', should: 'offer only the sidebar seam, then none', actual: [narrow, seams()], expected: [['Resize sidebar'], []] });
   });
 
   test('a collapsed pane loses its seam', () => {

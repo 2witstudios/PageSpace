@@ -68,16 +68,16 @@ describe('ConsolePane', () => {
     });
   });
 
-  test('a selection from the pane closes the narrow pane sheet, even of the session already open', () => {
+  test('a selection from the pane closes the phone drawer, even of the session already open', () => {
     mount(<ConsolePane driveId="d1" close={null} />);
     act(() => useAgentSurfaceStore.getState().selectSession('s1'));
-    act(() => dispatch(transactions.expandSection, 'settings'));
-    const reopened = getUiState().resources.paneSheetOpen;
+    act(() => dispatch(transactions.openPhoneDrawer, undefined));
+    const reopened = getUiState().resources.phoneDrawerOpen;
     act(() => useAgentSurfaceStore.getState().selectSession('s1'));
     assert({
-      given: 'the sheet reopened over session s1, then s1 picked again (a page or shell row in it)',
-      should: 'close the sheet',
-      actual: [reopened, getUiState().resources.paneSheetOpen],
+      given: 'the drawer reopened over session s1, then s1 picked again (a page or shell row in it)',
+      should: 'close the drawer',
+      actual: [reopened, getUiState().resources.phoneDrawerOpen],
       expected: [true, false],
     });
   });
