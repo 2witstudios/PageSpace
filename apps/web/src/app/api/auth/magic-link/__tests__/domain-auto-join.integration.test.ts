@@ -46,7 +46,7 @@ vi.mock('@/lib/org-billing/seat-billing', () => ({
   }),
 }));
 
-const google = vi.hoisted(() => ({ payload: null as null | { sub: string; email: string; email_verified: boolean; name: string } }));
+const google = vi.hoisted(() => ({ payload: null as null | { sub: string; email: string; email_verified: boolean; name: string; nonce: string } }));
 vi.mock('google-auth-library', () => ({
   // Google's side of the code exchange: the token endpoint and the ID-token check, answered with the test's payload.
   OAuth2Client: class {
@@ -71,6 +71,7 @@ import { dnsRecordName, dnsRecordValue } from '@pagespace/lib/organizations/doma
 import { POST as sendMagicLink } from '../send/route';
 import { GET as verifyMagicLink } from '../verify/route';
 import { GET as googleCallback } from '../../google/callback/route';
+import { deriveOidcNonce } from '@/lib/auth/oauth-login-nonce';
 
 const HOUR = 3_600_000;
 const created = { orgs: [] as string[], users: [] as string[] };
@@ -218,12 +219,13 @@ async function signUp(email: string) {
 
 /** Sign up with Google through the real callback route: a signed state, Google answering with a verified address. */
 async function signUpWithGoogle(email: string) {
-  google.payload = { sub: `google-${createId()}`, email, email_verified: true, name: 'New Person' };
   // A web sign-in completes only in the browser it started in: the state's nonce
-  // must match the browser's Google nonce cookie. Carry both (the nonce is part
-  // of the signed data, so the real HMAC covers it; the cookie uses the plain
-  // name since NODE_ENV is not 'production' under test).
+  // must match the browser's Google nonce cookie, and the ID token must echo the
+  // hash of that nonce. Carry all three (the nonce is part of the signed data,
+  // so the real HMAC covers it; the cookie uses the plain name since NODE_ENV is
+  // not 'production' under test).
   const nonce = `login-nonce-${createId()}`;
+  google.payload = { sub: `google-${createId()}`, email, email_verified: true, name: 'New Person', nonce: deriveOidcNonce(nonce) };
   const data = { returnUrl: '/dashboard', platform: 'web' as const, nonce, timestamp: Date.now() };
   const sig = createHmac('sha256', process.env.OAUTH_STATE_SECRET ?? '').update(JSON.stringify(data)).digest('hex');
   const state = Buffer.from(JSON.stringify({ data, sig })).toString('base64');

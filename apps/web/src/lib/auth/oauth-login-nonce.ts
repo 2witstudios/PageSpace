@@ -69,9 +69,11 @@ export function createLoginNonce(): string {
  * callback requires it to equal the hash of the login nonce carried in the
  * signed state — tying the returned token to the sign-in that started it.
  *
- * It is the hash, never the login nonce, that travels to the provider and lands
- * in the ID token: the login nonce stays the browser-cookie secret, so a leaked
- * ID token does not reveal it.
+ * The hash is what the provider echoes into the ID token. The raw login nonce
+ * is not kept from the provider or from logs, though: it also rides in the
+ * signed (not encrypted) `state`, so it is readable there and in any
+ * callback-URL log. The binding's security rests on the browser holding that
+ * same login nonce in its cookie, not on the nonce being secret.
  */
 export function deriveOidcNonce(loginNonce: string): string {
   return createHash('sha256').update(loginNonce).digest('base64url');

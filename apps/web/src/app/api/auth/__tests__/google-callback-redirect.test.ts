@@ -41,6 +41,10 @@ vi.mock('google-auth-library', () => ({
         name: 'Test User',
         picture: 'https://example.com/avatar.png',
         email_verified: true,
+        // The nonce the completed web flow requires: deriveOidcNonce(TEST_LOGIN_NONCE).
+        // Hoisted mock factory can't reference the helper; a guard test below keeps
+        // this literal in step with it.
+        nonce: '5nZ8bFg4XYtLmvKItpnNZZaBBR1FGkv1E2cvCr2974k',
       }),
     }),
   })),
@@ -162,8 +166,13 @@ vi.mock('@/lib/auth', async () => {
 import { authRepository } from '@/lib/repositories/auth-repository';
 import { checkDistributedRateLimit } from '@pagespace/lib/security/distributed-rate-limit';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
+import { deriveOidcNonce } from '@/lib/auth/oauth-login-nonce';
 
 describe('/api/auth/google/callback redirect', () => {
+  test('the fake Google nonce matches the helper (guards the hard-coded literal above)', () => {
+    expect(deriveOidcNonce(TEST_LOGIN_NONCE)).toBe('5nZ8bFg4XYtLmvKItpnNZZaBBR1FGkv1E2cvCr2974k');
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.OAUTH_STATE_SECRET = 'test-oauth-state-secret';
