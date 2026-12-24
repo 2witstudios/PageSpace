@@ -9,13 +9,7 @@
  * all key on exactly the workspace the caller named.
  */
 
-import { db } from '@pagespace/db/db';
-import { eq } from '@pagespace/db/operators';
-import { drives } from '@pagespace/db/schema/core';
-import { users } from '@pagespace/db/schema/auth';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
-import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
-import { computeTierForDrive } from '@pagespace/lib/billing/sandbox-eligibility';
 import { resolveHomeEnvId } from '@pagespace/lib/services/drive-envs/home-env';
 import {
   runBashInSandbox,
@@ -24,8 +18,8 @@ import {
 } from '@pagespace/lib/services/sandbox/tool-runners';
 import type { AgentSessionRecord } from '@pagespace/lib/services/agent-workspaces/agent-workspaces-store';
 import { buildRealSandboxRunDeps, ownSandboxTarget, productionSandboxGate } from '@/lib/ai/tools/sandbox-tools-runtime';
-import { isOrgLapsedForDrive } from '@pagespace/lib/organizations/status';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { resolveSessionPayer } from './session-payer';
 
 /** The opaque conversation scope key an exec run carries (it has no chat conversation). */
 const workspaceExecScopeKey = (workspaceId: string): string => `workspace-exec:${workspaceId}`;
@@ -40,25 +34,13 @@ export async function resolveWorkspaceExecActorContext(
   session: AgentSessionRecord,
   userId: string,
 ): Promise<SandboxActorContext | { error: string }> {
-  const [drive, actorInfo] = await Promise.all([
-    session.driveId
-      ? db.query.drives.findFirst({ where: eq(drives.id, session.driveId), columns: { ownerId: true, orgId: true } })
-      : Promise.resolve(undefined),
-    getActorInfo(userId),
-  ]);
-  if (session.driveId && !drive) return { error: 'Code execution requires an active drive.' };
-
-  const payerId = drive?.ownerId ?? session.ownerId;
-  const payer = await db.query.users.findFirst({
-    where: eq(users.id, payerId),
-    columns: { subscriptionTier: true },
-  });
-  // WAL-9: an org drive's compute runs on the org's tier, not the lead's own plan.
-  const tier = computeTierForDrive(drive, toPersonalSubscriptionTier(payer?.subscriptionTier), await isOrgLapsedForDrive(drive));
+  const [payer, actorInfo] = await Promise.all([resolveSessionPayer(session), getActorInfo(userId)]);
+  if (!payer) return { error: 'Code execution requires an active drive.' };
+  const { payerId, tier } = payer;
 
   return {
     userId,
-    tenantId: drive?.ownerId ?? session.ownerId,
+    tenantId: payerId,
     ...(session.driveId ? { driveId: session.driveId } : {}),
     ownerId: session.ownerId,
     conversationId: workspaceExecScopeKey(session.id),

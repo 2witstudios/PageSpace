@@ -22,10 +22,17 @@ const close = () => {
   settle();
 };
 
+/** Its place in the layout, which a lift does not change; jsdom has no offsetParent, so it counts from the screen. */
+const layOut = (element: HTMLElement, top: number, bottom: number) => {
+  Object.defineProperty(element, 'offsetTop', { configurable: true, value: top });
+  Object.defineProperty(element, 'offsetHeight', { configurable: true, value: bottom - top });
+};
+
 /** An element at `top`–`bottom` on the screen; a scroller's content is `content` tall. */
 const place = <T extends HTMLElement>(element: T, top: number, bottom: number, content?: number): T => {
   element.getBoundingClientRect = () => new DOMRect(0, top, 440, bottom - top);
   Object.defineProperty(element, 'clientHeight', { value: bottom - top });
+  layOut(element, top, bottom);
   if (content !== undefined) {
     element.style.overflowY = 'auto';
     Object.defineProperty(element, 'scrollHeight', { configurable: true, get: () => content + (parseFloat(element.style.paddingBottom) || 0) });
@@ -48,6 +55,7 @@ const chat = (marks: Record<string, string> = { 'data-clears-home-indicator': ''
   // It moves with its lift, as the browser's own measure does.
   composer.getBoundingClientRect = () =>
     new DOMRect(0, 792 + (parseFloat(composer.style.translate.split(' ')[1] ?? '') || 0), 440, foot.bottom - 792);
+  layOut(composer, 792, foot.bottom);
   composer.style.paddingBottom = `${foot.padding}px`;
   const field = add(composer, 'textarea');
   return { thread, composer, field };
@@ -106,6 +114,30 @@ describe('lifting what is typed in over the iOS app’s keyboard', () => {
     });
   });
 
+  test('an event while the composer slides', () => {
+    const { composer, field } = chat();
+    // As WebKit reports it mid-slide: the box still where the slide began, the translate already near its end.
+    const boxAt = (bottom: number) => {
+      composer.getBoundingClientRect = () => new DOMRect(0, bottom - 164, 440, 164);
+    };
+    field.focus();
+    open();
+    boxAt(SCREEN);
+    window.dispatchEvent(new Event('resize'));
+    settle();
+    const rising = composer.style.translate;
+    boxAt(SCREEN - 323);
+    fire('keyboardWillHide');
+    settle();
+    open();
+    assert({
+      given: 'a resize as the composer slides up, then a keyboard shown again as it slides down',
+      should: 'stand 12px above the keyboard both times, not hundreds of px over it or behind it',
+      actual: { rising, shownAgain: composer.style.translate },
+      expected: { rising: '0 -323px', shownAgain: '0 -323px' },
+    });
+  });
+
   test('a composer above the home indicator', () => {
     const { composer, field } = chat({ 'data-keyboard-foot': '' }, { bottom: 922, padding: 16 });
     field.focus();
@@ -137,6 +169,24 @@ describe('lifting what is typed in over the iOS app’s keyboard', () => {
       should: 'put the dock on the keyboard, with its inset under it, and keep the caret 72px clear both times',
       actual: { tapped, typed: page.scrollTop },
       expected: { tapped: ['0 -311px', '311px', 261], typed: 461 },
+    });
+  });
+
+  test('a dock that comes back after the last keyboard event', () => {
+    const body = add(frame(), 'div', { 'data-phone-doc-body': '' });
+    const dock = place(add(body, 'div', { 'data-phone-toolbar': 'idle' }), 878, SCREEN);
+    dock.style.paddingBottom = '34px';
+    const page = place(add(body, 'div'), 100, 878, 3000);
+    place(add(page, 'div', { contenteditable: 'true', tabindex: '0' }), 300, 320).focus();
+    fire('keyboardWillShow', 345);
+    vi.advanceTimersByTime(50);
+    dock.setAttribute('data-phone-toolbar', 'editing');
+    settle();
+    assert({
+      given: 'a rotation back to portrait, where the document’s dock renders after the lift measured',
+      should: 'lift the dock onto the keyboard without waiting for another event',
+      actual: dock.style.translate,
+      expected: '0 -311px',
     });
   });
 

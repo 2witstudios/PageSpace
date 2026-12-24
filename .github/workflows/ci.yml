@@ -570,7 +570,10 @@ jobs:
     # Shared with the shards by the anchor: NEXT_PUBLIC_* values are inlined into this build, and
     # the server must start with the ones it was built with.
     env: &e2e-env
-      # Building apps/web needs it — see the NODE_OPTIONS note on the lint job.
+      # Next's production build of apps/web outgrew 6144: by 2026-12 it peaked at ~9.7GB RSS under
+      # that cap and a PR adding two routes (#3072) hit "Ineffective mark-compacts near heap limit"
+      # in "Collecting build traces". 8192 still fits the 16GB public ubuntu runner. turbo's strict
+      # env mode passes NODE_OPTIONS through by default.
       NODE_OPTIONS: --max-old-space-size=8192
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pagespace_test
       # Secrets the app validates for length at boot (packages/lib/src/config/env-validation.ts).
@@ -639,8 +642,10 @@ jobs:
       # hydrate — so under `next dev` the page renders but never becomes interactive and every
       # spec fails in a way that looks like an app bug. `next build && next start` is the only
       # configuration these specs are meaningful in.
+      # GNU time's "Maximum resident set size" is the peak RSS of the largest process, the Next
+      # build, so each run shows how close it is to the runner's memory.
       - name: Build web (production)
-        run: bun run build --filter=web
+        run: /usr/bin/time -v bun run build --filter=web
         env:
           # As the web image ships it (docker-images.yml, IMX-1.2): the Imago-styled sign-in
           # and edge pages, so spec 46 and every other spec run against the shipped pages.
@@ -849,11 +854,7 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      # Next's production build of apps/web outgrew 6144: by 2026-12 master's
-      # lint job peaked at ~9.7GB RSS under that cap and a PR adding two routes
-      # (#3072) hit "Ineffective mark-compacts near heap limit" in "Collecting
-      # build traces". 8192 restores headroom and still fits the 16GB public
-      # ubuntu runner. turbo's strict env mode passes NODE_OPTIONS through by default.
+      # This job does not build apps/web; web's lint and type check get the same heap as its build.
       NODE_OPTIONS: --max-old-space-size=8192
 
     steps:
@@ -866,12 +867,13 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # `turbo lint` builds apps/web (android/ios lint depend on ^build). GNU
-      # time's "Maximum resident set size" is the peak RSS of the largest child
-      # process — the Next build worker — so each run shows how close the build
-      # is to the heap ceiling above.
       - name: Run ESLint
-        run: /usr/bin/time -v bun run lint
+        run: bun run lint
+
+      # web's type check reads the git-ignored next-env.d.ts and .next/types. This writes both
+      # in a second; without it they would have to come from a full build of apps/web.
+      - name: Generate Next's types (web)
+        run: cd apps/web && bunx next typegen
 
       - name: Run TypeScript check
         run: bun run typecheck

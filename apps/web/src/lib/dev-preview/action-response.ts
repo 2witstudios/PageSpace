@@ -6,6 +6,7 @@
 
 import { NextResponse } from 'next/server';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
+import { MACHINE_FUNDING_MESSAGES, isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 import type { DevPreviewHolderRef } from '@pagespace/lib/services/sandbox/preview/dev-preview-core';
 import type { DevPreviewUserAction, DevPreviewUserActionResult } from '@pagespace/lib/services/sandbox/preview/dev-preview-status';
 import type { PortProbeFailure } from '@pagespace/lib/services/sandbox/preview/port-probe';
@@ -17,6 +18,13 @@ export function describeProbeFailure(detail: PortProbeFailure): string {
     : detail === 'unparsable'
       ? 'The sandbox answered, but its port listing could not be read.'
       : 'The sandbox could not be asked which ports are listening.';
+}
+
+/** The answer to an action the code-execution gate refused. Credits are named: the person can do something about those. */
+export function wakeNotAllowed(detail: string, message: string): NextResponse {
+  return isMachineFundingRefusal(detail)
+    ? NextResponse.json({ error: MACHINE_FUNDING_MESSAGES[detail], reason: detail }, { status: 402 })
+    : NextResponse.json({ error: message, reason: detail }, { status: 403 });
 }
 
 export function respondToDevPreviewUserAction({
@@ -41,7 +49,7 @@ export function respondToDevPreviewUserAction({
   if (!result.ok) {
     if (result.reason === 'wake-not-allowed') {
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'dev_preview', resourceId, details: { route, ...audited, reason: 'wake_not_allowed', detail: result.detail }, riskScore: 0.5 });
-      return NextResponse.json({ error: 'This drive cannot run code right now, so the preview cannot be switched back on', reason: result.detail }, { status: 403 });
+      return wakeNotAllowed(result.detail, 'This drive cannot run code right now, so the preview cannot be switched back on');
     }
     // Neither of these is "there is nothing to switch", and answering 404
     // would tell the user their preview does not exist when it plainly does.

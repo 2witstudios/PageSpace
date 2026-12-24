@@ -1,5 +1,5 @@
 import { ASSISTANT_DEFAULT_UNAVAILABLE, ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE } from '@pagespace/lib/drive-envs/env-contract';
-import { SANDBOX_NO_CREDITS_MESSAGE } from '@pagespace/lib/billing/sandbox-eligibility';
+import { MACHINE_FUNDING_MESSAGES, isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 /**
  * Production wiring for the session + shell tool families.
  *
@@ -1471,7 +1471,7 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
         return {
           ok: false,
           error:
-            provisioned.detail === 'no_credits' ? SANDBOX_NO_CREDITS_MESSAGE
+            isMachineFundingRefusal(provisioned.detail) ? MACHINE_FUNDING_MESSAGES[provisioned.detail]
               : provisioned.reason === 'denied'
               ? 'You are not authorized to run a sandbox here.'
               : `Could not provision this session's sandbox (${provisioned.detail ?? provisioned.reason}).`,

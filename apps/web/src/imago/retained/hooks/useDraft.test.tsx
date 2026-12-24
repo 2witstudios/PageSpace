@@ -4,10 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { act, renderHook } from '@testing-library/react';
 
-const server = vi.hoisted(() => ({ pending: new Map<string, (value: string | null) => void>() }));
+const server = vi.hoisted(() => ({ pending: new Map<string, (value: string | null | undefined) => void>() }));
 vi.mock('@/lib/draft/draft.io', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/draft/draft.io')>()),
-  fetchDraft: vi.fn((key: string) => new Promise<string | null>((resolve) => server.pending.set(key, resolve))),
+  fetchDraft: vi.fn((key: string) => new Promise<string | null | undefined>((resolve) => server.pending.set(key, resolve))),
   saveDraft: vi.fn(async () => {}),
   deleteDraft: vi.fn(async () => {}),
 }));
@@ -26,7 +26,7 @@ const pageOf = (viewerId: string) => ({
 });
 const afterTheDebounce = () => new Promise((resolve) => setTimeout(resolve, 450));
 
-const answer = async (key: string, value: string | null) => {
+const answer = async (key: string, value: string | null | undefined) => {
   await act(async () => server.pending.get(key)?.(value));
 };
 
@@ -177,6 +177,53 @@ describe('useDraft, left behind before the session has named anyone', () => {
     act(() => result.current.setDraft('half a thought, and more'));
     await afterTheDebounce();
     expect(vi.mocked(saveDraft).mock.calls).toEqual([['ai:c1', 'half a thought, and more']]);
+  });
+});
+
+describe('useDraft, when their account cannot be read', () => {
+  beforeEach(() => {
+    localStorage.setItem('draft:ada:ai:c1', 'older, from here');
+    localStorage.setItem('draft:ada:unsent:ai:c1', '1');
+  });
+
+  it('keeps this browser’s unsent text and replaces nothing in the account', async () => {
+    const { result } = renderHook(() => useDraft('ai:c1'), pageOf('ada'));
+    await answer('ai:c1', undefined);
+    await afterTheDebounce();
+    expect(result.current.draft).toBe('older, from here');
+    expect(saveDraft).not.toHaveBeenCalled();
+    expect(deleteDraft).not.toHaveBeenCalled();
+    expect(localStorage.getItem('draft:ada:ai:c1')).toBe('older, from here');
+    expect(localStorage.getItem('draft:ada:unsent:ai:c1')).toBe('1');
+  });
+
+  it('leaves a newer draft there alone once it can be read', async () => {
+    const first = renderHook(() => useDraft('ai:c1'), pageOf('ada'));
+    await answer('ai:c1', undefined);
+    first.unmount();
+    renderHook(() => useDraft('ai:c1'), pageOf('ada'));
+    await answer('ai:c1', 'newer, from another device');
+    await afterTheDebounce();
+    expect(saveDraft).not.toHaveBeenCalled();
+    expect(deleteDraft).not.toHaveBeenCalled();
+  });
+
+  it('sends the unsent text once it reads that the account has none', async () => {
+    const first = renderHook(() => useDraft('ai:c1'), pageOf('ada'));
+    await answer('ai:c1', undefined);
+    first.unmount();
+    renderHook(() => useDraft('ai:c1'), pageOf('ada'));
+    await answer('ai:c1', null);
+    await afterTheDebounce();
+    expect(saveDraft).toHaveBeenCalledWith('ai:c1', 'older, from here');
+  });
+
+  it('does nothing with an answer that lands after another tab signed someone else in', async () => {
+    const { result } = renderHook(() => useDraft('ai:c1'), pageOf('ada'));
+    localStorage.setItem(LAST_USER_KEY, 'ben');
+    await answer('ai:c1', 'from Ben');
+    expect(result.current.draft).toBe('older, from here');
+    expect(localStorage.getItem('draft:ada:unsent:ai:c1')).toBe('1');
   });
 });
 

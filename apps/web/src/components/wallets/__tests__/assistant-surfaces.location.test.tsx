@@ -3,9 +3,9 @@
  * not for the drive in the address, and name nothing until it has answered.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
-const seen = vi.hoisted(() => ({ surface: vi.fn(), strip: vi.fn(), asked: vi.fn(), location: { driveId: null as string | null, isResolving: false } as import('@/hooks/useAssistantSpendDrive').AssistantSpendDrive }));
+const seen = vi.hoisted(() => ({ surface: vi.fn(), strip: vi.fn(), asked: vi.fn(), ask: vi.fn(), location: { driveId: null as string | null, isResolving: false } as import('@/hooks/useAssistantSpendDrive').AssistantSpendDrive }));
 vi.mock('@/hooks/useAssistantSpendDrive', () => ({ useAssistantSpendDrive: (place: unknown) => { seen.asked(place); return seen.location; } }));
 vi.mock('../SpendSurface', () => ({ SpendSurfaceProvider: ({ children, ...props }: { children: React.ReactNode }) => { seen.surface(props); return children; }, useSpendSurface: () => null }));
 vi.mock('../ComposerSpendStrip', () => ({ ComposerSpendStrip: (props: unknown) => { seen.strip(props); return null; } }));
@@ -17,7 +17,8 @@ vi.mock('@/lib/ai/shared', async (original) => ({ ...(await original<object>()),
 vi.mock('@/hooks/useHomeSignals', () => ({ useHomeSignals: () => ({ line: { greeting: 'Good morning.', lead: null, rest: [], icon: null, suggestions: [], leadHref: null }, isLoading: false, signInRequired: null }) }));
 vi.mock('@/components/ai/voice/realtime', () => ({ VoiceCallBarForConversation: () => null }));
 vi.mock('@/stores/useSocketStore', () => ({ useSocketStore: Object.assign((select: (state: unknown) => unknown) => select({ socket: null, connectionStatus: 'disconnected', connect: vi.fn() }), { getState: () => ({ socket: null, connect: vi.fn() }), subscribe: () => () => {} }) }));
-vi.mock('@/components/ai/chat/input', () => ({ ChatInput: () => null }));
+vi.mock('@/components/ai/btw/useSideQuestion', async (original) => ({ ...(await original<object>()), useSideQuestion: () => ({ state: null, ask: seen.ask, dismiss: vi.fn() }) }));
+vi.mock('@/components/ai/chat/input', () => ({ ChatInput: ({ value, onChange, onSideQuestion }: { value: string; onChange: (value: string) => void; onSideQuestion: () => void }) => <><input data-testid="input" value={value} onChange={(event) => onChange(event.target.value)} /><button data-testid="btw" onClick={onSideQuestion} /></> }));
 
 import { useDriveStore } from '@/hooks/useDrive';
 import SidebarChatTab from '@/components/layout/right-sidebar/ai-assistant/SidebarChatTab';
@@ -39,5 +40,13 @@ describe.each([['the sidebar', SidebarChatTab], ['the dashboard', GlobalAssistan
     expect(seen.asked).toHaveBeenLastCalledWith(expect.objectContaining({ routeType: 'drive', driveId: 'd-address' }));
     expect(seen.surface).toHaveBeenLastCalledWith({ conversationId: 'c1', driveId: location.driveId, isGlobal: true, isResolving: location.isResolving });
     expect(seen.strip).toHaveBeenLastCalledWith(expect.objectContaining({ ...location, conversationId: 'c1', isGlobal: true }));
+  });
+
+  it('should ask a side question from the place the person is', () => {
+    seen.location = { driveId: 'd-server', isResolving: false };
+    render(<Surface />);
+    fireEvent.change(screen.getByTestId('input'), { target: { value: '/btw why?' } });
+    fireEvent.click(screen.getByTestId('btw'));
+    expect(seen.ask).toHaveBeenCalledWith('why?', expect.objectContaining({ routeType: 'drive', driveId: 'd-address' }));
   });
 });

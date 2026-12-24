@@ -5,6 +5,7 @@ import { act, renderHook } from '@testing-library/react';
 const api = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), post: vi.fn(), del: vi.fn(), clearCSRFToken: vi.fn(), refreshAuthSession: vi.fn(), clearSessionCache: vi.fn() }));
 vi.mock('@/lib/auth/auth-fetch', () => api);
 
+import { useDocument } from '@/hooks/useDocument';
 import { useDraft } from '@/hooks/useDraft';
 import { useDraft as useRetainedDraft } from '@/imago/retained/hooks/useDraft';
 import { buildDraftKey } from '@/lib/draft/draft';
@@ -80,6 +81,22 @@ describe('what one person had not sent yet', () => {
     expect(localStorage.getItem('draft:ben:compose:channel:open')).toBeNull();
   });
 
+  it("should not take the new person's along when the older tab's session ends, and theirs is still saved", async () => {
+    vi.useFakeTimers();
+    api.fetchWithAuth.mockClear();
+    localStorage.setItem('draft:ben:compose:channel:c1', 'from Ben');
+    localStorage.setItem(LAST_USER_KEY, 'ben');
+    useAuthStore.getState().endSession();
+    expect(localStorage.getItem(LAST_USER_KEY)).toBe('ben');
+    expect(localStorage.getItem('draft:ben:compose:channel:c1')).toBe('from Ben');
+    signIn('ben');
+    const { result } = renderHook(() => useDraft('compose:channel:c1'));
+    act(() => result.current.setDraft('more from Ben'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    vi.useRealTimers();
+    expect(sent().map(([, init]) => JSON.parse(String(init?.body)))).toEqual([{ key: 'compose:channel:c1', content: 'more from Ben' }]);
+  });
+
   it('should be kept for the person the session names, when they typed before it did', async () => {
     vi.useFakeTimers();
     useAuthStore.setState({ user: null });
@@ -121,6 +138,43 @@ describe('what one person had not sent yet', () => {
     expect(save).not.toHaveBeenCalled();
     expect(useDocumentManagerStore.getState().documents.size).toBe(0);
     expect(useDirtyStore.getState().hasDirtyDocuments()).toBe(false);
+  });
+
+  it('should not send a classic document save once someone else is signed in, by another tab or behind a save still out', async () => {
+    const patches = () => api.fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(String(init?.body)).content);
+    useDocumentManagerStore.getState().upsertDocument('p2', 'stored', 'html', 1);
+    const { result } = renderHook(() => useDocument('p2'));
+    localStorage.setItem(LAST_USER_KEY, 'ben');
+    act(() => result.current.updateContent('zero'));
+    await act(async () => void (await result.current.forceSave()));
+    expect(patches()).toEqual([]);
+    expect(useDocumentManagerStore.getState().documents.get('p2')).toMatchObject({ content: 'zero', isDirty: true });
+
+    localStorage.setItem(LAST_USER_KEY, 'ada');
+    let release: (answer: unknown) => void = () => {};
+    api.fetchWithAuth.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const saves: Promise<unknown>[] = [];
+    for (const text of ['one', 'two']) {
+      act(() => result.current.updateContent(text));
+      act(() => void saves.push(result.current.forceSave()));
+    }
+    act(() => signIn('ben'));
+    release({ ok: true, json: async () => ({ contentRevision: 2 }) });
+    await act(async () => void (await Promise.allSettled(saves)));
+    expect(patches()).toEqual(['one']);
+  });
+
+  it.each(['the session ended', 'no session was named yet'])('should not send a classic document save when %s and another tab signed someone else in', async (state) => {
+    const patches = () => api.fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PATCH');
+    useDocumentManagerStore.getState().upsertDocument('p3', 'stored', 'html', 1);
+    const { result } = renderHook(() => useDocument('p3'));
+    act(() => result.current.updateContent('from Ada'));
+    act(() => useAuthStore.getState().endSession());
+    if (state === 'no session was named yet') act(() => useAuthStore.setState({ user: { id: 'ada', name: 'Ada', email: null } }));
+    localStorage.setItem(LAST_USER_KEY, 'ben');
+    await act(async () => void (await result.current.forceSave()));
+    expect(patches()).toEqual([]);
+    expect(useDocumentManagerStore.getState().documents.get('p3')).toMatchObject({ content: 'from Ada', isDirty: true });
   });
 
   it('should not leave the chosen agent and conversation in the cookies for the next person', () => {

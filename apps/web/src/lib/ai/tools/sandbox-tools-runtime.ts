@@ -56,6 +56,7 @@ import { gateSandboxToolCall } from '@pagespace/lib/services/sandbox/tool-gate';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
+import { isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 import { computeTierForDrive, isFreeHomeComputeEnabled, isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
 import { isHomeEnvOfDrive, resolveHomeEnvId, type HomeEnvRef } from '@pagespace/lib/services/drive-envs/home-env';
 import { createSandboxTools, type ListReachableEnvironments, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from './sandbox-tools';
@@ -291,7 +292,7 @@ export function buildRealSandboxRunDeps({
         const provisioned = await provisionSessionSandbox(row, actor);
         if (!provisioned.ok) {
           if (provisioned.reason === 'denied') {
-            if (provisioned.detail === 'no_credits') return { ok: false, reason: 'no_credits' };
+            if (isMachineFundingRefusal(provisioned.detail)) return { ok: false, reason: provisioned.detail };
             return provisioned.denial === 'not_authorized'
               ? { ok: false, reason: 'no_drive_access' }
               : { ok: false, reason: 'provision_failed', cause: provisioned.denial };
@@ -355,7 +356,7 @@ export function buildRealSandboxRunDeps({
         if (provisioned.reason === 'denied') {
           // `not_authorized` is the capability denial the runners already speak
           // (canRunCode's vocabulary); everything else is a provisioning fault.
-          if (provisioned.detail === 'no_credits') return { ok: false, reason: 'no_credits' };
+          if (isMachineFundingRefusal(provisioned.detail)) return { ok: false, reason: provisioned.detail };
           return provisioned.denial === 'not_authorized'
             ? { ok: false, reason: 'no_drive_access' }
             : { ok: false, reason: 'provision_failed', cause: provisioned.denial };

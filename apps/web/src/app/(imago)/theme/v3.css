@@ -255,6 +255,12 @@
   transition-duration: 250ms;
   transition-timing-function: cubic-bezier(0.38, 0.7, 0.125, 1);
 }
+/* What the lift moves takes its new padding at once: a rotation changes the inset under it, and the
+   lift, which measures that padding, would read the old one and stand the composer too high. */
+:root[data-keyboard-moving]
+  :is([data-phone-toolbar], [data-clears-home-indicator], [data-keyboard-foot]) {
+  transition-property: top, bottom, height, max-height, transform, translate;
+}
 /* The room a thread keeps at its end while its composer is lifted over the app's keyboard
    (keyboard-lift.ts sets --keyboard-room on the pane they share). A spacer after the last message
    is part of the thread's content, so what follows its end sees it grow and shrink; padding on the
@@ -278,8 +284,9 @@
 }
 :root:is([data-keyboard-over], [data-keyboard-moving]) [data-keyboard-foot] {
   position: relative;
-  /* Over the messages' own action bars (z-10) and the scroll-to-end button (z-20). */
-  z-index: 30;
+  /* Over the messages' own action bars (z-10) and the scroll-to-end button (z-20), under the
+     phone's "Open pages" sheet (z-30). */
+  z-index: 25;
   background-color: var(--background);
 }
 /* A layer fixed over the visible screen: from the visible top down to the on-screen keyboard. Fixed

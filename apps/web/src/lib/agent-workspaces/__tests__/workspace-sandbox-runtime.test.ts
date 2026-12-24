@@ -36,11 +36,19 @@ vi.mock('../agent-workspaces-runtime', () => ({
 vi.mock('@pagespace/lib/services/agent-workspaces/agent-workspace-tenant', () => ({
   canRunCodeForSession: (...args: unknown[]) => mockCanRunCodeForSession(...args),
 }));
-vi.mock('@pagespace/db/db', () => ({ db: { query: { users: { findFirst: vi.fn() } } } }));
-vi.mock('@pagespace/db/operators', () => ({ eq: vi.fn() }));
+const mockDrive = vi.fn();
+const mockUser = vi.fn();
+vi.mock('@pagespace/db/db', () => ({
+  db: { query: { users: { findFirst: (...args: unknown[]) => mockUser(...args) }, drives: { findFirst: (...args: unknown[]) => mockDrive(...args) } } },
+}));
+vi.mock('@pagespace/db/operators', () => ({ eq: (_column: unknown, value: unknown) => value }));
 vi.mock('@pagespace/db/schema/auth', () => ({ users: {} }));
+vi.mock('@pagespace/db/schema/core', () => ({ drives: {} }));
+vi.mock('@pagespace/lib/organizations/status', () => ({ isOrgLapsedForDrive: async () => false }));
+vi.mock('@pagespace/lib/services/drive-envs/home-env', () => ({ resolveHomeEnvId: async () => undefined }));
+vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({ getActorInfo: async () => ({ actorEmail: 'reader@example.com' }) }));
 
-const { resolveSessionSandboxHandle } = await import('../workspace-sandbox-runtime');
+const { resolveSessionActorContext, resolveSessionSandboxHandle } = await import('../workspace-sandbox-runtime');
 
 const REQUESTER = 'user-requester';
 const WORKSPACE = 'ses-1';
@@ -132,5 +140,32 @@ describe('resolveSessionSandboxHandle — the capability gate', () => {
 
     expect(await resolveSessionSandboxHandle(WORKSPACE, credentialActor(REQUESTER, null))).toEqual({ ok: false, reason: 'not_started' });
     expect(mockAttach).not.toHaveBeenCalled();
+  });
+});
+
+describe('resolveSessionActorContext: a read runs on the plan of whoever pays', () => {
+  const plans: Record<string, string> = { reader: 'free', 'drive-owner': 'pro', 'session-owner': 'pro' };
+  const place = { driveId: 'drive-1', envId: null, ownerId: 'session-owner' };
+  beforeEach(() => {
+    mockUser.mockImplementation(async ({ where }: { where: string }) => ({ subscriptionTier: plans[where] }));
+    mockDrive.mockResolvedValue({ ownerId: 'drive-owner', orgId: null });
+  });
+
+  it("given a Free reader in a Pro owner's drive, should use the owner's plan and still act as the reader", async () => {
+    expect(await resolveSessionActorContext('reader', place)).toMatchObject({ userId: 'reader', actorEmail: 'reader@example.com', tier: 'pro' });
+  });
+
+  it("given an organization's drive, should use the organization's plan", async () => {
+    mockDrive.mockResolvedValue({ ownerId: 'reader', orgId: 'org-1' });
+    expect((await resolveSessionActorContext('reader', place)).tier).toBe('business');
+  });
+
+  it("given no drive, should use the session owner's plan", async () => {
+    expect((await resolveSessionActorContext('reader', { ...place, driveId: null })).tier).toBe('pro');
+  });
+
+  it('given a drive that is gone, should use the plan that allows least', async () => {
+    mockDrive.mockResolvedValue(undefined);
+    expect((await resolveSessionActorContext('reader', place)).tier).toBe('free');
   });
 });

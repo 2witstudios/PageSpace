@@ -58,6 +58,7 @@ vi.mock('@/imago/retained/components/ai/chat/input', () => ({
     value,
     onChange,
     onSend,
+    onSideQuestion,
     disabled,
     placeholder,
     commandDriveId,
@@ -68,6 +69,7 @@ vi.mock('@/imago/retained/components/ai/chat/input', () => ({
     value: string;
     onChange: (v: string) => void;
     onSend: () => void;
+    onSideQuestion?: () => void;
     disabled?: boolean;
     placeholder?: string;
     commandDriveId?: string;
@@ -87,6 +89,7 @@ vi.mock('@/imago/retained/components/ai/chat/input', () => ({
         data-vision={hasVision}
         onChange={(e) => onChange(e.target.value)}
       />
+      <button data-testid="chat-side-question" onClick={onSideQuestion} />
       <button data-testid="chat-send" onClick={onSend}>
         Send
       </button>
@@ -103,6 +106,8 @@ const assistantChatState = vi.hoisted(() => ({
 }));
 
 // The drive the server counts for a message sent from here.
+const askSideQuestion = vi.hoisted(() => vi.fn());
+vi.mock('@/imago/retained/components/ai/btw/useSideQuestion', async (original) => ({ ...(await original<object>()), useSideQuestion: () => ({ state: null, ask: askSideQuestion, dismiss: vi.fn() }) }));
 const spendDrive = vi.hoisted(() => ({ current: { driveId: null, isResolving: false } as import('@/hooks/useAssistantSpendDrive').AssistantSpendDrive }));
 vi.mock('@/hooks/useAssistantSpendDrive', () => ({ useAssistantSpendDrive: () => spendDrive.current }));
 vi.mock('../useAssistantSessionChat', () => ({
@@ -625,6 +630,13 @@ describe('AssistantSessionChat, on who pays', () => {
     fireEvent.click(screen.getByTestId('composer-spend-retry'));
     expect(retry).toHaveBeenCalledOnce();
     expect(handleSend).not.toHaveBeenCalled();
+  });
+
+  it('should ask a side question from the place a typed message is sent from', () => {
+    send(false);
+    fireEvent.change(screen.getByTestId('chat-input'), { target: { value: '/btw why?' } });
+    fireEvent.click(screen.getByTestId('chat-side-question'));
+    expect(askSideQuestion).toHaveBeenLastCalledWith('why?', { routeType: 'drive', driveId: 'drive-from-pathname' });
   });
 
   it('should name the source and send once it is, with no drive as well', async () => {

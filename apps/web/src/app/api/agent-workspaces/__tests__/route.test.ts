@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { MACHINE_FUNDING_MESSAGES } from '@pagespace/lib/billing/machine-funding';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { ACCESS_LEVELS, ACCESS_LEVEL_LABELS } from '@pagespace/lib/env-bridge/access-level';
@@ -637,6 +638,13 @@ describe("POST /api/agent-workspaces — firstThing: 'shell'", () => {
     expect(body.error).toBe('Running the agent sandbox requires a Pro plan or above');
     expect(mockEndSession).toHaveBeenCalledWith('ses-new');
     expect(mockSpawnShell).not.toHaveBeenCalled();
+  });
+
+  it.each(['no_credits', 'org_wallet_paused'] as const)('given a start refused with %s, should answer 402 and name it', async (detail) => {
+    mockProvisionSessionSandbox.mockResolvedValue({ ok: false, reason: 'denied', denial: 'not_authorized', detail });
+    const response = await spawn({ driveId: 'drive-1', firstThing: 'shell' });
+    expect(response.status).toBe(402);
+    expect(await response.json()).toEqual({ error: MACHINE_FUNDING_MESSAGES[detail], code: detail });
   });
 
   // Codex review finding on PR #2284: spawned.session is the PRE-provision row, so

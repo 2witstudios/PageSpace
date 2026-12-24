@@ -127,6 +127,7 @@ vi.mock('@/stores/useSocketStore', () => ({
     selector({ socket: mockSocket, connectionStatus: 'connected' }),
 }));
 
+import { useAuthStore } from '@/stores/useAuthStore';
 import { ThreadPanel, type ThreadAuthor } from '../ThreadPanel';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { SWRConfig } from 'swr';
@@ -529,6 +530,19 @@ describe('ThreadPanel', () => {
       actual: 1,
       expected: 1,
     });
+  });
+
+  it.each([['its writer', 'u-self', 'failed reply'], ['someone else', 'u-next', '']])('given a failed POST and a page that shows %s, should leave the field with the right text', async (_who, shown, text) => {
+    const user = userEvent.setup();
+    postSpy.mockImplementationOnce(async () => {
+      useAuthStore.setState({ user: { id: shown, name: shown, email: null } });
+      throw new Error('offline');
+    });
+    renderPanel({ fetcher: vi.fn(async () => ({ messages: [], hasMore: false, nextCursor: null })) });
+    await waitFor(() => expect(screen.getByTestId('chat-textarea')).toBeInTheDocument());
+    await user.type(screen.getByTestId('chat-textarea'), 'failed reply{enter}');
+    await waitFor(() => expect(screen.queryAllByTestId('thread-reply')).toHaveLength(0));
+    expect(screen.getByTestId('chat-textarea')).toHaveValue(text);
   });
 
   it('given a DM thread send, should accept POST responses wrapped as { message }', async () => {

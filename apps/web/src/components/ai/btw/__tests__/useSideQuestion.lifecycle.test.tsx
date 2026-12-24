@@ -35,6 +35,19 @@ describe('useSideQuestion — conversation switch teardown', () => {
     vi.clearAllMocks();
   });
 
+  it('names the place it is asked from, and only then: moving elsewhere while it is answered changes nothing', async () => {
+    let answered: (value: unknown) => void = () => {};
+    fetchMock.mockImplementation(() => new Promise((resolve) => { answered = resolve; }));
+    const place = { routeType: 'drive', driveId: 'd1' } as const;
+    const { result, rerender } = renderHook(() => useSideQuestion('conv-1'));
+    act(() => { void result.current.ask('Why?', place); });
+    rerender();
+    await act(async () => answered(streamResponse(['Because.'])));
+    await waitFor(() => expect(result.current.state?.text).toBe('Because.'));
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ conversationId: 'conv-1', question: 'Why?', contextRef: place });
+  });
+
   it('clears a completed card when the conversation changes', async () => {
     fetchMock.mockResolvedValue(streamResponse(['partial answer']));
     const { result, rerender } = renderHook(

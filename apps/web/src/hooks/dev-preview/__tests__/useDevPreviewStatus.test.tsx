@@ -33,6 +33,7 @@ function preview(over: Partial<DevPreviewStatusDTO> = {}): DevPreviewStatusDTO {
     sandbox: 'attached',
     detection: 'watching',
     state: { status: 'none', message: 'nothing' },
+    closedMessage: null,
     slot: { known: false },
     openPath: '/o',
     canOpen: false,

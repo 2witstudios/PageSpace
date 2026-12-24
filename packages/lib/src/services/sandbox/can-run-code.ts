@@ -45,6 +45,7 @@ import { isFreeHomeComputeEnabled, resolveSandboxPayerTier, isSandboxAvailable }
 import type { SubscriptionTier } from '../../billing/subscription-tiers';
 import { payerForDrive, type LookupDriveBillingFacts } from '../../billing/sandbox-payer';
 import { computeChargeFor, type ComputeCharge } from '../../billing/compute-charge';
+import type { MachineFundingRefusal } from '../../billing/machine-funding';
 import type { OrgPolicies } from '../../organizations/policies-core';
 import { sandboxDecision } from '../../organizations/org-action-decisions';
 import type { AccessActor } from '../../permissions/access-actor';
@@ -53,7 +54,7 @@ export type CodeExecutionDenialReason =
   | 'kill_switch_off'
   | 'tier_ineligible'
   /** The payer has nothing left to spend, and this call would start or wake a machine. */
-  | 'no_credits'
+  | MachineFundingRefusal
   /** SEAT-9: the paying org is lapsed — it starts no sandbox until it reactivates (named apart from a plan that lacks sandboxes). */
   | 'org_lapsed'
   | 'no_drive_access'
@@ -88,8 +89,8 @@ export interface CanRunCodeDeps {
   isOrgLapsed?: (orgId: string) => Promise<boolean>;
   /** Is this env the drive's Home env? Asked only of a payer whose plan covers nothing else. Absent: no. */
   isHomeEnv?: (ref: HomeEnvRef) => Promise<boolean>;
-  /** Can whoever pays still fund a machine? Asked only under `startsMachine`, once everything else allows the run. Absent: no. */
-  canFundMachine?: (charge: ComputeCharge) => Promise<boolean>;
+  /** Why whoever pays cannot fund a machine, or null when they can. Asked only under `startsMachine`, once everything else allows the run. Absent: refused. */
+  machineFundingRefusal?: (charge: ComputeCharge) => Promise<MachineFundingRefusal | null>;
 }
 
 export interface CanRunCodeInput {
@@ -131,26 +132,30 @@ export function isCodeExecutionEnabled(): boolean {
 }
 
 /**
- * Could this charge's wallet open a metered machine window? A read: it holds nothing. An org charge asks the org's
+ * Why this charge's wallet cannot open a metered machine window, or null when it can. A read: it holds nothing. An org charge asks the org's
  * pool; a person's asks the credit gate's own rule, hold and reserve floor included.
  */
-export async function canFundMachine(charge: ComputeCharge): Promise<boolean> {
+export async function machineFundingRefusal(charge: ComputeCharge): Promise<MachineFundingRefusal | null> {
   const { isBillingEnabled } = await import('../../deployment-mode');
-  if (!isBillingEnabled()) return true;
-  const { hasSpendableComputeBalance, resolveComputeChargeTier } = await import('../../billing/compute-gate');
-  if (charge.kind === 'org') return hasSpendableComputeBalance(charge);
+  if (!isBillingEnabled()) return null;
+  if (charge.kind === 'org') return (await import('../../billing/credit-gate')).orgPoolRefusal(charge.orgId);
+  const { resolveComputeChargeTier } = await import('../../billing/compute-gate');
   const [{ readSpendableCents }, { evaluateGate }, { MACHINE_HOLD_ESTIMATE_CENTS, RESERVE_FLOOR_CENTS }] = await Promise.all([
     import('../../billing/credit-balance'),
     import('../../billing/credit-core'),
     import('../../billing/credit-pricing'),
   ]);
-  const spendable = await readSpendableCents(charge.userId, await resolveComputeChargeTier(charge));
-  return evaluateGate({
+  const { resolveOwnCreditsPayer } = await import('../../billing/agent-billing-owner');
+  // A claimed agent spends its owner's credits, as at the gate.
+  const payer = await resolveOwnCreditsPayer({ userId: charge.userId, tier: await resolveComputeChargeTier(charge) });
+  const spendable = await readSpendableCents(payer.payerId, payer.tier);
+  const { allowed } = evaluateGate({
     billingEnabled: true,
     balance: { monthlyCents: spendable, topupCents: 0 },
     estCostCents: MACHINE_HOLD_ESTIMATE_CENTS,
     reserveFloorCents: RESERVE_FLOOR_CENTS,
-  }).allowed;
+  });
+  return allowed ? null : 'no_credits';
 }
 
 // The real authz helpers pull in the database; import them lazily so callers
@@ -182,7 +187,7 @@ const defaultDeps: CanRunCodeDeps = {
     ),
   isCodeExecutionEnabled,
   isHomeEnv: (ref) => import('../drive-envs/home-env').then((m) => m.isHomeEnvOfDrive(ref)),
-  canFundMachine,
+  machineFundingRefusal,
   getDriveOrgPolicies: (driveId) =>
     import('../../organizations/policy-reader').then(async (m) => (await m.getDrivePolicies(driveId))?.policies ?? null),
 };
@@ -265,7 +270,8 @@ async function authorizeFunding(userId: string, driveId: string | undefined, dep
     if (!facts) return deny('no_credits');
     charge = computeChargeFor(payerForDrive(facts), userId);
   }
-  return (await deps.canFundMachine?.(charge)) ? { ok: true } : deny('no_credits');
+  const refusal = deps.machineFundingRefusal ? await deps.machineFundingRefusal(charge) : 'no_credits';
+  return refusal === null ? { ok: true } : deny(refusal);
 }
 
 /** POL-10: the org's cloud-sandbox switch, read live. */
