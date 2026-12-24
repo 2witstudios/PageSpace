@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import { ASK_USER_TOOL_NAME, askUserOutputSchema } from '@/lib/ai/tools/ask-user-tools';
 import { REQUEST_ENV_APPROVAL_TOOL_NAME, requestEnvApprovalOutputSchema } from './env-approval-tools';
+import { ENVIRONMENT_CHANGE_TOOL_NAMES } from '@pagespace/lib/drive-envs/environment-change-wire';
 
 /**
  * The client-side tools that PAUSE a turn awaiting a person: execute-less,
@@ -17,7 +18,7 @@ import { REQUEST_ENV_APPROVAL_TOOL_NAME, requestEnvApprovalOutputSchema } from '
  * happened elsewhere (the owner's authenticated click, server-signed and
  * machine-verified). Sharing the transport does not make them the same.
  */
-export const PAUSING_TOOL_NAMES = [ASK_USER_TOOL_NAME, REQUEST_ENV_APPROVAL_TOOL_NAME] as const;
+export const PAUSING_TOOL_NAMES = [ASK_USER_TOOL_NAME, REQUEST_ENV_APPROVAL_TOOL_NAME, ...ENVIRONMENT_CHANGE_TOOL_NAMES] as const;
 export type PausingToolName = (typeof PAUSING_TOOL_NAMES)[number];
 
 const PART_TYPES = new Set<string>(PAUSING_TOOL_NAMES.map((name) => `tool-${name}`));
@@ -35,7 +36,11 @@ export function isPausingToolName(name: string): name is PausingToolName {
   return (PAUSING_TOOL_NAMES as readonly string[]).includes(name);
 }
 
-/** The schema the SERVER validates a client-supplied result against before persisting it. */
+/**
+ * The schema the SERVER validates a client-supplied result against before persisting it.
+ * Null = no client result is accepted: an environment change's outcome is written by
+ * the server that made it (`lib/drive-envs/environment-changes.ts`).
+ */
 export function pausingToolOutputSchema(partType: string): z.ZodTypeAny | null {
   if (partType === pausingToolPartType(ASK_USER_TOOL_NAME)) return askUserOutputSchema;
   if (partType === pausingToolPartType(REQUEST_ENV_APPROVAL_TOOL_NAME)) return requestEnvApprovalOutputSchema;

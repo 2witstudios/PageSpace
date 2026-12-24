@@ -1107,7 +1107,7 @@ export async function ensureHomeEnvForOwner(
  * owner who has none yet — that heavier path belongs to sign-in, not to every
  * sandbox ensure.
  */
-async function findOrProvisionHomeDriveId(ownerId: string): Promise<string> {
+export async function findOrProvisionHomeDriveId(ownerId: string): Promise<string> {
   return (await getHomeDrive(ownerId))?.id ?? (await provisionHomeDriveIfNeeded(ownerId)).driveId;
 }
 

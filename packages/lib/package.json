@@ -53,6 +53,7 @@
     "./agent-workspaces/workspace-sprite-key": "./dist/agent-workspaces/workspace-sprite-key.js",
     "./agent-workspaces/plan-workspace-lifecycle": "./dist/agent-workspaces/plan-workspace-lifecycle.js",
     "./drive-envs/env-contract": "./dist/drive-envs/env-contract.js",
+    "./drive-envs/environment-change-wire": "./dist/drive-envs/environment-change-wire.js",
     "./drive-envs/plan-env-delete": "./dist/drive-envs/plan-env-delete.js",
     "./services/agent-identities": "./dist/services/agent-identities.js",
     "./services/agent-ownership": "./dist/services/agent-ownership.js",

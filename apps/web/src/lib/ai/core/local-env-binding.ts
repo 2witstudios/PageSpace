@@ -52,14 +52,25 @@ export async function resolveLocalEnvBindingForConversation(conversationId: stri
  * every transform and outside the tool catalog, when the conversation can ask
  * a local machine to execute an operation. Returns the tools to use and the
  * names the turn must pause on (ask_user always; the approval tool when injected).
+ *
+ * The person's own assistant is also offered the environment changes
+ * (`create_environment`), when its catalog holds `bash`: so never in read-only
+ * mode, nor where code execution is off or the plan has none. `injected` is about
+ * the approval tool alone.
  */
 export async function withEnvApprovalTool<T extends Record<string, unknown>>(
-  tools: T,
+  turnTools: T,
   conversationId: string | undefined,
   assistant?: { actor: AccessActor; toolCatalog: Record<string, unknown> },
 ): Promise<{ tools: T; pauseToolNames: string[]; injected: boolean; environmentPrompt: string }> {
   const { ASK_USER_TOOL_NAME } = await import('@/lib/ai/tools/ask-user-tools');
   const pauseToolNames = [ASK_USER_TOOL_NAME];
+  let tools = turnTools;
+  if (assistant && conversationId && assistant.toolCatalog.bash) {
+    const { environmentChangeTools } = await import('@/lib/ai/tools/environment-change-tools');
+    tools = { ...tools, ...environmentChangeTools } as T;
+    pauseToolNames.push(...Object.keys(environmentChangeTools));
+  }
   // The SESSION ENVIRONMENT block rides the same call (and the same gating:
   // no conversation id, no sandbox tools, no block), so both turns pick it up
   // without a second copy-pasted lookup.

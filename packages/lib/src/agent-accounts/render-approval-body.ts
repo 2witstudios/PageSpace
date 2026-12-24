@@ -35,11 +35,14 @@ const written = (character: string): string => {
   return code.length > 4 ? `\\u{${code}}` : `\\u${code.padStart(4, '0')}`;
 };
 
+/** Text on an approval card: characters that draw nothing, or turn the text around them, are written out. */
+export const writeOutUnseen = (text: string): string => text.replace(DECEPTIVE, written);
+
 const PLAIN_TYPE = /^[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,63}$/i;
 
 export function cutReadable(given: string, max: number): CutText {
   const scrubbed = scrubCredentialShapes(given);
-  const readable = scrubbed.text.replace(DECEPTIVE, written);
+  const readable = writeOutUnseen(scrubbed.text);
   // Never end on half a character.
   const end = /[\ud800-\udbff]/.test(readable[max - 1] ?? '') && readable.length > max ? max - 1 : max;
   const text = readable.slice(0, end);
