@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { GridViewportState } from '../core/grid-metrics';
+import type { GridViewportState } from '@/components/layout/middle-content/page-views/sheet/core/grid-metrics';
 
 const EMPTY_VIEWPORT: GridViewportState = {
   bodyLeft: 0,

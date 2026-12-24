@@ -11,7 +11,7 @@ import {
 import { cn } from '@/lib/utils';
 import type { SelectionState } from '@/components/layout/middle-content/page-views/sheet/core/selection';
 import type { SelectionStats } from '@/components/layout/middle-content/page-views/sheet/core/stats';
-import type { GridDensity } from '../core/grid-metrics';
+import type { GridDensity } from '@/components/layout/middle-content/page-views/sheet/core/grid-metrics';
 
 const DENSITY_LABELS: Record<GridDensity, string> = {
   compact: 'Compact',

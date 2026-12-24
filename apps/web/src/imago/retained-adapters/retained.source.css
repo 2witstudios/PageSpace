@@ -1231,6 +1231,7 @@ body.keyboard-open {
 @source "../../components/dev-preview/preview-frame.ts";
 @source "../../components/devices/RevokeAllDevicesDialog.tsx";
 @source "../../components/drives/DriveMark.tsx";
+@source "../../components/editors/use-editor-focus.ts";
 @source "../../components/integrations/DisconnectConfirmDialog.tsx";
 @source "../../components/integrations/IntegrationStatusBadge.tsx";
 @source "../../components/layout/left-sidebar/session-groups.ts";
@@ -1240,8 +1241,10 @@ body.keyboard-open {
 @source "../../components/layout/middle-content/page-views/file/viewers/GenericFileViewer.tsx";
 @source "../../components/layout/middle-content/page-views/file/viewers/ImageViewer.tsx";
 @source "../../components/layout/middle-content/page-views/file/viewers/VideoViewer.tsx";
+@source "../../components/layout/middle-content/page-views/sheet/components/SheetCell.tsx";
 @source "../../components/layout/middle-content/page-views/sheet/components/SheetColorPicker.tsx";
 @source "../../components/layout/middle-content/page-views/sheet/components/SheetConditionalPanel.tsx";
+@source "../../components/layout/middle-content/page-views/sheet/components/SheetGrid.tsx";
 @source "../../components/layout/middle-content/page-views/sheet/components/SheetMobileActionSheet.tsx";
 @source "../../components/layout/middle-content/page-views/sheet/components/SheetTabBar.tsx";
 @source "../../components/layout/middle-content/page-views/sheet/core/cell-ops.ts";
@@ -1251,12 +1254,15 @@ body.keyboard-open {
 @source "../../components/layout/middle-content/page-views/sheet/core/editing.ts";
 @source "../../components/layout/middle-content/page-views/sheet/core/find.ts";
 @source "../../components/layout/middle-content/page-views/sheet/core/format-commands.ts";
+@source "../../components/layout/middle-content/page-views/sheet/core/grid-metrics.ts";
 @source "../../components/layout/middle-content/page-views/sheet/core/layout.ts";
 @source "../../components/layout/middle-content/page-views/sheet/core/references.ts";
 @source "../../components/layout/middle-content/page-views/sheet/core/rule-presets.ts";
 @source "../../components/layout/middle-content/page-views/sheet/core/selection.ts";
 @source "../../components/layout/middle-content/page-views/sheet/core/stats.ts";
 @source "../../components/layout/middle-content/page-views/sheet/core/sync.ts";
+@source "../../components/layout/middle-content/page-views/sheet/core/text-layout.ts";
+@source "../../components/layout/middle-content/page-views/sheet/core/text-measure.ts";
 @source "../../components/layout/middle-content/page-views/sheet/core/touch.ts";
 @source "../../components/layout/middle-content/page-views/sheet/hooks/useAnnouncements.ts";
 @source "../../components/layout/middle-content/page-views/sheet/hooks/useExternalSheets.ts";
@@ -1271,6 +1277,7 @@ body.keyboard-open {
 @source "../../components/layout/middle-content/page-views/task-list/task-list-types.ts";
 @source "../../components/layout/middle-content/page-views/task-list/task-tree-core.ts";
 @source "../../components/layout/middle-content/page-views/task-list/to-dashboard-task.ts";
+@source "../../components/layout/middle-content/page-views/task-list/use-description-focus.ts";
 @source "../../components/layout/middle-content/page-views/task-list/useSelfTask.ts";
 @source "../../components/layout/middle-content/page-views/task-list/useTaskSubTasks.ts";
 @source "../../components/marks/Mark.tsx";
@@ -1334,12 +1341,14 @@ body.keyboard-open {
 @source "../../hooks/useAgentAccounts.ts";
 @source "../../hooks/useAppStateRecovery.ts";
 @source "../../hooks/useAppleProducts.ts";
+@source "../../hooks/useAssistantSpendDrive.ts";
 @source "../../hooks/useAttachmentUpload.ts";
 @source "../../hooks/useBreadcrumbs.ts";
 @source "../../hooks/useBreakpoint.ts";
 @source "../../hooks/useCSRFToken.ts";
 @source "../../hooks/useCapacitor.ts";
 @source "../../hooks/useChatPullToRefresh.ts";
+@source "../../hooks/useConversationSpend.ts";
 @source "../../hooks/useDebounce.ts";
 @source "../../hooks/useDeploymentCapability.ts";
 @source "../../hooks/useDeviceTier.ts";
@@ -1382,6 +1391,7 @@ body.keyboard-open {
 @source "../../lib/ai/core/stream-join-poll-fallback.ts";
 @source "../../lib/ai/realtime/call-chrome.ts";
 @source "../../lib/ai/realtime/chain-schedule.ts";
+@source "../../lib/ai/realtime/composer-switches.ts";
 @source "../../lib/ai/realtime/connect.ts";
 @source "../../lib/ai/realtime/message-source.ts";
 @source "../../lib/ai/realtime/session-state.ts";
@@ -1459,6 +1469,7 @@ body.keyboard-open {
 @source "../../lib/auth/session-end.ts";
 @source "../../lib/auth/step-up-ceremony.ts";
 @source "../../lib/auth/url-utils.ts";
+@source "../../lib/auth/writer.ts";
 @source "../../lib/avatars/avatar-api.ts";
 @source "../../lib/billing/billing-visibility.ts";
 @source "../../lib/billing/index.ts";
@@ -1475,8 +1486,11 @@ body.keyboard-open {
 @source "../../lib/deployment-mode.ts";
 @source "../../lib/desktop-auth.ts";
 @source "../../lib/documents/conflict-resolution.ts";
+@source "../../lib/documents/kept-text.ts";
+@source "../../lib/documents/offer-kept-text.ts";
 @source "../../lib/draft/draft.io.ts";
 @source "../../lib/draft/draft.ts";
+@source "../../lib/draft/left-drafts.ts";
 @source "../../lib/drives/drive-owner-choice.ts";
 @source "../../lib/editor/code-block/CodeBlockShikiExtension.ts";
 @source "../../lib/editor/code-block/LanguageSelector.tsx";
@@ -1583,6 +1597,7 @@ body.keyboard-open {
 @source "../../stores/useOrgReauthStore.ts";
 @source "../../stores/usePendingStreamsStore.ts";
 @source "../../stores/usePublishStatusStore.ts";
+@source "../../stores/useSocketStore.ts";
 @source "../../stores/useSpendContextStore.ts";
 @source "../../stores/useTabsStore.ts";
 @source "../../stores/useThreadInboxStore.ts";
