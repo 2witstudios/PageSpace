@@ -169,7 +169,11 @@ export function TaskListView({ driveId, pageId, viewerId, title: pageTitle, cloc
   const openSearch = () => {
     setSearchOpen(true);
     // The field mounts on this render; the caret goes in once it is there.
-    requestAnimationFrame(() => strip.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus());
+    requestAnimationFrame(() => {
+      const field = strip.current?.querySelector<HTMLInputElement>('input[type="search"]');
+      field?.focus();
+      field?.select();
+    });
   };
   // The filter is this screen's find. With no strip on screen (an error, no such list) there is none.
   useFindKey(() => {
