@@ -368,9 +368,19 @@ finding 1's workspace confinement.
    Unresolvable drives fail closed.
 
 Unchanged by the re-model: the conversation→session binding stays write-once and
-owner-only (the hijack surface stays closed); shells stay workspace-scoped
-(`spawn_shell` / `send_shell` / `read_shell` / `kill_shell` act only on the caller's
-own session's sandbox — a foreign shell reads as nonexistent).
+owner-only (the hijack surface stays closed); shells stay workspace-scoped: a shell
+row belongs to one workspace and runs on that workspace's machine.
+
+**Shells on a named environment.** `spawn_shell` takes the same optional
+`environmentId` as `bash`, resolved by the same `productionResolveEnvironmentTarget`
+and refused in the same words. A named environment never consults the conversation's
+own sandbox, so it works while that sandbox is unavailable. The shell lives in the
+caller's workspace on that environment (the one `bash` runs in), so its pane is there
+and not in the conversation's grid. `send_shell` / `read_shell` / `kill_shell` take the
+shellId alone; a shell outside the conversation's own workspace is addressable only
+when its workspace is the caller's own, active, and on an environment this
+conversation may reach at that moment. `list_sessions` lists exactly those, each with
+its environment. Any other shell reads as nonexistent.
 
 ## 3. The source-of-truth contract
 

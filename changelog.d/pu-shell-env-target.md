@@ -1,0 +1,1 @@
+- **Your assistant can open a shell on any environment it can reach.** Long jobs can now run in a terminal on a persistent environment or your own computer, even when the conversation's own sandbox is unavailable, and the assistant can see which environment each of its shells runs in.

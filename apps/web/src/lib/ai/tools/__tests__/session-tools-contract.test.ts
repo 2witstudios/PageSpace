@@ -75,6 +75,10 @@ function makeDeps(over: Partial<SessionToolsDeps> = {}): SessionToolsDeps {
     dispatch: vi.fn(async () => ({ ok: true as const, waited: false as const })),
     readTranscript: vi.fn(async () => []),
     killWorker: vi.fn(async () => ({ ok: true as const, spriteTornDown: false })),
+    resolveShellEnvironment: vi.fn(async () => ({ ok: false as const, refusal: { success: false as const, error: 'unreachable' } })),
+    ensureEnvironmentWorkspace: vi.fn(async () => ({ ok: false as const, error: 'unreachable' })),
+    findShellEnvironment: vi.fn(async () => null),
+    listEnvironmentShells: vi.fn(async () => []),
     ensureOwnSessionSandbox: vi.fn(async () => ({ ok: true as const })),
     spawnShell: vi.fn(async () => ({ ok: true as const, shell: SHELL, panes: PANES })),
     findShell: vi.fn(async () => ({ shellId: SHELL.shellId, workspaceId: WORKSPACE_ID, name: SHELL.name })),
@@ -116,7 +120,7 @@ describe('list_sessions description: "List the workspaces you can reach, and the
     const here = {
       sandbox: 'running' as const,
       workers: [{ sessionId: 'conv-worker', name: 'w', agent: null, isCaller: false }],
-      shells: [{ shellId: SHELL.shellId, name: SHELL.name, createdAt: SHELL.createdAt }],
+      shells: [{ shellId: SHELL.shellId, name: SHELL.name, createdAt: SHELL.createdAt, environment: { id: CALLER_CONVERSATION, label: 'own' } }],
     };
     const elsewhere = {
       workspaceId: 'ws-far',

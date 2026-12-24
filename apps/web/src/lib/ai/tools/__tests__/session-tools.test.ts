@@ -63,6 +63,10 @@ function makeDeps(over: Partial<SessionToolsDeps> = {}): SessionToolsDeps {
     dispatch: vi.fn(async () => ({ ok: true as const, waited: false as const })),
     readTranscript: vi.fn(async () => []),
     killWorker: vi.fn(async () => ({ ok: true as const, spriteTornDown: true })),
+    resolveShellEnvironment: vi.fn(async () => ({ ok: false as const, refusal: { success: false as const, error: 'unreachable' } })),
+    ensureEnvironmentWorkspace: vi.fn(async () => ({ ok: false as const, error: 'unreachable' })),
+    findShellEnvironment: vi.fn(async () => null),
+    listEnvironmentShells: vi.fn(async () => []),
     ensureOwnSessionSandbox: vi.fn(async () => ({ ok: true as const })),
     spawnShell: vi.fn(async () => ({ ok: true as const, shell: SHELL, panes: PANES })),
     findShell: vi.fn(async () => ({ shellId: SHELL.shellId, workspaceId: WORKSPACE_ID, name: SHELL.name })),
@@ -138,7 +142,7 @@ describe('list_sessions', () => {
         { sessionId: 'conv-worker-1', name: 'w', agent: { agentId: CALLER_AGENT, title: 'Agent' }, isCaller: false },
         { sessionId: CALLER_CONVERSATION, name: 'me', agent: null, isCaller: true },
       ],
-      shells: [{ shellId: SHELL.shellId, name: SHELL.name, createdAt: SHELL.createdAt }],
+      shells: [{ shellId: SHELL.shellId, name: SHELL.name, createdAt: SHELL.createdAt, environment: { id: CALLER_CONVERSATION, label: 'own' } }],
     };
     const deps = makeDeps({ listWorkspaceWorkers: vi.fn(async () => listing) });
     const tools = createSessionTools(deps);
