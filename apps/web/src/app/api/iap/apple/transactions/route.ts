@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
       config: { bundleId: config.bundleId, allowSandbox: config.allowSandbox, sandboxMaxFundings: config.sandboxMaxFundings, sandboxAllowlist: config.sandboxAllowlist },
     });
 
-    if (result.agentPurchase) alertAgentPurchase({ userId, transactionId: decoded.transactionId });
+    if (result.agentPurchase) alertAgentPurchase(result.agentPurchase, { userId, transactionId: decoded.transactionId });
     const reply = transactionReply(result);
     auditRequest(request, {
       eventType: 'data.write',

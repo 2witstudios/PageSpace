@@ -109,12 +109,18 @@ describe('POST /api/iap/apple/transactions', () => {
   });
 
   it('given a purchase Apple took from an AI agent, still applies it and alerts people', async () => {
-    mocks.applyAppleTransaction.mockResolvedValue({ result: 'applied', kind: 'consumable', subscriptionTier: 'free', agentPurchase: true });
+    mocks.applyAppleTransaction.mockResolvedValue({ result: 'applied', kind: 'consumable', subscriptionTier: 'free', agentPurchase: 'item_opened' });
     expect((await postTransaction(req('/api/iap/apple/transactions', { signedTransaction: JWS }))).status).toBe(200);
     expect(mocks.captureMessage).toHaveBeenCalledTimes(1);
     mocks.applyAppleTransaction.mockResolvedValue({ result: 'applied', kind: 'consumable', subscriptionTier: 'free' });
     await postTransaction(req('/api/iap/apple/transactions', { signedTransaction: JWS }));
     expect(mocks.captureMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('given the Support item could not be opened, still accepts the purchase and says so in the alert, with the transaction id', async () => {
+    mocks.applyAppleTransaction.mockResolvedValue({ result: 'applied', kind: 'consumable', subscriptionTier: 'free', agentPurchase: 'item_failed' });
+    expect((await postTransaction(req('/api/iap/apple/transactions', { signedTransaction: JWS }))).status).toBe(200);
+    expect(mocks.captureMessage).toHaveBeenCalledWith(expect.stringContaining('could not be opened'), expect.objectContaining({ extra: { userId: 'user_1', transactionId: '2000000000000001' } }));
   });
 
   it('answers 422 with the reason for a refusal, and does not refresh anything', async () => {
@@ -170,7 +176,7 @@ describe('POST /api/iap/apple/notifications', () => {
 
   it('given a renewal Apple took from an AI agent, acks it and alerts people', async () => {
     mocks.verifyNotification.mockResolvedValue({ notificationUUID: 'n-agent', type: 'DID_RENEW', subtype: null, transaction: { transactionId: '2000000000000009' } });
-    mocks.applyAppleNotification.mockResolvedValue({ result: 'applied', kind: 'subscription', subscriptionTier: 'pro', userId: 'agent_1', agentPurchase: true });
+    mocks.applyAppleNotification.mockResolvedValue({ result: 'applied', kind: 'subscription', subscriptionTier: 'pro', userId: 'agent_1', agentPurchase: 'item_opened' });
     expect((await postNotification(req('/api/iap/apple/notifications', { signedPayload: JWS }))).status).toBe(200);
     expect(mocks.captureMessage).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ level: 'error', extra: { transactionId: '2000000000000009' } }));
   });

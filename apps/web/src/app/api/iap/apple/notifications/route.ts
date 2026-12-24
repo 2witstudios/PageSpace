@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
       config: { bundleId: config.bundleId, allowSandbox: config.allowSandbox, sandboxMaxFundings: config.sandboxMaxFundings, sandboxAllowlist: config.sandboxAllowlist },
     });
 
-    if ('agentPurchase' in result && result.agentPurchase) alertAgentPurchase({ transactionId: notification.transaction?.transactionId });
+    if ('agentPurchase' in result && result.agentPurchase) alertAgentPurchase(result.agentPurchase, { transactionId: notification.transaction?.transactionId });
     // An unresolved buyer is retried (notificationReply answers 503): record why, but leave
     // it unprocessed so the redelivery applies it instead of being acked as a duplicate.
     const retry = result.result === 'refused' && result.reason === 'unknown_user';

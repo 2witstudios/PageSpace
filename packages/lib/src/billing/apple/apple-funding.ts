@@ -41,7 +41,7 @@ import type { SubscriptionTier } from '../subscription-tiers';
 import { ENTITLED_SUBSCRIPTION_STATUSES, deriveTierFromSubscriptions, type PriceTierResolver } from '../subscription-tier-sync';
 import { appleProduct } from './apple-products';
 import { accountTokenForUser, userIdForAccountToken } from './apple-account';
-import { agentPurchaseNeedsPerson, openAgentPurchaseItem } from './apple-agent-purchase';
+import { reportAgentPurchase, type AgentPurchaseReport } from './apple-agent-purchase';
 import {
   allocateClawback,
   appleSubscriptionStatus,
@@ -63,6 +63,8 @@ import {
 import { appleEntitledTier } from './apple-entitlement';
 import type { VerifiedNotification, VerifiedRenewalInfo } from './apple-verify';
 
+export type { AgentPurchaseReport };
+
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export interface AppleApplyConfig {
@@ -79,13 +81,13 @@ export type AppleApplyResult =
       result: 'applied' | 'duplicate';
       kind: 'subscription' | 'consumable' | 'revoked';
       subscriptionTier: SubscriptionTier;
-      agentPurchase?: true;
+      agentPurchase?: AgentPurchaseReport;
     }
   | {
       result: 'refused';
       reason: RefuseReason | 'not_billing' | 'owned_by_another_user' | 'unknown_user';
-      /** An AI agent was charged, and this call opened the Support item about it (apple-agent-purchase). */
-      agentPurchase?: true;
+      /** An AI agent made this purchase and people must hear of it (apple-agent-purchase). */
+      agentPurchase?: AgentPurchaseReport;
     };
 
 export interface ApplyAppleTransactionInput {
@@ -415,10 +417,11 @@ export async function applyAppleTransaction(input: ApplyAppleTransactionInput): 
       // subscription; a notification can never assign one to anybody.
       claimable: !fromNotification && !owned,
     });
-    const agentPurchase = user.accountType === 'agent' && agentPurchaseNeedsPerson(facts, plan) && await openAgentPurchaseItem(tx, userId, facts, plan)
-      ? { agentPurchase: true as const }
-      : {};
-    if (plan.kind === 'refuse') return { result: 'refused', reason: plan.reason, ...agentPurchase };
+    const agentReport = async (credited: boolean): Promise<{ agentPurchase?: AgentPurchaseReport }> => {
+      const report = user.accountType === 'agent' ? await reportAgentPurchase(tx, { agentId: userId, facts, plan, credited }) : null;
+      return report === null ? {} : { agentPurchase: report };
+    };
+    if (plan.kind === 'refuse') return { result: 'refused', reason: plan.reason, ...(await agentReport(false)) };
 
     const product = appleProduct(facts.productId);
     const productKind = product?.kind === 'subscription' ? 'subscription' : 'consumable';
@@ -526,7 +529,7 @@ export async function applyAppleTransaction(input: ApplyAppleTransactionInput): 
 
     const subscriptionTier = await writeMergedTier(tx, userId, input.priceTier, now, user.subscriptionTier);
     const kind = plan.kind === 'revoke_subscription' || plan.kind === 'revoke_consumable' ? 'revoked' : productKind;
-    return { result: applied || recorded.isNew ? 'applied' : 'duplicate', kind, subscriptionTier, ...agentPurchase };
+    return { result: applied || recorded.isNew ? 'applied' : 'duplicate', kind, subscriptionTier, ...(revokedAfter === null ? await agentReport(funded) : {}) };
   });
 }
 

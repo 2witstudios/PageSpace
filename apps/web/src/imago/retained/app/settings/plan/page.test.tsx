@@ -561,6 +561,27 @@ describe('PlanPage (/account/plan)', () => {
     });
   });
 
+  test('in a browser, an AI agent is offered no upgrade and no promo code', async () => {
+    const offers = async (agent: boolean) => {
+      state.agent = agent;
+      state.tier = 'free';
+      respondWithTier('free');
+      await renderPlan();
+      const shown = [
+        screen.queryAllByRole('button', { name: 'Upgrade to Pro' }).length > 0,
+        screen.queryByRole('group', { name: 'Promo code' }) !== null,
+      ];
+      cleanup();
+      return shown;
+    };
+    assert({
+      given: 'a person, then an agent, on the free plan',
+      should: 'sell Pro to the person only',
+      actual: [await offers(false), await offers(true)],
+      expected: [[true, true], [false, false]],
+    });
+  });
+
   test('on the Apple channel, an AI agent is offered no subscription but can restore and cancel one', async () => {
     state.channel = 'apple';
     state.agent = true;

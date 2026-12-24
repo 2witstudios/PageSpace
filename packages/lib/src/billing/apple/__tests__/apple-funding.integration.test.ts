@@ -7,7 +7,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from
 import { randomUUID } from 'crypto';
 import { createId } from '@paralleldrive/cuid2';
 import { db, pool } from '@pagespace/db/db';
-import { and, eq, inArray, like } from '@pagespace/db/operators';
+import { and, eq, inArray, like, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { creditLedger } from '@pagespace/db/schema/credits';
 import { wallets, personalRootWalletOf } from '@pagespace/db/schema/wallets';
@@ -727,7 +727,7 @@ describe('an AI agent account', () => {
         config,
       });
 
-      expect(first).toMatchObject({ result: 'applied', agentPurchase: true });
+      expect(first).toMatchObject({ result: 'applied', agentPurchase: 'item_opened' });
       expect(again).not.toHaveProperty('agentPurchase');
       expect(notified).not.toHaveProperty('agentPurchase');
       expect((await root(agent.id)).topupRemainingCents).toBeGreaterThan(0);
@@ -735,6 +735,8 @@ describe('an AI agent account', () => {
       expect(items).toHaveLength(1);
       expect(items[0].resolvedAt).toBeNull();
       expect(items[0].message).toContain(decoded.transactionId);
+      expect(items[0].message).toContain('Price: 11.99 USD');
+      expect(items[0].message).toContain('was credited');
     }
     const owners = (await supportItems()).map((item) => /Owner: (.*)/.exec(item.message)?.[1]);
     expect(owners.sort()).toEqual([owner.id, 'not claimed'].sort());
@@ -751,15 +753,52 @@ describe('an AI agent account', () => {
       priceTier,
       config,
     });
-    expect(result).toMatchObject({ result: 'applied', userId: agent.id, agentPurchase: true });
+    expect(result).toMatchObject({ result: 'applied', userId: agent.id, agentPurchase: 'item_opened' });
     expect(await supportItems()).toHaveLength(2);
   });
 
   it('a purchase that cannot be applied still reaches a person', async () => {
     const agent = await newAgent(null);
     const decoded = packTxn(agent.token, 100, { ...real, productId: 'ai.pagespace.ios.credits.retired' });
-    expect(await applyAppleTransaction({ userId: agent.id, decoded, source: 'device', priceTier, config })).toEqual({ result: 'refused', reason: 'unknown_product', agentPurchase: true });
+    expect(await applyAppleTransaction({ userId: agent.id, decoded, source: 'device', priceTier, config })).toEqual({ result: 'refused', reason: 'unknown_product', agentPurchase: 'item_opened' });
     expect((await supportItems())[0].message).toContain('could not be applied');
+  });
+
+  it('a credit pack that names no buyer, posted by an agent, reaches a person', async () => {
+    const agent = await newAgent(null);
+    const decoded = { ...packTxn(agent.token, 100, real), appAccountToken: undefined };
+    expect(await applyAppleTransaction({ userId: agent.id, decoded, source: 'device', priceTier, config })).toEqual({ result: 'refused', reason: 'account_mismatch', agentPurchase: 'item_opened' });
+  });
+
+  it('a free period says it added no credit', async () => {
+    const agent = await newAgent(null);
+    const decoded = subscriptionTxn(agent.token, { ...real, originalTransactionId: nextTxnId(), price: 0 });
+    await applyAppleTransaction({ userId: agent.id, decoded, source: 'device', priceTier, config });
+    const [item] = await supportItems();
+    expect(item.message).toContain('Price: 0.00 USD');
+    expect(item.message).toContain('added no credit');
+  });
+
+  it('when the Support item cannot be written the purchase still commits, once, and a later delivery opens the item', async () => {
+    const agent = await newAgent(null);
+    const decoded = packTxn(agent.token, 100, real);
+    const input = { userId: agent.id, decoded, source: 'device' as const, priceTier, config };
+    // The database itself refuses this agent's item: a failed statement aborts a transaction unless a savepoint holds it.
+    const check = sql.identifier(`refuse_item_${txnPrefix}`);
+    await db.execute(sql`ALTER TABLE contact_submissions ADD CONSTRAINT ${check} CHECK (id <> ${sql.raw(`'app-store-agent-${decoded.transactionId}'`)}) NOT VALID`);
+    try {
+      expect(await applyAppleTransaction(input)).toMatchObject({ result: 'applied', agentPurchase: 'item_failed' });
+    } finally {
+      await db.execute(sql`ALTER TABLE contact_submissions DROP CONSTRAINT ${check}`);
+    }
+    const credited = (await root(agent.id)).topupRemainingCents;
+    expect(credited).toBeGreaterThan(0);
+    expect(await db.select().from(appStoreTransactions).where(eq(appStoreTransactions.transactionId, String(decoded.transactionId)))).toHaveLength(1);
+    expect(await supportItems()).toHaveLength(0);
+
+    expect(await applyAppleTransaction(input)).toMatchObject({ result: 'duplicate', agentPurchase: 'item_opened' });
+    expect((await root(agent.id)).topupRemainingCents).toBe(credited);
+    expect((await supportItems())[0].message).toContain('was credited');
   });
 
   it('opens nothing for a refund, a Sandbox purchase, somebody else’s purchase, or a person’s', async () => {

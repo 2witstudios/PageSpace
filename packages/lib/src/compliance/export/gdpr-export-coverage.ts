@@ -550,7 +550,7 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
   email_notification_log:
     'Delivery ledger for transactional email (send/bounce/complaint outcomes). The CONTENT of every such message is exported under the notifications category; this table is the transport outcome, held for deliverability and abuse handling.',
   contact_submissions:
-    'Submissions to the public contact form, which accepts an arbitrary email address with no authenticated account behind it — there is no reliable link to a user id, so a row cannot be attributed to the subject without guessing.',
+    'Submissions to the public contact form, which accepts an arbitrary email address with no authenticated account behind it — there is no reliable link to a user id, so a row cannot be attributed to the subject without guessing. The exception is the item opened when Apple takes a purchase from an AI agent account (billing/apple/apple-agent-purchase): it holds the agent\'s and owner\'s ids and Apple\'s transaction id, no name or address, and repeats the purchase already exported from app_store_transactions. It is kept as the record of a refund decision; once an account is erased its id resolves to nobody.',
   billing_epochs:
     'Deployment-wide instants a billing rule went live (0323; e.g. when organization compute billing began, so accrual from before it is forgiven). One row per rule, keyed by a fixed name and a timestamp — it references no user, org, drive or wallet and holds no personal data, so there is nothing in it to attribute to a subject.',
   feedback_submissions:
