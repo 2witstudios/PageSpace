@@ -8,13 +8,12 @@ export type KeyboardFrameBox = { readonly top: number; readonly height: number }
  * The phone frame's box while the on-screen keyboard covers the layout viewport, or null when it
  * should just fill 100dvh.
  *
- * iOS Safari, Chrome without `interactive-widget=resizes-content`, and the Capacitor iOS app never
- * shrink the layout viewport (nor 100dvh) for the keyboard. The browsers shrink the visual viewport,
- * and may pan it down inside the layout one (offsetTop); the app shrinks neither, so its box is cut
- * to the keyboard the plugin reports (keyboard-viewport.ts). A frame left at 100dvh therefore runs
- * on under the keyboard with its composer at the bottom. Sized to the visible box and moved to
- * where it was panned, the frame ends at the keyboard, so every screen's foot (a composer, the end
- * of a scroll) sits on top of it.
+ * iOS Safari and Chrome without `interactive-widget=resizes-content` never shrink the layout
+ * viewport (nor 100dvh) for the keyboard: only the visual viewport shrinks, and the browser may pan
+ * it down inside the layout one (offsetTop). A frame left at 100dvh therefore runs on under the
+ * keyboard with its composer at the bottom. Sized to the visual viewport and moved to where it was
+ * panned, the frame ends at the keyboard, so every screen's foot (a composer, the end of a scroll)
+ * sits on top of it. The Capacitor iOS app shrinks neither, and its frame stays (keyboard-lift.ts).
  *
  * A pinch zoom also shrinks the visual viewport, but it is not a keyboard: zoomed, the frame stays.
  */

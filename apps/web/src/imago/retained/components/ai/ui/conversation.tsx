@@ -8,38 +8,6 @@ import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
 import { WorkspaceReadingPosition } from './use-workspace-reading-position';
 
-/**
- * A reader at the end of the thread stays there when its box changes height: the keyboard opening,
- * the composer growing. StickToBottom follows only its content's size, never its own, and its
- * isAtBottom is no guide: a thread getting taller clamps the scroll, which it takes for scrolling up.
- */
-export const HoldEnd = () => {
-  const { scrollRef } = useStickToBottomContext();
-  useEffect(() => {
-    const scroller = scrollRef.current;
-    if (!scroller || typeof ResizeObserver === 'undefined') return;
-    const isAtEnd = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 4;
-    let height = scroller.clientHeight;
-    let atEnd = isAtEnd();
-    const scrolled = () => {
-      // A scroll the resize itself caused says nothing about the reader.
-      if (scroller.clientHeight === height) atEnd = isAtEnd();
-    };
-    const observer = new ResizeObserver(() => {
-      height = scroller.clientHeight;
-      if (atEnd) scroller.scrollTop = scroller.scrollHeight;
-      else atEnd = isAtEnd();
-    });
-    observer.observe(scroller);
-    scroller.addEventListener('scroll', scrolled, { passive: true });
-    return () => {
-      observer.disconnect();
-      scroller.removeEventListener('scroll', scrolled);
-    };
-  }, [scrollRef]);
-  return null;
-};
-
 export type ConversationProps = ComponentProps<typeof StickToBottom> & { readingConversationId?: string };
 
 export const Conversation = ({ className, children, readingConversationId, ...props }: ConversationProps) => (
@@ -58,13 +26,12 @@ export const Conversation = ({ className, children, readingConversationId, ...pr
     role="log"
     {...props}
   >
-    {(context) => (
+    {readingConversationId ? (context) => (
       <>
-        <HoldEnd />
-        {readingConversationId && <WorkspaceReadingPosition key={readingConversationId} />}
+        <WorkspaceReadingPosition key={readingConversationId} />
         {typeof children === 'function' ? children(context) : children}
       </>
-    )}
+    ) : children}
   </StickToBottom>
 );
 

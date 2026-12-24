@@ -28,7 +28,8 @@ const keepEditorFocus = (event: MouseEvent<HTMLDivElement>): void => {
 
 /**
  * Tracks whether the page is being edited (focus in its editor, on the toolbar, or in a toolbar
- * menu) and how far the on-screen keyboard covers the bottom (keyboard-viewport.ts).
+ * menu) and how far the on-screen keyboard shrinks visualViewport from the bottom. In the iOS app it
+ * never does: there the dock is lifted over the keyboard (keyboard-lift.ts).
  */
 function useToolbarDock(enabled: boolean) {
   const ref = useRef<HTMLDivElement>(null);
@@ -60,8 +61,8 @@ function useToolbarDock(enabled: boolean) {
   useLayoutEffect(() => {
     if (!enabled || !editing) return;
     const measure = () => {
-      const { layoutHeight, viewport } = readKeyboardViewport();
-      setInset(keyboardInset(layoutHeight, viewport));
+      const { layoutHeight, browserViewport } = readKeyboardViewport();
+      setInset(keyboardInset(layoutHeight, browserViewport));
     };
     const unfollow = followKeyboardViewport(measure);
     measure();

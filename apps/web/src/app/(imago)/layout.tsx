@@ -40,7 +40,8 @@ export const metadata: Metadata = {
 // page. iOS focus zoom is avoided instead by 16px text fields on touch screens (globals.css).
 // interactive-widget=resizes-content lets the on-screen keyboard shrink the layout viewport, so
 // 100dvh ends at the keyboard in Chrome and Firefox on Android. iOS ignores it: there the
-// shell follows visualViewport in Safari and the keyboard plugin in the app (useKeyboardFrame).
+// shell follows visualViewport in Safari (useKeyboardFrame), and the app lifts what is typed in
+// over the keyboard its plugin reports (keyboard-lift.ts).
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,

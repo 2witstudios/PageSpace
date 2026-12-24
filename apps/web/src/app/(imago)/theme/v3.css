@@ -225,34 +225,25 @@
   :where([data-keyboard]) & {
     padding-bottom: 0;
   }
-  /* The inset goes as the keyboard comes, not before it: dropped at once, the composer dipped first. */
-  :where(:root[data-keyboard-moving]) & {
-    transition: padding-bottom 250ms cubic-bezier(0.38, 0.7, 0.125, 1);
-  }
 }
 /* A retained surface (a thread reply, a sheet's footer) pads by its own --safe-bottom-offset, which
    classic zeroes only under body.keyboard-open. Imago reads the keyboard itself (keyboard-viewport.ts)
    and marks the root data-keyboard instead (useKeyboardFrame): the keyboard covers the home indicator,
    so the offset would only leave a gap above it. Every .retained-ui defines its own copy, so the
-   override names it. */
-:root[data-keyboard] .retained-ui {
+   override names it. In the iOS app the keyboard lies over the frame, whose composers are lifted past
+   their inset (keyboard-lift.ts), so only what is outside the frame (a sheet, a dialog) drops it. */
+:root[data-keyboard] .retained-ui,
+:root[data-keyboard-over] .retained-ui:not([data-tier] *) {
   --safe-bottom-offset: 0px;
 }
-/* The iOS app says where its keyboard will end as it starts to move, so what ends at the keyboard
-   (the frame, a sheet or dialog, the formatting dock, and the room a composer leaves for the
-   home indicator) slides with it on iOS's own curve. Marked only while it moves: a rotation or
-   a resized window still lands at once. Safari reports its keyboard once it has stopped, so nothing
-   is marked there. `transform` is the phone drawer's own slide: it is a dialog too, and opening it
-   closes the keyboard. */
+/* The iOS app says where its keyboard will end as it starts to move, so what rises with it (a
+   composer, the formatting dock) and what ends at it (a sheet or dialog) slide with it on iOS's own
+   curve. Marked only while it moves: a rotation or a resized window still lands at once. Safari
+   reports its keyboard once it has stopped, so nothing is marked there. `transform` is the phone
+   drawer's own slide: it is a dialog too, and opening it closes the keyboard. */
 :root[data-keyboard-moving]
-  :is(
-    [data-tier],
-    [role='dialog'],
-    [data-phone-toolbar],
-    [data-clears-home-indicator],
-    [data-slides-with-keyboard]
-  ) {
-  transition-property: top, bottom, height, max-height, padding-bottom, transform;
+  :is([role='dialog'], [data-phone-toolbar], [data-clears-home-indicator], [data-keyboard-foot]) {
+  transition-property: top, bottom, height, max-height, padding-bottom, transform, translate;
   transition-duration: 250ms;
   transition-timing-function: cubic-bezier(0.38, 0.7, 0.125, 1);
 }

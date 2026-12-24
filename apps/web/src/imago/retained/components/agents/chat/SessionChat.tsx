@@ -374,7 +374,7 @@ export function SessionChatView({
         )}
       </div>
 
-      {!floats && <div className={cn('shrink-0 space-y-1.5 border-t border-border p-2', column)}>{composer}</div>}
+      {!floats && <div data-keyboard-foot="" className={cn('shrink-0 space-y-1.5 border-t border-border p-2', column)}>{composer}</div>}
 
       {/* Only the console path renders this itself — ChatMessagesArea (page
           context) already owns its own UndoAiChangesDialog internally. */}

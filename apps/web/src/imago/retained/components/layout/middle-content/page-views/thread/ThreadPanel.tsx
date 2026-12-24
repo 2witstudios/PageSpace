@@ -931,9 +931,9 @@ export function ThreadPanel({
         </div>
       </div>
 
-      {/* Composer. Its room for the home indicator slides with the app's keyboard (v3.css). */}
+      {/* Composer. In the app it rises with the keyboard (keyboard-lift.ts). */}
       <div
-        data-slides-with-keyboard=""
+        data-keyboard-foot=""
         className="border-t border-border p-3"
         style={{
           // Imago's frame ends at the on-screen keyboard (the shell's keyboard frame), so the

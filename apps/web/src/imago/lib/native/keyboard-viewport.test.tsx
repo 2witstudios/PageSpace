@@ -27,6 +27,8 @@ const plugin = (name: string, keyboardHeight?: number) =>
   });
 const viewportChanged = () => act(() => viewport.listeners.forEach((listener) => listener()));
 const rootVar = (name: string) => document.documentElement.style.getPropertyValue(name);
+/** The height the root gives overlays while a keyboard is up; '' with none. */
+const visibleHeight = () => rootVar('--visual-viewport-height');
 
 beforeEach(() => {
   setSize(phone.width, phone.height);
@@ -98,6 +100,7 @@ describe('the keyboard in the iOS app', () => {
       rootVar('--keyboard-inset'),
       rootVar('--visual-viewport-height'),
       document.documentElement.hasAttribute('data-keyboard'),
+      document.documentElement.hasAttribute('data-keyboard-over'),
     ];
     const before = read();
     plugin('keyboardWillShow', 345);
@@ -106,44 +109,28 @@ describe('the keyboard in the iOS app', () => {
     plugin('keyboardWillHide');
     assert({
       given: 'keyboardWillShow at 345px and keyboardWillHide, with visualViewport still at 956px',
-      should: 'size the frame, the keyboard state, the pickers’ visible screen and the overlays’ root values to the 611px left, then let go',
+      should: 'leave the frame alone, fit the keyboard state, the pickers’ visible screen and the overlays’ root values to the 611px left, then let go',
       actual: { before, open, after: read() },
       expected: {
-        before: [null, false, 0, 956, '', '', false],
-        open: [{ top: 0, height: 611 }, true, 345, 611, '345px', '611px', true],
-        after: [null, false, 0, 956, '', '', false],
+        before: [null, false, 0, 956, '', '', false, false],
+        open: [null, true, 345, 611, '345px', '611px', false, true],
+        after: [null, false, 0, 956, '', '', false, false],
       },
-    });
-  });
-
-  test('the frame and the root’s marks in one paint', () => {
-    inApp('ios');
-    const { result } = renderHook(() => useKeyboardFrame());
-    // Fired outside act, as the native bridge does: whatever React puts off has not happened yet.
-    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
-    window.dispatchEvent(Object.assign(new Event('keyboardWillShow'), { keyboardHeight: 345 }));
-    const actual = [document.documentElement.hasAttribute('data-keyboard'), result.current];
-    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    assert({
-      given: 'the keyboard starting to open',
-      should: 'have resized the frame by the time the event returns, as the root’s marks are',
-      actual,
-      expected: [true, { top: 0, height: 611 }],
     });
   });
 
   test('the keyboard changes height', () => {
     inApp('ios');
-    const { result } = renderHook(() => useKeyboardFrame());
+    renderHook(() => useKeyboardFrame());
     const heights = [345, 301, 345].map((height) => {
       plugin('keyboardWillShow', height);
-      return result.current?.height;
+      return visibleHeight();
     });
     assert({
       given: 'the suggestions bar going and coming back while the keyboard is up',
       should: 'follow each height',
       actual: heights,
-      expected: [611, 655, 611],
+      expected: ['611px', '655px', '611px'],
     });
   });
 
@@ -155,28 +142,28 @@ describe('the keyboard in the iOS app', () => {
     viewportChanged();
     assert({
       given: 'a WebKit that also takes the 345px keyboard off visualViewport',
-      should: 'count the keyboard once',
-      actual: result.current,
-      expected: { top: 0, height: 611 },
+      should: 'fit the frame as a browser does, and count the keyboard once',
+      actual: [result.current, visibleHeight()],
+      expected: [{ top: 0, height: 611 }, '611px'],
     });
   });
 
   test('rotation', () => {
     inApp('ios');
-    const { result } = renderHook(() => useKeyboardFrame());
+    renderHook(() => useKeyboardFrame());
     plugin('keyboardWillShow', 345);
     setSize(phone.height, phone.width);
     viewportChanged();
     plugin('keyboardWillShow', 219);
-    const landscape = result.current;
+    const landscape = visibleHeight();
     plugin('keyboardWillHide');
     setSize(phone.width, phone.height);
     viewportChanged();
     assert({
       given: 'the phone turned on its side with the keyboard up, then the keyboard dismissed and the phone turned back',
       should: 'fit the 221px left in landscape, then fill the screen',
-      actual: [landscape, result.current],
-      expected: [{ top: 0, height: 221 }, null],
+      actual: [landscape, visibleHeight()],
+      expected: ['221px', ''],
     });
   });
 
@@ -184,13 +171,13 @@ describe('the keyboard in the iOS app', () => {
     inApp('ios');
     vi.stubGlobal('screen', { width: 1024, height: 1366 });
     setSize(1024, 1366);
-    const { result } = renderHook(() => useKeyboardFrame());
+    renderHook(() => useKeyboardFrame());
     plugin('keyboardWillShow', 399);
     setSize(1366, 1024);
     viewportChanged();
     plugin('keyboardWillShow', 399);
     plugin('keyboardDidShow', 498);
-    const full = result.current;
+    const full = visibleHeight();
     // Split View: the plugin works out how much of this window is covered; the screen's height is not that.
     setSize(678, 900);
     viewportChanged();
@@ -199,40 +186,40 @@ describe('the keyboard in the iOS app', () => {
     assert({
       given: 'the iPad plugin’s cached keyboardWillShow height after a rotation, then the app in a smaller window',
       should: 'take keyboardDidShow’s true height when the app fills the screen, and keep the window’s own when it does not',
-      actual: [full, result.current],
-      expected: [{ top: 0, height: 526 }, { top: 0, height: 520 }],
+      actual: [full, visibleHeight()],
+      expected: ['526px', '520px'],
     });
   });
 
   test('back from the background', () => {
     inApp('ios');
-    const { result } = renderHook(() => useKeyboardFrame());
+    renderHook(() => useKeyboardFrame());
     const field = document.body.appendChild(document.createElement('textarea'));
     field.focus();
     plugin('keyboardWillShow', 345);
     act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    const typing = result.current;
+    const typing = visibleHeight();
     field.blur();
     act(() => void document.dispatchEvent(new Event('visibilitychange')));
     assert({
       given: 'the app coming back with its field still focused, then with no field focused and no keyboardWillHide heard',
       should: 'keep the keyboard for the first and drop it for the second',
-      actual: [typing, result.current],
-      expected: [{ top: 0, height: 611 }, null],
+      actual: [typing, visibleHeight()],
+      expected: ['611px', ''],
     });
   });
 
   test('a late keyboardDidShow', () => {
     inApp('ios');
-    const { result } = renderHook(() => useKeyboardFrame());
+    renderHook(() => useKeyboardFrame());
     plugin('keyboardWillShow', 345);
     plugin('keyboardWillHide');
     plugin('keyboardDidShow', 345);
     assert({
       given: 'a keyboard dismissed before it finished opening',
       should: 'stay closed',
-      actual: result.current,
-      expected: null,
+      actual: visibleHeight(),
+      expected: '',
     });
   });
 
@@ -252,36 +239,6 @@ describe('the keyboard in the iOS app', () => {
       should: 'mark the root only while the keyboard moves',
       actual: [still, sliding, settled, moving()],
       expected: [false, true, false, false],
-    });
-  });
-
-  test('a caret under the keyboard', () => {
-    vi.useFakeTimers();
-    inApp('ios');
-    renderHook(() => useKeyboardFrame());
-    /** A field in a scroller that ends at the keyboard, its foot at `bottom`. */
-    const reveal = (bottom: number, height = 40, monaco = false) => {
-      const box = document.body.appendChild(document.createElement('div'));
-      box.style.overflowY = 'auto';
-      Object.defineProperty(box, 'scrollHeight', { value: 3000 });
-      Object.defineProperty(box, 'clientHeight', { value: 511 });
-      box.getBoundingClientRect = () => new DOMRect(0, 100, 440, 511);
-      const holder = box.appendChild(document.createElement('div'));
-      if (monaco) holder.className = 'monaco-editor';
-      const field = holder.appendChild(document.createElement('textarea'));
-      field.getBoundingClientRect = () => new DOMRect(0, bottom - height, 440, height);
-      field.focus();
-      plugin('keyboardWillShow', 345);
-      act(() => void vi.advanceTimersByTime(KEYBOARD_MOVE_MS));
-      plugin('keyboardWillHide');
-      act(() => void vi.advanceTimersByTime(KEYBOARD_MOVE_MS));
-      return box.scrollTop;
-    };
-    assert({
-      given: 'the keyboard’s top at 611px, and a field ending at 800px, at 300px, one 660px tall, and one of Monaco’s',
-      should: 'scroll the first 72px clear of it, leave the second, stop at the third’s top, and leave Monaco to itself',
-      actual: [reveal(800), reveal(300), reveal(800, 660), reveal(800, 40, true)],
-      expected: [261, 0, 40, 0],
     });
   });
 
