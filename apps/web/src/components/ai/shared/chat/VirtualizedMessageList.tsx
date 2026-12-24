@@ -1,4 +1,4 @@
-import React, { useRef, useCallback, useEffect, useLayoutEffect, useImperativeHandle, forwardRef, memo } from 'react';
+import React, { useRef, useState, useCallback, useEffect, useLayoutEffect, useImperativeHandle, forwardRef, memo } from 'react';
 import { useVirtualizer, VirtualItem } from '@tanstack/react-virtual';
 import { UIMessage } from 'ai';
 import { computeScrollAnchorAdjustment } from '@/lib/ai/streams/computeScrollAnchorAdjustment';
@@ -72,6 +72,16 @@ const VirtualizedMessageListInner = forwardRef<VirtualizedMessageListRef, Virtua
       overscan,
       gap,
     });
+
+    // The virtualizer looks for its scroll element in a layout effect, and only when this renders.
+    // On a mount that brings the scroller too (messages already loaded, as on a slow connection),
+    // this child's layout effects run before that ancestor's ref is attached: it finds none, draws
+    // no rows, and this memo'd list may never render again, which left the chat blank. Setting
+    // state here renders once more, before paint, with the ref attached.
+    const [, setAttached] = useState(false);
+    useLayoutEffect(() => {
+      if (!scrollRef.current) setAttached(true);
+    }, [scrollRef]);
 
     useImperativeHandle(ref, () => ({
       scrollToIndex: (index, options) => {
