@@ -6,7 +6,7 @@
  * fail the authentication itself.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 vi.mock('@pagespace/lib/auth/oauth-utils', () => ({
   verifyOAuthIdToken: vi.fn(),
@@ -83,6 +83,7 @@ vi.mock('@pagespace/lib/onboarding/home-drive', () => ({
 import { POST } from '../route';
 import { verifyOAuthIdToken, createOrLinkOAuthUser } from '@pagespace/lib/auth/oauth-utils';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 
 const mockUser = {
   id: 'user-123',
@@ -158,5 +159,52 @@ describe('POST /api/auth/mobile/oauth/google/exchange — Home drive provisionin
 
     expect(res.status).toBe(403);
     expect(provisionHomeDriveIfNeeded).not.toHaveBeenCalled();
+  });
+
+  describe('azp observability (no behaviour change)', () => {
+    const origClientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    beforeEach(() => {
+      process.env.GOOGLE_OAUTH_CLIENT_ID = 'web-client-id';
+    });
+    afterEach(() => {
+      if (origClientId === undefined) delete process.env.GOOGLE_OAUTH_CLIENT_ID;
+      else process.env.GOOGLE_OAUTH_CLIENT_ID = origClientId;
+    });
+
+    it('logs the azp category and platform (a web-client token logs "web")', async () => {
+      vi.mocked(verifyOAuthIdToken).mockResolvedValue({
+        success: true,
+        userInfo: {
+          providerId: 'google-sub-1',
+          email: 'mobile@example.com',
+          emailVerified: true,
+          name: 'Mobile User',
+          picture: undefined,
+          provider: 'google' as never,
+        },
+        authorizedParty: 'web-client-id',
+      } as never);
+
+      const res = await POST(makeRequest());
+
+      expect(res.status).toBe(200);
+      expect(loggers.auth.info).toHaveBeenCalledWith('oauth.google.native.azp', {
+        endpoint: 'mobile-oauth-google-exchange',
+        platform: 'ios',
+        azpCategory: 'web',
+      });
+    });
+
+    it('logs azpCategory "missing" when the verification result carries no azp', async () => {
+      // Default mock has no authorizedParty.
+      const res = await POST(makeRequest());
+
+      expect(res.status).toBe(200);
+      expect(loggers.auth.info).toHaveBeenCalledWith('oauth.google.native.azp', {
+        endpoint: 'mobile-oauth-google-exchange',
+        platform: 'ios',
+        azpCategory: 'missing',
+      });
+    });
   });
 });

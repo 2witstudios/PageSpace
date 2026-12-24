@@ -76,6 +76,8 @@ export interface OAuthVerificationResult {
   error?: string;
   /** The verified token's `aud` — the client it was issued to (Apple: bundle id or Services ID) */
   audience?: string;
+  /** The verified token's `azp` — the client that actually requested it (Google) */
+  authorizedParty?: string;
   /** The verified token's `nonce` claim, when the provider echoed one (Apple web flow) */
   nonce?: string;
 }
