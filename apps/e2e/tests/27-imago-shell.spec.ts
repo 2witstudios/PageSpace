@@ -546,11 +546,19 @@ test.describe('signed in', () => {
 
   test('on a phone a sidebar tap moves the middle to that list, at its place, and Back undoes it', async ({ page }, testInfo) => {
     const pages: string[] = [];
-    for (let at = 0; at < 40; at += 1) pages.push((await factories.createPage(homeDriveId, { title: `Phone trip ${String(at).padStart(2, '0')}` })).id);
+    for (let at = 0; at < 40; at += 1) pages.push((await factories.createPage(homeDriveId, { title: `Phone trip ${String(at).padStart(2, '0')}`, position: 100 + at })).id);
     const channel = await factories.createPage(homeDriveId, { title: 'phone-trip', type: 'CHANNEL' });
+    const problems: string[] = [];
+    page.on('console', (message) => { if (message.type() === 'error') problems.push(message.text().slice(-2500)); });
+    page.on('pageerror', (error) => problems.push(String(error).slice(0, 600)));
+    // Opening a page records the view, and Recent is asked for again.
+    const recentHas = (id: string) => page.waitForResponse(async (response) =>
+      new URL(response.url()).pathname === '/api/user/recents' && (await response.text().catch(() => '')).includes(id));
     await page.setViewportSize({ width: 390, height: 844 });
+    const firstSeen = recentHas(pages[0]);
     await page.goto(imagoPath(homeDriveId, `files/${pages[0]}`));
     await hydrated(page);
+    await firstSeen;
     const drawer = page.getByRole('dialog', { name: 'Sidebar' });
     const opener = page.locator('main, [role="main"]').getByRole('button', { name: /^Open sidebar/ });
     const go = async (section: RegExp) => {
@@ -560,12 +568,17 @@ test.describe('signed in', () => {
     };
     const shot = async (name: string) => testInfo.attach(name, { body: await page.screenshot(), contentType: 'image/png' });
 
-    await opener.click();
-    await expect(drawer).toBeVisible();
-    await shot('390 sidebar over a page');
-    await page.keyboard.press('Escape');
+    // One tap to the section's list, one to the channel; Back undoes the last tap.
+    await go(/^Messages/);
+    await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'messages')));
+    const channelSeen = recentHas(channel.id);
+    await listPane(page).getByRole('link', { name: /phone-trip/ }).first().click();
+    await page.waitForURL(pathnameIs(imagoPath(homeDriveId, `messages/${channel.id}`)));
+    await channelSeen;
+    await page.goBack();
+    await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'messages')));
 
-    // One tap: the section's list is the screen, and focus is on its Open sidebar.
+    // The section's list is the screen, and focus is on its Open sidebar.
     await go(/^Pages/);
     await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'files')));
     await expect(listPane(page)).toHaveAttribute('data-placement', 'screen');
@@ -576,17 +589,8 @@ test.describe('signed in', () => {
     await body.evaluate((node) => { node.scrollTop = 600; });
     await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBe(600);
 
+    // Another section, then Back: the list is where it was left.
     await go(/^Messages/);
-    await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'messages')));
-    // Opening it records the view, and Recent is asked for again.
-    const listed = page.waitForResponse(async (response) =>
-      new URL(response.url()).pathname === '/api/user/recents' && (await response.text().catch(() => '')).includes(channel.id));
-    await listPane(page).getByRole('link', { name: /phone-trip/ }).first().click();
-    await listed;
-    await page.waitForURL(pathnameIs(imagoPath(homeDriveId, `messages/${channel.id}`)));
-
-    // Back undoes the last tap, and the one before it.
-    await page.goBack();
     await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'messages')));
     await page.goBack();
     await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'files')));
@@ -626,6 +630,7 @@ test.describe('signed in', () => {
     await hydrated(page);
     await opener.click();
     await expect(drawer).toBeVisible();
+    await testInfo.attach('problems', { body: problems.join('\n---\n'), contentType: 'text/plain' });
   });
 
   for (const width of [800, 1100, 1440]) {
