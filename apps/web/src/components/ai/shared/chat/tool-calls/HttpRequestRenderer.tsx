@@ -3,7 +3,7 @@
 import React, { memo, useState } from 'react';
 import { KeyRound, ShieldCheck, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { post } from '@/lib/auth/auth-fetch';
+import { ApiRequestError, post } from '@/lib/auth/auth-fetch';
 import { runWebauthnStepUp } from '@/lib/auth/step-up-ceremony';
 import { cn } from '@/lib/utils';
 
@@ -48,19 +48,29 @@ type HttpRequestRendererProps = {
 /** The approval card: a person approves THIS exact request (its digest) once, from their own session. */
 export function AccountApprovalCard({ approval }: { readonly approval: NonNullable<HttpRequestToolOutput['approval']> }) {
   const [state, setState] = useState<'idle' | 'sending' | 'approved' | 'failed'>('idle');
+  const [problem, setProblem] = useState('');
   const { subject } = approval;
+  const fail = (sentence: string) => {
+    setProblem(sentence);
+    setState('failed');
+  };
   const approve = async () => {
     setState('sending');
-    try {
-      const body: Record<string, string> = { accountId: approval.accountId, requestDigest: approval.requestDigest };
-      if (approval.stepUp) {
+    const body: Record<string, string> = { accountId: approval.accountId, requestDigest: approval.requestDigest };
+    if (approval.stepUp) {
+      try {
         // Passkey only here: a magic link would leave this chat, and the request must be repeated anyway.
         body.stepUpToken = await runWebauthnStepUp({ action: 'agent_account_approve', accountId: approval.accountId, requestDigest: approval.requestDigest });
+      } catch {
+        return fail('Could not confirm it is you (a passkey is needed for this one).');
       }
+    }
+    try {
       await post('/api/agent-accounts/approvals', body);
       setState('approved');
-    } catch {
-      setState('failed');
+    } catch (error) {
+      // 404: the server's one answer for an account that is gone and one this person may not use.
+      fail(error instanceof ApiRequestError && error.status === 404 ? 'Not approved: you can’t use this account, or it no longer exists.' : 'Could not record the approval. Nothing was approved.');
     }
   };
   return (
@@ -121,7 +131,7 @@ export function AccountApprovalCard({ approval }: { readonly approval: NonNullab
           <Button size="sm" onClick={approve} disabled={state === 'sending'}>
             Approve once
           </Button>
-          {state === 'failed' && <span className="text-xs text-destructive">{approval.stepUp ? 'Could not confirm it is you (a passkey is needed for this one).' : 'Could not record the approval.'}</span>}
+          {state === 'failed' && <span className="text-xs text-destructive">{problem}</span>}
         </div>
       )}
     </div>

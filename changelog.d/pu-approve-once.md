@@ -1,0 +1,2 @@
+- **"Approve once" means once.** Approving the same request again while the first approval is still open no longer adds a second one, so an agent can't run the command or send the email twice. An approval given without a passkey never counts where a passkey is needed.
+- **Clearer results from an agent's scripts.** A saved tool that failed shows a red Failed card again, and a command shows what it printed or its error above the approvals it is waiting for. If an approval can't be saved, the card says why instead of always asking for a passkey.

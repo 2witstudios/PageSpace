@@ -30,6 +30,11 @@ interface RichContentRendererProps {
    * of values with no way to tell which row is which.
    */
   preserveLineNumbers?: boolean;
+  /**
+   * Show the content exactly as it is, never as markdown or HTML. For what a script printed: it can print
+   * anything, and an approval card may sit right below it.
+   */
+  plainText?: boolean;
 }
 
 /** Shared prose styles for rendered content */
@@ -69,12 +74,15 @@ export const RichContentRenderer: React.FC<RichContentRendererProps> = memo(func
   isMarkdown = false,
   maxHeight = 300,
   className,
-  preserveLineNumbers = false
+  preserveLineNumbers = false,
+  plainText = false
 }) {
   const { navigateToPage } = usePageNavigation();
 
   // Process content: strip line numbers and convert markdown if needed
   const { processedHtml, hasHtmlContent } = useMemo(() => {
+    if (plainText) return { processedHtml: content, hasHtmlContent: false };
+
     // Strip line numbers if present
     const rawContent = preserveLineNumbers ? content : stripLineNumbers(content);
 
@@ -95,7 +103,7 @@ export const RichContentRenderer: React.FC<RichContentRendererProps> = memo(func
     const sanitized = hasHtml ? sanitizeHtmlAllowlist(html) : html;
 
     return { processedHtml: sanitized, hasHtmlContent: hasHtml };
-  }, [content, isMarkdown, preserveLineNumbers]);
+  }, [content, isMarkdown, preserveLineNumbers, plainText]);
 
   const handleNavigate = () => {
     if (pageId) {
@@ -144,7 +152,7 @@ export const RichContentRenderer: React.FC<RichContentRendererProps> = memo(func
         ) : (
           // Plain text content - render as preformatted text
           <div className={PROSE_STYLES}>
-            <pre className="whitespace-pre-wrap font-sans text-sm m-0">{processedHtml}</pre>
+            <pre className={cn("whitespace-pre-wrap text-sm m-0", plainText ? "break-words font-mono" : "font-sans")}>{processedHtml}</pre>
           </div>
         )}
       </div>
