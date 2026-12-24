@@ -937,7 +937,7 @@ async function resolveWorkerPlacement(input: {
     if (name) {
       name = name.slice(0, MAX_SESSION_NAME_LENGTH);
     } else {
-      const baseLabel = agentPageId !== null ? (agentTitleForLabel || 'Agent') : 'Global Assistant';
+      const baseLabel = agentPageId !== null ? (agentTitleForLabel || 'Agent') : 'Imago';
       const existingNames = await listSessions({ ownerId })
         .then((sessions) => sessions.map((session) => session.name))
         .catch((error) => {

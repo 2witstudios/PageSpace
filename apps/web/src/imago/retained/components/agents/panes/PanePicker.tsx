@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useRef, useState, type Ref } from 'react';
 import { Loader2, Search, TerminalSquare } from 'lucide-react';
 import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
+import { useImagoPageId } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { AgentOrb } from '@/imago/ui/metal/agent-orb/agent-orb';
 import useSWR from 'swr';
 import { PageType } from '@pagespace/lib/utils/enums';
@@ -153,6 +154,9 @@ export default function PanePicker({
   onPickPage,
 }: PanePickerProps) {
   const firstRef = useRef<HTMLButtonElement>(null);
+  const imagoPageId = useImagoPageId();
+  // A list holding Imago's own page (Home's, or every drive's) already offers Imago.
+  const offersAssistant = canPickAssistant && !agents.some((agent) => agent.id === imagoPageId);
 
   useEffect(() => {
     if (autoFocus) firstRef.current?.focus();
@@ -184,7 +188,7 @@ export default function PanePicker({
           testId="pick-shell"
         />
 
-        {canPickAssistant && (
+        {offersAssistant && (
           <Button
             variant="ghost"
             size="sm"
@@ -193,7 +197,7 @@ export default function PanePicker({
             data-testid="pick-global-assistant"
           >
             <ImagoOrb size="glyph" className="size-4 shrink-0" />
-            Global Assistant
+            Imago
           </Button>
         )}
       </div>

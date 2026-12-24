@@ -61,7 +61,7 @@ export function decideRelayAdmission(input: RelayAdmissionInput): RelayAdmission
 export const RELAY_ADMISSION_MESSAGES: Readonly<Record<RelayAdmissionRefusal, string>> = {
   relay_accounts_unavailable: 'This agent cannot use accounts here (no http_request in this conversation), so nothing ran. Run the command without accounts.',
   relay_shared_sandbox:
-    'Scripts can use accounts only in a sandbox no one else can run code in, and other people can use this one, so nothing ran. Make the calls with http_request, or run the script from your own global assistant.',
+    'Scripts can use accounts only in a sandbox no one else can run code in, and other people can use this one, so nothing ran. Make the calls with http_request, or run the script from your own Imago chat.',
   relay_unsupported_substrate: 'Scripts cannot use accounts on this machine yet (cloud sandboxes only), so nothing ran. Make the calls with http_request.',
   relay_bad_declaration: `Name between 1 and ${RELAY_MAX_DECLARED_ACCOUNTS} account ids in accounts (list_accounts shows them).`,
 };

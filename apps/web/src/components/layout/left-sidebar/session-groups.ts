@@ -37,7 +37,7 @@ function byDisplayName<T>(a: DriveGroup<T>, b: DriveGroup<T>): number {
 
 export function buildSessionGroups<T extends { driveId: string | null }>(
   sessions: T[],
-  { assistant, drives }: { assistant: boolean; drives: readonly RosterDrive[] },
+  { assistant, drives, assistantName = 'Global Assistant' }: { assistant: boolean; drives: readonly RosterDrive[]; assistantName?: string },
 ): DriveGroup<T>[] {
   const sessionsByDrive = new Map<string, T[]>();
   for (const session of sessions) {
@@ -66,7 +66,7 @@ export function buildSessionGroups<T extends { driveId: string | null }>(
       ? [
           {
             driveId: ASSISTANT_GROUP_KEY,
-            driveName: 'Global Assistant',
+            driveName: assistantName,
             sessions: sessionsByDrive.get(ASSISTANT_GROUP_KEY) ?? [],
           },
         ]

@@ -431,9 +431,9 @@ function SessionList({
       // encodes "no canSpawn escape hatch" above (`hasAssistantSessions`
       // still shows the group once one exists).
       const driveName = drives.find((d) => d.id === driveId)?.name ?? driveId;
-      return buildSessionGroups(filteredSessions, { assistant: false, drives: [{ driveId, driveName }] });
+      return buildSessionGroups(filteredSessions, { assistant: false, assistantName: 'Imago', drives: [{ driveId, driveName }] });
     }
-    return buildSessionGroups(filteredSessions, { assistant: canSpawn, drives: roster });
+    return buildSessionGroups(filteredSessions, { assistant: canSpawn, assistantName: 'Imago', drives: roster });
   }, [driveId, filteredSessions, drives, canSpawn, roster]);
 
   // While actively searching, a group with no matches is noise — hide it
@@ -1523,7 +1523,7 @@ function SessionRow({
     (conversation: SessionConversationEntry) => {
       const agentName =
         conversation.agentPageId === null
-          ? 'Global Assistant'
+          ? 'Imago'
           : (agentNamesById.get(conversation.agentPageId) ?? 'Agent');
       return conversation.title ? `${agentName} — ${conversation.title}` : agentName;
     },

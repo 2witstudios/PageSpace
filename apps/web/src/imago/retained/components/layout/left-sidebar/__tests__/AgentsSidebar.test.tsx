@@ -875,7 +875,7 @@ describe('AgentsSidebar', () => {
       expect(screen.queryByText(/—/)).toBeNull();
     });
 
-    test('falls back to "Global Assistant" for a null agentPageId, and "Agent" for an unknown one', async () => {
+    test('falls back to "Imago" for a null agentPageId, and "Agent" for an unknown one', async () => {
       respondWithSessions([
         {
           ...SESSION,
@@ -890,7 +890,7 @@ describe('AgentsSidebar', () => {
 
       await user.click(await screen.findByLabelText(/expand api refactor/i));
 
-      expect(screen.getByText('Global Assistant')).toBeDefined();
+      expect(screen.getByText('Imago')).toBeDefined();
       expect(screen.getByText('Agent')).toBeDefined();
     });
   });
@@ -1039,16 +1039,16 @@ describe('AgentsSidebar', () => {
       expect(useAgentSurfaceStore.getState().selectedAgentId).toBe('agent-1');
     });
 
-    test('the drive palette also offers Global Assistant, first — picking it spawns a session in THIS drive with no agent', async () => {
+    test('the drive palette also offers Imago, first — picking it spawns a session in THIS drive with no agent', async () => {
       mockPost.mockResolvedValue({ session: { workspaceId: 'ses-new', sessionId: 'ses-new' }, conversationId: 'conv-new' });
       const user = userEvent.setup();
       renderSidebar();
 
       await screen.findByText('api refactor');
       await user.click(screen.getByLabelText('New session'));
-      await user.click(await screen.findByText('Global Assistant'));
+      await user.click(await screen.findByText('Imago'));
 
-      const nameInput = await screen.findByPlaceholderText('Global Assistant');
+      const nameInput = await screen.findByPlaceholderText('Imago');
       expect(nameInput).toHaveValue('');
       await user.type(nameInput, '{Enter}');
 
@@ -1063,6 +1063,18 @@ describe('AgentsSidebar', () => {
         expect(useAgentSurfaceStore.getState().selectedSessionId).toBe('ses-new'),
       );
       expect(useAgentSurfaceStore.getState().selectedAgentId).toBeNull();
+    });
+
+    test('a drive that lists Imago’s own page offers Imago once', async () => {
+      mockUseImagoAgents.mockReturnValue({ agents: [{ key: 'imago', pageId: 'agent-1', title: 'Imago' }], isLoading: false });
+      const user = userEvent.setup();
+      renderSidebar();
+
+      await screen.findByText('api refactor');
+      await user.click(screen.getByLabelText('New session'));
+      await screen.findByText('Shell');
+
+      expect(screen.queryByText('Imago')).toBeNull();
     });
 
     test('spawning a shell-first session places its shell in the new workspace, addressed by id alone', async () => {
@@ -1457,7 +1469,7 @@ describe('AgentsSidebar', () => {
     const groupContainer = (headerText: string) =>
       screen.getByText(headerText).parentElement?.parentElement?.parentElement as HTMLElement;
 
-    test('a null-driveId session renders under its own "Global Assistant" header, separate from the drive\'s own (headerless) sessions', async () => {
+    test('a null-driveId session renders under its own "Imago" header, separate from the drive\'s own (headerless) sessions', async () => {
       respondWithSessions([
         SESSION,
         {
@@ -1474,23 +1486,23 @@ describe('AgentsSidebar', () => {
       expect(await screen.findByText('assistant session')).toBeDefined();
       // The drive's own group stays headerless (unchanged from before this
       // session type existed) — only the Assistant group gets a header.
-      expect(screen.queryAllByText('Global Assistant')).toHaveLength(1);
-      expect(within(groupContainer('Global Assistant')).getByText('assistant session')).toBeDefined();
-      expect(within(groupContainer('Global Assistant')).queryByText('api refactor')).toBeNull();
+      expect(screen.queryAllByText('Imago')).toHaveLength(1);
+      expect(within(groupContainer('Imago')).getByText('assistant session')).toBeDefined();
+      expect(within(groupContainer('Imago')).queryByText('api refactor')).toBeNull();
     });
 
-    test('given only drive-scoped sessions, does NOT render an empty "Global Assistant" group — it would collide with the palette\'s unrelated "Global Assistant" agent-picker entry', async () => {
+    test('given only drive-scoped sessions, does NOT render an empty "Imago" group — it would collide with the palette\'s unrelated "Imago" agent-picker entry', async () => {
       // Regression pin for the review round where this group rendered
       // unconditionally (mirroring global mode's `canSpawn` escape hatch) and
       // broke two unrelated pre-existing tests via a duplicate-text collision:
-      // the new-session palette's "Global Assistant" agent choice, and the
-      // "falls back to Global Assistant for a null agentPageId" conversation
+      // the new-session palette's "Imago" agent choice, and the
+      // "falls back to Imago for a null agentPageId" conversation
       // label. Both name the SAME agent-picker concept, not this session-scope
       // group, so the group must earn its place on screen only when relevant.
       renderSidebar();
 
       await screen.findByText('api refactor');
-      expect(screen.queryByText('Global Assistant')).toBeNull();
+      expect(screen.queryByText('Imago')).toBeNull();
     });
 
     test('labels a global session\'s conversation with an OUT-OF-DRIVE agent\'s real name, not the generic fallback (review: Codex P2 on #2325)', async () => {
@@ -1528,7 +1540,7 @@ describe('AgentsSidebar', () => {
       expect(screen.queryByText('Agent')).toBeNull();
     });
 
-    test('spawning from the Assistant group posts driveId: null, distinct from the drive palette\'s own "Global Assistant" agent pick', async () => {
+    test('spawning from the Assistant group posts driveId: null, distinct from the drive palette\'s own "Imago" agent pick', async () => {
       mockPost.mockResolvedValue({ session: { workspaceId: 'ses-a', sessionId: 'ses-a' }, conversationId: 'conv-a' });
       respondWithSessions([
         SESSION,
@@ -1544,9 +1556,9 @@ describe('AgentsSidebar', () => {
       renderSidebar();
 
       await screen.findByText('assistant session');
-      await user.click(within(groupContainer('Global Assistant')).getByRole('button', { name: /^New session/i }));
+      await user.click(within(groupContainer('Imago')).getByRole('button', { name: /^New session/i }));
 
-      const nameInput = await screen.findByPlaceholderText('Global Assistant');
+      const nameInput = await screen.findByPlaceholderText('Imago');
       await user.type(nameInput, 'my assistant session{Enter}');
 
       await waitFor(() =>
@@ -1648,7 +1660,7 @@ describe('AgentsSidebar', () => {
 
       expect(screen.getByText(/sign in to view your sessions/i)).toBeDefined();
       expect(screen.queryByText('Alpha')).toBeNull();
-      expect(screen.queryByText('Global Assistant')).toBeNull();
+      expect(screen.queryByText('Imago')).toBeNull();
       expect(screen.queryByRole('button', { name: /^New session/i })).toBeNull();
       // The roster/palette fetch (the one that would populate a dead spawn chooser) never
       // fires for a signed-out visitor; the shell's refused prefetches (orgs, favorites)
@@ -1690,12 +1702,12 @@ describe('AgentsSidebar', () => {
       const user = userEvent.setup();
       renderSidebar();
 
-      expect(await screen.findByText('Global Assistant')).toBeDefined();
+      expect(await screen.findByText('Imago')).toBeDefined();
       // Scoped: the roster's own drive group also renders its own inline "+"
       // now, so an unscoped query would be ambiguous.
-      await user.click(within(groupContainer('Global Assistant')).getByRole('button', { name: /^New session/i }));
+      await user.click(within(groupContainer('Imago')).getByRole('button', { name: /^New session/i }));
 
-      const nameInput = await screen.findByPlaceholderText('Global Assistant');
+      const nameInput = await screen.findByPlaceholderText('Imago');
       expect(nameInput).toHaveValue('');
       await user.type(nameInput, '{Enter}');
 
@@ -1730,8 +1742,8 @@ describe('AgentsSidebar', () => {
       renderSidebar();
 
       await screen.findByText('api refactor');
-      const headers = screen.getAllByText(/^(Alpha|Global Assistant)$/);
-      expect(headers.map((el) => el.textContent)).toEqual(['Global Assistant', 'Alpha']);
+      const headers = screen.getAllByText(/^(Alpha|Imago)$/);
+      expect(headers.map((el) => el.textContent)).toEqual(['Imago', 'Alpha']);
     });
   });
 
@@ -1887,7 +1899,7 @@ describe('AgentsSidebar', () => {
         await user.type(screen.getByPlaceholderText('Search sessions…'), 'zzz-nope');
 
         expect(screen.queryByText('Alpha')).toBeNull();
-        expect(screen.queryByText('Global Assistant')).toBeNull();
+        expect(screen.queryByText('Imago')).toBeNull();
         expect(await screen.findByText('No sessions match your search')).toBeDefined();
       });
     });
@@ -2363,7 +2375,7 @@ describe('AgentsSidebar', () => {
       // Not the New Drive dialog: creating a drive is a different act, and it
       // never reaches a session or an environment.
       const picker = await screen.findByRole('dialog', { name: 'Choose a destination' });
-      expect(within(picker).getByText('Global Assistant')).toBeDefined();
+      expect(within(picker).getByText('Imago')).toBeDefined();
 
       await user.click(within(picker).getByText('Alpha'));
       expect(await screen.findByText('Researcher')).toBeDefined();
@@ -2382,7 +2394,7 @@ describe('AgentsSidebar', () => {
       // And it does not fall through to drive creation, which would answer a
       // question nobody asked.
       expect(screen.queryByText('Researcher')).toBeNull();
-      expect(screen.queryByText('Global Assistant')).toBeNull();
+      expect(screen.queryByText('Imago')).toBeNull();
     });
 
     test('the environment row\'s "+" spawns INSIDE it — the row already answered where', async () => {
@@ -2989,7 +3001,7 @@ describe('AgentsSidebar', () => {
 
       await user.click(await screen.findByLabelText('New session'));
       expect(await screen.findByRole('status', { name: 'Loading session options' })).toBeDefined();
-      expect(screen.queryByText('Global Assistant')).toBeNull();
+      expect(screen.queryByText('Imago')).toBeNull();
       expect(screen.queryByText('Shell', { exact: true })).toBeNull();
       expect(screen.queryByText('New environment')).toBeNull();
 
@@ -3000,7 +3012,7 @@ describe('AgentsSidebar', () => {
         </SWRConfig>,
       );
       await screen.findByText('Researcher');
-      expect(screen.getByText('Global Assistant')).toBeDefined();
+      expect(screen.getByText('Imago')).toBeDefined();
       expect(screen.getByText('Shell', { exact: true })).toBeDefined();
       await user.click(screen.getByText('New environment'));
       expect(screen.getByLabelText('Environment name')).toBeDefined();

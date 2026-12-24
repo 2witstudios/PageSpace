@@ -206,7 +206,7 @@ async function freshGlobalChoiceJourney({ browser, baseURL, request }: SpendJour
   const page = await openAs(browser, w.marcus, baseURL!);
   await visit(page, imagoPath(w.productId, 'agents'));
   await page.getByRole('region', { name: 'Console: sessions', exact: true }).getByRole('button', { name: 'New session', exact: true }).click();
-  await page.getByRole('option', { name: 'Global Assistant', exact: true }).click();
+  await page.getByRole('option', { name: 'Imago', exact: true }).click();
   await page.getByRole('textbox', { name: 'Session name', exact: true }).press('Enter');
   const globalChat = page.getByTestId('session-panes').getByTestId('session-chat');
   await expect(globalChat).toBeVisible({ timeout: 30_000 });

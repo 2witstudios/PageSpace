@@ -135,7 +135,7 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
             <KeyRound className="h-4 w-4" /> Accounts
           </CardTitle>
           <CardDescription>
-            {scope.kind === 'user' ? 'API keys, Google and SSH accounts, and website logins your global assistant — and any agent you attach them to — can use.' : 'API keys, Google and SSH accounts, and website logins this agent can use.'} The agent refers to an account by name and never sees its key, token or password. Open Permissions to choose sites, approvals and scheduled use.
+            {scope.kind === 'user' ? 'API keys, Google and SSH accounts, and website logins Imago — and any agent you attach them to — can use.' : 'API keys, Google and SSH accounts, and website logins this agent can use.'} The agent refers to an account by name and never sees its key, token or password. Open Permissions to choose sites, approvals and scheduled use.
           </CardDescription>
         </div>
         {configured && (

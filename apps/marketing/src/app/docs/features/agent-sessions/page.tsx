@@ -15,7 +15,7 @@ An **agent session** is a real cloud machine behind an agent conversation — it
 
 ## What you can do
 
-- Start a session from the **Console** — a drive-scoped session for one of that drive's agents, or a driveless session with the **Global Assistant**.
+- Start a session from the **Console** — a drive-scoped session for one of that drive's agents, or a session with **Imago**, your own assistant.
 - Split the Console into **panes**: side-by-side columns, and rows stacked inside each one. A pane can hold an agent conversation, a terminal, or any other page (a document, a task list, a sheet).
 - Open a **terminal** pane on a session to work in the same machine your agent is using — the same filesystem, live.
 - On Pro and above, let an agent actually run code: read and write real files, run a build, call \`git\`, all inside its own sandboxed machine.
@@ -27,7 +27,7 @@ An **agent session** is a real cloud machine behind an agent conversation — it
 
 **Sessions vs. the sandbox.** Starting a session — opening the panes UI, chatting, splitting panes, working with any page — costs nothing and works on every plan. The sandbox is a separate, deliberate step: a session only provisions a real cloud machine when you (or your agent) actually need one, such as opening a terminal.
 
-**Who can use the sandbox.** Sandbox access follows the session's **payer** — the drive's owner, or the session's own owner for a driveless Global Assistant session — not necessarily whoever is using it in the moment. If a drive is owned by a Pro-plan account, every member of that drive with edit access can use the sandbox in a session scoped to it, even if their own personal account is on Free. When the resolved payer is on Free — your own drives, or your own Global Assistant sessions, while your account is on Free — you still get the full session/chat/panes interface; only the terminal and code-execution affordances are disabled, with a prompt to upgrade.
+**Who can use the sandbox.** Sandbox access follows the session's **payer** — the drive's owner, or the session's own owner for a personal Imago session — not necessarily whoever is using it in the moment. If a drive is owned by a Pro-plan account, every member of that drive with edit access can use the sandbox in a session scoped to it, even if their own personal account is on Free. When the resolved payer is on Free — your own drives, or your own Imago sessions, while your account is on Free — you still get the full session/chat/panes interface; only the terminal and code-execution affordances are disabled, with a prompt to upgrade.
 
 **Cost.** Sandbox time draws from the same credit balance as everything else you do in PageSpace on Pro and above — there's no separate charge or add-on.
 

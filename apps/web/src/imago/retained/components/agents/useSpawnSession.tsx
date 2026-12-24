@@ -265,7 +265,7 @@ export function useSpawnSession(
     flowToken.current += 1;
     setDefaultUnavailable(false);
     setSpawnTarget({ driveId: null, driveName: null, envId: null });
-    setSpawnPick({ kind: 'assistant', agentPageId: null, label: 'Global Assistant' });
+    setSpawnPick({ kind: 'assistant', agentPageId: null, label: 'Imago' });
     setNewEnvFrom(null);
   }, []);
 
@@ -338,6 +338,10 @@ export function useSpawnSession(
       ? canSelectAssistantEnvironment(presetEnvironment, userId)
       : agent.sandboxEnabled === true);
   }, [targetDriveAgents, imagoPageId, paletteEnvs, spawnTarget, userId]);
+
+  // Home lists Imago's own page, which is then the one Imago row. Read before the environment
+  // filter: where that machine is closed to Imago, no other row may offer Imago instead.
+  const listsImagoPage = imagoPageId !== null && (targetDriveAgents?.agents ?? []).some((agent) => agent.id === imagoPageId);
 
   const canRunSandbox = targetDriveAgents?.sandboxEligible ?? true;
   // By the drive whose environments are offered: an Assistant spawn names no drive and offers Home's.
@@ -474,6 +478,7 @@ export function useSpawnSession(
       agents={paletteAgents}
       targetsLoading={targetsLoading}
       imagoPageId={imagoPageId}
+      listsImagoPage={listsImagoPage}
       userId={userId}
       envs={paletteEnvs}
       envsLoading={paletteEnvsLoading || (spawnPick?.kind === 'agent' && builtinLoading)}
@@ -544,6 +549,7 @@ function SpawnSessionPalette({
   agents,
   targetsLoading,
   imagoPageId,
+  listsImagoPage,
   userId,
   envs: allEnvs,
   envsLoading,
@@ -575,6 +581,8 @@ function SpawnSessionPalette({
   agents: DriveWithAgents['agents'];
   targetsLoading: boolean;
   imagoPageId: string | null;
+  /** The drive lists Imago's own page, so the assistant without a page is not offered beside it. */
+  listsImagoPage: boolean;
   userId: string | undefined;
   /**
    * The drive's environments. EMPTY IS THE COMMON CASE and it removes the step
@@ -930,14 +938,14 @@ function SpawnSessionPalette({
           <CommandInput placeholder="Search agents…" autoFocus={!isTouch} />
           <CommandList>
             <CommandGroup>
-              <CommandItem
-                value="assistant-Global Assistant"
+              {!listsImagoPage && <CommandItem
+                value="assistant-Imago"
                 disabled={spawning}
-                onSelect={() => onPickTarget({ kind: 'assistant', agentPageId: null, label: 'Global Assistant' })}
+                onSelect={() => onPickTarget({ kind: 'assistant', agentPageId: null, label: 'Imago' })}
               >
                 <ImagoOrb size="glyph" className="size-4" />
-                <span className="truncate">Global Assistant</span>
-              </CommandItem>
+                <span className="truncate">Imago</span>
+              </CommandItem>}
               {agents.map((agent) => (
                 <CommandItem
                   key={agent.id}

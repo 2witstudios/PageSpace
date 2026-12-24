@@ -173,7 +173,7 @@ describe('the settings copy', () => {
     expect(settingsCopy).toMatch(/On from the moment this computer is paired/);
     expect(settingsCopy).not.toMatch(/Off by default/);
     expect(posture).not.toMatch(/invisible until its owner switches it on, default off/);
-    expect(settingsCopy).toMatch(/Imago and the Classic Global Assistant can use this machine with your access/);
+    expect(settingsCopy).toMatch(/Imago can use this machine with your access/);
     expect(settingsCopy).toMatch(/takes effect on the assistant’s next request/);
     expect(settingsCopy).toMatch(/still follow the computer’s access level/);
   });

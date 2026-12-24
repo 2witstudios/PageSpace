@@ -1316,7 +1316,7 @@ async function ensureConversationSession(
   // uniqueness constraint anywhere — where refusing would cost the whole
   // session. (Same "degrade, don't refuse" rule the spawn tool's tool-surface
   // diagnostic follows.)
-  const fallbackLabel = baseLabel?.trim() || (driveId === null ? 'Global Assistant' : 'Agent');
+  const fallbackLabel = baseLabel?.trim() || (driveId === null ? 'Imago' : 'Agent');
   const existingNames = await listSessions({ ownerId: userId })
     .then((sessions) => sessions.map((session) => session.name))
     .catch((error) => {
