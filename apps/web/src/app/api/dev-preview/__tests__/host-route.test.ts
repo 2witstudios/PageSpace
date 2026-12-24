@@ -29,6 +29,7 @@ vi.mock('@/lib/dev-preview/preview-runtime', () => ({
   resolvePreviewOpenPath: vi.fn(async (holder: { kind: string; id: string }) =>
     holder.kind === 'workspace' ? `/api/agent-workspaces/${holder.id}/preview/open` : `/api/drives/d1/envs/${holder.id}/preview/open`),
   resolvePreviewTargetForRequest: vi.fn(),
+  previewMayContinue: vi.fn(async () => true),
 }));
 
 import { GET, POST } from '../host/[kind]/[holderId]/[[...path]]/route';
@@ -36,7 +37,7 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { isDevPreviewEnabled } from '@pagespace/lib/services/sandbox/preview/dev-preview-env';
 import { forwardPreviewRequest } from '@/lib/dev-preview/preview-forward';
-import { getPreviewCookieKey, getPreviewGrantsStore, resolvePreviewOpenPath, resolvePreviewTargetForRequest } from '@/lib/dev-preview/preview-runtime';
+import { getPreviewCookieKey, getPreviewGrantsStore, previewMayContinue, resolvePreviewOpenPath, resolvePreviewTargetForRequest } from '@/lib/dev-preview/preview-runtime';
 
 const APEX = 'pagespace-preview.app';
 const KEY = derivePreviewCookieKey('s'.repeat(40));
@@ -181,6 +182,24 @@ describe('authorize + decide, per request', () => {
     expect((await GET(req('/', { headers: { cookie: cookie() } }), ctx())).status).toBe(409);
     expect(auditRequest).toHaveBeenCalledTimes(2);
     expect(vi.mocked(loggers.security.info).mock.calls.every((c) => c[0] === 'dev-preview.access' && (c[1] as { userId: string }).userId === 'u1')).toBe(true);
+  });
+
+  it('a running preview whose payer is no longer covered: 403, audited, nothing forwarded', async () => {
+    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValueOnce({ decision: { kind: 'refuse', reason: 'payer-ineligible', status: 403, message: 'closed', detail: 'tier_ineligible' }, authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o', envId: null }, sandboxId: 's' } });
+    const res = await GET(req('/', { headers: { cookie: cookie() } }), ctx());
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'closed', reason: 'payer-ineligible' });
+    expect(forwardPreviewRequest).not.toHaveBeenCalled();
+    expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'authz.access.denied', details: expect.objectContaining({ reason: 'payer-ineligible', detail: 'tier_ineligible' }) }));
+  });
+
+  it('lets a long response ask about the payer again while it streams', async () => {
+    const wakeSubject = { driveId: 'd', ownerId: 'o', envId: null };
+    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValueOnce({ decision: { kind: 'forward', wake: false }, authorization: { allowed: true, driveId: 'd', wakeSubject, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never });
+    vi.mocked(forwardPreviewRequest).mockResolvedValueOnce({ kind: 'response', response: new Response('x'), upstreamStatus: 200 });
+    await GET(req('/hmr', { headers: { cookie: cookie() } }), ctx());
+    await vi.mocked(forwardPreviewRequest).mock.calls[0]![0].mayContinue?.();
+    expect(previewMayContinue).toHaveBeenCalledWith(wakeSubject);
   });
 
   it('forwards with the sprite URL the gather produced, the raw path+query, and the org token; passes the response through', async () => {

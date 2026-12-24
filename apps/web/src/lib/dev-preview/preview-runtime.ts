@@ -12,7 +12,7 @@
 
 import { NextResponse } from 'next/server';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { canRunCode } from '@pagespace/lib/services/sandbox/can-run-code';
+import { canPayerRunCode, canRunCode } from '@pagespace/lib/services/sandbox/can-run-code';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { getSandboxSessionSecret } from '@pagespace/lib/services/sandbox/machine-session-manager';
 import { resolveDriveMembership } from '@pagespace/lib/services/agent-workspaces/agent-workspace-tenant';
@@ -29,6 +29,7 @@ import {
   type PreviewTarget,
   type PreviewWakeSubject,
 } from '@pagespace/lib/services/sandbox/preview/preview-access';
+import { createPreviewPayerGate, endsRunningPreview } from '@pagespace/lib/services/sandbox/preview/preview-payer-gate';
 import {
   buildPreviewAuthRedirect,
   buildPreviewHost,
@@ -92,6 +93,16 @@ export function getPreviewCookieKey(): Buffer {
   return derivePreviewCookieKey(getSandboxSessionSecret());
 }
 
+/** One per process: every request of a page load asks it. */
+const checkPayer = createPreviewPayerGate({
+  check: ({ driveId, ownerId, envId }) => canPayerRunCode({ driveId: driveId ?? undefined, ownerId, envId }),
+});
+
+/** Asked while a forwarded response is still streaming: may it go on? */
+export async function previewMayContinue(subject: PreviewWakeSubject): Promise<boolean> {
+  return !endsRunningPreview(await checkPayer(subject));
+}
+
 function buildPreviewAccessDeps(): PreviewAccessDeps {
   return {
     findSession: async (workspaceId) => {
@@ -112,6 +123,7 @@ function buildPreviewAccessDeps(): PreviewAccessDeps {
       return payer ? { payerId: payer.payerId } : null;
     },
     canRunCode: ({ actor, driveId, ownerId, envId }) => canRunCode({ actor, driveId: driveId ?? undefined, ownerId, envId, startsMachine: true, requestOrigin: 'user' }),
+    canPayerRunCode: checkPayer,
     loadSessionActor: ({ sessionId, userId }) => sessionService.loadUsableSessionActor(sessionId, userId),
     attach: async (sandboxId) => {
       const host = await createRequestScopedSandboxHost();

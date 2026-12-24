@@ -104,6 +104,34 @@ describe('forwardPreviewRequest', () => {
     await expect(outcome.response.arrayBuffer()).rejects.toThrow(/byte limit/);
   });
 
+  it('cuts a response that is still streaming once mayContinue says no, and not before', async () => {
+    // A dev server's event stream: open, and never idle.
+    const { fetchImpl } = await upstream((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const beat = setInterval(() => res.write('data: beat\n\n'), 10);
+      res.on('close', () => clearInterval(beat));
+    });
+    let allowed = true;
+    const outcome = await forwardPreviewRequest({ request: new Request('https://x/hmr'), pathAndQuery: '/hmr', spriteUrl: SPRITE, token: 't', appOrigin: null, fetchImpl, mayContinue: async () => allowed, recheckEveryMs: 20 });
+    if (outcome.kind !== 'response') throw new Error('expected a response');
+    const reader = outcome.response.body!.getReader();
+    const until = Date.now() + 100;
+    while (Date.now() < until) expect((await reader.read()).done).toBe(false);
+    allowed = false;
+    await expect((async () => { while (!(await reader.read()).done); })()).rejects.toThrow();
+  });
+
+  it('stops asking when the response has ended', async () => {
+    const { fetchImpl } = await upstream((_req, res) => { res.end('done'); });
+    let asked = 0;
+    const outcome = await forwardPreviewRequest({ request: new Request('https://x/'), pathAndQuery: '/', spriteUrl: SPRITE, token: 't', appOrigin: null, fetchImpl, mayContinue: async () => { asked += 1; return true; }, recheckEveryMs: 20 });
+    if (outcome.kind !== 'response') throw new Error('expected a response');
+    expect(await outcome.response.text()).toBe('done');
+    const settled = asked;
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(asked).toBe(settled);
+  });
+
   it('measures the headers deadline from the last uploaded byte — a slow streaming upload is not cut by it', async () => {
     let received = '';
     const { fetchImpl } = await upstream((req, res) => { req.on('data', (c: Buffer) => { received += c.toString(); }); req.on('end', () => { res.writeHead(201); res.end('ok'); }); });

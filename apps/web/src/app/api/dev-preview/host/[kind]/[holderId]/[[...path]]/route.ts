@@ -56,7 +56,7 @@ import { resolveSpritesToken } from '@pagespace/lib/services/sandbox/sandbox-cli
 import type { DevPreviewHolderRef } from '@pagespace/lib/services/sandbox/preview/dev-preview-core';
 import { forwardPreviewRequest } from '@/lib/dev-preview/preview-forward';
 import { DEV_PREVIEW_PATH_HEADER } from '@/lib/dev-preview/preview-path-header';
-import { getPreviewCookieKey, getPreviewGrantsStore, resolveAppOrigin, resolvePreviewOpenPath, resolvePreviewTargetForRequest } from '@/lib/dev-preview/preview-runtime';
+import { getPreviewCookieKey, getPreviewGrantsStore, previewMayContinue, resolveAppOrigin, resolvePreviewOpenPath, resolvePreviewTargetForRequest } from '@/lib/dev-preview/preview-runtime';
 
 type RouteContext = { params: Promise<{ kind: string; holderId: string; path?: string[] }> };
 
@@ -203,14 +203,14 @@ async function handle(request: NextRequest, context: RouteContext): Promise<Resp
   const target = await resolvePreviewTargetForRequest(holder, userId, sessionId);
   if (!('spriteUrl' in target)) {
     const { reason, status, message, detail } = target.decision;
-    if (reason === 'not-authorized' || reason === 'wake-denied') {
+    if (reason === 'not-authorized' || reason === 'wake-denied' || reason === 'payer-ineligible') {
       auditRequest(request, {
         eventType: 'authz.access.denied',
         userId,
         resourceType: 'dev_preview',
         resourceId: `${holder.kind}:${holder.id}`,
         details: { route: ROUTE, reason, ...(detail ? { detail } : {}) },
-        riskScore: reason === 'wake-denied' ? 0.4 : 0.5,
+        riskScore: reason === 'not-authorized' ? 0.5 : 0.4,
       });
     }
     loggers.security.info('dev-preview.access', buildPreviewAccessLog({ userId, holder, method: request.method, path, outcome: 'refused', reason, status, durationMs: Date.now() - startedAt, transport: 'http' }));
@@ -251,12 +251,14 @@ async function handle(request: NextRequest, context: RouteContext): Promise<Resp
   }
 
   // ---- forward ---------------------------------------------------------------
+  const { wakeSubject } = target.authorization;
   const outcome = await forwardPreviewRequest({
     request,
     pathAndQuery,
     spriteUrl: target.spriteUrl,
     token: resolveSpritesToken(),
     appOrigin: resolveAppOrigin(),
+    mayContinue: () => previewMayContinue(wakeSubject),
   });
   const wake = target.decision.wake;
   if (outcome.kind === 'response') {

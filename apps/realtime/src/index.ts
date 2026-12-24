@@ -71,6 +71,7 @@ import { createDevPreviewLock, DEV_PREVIEW_DETECTOR_RETRIES } from '@pagespace/l
 import { readDevPreviewHolderBody } from './dev-preview/holder-body';
 import {
   buildRealtimePreviewAccessDeps,
+  checkRealtimePreviewPayer,
   createConnectScopedSandboxHost,
   getRealtimePreviewCookieKey,
   getRealtimePreviewStore,
@@ -1018,6 +1019,7 @@ const previewUpgrade = buildPreviewUpgradeHandler({
   resolveApex: () => (isDevPreviewEnabled() ? resolveDevPreviewApex() : null),
   cookieKey: getRealtimePreviewCookieKey,
   resolveTarget: (holder, userId, sessionId) => resolvePreviewTarget({ holder, userId, sessionId, deps: buildRealtimePreviewAccessDeps() }),
+  checkPayer: checkRealtimePreviewPayer,
   tunnel: tunnelWebSocketUpgrade,
   spritesToken: resolveSpritesToken,
   log: loggers.realtime,
