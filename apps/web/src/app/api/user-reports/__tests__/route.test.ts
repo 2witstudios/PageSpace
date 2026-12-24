@@ -50,7 +50,7 @@ describe('POST /api/user-reports', () => {
     expect(stored.userId).toBe(ME);
     expect(stored.message).toMatch(/user_abuser/);
     expect(stored.message).toMatch(/Harassing messages/);
-    expect(stored.pageUrl).toBe('/dashboard/dms/conv_1');
+    expect(stored.pageUrl).toBe('/dm/conv_1');
     expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ subject: expect.stringMatching(/Report/) }));
   });
 

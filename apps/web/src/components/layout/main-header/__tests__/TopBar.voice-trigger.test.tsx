@@ -29,7 +29,7 @@ vi.mock('@/components/ai/voice/realtime', () => ({
 }));
 
 vi.mock('next/link', () => ({
-  default: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a>,
+  default: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
 }));
 vi.mock('@/components/notifications/NotificationBell', () => ({ default: () => <div /> }));
 vi.mock('@/components/notifications/VerifyEmailButton', () => ({ default: () => <div /> }));

@@ -15,6 +15,7 @@ import { automationSpend } from '@pagespace/lib/billing/spend-target';
 import { creditDeniedError } from '@/lib/workflows/workflow-credit-gate';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 
 const logger = loggers.api.child({ module: 'webhook-trigger-executor' });
@@ -135,11 +136,12 @@ export async function executeWebhookTrigger(
 
     // executeWorkflow calls AIMonitoring.trackUsage → consumeCredits internally.
     // Release the hold here so the user's spendable balance is accurate after execution.
+    // Awaited, or the trigger would report done while the hold still counts (and never throws: a failed release is the hold's TTL to clean up).
     let result: WorkflowExecutionResult;
     try {
       result = await executeWorkflow(input, { creditSpend: { spend, walletId: gate.walletId } });
     } finally {
-      if (holdId) void releaseHold(holdId).catch(() => {});
+      if (holdId) await releaseHold(holdId).catch(() => {});
     }
 
     logger.info('Webhook trigger executed', {
@@ -153,11 +155,11 @@ export async function executeWebhookTrigger(
     return result;
   } catch (error) {
     const durationMs = Date.now() - startTime;
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = errorLogFields(error).error;
 
     logger.error('Webhook trigger execution failed', {
       triggerId: trigger.id,
-      error: errorMessage,
+      ...errorLogFields(error),
       durationMs,
     });
 

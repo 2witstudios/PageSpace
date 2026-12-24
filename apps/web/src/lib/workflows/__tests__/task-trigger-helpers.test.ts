@@ -117,6 +117,13 @@ import {
 import { executeWorkflow } from '../workflow-executor';
 import { db } from '@pagespace/db/db';
 import { isNull } from '@pagespace/db/operators';
+import { loggers } from '@pagespace/lib/logging/logger-config';
+
+/** Everything these modules logged. Taken at import: beforeEach clears the calls, not the loggers. */
+const childLoggers = vi.mocked(loggers.api.child).mock.results.map((made) => made.value as Record<'warn' | 'error', ReturnType<typeof vi.fn>>);
+const logged = () => JSON.stringify(childLoggers.flatMap(({ warn, error }) => [...warn.mock.calls, ...error.mock.calls]));
+/** As drizzle words a failed query: the values it bound follow the marker. */
+const failedQuery = () => new Error('Failed query: update "t" set "x" = $1\nparams: bound-secret');
 
 // Helper: build a fresh tx-shaped mock that records insert/update/select calls.
 // The real createTaskTriggerWorkflow runs all reads + writes inside one tx, so
@@ -411,6 +418,45 @@ describe('task-trigger-helpers', () => {
       mockSelect.mockImplementationOnce(() => { throw new Error('DB connection lost'); });
 
       await expect(fireCompletionTrigger('task-1')).resolves.toBeUndefined();
+    });
+
+    it('given failed queries, should log them without the values they bound', async () => {
+      const fail = () => { throw failedQuery(); };
+      mockSelect.mockImplementationOnce(fail);
+      await fireCompletionTrigger('task-1');
+      mockSelect.mockImplementationOnce(fail);
+      await disableTaskTriggers('task-1', 'Task deleted');
+      mockUpdate.mockImplementationOnce(fail);
+      await syncTaskDueDateTrigger('task-1', new Date());
+      mockUpdate.mockImplementationOnce(fail);
+      await cancelTaskDueDateTrigger('task-1', 'Task deleted');
+
+      for (const message of ['Failed to fire completion trigger', 'Failed to disable task triggers', 'Failed to sync task due date trigger', 'Failed to cancel task due date trigger']) {
+        expect(logged()).toContain(message);
+      }
+      expect(logged()).not.toContain('bound-secret');
+    });
+
+    it.each([
+      ['a run that throws', true, 'Failed to update task_trigger error status'],
+      ['a run that ends', false, 'Failed to update task_trigger after execution'],
+    ])('given %s and then a failed save, should log and store neither query\'s values', async (_, throws, saveFailed) => {
+      mockFrom
+        .mockImplementationOnce(() => ({ where: vi.fn().mockResolvedValueOnce([mockTrigger]) }))
+        .mockImplementationOnce(() => ({ where: vi.fn().mockResolvedValueOnce([mockWorkflow]) }));
+      mockReturning.mockResolvedValueOnce([mockTrigger]);
+      // The claim goes through, the save after the run does not.
+      mockSet
+        .mockImplementationOnce(() => ({ where: mockWhere }))
+        .mockImplementationOnce(() => { throw failedQuery(); });
+      if (throws) vi.mocked(executeWorkflow).mockRejectedValueOnce(failedQuery());
+      else vi.mocked(executeWorkflow).mockResolvedValueOnce({ success: true, durationMs: 1 });
+
+      await fireCompletionTrigger('task-1');
+
+      await vi.waitFor(() => expect(logged()).toContain(saveFailed));
+      if (throws) expect(mockSet).toHaveBeenLastCalledWith(expect.objectContaining({ lastFireError: expect.stringContaining('Failed query') }));
+      expect(logged() + JSON.stringify(mockSet.mock.calls)).not.toContain('bound-secret');
     });
 
     describe('credit gate', () => {

@@ -391,7 +391,11 @@ describe('drive_envs CHECK constraints — live', () => {
     }
   });
 
-  it('given a DRIVELESS session bound to an env, should ACCEPT it — the CHECK is gone, and the guarantee moved to spawnAgentSession', async () => {
+  it('given a session with no drive, should REFUSE it — bound to an env or not', async () => {
+    // `agent_workspaces_env_needs_drive_check` (dropped in 0393) refused only the
+    // env-bound half. Every session has a drive since 0411 (IMX-5.0): a
+    // global-assistant one lives in its owner's Home drive. Which env a session
+    // may bind is still `spawnAgentSession`'s decision, pinned by its own matrix.
     const suffix = uniqueSuffix('wsdrv');
     const envId = `b-${suffix}`;
     const { userId, driveId } = await seedDrive(suffix);
@@ -401,36 +405,15 @@ describe('drive_envs CHECK constraints — live', () => {
          VALUES ($1, $2, 'dev', (now() at time zone 'utc'))`,
         [envId, driveId],
       );
-
-      // This used to be refused by `agent_workspaces_env_needs_drive_check`.
-      // That CHECK was right about a SPRITE env — drive-owned, drive-paid, with
-      // no owner of its own — and wrong about a LOCAL one, where [D-6] already
-      // makes binding structurally owner-only, and it could not tell them
-      // apart. Dropped in 0393; the database no longer forbids the SHAPE.
-      //
-      // The guarantee lives in `spawnAgentSession` now, as two branches: a
-      // local env goes through the owner-only `gateLocalEnvBind`, and every
-      // other substrate must still satisfy `env.driveId === driveId` — so a
-      // driveless session is still refused a SPRITE env, which is what this row
-      // used to be protecting and what that service's own matrix pins directly.
-      await client.query(
-        `INSERT INTO agent_workspaces (id, "ownerId", "envId", "updatedAt")
-         VALUES ($1, $2, $3, (now() at time zone 'utc'))`,
-        [`ws-${suffix}`, userId, envId],
-      );
-      const bound = await client.query<{ driveId: string | null; envId: string }>(
-        `SELECT "driveId", "envId" FROM agent_workspaces WHERE id = $1`,
-        [`ws-${suffix}`],
-      );
-      expect(bound.rows[0]).toEqual({ driveId: null, envId });
-
-      // A driveless session with NO env is still fine — that is the global
-      // assistant, and this constraint must not have broken it.
-      await client.query(
-        `INSERT INTO agent_workspaces (id, "ownerId", "updatedAt")
-         VALUES ($1, $2, (now() at time zone 'utc'))`,
-        [`ws-global-${suffix}`, userId],
-      );
+      for (const boundEnvId of [envId, null]) {
+        await expect(
+          client.query(
+            `INSERT INTO agent_workspaces (id, "ownerId", "envId", "updatedAt")
+             VALUES ($1, $2, $3, (now() at time zone 'utc'))`,
+            [`ws-${suffix}`, userId, boundEnvId],
+          ),
+        ).rejects.toThrow(/agent_workspaces_drive_id_not_null_check/);
+      }
     } finally {
       await client.query(`DELETE FROM users WHERE id = $1`, [userId]);
     }

@@ -60,7 +60,7 @@ import { writeTurnPreamble } from './turn-preamble';
 import { broadcastChatUserMessage } from '@/lib/websocket';
 import { type StreamLifecycleHandle } from '@/lib/ai/core/stream-lifecycle';
 import { pumpAndRespond, type TurnTimer } from '@/lib/ai/chat-pipeline/pump-and-respond';
-import { startChatGeneration } from './start-chat-generation';
+import { findStandingReply, standingReplyResponse, startChatGeneration } from './start-chat-generation';
 import { takeOverConversationStreams } from '@/lib/ai/core/stream-takeover';
 import { startGenerationExclusive } from '@/lib/ai/core/start-generation-exclusive';
 import { resolveMessageId } from '@/lib/ai/streams/resolveMessageId';
@@ -129,9 +129,9 @@ import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { convertMCPToolsToAISDKSchemas, parseMCPToolName, sanitizeToolNamesForProvider } from '@/lib/ai/core/mcp-tool-converter';
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
 import { applyToolExposureMode, ALWAYS_UPFRONT_TOOLS } from '@/lib/ai/tools/tool-exposure';
+import { addCallableToolsForTurn } from '@/lib/ai/core/callable-tool-surface';
 import { repairDeferredToolCall } from '@/lib/ai/tools/execute-tool-envelope';
-import { listEligibleSkills } from '@/lib/ai/core/skill-catalog';
-import { startTurnSkills, turnContextAppender } from './turn-skills';
+import { buildBuiltinSkillCatalog, listEligibleSkills } from '@/lib/ai/core/skill-catalog';
 import { buildNonCoreToolNamesPrompt } from '@/lib/ai/core/system-prompt';
 import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
 import {
@@ -144,6 +144,7 @@ import {
   FULL_SKILL_ACCESS,
   type AgentSkillSettings,
 } from '@pagespace/lib/commands/skill-access';
+import { startTurnSkills } from './turn-skills';
 import { gateCommandPlansForAgent } from '@/lib/ai/core/agent-skill-gate';
 import { loadPinnedSkillsPrompt } from '@/lib/ai/core/pinned-skills';
 import {
@@ -795,6 +796,11 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       conversationId,
       isNewConversation: !requestConversationId
     });
+
+    // The same message sent again (IMX-3.65): the conversation is authorized above, so name the
+    // reply it already has before the gate reserves anything.
+    const answeredReply = await findStandingReply({ conversationId, userMessageId: requestConversationId ? userMessage?.id : undefined });
+    if (answeredReply) return standingReplyResponse({ request, reply: answeredReply, channelId: chatId, conversationId });
 
     // REGENERATE (CHAT-3) re-answers a message that is already saved in THIS conversation,
     // which was just authorized above. Read here — before the credit gate, which a solo
@@ -1450,6 +1456,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         allowedDriveIds: getAllowedDriveIds(authResult),
         presentationHost,
         commandDriveId: resolveImagoDriveInView(turnLocation, imagoContext),
+        modelKeySource: turnKeySource,
         timer: turnTimer,
       });
       filteredTools = selection.tools;
@@ -1519,6 +1526,17 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         const loginAvailable = await hasUsableLoginAccount({ actor: turnActor, owner: { kind: 'agent_page', agentPageId: page.id } });
         filteredTools = filterToolsForLoginAccounts(filteredTools, loginAvailable) as ToolSet;
       }
+      // Step 3c: the caller's saved callable tools (tool__<name>). Added only
+      // where bash can already run — they execute through this turn's own
+      // writeFile/bash, so every sandbox gate above still decides — and a
+      // configured allowlist must name them, as execute_tool will demand.
+      filteredTools = await addCallableToolsForTurn({
+        tools: filteredTools,
+        allowlist: agentEnabledTools,
+        actor: turnActor,
+        driveId: page.driveId ?? null,
+      });
+      turnTimer.mark('callable_tools_loaded');
       // spawn_session/send_session used to be stripped for MCP-authenticated
       // requests, because dispatch worked by forwarding the caller's browser
       // session cookie and an MCP request has none — so advertising them could
@@ -1578,7 +1596,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         hasLoadSkill || agentSkills.pinnedSkills.length > 0
           ? await loadUserCommandCatalog(turnActor, page.driveId ?? null, allowedToolNames, agentSkills)
           : EMPTY_USER_COMMAND_CATALOG;
-      if (!hasLoadSkill) userCommandCatalog = { ...userCommandCatalog, searchEntries: [] };
+      if (!hasLoadSkill) userCommandCatalog = { ...userCommandCatalog, catalogPrompt: '', searchEntries: [] };
       turnTimer.mark('commands_loaded');
       const exposure = applyToolExposureMode(filteredTools, toolExposureMode, ALWAYS_UPFRONT_TOOLS, [
         ...eligibleSkills,
@@ -1847,9 +1865,16 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       timestampSystemPrompt = buildTimestampSystemPrompt(userTimezone);
     }
 
+    // Skill catalog applies uniformly — including to custom-systemPrompt
+    // agents, which opt out of buildInlineInstructions and would otherwise
+    // carry load_skill with no idea what is loadable. It is capability
+    // metadata (like toolDiscoveryPrompt), not behavioral instruction, and
+    // varies only with the agent's tool configuration — stable per
+    // conversation, so it belongs in the cache-stable prompt, never the
+    // volatile block.
     // Pinned skills: the owner's always-on bodies, only while permitted, within
     // a share of the model's context window. Fixed agent configuration, so they
-    // ride the stable prompt beside the skills pointer.
+    // ride the stable prompt beside the catalog.
     const pinnedSkillsPrompt = await loadPinnedSkillsPrompt({
       actor: turnActor,
       permitted: userCommandCatalog.permittedSkills,
@@ -1858,8 +1883,11 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       contextWindowTokens: getContextWindowSize(resolvedModelName ?? currentModel, resolvedProvider ?? currentProvider),
       canLoad: allowedToolNames.includes('load_skill'),
     });
+    const skillCatalogPrompt =
+      buildBuiltinSkillCatalog(allowedToolNames, { settings: agentSkills }) + pinnedSkillsPrompt;
 
-    // Active plan pointer. Same volatility class as Agent Memory: it changes only when the agent calls set_plan/clear_plan,
+    // Active plan pointer. Same volatility class as the skill catalog above and
+    // as Agent Memory: it changes only when the agent calls set_plan/clear_plan,
     // never on navigation, so it is cache-stable per conversation. It has to be
     // in the stable prompt rather than the volatile block — the compaction
     // summary is lossy, and this pointer is precisely what the agent needs
@@ -1921,6 +1949,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         readOnly: readOnlyMode,
         personalization,
         allowedToolNames: imagoToolNames,
+        skillCatalog: buildBuiltinSkillCatalog(imagoToolNames),
         activePlan: activePlanPrompt,
         pageTree: pageTreePrompt,
         conversationType: 'page',
@@ -1942,10 +1971,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         readOnly: readOnlyMode,
         personalization,
         allowedToolNames,
+        skillCatalog: skillCatalogPrompt,
         activePlan: activePlanPrompt,
         pageTree: pageTreePrompt,
         customSystemPrompt,
-        pinnedSkills: pinnedSkillsPrompt,
         drivePromptPrefix,
         memberDriveContextPrefix,
         agentMemory: agentMemoryPrompt,
@@ -2004,14 +2033,16 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       })
     ));
     turnTimer.mark('history_converted');
-
-    // Skill routing starts now and runs while the rest of the prompt is assembled.
-    const turnSkills = startTurnSkills('page', {
+    const turnSkills = startTurnSkills({
+      actor: turnActor,
+      ownModelKey: turnKeySource === 'user_key',
+      contentDriveIds: [page.driveId, ...memberContextDriveIds],
+      surface: imagoContext ? 'imago' : 'page',
+      conversationId: conversationId!,
       history: conversationHistory,
       allowedToolNames,
       catalog: userCommandCatalog,
       commandPlans,
-      conversationId,
     });
 
     loggers.ai.debug('AI Chat API: Loaded conversation from database', {
@@ -2092,7 +2123,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // (`start-chat-generation.ts`), which is where the takeover/lock/placeholder
     // reasoning now lives. The only page-specific inputs are the channel (the
     // agent page) and the placeholder's page scope.
-    lifecycle = await startChatGeneration({
+    const started = await startChatGeneration({
+      userMessageId: userMessage?.id,
+      answeredMessageId: answeredMessage?.id,
       conversationId: conversationId!,
       channelId: chatId!,
       messageId: serverAssistantMessageId!,
@@ -2104,6 +2137,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       isShared: isConversationShared,
       scope: { kind: 'page', pageId: chatId! },
     });
+    // Another request with this message got here first.
+    if ('standingReply' in started) {
+      removeStream({ streamId });
+      return standingReplyResponse({ request, reply: started.standingReply, channelId: chatId!, conversationId: conversationId! });
+    }
+    lifecycle = started.lifecycle;
     turnTimer.mark('generation_started');
     turnTimer.annotate({
       conversationId,
@@ -2223,14 +2262,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             // header parsed above). The session tools' depth cap reads it.
             agentCallDepth: agentDispatchDepth,
           };
-          // Volatile per-turn data, the routed skills included, rides the last user message (turn-skills.ts).
-          const toSentMessages = await turnContextAppender(allowedToolNames, turnSkills, toolExecutionContext, {
+          const toSentMessages = await turnSkills.contextAppender(toolExecutionContext, {
             timestampPrompt: timestampSystemPrompt,
             locationPrompt,
             environmentPrompt: envApproval.environmentPrompt,
             mentionPrompt: mentionSystemPrompt,
             commandPrompt: commandSystemPrompt,
-            history: conversationHistory,
           });
           const runResult = await runAgentWithRetry({
             writer,
@@ -2258,13 +2295,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             },
             buildStreamText: (messages, opts) => {
               turnTimer.modelRequest();
-              const messagesWithContext = toSentMessages(messages);
               // Apply cache breakpoints:
               //   A) last message — covers system+tools+history every step after step 1.
               //   B) stableBoundaryIndex — the first tail message after the compaction
               //      summary (index 1 when a summary exists, 0 = disabled otherwise).
               //      This cross-request breakpoint survives until the next recompaction.
-              const cachedMessages = withCacheBreakpoints(messagesWithContext, cacheBoundaryFor(stableBoundaryIndex, opts));
+              const cachedMessages = withCacheBreakpoints(toSentMessages(messages), cacheBoundaryFor(stableBoundaryIndex, opts));
               return streamText({
               model,
               // Stable system prompt — no volatile sections; stays byte-identical
@@ -2323,6 +2359,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           // consumeCredits → one hold settle: no double-charge, but failed/partial
           // attempts ARE billed because the provider charged us for those tokens.
           agentRun = runResult;
+          turnSkills.finished(serverAssistantMessageId, runResult.accumulatedSteps);
 
           // Durable server-side persistence — runs regardless of whether the client
           // is still connected. onFinish is coupled to the response stream and may

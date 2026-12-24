@@ -29,7 +29,7 @@ const promptOf = async (
 import { buildPageSpaceTools } from '../../core/ai-tools';
 import { buildRealtimeToolExposure } from '../tools';
 import { BUILTIN_SKILLS } from '@pagespace/lib/commands/command-core';
-import { buildSkillsPointer, listEligibleSkills } from '../../core/skill-catalog';
+import { buildBuiltinSkillCatalog, listEligibleSkills } from '../../core/skill-catalog';
 import { FULL_SKILL_ACCESS } from '@pagespace/lib/commands/skill-access';
 
 const fakeTool = (description = 'A tool.'): Tool =>
@@ -210,21 +210,18 @@ describe('buildVoiceSystemContext — reaching the tools it is holding', () => {
     expect(guidance).toContain('AUTOMATION:');
   });
 
-  it('should let tool_search find the skills whose tools are DEFERRED, not only the core-tool ones', async () => {
+  it('should offer the skills whose tools are DEFERRED, not only the core-tool ones', async () => {
     // `task-management` needs create_task/update_task and `spreadsheets` needs
-    // edit_sheet_cells — all deferred. A call has no skill catalog and no
-    // per-utterance routing, so tool_search is how it reaches them: gated on
-    // the post-split names they would vanish from its corpus.
-    const search = buildRealtimeToolExposure(buildPageSpaceTools()).tools.tool_search;
-    for (const query of ['task-management', 'spreadsheets']) {
-      const found = JSON.stringify(
-        await (search.execute as (a: unknown, o: unknown) => unknown)(
-          { query },
-          { experimental_context: {}, toolCallId: 't1', messages: [] },
-        ),
-      );
-      expect(found, query).toContain(query);
-    }
+    // edit_sheet_cells — all deferred. Gated on the post-split names they
+    // vanish, while `writing-documents` (core tools only) survives and keeps the
+    // SKILLS section looking populated, which is what makes the loss easy to
+    // miss.
+    const { deps: d } = deps({ buildTools: () => buildPageSpaceTools() });
+
+    const prompt = await promptOf(d, { userId: 'u1', agent: agent() });
+
+    expect(prompt).toContain('task-management');
+    expect(prompt).toContain('spreadsheets');
   });
 
   it('should advertise exactly the tools its own prompt describes', async () => {
@@ -260,19 +257,35 @@ describe('buildVoiceSystemContext — reaching the tools it is holding', () => {
     expect(instructions).not.toContain('execute_tool');
   });
 
-  it('should carry no skill catalog, only the one skills line', async () => {
-    // A call's prompt is fixed at connect and paid for by the audio for the
-    // whole call. Skills are not listed (names or descriptions); the one line
-    // points at tool_search + load_skill, whose corpus has every eligible skill.
+  it('should list skills by NAME only — tool_search carries their descriptions', async () => {
+    // Every built-in skill description in the stable prompt is paid for by
+    // the audio for the whole call, and the skill set keeps growing. On a call
+    // the catalog is names only; tool_search (whose corpus has the skills, see
+    // below) answers "what does this one cover".
     const { deps: d } = deps({ buildTools: () => buildPageSpaceTools() });
 
     const { instructions: prompt } = await buildVoiceCallContext(d, { userId: 'u1' });
-    const { allowedToolNames } = buildRealtimeToolExposure(buildPageSpaceTools());
+    const eligible = listEligibleSkills(buildRealtimeToolExposure(buildPageSpaceTools()).allowedToolNames);
 
-    expect(listEligibleSkills(allowedToolNames).length).toBeGreaterThan(0);
-    expect(prompt).toContain(buildSkillsPointer(allowedToolNames).trim());
-    expect(prompt).not.toContain('Loadable playbooks');
+    expect(eligible.length).toBeGreaterThan(0);
+    for (const skill of eligible) expect(prompt, skill.name).toContain(skill.name);
     for (const skill of BUILTIN_SKILLS) expect(prompt, skill.trigger).not.toContain(skill.description);
+  });
+
+  it('keeps the compact catalog and never routes, whoever has the skill router on', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const { deps: d } = deps({ buildTools: () => buildPageSpaceTools() });
+      const { allowedToolNames } = buildRealtimeToolExposure(buildPageSpaceTools());
+      for (const bound of [undefined, agent()]) {
+        const { instructions } = await buildVoiceCallContext(d, { userId: 'u1', agent: bound });
+        expect(instructions).toContain(buildBuiltinSkillCatalog(allowedToolNames, { compact: true }));
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('given an agent limited to some skills, should advertise and search only those', async () => {
@@ -451,7 +464,7 @@ describe('buildVoiceSystemContext — what it costs the session', () => {
    * it fails on a block that doubled rather than on ordinary drift.
    *
    * If it fails, the order to cut in is: page tree (already omitted) →
-   * personalization → agent memory. The tool catalog is the LAST
+   * personalization → agent memory → skill catalog. The tool catalog is the LAST
    * thing to cut — it is what makes a call something you can delegate to.
    */
   const CEILING_CHARS = 20_000;

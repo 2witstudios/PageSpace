@@ -12,6 +12,11 @@ class NextResponseStub extends Response {
     return new NextResponseStub(null, { status, headers });
   }
 
+  // The edge runtime marks "carry on to the route" with this header.
+  static next() {
+    return new NextResponseStub(null, { status: 200, headers: { 'x-middleware-next': '1' } });
+  }
+
   // Models what the edge runtime actually emits for a rewrite: a 200 whose
   // destination travels in the x-middleware-rewrite header, NOT a redirect.
   // The `request` init (used to forward the nonce/CSP request headers) has no

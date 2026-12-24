@@ -4,7 +4,8 @@ Operator-facing notes for upgrading **existing** tenant/self-host deployments.
 Each section lists the manual steps a live deployment needs before pulling the
 new compose stack. Fresh deployments provisioned with
 `scripts/generate-tenant-env.sh` need none of this — the generator already
-emits everything below.
+emits everything below. It copies `SENTRY_DSN` from its own environment, so if
+that is not set there, fill it in afterwards.
 
 > ⚠️ **NEVER re-run `generate-tenant-env.sh` on a live deployment.** It
 > regenerates ALL secrets — including `ENCRYPTION_KEY`, which makes every
@@ -12,6 +13,170 @@ emits everything below.
 > and `POSTGRES_PASSWORD`, which locks the stack out of its own data volume.
 > It is a provisioning tool for new tenants only. Upgrades are always
 > append-only edits to the existing `.env`.
+
+## Upgrading a tenant stack with one command
+
+`tenant-stack.sh upgrade <slug> --image-tag <tag>` and the control plane's
+`POST /api/tenants/<slug>/upgrade` do the same thing: pull the images, run the
+migrations, then recreate the processor, web, realtime and cron.
+
+- **If a migration fails, no service is recreated.** What was running keeps
+  running. Migrations before the failed one stay applied. Fix the cause and run
+  the same command again. The control plane records an `upgrade_failed` event
+  naming the step and error code (`GET /api/tenants/<slug>`). It leaves out the rest,
+  which can hold personal data; run the `migrate` service by hand to see it.
+- **Two migration runs on one database take turns.** The second waits for the first, says so in its
+  output, and then finds the migrations applied. After 10 minutes it gives up with
+  `Gave up waiting for the migration lock "pagespace-migrations"`, and that step changes nothing. A run that
+  is killed frees the lock within seconds, and one whose machine vanished within about a minute. Both runs need a
+  `migrate` image from this release or later.
+- **Do not run `tenant-stack.sh upgrade` beside a control plane upgrade with another tag.** The control
+  plane answers 409 to a second upgrade of its own, but cannot see the script. The migrations take
+  turns, but each run then recreates the services with its own tag, and the last one wins.
+- **It refuses a stack that still has migration `0256` pending,** because `0256`
+  deletes the old session layout. Follow "Minimum upgrade path"
+  (`0255` → `0256`) below, by hand.
+- **Afterwards, set `IMAGE_TAG=<tag>` in the tenant's `.env`.** The tag you pass
+  is used once. A later `docker compose up` or `tenant-stack.sh up` reads `.env`,
+  and an older tag there would start old code on the migrated database.
+- It leaves the database containers as they are, even if the new compose file
+  changes them. The next `up` applies that.
+- **If migration `0411` stops on missing Home drives,** the upgrade creates them
+  and migrates again by itself; see
+  [Every agent session has a drive](#2026-12--every-agent-session-has-a-drive-imx-50-migration-0411).
+- The control plane upgrades only an `active` tenant. Resume a suspended one first.
+- Neither runs the other manual steps below. Do those first, starting with the
+  new `docker-compose.tenant.yml`. Where a release has a step between migrating
+  and starting web, upgrade by hand.
+
+## 2026-12 — PageSpace opens at `/d`, and `IMAGO_ENABLED` does nothing (IMX-4.1, IMX-4.2)
+
+PageSpace's pages move from `/imago/…` to the root: home is `/d`, a drive is `/d/<drive>`, and
+`/account`, `/dm`, `/orgs`, `/notifications`, `/c` and `/p` sit beside it. Every `/imago`,
+`/dashboard` and `/settings` address, bookmarks and links in old emails included, redirects to its
+new one. There is no migration and nothing to configure.
+
+- **`IMAGO_ENABLED` has no effect any more.** `false` no longer keeps anyone on classic: from this
+  release every signed-in page is Imago. Delete it from `.env`; leaving it does no harm.
+- **If you were staying on classic,** give every existing account its Imago agent before you start
+  the new web: step 3 of the section below for your stack (tenant or self-host).
+  `tenant-stack.sh upgrade` and the control plane's upgrade do not run it, so upgrade by hand.
+- **To go back,** start the previous image. Its addresses are the old ones, so links copied from
+  the new release (`/d/…`) do not open there.
+- **Your own reverse proxy:** nothing to change if it sends every path to web. One that lists web's
+  paths needs `/d`, `/account`, `/dm`, `/orgs`, `/notifications`, `/c` and `/p`. Keep `/imago`,
+  `/dashboard` and `/settings` so old links redirect.
+- **Check it,** signed out: `curl -sI https://<your address>/d` redirects to sign-in, and
+  `/imago` answers `308` to `/d`.
+
+## 2026-12 — Imago ships in the web image; the `imago` service is gone (IMX-3.2, IMX-3.10)
+
+Web itself now serves Imago. The separate `imago` container, its image and port 3006 no
+longer exist, and tenants get Imago from the web image they already run.
+
+- **Tenant stack (`docker-compose.tenant.yml`):** every signed-in page is now Imago. Traefik needs
+  no change: its rule already sends every path on the tenant's host to web. Existing accounts need
+  step 3 before web starts, and [the one-command upgrade](#upgrading-a-tenant-stack-with-one-command)
+  does not run it, so follow every step by hand.
+
+  Run each command with the tenant's usual `docker compose -f … -p …` options:
+  1. Set `SENTRY_DSN=<your Sentry DSN>` in the tenant's `.env` if it is missing or blank, also when
+     the control plane does the upgrade. Web, realtime and the processor do not start for a tenant without one, and
+     every command you run by hand reads it from `.env`. What the control plane itself runs uses
+     the control plane's own `SENTRY_DSN` instead, so tenants report to the same Sentry project.
+  2. Update `docker-compose.tenant.yml` to this release, then pull and migrate:
+     `docker compose pull && docker compose run --rm migrate`. If the migration stops with
+     `agent_workspaces drive backfill (0411)`, run step 3,
+     then migrate again; see
+     [Every agent session has a drive](#2026-12--every-agent-session-has-a-drive-imx-50-migration-0411).
+  3. Before starting web, give every existing account its Imago agent. It is safe to repeat; see
+     [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
+     It needs `ENCRYPTION_KEY`, which this release's `migrate` service passes from the tenant's
+     `.env`:
+
+     ```bash
+     docker compose run --rm migrate bun scripts/backfill-imago-agents.ts --dry-run
+     docker compose run --rm migrate bun scripts/backfill-imago-agents.ts
+     ```
+  4. Start: `docker compose up -d --remove-orphans web`, then `docker compose up -d`
+  5. Check it, signed out: `curl -sI https://<slug>.pagespace.ai/d` redirects to sign-in.
+- **Self-host (root `docker-compose.yml`):** rebuild, and let Compose remove the old container:
+  `docker compose up -d --build --remove-orphans`.
+  - In `.env`, delete `IMAGO_PROXY_ORIGIN` if you set it, and `http://localhost:3006` (or your
+    own `:3006` address) from `ADDITIONAL_ALLOWED_ORIGINS`.
+  - A reverse proxy that sent `/imago` to port 3006 must send it to web (port 3000).
+  - `/imago/api/health` is gone; monitor web's `/api/health`.
+
+## 2026-12 — Every agent session has a drive (IMX-5.0, migration `0411`)
+
+Assistant sessions from before they were kept in the Home drive are moved into
+their owner's Home drive. The migration stops, changing nothing, if such a
+session's owner has no Home drive. The error starts with
+`agent_workspaces drive backfill (0411)` and names the sessions. This applies to
+self-host and tenant stacks. If it happens, provision the missing Home drives
+and migrate again.
+
+**`ENCRYPTION_KEY` must reach the script.** Without it, activity-log entries are
+written as `unknown@system` and cannot be corrected, and the script still exits
+0; see [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
+Check that `.env` sets it. On a tenant stack, also update
+`docker-compose.tenant.yml` first: its `migrate` service passes the key only
+from this release.
+
+Self-host:
+
+```bash
+docker compose run --rm migrate bun scripts/backfill-imago-agents.ts
+docker compose run --rm migrate
+```
+
+Tenant stack:
+
+```bash
+TENANT="docker compose -p ps-<slug> -f docker-compose.tenant.yml --env-file /data/tenants/<slug>/.env"
+$TENANT run --rm migrate bun scripts/backfill-imago-agents.ts
+$TENANT run --rm migrate
+```
+
+`tenant-stack.sh upgrade` and the control plane's upgrade do both steps for you.
+They refuse to run the script if `ENCRYPTION_KEY` does not reach it.
+
+The migrations before `0411` are already applied at that point, so the script
+runs against the schema it expects. If you are also upgrading past IMX-2.4
+below, run its step 3 at this point, then migrate again. The query that finds affected
+accounts beforehand is in
+[agent-sessions.md](../docs/2.0-architecture/agent-sessions.md) ("Every session
+has a drive").
+
+## 2026-12 — Imago is the default UI on self-host (IMX-2.4)
+
+The root `docker-compose.yml` now opens PageSpace in Imago, and old
+`/dashboard` links open the matching Imago screen.
+There are no new migrations, but accounts that last signed in before the Imago
+agents shipped need the agent backfill in step 3.
+
+- **Self-host (root `docker-compose.yml`):**
+  1. Check that `WEB_APP_URL` in `.env` is the address people open, for example
+     `https://pagespace.example.com`. Imago builds its sign-in redirects on it.
+     Unset, it uses `NEXT_PUBLIC_APP_URL`, then `http://localhost:3000`.
+  2. Build the new images (the sign-in look is baked in) and
+     migrate: `docker compose build && docker compose run --rm migrate`
+  3. Before starting them, give every existing account its Imago agent:
+
+     ```bash
+     docker compose run --rm migrate bun scripts/backfill-imago-agents.ts --dry-run
+     docker compose run --rm migrate bun scripts/backfill-imago-agents.ts
+     ```
+
+     It is safe to repeat. `ENCRYPTION_KEY` must be set in `.env`; see
+     [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
+  4. Start: `docker compose up -d --remove-orphans`
+  5. Check it, signed out: `curl -sI http://localhost:3000/d` redirects to sign-in
+  - If your `.env` sets `NEXT_PUBLIC_IMAGO_V3_AUTH`, your value still wins; remove
+    it to get the default. `IMAGO_ENABLED`, `WEB_IMAGO_ENABLED` and
+    `NEXT_PUBLIC_IMAGO_ENABLED` do nothing: delete them.
+- **There is no staying on classic:** `IMAGO_ENABLED=false` no longer does that.
+- **Desktop app:** it follows the server it is connected to, with no update.
 
 ## Personal billing final cutover (0338–0339)
 

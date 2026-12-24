@@ -16,6 +16,7 @@ import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { getDreamOwnerId } from '@/lib/dreams/dream-owner';
 import { agentSkillSettings, parseSkillSettingsUpdate } from '@pagespace/lib/commands/skill-access';
+import { AGENT_ORB_COLORS, isAgentOrbColor } from '@pagespace/lib/agents/orb-color';
 import { listSelectableSkills } from '@/lib/commands/selectable-skills';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
@@ -94,7 +95,8 @@ export async function GET(
     return NextResponse.json({
       pageId,
       systemPrompt: page.systemPrompt || '',
-      enabledTools: page.enabledTools as string[] || [],
+      // null = every tool; [] = none.
+      enabledTools: page.enabledTools as string[] | null,
       availableTools,
       aiProvider: page.aiProvider || '',
       aiModel: page.aiModel || '',
@@ -108,6 +110,7 @@ export async function GET(
       sandboxEnabled: page.sandboxEnabled ?? false,
       defaultEnvId: page.defaultEnvId ?? null,
       dreamEnabled: page.dreamEnabled ?? false,
+      orbColor: page.orbColor ?? null,
       // null = every skill the agent's tools support; a list = only those.
       enabledSkills: skillSettings.enabledSkills,
       pinnedSkills: skillSettings.pinnedSkills,
@@ -153,6 +156,7 @@ export async function PATCH(
       sandboxEnabled,
       defaultEnvId,
       dreamEnabled,
+      orbColor,
       enabledSkills,
       pinnedSkills,
       expectedRevision,
@@ -317,6 +321,22 @@ export async function PATCH(
       }
     }
 
+    if (orbColor !== undefined) {
+      if (orbColor !== null && !isAgentOrbColor(orbColor)) {
+        return NextResponse.json(
+          { error: `orbColor must be null or one of: ${AGENT_ORB_COLORS.join(', ')}` },
+          { status: 400 }
+        );
+      }
+      if (page.type !== 'AI_CHAT') {
+        return NextResponse.json(
+          { error: 'Only AI agents have an orb' },
+          { status: 400 }
+        );
+      }
+      updateData.orbColor = orbColor;
+    }
+
     if (dreamEnabled !== undefined) {
       // Rejected, not coerced, like sandboxEnabled: `Boolean("false")` is `true`, and
       // this switch starts nightly model calls on the owner's credits (SLP-3.1).
@@ -407,7 +427,7 @@ export async function PATCH(
       success: true,
       message: 'Agent configuration updated successfully',
       systemPrompt: responsePage.systemPrompt || '',
-      enabledTools: responsePage.enabledTools as string[] || [],
+      enabledTools: responsePage.enabledTools as string[] | null,
       aiProvider: responsePage.aiProvider || '',
       aiModel: responsePage.aiModel || '',
       includeDrivePrompt: responsePage.includeDrivePrompt ?? false,
@@ -419,6 +439,7 @@ export async function PATCH(
       sandboxEnabled: responsePage.sandboxEnabled ?? false,
       defaultEnvId: responsePage.defaultEnvId ?? null,
       dreamEnabled: responsePage.dreamEnabled ?? false,
+      orbColor: responsePage.orbColor ?? null,
       ...agentSkillSettings(responsePage),
     });
   } catch (error) {

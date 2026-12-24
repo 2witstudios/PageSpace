@@ -332,6 +332,13 @@ describe.skipIf(!url)('per-service Admin PG LOGIN users (db:provision:admin-user
   });
 
   describe('idempotency + rotation', () => {
+    it('given several runs at the same time, should let each of them succeed', async () => {
+      const runs = Array.from({ length: 5 }, () => provisionAdminLoginUsers({ ADMIN_DATABASE_URL: url, ...PASSWORDS }));
+      const results = await Promise.allSettled(runs);
+
+      expect(results.map((r) => (r.status === 'rejected' ? String(r.reason) : 'ok'))).toEqual(Array(5).fill('ok'));
+    });
+
     it('given a re-run with a changed password, should rotate it (old fails auth, new connects)', async () => {
       const rotated = 'app-secret-integration-ROTATED';
       const result = await provisionAdminLoginUsers({

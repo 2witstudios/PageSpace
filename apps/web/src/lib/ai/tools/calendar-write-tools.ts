@@ -9,14 +9,16 @@ import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import type { CalendarTriggerMetadata } from '@pagespace/db/schema/calendar-triggers';
 import {
   removeCalendarTrigger,
+  resyncCalendarTriggerTimings,
   upsertCalendarTriggerWorkflowInTx,
   validateCalendarAgentTrigger,
 } from '@/lib/workflows/calendar-trigger-helpers';
-import { agentTriggerBaseSchema } from '@/lib/workflows/agent-trigger-shared';
+import { AgentTriggerInputError, agentTriggerBaseSchema } from '@/lib/workflows/agent-trigger-shared';
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { getAllMemberUserIdsForEvent, shareEventWithDrive, unshareEventFromDrive } from '@pagespace/lib/services/calendar-event-drive-service';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import type { ToolExecutionContext } from '../core/types';
 import { driveDeniedByAppToken, isMcpScoped, toolActor } from './actor-permissions';
@@ -415,7 +417,7 @@ export const calendarWriteTools = {
           title,
         });
         throw new Error(
-          `Failed to create calendar event: ${error instanceof Error ? error.message : String(error)}`
+          `Failed to create calendar event: ${errorLogFields(error).error}`
         );
       }
     },
@@ -544,10 +546,8 @@ export const calendarWriteTools = {
               agentTrigger,
             });
           } catch (err) {
-            return {
-              success: false,
-              error: err instanceof Error ? err.message : 'Invalid agent trigger',
-            };
+            if (!(err instanceof AgentTriggerInputError)) throw err;
+            return { success: false, error: err.message };
           }
         }
 
@@ -581,25 +581,10 @@ export const calendarWriteTools = {
             .where(eq(calendarEvents.id, eventId))
             .returning();
 
-          const meta = updated.metadata as CalendarTriggerMetadata | null;
-          if (meta?.isTrigger && parsedStartAt && agentTrigger === undefined) {
-            await tx
-              .update(calendarTriggers)
-              .set({ triggerAt: parsedStartAt })
-              .where(and(
-                eq(calendarTriggers.calendarEventId, eventId),
-                sql`NOT EXISTS (
-                  SELECT 1 FROM ${workflowRuns}
-                  WHERE ${workflowRuns.sourceTable} = 'calendarTriggers'
-                    AND ${workflowRuns.sourceId} = ${calendarTriggers.id}
-                )`,
-              ));
-          }
-
+          const effectiveRecurrenceRule = recurrence !== undefined ? recurrence : event.recurrenceRule;
           if (agentTrigger === null) {
             await removeCalendarTrigger(tx, eventId);
           } else if (agentTrigger && event.driveId) {
-            const effectiveRecurrenceRule = recurrence !== undefined ? recurrence : event.recurrenceRule;
             await upsertCalendarTriggerWorkflowInTx(tx, {
               driveId: event.driveId,
               scheduledById: userId,
@@ -610,6 +595,16 @@ export const calendarWriteTools = {
               recurrenceRule: effectiveRecurrenceRule,
               recurrenceExceptions: event.recurrenceExceptions ?? [],
             });
+          } else if (agentTrigger === undefined && (parsedStartAt || recurrence !== undefined)) {
+            // The times moved but the trigger wasn't sent: its waiting runs follow the event,
+            // as they do in PATCH /api/calendar/events/[eventId].
+            await resyncCalendarTriggerTimings(
+              tx,
+              eventId,
+              updated.startAt,
+              effectiveRecurrenceRule,
+              event.recurrenceExceptions ?? [],
+            );
           }
 
           return updated;
@@ -676,7 +671,7 @@ export const calendarWriteTools = {
           eventId: maskIdentifier(eventId),
         });
         throw new Error(
-          `Failed to update calendar event: ${error instanceof Error ? error.message : String(error)}`
+          `Failed to update calendar event: ${errorLogFields(error).error}`
         );
       }
     },
@@ -810,7 +805,7 @@ export const calendarWriteTools = {
           eventId: maskIdentifier(eventId),
         });
         throw new Error(
-          `Failed to delete calendar event: ${error instanceof Error ? error.message : String(error)}`
+          `Failed to delete calendar event: ${errorLogFields(error).error}`
         );
       }
     },
@@ -915,7 +910,7 @@ export const calendarWriteTools = {
           userId: maskIdentifier(userId),
           eventId: maskIdentifier(eventId),
         });
-        throw new Error(`Failed to update RSVP: ${error instanceof Error ? error.message : String(error)}`);
+        throw new Error(`Failed to update RSVP: ${errorLogFields(error).error}`);
       }
     },
   }),
@@ -1070,7 +1065,7 @@ export const calendarWriteTools = {
           eventId: maskIdentifier(eventId),
         });
         throw new Error(
-          `Failed to invite attendees: ${error instanceof Error ? error.message : String(error)}`
+          `Failed to invite attendees: ${errorLogFields(error).error}`
         );
       }
     },
@@ -1184,7 +1179,7 @@ export const calendarWriteTools = {
           targetUserId: maskIdentifier(removeUserId),
         });
         throw new Error(
-          `Failed to remove attendee: ${error instanceof Error ? error.message : String(error)}`
+          `Failed to remove attendee: ${errorLogFields(error).error}`
         );
       }
     },

@@ -127,6 +127,7 @@ type PageLookupResult = {
   userScopedAccess: boolean;
   enabledSkills: string[] | null;
   pinnedSkills: string[];
+  orbColor: string | null;
   dreamEnabled: boolean;
   sandboxEnabled: boolean;
   defaultEnvId: string | null;
@@ -179,6 +180,7 @@ const mockPageLookup = (overrides: Partial<PageLookupResult> = {}): PageLookupRe
   userScopedAccess: false,
   enabledSkills: null,
   pinnedSkills: [],
+  orbColor: null,
   dreamEnabled: false,
   sandboxEnabled: false,
   defaultEnvId: null,

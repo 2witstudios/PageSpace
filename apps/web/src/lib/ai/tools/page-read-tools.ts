@@ -1,4 +1,5 @@
 import { tool } from 'ai';
+import { describeToolsBackedByPage } from '@pagespace/lib/callable-tools/callable-tool-core';
 import { z } from 'zod';
 import { db } from '@pagespace/db/db'
 import { decryptField } from '@pagespace/lib/encryption/field-crypto'
@@ -10,7 +11,8 @@ import { conversations as conversationsTable, messages } from '@pagespace/db/sch
 import { taskItems, taskLists, taskStatusConfigs, DEFAULT_TASK_STATUSES } from '@pagespace/db/schema/tasks'
 import { channelMessages } from '@pagespace/db/schema/chat';
 import { buildTree } from '@pagespace/lib/content/tree-utils';
-import { getActorAccessiblePagesInDrive, canActorViewPage, canActorAccessDrive, canActorManageDrive } from './actor-permissions';
+import { getActorAccessiblePagesInDrive, canActorViewPage, canActorAccessDrive, canActorManageDrive, viewableByActor } from './actor-permissions';
+import { getSubTaskCountsByPageId } from '@/lib/tasks/subtask-counts';
 import { getPageTypeEmoji, isFolderPage } from '@pagespace/lib/content/page-types.config';
 import { PageType } from '@pagespace/lib/utils/enums';
 import type { StoredCellValue } from '@pagespace/db/schema/sheets-types';
@@ -772,6 +774,13 @@ export const pageReadTools = {
             }
           }
 
+          // Opening the list opens neither its tasks nor its parent: each page is checked itself
+          const readViewable = viewableByActor(context as ToolExecutionContext);
+          const viewable = await readViewable(
+            [page.parentId, ...tasks.map((t) => t.pageId)].filter((id): id is string => !!id),
+          );
+          tasks = tasks.filter((t) => t.pageId && viewable.has(t.pageId));
+
           const availableStatuses = statusConfigs.length > 0
             ? statusConfigs.map(c => ({
                 slug: c.slug,
@@ -792,7 +801,7 @@ export const pageReadTools = {
 
           // Resolve parent task list (if this list is nested under another task)
           let parentTaskList: { pageId: string; title: string; taskListId: string } | null = null;
-          if (page.parentId) {
+          if (page.parentId && viewable.has(page.parentId)) {
             const parentPage = await db.query.pages.findFirst({
               where: and(eq(pages.id, page.parentId), eq(pages.isTrashed, false)),
               columns: { id: true, title: true, type: true },
@@ -810,31 +819,7 @@ export const pageReadTools = {
 
           // Batch sub-task counts (total + completed) per task page
           const taskPageIds = tasks.map(t => t.pageId).filter((id): id is string => !!id);
-          const subTaskCountMap = new Map<string, number>();
-          const subTaskCompletedMap = new Map<string, number>();
-          if (taskPageIds.length > 0) {
-            const baseWhere = and(inArray(pages.parentId, taskPageIds), eq(pages.isTrashed, false));
-            const [subTaskRows, completedRows] = await Promise.all([
-              db
-                .select({ parentId: pages.parentId, total: count() })
-                .from(taskItems)
-                .innerJoin(pages, eq(pages.id, taskItems.pageId))
-                .where(baseWhere)
-                .groupBy(pages.parentId),
-              db
-                .select({ parentId: pages.parentId, total: count() })
-                .from(taskItems)
-                .innerJoin(pages, eq(pages.id, taskItems.pageId))
-                .where(and(baseWhere, isNotNull(taskItems.completedAt)))
-                .groupBy(pages.parentId),
-            ]);
-            for (const row of subTaskRows) {
-              if (row.parentId) subTaskCountMap.set(row.parentId, Number(row.total));
-            }
-            for (const row of completedRows) {
-              if (row.parentId) subTaskCompletedMap.set(row.parentId, Number(row.total));
-            }
-          }
+          const subTaskCounts = await getSubTaskCountsByPageId(taskPageIds, readViewable);
 
           // Dynamic progress breakdown — keyed by both group and slug so
           // custom statuses surface alongside the standard groups.
@@ -869,8 +854,8 @@ export const pageReadTools = {
               dueDate: t.dueDate,
               completedAt: t.completedAt,
               linkedPageId: t.pageId,
-              subTaskCount: subTaskCountMap.get(t.pageId ?? '') ?? 0,
-              subTaskCompletedCount: subTaskCompletedMap.get(t.pageId ?? '') ?? 0,
+              subTaskCount: subTaskCounts.get(t.pageId ?? '')?.total ?? 0,
+              subTaskCompletedCount: subTaskCounts.get(t.pageId ?? '')?.completed ?? 0,
             })),
             availableStatuses,
             progress: {
@@ -1453,6 +1438,17 @@ export const pageReadTools = {
         // the numbers itself (RichContentRenderer).
         const selectedText = selectedLines.join('\n');
 
+        // A CODE page that is the source of a saved tool says so: the agent
+        // reads the script page first, and should call the tool rather than
+        // copy the script into a sandbox by hand.
+        const savedTools = page.type === 'CODE'
+          ? describeToolsBackedByPage(
+            await import('./callable-tool-tools-runtime')
+              .then((runtime) => runtime.findCallableToolsForSourcePage(userId, page))
+              .catch(() => []),
+          )
+          : null;
+
         return {
           success: true,
           pageId: page.id,
@@ -1466,6 +1462,7 @@ export const pageReadTools = {
           ...(contentModeWarning && { contentModeWarning }),
           content: numberedContent,
           ...(fileNote && { fileNote }),
+          ...(savedTools && { savedAsTools: savedTools.savedAsTools, savedToolNote: savedTools.note }),
           summary: isRangeRequest
             ? `Read lines ${effectiveStart}-${effectiveEnd} of "${page.title}" (${selectedLines.length} of ${totalLines} lines)`
             : `Read "${page.title}" (${totalLines} lines, ${page.type.toLowerCase()})${isTaskLinked ? ' - linked to task' : ''}`,
@@ -1480,7 +1477,7 @@ export const pageReadTools = {
             'This page is linked to a task - use task management tools to update the task status',
             'DO NOT delete this page directly - it would break the task link',
             'Use the content for context in task progress tracking'
-          ] : [
+          ] : savedTools ? [savedTools.note] : [
             'Use the content for context in creating related documents',
             'Use edit tools to modify this document if needed',
             'Reference this content when answering user questions'

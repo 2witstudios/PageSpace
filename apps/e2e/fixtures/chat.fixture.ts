@@ -7,6 +7,7 @@ import {
   rejectNonEssential,
   serializeConsentState,
 } from '@pagespace/lib/consent';
+import { hydrated, imagoPath } from './imago.fixture';
 
 /**
  * Chat UI fixtures (7.0c).
@@ -25,7 +26,7 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  * A logged-in browser context for a `seedUser()` session token.
  *
  * `baseURL` must be passed through to `newContext`: a manually-created context does NOT
- * inherit the project's `use.baseURL`, so without it every relative `page.goto('/dashboard/…')`
+ * inherit the project's `use.baseURL`, so without it every relative `page.goto`
  * in `gotoChatPage` fails on an invalid URL before the chat UI is ever reached. Same reason
  * `07-file-uploads.spec.ts:99` passes it.
  *
@@ -39,9 +40,9 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  *
  * `options` is merged into `newContext` for the rare spec that needs a context-level
  * capability the cookie shape has nothing to do with — today only
- * `18-sidebar-directory-live.spec.ts`'s `serviceWorkers: 'block'`, which it needs because the
- * app registers `/sw.js` and Playwright's request interception cannot see a fetch that goes
- * through a Service Worker. Keep it for capabilities, not for auth: `baseURL` and the cookies
+ * `18-sidebar-directory-live.spec.ts`'s `serviceWorkers: 'block'`, which guards its
+ * request interception: Playwright cannot see a fetch that goes through a service worker. The
+ * app registers none today. Keep it for capabilities, not for auth: `baseURL` and the cookies
  * below are the contract this helper exists to own, and are applied after the spread so a
  * caller cannot accidentally break them.
  */
@@ -105,46 +106,34 @@ export function consentCookie(url: URL): Parameters<BrowserContext['addCookies']
   };
 }
 
-/** Route for an AI_CHAT page. */
-export function chatPageUrl(driveId: string, pageId: string): string {
-  return `/dashboard/${driveId}/${pageId}`;
-}
-
 /**
- * Navigate to a seeded AI_CHAT page and wait for the chat surface to mount.
- *
- * `session-chat` is the page-chat surface root since the phase-6 unified AgentView
- * (e479b0053 deleted AiChatView.tsx and its `ai-chat-view` testid — SessionChat now
- * renders the one chat on AI_CHAT pages and in the agents console). The right-sidebar
- * assistant is a separate surface (`sidebar-chat-tab`) and never renders `session-chat`,
- * so this stays unique on a page-chat screen.
+ * An agent page's address. The page starts a new conversation by itself; `conversationId` opens an
+ * existing one, which the page takes from the address once, so a reload is back to a new one.
  */
-export async function gotoChatPage(page: Page, driveId: string, pageId: string): Promise<void> {
-  await page.goto(chatPageUrl(driveId, pageId));
-  await page.getByTestId('session-chat').waitFor({ state: 'visible' });
-}
+export const agentPagePath = (driveId: string, pageId: string, conversationId?: string): string =>
+  `${imagoPath(driveId, `files/${pageId}`)}${conversationId ? `?conversationId=${encodeURIComponent(conversationId)}` : ''}`;
 
 /**
- * Type into a surface's composer and send.
+ * Open an agent's page and return its chat: the middle of the window, never Imago's own chat in the
+ * column beside it, which has a composer and messages of its own.
+ */
+export async function gotoChatPage(page: Page, driveId: string, pageId: string, conversationId?: string): Promise<Locator> {
+  await page.goto(agentPagePath(driveId, pageId, conversationId));
+  await hydrated(page);
+  const chat = page.locator('[data-slot="object"]');
+  // Shown, not editable: someone who can only view the agent gets a composer they can't type in.
+  await expect(chat.getByTestId('chat-textarea')).toBeVisible({ timeout: 30_000 });
+  return chat;
+}
+
+/** The replies in a chat: the role is on the message element itself. */
+export const repliesIn = (chat: Locator): Locator => chat.locator('[data-testid="chat-message"][data-role="assistant"]');
+
+/**
+ * Type into a chat's composer and send. `scope` is one chat (what `gotoChatPage` returns, a pane, or
+ * Imago's column), never the page: two chats can be on screen, each with its own composer.
  *
- * `scope` is a surface root (`getByTestId('session-chat')`, `'sidebar-chat-tab'`,
- * `'global-assistant-view'`) — a Locator, never the bare Page, so the requirement is a compile
- * error rather than a comment nobody reads. The chat surfaces mount simultaneously and each
- * renders its own composer: with the right sidebar open, an unscoped `getByTestId('chat-send')`
- * matches TWO elements and fails Playwright's strict mode. (Verified live: sidebar open →
- * unscoped `chat-textarea`/`chat-send` resolve 2 each, `sidebar-chat-tab`-scoped resolve 1.)
- *
- * The retry is load-bearing, not defensive padding. `session-chat` becomes visible from the
- * server-rendered markup, BEFORE React has hydrated the composer — and a `fill()` that lands
- * in that window is silently discarded when React mounts its controlled input. The value
- * vanishes, Send never leaves its disabled state, and `click()` then waits out the whole test
- * timeout on an element that will never become actionable. That failure looks like a hung
- * click, which is a genuinely confusing thing to debug from a timeout alone.
- *
- * Retrying `fill` until Send actually enables makes hydration a settled precondition rather
- * than a race, with no arbitrary sleep: it proceeds the instant the composer is live. NOTE it
- * also masks the underlying product bug — a real user typing pre-hydration loses their text.
- * See the epic-level D task; if that is fixed, this retry should tighten to a single fill.
+ * The fill is retried until Send turns on: Send also waits to know who pays for the message.
  */
 export async function sendChatMessage(scope: Locator, text: string): Promise<void> {
   const textarea = scope.getByTestId('chat-textarea');

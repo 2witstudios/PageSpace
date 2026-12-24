@@ -62,6 +62,10 @@ import { DEFAULT_READ_LINES } from '@pagespace/lib/services/sandbox/execution-po
 import type { SandboxToolGateResult } from '@pagespace/lib/services/sandbox/tool-gate';
 import type { ToolExecutionContext } from '../core/types';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { RELAY_ADMISSION_MESSAGES, RELAY_MAX_DECLARED_ACCOUNTS } from '@pagespace/lib/agent-accounts/script-relay/decide-relay-admission';
+import { RELAY_ACCOUNTS_URL_ENV } from '@pagespace/lib/agent-accounts/script-relay/guest-stub';
+import type { BashAccountRelay } from '@pagespace/lib/services/sandbox/tool-runners';
+import type { ResolveAccountRelay } from '@/lib/agent-accounts/account-relay';
 import { toolActor } from './tool-actor';
 
 export const MAX_PATH_LENGTH = 1024;
@@ -84,6 +88,14 @@ export const bashInputSchema = z
     // Opt-in override for long-running commands (e.g. `bun install`), clamped
     // to SANDBOX_MAX_TIMEOUT_MS by the runner. Omit for the default (120s).
     timeoutMs: z.number().int().positive().optional(),
+    accounts: z
+      .array(z.string().min(1).max(64))
+      .min(1)
+      .max(RELAY_MAX_DECLARED_ACCOUNTS)
+      .optional()
+      .describe(
+        `Account ids (from list_accounts) this command's scripts may call through ${RELAY_ACCOUNTS_URL_ENV}. Omit when the command calls no account.`,
+      ),
   })
   .strict();
 
@@ -183,6 +195,8 @@ export interface SandboxPayerCoordinates {
   readonly ownerId: string;
   readonly tenantId: string;
   readonly tier: SandboxActorContext['tier'];
+  /** `SandboxActorContext.homeEnvId` for THIS target; absent means the target is not the payer's Home env. */
+  readonly homeEnvId?: string;
   /**
    * The drive to authorize the actor's own EDIT ACCESS against — `canRunCode`'s
    * drive-role leg. Absent means that leg does not apply, and only the kill
@@ -233,6 +247,11 @@ export interface SandboxToolsDeps {
    * useless without `openAt`'s full gate on the target's own payer.
    */
   gateDiscovery: SandboxGate;
+  /**
+   * Admits a `bash` call that names accounts (ADR 0012). Absent = this build
+   * has no account relay, and such a call is refused, never run without it.
+   */
+  resolveAccountRelay?: ResolveAccountRelay;
 }
 
 function readContext(options: unknown): ToolExecutionContext | undefined {
@@ -268,13 +287,13 @@ export const LIST_ENVIRONMENTS_TOOL_NAME = 'list_environments';
  */
 export const ADDRESSED_SANDBOX_TOOL_NAMES: readonly string[] = ['bash', 'writeFile', 'readFile', 'editFile'];
 
-// A LITERAL on purpose: apps/imago/scripts/build-tool-metadata.ts parses this
+// A LITERAL on purpose: apps/web/scripts/build-tool-metadata.ts parses this
 // declaration as JSON to build Imago's tool filter. It is the discovery tool
 // (LIST_ENVIRONMENTS_TOOL_NAME) followed by ADDRESSED_SANDBOX_TOOL_NAMES; the
 // sandbox-tools suite pins that it stays exactly that.
 export const SANDBOX_CORE_TOOL_NAMES: readonly string[] = ['list_environments', 'bash', 'writeFile', 'readFile', 'editFile'];
 
-export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscovery, listEnvironments, resolveEnvironment }: SandboxToolsDeps): {
+export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscovery, listEnvironments, resolveEnvironment, resolveAccountRelay }: SandboxToolsDeps): {
   list_environments: Tool;
   bash: Tool;
   writeFile: Tool;
@@ -353,7 +372,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
     // who writes `...ctx`. Nothing spreads it wholesale today; this keeps that
     // true by construction rather than by habit.
     const { gateDriveId, ...payer } = resolved.payer;
-    const ctx: SandboxActorContext = { ...actor.ctx, ...payer, environment: resolved.target };
+    const ctx: SandboxActorContext = { ...actor.ctx, homeEnvId: undefined, ...payer, environment: resolved.target };
     // The gate sees `gateDriveId`, which is the env's drive for everything
     // except a LOCAL environment — where the entitlement is machine ownership
     // and the drive-role leg does not apply. `ctx.driveId` keeps the billing
@@ -409,12 +428,23 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
       description:
         ENVIRONMENT_ADDRESS +
         'Run a shell command in the named environment. Returns stdout, stderr, the exit code, and the environment it actually ran in. ' +
-        "The filesystem is that environment's own and persists across turns.",
+        "The filesystem is that environment's own and persists across turns. " +
+        `To let a script call APIs with this agent's accounts (many calls, paging, bulk reads), list their ids in accounts: the script then POSTs the http_request JSON ({accountId, method, url, headers?, body?}) to $${RELAY_ACCOUNTS_URL_ENV} with Content-Type application/json and gets the http_request result back as JSON. ` +
+        'The credential never enters the sandbox, the same permissions and approvals apply as for http_request, and the result lists how many requests each account made and any that need approval.',
       inputSchema: bashInputSchema,
-      execute: async ({ environmentId, command, cwd, timeoutMs }, options) => {
+      execute: async ({ environmentId, command, cwd, timeoutMs, accounts }, options) => {
         const opened = await openAt(environmentId, options);
         if (!opened.ok) return opened.error;
-        return named(opened.ctx, await runBashInSandbox({ command, cwd, timeoutMs, ctx: opened.ctx, deps: runDeps(opened.actor) }));
+        let relay: BashAccountRelay | undefined;
+        if (accounts !== undefined) {
+          const context = readContext(options);
+          const admitted = resolveAccountRelay !== undefined && context !== undefined
+            ? await resolveAccountRelay({ ctx: opened.ctx, context, accountIds: accounts })
+            : ({ ok: false, reason: 'relay_accounts_unavailable' } as const);
+          if (!admitted.ok) return named(opened.ctx, { success: false, reason: admitted.reason, error: RELAY_ADMISSION_MESSAGES[admitted.reason] });
+          relay = admitted.relay;
+        }
+        return named(opened.ctx, await runBashInSandbox({ command, cwd, timeoutMs, ctx: opened.ctx, deps: runDeps(opened.actor), relay }));
       },
     }),
 

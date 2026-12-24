@@ -397,15 +397,16 @@ export async function validateData(
       + ` AND "userId" IN (${exportedUserIn})`,
     ),
     // The export's rule, from the shared helper: the sessions the EXPORTED
-    // conversations are bound to, owned by an EXPORTED user (requested or
-    // discovered) — matching `allExportedUserIdSet` on the export side.
+    // conversations are bound to, in an EXPORTED drive and owned by an EXPORTED
+    // user (requested or discovered) — matching `allExportedUserIdSet` on the
+    // export side.
     agent_workspaces: sql.raw(
-      `SELECT id FROM agent_workspaces WHERE ${workspaceSelectionWhere(exportedUserIn, convoIn)}`,
+      `SELECT id FROM agent_workspaces WHERE ${workspaceSelectionWhere(exportedUserIn, driveIn, convoIn)}`,
     ),
     // The shells of those same sessions, owned by an exported user.
     agent_workspace_shells: sql.raw(
       `SELECT id FROM agent_workspace_shells WHERE "ownerId" IN (${exportedUserIn})`
-      + ` AND "workspaceId" IN (SELECT id FROM agent_workspaces WHERE ${workspaceSelectionWhere(exportedUserIn, convoIn)})`,
+      + ` AND "workspaceId" IN (SELECT id FROM agent_workspaces WHERE ${workspaceSelectionWhere(exportedUserIn, driveIn, convoIn)})`,
     ),
     // The trees of those same sessions — every row, since the exporter takes a
     // workspace's nodes whole. Identity here is the COMPOUND key: node ids are
@@ -416,7 +417,7 @@ export async function validateData(
     // composite-key tables settle for.
     agent_workspace_nodes: sql.raw(
       `SELECT "rootId" || ':' || id AS id FROM agent_workspace_nodes`
-      + ` WHERE "rootId" IN (SELECT id FROM agent_workspaces WHERE ${workspaceSelectionWhere(exportedUserIn, convoIn)})`,
+      + ` WHERE "rootId" IN (SELECT id FROM agent_workspaces WHERE ${workspaceSelectionWhere(exportedUserIn, driveIn, convoIn)})`,
     ),
     // The same shared predicate the exporter and `convoIn` above both use, so
     // these three can no longer disagree about what the bundle contains.

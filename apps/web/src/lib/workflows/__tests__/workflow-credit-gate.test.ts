@@ -226,8 +226,24 @@ describe('acquireWorkflowCreditHold', () => {
     const hold = await acquireWorkflowCreditHold(LEGACY_AI_WORKFLOW, 'scheduled');
     if (!hold.allowed) throw new Error('expected an allowed hold');
 
-    expect(() => hold.release()).not.toThrow();
-    await Promise.resolve();
+    await expect(hold.release()).resolves.toBeUndefined();
+  });
+
+  it('release resolves only once the hold row is deleted, so a run never reports done while its hold still counts', async () => {
+    mockCanConsumeAI.mockResolvedValue({ allowed: true, reason: 'ok', holdId: 'hold_1' });
+    let deleteHold: () => void = () => undefined;
+    mockReleaseHold.mockImplementation(() => new Promise<void>((resolve) => { deleteHold = resolve; }));
+
+    const hold = await acquireWorkflowCreditHold(LEGACY_AI_WORKFLOW, 'scheduled');
+    if (!hold.allowed) throw new Error('expected an allowed hold');
+    let settled = false;
+    const released = hold.release().then(() => { settled = true; });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
+
+    deleteHold();
+    await released;
+    expect(settled).toBe(true);
   });
 });
 

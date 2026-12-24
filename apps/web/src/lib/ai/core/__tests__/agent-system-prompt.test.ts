@@ -13,10 +13,10 @@ import { describe, expect, it } from 'vitest';
 import { buildAgentSystemPrompt } from '../prompt-assembly';
 import { buildSystemPrompt, buildPersonalizationPrompt } from '../system-prompt';
 import { buildInlineInstructions, buildGlobalAssistantInstructions } from '../inline-instructions';
-import { buildSkillsPointer } from '../skill-catalog';
 
 /** Distinctive, so an assertion about ordering cannot pass by accident. */
 const BLOCKS = {
+  skillCatalog: '\n\n<<SKILLS>>',
   activePlan: '\n\n<<PLAN>>',
   pageTree: '\n\n<<TREE>>',
   agentMemory: '\n\n<<MEMORY>>',
@@ -29,8 +29,6 @@ const BLOCKS = {
 };
 
 const TOOL_NAMES = ['read_page', 'create_task', 'spawn_session', 'load_skill'];
-/** The one skills line: no catalog of skill names rides the stable prompt any more. */
-const SKILLS_LINE = buildSkillsPointer(TOOL_NAMES);
 
 const pageInput = (over: Record<string, unknown> = {}) =>
   ({
@@ -38,6 +36,7 @@ const pageInput = (over: Record<string, unknown> = {}) =>
     readOnly: false,
     codeExecutionEnabled: false,
     allowedToolNames: TOOL_NAMES,
+    skillCatalog: BLOCKS.skillCatalog,
     activePlan: BLOCKS.activePlan,
     pageTree: BLOCKS.pageTree,
     drivePromptPrefix: BLOCKS.drivePromptPrefix,
@@ -53,6 +52,7 @@ const globalInput = (over: Record<string, unknown> = {}) =>
     readOnly: false,
     codeExecutionEnabled: false,
     allowedToolNames: TOOL_NAMES,
+    skillCatalog: BLOCKS.skillCatalog,
     activePlan: BLOCKS.activePlan,
     pageTree: BLOCKS.pageTree,
     conversationType: 'global',
@@ -75,7 +75,7 @@ describe('buildAgentSystemPrompt — the page surface', () => {
     let expected = buildSystemPrompt(false, undefined, false, TOOL_NAMES);
     expected += buildInlineInstructions(TOOL_NAMES);
     expected = BLOCKS.memberDriveContextPrefix + expected;
-    expected += SKILLS_LINE;
+    expected += BLOCKS.skillCatalog;
     expected += BLOCKS.activePlan;
     expected = expected + BLOCKS.pageTree + BLOCKS.agentMemory + BLOCKS.toolDiscovery;
 
@@ -87,7 +87,7 @@ describe('buildAgentSystemPrompt — the page surface', () => {
 
     let expected = BLOCKS.drivePromptPrefix + custom;
     expected = BLOCKS.memberDriveContextPrefix + expected;
-    expected += SKILLS_LINE;
+    expected += BLOCKS.skillCatalog;
     expected += BLOCKS.activePlan;
     expected = expected + BLOCKS.pageTree + BLOCKS.agentMemory + BLOCKS.toolDiscovery;
 
@@ -105,12 +105,12 @@ describe('buildAgentSystemPrompt — the page surface', () => {
     expect(assembled).not.toContain(buildInlineInstructions(TOOL_NAMES));
   });
 
-  it('given a custom prompt, should STILL carry the skills pointer and plan pointer', () => {
+  it('given a custom prompt, should STILL carry the skill catalog and plan pointer', () => {
     // Capability metadata, not persona: `load_skill` ships upfront regardless,
     // and the plan pointer is what survives a lossy compaction.
     const assembled = buildAgentSystemPrompt(pageInput({ customSystemPrompt: 'Be terse.' }));
 
-    expect(assembled).toContain(SKILLS_LINE);
+    expect(assembled).toContain(BLOCKS.skillCatalog);
     expect(assembled).toContain(BLOCKS.activePlan);
   });
 
@@ -184,12 +184,12 @@ describe('buildAgentSystemPrompt — the page surface', () => {
     }
   });
 
-  it("given an Imago agent's granted-drive summary, should carry it on both branches, before the skills pointer", () => {
+  it("given an Imago agent's granted-drive summary, should carry it on both branches, before the skill catalog", () => {
     for (const custom of [undefined, 'Be terse.']) {
       const assembled = buildAgentSystemPrompt(
         pageInput({ customSystemPrompt: custom, grantedDrives: '\n\n<<GRANTED>>' }),
       );
-      expect(orderOf(assembled, ['<<GRANTED>>', SKILLS_LINE])).toEqual(['<<GRANTED>>', SKILLS_LINE]);
+      expect(orderOf(assembled, ['<<GRANTED>>', BLOCKS.skillCatalog])).toEqual(['<<GRANTED>>', BLOCKS.skillCatalog]);
     }
   });
 });
@@ -212,7 +212,7 @@ describe('buildAgentSystemPrompt — the global surface', () => {
           BLOCKS.pageTree +
           '\n\n' +
           BLOCKS.nonCoreToolNames +
-          SKILLS_LINE +
+          BLOCKS.skillCatalog +
           BLOCKS.activePlan,
       ),
     ).toBe(true);

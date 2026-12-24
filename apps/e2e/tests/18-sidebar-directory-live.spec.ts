@@ -4,6 +4,7 @@ import { sessionPost, sessionDelete, sessionGet } from '../support/http';
 import { closePane as closePaneCommand } from '@pagespace/lib/agent-workspaces/workspace-node-commands';
 import type { WorkspaceNode } from '@pagespace/lib/agent-workspaces/workspace-node';
 import { authedContext } from '../fixtures/chat.fixture';
+import { imagoPath } from '../fixtures/imago.fixture';
 
 /**
  * # A server-created conversation reaches the SIDEBAR, off the directory plane, not off a poll
@@ -341,14 +342,14 @@ async function openConsole(
   const displayed = await createSession(request, user, 'displayed session');
   const target = await createSession(request, user, 'target session');
 
-  // `serviceWorkers: 'block'` is REQUIRED, not tidiness. The app registers
-  // `/sw.js` (`app/layout.tsx`), and Playwright's request interception cannot
-  // see a fetch that goes through a Service Worker — so with one installed,
+  // `serviceWorkers: 'block'` is a guard. The app registers no service worker
+  // today, but it did, and Playwright's request interception cannot see a
+  // fetch that goes through a Service Worker — so with one installed,
   // `blockSessionListingFetches` silently intercepts NOTHING: zero attempts
   // counted, every refetch sailing through, and the spec passing off the very
   // request it claims to have ruled out. That is not hypothetical; it is what
-  // this spec did until the severed-seam run refused to fail. Blocking the
-  // worker also removes it as a second, uncontrolled cache between the app and
+  // this spec did until the severed-seam run refused to fail. Blocking
+  // workers also rules out a second, uncontrolled cache between the app and
   // the assertion, which is worth having regardless.
   const context = await authedContext(browser, user.sessionToken, baseURL, {
     serviceWorkers: 'block',
@@ -367,7 +368,7 @@ async function openConsole(
   const socketConnected = page.waitForEvent('websocket', { timeout: 60_000 });
 
   await page.goto(
-    `/dashboard/${user.driveId}/agents?workspace=${displayed.sessionId}&c=${displayed.conversationId}`,
+    `${imagoPath(user.driveId, 'agents')}?workspace=${displayed.sessionId}&c=${displayed.conversationId}`,
   );
   await page.getByTestId(SESSION_PANES).waitFor({ state: 'visible', timeout: 60_000 });
   await expect(page.getByTestId(PANE_BAR)).toHaveCount(1, { timeout: 60_000 });

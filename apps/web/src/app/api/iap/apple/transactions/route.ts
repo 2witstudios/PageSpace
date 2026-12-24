@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { getPersonalTierFromPrice } from '@/lib/stripe/price-config';
 import { emitCreditsUpdated, getCreditBalance } from '@/lib/subscription/credit-balance';
+import { alertAgentPurchase } from '@/lib/iap-server/agent-purchase-alert';
 import { readJwsField, transactionReply, verificationFailureReply } from '@/lib/iap-server/apple-http';
 import { AppleVerificationError, getAppleVerifier } from '@pagespace/lib/billing/apple/apple-verify';
 import { applyAppleTransaction } from '@pagespace/lib/billing/apple/apple-funding';
@@ -44,6 +45,7 @@ export async function POST(request: NextRequest) {
       config: { bundleId: config.bundleId, allowSandbox: config.allowSandbox, sandboxMaxFundings: config.sandboxMaxFundings, sandboxAllowlist: config.sandboxAllowlist },
     });
 
+    if (result.agentPurchase) alertAgentPurchase(result.agentPurchase, { userId, transactionId: decoded.transactionId });
     const reply = transactionReply(result);
     auditRequest(request, {
       eventType: 'data.write',

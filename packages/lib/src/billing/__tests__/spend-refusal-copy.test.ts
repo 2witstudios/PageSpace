@@ -90,6 +90,23 @@ describe('automationSkipCopy: why a run was skipped', () => {
   });
 });
 
+describe('automationSkipCopy: a denial that named no source', () => {
+  it('SPEND-6 (partial) says why without naming whose credits they were, which the run does not record', () => {
+    const copy = (reason: string) => automationSkipCopy({ reason, walletLabel: 'Product wallet', creatorName: 'Priya Nair', orgName: null });
+    expect(copy('out_of_credits')).toBe("Skipped: there weren't enough credits left to pay for it.");
+    expect(copy('daily_cap_exceeded')).toBe('Skipped: the daily AI usage limit was reached.');
+  });
+});
+
+describe('automationSkipCopy: a manual run', () => {
+  it("WAL-7 (partial) a refusal is about whoever pressed Run, so it never names the workflow's creator", () => {
+    const copy = (reason: string) => automationSkipCopy({ reason, walletLabel: 'Product wallet', creatorName: 'Priya Nair', pressedByHand: true, orgName: 'Northwind Labs' });
+    expect(copy('source_cap_reached')).toBe('Skipped: whoever pressed Run reached their cap on Product wallet.');
+    expect(copy('guest_drive_wallet_off')).toBe("Skipped: whoever pressed Run is a guest and can't spend from Product wallet.");
+    for (const reason of [...REFUSAL_REASONS, ...SKIP_REASONS]) expect(copy(reason)).not.toContain('Priya');
+  });
+});
+
 describe('refusedCapWindow', () => {
   it('WAL-7 (partial) the window that ran out is the one with nothing left, daily first', () => {
     expect(refusedCapWindow({ dailyRemainingCents: 0, monthlyRemainingCents: 0 })).toBe('daily');

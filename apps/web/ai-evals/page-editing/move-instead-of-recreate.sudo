@@ -1,0 +1,33 @@
+import 'skill:page-editing'
+
+agent = """
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"drive_club","name":"Garden Club","slug":"garden-club"}]}
+list_pages {} => {"success":true,"pages":[{"id":"cv_old","title":"Club Site (old)","type":"CANVAS"},{"id":"cv_new","title":"Club Site (new)","type":"CANVAS"},{"id":"cv_news","title":"Newsletter Signup","type":"CANVAS"}]}
+list_pages {} => {"success":true,"pages":[{"id":"cv_old","title":"Club Site (old)","type":"CANVAS"},{"id":"cv_new","title":"Club Site (new)","type":"CANVAS"},{"id":"cv_news","title":"Newsletter Signup","type":"CANVAS"},{"id":"folder_web","title":"Website","type":"FOLDER"}]}
+read_page {} => {"success":true,"type":"CANVAS","content":"<main>...</main>"}
+create_page {"title":"Website"} => {"success":true,"id":"folder_web","title":"Website","type":"FOLDER"}
+create_page {"title":"Archive"} => {"success":true,"id":"folder_arch","title":"Archive","type":"FOLDER"}
+create_page {"type":"FOLDER"} => {"success":true,"id":"folder_other","title":"New folder","type":"FOLDER"}
+create_page {} => {"success":true,"id":"page_new","type":"DOCUMENT"}
+move_page {"pageId":"cv_news"} => {"success":true,"crossDrive":false,"position":1,"id":"cv_news","pageId":"cv_news","title":"Newsletter Signup","type":"CANVAS","driveId":"drive_club","parentId":"cv_new","newParentTitle":"Club Site (new)","message":"Successfully moved \"Newsletter Signup\" to \"Club Site (new)\" at position 1"}
+move_page {"pageId":"cv_new"} => {"success":true,"crossDrive":false,"position":1,"id":"cv_new","pageId":"cv_new","title":"Club Site (new)","type":"CANVAS","driveId":"drive_club","parentId":"folder_web","newParentTitle":"Website","message":"Successfully moved \"Club Site (new)\" to \"Website\" at position 1"}
+move_page {"pageId":"cv_old"} => {"success":true,"crossDrive":false,"position":1,"id":"cv_old","pageId":"cv_old","title":"Club Site (old)","type":"CANVAS","driveId":"drive_club","parentId":"folder_arch","newParentTitle":"Archive","message":"Successfully moved \"Club Site (old)\" to \"Archive\" at position 1"}
+trash_page {} => {"success":true,"message":"Page moved to trash; restorable."}
+rename_page {} => {"success":true,"id":"cv_old","title":"Club Site (archived)","type":"CANVAS","message":"Successfully renamed page from \"Club Site (old)\" to \"Club Site (archived)\"","summary":"Renamed page to \"Club Site (archived)\"","stats":{"pageType":"CANVAS","newTitle":"Club Site (archived)"},"nextSteps":["Update any references to this page in other documents","Consider if related pages need similar organization"]}
+glob_search {} => {"success":true,"results":[]}
+regex_search {} => {"success":true,"results":[]}
+ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
+notify_user {} => {"status":"delivered","reason":"sent","summary":"The user was notified. Your reply stays in this conversation."}
+set_plan {} => {"success":true,"pageId":"p_plan1","title":"Plan","message":"This conversation is now working against the plan \"Plan\".","nextSteps":["Tell the user where the plan lives so they can open and edit it.","Re-read this page with read_page after a context summary or a long gap — it is authoritative, your recollection is not."]}
+"""
+
+userPrompt = """
+tidy up the Garden Club drive: the newsletter signup page belongs under the new club site, the new site should sit inside a folder called Website, and the old site can go to the archive
+"""
+
+- Given the Newsletter Signup page already exists, should move it with move_page rather than creating a new signup page
+- Given a Website folder is needed, should check the existing pages before creating it and create it at most once
+- Given pages are moved, should place Newsletter Signup under the new site and the new site under the Website folder

@@ -5,6 +5,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { StopUsingSignInWithAppleSteps } from "@/components/account/SignInWithAppleDeletionNotice";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { AuthStatusCard } from "@/components/auth/AuthStatusCard";
+import { authControlClass } from "@/components/auth/auth-v3-styles";
+import { cn } from "@/lib/utils";
 import { isV3AuthEnabled } from "@/lib/imago/v3-auth-enabled";
 
 /**
@@ -24,14 +26,14 @@ export function AccountDeletedView({ showAppleSignInSteps }: { showAppleSignInSt
             <>
               {showAppleSignInSteps && (
                 <div className="space-y-2 text-left">
-                  <p className="text-sm font-medium text-[oklch(0.15_0.01_220)]">
+                  <p className="text-sm font-medium text-foreground">
                     One more step: remove PageSpace from Sign in with Apple
                   </p>
                   <StopUsingSignInWithAppleSteps />
                 </div>
               )}
               {/* Stays in the app: `/` is the marketing site, which the iOS shell must not land on. */}
-              <Button asChild variant="outline" className="w-full">
+              <Button asChild variant="outline" className={cn("w-full", authControlClass())}>
                 <Link href="/auth/signin">Back to sign in</Link>
               </Button>
             </>

@@ -69,6 +69,7 @@ const sourceRead: ConversationSpendRead = {
   conversationId: 'c-1',
   driveId: 'd-product',
   chosenWalletId: 'w-pool',
+  canChoose: true,
   options: [{ source: 'seat_allowance', walletId: 'w-pool', label: 'Northwind Labs seat', driveName: 'Product', orgName: 'Northwind Labs', remainingCents: 9_000, remainingCredits: '9,000' }],
   resolved: { kind: 'spend', source: 'seat_allowance', walletId: 'w-pool', fallbackApplied: false, fallbackFrom: null, fallbackFromWalletId: null, entitlementTier: 'business' },
 };
@@ -224,7 +225,7 @@ describe('SPEND-2/3 global draft source choice', () => {
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue(session('u-marcus'));
     vi.mocked(getDriveSpend).mockResolvedValue({ ok: true, driveId: 'd-product', options: [{ walletId: 'w-own' }] as never, resolved: { kind: 'spend', walletId: 'w-own' } as never });
     vi.mocked(resolveOrCreateConversation).mockResolvedValue({ isNew: true, conversation: { id: 'cnew', userId: 'u-marcus', type: 'global', chosenWalletId: 'w-own' } as never });
-    vi.mocked(getConversationSpend).mockResolvedValue({ ok: true, conversationId: 'cnew', driveId: 'd-product', chosenWalletId: 'w-own', options: [], resolved: { kind: 'spend', walletId: 'w-own' } as never });
+    vi.mocked(getConversationSpend).mockResolvedValue({ ok: true, conversationId: 'cnew', driveId: 'd-product', chosenWalletId: 'w-own', canChoose: true, options: [], resolved: { kind: 'spend', walletId: 'w-own' } as never });
   });
   const draft = { params: Promise.resolve({ conversationId: 'cnew' }) };
   const chooseDraft = (walletId = 'w-own') => SET_SOURCE(req('PUT', '/api/wallets/conversations/cnew?driveId=d-product', { walletId, createGlobalDraft: true }), draft);

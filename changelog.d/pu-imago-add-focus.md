@@ -1,0 +1,1 @@
+- **Keep typing after adding a sub-task from a row's +.** The cursor now moves on to the next sub-task when the row opens, so a second title isn't lost.

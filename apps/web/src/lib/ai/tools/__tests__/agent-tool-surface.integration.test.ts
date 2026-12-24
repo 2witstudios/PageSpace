@@ -35,7 +35,7 @@
  * Docker opt out explicitly with ALLOW_SKIP_DB_TESTS=1. Mirrors the other
  * integration tests in this repo.
  */
-import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
@@ -45,6 +45,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { ensureGlobalSandboxSession } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
+import { BROWSER_TOOL_NAME_SET } from '@/lib/ai/core/tool-filtering';
 import { buildSessionToolsDeps } from '@/lib/ai/tools/session-tools-runtime';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -263,6 +264,7 @@ describe('describeAgentToolSurface against a real agent row (issue #2460)', () =
       if (!ensured.ok) throw new Error(`could not mint a workspace: ${ensured.reason}`);
       return ensured.session.id;
     };
+    afterEach(() => vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', undefined));
 
     it('given an agent granted NO compute tools, should not even ask the workspace', async () => {
       if (!dbAvailable) return;
@@ -306,6 +308,31 @@ describe('describeAgentToolSurface against a real agent row (issue #2460)', () =
       expect(String(shortfall)).toContain('bash');
       // The OUTCOME, not a guessed cause: canRunCode folds three questions.
       expect(String(shortfall)).toContain('will NOT grant');
+    });
+
+    it("given a worker in a free owner's Home env, should report no shortfall once the operator includes Home", async () => {
+      if (!dbAvailable) return;
+      vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
+      const owner = await factories.createUser();
+      expect(await buildSessionToolsDeps().describeWorkerComputeShortfall({
+        workspaceId: await workspaceFor(owner.id),
+        actor: credentialActor(owner.id, null),
+        granted: ['read_page', 'bash'],
+      })).toBeNull();
+    });
+
+    it("given a worker granted browser tools in a free owner's Home env, should name only those as withheld", async () => {
+      if (!dbAvailable) return;
+      vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
+      const owner = await factories.createUser();
+      const [browserTool] = BROWSER_TOOL_NAME_SET;
+      const shortfall = await buildSessionToolsDeps().describeWorkerComputeShortfall({
+        workspaceId: await workspaceFor(owner.id),
+        actor: credentialActor(owner.id, null),
+        granted: ['bash', browserTool],
+      });
+      expect(shortfall).toContain(browserTool);
+      expect(shortfall).not.toContain('bash');
     });
 
     it('given `granted: null` (unrestricted or a global worker), should treat compute as in play', async () => {

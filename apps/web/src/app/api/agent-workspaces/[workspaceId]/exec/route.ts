@@ -39,6 +39,7 @@ type RouteContext = { params: Promise<{ workspaceId: string }> };
 const DENIAL_STATUS: Record<SandboxToolDenialReason, number> = {
   kill_switch_off: 403,
   tier_ineligible: 403,
+  no_credits: 402,
   // WAL-9: the org pool is missing or paused (the org must act), or cannot cover the run.
   org_wallet_unavailable: 402,
   org_wallet_paused: 402,
@@ -88,6 +89,8 @@ const DENIAL_STATUS: Record<SandboxToolDenialReason, number> = {
   execution_timeout: 504,
   output_limit: 422,
   execution_failed: 500,
+  account_relay_unavailable: 409,
+  account_relay_protocol: 502,
   error: 500,
 };
 

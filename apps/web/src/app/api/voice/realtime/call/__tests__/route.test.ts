@@ -131,7 +131,7 @@ describe('POST /api/voice/realtime/call', () => {
     expect(res.status).toBe(403);
     await expect(res.json()).resolves.toMatchObject({
       error: 'Pro plan required',
-      upgradeUrl: '/settings/plan',
+      upgradeUrl: '/account/plan',
     });
     expect(mockRunCallHandshake).not.toHaveBeenCalled();
   });

@@ -104,7 +104,7 @@ Each guarantee is followed by its exact limit.
 
 - **Every computer has one access level.** When you connect a computer you choose what PageSpace
   may do on it without asking you, and you can change it later in one place — the computer's row
-  in settings, in Imago and in Classic, and through **Edit permissions** in PageSpace Desktop:
+  in settings, and through **Edit permissions** in PageSpace Desktop:
   - **Files only**: read and write files in the folder. Commands and terminals are not allowed.
   - **Ask me** (the default): files run; every command and terminal waits for one click per new
     program.
@@ -120,7 +120,7 @@ Each guarantee is followed by its exact limit.
   policy\` shows what your file would apply at Full access.*
 
 - **You can restrict one assistant on one computer.** Under the computer's row, give your
-  assistant — Imago or the Classic assistant — or one agent page an exception: **No access**, so it can neither see nor use
+  assistant — Imago or the Global Assistant — or one agent page an exception: **No access**, so it can neither see nor use
   that computer, or, on a Full access computer only, **Ask me**, so its commands and terminals
   wait for your click while everything else runs. A new computer has no exceptions. An
   exception can only lower what the computer allows: Full access is never an exception.

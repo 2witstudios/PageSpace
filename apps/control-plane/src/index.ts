@@ -6,8 +6,8 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import Stripe from 'stripe'
 import { createTenantRepository, type TenantDb } from './repositories/tenant-repository'
-import { createProvisioningEngine, createTenantLifecycle, createShellExecutor, createAdminSeeder } from './services'
-import { mkdir, writeFile, readFile } from 'node:fs/promises'
+import { createProvisioningEngine, createTenantLifecycle, createShellExecutor, createAdminSeeder, createTenantAccess, alertOperators, sweepInterruptedProvisions } from './services'
+import { mkdir, writeFile } from 'node:fs/promises'
 
 // control-plane's first-ever crash visibility of any kind — until now it had
 // no process.on(...) handler at all, so an uncaught exception just killed
@@ -29,6 +29,9 @@ async function reportFatalAndExit(message: string, error?: unknown): Promise<nev
   process.exit(1)
 }
 
+// Well under the 2 minutes after which a tenant that is not refreshed counts as cut off
+const SWEEP_INTERVAL_MS = 10_000
+
 async function start(PORT: number, DATABASE_URL: string) {
   const sql = postgres(DATABASE_URL)
   const db = drizzle(sql)
@@ -44,39 +47,10 @@ async function start(PORT: number, DATABASE_URL: string) {
       await mkdir(path, options)
     },
     writeFile,
-    readFile: (path: string) => readFile(path, 'utf-8'),
   }
 
-  const seeder = createAdminSeeder({
-    connect: async (databaseUrl: string) => {
-      const conn = postgres(databaseUrl)
-      return {
-        async query(sqlStr: string, params?: unknown[]) {
-          return conn.unsafe(sqlStr, params as string[])
-        },
-        async end() {
-          await conn.end()
-        },
-      }
-    },
-  })
-
-  async function pollHealth(slug: string): Promise<{ healthy: boolean }> {
-    const maxAttempts = 30
-    const delayMs = 2000
-    for (let i = 0; i < maxAttempts; i++) {
-      try {
-        const res = await fetch(`http://ps-${slug}-web:3000/api/health`, {
-          signal: AbortSignal.timeout(5000),
-        })
-        if (res.ok) return { healthy: true }
-      } catch {
-        // Service not ready yet
-      }
-      await new Promise((r) => setTimeout(r, delayMs))
-    }
-    return { healthy: false }
-  }
+  const { pollHealth, runSql } = createTenantAccess({ executor, composePath, basePath })
+  const seeder = createAdminSeeder({ runSql })
 
   const provisioningEngine = createProvisioningEngine({
     repo, executor, fs: fsAdapter, seeder, pollHealth,
@@ -115,6 +89,11 @@ async function start(PORT: number, DATABASE_URL: string) {
 
   await app.listen({ port: PORT, host: '0.0.0.0' })
   console.log(`Control plane listening on port ${PORT}`)
+
+  for (;;) {
+    await sweepInterruptedProvisions({ repo, provisioningEngine, alertOperators })
+    await new Promise((resolve) => setTimeout(resolve, SWEEP_INTERVAL_MS))
+  }
 }
 
 async function main() {

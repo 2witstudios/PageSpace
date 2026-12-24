@@ -123,11 +123,11 @@ describe('findMatchingWebhookTriggers', () => {
   });
 
   it('surfaces a DB failure as data instead of throwing', async () => {
-    mockDb.query.webhookTriggers.findMany.mockRejectedValue(new Error('query failed'));
+    mockDb.query.webhookTriggers.findMany.mockRejectedValue(new Error('Failed query: select\nparams: bound-value'));
 
     const result = await findMatchingWebhookTriggers('conn_1', 'meeting.ended');
 
-    expect(result).toEqual({ success: false, error: 'query failed' });
+    expect(result).toEqual({ success: false, error: 'Failed query: select\nparams: [redacted]' });
   });
 });
 

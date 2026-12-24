@@ -1,0 +1,1 @@
+- **No more dead-end Apple button in the Android app.** "Continue with Apple" is hidden in the Android app, where it opened an outside browser and never signed the app in. If you signed up with Apple, the sign-in page now says that an email link to the same address signs you in to your account in your browser. iOS, web and desktop keep the Apple button.

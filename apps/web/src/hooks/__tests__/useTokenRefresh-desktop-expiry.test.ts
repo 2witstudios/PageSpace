@@ -6,7 +6,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 vi.mock('swr', () => ({ mutate: vi.fn() }));
 vi.mock('@/lib/auth/auth-fetch', () => ({
   post: vi.fn(async () => undefined),
@@ -21,6 +22,7 @@ const clearAuth = vi.fn(async () => undefined);
 
 beforeEach(() => {
   clearAuth.mockClear();
+  push.mockClear();
   Object.defineProperty(window, 'electron', { configurable: true, value: { isDesktop: true, auth: { clearAuth } } });
 });
 
@@ -34,5 +36,12 @@ describe('Desktop: a refresh PageSpace refuses', () => {
     await act(async () => { await result.current.refreshToken(); });
     expect(clearAuth).toHaveBeenCalledOnce();
     expect(clearAuth).toHaveBeenCalledWith('expired');
+  });
+
+  it('keeps the screen to come back to', async () => {
+    window.history.replaceState(null, '', '/s/share-token');
+    const { result } = renderHook(() => useTokenRefresh());
+    await act(async () => { await result.current.refreshToken(); });
+    expect(push).toHaveBeenCalledWith(`/auth/signin?next=${encodeURIComponent('/s/share-token')}`);
   });
 });

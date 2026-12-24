@@ -88,7 +88,7 @@ describe('DevPreviewAffordance', () => {
 
   test('a detected dev server: one line naming the port, a Preview button, and NOTHING opens until it is clicked — then it is the GRID pane', async () => {
     renderAffordance();
-    await screen.findByText('Dev server detected on :5173');
+    await screen.findByText('Dev server was detected on :5173');
     expect(openPorts).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     // The session's own pane — `openPorts` focuses the one it already has
@@ -102,7 +102,7 @@ describe('DevPreviewAffordance', () => {
 
   test('with no session to open into (an environment with none running), the line still states what it knows and the action says why it cannot', async () => {
     renderAffordance({ sessionId: null });
-    await screen.findByText('Dev server detected on :5173');
+    await screen.findByText('Dev server was detected on :5173');
     const button = screen.getByRole('button', { name: 'Preview' });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute('title', expect.stringContaining('Start a session'));
@@ -125,10 +125,10 @@ describe('DevPreviewAffordance', () => {
       canStop: true,
       canResume: false,
       canApprove: true,
-      state: { status: 'needs-approval', targetPort: 9000, message: 'A dev server is running on port 9000. It is not a usual dev-server port, so it is not being shared until you say so.' },
+      state: { status: 'needs-approval', targetPort: 9000, message: 'Port 9000 was detected in this sandbox. It is not a usual dev-server port, so it is not being shared until you say so.' },
     });
     renderAffordance();
-    await screen.findByText('Dev server detected on :9000 — not shared yet');
+    await screen.findByText('Port 9000 was detected — not shared yet');
     expect(screen.getByRole('button', { name: 'Details' })).toBeInTheDocument();
     // Sharing is never a click on a row in a list: the decision lives in the
     // pane, which is the surface that states who would be able to see it.

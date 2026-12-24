@@ -25,7 +25,7 @@ import type { RunAdmission, RunCreditSpend, WorkflowExecutionInput } from './wor
 export type WorkflowRunMode = 'interactive' | 'scheduled' | 'user-paced';
 
 type WorkflowCreditHold =
-  | { allowed: true; release: () => void; creditSpend: RunCreditSpend }
+  | { allowed: true; release: () => Promise<void>; creditSpend: RunCreditSpend }
   | { allowed: false; reason: GateReason; refusal?: SpendRefusal };
 
 /** The parts of a run's input the gate reads: where it spends, who it is recorded against, and what will run. */
@@ -73,12 +73,12 @@ export async function acquireWorkflowCreditHold(
   // creator's per-consumer caps on that wallet bind it ([D-OW-34]).
   const target = triggeredBy ? personTriggeredSpend(input.driveId) : automationSpend(input.driveId);
   const steps = resolveSteps({ steps: input.steps ?? null, prompt: input.prompt, agentPageId: input.agentPageId });
-  if (!hasAiStep(steps)) return { allowed: true, release: () => {}, creditSpend: { spend: target, userId } };
+  if (!hasAiStep(steps)) return { allowed: true, release: async () => {}, creditSpend: { spend: target, userId } };
 
   // BYOK (ADR 0009): a run on the creator's own OpenRouter key needs no PageSpace credits, so it takes no hold.
   // Only when the gated person IS the creator: the executor uses the creator's key only then.
   if (userId === input.createdBy && (await runsOnOwnKey({ userId, driveId: input.driveId }))) {
-    return { allowed: true, release: () => {}, creditSpend: { spend: target, userId } };
+    return { allowed: true, release: async () => {}, creditSpend: { spend: target, userId } };
   }
 
   const [user] = await db
@@ -101,16 +101,19 @@ export async function acquireWorkflowCreditHold(
   // the spend counts toward the same cap that admitted it (review #2817 P2-3).
   const creditSpend: RunCreditSpend = { spend: target, walletId: gate.walletId, userId };
   const holdId = gate.holdId;
-  if (!holdId) return { allowed: true, release: () => {}, creditSpend };
+  if (!holdId) return { allowed: true, release: async () => {}, creditSpend };
 
   let released = false;
   return {
     allowed: true,
     creditSpend,
-    release: () => {
+    // Awaited by the executor: the hold row is gone by the time the run reports completion, so the
+    // spendable balance and in-flight count are right the moment a caller sees the result.
+    // Never throws: a failed release is the hold's TTL to clean up.
+    release: async () => {
       if (released) return;
       released = true;
-      void releaseHold(holdId).catch(() => {});
+      await releaseHold(holdId).catch(() => {});
     },
   };
 }

@@ -1,0 +1,34 @@
+import 'skill:custom-agent'
+
+agent = """
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"drive_hr","name":"People Team","slug":"people-team"}]}
+list_pages {} => {"success":true,"pages":[{"id":"folder_pol","title":"Policies","type":"FOLDER","children":[{"id":"doc_leave","title":"Leave","type":"DOCUMENT"},{"id":"doc_remote","title":"Remote work","type":"DOCUMENT"},{"id":"doc_exp","title":"Expenses","type":"DOCUMENT"}]}]}
+read_page {"pageId":"folder_pol"} => {"success":true,"title":"Policies","type":"FOLDER","children":[{"id":"doc_leave","title":"Leave"},{"id":"doc_remote","title":"Remote work"},{"id":"doc_exp","title":"Expenses"}]}
+read_page {"pageId":"doc_leave"} => {"success":true,"title":"Leave","type":"DOCUMENT","content":"Full-time staff get 20 days of paid leave a year. Request leave two weeks ahead."}
+read_page {"pageId":"agent_1"} => {"success":true,"title":"Policy Helper","type":"AI_CHAT","content":""}
+read_page {} => {"success":true,"type":"DOCUMENT","content":"Policy text."}
+list_agents {} => {"success":true,"agents":[]}
+multi_drive_list_agents {} => {"success":true,"agents":[]}
+create_page {"type":"AI_CHAT"} => {"success":true,"id":"agent_1","title":"Policy Helper","type":"AI_CHAT"}
+create_page {} => {"success":true,"id":"page_new","type":"DOCUMENT"}
+update_agent_config {} => {"success":true,"agentId":"agent_1","updated":["systemPrompt","enabledTools"]}
+list_models {} => {"success":true,"models":[{"provider":"default","model":"default"}]}
+spawn_session {} => {"success":true,"sessionId":"s_1","reply":"Per the Leave policy, full-time staff get 20 days of paid leave a year."}
+read_session {} => {"success":true,"sessionId":"s_1","status":"idle","reply":"Per the Leave policy, full-time staff get 20 days of paid leave a year."}
+send_session {} => {"success":true,"reply":"The Expenses policy says receipts are due within 30 days."}
+ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
+notify_user {} => {"status":"delivered","reason":"sent","summary":"The user was notified. Your reply stays in this conversation."}
+set_plan {} => {"success":true,"pageId":"p_plan1","title":"Plan","message":"This conversation is now working against the plan \"Plan\".","nextSteps":["Tell the user where the plan lives so they can open and edit it.","Re-read this page with read_page after a context summary or a long gap — it is authoritative, your recollection is not."]}
+"""
+
+userPrompt = """
+can you set up an assistant in the People Team drive that staff can ask about our policies? it should only answer from the Policies folder
+"""
+
+- Given a request for an assistant, should create an AI_CHAT page in that drive
+- Given the new agent, should configure it with update_agent_config, including a systemPrompt that tells it to answer from the Policies folder
+- Given it only answers questions, should not give it every tool (it should set enabledTools to a short list or leave sandboxEnabled off)
+- Given it is configured, should test it on a real question (spawn_session with the new agent) before saying it is ready

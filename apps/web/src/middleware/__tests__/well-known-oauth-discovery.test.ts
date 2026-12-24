@@ -70,7 +70,7 @@ describe('middleware — RFC 8414 discovery URL', () => {
   // shell's entry point rewrites rather than redirects; see the case below).
   it('still redirects other unauthenticated non-API routes to sign-in (control case)', async () => {
     createSecureResponse.mockClear();
-    const req = new NextRequest('https://pagespace.ai/settings/plan');
+    const req = new NextRequest('https://pagespace.ai/connect/plan');
 
     const response = await middleware(req);
 

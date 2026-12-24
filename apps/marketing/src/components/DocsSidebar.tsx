@@ -81,7 +81,7 @@ export function DocsSidebar() {
     return (
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger asChild>
-          <button aria-label="Open navigation" className="fixed bottom-4 left-4 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg md:hidden">
+          <button aria-label="Open navigation" className="fixed bottom-4 left-4 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-cta text-cta-foreground shadow-lg md:hidden">
             <Menu className="h-5 w-5" />
           </button>
         </SheetTrigger>

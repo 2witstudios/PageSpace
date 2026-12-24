@@ -15,13 +15,15 @@ function makeMocks() {
       updateHealthStatus: vi.fn(),
       deleteTenant: vi.fn(),
       recordEvent: vi.fn(),
-      updateTenantStripeIds: vi.fn(),
       getRecentEvents: vi.fn().mockResolvedValue([]),
     },
     provisioningEngine: {
+      stackExists: vi.fn().mockResolvedValue(false),
       provision: vi.fn().mockResolvedValue({ tenantId: 'new-id' }),
+      start: vi.fn().mockResolvedValue({ tenantId: 'new-id', finished: Promise.resolve() }),
     },
     lifecycle: {
+      isBusy: vi.fn().mockReturnValue(false),
       suspend: vi.fn(),
       resume: vi.fn(),
       upgrade: vi.fn(),
@@ -92,6 +94,27 @@ describe('billing routes', () => {
   // POST /api/billing/checkout
   // ──────────────────────────────────────────────
   describe('POST /api/billing/checkout', () => {
+    it.each([
+      ['already has a stack', async () => true, 409],
+      ['cannot be asked', async () => { throw new Error('docker: not found') }, 500],
+    ])('given Docker %s for the slug, should refuse before taking payment', async (_case, answer, status) => {
+      const mocks = makeMocks()
+      mocks.repo.getTenantBySlug.mockResolvedValue(null)
+      mocks.provisioningEngine.stackExists.mockImplementation(answer)
+
+      const { app } = buildApp(mocks)
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/billing/checkout',
+        headers: authHeaders(),
+        payload: { slug: 'acme-corp', email: 'owner@acme.com', tier: 'pro' },
+      })
+
+      expect(response.statusCode).toBe(status)
+      expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled()
+    })
+
     it('given valid input, should create Stripe checkout session', async () => {
       const mocks = makeMocks()
       mocks.repo.getTenantBySlug.mockResolvedValue(null)

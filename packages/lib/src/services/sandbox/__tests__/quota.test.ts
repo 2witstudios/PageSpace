@@ -508,3 +508,26 @@ describe('checkDriveEnvAllowance', () => {
     expect(decision).toEqual({ allowed: true });
   });
 });
+
+describe("a free payer's Home env", () => {
+  beforeEach(() => vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
+  beforeEach(() => resetCodeExecutionConcurrency());
+
+  it('takes a slot in Home, up to the free ceiling, and none anywhere else', () => {
+    expect(acquireCodeExecutionSlot({ userId: 'u1', tier: 'free' })).toBe(false);
+    expect(acquireCodeExecutionSlot({ userId: 'u1', tier: 'free', homeEnv: true })).toBe(true);
+    expect(acquireCodeExecutionSlot({ userId: 'u1', tier: 'free', homeEnv: true })).toBe(false);
+  });
+
+  it.each([undefined, 'false'])('given the operator switch %j, should take no slot and fail the preflight in Home', async (value) => {
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', value);
+    expect(acquireCodeExecutionSlot({ userId: 'u1', tier: 'free', homeEnv: true })).toBe(false);
+    expect(await checkCodeExecutionQuota({ userId: 'u1', tier: 'free', homeEnv: true, deps: makeDeps() })).toEqual({ allowed: false, reason: 'tier_ineligible' });
+  });
+
+  it('passes the quota preflight only in Home', async () => {
+    expect(await checkCodeExecutionQuota({ userId: 'u1', tier: 'free', homeEnv: true, deps: makeDeps() })).toEqual({ allowed: true });
+    expect(await checkCodeExecutionQuota({ userId: 'u1', tier: 'free', deps: makeDeps() })).toEqual({ allowed: false, reason: 'tier_ineligible' });
+  });
+});

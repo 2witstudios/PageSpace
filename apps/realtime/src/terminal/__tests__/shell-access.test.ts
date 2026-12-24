@@ -55,6 +55,7 @@ function buildDeps(overrides: Partial<ShellCheckAuthDeps> = {}): {
     },
     resolveActorEmail: async (email) => email ?? '',
     isOrgLapsed: async () => false,
+    resolveHomeEnvId: async () => undefined,
     acquireSlot: () => true,
     releaseSlot: () => {},
     ensureSessionSandbox: async () => {
@@ -420,6 +421,25 @@ describe('buildShellCheckAuth — access half', () => {
       should: "acquire the slot for the requester at the payer's tier",
       actual: acquired,
       expected: { userId: 'u-1', tier: 'pro' },
+    });
+  });
+
+  it("tells the slot when a free payer's terminal is in their Home env", async () => {
+    const seen: unknown[] = [];
+    const { deps } = buildDeps({
+      checkSessionAccess: async () => ({ allowed: true, session: sessionSubject, envId: 'env-home' }),
+      getUser: async () => ({ subscriptionTier: 'free', email: 'a@b.c' }),
+      resolveHomeEnvId: async (run) => { seen.push(run); return run.envId ?? undefined; },
+      acquireSlot: ({ homeEnv }) => { seen.push(homeEnv); return homeEnv; },
+    });
+    const result = await buildShellCheckAuth(deps)({ actor: credentialActor('u-1', null), shellId: 'shl-1' });
+    const opened = result.ok ? await result.resolveSandbox() : result;
+
+    assert({
+      given: 'a free payer opening a terminal in Home',
+      should: 'ask about that env on that tier, and grant the slot',
+      actual: { ok: opened.ok, seen },
+      expected: { ok: true, seen: [{ tier: 'free', envId: 'env-home', driveId: sessionSubject.driveId }, true] },
     });
   });
 

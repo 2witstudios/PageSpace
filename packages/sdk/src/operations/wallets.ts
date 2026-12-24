@@ -263,8 +263,10 @@ export const getConversationSpendSource = defineOperation({
     conversationId: z.string(),
     /** The conversation's own drive (or `driveId` for a global conversation); null when none. */
     driveId: z.string().nullable(),
-    /** The wallet stored as this conversation's choice; null = none chosen. */
+    /** The wallet stored as this conversation's choice; null = none chosen, or not your conversation. */
     chosenWalletId: z.string().nullable(),
+    /** False when the conversation is someone else's, shared with you: only its owner stores a choice. */
+    canChoose: z.boolean().optional(),
     /** The wallets you may pick here. */
     options: z.array(spendChoiceSchema),
     /** What the next AI call would spend, as the gate decides it now (nothing reserved). */
@@ -272,7 +274,7 @@ export const getConversationSpendSource = defineOperation({
   }),
   requiredScope: 'account',
   description:
-    "Read which wallet one of your own conversations spends from: the stored choice, the wallets you may pick there, and what the next AI call would spend as decided now (kind 'spend' with the source and wallet, 'refuse' with the reason and the options that could cover it, or 'skip'). Pass driveId only for a global conversation, to list options for that drive. Read-only — changing the source needs a signed-in session. Requires a key with no drive restriction.",
+    "Read which wallet you spend from in one of your own conversations, or in one shared with you (canChoose is then false and no stored choice is shown): the stored choice, the wallets you may spend there, and what the next AI call would spend as decided now (kind 'spend' with the source and wallet, 'refuse' with the reason and the options that could cover it, or 'skip'). Pass driveId only for a global conversation, to list options for that drive. Read-only — changing the source needs a signed-in session. Requires a key with no drive restriction.",
 });
 
 /**

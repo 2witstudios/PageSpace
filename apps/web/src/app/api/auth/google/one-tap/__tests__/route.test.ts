@@ -527,15 +527,15 @@ describe('POST /api/auth/google/one-tap', () => {
       const response = await POST(request);
       const body = await response.json();
 
-      expect(body.redirectTo).toBe('/dashboard/new-drive-id');
+      expect(body.redirectTo).toBe('/d/new-drive-id');
     });
 
-    it('returns /dashboard redirectTo when drive not newly created', async () => {
+    it('returns /d redirectTo when drive not newly created', async () => {
       const request = createOneTapRequest(validOneTapPayload);
       const response = await POST(request);
       const body = await response.json();
 
-      expect(body.redirectTo).toBe('/dashboard');
+      expect(body.redirectTo).toBe('/d');
     });
   });
 
@@ -890,10 +890,10 @@ describe('POST /api/auth/google/one-tap', () => {
         expect.objectContaining({ inviteToken: 'ps_invite_xyz' }),
       );
       expect(body.invitedDriveId).toBe('drive-from-invite');
-      expect(body.redirectTo).toBe('/dashboard/drive-from-invite?invited=1');
+      expect(body.redirectTo).toBe('/d/drive-from-invite?invited=1');
     });
 
-    it('keeps original redirectTo and surfaces inviteError when pipe rejects', async () => {
+    it('lands on the original redirectTo with the reason when pipe rejects', async () => {
       vi.mocked(consumeAnyInviteIfPresent).mockResolvedValueOnce({
         kind: null,
         invitedDriveId: null,
@@ -908,7 +908,7 @@ describe('POST /api/auth/google/one-tap', () => {
 
       expect(body.invitedDriveId).toBeNull();
       expect(body.inviteError).toBe('EMAIL_MISMATCH');
-      expect(body.redirectTo).toBe('/dashboard');
+      expect(body.redirectTo).toBe('/d?inviteError=EMAIL_MISMATCH');
     });
 
     it('returns invitedDriveId: null when no inviteToken provided', async () => {

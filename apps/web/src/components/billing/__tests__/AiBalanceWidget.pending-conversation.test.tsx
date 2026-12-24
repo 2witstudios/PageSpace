@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/dashboard/focus', () => ({ useFocus: () => ({ kind: 'drive', driveId: 'route-drive' }), focusDriveId: () => 'route-drive' }));
 vi.mock('@/hooks/useConversationSpend', () => ({
-  useConversationSpend: () => ({ spend: state.conversation, isPending: state.pending, isMissingDraft: state.missingDraft, choose: vi.fn() }),
+  useConversationSpend: () => ({ spend: state.conversation, isPending: state.pending, isMissingDraft: state.missingDraft, canChoose: true, choose: vi.fn() }),
   useDriveSpend: (driveId: string | null) => {
     state.driveRead(driveId);
     return { spend: driveId ? {

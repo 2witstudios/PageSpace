@@ -1,0 +1,2 @@
+- An agent's settings in Imago now have a Skills section under Tools: choose which skills the agent may use and which are pinned into every turn. Choices saved in the classic app show up there.
+- Pinned skills that were deleted, or that belong to someone else, now show in an agent's Skills settings as "Not available to you", so they can be unpinned. Before, they used up a pin without being shown.

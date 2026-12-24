@@ -16,6 +16,7 @@ import { useWebAuthnSupport } from '@/hooks/useWebAuthnSupport';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { getDevicePlatformFields, handleDesktopAuthResponse } from '@/lib/desktop-auth';
 import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
+import { authControlClass, authPrimaryClass } from './auth-v3-styles';
 
 interface PasskeySignupButtonProps {
   csrfToken: string;
@@ -152,17 +153,19 @@ export function PasskeySignupButton({
       persistCsrfToken();
       useAuthStore.getState().setAuthFailedPermanently(false);
 
-      if (await handleDesktopAuthResponse(verifyData, '/dashboard?welcome=true')) {
+      if (await handleDesktopAuthResponse(verifyData, '/d?welcome=true')) {
         toast.success('Account created successfully!');
         return;
       }
 
       toast.success('Account created successfully!');
 
+      // With an invite, the server's address says where it led, or why it failed (as PasskeyLoginButton).
+      const targetUrl = inviteToken ? verifyData.redirectUrl : (nextPath ?? verifyData.redirectUrl);
       if (onSuccess) {
-        onSuccess(nextPath ?? verifyData.redirectUrl);
+        onSuccess(targetUrl);
       } else {
-        window.location.href = nextPath ?? verifyData.redirectUrl;
+        window.location.href = targetUrl;
       }
     } catch (err) {
       if (err instanceof Error) {
@@ -209,10 +212,10 @@ export function PasskeySignupButton({
             <Button
               onClick={() => setIsExpanded(true)}
               disabled={isExpandTriggerDisabled}
-              className="w-full"
+              className={cn('w-full', authPrimaryClass())}
             >
               <Fingerprint className="mr-2 h-4 w-4" />
-              Create with Passkey
+              {isV3AuthEnabled() ? 'Create with passkey' : 'Create with Passkey'}
             </Button>
           </motion.div>
         ) : (
@@ -230,6 +233,7 @@ export function PasskeySignupButton({
                 name="name"
                 autoComplete="name"
                 placeholder="John Doe"
+                className={authControlClass()}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 disabled={isRegistering}
@@ -244,12 +248,13 @@ export function PasskeySignupButton({
                 type="email"
                 autoComplete="email webauthn"
                 placeholder="you@example.com"
+                className={authControlClass()}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 disabled={isRegistering || !!lockedEmail}
               />
               {lockedEmail && isV3AuthEnabled() && (
-                <p className="text-xs text-[oklch(0.48_0.015_220)]">
+                <p className="text-xs text-muted-foreground">
                   Locked to the address the invitation was sent to.
                 </p>
               )}
@@ -264,7 +269,7 @@ export function PasskeySignupButton({
               />
               <Label
                 htmlFor="passkey-tos"
-                className="text-xs font-normal leading-snug text-muted-foreground"
+                className="block text-xs font-normal leading-normal text-muted-foreground"
               >
                 I agree to PageSpace&apos;s{' '}
                 <MarketingLink href="/terms" className="underline hover:text-foreground">
@@ -283,14 +288,14 @@ export function PasskeySignupButton({
                 variant="outline"
                 onClick={() => setIsExpanded(false)}
                 disabled={isRegistering}
-                className="shrink-0"
+                className={cn('shrink-0', authControlClass())}
               >
                 Cancel
               </Button>
               <Button
                 onClick={handleSignup}
                 disabled={isSubmitDisabled || !name.trim() || !email.trim()}
-                className="flex-1"
+                className={cn('flex-1', authPrimaryClass())}
               >
                 {isRegistering ? (
                   <>

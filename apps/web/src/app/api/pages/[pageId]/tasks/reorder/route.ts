@@ -1,14 +1,15 @@
 import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db'
-import { eq } from '@pagespace/db/operators'
+import { eq, inArray } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
-import { taskLists } from '@pagespace/db/schema/tasks';
+import { taskItems, taskLists } from '@pagespace/db/schema/tasks';
 import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope } from '@/lib/auth';
 import { canPrincipalEditPage } from '@/lib/auth'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { broadcastTaskEvent } from '@/lib/websocket';
 import { getActorInfo, logPageActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { computeReorderPlan } from '@pagespace/lib/services/reorder';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 import { reorderTaskListChildren } from './reorder-task-list';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -87,6 +88,13 @@ export async function PATCH(
   // that deadlocked production Postgres on 2026-07-18.
   const plan = computeReorderPlan(tasks);
   if (plan.orderedIds.length > 0) {
+    // Editing the list does not open its tasks: one the caller cannot open is as unknown as any other id
+    const taskPages = await db.select({ pageId: taskItems.pageId }).from(taskItems).where(inArray(taskItems.id, plan.orderedIds));
+    const viewable = await viewableByPrincipal(auth)(taskPages.map((task) => task.pageId));
+    if (taskPages.some((task) => !viewable.has(task.pageId))) {
+      return NextResponse.json({ error: 'Invalid task IDs' }, { status: 400 });
+    }
+
     try {
       await db.transaction(async (tx) => {
         const lockedIds = await reorderTaskListChildren(tx, pageId, plan);

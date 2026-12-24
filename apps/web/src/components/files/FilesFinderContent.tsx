@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { FocusTrigger } from '@/components/shared/FocusTrigger';
 import { usePageTree } from '@/hooks/usePageTree';
 import { useDriveStore } from '@/hooks/useDrive';
+import { useFavoritesSync } from '@/hooks/useFavorites';
 import { findNodeAndParent } from '@/lib/tree/tree-utils';
 import { useUIStore } from '@/stores/useUIStore';
 import { FilesBreadcrumbs } from './FilesBreadcrumbs';
@@ -23,6 +24,8 @@ interface FilesFinderContentProps {
 
 export function FilesFinderContent({ driveId, currentPageId }: FilesFinderContentProps) {
   const { tree, isLoading, mutate } = usePageTree(driveId);
+  // The items' menus offer to add or remove a favorite, also while the sidebar is closed.
+  useFavoritesSync();
   const drives = useDriveStore((state) => state.drives);
   const drive = drives.find((d) => d.id === driveId);
   const driveName = drive?.name ?? 'Files';

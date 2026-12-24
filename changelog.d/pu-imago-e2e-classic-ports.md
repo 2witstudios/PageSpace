@@ -1,0 +1,2 @@
+- A scheduled wakeup in an agent's chat keeps its "Scheduled wakeup" label after you reload. Before, it was shown as if you had typed it.
+- Switching to another agent in Imago and straight back opens the chat you just started, not an empty one.

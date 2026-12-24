@@ -36,15 +36,20 @@
       "import": "./dist/home-signals/composer.js",
       "require": "./dist/home-signals/composer.js"
     },
+    "./callable-tools/callable-tool-core": {
+      "types": "./dist/callable-tools/callable-tool-core.d.ts",
+      "import": "./dist/callable-tools/callable-tool-core.js",
+      "require": "./dist/callable-tools/callable-tool-core.js"
+    },
+    "./callable-tools/input-schema": {
+      "types": "./dist/callable-tools/input-schema.d.ts",
+      "import": "./dist/callable-tools/input-schema.js",
+      "require": "./dist/callable-tools/input-schema.js"
+    },
     "./commands/command-core": {
       "types": "./dist/commands/command-core.d.ts",
       "import": "./dist/commands/command-core.js",
       "require": "./dist/commands/command-core.js"
-    },
-    "./commands/skill-description-lint": {
-      "types": "./dist/commands/skill-description-lint.d.ts",
-      "import": "./dist/commands/skill-description-lint.js",
-      "require": "./dist/commands/skill-description-lint.js"
     },
     "./commands/skill-access": {
       "types": "./dist/commands/skill-access.d.ts",
@@ -76,6 +81,11 @@
       "import": "./dist/onboarding/onboarding-state.js",
       "require": "./dist/onboarding/onboarding-state.js"
     },
+    "./onboarding/switch-notice": {
+      "types": "./dist/onboarding/switch-notice.d.ts",
+      "import": "./dist/onboarding/switch-notice.js",
+      "require": "./dist/onboarding/switch-notice.js"
+    },
     "./db/bounded-query": {
       "types": "./dist/db/bounded-query.d.ts",
       "import": "./dist/db/bounded-query.js",
@@ -85,6 +95,11 @@
       "types": "./dist/db/like-pattern.d.ts",
       "import": "./dist/db/like-pattern.js",
       "require": "./dist/db/like-pattern.js"
+    },
+    "./ai/model-context-windows": {
+      "types": "./dist/ai/model-context-windows.d.ts",
+      "import": "./dist/ai/model-context-windows.js",
+      "require": "./dist/ai/model-context-windows.js"
     },
     "./ai/normalize-parts": {
       "types": "./dist/ai/normalize-parts.d.ts",
@@ -120,6 +135,11 @@
       "types": "./dist/agents/builtin-agents.d.ts",
       "import": "./dist/agents/builtin-agents.js",
       "require": "./dist/agents/builtin-agents.js"
+    },
+    "./agents/orb-color": {
+      "types": "./dist/agents/orb-color.d.ts",
+      "import": "./dist/agents/orb-color.js",
+      "require": "./dist/agents/orb-color.js"
     },
     "./agents/imago-reach": {
       "types": "./dist/agents/imago-reach.d.ts",
@@ -290,6 +310,11 @@
       "types": "./dist/services/drive-envs/local-env-revoke.d.ts",
       "import": "./dist/services/drive-envs/local-env-revoke.js",
       "require": "./dist/services/drive-envs/local-env-revoke.js"
+    },
+    "./services/drive-envs/home-env": {
+      "types": "./dist/services/drive-envs/home-env.d.ts",
+      "import": "./dist/services/drive-envs/home-env.js",
+      "require": "./dist/services/drive-envs/home-env.js"
     },
     "./services/drive-envs/env-provision-deps": {
       "types": "./dist/services/drive-envs/env-provision-deps.d.ts",
@@ -751,6 +776,11 @@
       "import": "./dist/ai/model-defaults.js",
       "require": "./dist/ai/model-defaults.js"
     },
+    "./links/page-address": {
+      "types": "./dist/links/page-address.d.ts",
+      "import": "./dist/links/page-address.js",
+      "require": "./dist/links/page-address.js"
+    },
     "./links/page-url-parser": {
       "types": "./dist/links/page-url-parser.d.ts",
       "import": "./dist/links/page-url-parser.js",
@@ -790,6 +820,11 @@
       "types": "./dist/memory/memory-pages.d.ts",
       "import": "./dist/memory/memory-pages.js",
       "require": "./dist/memory/memory-pages.js"
+    },
+    "./observability/operator-alert": {
+      "types": "./dist/observability/operator-alert.d.ts",
+      "import": "./dist/observability/operator-alert.js",
+      "require": "./dist/observability/operator-alert.js"
     },
     "./observability/sentry-env": {
       "types": "./dist/observability/sentry-env.d.ts",
@@ -2386,6 +2421,16 @@
       "import": "./dist/notifications/derive-badge-count.js",
       "require": "./dist/notifications/derive-badge-count.js"
     },
+    "./imago/imago-routes": {
+      "types": "./dist/imago/imago-routes.d.ts",
+      "import": "./dist/imago/imago-routes.js",
+      "require": "./dist/imago/imago-routes.js"
+    },
+    "./imago/handled-deep-links": {
+      "types": "./dist/imago/handled-deep-links.d.ts",
+      "import": "./dist/imago/handled-deep-links.js",
+      "require": "./dist/imago/handled-deep-links.js"
+    },
     "./notifications/agent-message-path": {
       "types": "./dist/notifications/agent-message-path.d.ts",
       "import": "./dist/notifications/agent-message-path.js",
@@ -2645,6 +2690,11 @@
       "types": "./dist/security/auth-handoff-sweep.d.ts",
       "import": "./dist/security/auth-handoff-sweep.js",
       "require": "./dist/security/auth-handoff-sweep.js"
+    },
+    "./security/storage-csp-sources": {
+      "types": "./dist/security/storage-csp-sources.d.ts",
+      "import": "./dist/security/storage-csp-sources.js",
+      "require": "./dist/security/storage-csp-sources.js"
     },
     "./security/web-fetch-ssrf": {
       "types": "./dist/security/web-fetch-ssrf.d.ts",
@@ -3606,6 +3656,36 @@
       "import": "./dist/agent-accounts/to-http-request-tool-result.js",
       "require": "./dist/agent-accounts/to-http-request-tool-result.js"
     },
+    "./agent-accounts/script-relay/decide-relay-admission": {
+      "types": "./dist/agent-accounts/script-relay/decide-relay-admission.d.ts",
+      "import": "./dist/agent-accounts/script-relay/decide-relay-admission.js",
+      "require": "./dist/agent-accounts/script-relay/decide-relay-admission.js"
+    },
+    "./agent-accounts/script-relay/decide-relay-request": {
+      "types": "./dist/agent-accounts/script-relay/decide-relay-request.d.ts",
+      "import": "./dist/agent-accounts/script-relay/decide-relay-request.js",
+      "require": "./dist/agent-accounts/script-relay/decide-relay-request.js"
+    },
+    "./agent-accounts/script-relay/guest-stub": {
+      "types": "./dist/agent-accounts/script-relay/guest-stub.d.ts",
+      "import": "./dist/agent-accounts/script-relay/guest-stub.js",
+      "require": "./dist/agent-accounts/script-relay/guest-stub.js"
+    },
+    "./agent-accounts/script-relay/run-relay-session": {
+      "types": "./dist/agent-accounts/script-relay/run-relay-session.d.ts",
+      "import": "./dist/agent-accounts/script-relay/run-relay-session.js",
+      "require": "./dist/agent-accounts/script-relay/run-relay-session.js"
+    },
+    "./agent-accounts/script-relay/summarize-relay-run": {
+      "types": "./dist/agent-accounts/script-relay/summarize-relay-run.d.ts",
+      "import": "./dist/agent-accounts/script-relay/summarize-relay-run.js",
+      "require": "./dist/agent-accounts/script-relay/summarize-relay-run.js"
+    },
+    "./agent-accounts/script-relay/relay-frames": {
+      "types": "./dist/agent-accounts/script-relay/relay-frames.d.ts",
+      "import": "./dist/agent-accounts/script-relay/relay-frames.js",
+      "require": "./dist/agent-accounts/script-relay/relay-frames.js"
+    },
     "./organizations/policies": {
       "types": "./dist/organizations/policies.d.ts",
       "import": "./dist/organizations/policies.js",
@@ -3799,6 +3879,9 @@
       ],
       "ai/model-defaults": [
         "./dist/ai/model-defaults.d.ts"
+      ],
+      "links/page-address": [
+        "./dist/links/page-address.d.ts"
       ],
       "links/page-url-parser": [
         "./dist/links/page-url-parser.d.ts"
@@ -4253,6 +4336,9 @@
       "config/env-validation": [
         "./dist/config/env-validation.d.ts"
       ],
+      "observability/operator-alert": [
+        "./dist/observability/operator-alert.d.ts"
+      ],
       "observability/sentry-env": [
         "./dist/observability/sentry-env.d.ts"
       ],
@@ -4348,6 +4434,12 @@
       ],
       "notifications/guards": [
         "./dist/notifications/guards.d.ts"
+      ],
+      "imago/imago-routes": [
+        "./dist/imago/imago-routes.d.ts"
+      ],
+      "imago/handled-deep-links": [
+        "./dist/imago/handled-deep-links.d.ts"
       ],
       "notifications/agent-message-path": [
         "./dist/notifications/agent-message-path.d.ts"

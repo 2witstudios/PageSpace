@@ -140,7 +140,7 @@ export async function GET(request: Request, context: RouteContext) {
     return NextResponse.json({ error, reason: wireReason }, { status: RESOLVE_DENIAL_STATUS[resolved.reason] });
   }
 
-  const actor = await resolveSessionActorContext(auth.userId);
+  const actor = await resolveSessionActorContext(auth.userId, resolved.session);
   const ctx = buildSessionReadActorCtx(`${workspaceId}:${repoPath.value}:diff`, actor);
   const deps = buildSessionGitDepsForHandle(resolved.handle, workspaceId);
 

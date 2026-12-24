@@ -91,8 +91,15 @@ export function conversationSelectionWhere(userInList: string, pageInList: strin
 }
 
 /**
- * The workspaces a bundle carries: owned by an exported user AND holding one
- * of the exported conversations.
+ * The workspaces a bundle carries: owned by an exported user, in an exported
+ * drive, AND holding one of the exported conversations.
+ *
+ * The drive arm is there because `agent_workspaces."driveId"` may not be null
+ * (`agent_workspaces_drive_id_not_null_check`): a workspace whose drive stays
+ * behind has no drive to live in on the other side, so it stays behind too and
+ * its threads travel as plain history. That covers every global-assistant
+ * session, because a bundle's drives come from `drive_members` and a Home drive
+ * has no member row.
  *
  * "Holding" is a NODE, not a column. This read `conversations."workspaceId" IS
  * NOT NULL` until that column was dropped; a thread is in a workspace exactly
@@ -107,8 +114,8 @@ export function conversationSelectionWhere(userInList: string, pageInList: strin
  * scrollback) owned by a discovered user was carried and checked on neither
  * side.
  */
-export function workspaceSelectionWhere(ownerInList: string, conversationInList: string): string {
-  return `"ownerId" IN (${ownerInList})`
+export function workspaceSelectionWhere(ownerInList: string, driveInList: string, conversationInList: string): string {
+  return `"ownerId" IN (${ownerInList}) AND "driveId" IN (${driveInList})`
     + ` AND id IN (SELECT "rootId" FROM agent_workspace_nodes`
     + ` WHERE "targetKind" = 'chat' AND "targetId" IN (${conversationInList}))`;
 }

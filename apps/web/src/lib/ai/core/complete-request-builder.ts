@@ -8,6 +8,7 @@
 import { buildNonCoreToolNamesPrompt, TOOL_DISCOVERY_PROMPT } from './system-prompt';
 import { filterToolsForReadOnly, isWriteTool } from './tool-filtering';
 import { CORE_TOOL_NAMES } from './stub-tools';
+import { buildBuiltinSkillCatalog } from './skill-catalog';
 import {
   extractToolSchemas,
   type ToolDefinitionForExtraction,
@@ -157,6 +158,7 @@ export function buildCompleteRequest(
           readOnly: isReadOnly,
           codeExecutionEnabled: isCodeExecutionEnabled(),
           allowedToolNames,
+          skillCatalog: buildBuiltinSkillCatalog(allowedToolNames),
           activePlan: '',
           pageTree: '',
           drivePromptPrefix: '',
@@ -171,6 +173,7 @@ export function buildCompleteRequest(
           readOnly: isReadOnly,
           codeExecutionEnabled: isCodeExecutionEnabled(),
           allowedToolNames,
+          skillCatalog: buildBuiltinSkillCatalog(allowedToolNames),
           activePlan: '',
           pageTree: '',
           conversationType: 'global',

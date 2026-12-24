@@ -1,0 +1,118 @@
+// @vitest-environment jsdom
+import { act, StrictMode } from 'react';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { assert } from 'riteway/vitest';
+import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { ApiRequestError } from '@/lib/auth/auth-fetch';
+
+const post = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/auth/auth-fetch', async (original) => ({
+  ...(await original<typeof import('@/lib/auth/auth-fetch')>()),
+  post,
+}));
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock('@/imago/routing/navigation', async (original) => ({
+  ...(await original<typeof import('@/imago/routing/navigation')>()),
+  useRouter: () => router,
+}));
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock('sonner', () => ({ toast: { error: toastError } }));
+
+const { useRetainedChatSelection } = await import('@/imago/retained-adapters/session-selection');
+const { OpenConversation } = await import('./open-conversation');
+
+const SESSION = 'nshgif165q8ehrnjgx9jvqxc';
+const agent = { pageId: 'agent-1', driveId: 'd1' };
+const visit = async (with_: typeof agent | null = null): Promise<HTMLElement> => {
+  const root = mount(<OpenConversation homeDriveId="home" conversationId="c1" agent={with_} otherwise="/d9" />);
+  await act(async () => {});
+  return root;
+};
+const button = (root: HTMLElement, name: string): HTMLElement => {
+  const found = [...root.querySelectorAll('button')].find((each) => each.textContent === name);
+  if (found === undefined) throw new Error(`no button: ${name}`);
+  return found;
+};
+
+beforeEach(() => { post.mockReset(); router.replace.mockReset(); toastError.mockReset(); useRetainedChatSelection.getState().select(null); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+afterEach(unmountAll);
+
+describe('OpenConversation', () => {
+  test('a conversation with no session yet', async () => {
+    post.mockResolvedValue({ session: { workspaceId: SESSION } });
+    await visit();
+    assert({
+      given: 'a claim the server grants',
+      should: 'claim it once and open it in Home’s Console over every drive',
+      actual: [post.mock.calls, router.replace.mock.calls],
+      expected: [
+        [['/api/agent-workspaces', { firstThing: 'claim', conversationId: 'c1', driveId: undefined }]],
+        [[`/home/agents?workspace=${SESSION}&c=c1&scope=all`]],
+      ],
+    });
+  });
+
+  test('a conversation that already has a session', async () => {
+    post.mockRejectedValue(new ApiRequestError('taken', 409, { workspaceId: SESSION }));
+    await visit(agent);
+    assert({
+      given: 'a refusal naming the session it already has',
+      should: 'open that session, naming the conversation’s agent',
+      actual: router.replace.mock.calls,
+      expected: [[`/home/agents?workspace=${SESSION}&c=c1&agent=agent-1&scope=all`]],
+    });
+  });
+
+  test('a conversation gone since the page loaded', async () => {
+    post.mockRejectedValue(new ApiRequestError('Conversation not found', 404));
+    await visit();
+    assert({ given: 'a 404', should: 'open the drive the link named', actual: router.replace.mock.calls, expected: [['/d9']] });
+  });
+
+  test('no session to be had', async () => {
+    post.mockRejectedValue(new ApiRequestError('You have 20 active sessions', 429));
+    await visit();
+    const selected = useRetainedChatSelection.getState().selection;
+    const quota = toastError.mock.calls.map(([, said]) => said);
+    unmountAll();
+    toastError.mockReset();
+    post.mockRejectedValue(new ApiRequestError('That conversation already belongs to a session', 409));
+    await visit(agent);
+    assert({
+      given: 'a Global Assistant conversation over the session limit, then an agent’s held by a session the viewer cannot open',
+      should: 'open the first in Imago’s chat, saying why, and the second on its agent’s page, quietly',
+      actual: [selected?.conversationId, selected?.agentId, quota, router.replace.mock.calls, toastError.mock.calls],
+      expected: ['c1', null, [{ description: 'You have 20 active sessions' }], [['/'], ['/d1/files/agent-1?conversationId=c1']], []],
+    });
+  });
+
+  test('the viewer leaves before the claim lands', async () => {
+    let land: (value: unknown) => void = () => {};
+    post.mockReturnValue(new Promise((resolve) => { land = resolve; }));
+    await visit();
+    unmountAll();
+    await act(async () => land({ session: { workspaceId: SESSION } }));
+    assert({ given: 'a claim granted after leaving', should: 'stay where the viewer went', actual: router.replace.mock.calls, expected: [] });
+  });
+
+  test('React’s double effect in development', async () => {
+    post.mockResolvedValue({ session: { workspaceId: SESSION } });
+    mount(<StrictMode><OpenConversation homeDriveId="home" conversationId="c1" agent={null} otherwise="/" /></StrictMode>);
+    await act(async () => {});
+    assert({ given: 'StrictMode', should: 'claim once and still open it', actual: [post.mock.calls.length, router.replace.mock.calls.length], expected: [1, 1] });
+  });
+
+  test('the default environment is down', async () => {
+    const { ASSISTANT_DEFAULT_UNAVAILABLE } = await import('@pagespace/lib/drive-envs/env-contract');
+    post.mockRejectedValueOnce(new ApiRequestError('down', 409, { reason: ASSISTANT_DEFAULT_UNAVAILABLE }))
+      .mockResolvedValue({ session: { workspaceId: SESSION } });
+    const root = await visit();
+    await act(async () => click(button(root, 'Use Home for this session')));
+    assert({
+      given: 'Use Home for this session',
+      should: 'claim again in Home',
+      actual: [post.mock.calls[1][1], router.replace.mock.calls.length],
+      expected: [{ firstThing: 'claim', conversationId: 'c1', driveId: undefined, useHomeForSession: true }, 1],
+    });
+  });
+});

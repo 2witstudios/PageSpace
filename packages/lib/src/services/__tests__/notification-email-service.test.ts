@@ -210,7 +210,7 @@ describe('notification-email-service', () => {
       subject: expect.stringContaining('Bob'),
     }));
     expect(DirectMessageEmail).toHaveBeenCalledWith(expect.objectContaining({
-      viewUrl: expect.stringContaining('/dashboard/dms/c1'),
+      viewUrl: expect.stringContaining('/dm/c1'),
     }));
   });
 
@@ -226,7 +226,7 @@ describe('notification-email-service', () => {
       agentName: 'Imago',
       messageTitle: 'Draft ready',
       messagePreview: 'Your brief is done.',
-      viewUrl: 'https://pagespace.ai/dashboard/drive-1/agent-1?conversationId=conv-1&messageId=msg-1',
+      viewUrl: 'https://pagespace.ai/p/agent-1?conversationId=conv-1&messageId=msg-1',
       unsubscribeUrl: expect.stringMatching(/\/api\/notifications\/unsubscribe\/ps_unsub_/),
     }));
   });
@@ -242,8 +242,8 @@ describe('notification-email-service', () => {
     expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ subject: 'Imago: HiBcc: x@evil.test' }));
   });
 
-  it('SLP-2.1 agentMessagePath: a Global Assistant conversation (no agent page) opens the dashboard assistant on it', () => {
-    expect(agentMessagePath({ conversationId: 'conv-1', messageId: 'msg-1', agentPageId: null })).toBe('/dashboard?c=conv-1&messageId=msg-1');
+  it('SLP-2.1 agentMessagePath: a Global Assistant conversation (no agent page) opens on it', () => {
+    expect(agentMessagePath({ conversationId: 'conv-1', messageId: 'msg-1', agentPageId: null })).toBe('/c/conv-1');
   });
 
   it('should send CONNECTION_REQUEST email', async () => {

@@ -12,6 +12,7 @@ import { workflows } from '@pagespace/db/schema/workflows';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { validateCronExpression, validateTimezone, getNextRunDate } from '@/lib/workflows/cron-utils';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
+import { runErrorText } from '@/lib/workflows/run-error-text';
 import { workflowStepsSchema, validateStepsForApi } from '@/lib/workflows/steps-api-validation';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -88,6 +89,7 @@ export async function GET(request: Request) {
     .select({
       workflow: workflows,
       lastRunStatus: sql<string | null>`"latest_run"."status"`,
+      lastRunSource: sql<string | null>`"latest_run"."sourceTable"`,
       lastRunStartedAt: sql<Date | null>`"latest_run"."startedAt"`,
       lastRunEndedAt: sql<Date | null>`"latest_run"."endedAt"`,
       lastRunError: sql<string | null>`"latest_run"."error"`,
@@ -97,6 +99,7 @@ export async function GET(request: Request) {
     .leftJoin(
       sql`LATERAL (
         SELECT ${workflowRuns.status} AS "status",
+               ${workflowRuns.sourceTable} AS "sourceTable",
                ${workflowRuns.startedAt} AS "startedAt",
                ${workflowRuns.endedAt} AS "endedAt",
                ${workflowRuns.error} AS "error",
@@ -115,14 +118,15 @@ export async function GET(request: Request) {
     ))
     .orderBy(workflows.createdAt);
 
-  const results = rows.map(({ workflow, lastRunStatus, lastRunStartedAt, lastRunEndedAt, lastRunError, lastRunDurationMs }) => ({
+  const results = rows.map(({ workflow, lastRunStatus, lastRunSource, lastRunStartedAt, lastRunEndedAt, lastRunError, lastRunDurationMs }) => ({
     ...workflow,
     lastRun: lastRunStatus
       ? {
           status: lastRunStatus,
+          pressedByHand: lastRunSource === 'manual',
           startedAt: lastRunStartedAt,
           endedAt: lastRunEndedAt,
-          error: lastRunError,
+          error: runErrorText(lastRunStatus, lastRunError),
           durationMs: lastRunDurationMs,
         }
       : null,

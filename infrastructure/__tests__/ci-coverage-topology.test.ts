@@ -18,6 +18,8 @@ const graphs = ['lib', 'web', 'other'].map(suite => {
   const command = coverageStep.run!.replace('"${filters[@]}"', '"${filters[@]}" --dry=json');
   const result = JSON.parse(execFileSync('bash', ['-c', command], {
     cwd: root, env: { ...process.env, SUITE: suite }, encoding: 'utf8',
+    // The dry run lists every input file, and apps/web alone has thousands.
+    maxBuffer: 64 * 1024 * 1024,
   })) as { tasks: { taskId: string; task: string; command: string }[] };
   return { suite, tasks: result.tasks };
 });
@@ -41,8 +43,26 @@ describe('CI coverage topology', () => {
     expect(unit.steps.some(step => step.run === 'bun run build')).toBe(false);
   });
 
+  test('builds every workspace package the scripts tests import, whatever the coverage graph builds', () => {
+    // scripts/ is no workspace package, so Turbo cannot infer what it needs. It once got
+    // @pagespace/editor's dist only because an app in the same job depended on it.
+    const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+      if (entry.name === 'node_modules') return [];
+      const path = resolve(dir, entry.name);
+      return entry.isDirectory() ? files(path) : path.endsWith('.ts') ? [path] : [];
+    });
+    const imported = new Set(files(resolve(root, 'scripts')).flatMap(file =>
+      [...readFileSync(file, 'utf8').matchAll(/(?:from|import\()\s*'(@pagespace\/[a-z-]+)/g)].map(match => match[1])));
+    expect(imported.size).toBeGreaterThan(0);
+
+    const run = unit.steps.find(step => step.name === 'Run backfill script tests')!.run!;
+    const build = run.slice(0, run.indexOf('vitest run'));
+    const built = new Set([...build.matchAll(/--filter='(@pagespace\/[a-z-]+)'/g)].map(match => match[1]));
+    expect([...imported].filter(name => !built.has(name))).toEqual([]);
+  });
+
   test('retains processor and all integration checks once, even when coverage fails', () => {
-    for (const name of ['Run processor tests with coverage (Node 22)', 'Run backfill script tests', 'Run packages/db integration suites', 'Run packages/lib integration suites', 'Run apps/imago integration suites', 'Run Infisical store adapter integration suite', 'Run infrastructure tests', 'Check evidence manifest']) {
+    for (const name of ['Run processor tests with coverage (Node 22)', 'Run backfill script tests', 'Run packages/db integration suites', 'Run packages/lib integration suites', 'Run Imago integration suites', 'Run Infisical store adapter integration suite', 'Run infrastructure tests', 'Check evidence manifest']) {
       const step = unit.steps.find(step => step.name === name)!;
       expect(step.if).toContain("matrix.suite == 'other'");
       expect(step.if).toContain('!cancelled()');
@@ -55,10 +75,21 @@ describe('CI coverage topology', () => {
     expect(report.needs).toEqual(['unit-tests']);
     expect(report.if).toBe('always()');
     expect(report.steps.filter(step => step.uses?.startsWith('actions/download-artifact')).map(step => step.with)).toEqual([
-      { pattern: 'coverage-*', 'merge-multiple': true },
-      { pattern: 'vitest-json-*', 'merge-multiple': true },
+      { pattern: 'suite-coverage-*', 'merge-multiple': true },
+      { pattern: 'suite-vitest-json-*', 'merge-multiple': true },
     ]);
-    expect(report.steps.filter(step => step.uses?.startsWith('actions/upload-artifact')).map(step => step.with?.name)).toEqual(['coverage-reports', 'vitest-json-results']);
+    const merged = report.steps.filter(step => step.uses?.startsWith('actions/upload-artifact')).map(step => step.with?.name);
+    expect(merged).toEqual(['coverage-reports', 'vitest-json-results']);
+    // Artifacts outlive their attempt: a pattern that also matched a merged output pulled the
+    // PREVIOUS attempt's copy on a re-run and extracted it in parallel with the fresh suite
+    // artifact into the same paths, interleaving the JSON. Each pattern must match the suite
+    // uploads and none of this job's own outputs.
+    const suiteUploads = unit.steps.filter(step => step.uses?.startsWith('actions/upload-artifact')).map(step => String(step.with?.name));
+    for (const pattern of ['suite-coverage-*', 'suite-vitest-json-*']) {
+      const prefix = pattern.slice(0, -1);
+      expect(merged.filter(name => String(name).startsWith(prefix))).toEqual([]);
+      expect(suiteUploads.filter(name => name.startsWith(prefix))).toEqual([`${prefix}\${{ matrix.suite }}`]);
+    }
     expect(workflow.jobs['spec-coverage'].needs).toContain('coverage-report');
     expect(workflow.jobs['spec-coverage'].steps.find(step => step.name === 'Download Vitest JSON results')?.with?.name).toBe('vitest-json-results');
   });

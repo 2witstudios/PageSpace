@@ -12,6 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildCompleteRequest } from '../complete-request-builder';
 import { buildAgentSystemPrompt } from '../prompt-assembly';
+import { buildBuiltinSkillCatalog } from '../skill-catalog';
 import { buildNonCoreToolNamesPrompt } from '../system-prompt';
 import { filterToolsForReadOnly } from '../tool-filtering';
 import { filterToolsForPresentation } from '../presentation-policy';
@@ -48,6 +49,7 @@ describe('buildCompleteRequest — showing what is actually sent', () => {
         readOnly: false,
         codeExecutionEnabled: isCodeExecutionEnabled(),
         allowedToolNames,
+        skillCatalog: buildBuiltinSkillCatalog(allowedToolNames),
         activePlan: '',
         pageTree: '',
         conversationType: 'global',
@@ -72,6 +74,7 @@ describe('buildCompleteRequest — showing what is actually sent', () => {
       readOnly: false,
       codeExecutionEnabled: isCodeExecutionEnabled(),
       allowedToolNames: [],
+      skillCatalog: '',
       activePlan: '',
       pageTree: '',
       conversationType: 'global',

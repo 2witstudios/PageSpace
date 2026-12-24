@@ -1,3 +1,4 @@
+import { desktopExchangePath } from '@/lib/auth/desktop-exchange';
 import { NextResponse } from 'next/server';
 import { z } from 'zod/v4';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -22,6 +23,7 @@ import { trackAuthEvent } from '@pagespace/lib/monitoring/activity-tracker';
 import { getClientIP, revokeSessionsForLogin } from '@/lib/auth';
 import { isSafeNextPath, SIGNIN_NEXT_ALLOWED_PREFIXES } from '@/lib/auth/auth-helpers';
 import { appendSessionCookie } from '@/lib/auth/cookie-config';
+import { isDesktopShellRequest, openInBrowserResponse, OPEN_IN_BROWSER_CODE } from '@/lib/auth/browser-only-signin';
 import { resolveAppUrl } from '@pagespace/lib/services/email-service';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { authRepository } from '@/lib/repositories/auth-repository';
@@ -36,9 +38,9 @@ import { autoJoinVerifiedDomainAfterSignIn } from '@/lib/orgs/domain-auto-join';
 /**
  * Magic-link redemption has one core and two doors.
  *
- * - `GET ?token=` is the emailed link for a browser (and the desktop app):
- *   it sets the session cookie and redirects. A desktop-bound link
- *   additionally carries an exchange code for the Electron handoff.
+ * - `GET ?token=` is the emailed link, opened in the system browser: it sets
+ *   the session cookie and redirects. A desktop-bound link additionally
+ *   carries an exchange code for the Electron handoff.
  * - `POST { token }` is called by the in-app page a universal link opens
  *   (`/auth/magic-link/[token]`). It sets the same cookie and answers JSON,
  *   and — only to the device the link was minted for — hands back bearer
@@ -59,12 +61,9 @@ import { autoJoinVerifiedDomainAfterSignIn } from '@/lib/orgs/domain-auto-join';
  * binding time would sign the phone out whenever its own link was opened in a
  * browser — the common case, not the edge case.
  *
- * Desktop is the deliberate exception, unchanged from before this door
- * existed: its handoff has always ridden the emailed GET, so any browser that
- * opens a desktop-bound link rotates that desktop's token. That is a
- * pre-existing wart (the Electron app recovers because it also holds a cookie
- * session), and narrowing it is a separate change from this one — it would
- * alter desktop sign-in, which this PR does not touch.
+ * The desktop handoff rides the emailed GET, opened in the system browser, so
+ * any browser that opens a desktop-bound link rotates that desktop's token;
+ * the Electron app recovers because it also holds a cookie session.
  */
 
 /** Verification failures, as the codes the doors report to the client. */
@@ -90,7 +89,7 @@ const redeemBodySchema = z.object({
 
 /** Which door is redeeming — it decides which handoffs are even possible. */
 type Door =
-  /** The emailed link, opened in a browser (or by the desktop shell). */
+  /** The emailed link, opened in the system browser. */
   | { kind: 'browser' }
   /** The in-app page, presenting the device id it holds. */
   | { kind: 'in-app'; presentedDeviceId: string | undefined };
@@ -127,6 +126,11 @@ type RedeemResult =
 
 export async function GET(req: Request) {
   try {
+    // Desktop sign-in completes in the system browser.
+    if (isDesktopShellRequest(req)) {
+      return openInBrowserResponse();
+    }
+
     const clientIP = getClientIP(req);
     const { searchParams } = new URL(req.url);
     const token = searchParams.get('token');
@@ -157,15 +161,18 @@ export async function GET(req: Request) {
     // supplementary handoff. If the link opens outside the desktop device, the
     // exchange code is ignored and the cookie session still works.
     if (result.handoff.kind === 'desktop') {
-      // Redirect to the dashboard with exchange code — the dashboard page
-      // will detect this and trigger pagespace://auth-exchange client-side.
-      const desktopRedirectUrl = new URL(result.redirectPath, baseUrl);
-      desktopRedirectUrl.searchParams.set('auth', 'success');
-      desktopRedirectUrl.searchParams.set('desktopExchange', result.handoff.exchangeCode);
+      // Redirect to the edge page that triggers pagespace://auth-exchange client-side,
+      // carrying the page this browser would open if the person carries on here.
+      const next = new URL(result.redirectPath, baseUrl);
+      next.searchParams.set('auth', 'success');
       if (result.isNewUser) {
-        desktopRedirectUrl.searchParams.set('welcome', 'true');
+        next.searchParams.set('welcome', 'true');
       }
-      applyRedirectParams(desktopRedirectUrl, result.redirectParams);
+      applyRedirectParams(next, result.redirectParams);
+      const desktopRedirectUrl = new URL(
+        desktopExchangePath(result.handoff.exchangeCode, `${next.pathname}${next.search}`),
+        baseUrl,
+      );
 
       recordLoginSuccess({ req, result, clientIP, platform: 'desktop' });
       loggers.auth.info('Magic link login successful (desktop)', { userId: result.userId, ip: clientIP });
@@ -204,6 +211,11 @@ export async function GET(req: Request) {
  */
 export async function POST(req: Request) {
   try {
+    // Desktop sign-in completes in the system browser.
+    if (isDesktopShellRequest(req)) {
+      return Response.json({ error: OPEN_IN_BROWSER_CODE }, { status: 403 });
+    }
+
     const clientIP = getClientIP(req);
 
     let body: unknown;
@@ -474,9 +486,9 @@ async function redeemMagicLink({
     // ORG-3: the org hub once joined; the invite page (which says why) when refused.
     redirectPath = inviteResult.orgLandingPath;
   } else if (inviteResult?.kind === 'connection') {
-    redirectPath = '/dashboard/connections';
+    redirectPath = '/account/connections';
   } else if (inviteResult?.kind === 'page' && invitedDriveId && inviteResult.invitedPageId) {
-    redirectPath = `/dashboard/${invitedDriveId}/pages/${inviteResult.invitedPageId}`;
+    redirectPath = `/d/${invitedDriveId}/files/${inviteResult.invitedPageId}`;
   } else {
     redirectPath = resolvePostLoginRedirectPath({ provisionedDriveId, next: safeNext, invitedDriveId });
   }
@@ -765,7 +777,7 @@ function resolvePostLoginRedirectPath({
   invitedDriveId?: string | null;
 }): string {
   if (invitedDriveId) {
-    return `/dashboard/${invitedDriveId}`;
+    return `/d/${invitedDriveId}`;
   }
 
   if (next) {
@@ -773,8 +785,8 @@ function resolvePostLoginRedirectPath({
   }
 
   if (provisionedDriveId) {
-    return `/dashboard/${provisionedDriveId}`;
+    return `/d/${provisionedDriveId}`;
   }
 
-  return '/dashboard';
+  return '/d';
 }

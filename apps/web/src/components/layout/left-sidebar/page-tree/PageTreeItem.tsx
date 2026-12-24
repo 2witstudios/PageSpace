@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useMemo, CSSProperties, MouseEvent } from "react";
+import React, { useState, useCallback, useMemo, CSSProperties, MouseEvent, KeyboardEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useTabsStore } from "@/stores/useTabsStore";
@@ -21,6 +21,7 @@ import {
   LockOpen,
   Users,
   Home,
+  MoreHorizontal,
 } from "lucide-react";
 import { useTouchDevice } from "@/hooks/useTouchDevice";
 import { useCapacitor } from "@/hooks/useCapacitor";
@@ -34,6 +35,13 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useDriveStore } from "@/hooks/useDrive";
@@ -46,11 +54,34 @@ import { ShareDialog } from "@/components/layout/middle-content/content-header/p
 import { patch, del, post } from "@/lib/auth/auth-fetch";
 import { Projection } from "@/lib/tree/sortable-tree";
 import { cn } from "@/lib/utils";
+import { treeKeyAction, treeKeyTarget } from "@/lib/tree/tree-keyboard";
 import { useSortable } from "@dnd-kit/sortable";
 import { useMultiSelectStore, SelectedPageInfo } from "@/stores/useMultiSelectStore";
 import { PageViewersInline } from "@/components/common/PageViewers";
 
 export type DropPosition = "before" | "after" | "inside" | null;
+
+/**
+ * The row's actions are drawn twice from one list: into the context menu (right-click, and a long
+ * press on touch) and into the ⋯ menu, the path that needs neither. The two Radix item families
+ * take the same props, so the list only needs to know which family it is drawn with.
+ */
+type MenuKit = {
+  Item: typeof ContextMenuItem | typeof DropdownMenuItem;
+  Separator: typeof ContextMenuSeparator | typeof DropdownMenuSeparator;
+};
+const contextKit: MenuKit = { Item: ContextMenuItem, Separator: ContextMenuSeparator };
+const dropdownKit: MenuKit = { Item: DropdownMenuItem, Separator: DropdownMenuSeparator };
+
+/** Focuses the title of the visible row an arrow key lands on, within the row's tree. */
+const focusTreeRow = (row: HTMLElement, action: "next" | "prev" | "first-child" | "parent") => {
+  const tree = row.closest("nav") ?? row.ownerDocument.body;
+  const rows = Array.from(tree.querySelectorAll<HTMLElement>("[data-tree-node-id]"));
+  const depths = rows.map((candidate) => Number(candidate.dataset.treeDepth ?? 0));
+  const target = treeKeyTarget(depths, rows.indexOf(row), action);
+  if (target === null) return;
+  rows[target]?.querySelector<HTMLElement>("a[href]")?.focus();
+};
 
 interface HandleProps {
   ref: (element: HTMLElement | null) => void;
@@ -114,6 +145,7 @@ export const PageTreeItem = React.memo(function PageTreeItem({
   const [isMoveOpen, setMoveOpen] = useState(false);
   const [isCopyOpen, setCopyOpen] = useState(false);
   const [isPermissionsOpen, setPermissionsOpen] = useState(false);
+  const [isActionsOpen, setActionsOpen] = useState(false);
   const params = useParams();
   const { addFavorite, removeFavorite, isFavorite } = useFavorites();
   const createTab = useTabsStore((state) => state.createTab);
@@ -289,6 +321,117 @@ export const PageTreeItem = React.memo(function PageTreeItem({
     }
   };
 
+  // The row's keyboard (IMX-6.7): arrows move between rows and open or close them, F2 renames,
+  // Delete trashes, Shift+F10 and the ContextMenu key open the ⋯ menu. Keys from the row's menus,
+  // portalled out of the row, and from a row being dragged are not the row's.
+  const handleRowKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (isActive || !event.currentTarget.contains(event.target as Node)) return;
+    const target = event.target as HTMLElement;
+    if (target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA") return;
+    const action = treeKeyAction(event, { hasChildren: Boolean(hasChildren), isExpanded, isTrashView });
+    if (action === null) return;
+    event.preventDefault();
+    switch (action) {
+      case "expand":
+      case "collapse":
+        onToggleExpand(item.id);
+        return;
+      case "rename":
+        setRenameOpen(true);
+        return;
+      case "trash":
+        setConfirmTrashOpen(true);
+        return;
+      case "menu":
+        setActionsOpen(true);
+        return;
+      default:
+        focusTreeRow(event.currentTarget, action);
+    }
+  };
+
+  const menuItems = ({ Item, Separator }: MenuKit) =>
+    isTrashView ? (
+      <>
+        <Item onSelect={handleRestore}>
+          <Undo2 className="mr-2 h-4 w-4" />
+          <span>Restore</span>
+        </Item>
+        <Item
+          onSelect={handlePermanentDelete}
+          className="text-red-500 focus:text-red-500"
+        >
+          <Trash2 className="mr-2 h-4 w-4" />
+          <span>Delete Permanently</span>
+        </Item>
+      </>
+    ) : (
+      <>
+        {!hideTabActions && (
+          <Item onSelect={handleOpenInNewTab}>
+            <ExternalLink className="mr-2 h-4 w-4" />
+            <span>Open in new tab</span>
+          </Item>
+        )}
+        <Item onSelect={() => onOpenCreateDialog(item.id)}>
+          <FolderPlus className="mr-2 h-4 w-4" />
+          <span>Add child page</span>
+        </Item>
+        <Item onSelect={() => setRenameOpen(true)}>
+          <Pencil className="mr-2 h-4 w-4" />
+          <span>Rename</span>
+        </Item>
+        <Item onSelect={handleFavoriteToggle}>
+          <Star
+            className={cn(
+              "mr-2 h-4 w-4",
+              isFavorite(item.id) && "text-yellow-500 fill-yellow-500"
+            )}
+          />
+          <span>{isFavorite(item.id) ? "Unfavorite" : "Favorite"}</span>
+        </Item>
+        <Item onSelect={handlePrivacyToggle}>
+          {item.isPrivate ? (
+            <LockOpen className="mr-2 h-4 w-4" />
+          ) : (
+            <Lock className="mr-2 h-4 w-4" />
+          )}
+          <span>{item.isPrivate ? "Unprotect page" : "Protect page"}</span>
+        </Item>
+        <Item onSelect={() => setPermissionsOpen(true)}>
+          <Users className="mr-2 h-4 w-4" />
+          <span>Permissions</span>
+        </Item>
+        {canManageDrive && (
+          <Item onSelect={handleHomePageToggle}>
+            <Home className="mr-2 h-4 w-4" />
+            <span>{isHomePage ? "Remove as home page" : "Set as home page"}</span>
+          </Item>
+        )}
+        <Separator />
+        <Item onSelect={handleEnterMultiSelect}>
+          <CheckSquare className="mr-2 h-4 w-4" />
+          <span>Select multiple</span>
+        </Item>
+        <Item onSelect={() => setMoveOpen(true)}>
+          <FolderInput className="mr-2 h-4 w-4" />
+          <span>Move to...</span>
+        </Item>
+        <Item onSelect={() => setCopyOpen(true)}>
+          <Copy className="mr-2 h-4 w-4" />
+          <span>Copy to...</span>
+        </Item>
+        <Separator />
+        <Item
+          onSelect={() => setConfirmTrashOpen(true)}
+          className="text-red-500 focus:text-red-500"
+        >
+          <Trash2 className="mr-2 h-4 w-4" />
+          <span>Trash</span>
+        </Item>
+      </>
+    );
+
   return (
     <>
       <div
@@ -314,6 +457,8 @@ export const PageTreeItem = React.memo(function PageTreeItem({
             <div
               {...handleProps.attributes}
               data-tree-node-id={item.id}
+              data-tree-depth={depth}
+              onKeyDown={handleRowKeyDown}
               className={cn(
                 "group relative flex items-center px-1 py-1.5 rounded-lg transition-all duration-200 outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0",
                 showDropIndicator && dropPosition === "inside" &&
@@ -387,14 +532,14 @@ export const PageTreeItem = React.memo(function PageTreeItem({
                 />
               )}
 
-              {/* Title - Click to Navigate */}
+              {/* Title - Click to Navigate. Its press reaches the row's context-menu trigger, so a
+                  long press opens the actions on touch; the iOS link callout would take it first. */}
               <Link
                 href={linkHref}
                 onClick={handleLinkClick}
                 onMouseDown={hideTabActions ? undefined : handleMouseDown}
-                onPointerDown={(e) => e.stopPropagation()}
                 onTouchEnd={(e) => e.stopPropagation()}
-                className="flex-1 min-w-0 ml-1.5 truncate text-sm font-medium text-gray-900 dark:text-gray-100 hover:underline cursor-pointer touch-manipulation"
+                className="flex-1 min-w-0 ml-1.5 truncate text-sm font-medium text-gray-900 dark:text-gray-100 hover:underline cursor-pointer touch-manipulation [-webkit-touch-callout:none]"
               >
                 {item.title}
               </Link>
@@ -416,7 +561,8 @@ export const PageTreeItem = React.memo(function PageTreeItem({
               <div
                 className={cn(
                   "flex items-center ml-2 transition-opacity duration-200",
-                  isTouchDevice || isHovered ? "opacity-100" : "opacity-0"
+                  // Tab reaches these buttons without a hover: they show while one holds focus.
+                  isTouchDevice || isHovered ? "opacity-100" : "opacity-0 focus-within:opacity-100"
                 )}
               >
                 <button
@@ -432,6 +578,31 @@ export const PageTreeItem = React.memo(function PageTreeItem({
                 </button>
               </div>
 
+              {/* Row actions ⋯ (IMX-6.7): the same actions as the context menu, for a pointer that
+                  has no right-click and a keyboard (Shift+F10 opens it). Shown on hover and keyboard
+                  focus, and always on a touch screen, which has no hover. */}
+              <div
+                className={cn(
+                  "flex items-center transition-opacity duration-200 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100",
+                  (isTouchDevice || isActionsOpen) && "opacity-100"
+                )}
+              >
+                <DropdownMenu open={isActionsOpen} onOpenChange={setActionsOpen}>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-700 cursor-pointer"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      aria-label={`Actions for ${item.title}`}
+                    >
+                      <MoreHorizontal className="h-3 w-3 text-gray-500" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-48">
+                    {menuItems(dropdownKit)}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+
               {/* Visual hint for inside drop */}
               {showDropIndicator && dropPosition === "inside" && (
                 <div className="absolute inset-0 pointer-events-none">
@@ -441,86 +612,7 @@ export const PageTreeItem = React.memo(function PageTreeItem({
             </div>
           </ContextMenuTrigger>
           <ContextMenuContent className="w-48">
-            {isTrashView ? (
-              <>
-                <ContextMenuItem onSelect={handleRestore}>
-                  <Undo2 className="mr-2 h-4 w-4" />
-                  <span>Restore</span>
-                </ContextMenuItem>
-                <ContextMenuItem
-                  onSelect={handlePermanentDelete}
-                  className="text-red-500 focus:text-red-500"
-                >
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  <span>Delete Permanently</span>
-                </ContextMenuItem>
-              </>
-            ) : (
-              <>
-                {!hideTabActions && (
-                  <ContextMenuItem onSelect={handleOpenInNewTab}>
-                    <ExternalLink className="mr-2 h-4 w-4" />
-                    <span>Open in new tab</span>
-                  </ContextMenuItem>
-                )}
-                <ContextMenuItem onSelect={() => onOpenCreateDialog(item.id)}>
-                  <FolderPlus className="mr-2 h-4 w-4" />
-                  <span>Add child page</span>
-                </ContextMenuItem>
-                <ContextMenuItem onSelect={() => setRenameOpen(true)}>
-                  <Pencil className="mr-2 h-4 w-4" />
-                  <span>Rename</span>
-                </ContextMenuItem>
-                <ContextMenuItem onSelect={handleFavoriteToggle}>
-                  <Star
-                    className={cn(
-                      "mr-2 h-4 w-4",
-                      isFavorite(item.id) && "text-yellow-500 fill-yellow-500"
-                    )}
-                  />
-                  <span>{isFavorite(item.id) ? "Unfavorite" : "Favorite"}</span>
-                </ContextMenuItem>
-                <ContextMenuItem onSelect={handlePrivacyToggle}>
-                  {item.isPrivate ? (
-                    <LockOpen className="mr-2 h-4 w-4" />
-                  ) : (
-                    <Lock className="mr-2 h-4 w-4" />
-                  )}
-                  <span>{item.isPrivate ? "Unprotect page" : "Protect page"}</span>
-                </ContextMenuItem>
-                <ContextMenuItem onSelect={() => setPermissionsOpen(true)}>
-                  <Users className="mr-2 h-4 w-4" />
-                  <span>Permissions</span>
-                </ContextMenuItem>
-                {canManageDrive && (
-                  <ContextMenuItem onSelect={handleHomePageToggle}>
-                    <Home className="mr-2 h-4 w-4" />
-                    <span>{isHomePage ? "Remove as home page" : "Set as home page"}</span>
-                  </ContextMenuItem>
-                )}
-                <ContextMenuSeparator />
-                <ContextMenuItem onSelect={handleEnterMultiSelect}>
-                  <CheckSquare className="mr-2 h-4 w-4" />
-                  <span>Select multiple</span>
-                </ContextMenuItem>
-                <ContextMenuItem onSelect={() => setMoveOpen(true)}>
-                  <FolderInput className="mr-2 h-4 w-4" />
-                  <span>Move to...</span>
-                </ContextMenuItem>
-                <ContextMenuItem onSelect={() => setCopyOpen(true)}>
-                  <Copy className="mr-2 h-4 w-4" />
-                  <span>Copy to...</span>
-                </ContextMenuItem>
-                <ContextMenuSeparator />
-                <ContextMenuItem
-                  onSelect={() => setConfirmTrashOpen(true)}
-                  className="text-red-500 focus:text-red-500"
-                >
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  <span>Trash</span>
-                </ContextMenuItem>
-              </>
-            )}
+            {menuItems(contextKit)}
           </ContextMenuContent>
         </ContextMenu>
 

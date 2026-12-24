@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Github } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { AppStoreBadge } from "@/components/AppStoreBadge";
 import { APP_URL } from "@/lib/metadata";
 
 const productLinks = [
@@ -14,6 +15,8 @@ const productLinks = [
 const resourceLinks = [
   { label: "Documentation", href: "/docs" },
   { label: "Getting Started", href: "/docs/getting-started" },
+  { label: "What’s new", href: "/blog/the-new-pagespace" },
+  { label: "Where did X go?", href: "/docs/where-did-it-go" },
   { label: "Page Types", href: "/docs/page-types" },
   { label: "Integrations", href: "/docs/integrations" },
   { label: "For AI agents", href: "/docs/features/agent-signup" },
@@ -71,11 +74,14 @@ export function SiteFooter() {
             <p className="mt-3 text-sm text-muted-foreground max-w-[220px]">
               The workspace that keeps working. Get on the same page.
             </p>
+            <div className="mt-5">
+              <AppStoreBadge />
+            </div>
             <a
               href="https://github.com/2witstudios/PageSpace"
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-4 inline-block text-muted-foreground hover:text-foreground transition-colors"
+              className="mt-5 inline-block text-muted-foreground hover:text-foreground transition-colors"
               aria-label="PageSpace on GitHub"
             >
               <Github className="size-5" />
@@ -95,9 +101,10 @@ export function SiteFooter() {
         </div>
 
         {/* Bottom bar */}
-        <div className="mt-12 pt-8 border-t border-border flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
-            &copy; 2026 PageSpace. All rights reserved.
+        <div className="mt-12 pt-8 border-t border-border flex items-center justify-between gap-6">
+          <p className="max-w-3xl text-sm text-muted-foreground">
+            &copy; 2026 PageSpace. All rights reserved. Apple, the Apple logo, iPhone, and iPad are trademarks of Apple
+            Inc., registered in the U.S. and other countries. App Store is a service mark of Apple Inc.
           </p>
           <ThemeToggle />
         </div>

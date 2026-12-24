@@ -1,0 +1,5 @@
+- **The desktop app opens in Imago.** PageSpace starts in Imago and PageSpace Coder in Imago's Agents console, and desktop deep links open the matching Imago screen. Installed versions switch without an update.
+  - **Edit permissions** in the desktop menu opens that computer under Imago's **Local environments**.
+  - Your **local MCP servers** work in Imago's chat, with a switch for each in the composer's **Tools** menu. Unlike on classic's dashboard, other agents don't get them, because those pages can be edited by other people.
+  - New notifications show as **desktop notifications** while the window is in the background.
+- **Self-hosted installs open in Imago by default.** The root `docker-compose.yml` serves Imago on PageSpace's own address and opens it after sign-in. Follow the steps in `infrastructure/UPGRADE.md` before you upgrade: there is no setting to stay on classic.

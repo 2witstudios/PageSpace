@@ -95,6 +95,37 @@ describe('ShellExecutor', () => {
       expect(typeof executor.exec).toBe('function')
     })
 
+    // A shell command starts its program as a child of its own, a program is started directly
+    test.each([
+      ['exec', (e: ShellExecutor) => e.exec('sleep 4 && echo done', { timeout: 100 })],
+      ['execFile', (e: ShellExecutor) => e.execFile('sleep', ['4'], { timeout: 100 })],
+    ])('given a real command that outlives its timeout, %s should return a failure that says so', async (_, run) => {
+      const started = Date.now()
+
+      const result = await run(createShellExecutor())
+
+      expect(result.exitCode).toBe(1)
+      expect(result.stderr).toBe('timed out after 100 ms')
+      expect(Date.now() - started).toBeLessThan(3000)
+    })
+
+    test.each([
+      ['exec', (e: ShellExecutor) => e.exec('echo secret', { cwd: '/no/such/folder' })],
+      ['execFile', (e: ShellExecutor) => e.execFile('no-such-program', ['secret'])],
+    ])('given a command that cannot start, %s should say why without its arguments', async (_, run) => {
+      const result = await run(createShellExecutor())
+
+      expect(result.exitCode).toBe(1)
+      expect(result.stderr).toMatch(/^did not complete: .*ENOENT/)
+      expect(result.stderr).not.toContain('secret')
+    })
+
+    test('given a command that fails by itself, should return its own output and exit code only', async () => {
+      const result = await createShellExecutor().exec('echo why >&2; exit 3')
+
+      expect(result).toEqual({ stdout: '', stderr: 'why\n', exitCode: 3 })
+    })
+
     test('given createShellExecutor, should return an object with history array', () => {
       const executor = createShellExecutor()
 

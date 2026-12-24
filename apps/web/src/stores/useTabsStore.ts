@@ -4,6 +4,7 @@
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { onPersonChange } from '@/lib/auth/session-end';
 import {
   createTab as createTabFn,
   navigateInTab as navigateInTabFn,
@@ -426,6 +427,8 @@ export const useTabsStore = create<TabsState>()(
     }
   )
 );
+
+onPersonChange(() => useTabsStore.setState({ tabs: [], activeTabId: null }));
 
 // Export standalone selectors
 export const selectHasMultipleTabs = (state: TabsState) => state.tabs.length > 1;

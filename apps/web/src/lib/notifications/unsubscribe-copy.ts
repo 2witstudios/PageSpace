@@ -1,5 +1,3 @@
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
-
 /** Human labels for each emailable notification type, shared by /unsubscribe and /unsubscribe-success. */
 export const NOTIFICATION_TYPE_LABELS: Readonly<Record<string, string>> = {
   PERMISSION_GRANTED: 'Collaborator Added',
@@ -17,7 +15,5 @@ export const NOTIFICATION_TYPE_LABELS: Readonly<Record<string, string>> = {
   AGENT_MESSAGE: 'Agent Messages',
 };
 
-/** Where "manage preferences" links point: the v3 account page when Imago is enabled. */
-export function getNotificationPreferencesHref(): string {
-  return isV3AuthEnabled() ? '/imago/account/notifications' : '/settings/notifications';
-}
+/** Where "manage preferences" links point. */
+export const NOTIFICATION_PREFERENCES_HREF = '/account/notifications';

@@ -56,12 +56,12 @@ function childDirs(dir: string): string[] {
   return readdirSync(dir).filter((name) => statSync(join(dir, name)).isDirectory());
 }
 
-/** Directories under `dir` that serve `segment`: an exact name, a `[param]`, or one reached through a `(group)`. */
+/** Directories under `dir` that serve `segment`: an exact name, a `[param]` (never a catch-all: classic's `[[...missing]]` is the 404 page), or one reached through a `(group)`. */
 function matchSegment(dir: string, segment: string): string[] {
   const out: string[] = [];
   for (const name of childDirs(dir)) {
     const full = join(dir, name);
-    if (name === segment || (name.startsWith('[') && !name.startsWith('[...') && name.endsWith(']'))) out.push(full);
+    if (name === segment || (name.startsWith('[') && !/^\[\[?\.\.\./.test(name) && name.endsWith(']'))) out.push(full);
     else if (name.startsWith('(') && name.endsWith(')')) out.push(...matchSegment(full, segment));
   }
   return out;

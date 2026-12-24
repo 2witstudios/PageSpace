@@ -32,6 +32,9 @@ import { getSessionFromCookies } from '@/lib/auth/cookie-config';
 import { isElectronShell } from '@/lib/auth/native-shell';
 import { WELL_KNOWN_REWRITES } from '@/lib/well-known/rewrites';
 import { getClientIP } from '@/lib/security/edge-client-ip';
+import { imagoPathAt } from '@pagespace/lib/imago/imago-routes';
+import { PATHNAME_HEADER } from '@/imago/lib/auth/sign-in-url';
+import { pageRedirect, servesClassicPages } from '@/lib/imago/page-redirect';
 
 // Edge-safe middleware: only checks presence of auth tokens, not validity.
 // Full validation happens in route handlers via verifyAuth()/validateMCPToken().
@@ -48,15 +51,20 @@ const OAUTH_BEARER_PREFIX = `Bearer ${OAUTH_ACCESS_TOKEN_PREFIX}`;
 
 const SIGNIN_PATH = '/auth/signin';
 
-// The iOS shell remote-loads https://pagespace.ai/dashboard (apps/ios/capacitor.config.ts).
+/** Gives a desktop window its session cookie back, then loads the page it stands in for. */
+const RESTORE_SESSION_PATH = '/auth/restore-session';
+
+// Older iOS shells remote-load https://pagespace.ai/dashboard (apps/ios/capacitor.config.ts).
 // Capacitor decides every top-level navigation in WebViewDelegationHandler.swift:98-116:
 // with no `server.allowNavigation` the host allowlist is empty, so it falls through to a
 // raw string-prefix test of the target URL against `server.url` — path included. A signin
 // *redirect* fails that test, gets opened in system Safari, and is cancelled in the
 // WebView, which is then left holding no document at all: the black screen. A *rewrite*
 // is not a navigation, so the policy delegate is never consulted and the signin page just
-// renders in place. Only /dashboard needs this — it is the shell's sole entry point — and
-// scoping it there keeps the honest redirect (and its correct URL bar) everywhere else.
+// renders in place. Only /dashboard needs this — it is the sole entry point of iOS builds
+// before IMX-2.2; later ones start at /imago, whose signed-out redirect to signin stays in
+// the WebView because `allowNavigation` lists pagespace.ai — and scoping it there keeps
+// the honest redirect (and its correct URL bar) everywhere else.
 const REWRITE_SIGNIN_ROOT = '/dashboard';
 
 const isShellEntryPath = (pathname: string): boolean =>
@@ -435,6 +443,27 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
     // Full validation happens in route handlers via verifyAuth()
     const cookieHeader = req.headers.get('cookie');
     const sessionToken = getSessionFromCookies(cookieHeader);
+    const isDesktop = isElectronShell(req.headers.get('user-agent'));
+
+    // An address that has moved goes to its new one before anything else, so sign-in returns
+    // straight there. Asked of the browser again every time (no-store) while the root addresses
+    // are new: a browser keeps a cached 308 for good.
+    const redirect = pageRedirect({
+      pathname,
+      search: req.nextUrl.search,
+      method: req.method,
+      signsInHere: !sessionToken && !isDesktop && isShellEntryPath(pathname),
+      // Literal property access: Next exposes only env vars named literally to the edge.
+      servesClassic: servesClassicPages({ E2E_SERVE_CLASSIC: process.env.E2E_SERVE_CLASSIC }),
+    });
+    if (redirect !== null) {
+      return NextResponse.redirect(new URL(redirect.location, req.url), {
+        status: redirect.permanent ? 308 : 307,
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+
+    const imagoPathname = imagoPathAt(pathname);
 
     if (!sessionToken) {
       // Electron desktop shell: its page navigations carry COOKIES while the
@@ -451,7 +480,18 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       // event: this navigation is deliberately accepted, and logging it would
       // fire on every client-side route change of a cookie-less desktop
       // session, drowning out real unauthorized events.
-      if (!isAPIRoute && isElectronShell(req.headers.get('user-agent'))) {
+      // Imago's server components read only the cookie, so there the page that puts
+      // it back renders in the screen's place and then loads the screen.
+      if (!isAPIRoute && isDesktop) {
+        if (imagoPathname !== null) {
+          const { response } = createSecureRewrite(
+            new URL(RESTORE_SESSION_PATH, req.url),
+            isProduction,
+            req,
+            { disableCOEP: true },
+          );
+          return response;
+        }
         const { response } = createSecureResponse(isProduction, req, {
           disableCOEP: shouldDisableCOEP(pathname),
         });
@@ -516,6 +556,9 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       disableCOEP: shouldDisableCOEP(pathname),
       skipCSP: isPreviewRoute,
       sameOriginFrameable: isPreviewRoute,
+      // Imago's getViewer() rebuilds the sign-in return path from this; it is always
+      // set here, over anything the client sent.
+      ...(imagoPathname !== null && { forwardHeaders: { [PATHNAME_HEADER]: imagoPathname } }),
     });
 
     return response;
@@ -530,6 +573,21 @@ export const config = {
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },
       ],
+    },
+    // Imago pages skip the gates only for a real router prefetch (RSC: 1 with
+    // next-router-prefetch: 1), which renders no page and so needs no nonce. Any client can
+    // send the prefetch headers the entry above skips on, and a document that skipped
+    // middleware would render past the session gate. An entry runs when no `missing` header
+    // is present, so these two leave out exactly the requests carrying both. `:path*` covers
+    // the bare address. Next reads this statically, so the names are IMAGO_FIXED_ROUTES spelled
+    // out (imago/middleware.test.ts holds them together).
+    {
+      source: '/(d|account|c|dm|notifications|orgs|p)/:path*',
+      missing: [{ type: 'header', key: 'rsc', value: '1' }],
+    },
+    {
+      source: '/(d|account|c|dm|notifications|orgs|p)/:path*',
+      missing: [{ type: 'header', key: 'next-router-prefetch', value: '1' }],
     },
     // Dev-preview hosts (`<kind>-<id>.preview.<apex>`): EVERY request must reach
     // the middleware so it is rewritten onto the preview route — including

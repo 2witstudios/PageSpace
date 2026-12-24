@@ -3,6 +3,7 @@ import { db } from '@pagespace/db/db';
 import { sql, eq, and, lt } from '@pagespace/db/operators';
 import { rateLimitBuckets } from '@pagespace/db/schema/rate-limit-buckets';
 import { loggers } from '../logging/logger-config';
+import { errorLogFields } from '../logging/error-cause';
 import { DEFAULT_REPLAY_WINDOW_MS } from './webhook-signature';
 
 /**
@@ -163,7 +164,7 @@ export async function claimWebhookDelivery(
   } catch (error) {
     loggers.api.warn('Webhook delivery idempotency claim failed — proceeding without dedup', {
       webhookId,
-      error: error instanceof Error ? error.message : String(error),
+      ...errorLogFields(error),
     });
     return 'claimed';
   }
@@ -194,7 +195,7 @@ export async function completeWebhookDelivery(webhookId: string, deliveryId: str
   } catch (error) {
     loggers.api.warn('Webhook delivery idempotency completion failed — claim stays pending', {
       webhookId,
-      error: error instanceof Error ? error.message : String(error),
+      ...errorLogFields(error),
     });
   }
 }
@@ -220,7 +221,7 @@ export async function releaseWebhookDelivery(webhookId: string, deliveryId: stri
   } catch (error) {
     loggers.api.warn('Webhook delivery idempotency release failed — claim will expire with its lease', {
       webhookId,
-      error: error instanceof Error ? error.message : String(error),
+      ...errorLogFields(error),
     });
   }
 }

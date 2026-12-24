@@ -36,6 +36,7 @@ import { buildAgentSystemPrompt } from '../core/prompt-assembly';
 import type { RealtimeTool } from './session';
 import { buildVoiceInstructions } from './instructions';
 import type { PersonalizationInfo } from '../core/system-prompt';
+import { buildBuiltinSkillCatalog } from '../core/skill-catalog';
 import { FULL_SKILL_ACCESS, type AgentSkillSettings } from '@pagespace/lib/commands/skill-access';
 import { filterToolsForSandboxEnablement } from '../core/tool-filtering';
 import {
@@ -203,10 +204,11 @@ export const buildVoiceCallContext = async (
   // keys would drop the task-management, delegation and automation guidance for
   // exactly the capabilities the discovery catalog goes on to advertise.
   const { allowedToolNames } = exposure;
-  // No skill catalog and no per-utterance skill routing: the call's prompt is
-  // fixed at connect and shared with the audio, and routing every utterance
-  // would add a round trip to each spoken turn. The prompt's one skills line
-  // points at tool_search (whose corpus has every eligible skill) + load_skill.
+  // Names only: the session context is shared with the audio for the whole
+  // call, and the skill catalog is the documented block to cut before the tool
+  // catalog. tool_search (whose corpus has every eligible skill) supplies the
+  // description on the turn that needs one.
+  const skillCatalog = buildBuiltinSkillCatalog(allowedToolNames, { compact: true, settings: skills });
 
   const [activePlan, personalization] = await Promise.all([
     request.conversationId
@@ -233,6 +235,7 @@ export const buildVoiceCallContext = async (
       readOnly: false,
       personalization,
       allowedToolNames,
+      skillCatalog,
       activePlan,
       pageTree: '',
       customSystemPrompt: request.agent.systemPrompt,
@@ -254,6 +257,7 @@ export const buildVoiceCallContext = async (
     readOnly: false,
     personalization,
     allowedToolNames,
+    skillCatalog,
     activePlan,
     pageTree: '',
     // An unbound call has no conversation row yet — the same state a brand-new

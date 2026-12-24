@@ -48,7 +48,7 @@ import { broadcastChatUserMessage } from '@/lib/websocket';
 import { broadcastGlobalConversationAdded } from '@/lib/websocket/socket-utils';
 import { type StreamLifecycleHandle } from '@/lib/ai/core/stream-lifecycle';
 import { pumpAndRespond, type TurnTimer } from '@/lib/ai/chat-pipeline/pump-and-respond';
-import { startChatGeneration } from './start-chat-generation';
+import { findStandingReply, standingReplyResponse, startChatGeneration } from './start-chat-generation';
 import { takeOverConversationStreams } from '@/lib/ai/core/stream-takeover';
 import { startGenerationExclusive } from '@/lib/ai/core/start-generation-exclusive';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
@@ -102,7 +102,8 @@ import { newUserMessageOf, type TurnIntent } from './turn-request';
 import { readRegenerateTarget, supersedeForRegenerate, visionRefusalFor } from './regenerate-turn';
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
-import { startTurnSkills, turnContextAppender } from './turn-skills';
+import { buildBuiltinSkillCatalog } from '@/lib/ai/core/skill-catalog';
+import { startTurnSkills } from './turn-skills';
 import {
   buildAgentSystemPrompt,
   withCacheBreakpoints,
@@ -369,6 +370,14 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // The NEW user message this turn carries, if any — only a `user_message` turn has one. A
     // regenerate re-answers a message that is already saved; a tool_answer carries none.
     const userMessage = newUserMessageOf(intent);
+
+    // The same message sent again (IMX-3.65): name the reply it already has, before the gate
+    // reserves anything. The conversation is resolved only after the gate, so its owner is
+    // checked here; anyone else goes on to the 404 below.
+    const repeatedReply = await findStandingReply({ conversationId, userMessageId: userMessage?.id });
+    if (repeatedReply && (await globalConversationRepository.getConversationById(userId, conversationId))?.type === 'global') {
+      return standingReplyResponse({ request, reply: repeatedReply, channelId: globalChannelId(userId), conversationId });
+    }
 
     // REGENERATE (CHAT-3) re-answers a message already saved in this conversation. Read here,
     // before the credit gate a solo /help skips, so the turn knows what it is answering —
@@ -961,21 +970,26 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       // above so the surface stays correct if the auth methods ever widen.
       driveScoped: isDriveScopedPrincipal(auth),
       commandDriveId: locationContext?.currentDrive?.id ?? null,
+      modelKeySource: assistantKeySource,
       timer: turnTimer,
     });
     const filteredAllTools = toolSelection.allTools;
     const userCommandCatalog = toolSelection.userCommandCatalog;
     const availableToolNames = Object.keys(filteredAllTools);
-    // Skill routing starts now and runs while the rest of the prompt is assembled.
-    const turnSkills = startTurnSkills('global', {
+    const turnSkills = startTurnSkills({
+      actor: driver,
+      ownModelKey: assistantKeySource === 'user_key',
+      contentDriveIds: [locationContext?.currentDrive?.id],
+      surface: 'global',
+      conversationId,
       history: conversationHistory,
       allowedToolNames: availableToolNames,
       catalog: userCommandCatalog,
       commandPlans,
-      conversationId,
     });
+    const skillCatalogPrompt = buildBuiltinSkillCatalog(availableToolNames);
 
-    // Active plan pointer. Same volatility class as Agent Memory: it
+    // Active plan pointer. Same volatility class as the skill catalog: it
     // changes only when the agent calls set_plan/clear_plan, never on
     // navigation, so it is cache-stable per conversation. It has to be here
     // rather than in the volatile block — the compaction summary is lossy, and
@@ -993,6 +1007,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       readOnly: readOnlyMode,
       personalization,
       allowedToolNames: availableToolNames,
+      skillCatalog: skillCatalogPrompt,
       activePlan: activePlanPrompt,
       pageTree: pageTreePrompt,
       conversationType: conversation.type,
@@ -1255,7 +1270,9 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // happily starts a second generation on the same conversation — two agents,
     // two assistant rows, two bills. The takeover/lock/placeholder reasoning now
     // lives in that one module rather than in two copies.
-    lifecycle = await startChatGeneration({
+    const generation = await startChatGeneration({
+      userMessageId: userMessage?.id,
+      answeredMessageId: answeredMessage?.id,
       conversationId,
       channelId,
       messageId: serverAssistantMessageId,
@@ -1266,6 +1283,12 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       isShared: conversation.isShared === true,
       scope: { kind: 'global', userId },
     });
+    if ('standingReply' in generation) {
+      // Another request with this message got here first.
+      removeStream({ streamId });
+      return standingReplyResponse({ request, reply: generation.standingReply, channelId, conversationId });
+    }
+    ({ lifecycle } = generation);
     turnTimer.mark('generation_started');
     turnTimer.annotate({ conversationId, messageId: serverAssistantMessageId, provider: currentProvider, model: currentModel });
 
@@ -1342,14 +1365,12 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           // restricts the forger. 0 for a direct user request.
           agentCallDepth: agentDispatchDepth,
         };
-        // Volatile per-turn data, the routed skills included, rides the last user message (turn-skills.ts).
-        const toSentMessages = await turnContextAppender(availableToolNames, turnSkills, toolExecutionContext, {
+        const toSentMessages = await turnSkills.contextAppender(toolExecutionContext, {
           timestampPrompt: timestampSystemPrompt,
           locationPrompt,
           environmentPrompt: envApproval.environmentPrompt,
           mentionPrompt: mentionSystemPrompt,
           commandPrompt: commandSystemPrompt,
-          history: conversationHistory,
         });
         const runResult = await runAgentWithRetry({
           writer,
@@ -1373,9 +1394,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           },
           buildStreamText: (messages, opts) => {
             turnTimer.modelRequest();
-            const messagesWithContext = toSentMessages(messages);
             // Apply cache breakpoints: A) last message, B) summary/elision boundary.
-            const cachedMessages = withCacheBreakpoints(messagesWithContext, cacheBoundaryFor(stableBoundaryIndex, opts));
+            const cachedMessages = withCacheBreakpoints(toSentMessages(messages), cacheBoundaryFor(stableBoundaryIndex, opts));
             return streamText({
             model,
             // Stable system prompt — volatile sections removed; stays byte-identical
@@ -1427,6 +1447,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
         // Single onFinish → single consumeCredits → one hold settle: no double-charge,
         // but failed/partial attempts ARE billed (the provider charged us for them).
         agentRun = runResult;
+        turnSkills.finished(serverAssistantMessageId, runResult.accumulatedSteps);
 
         // Durable server-side persistence — runs regardless of whether the client is still
         // connected. onFinish is coupled to the response stream and may never fire when the

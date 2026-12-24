@@ -5,17 +5,20 @@
  *
  * What only a real database can show: that the route answers with the pages
  * provisioning actually created, that two users' pointers never cross, that
- * an unprovisioned user gets nulls without the GET writing anything, and that
+ * a user with no Home gets nulls without the GET writing anything, that one
+ * whose Home never got its agent is given it, recorded under their own name, and that
  * a revoked session is refused.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
+import { and, eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
+import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
+import { encryptField } from '@pagespace/lib/encryption/field-crypto';
 import { BUILTIN_AGENTS } from '@pagespace/lib/agents/builtin-agents';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
@@ -87,7 +90,26 @@ describe('GET /api/user/builtin-agents (integration)', () => {
     expect(result.some((agent) => agent.pageId !== null && otherPageIds.includes(agent.pageId))).toBe(false);
   });
 
-  it('given an unprovisioned viewer, should return nulls and write nothing', async () => {
+  it('given a Home drive with no agent, should provision it once, recorded as created by the viewer (IMX-2.4)', async () => {
+    const user = await bareUser();
+    // Stored encrypted, as in production: naming its owner takes ENCRYPTION_KEY.
+    const encrypted = await encryptField(user.email);
+    expect(encrypted).not.toBe(user.email);
+    await db.update(users).set({ email: encrypted }).where(eq(users.id, user.id));
+    await factories.createDrive(user.id, { kind: 'HOME', name: 'Home', slug: 'home' });
+    const token = await sessionFor(user.id);
+
+    const [first] = await agentsOf(await GET(requestAs(token)));
+    const [second] = await agentsOf(await GET(requestAs(token)));
+
+    expect(first.pageId).not.toBeNull();
+    expect(second.pageId).toBe(first.pageId);
+    const created = await db.select({ actorEmail: activityLogs.actorEmail }).from(activityLogs)
+      .where(and(eq(activityLogs.pageId, first.pageId as string), eq(activityLogs.operation, 'create')));
+    expect(created).toEqual([{ actorEmail: user.email }]);
+  });
+
+  it('given a viewer with no Home drive, should return nulls and write nothing', async () => {
     const user = await bareUser();
 
     const result = await agentsOf(await GET(requestAs(await sessionFor(user.id))));

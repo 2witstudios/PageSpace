@@ -50,14 +50,31 @@ import { conversations, messages } from '@pagespace/db/schema/conversations';
  * reads through to `lastMessageAt`, and a conversation with messages but no
  * column still reads the MAX. It is the same expression in all three of those
  * cases and a correction only in the fourth.
+ *
+ * Built as one expression INSIDE another on purpose. In the select list of a
+ * query on a single table, Drizzle drops the table name from every column an
+ * expression holds directly. The subquery here then read
+ * `WHERE "conversationId" = "id"`, two columns of `messages`, matched nothing,
+ * and the listing showed the stored column instead (IMX-4.7). It does not look
+ * inside a nested expression.
  */
-export const recencyExpr = sql<Date | null>`GREATEST(
+export const recencyExpr = sql<Date | null>`${sql`GREATEST(
   (SELECT MAX(${messages.createdAt}) FROM messages
    WHERE ${messages.conversationId} = ${conversations.id}
      AND ${messages.isActive} = true
      AND ${messages.status} != 'streaming'),
   ${conversations.lastMessageAt}
-)`;
+)`}`;
+
+/**
+ * A selected `recencyExpr`, as the instant it is. The driver hands a computed
+ * expression back as Postgres' text (`"2026-07-28 12:00:00.123456"`), which is
+ * UTC but does not say so: sent to a browser as it is, `new Date()` reads it as
+ * local time and shows a chat from a minute ago as hours away. Columns get this
+ * from the schema; an expression has no column to get it from.
+ */
+export const recencyAt = (value: Date | string | null): Date | null =>
+  typeof value === 'string' ? new Date(`${value}+0000`) : value;
 
 /**
  * The sort/cursor key. NOT just `recencyExpr`: a brand-new conversation can
@@ -70,8 +87,10 @@ export const recencyExpr = sql<Date | null>`GREATEST(
  * and it is a stronger guarantee than appending `NULLS LAST` to the order —
  * a null sort key would still be a row with no defined position relative to
  * its neighbours, merely at the other end.
+ *
+ * Nested for the reason `recencyExpr` gives.
  */
-export const sortKeyExpr = sql<Date>`COALESCE(${recencyExpr}, ${conversations.createdAt})`;
+export const sortKeyExpr = sql<Date>`${sql`COALESCE(${recencyExpr}, ${conversations.createdAt})`}`;
 
 /**
  * "Newest first", as the ORDER BY every conversation listing spreads.

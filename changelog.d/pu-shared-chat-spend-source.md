@@ -1,0 +1,2 @@
+- **You can send in an agent chat someone shared with you.** The composer now shows which of your own sources pays for your messages; before, it stayed on "Resolving who pays…" and nothing could be sent. Only the person who started the chat can switch its source.
+- **A failed "who pays" check says so.** If the source can't be found, the new interface now shows it and offers a retry instead of waiting without an end.

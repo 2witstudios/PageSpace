@@ -1,0 +1,1 @@
+- Desktop sign-in links now complete in your web browser. If a sign-in link is opened inside the desktop app's own window, the app shows a short page that points you to your browser to finish signing in.

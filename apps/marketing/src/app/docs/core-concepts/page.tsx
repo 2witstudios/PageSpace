@@ -91,7 +91,7 @@ Benefits:
 
 The frontend isn't a set of disjoint apps — it's a recursive viewer of a recursive model. The same page tree powers:
 
-- The sidebar navigation
+- The Pages list
 - Breadcrumb trails
 - Search results
 - AI context windows

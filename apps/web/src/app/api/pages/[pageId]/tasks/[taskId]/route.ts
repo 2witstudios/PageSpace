@@ -4,20 +4,24 @@ import { eq, and } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { taskItems, taskLists, taskStatusConfigs, taskAssignees } from '@pagespace/db/schema/tasks';
 import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope } from '@/lib/auth';
-import { canPrincipalEditPage } from '@/lib/auth'
+import { canPrincipalEditPage, canPrincipalViewPage } from '@/lib/auth'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { applyPageMutation, PageRevisionMismatchError } from '@/services/api/page-mutation-service';
 import type { DeferredWorkflowTrigger } from '@pagespace/lib/monitoring/activity-logger';
 import { createTaskAssignedNotification } from '@pagespace/lib/notifications/notifications';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 
 import { syncTaskDueDateTrigger, cancelTaskDueDateTrigger, fireCompletionTrigger, disableTaskTriggers, createTaskTriggerWorkflow, type TaskTriggerWorkflowResult } from '@/lib/workflows/task-trigger-helpers';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { checkSubTasksComplete, SUBTASKS_INCOMPLETE_STATUS } from '@/lib/tasks/completion-guard';
 import { reorderTaskPeers } from '@/lib/ai/tools/task-helpers';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { isNaiveISODatetime } from '@/lib/ai/core/timestamp-utils';
 import { parseTaskDateInput, isStartAfterDue, START_AFTER_DUE_ERROR } from '@/lib/tasks/task-dates';
+import { hideAgentTitles } from '@/lib/tasks/hide-agent-titles';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 import { decryptTaskUserRelationsOne } from '@/lib/tasks/decrypt-task-relations';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -62,7 +66,8 @@ export async function PATCH(
     },
   });
 
-  if (!existingTask || existingTask.page?.parentId !== pageId) {
+  // Editing the list does not open its tasks: each is a page of its own
+  if (!existingTask || existingTask.page?.parentId !== pageId || !(await canPrincipalViewPage(auth, existingTask.pageId))) {
     return NextResponse.json({ error: 'Task not found' }, { status: 404 });
   }
 
@@ -275,7 +280,7 @@ export async function PATCH(
 
   // Completion guard: cannot mark a task done while it has incomplete sub-tasks
   if (updates.completedAt instanceof Date && existingTask.pageId) {
-    const blocked = await checkSubTasksComplete(existingTask.pageId);
+    const blocked = await checkSubTasksComplete(existingTask.pageId, viewableByPrincipal(auth));
     if (blocked) {
       return NextResponse.json(blocked, { status: SUBTASKS_INCOMPLETE_STATUS });
     }
@@ -295,6 +300,7 @@ export async function PATCH(
 
   // Update task and sync title to linked page if needed
   let updatedTask;
+  let agentTriggerResult: TaskTriggerWorkflowResult | undefined;
   let deferredTrigger: DeferredWorkflowTrigger | undefined;
   try {
     [updatedTask] = await db.transaction(async (tx) => {
@@ -394,10 +400,27 @@ export async function PATCH(
         }
       }
 
+      // In the same transaction as the task, so a trigger that is refused saves nothing.
+      if (normalizedAgentTrigger && taskListPage?.driveId) {
+        agentTriggerResult = await createTaskTriggerWorkflow({
+          database: tx,
+          driveId: taskListPage.driveId,
+          userId,
+          taskId,
+          taskMetadata: task.metadata as Record<string, unknown> | null,
+          agentTrigger: normalizedAgentTrigger,
+          dueDate: task.dueDate,
+          timezone: resolvedTimezone,
+        });
+      }
+
       return [task];
     });
     deferredTrigger?.();
   } catch (error) {
+    if (error instanceof AgentTriggerInputError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     if (error instanceof PageRevisionMismatchError) {
       return NextResponse.json(
         {
@@ -414,22 +437,7 @@ export async function PATCH(
   // Clamp to a slot in the list and move the task's page, matching the reorder_task
   // tool. The write lands on pages.position — the single ordering rail (#2143).
   if (position !== undefined) {
-    await reorderTaskPeers(pageId, taskId, position, { userId });
-  }
-
-  // Create the agent trigger workflow after the transaction commits, mirroring update_task.
-  let agentTriggerResult: TaskTriggerWorkflowResult | undefined;
-  if (normalizedAgentTrigger && taskListPage?.driveId) {
-    agentTriggerResult = await createTaskTriggerWorkflow({
-      database: db,
-      driveId: taskListPage.driveId,
-      userId,
-      taskId,
-      taskMetadata: updatedTask.metadata as Record<string, unknown> | null,
-      agentTrigger: normalizedAgentTrigger,
-      dueDate: updatedTask.dueDate,
-      timezone: resolvedTimezone,
-    });
+    await reorderTaskPeers(pageId, taskId, position, { userId }, viewableByPrincipal(auth));
   }
 
   // Task trigger cascades (after transaction commits)
@@ -474,7 +482,7 @@ export async function PATCH(
     return NextResponse.json({ error: 'Task not found after update' }, { status: 404 });
   }
 
-  const taskWithRelations = await decryptTaskUserRelationsOne(fetchedTask);
+  const [taskWithRelations] = await hideAgentTitles([await decryptTaskUserRelationsOne(fetchedTask)], viewableByPrincipal(auth));
 
   const responseTitle = taskWithRelations.page?.title ?? '';
 
@@ -486,7 +494,7 @@ export async function PATCH(
       responseTitle,
       pageId,
       userId
-    );
+    ).catch((error: unknown) => loggers.api.error('Failed to send task assignment notification:', error as Error));
   }
 
   // Send notifications for newly added user assignees (multi-assignee path)
@@ -502,7 +510,7 @@ export async function PATCH(
         responseTitle,
         pageId,
         userId
-      );
+      ).catch((error: unknown) => loggers.api.error('Failed to send task assignment notification:', error as Error));
     }
   }
 
@@ -524,7 +532,9 @@ export async function PATCH(
       taskListId: taskList?.id,
       userId,
       pageId,
-      data: responseBody,
+      // Names nothing: the room can hold people who cannot open the task or its agent, and clients
+      // refetch. `updatedAt` is how a tab knows its own write.
+      data: { id: taskId, updatedAt: taskWithRelations.updatedAt },
     }),
   ];
 
@@ -591,7 +601,8 @@ export async function DELETE(
     },
   });
 
-  if (!existingTask || existingTask.page?.parentId !== pageId) {
+  // Editing the list does not open its tasks: each is a page of its own
+  if (!existingTask || existingTask.page?.parentId !== pageId || !(await canPrincipalViewPage(auth, existingTask.pageId))) {
     return NextResponse.json({ error: 'Task not found' }, { status: 404 });
   }
 

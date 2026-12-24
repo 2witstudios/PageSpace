@@ -162,6 +162,9 @@ export const serverEnvSchema = z
     // a stray value (e.g. CODE_EXECUTION_ENABLED=0) never fails app-wide env
     // validation; isCodeExecutionEnabled() enables only on the exact value 'true'.
     CODE_EXECUTION_ENABLED: z.string().optional(),
+    // Operator switch for the Free plan's Home compute (default OFF). Any string is accepted
+    // here; isFreeHomeComputeEnabled() enables only on 'true'.
+    FREE_HOME_COMPUTE_ENABLED: z.string().optional(),
 
     // Local environments (the user's own machine via the zero-trust bridge):
     // cloud opt-in, same contract as CODE_EXECUTION_ENABLED — only the exact

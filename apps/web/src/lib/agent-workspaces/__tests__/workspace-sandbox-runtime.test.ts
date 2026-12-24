@@ -89,6 +89,7 @@ describe('resolveSessionSandboxHandle — the capability gate', () => {
       actor: expect.objectContaining({ userId: REQUESTER }),
       driveId: 'drive-1',
       ownerId: 'user-owner',
+      envId: 'env-1',
     });
   });
 

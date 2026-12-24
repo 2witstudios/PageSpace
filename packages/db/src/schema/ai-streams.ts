@@ -29,6 +29,11 @@ export const aiStreamSessions = pgTable('ai_stream_sessions', {
   // The stream's OWNER. The authz anchor for every abort: a Stop may only ever stop the
   // caller's own streams, and this column — not any client-supplied claim — is what says so.
   userId:         text('user_id').notNull(),
+  // The user message this generation answers, so a repeat of that message is recognized by name and
+  // never by row order: two messages can be saved before either reply is. NULL for a turn that
+  // carries no message (an ask_user answer) and for rows written before the column existed, whose
+  // message reads as unanswered. Not a foreign key: a stream row must never fail to insert.
+  answeredMessageId: text('answered_message_id'),
   displayName:    text('display_name').notNull().default('Someone'),
   browserSessionId: text('browser_session_id').notNull().default(''),
   status:         text('status', { enum: ['streaming', 'complete', 'aborted'] }).notNull().default('streaming'),

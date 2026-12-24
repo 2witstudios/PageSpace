@@ -15,7 +15,7 @@ describe('classifyReportUrl', () => {
     expect(result).toEqual({ kind: 'publish_subdomain', host: 'acme.pagespace.site', url: 'https://acme.pagespace.site/about' });
   });
 
-  it.each(['/docs/api', '/guides/dashboard', '/developers/API/auth'])('accepts an ordinary page named like an app route: %s', (path) => {
+  it.each(['/docs/api', '/guides/dashboard', '/developers/API/auth', '/d/about', '/imago/story', '/d/a/files/b'])('accepts an ordinary page named like an app route: %s', (path) => {
     expect(classifyReportUrl(`https://acme.pagespace.site${path}`, HOST)?.kind).toBe('publish_subdomain');
   });
 

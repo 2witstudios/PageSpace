@@ -12,7 +12,7 @@ Tools, built-in skills, and user/drive commands are one primitive —
 
 | Verb | Tools | Skills / commands |
 |---|---|---|
-| **Discover** | names-by-category listing (search exposure mode) + `tool_search` | per-turn skill router (bodies injected into the volatile context) + the same `tool_search` |
+| **Discover** | names-by-category listing (search exposure mode) + `tool_search` | SKILLS catalog (stable prompt) / AVAILABLE COMMANDS (volatile) + the same `tool_search` |
 | **Load** | `tool_search` → parameter schema | `load_skill` → instruction body as a tool result |
 | **Act** | `execute_tool` / direct call | model follows the instructions; child resources via `read_page` |
 
@@ -32,32 +32,21 @@ pre-ship collision query from the PR before deploying.
 
 ## Architecture (three tiers, per the Agent Skills open standard)
 
-**Tier 1 — per-turn routing.** No prompt lists skills. The stable system
-prompt carries one `SKILLS:` line (`buildSkillsPointer`,
-`apps/web/src/lib/ai/core/skill-catalog.ts`) saying that fitting playbooks are
-added automatically and how to find another. Each page-chat and Global
-Assistant turn runs the two-stage router
-(`apps/web/src/lib/ai/skill-router/`) in parallel with prompt assembly:
-- Candidates: eligible built-in skills (the agent must have `load_skill`, and
-  `requiredTools` must intersect its tools, `isSkillEligible`) plus the
-  viewer's user/drive commands, filtered through
-  the skill-permission function, minus skills already loaded this
-  conversation or injected by a chip this turn.
-- Stage A embeds the last user message plus up to three prior turns
-  (Qwen3-Embedding-0.6B on any OpenAI-compatible `/embeddings` endpoint) and
-  shortlists the 10 skills whose `trigger: description` is closest by cosine.
-- Stage B asks a decision model one yes/no question per candidate ("would
-  this playbook help answer the message?"): a hosted System One model on
-  cloud/tenant, a self-hosted one (or a TEI reranker) on onprem.
-- The gate injects at most two skills, each needing BOTH cosine ≥ minCosine
-  AND p ≥ tau. Thresholds are fitted offline per embedder × answering model
-  version (`calibration.ts`); with no fitted entry the router abstains.
-- Bodies go into the volatile turn context as `buildSkillLoadResult` blocks
-  under a "SKILLS FOR THIS MESSAGE" header, computed once per turn (byte-stable
-  across tool-loop steps, never persisted).
-- Fail-open: a 250ms deadline, and any error, means no injection. The model
-  still has `tool_search` + `load_skill`.
-Voice has no per-utterance routing; its instructions carry the one line.
+**Tier 1 — metadata catalog.**
+- Built-in skills render as a `SKILLS:` section appended to the **stable
+  system prompt** (`buildBuiltinSkillCatalog`,
+  `apps/web/src/lib/ai/core/skill-catalog.ts`). Eligibility gates run before
+  any token is spent: the agent must have `load_skill`, and each skill's
+  `requiredTools` must intersect the agent's tools (`isSkillEligible`,
+  hasAny semantics). The section varies only with tool configuration —
+  stable per conversation, prefix-cache-safe. It applies uniformly,
+  including custom-systemPrompt agents (capability metadata, not behavior).
+- User/drive commands render as an `AVAILABLE COMMANDS:` section on the
+  **volatile turn context** (last user message — never the system prompt;
+  the list is per-viewer and edit-churned). Budgeted at ~2k chars with a
+  deterministic degradation ladder: 200-char descriptions → 80-char →
+  names-only → capped name list + omission note. Names never silently
+  vanish inside the cap. Zero standing cost for users with no commands.
 - `tool_search` searches the whole corpus (deferred tools + built-in skills
   + sanitized command entries) and returns kind-tagged results with
   `load_skill("name")` pointers.
@@ -78,8 +67,8 @@ listed-not-loaded child manifest as chip injection
 error strings (including missing auth context); a load can never fail the
 turn.
 
-**Discovery vs. load.** `requiredTools` gates DISCOVERY only (router
-candidates, slim prompt pointers, search corpus) — never load-by-name. An agent
+**Discovery vs. load.** `requiredTools` gates DISCOVERY only (catalog
+listing, slim prompt pointers, search corpus) — never load-by-name. An agent
 that explicitly asks for a skill gets it regardless of its allowlist: the
 body is knowledge, and refusing would contradict prompt pointers that
 survive tool filtering. The same stance applies to chip invocation: a
@@ -93,6 +82,37 @@ re-load pointer, the chip-path twin of the elision stub.
 **Tier 3 — resources.** The entry page's direct children are listed, never
 bulk-loaded; the model reads them with `read_page` on demand (already
 elidable).
+
+## Skill router (off by default)
+
+`apps/web/src/lib/ai/chat-pipeline/turn-skills.ts` builds the per-message
+context of a page, Imago or global turn. With the `skill_router` feature flag
+off, which is the default, that context is unchanged and nothing is called.
+
+For a person an admin turned it on for, one request to a decision model
+(TypeSafe Jev 1.14 on OpenRouter, zero data retention, no fallback) asks yes/no
+about each permitted, unpinned skill the conversation doesn't already hold. Up
+to two that score at least 0.85 have their bodies added after the command
+catalog, resolved through `load_skill`'s own checks.
+
+- **It can only add.** Both catalogs above stay in the prompt. After 250 ms, on
+  an error, or if any checkpoint answers other than the one the threshold was
+  fitted on, the turn is sent exactly as it would be without the router.
+- **At most 40 skills per call.** An agent with more is not routed at all, and
+  the log says so.
+- **No call** on-prem, on a turn that runs on the person's own model key, or when
+  any org they belong to restricts models or providers (`skill-router/access.ts`).
+- **Judging it live.** `skill router: decided` logs the choice, every score,
+  latency, tokens and cost. `skill router: turn finished` logs what was
+  injected, how long the turn waited, the cost, and which skills the model then
+  loaded itself. Ids and numbers only. PageSpace pays for the call; no one's
+  credits are used.
+- **Not used on voice calls.**
+
+The threshold comes from a 540-turn bake-off on placeholder descriptions, asking
+about ten skills an embedding shortlist chose (87.4% precision, 28.5% recall
+held out). Asking about every skill in one call is unmeasured, for both
+accuracy and latency, so treat the threshold as a starting point. The bake-off code is at commit `3289dc0ce6`.
 
 ## Discard
 
@@ -120,18 +140,26 @@ code it describes:
 | `spreadsheets` | SheetDoc format, complete formula function table, cross-sheet refs (incl. the stored-error quirk), `#ERROR`/`#CYCLE` semantics |
 | `task-management` | linked TASK_LIST child pages, status slug groups, `SUBTASKS_INCOMPLETE` do-not-retry, agent assignees, triggers |
 | `writing-documents` | HTML vs markdown content modes, line-numbered read→edit workflow, `inserted: false` pitfall, mention syntax |
-| `pagespace-world-model` | the agent's whole reach (drives, page types, tasks, channels, agents/sessions, cloud sandbox, the user's connected computer, accounts/integrations, scheduling, self-authored skills via `create_command`, publishing), which tool or skill per area, and the check → compose → build → save ladder |
-| `deferred-tool-calling` | `execute_tool` envelope, `select:` before first use, exact param names, silently dropped optional keys, per-error recovery, two identical failures ⇒ change approach |
-| `check-before-refusing` | reach checks before "I can't", reading errors (unknown tool / not permitted / plan limit / timeout), never record a negative capability in Agent Memory, look ids up instead of asking |
+| `code-your-own-tools` | with an environment (cloud sandbox or the user's computer via `list_environments`) write a script, test it on real input, save it as a CODE page + `create_command`; what persists in `/workspace`, long jobs in shells, authenticated calls through `http_request` + accounts |
+| `tool-calling` | `execute_tool` envelope, `select:` before first use, exact param names, silently dropped optional keys, per-error recovery, two identical failures ⇒ change approach, reach checks before "I can't", never record a negative capability in Agent Memory |
+| `page-editing` | duplicate check before `create_page`, sequential writes per page, `endLine` + `expectedTotalLines`, whole-element HTML/CANVAS replaces, refusal handling, restore before move |
 | `verify-before-done` | read back writes, ids only from tool results, counts backed by results, gates must pass, deliverable on the page, closing message shape |
-| `safe-page-editing` | duplicate check before `create_page`, sequential writes per page, `endLine` + `expectedTotalLines`, whole-element HTML/CANVAS replaces, refusal handling, restore before move |
-| `find-anything` | search escalation ladder, type filters, other drives, trash + `restore_page`, conversations, id hygiene |
+| `find-anything` | search escalation ladder, type filters, other drives, trash + `restore_page`, conversations |
+| `build-an-app` | sandbox setup, TASK_LIST plan, git_*/gh_* with a branch first, builds in `spawn_shell`, dev-server preview on known ports, workers via `spawn_session`, hosting (no agent tool: `ssh_exec`, the user's computer, or a CANVAS) |
+| `website-or-form` | CANVAS pages in a site folder, `generate_image`, `provision_form_target` → SHEET, inter-page links, publishing is the user's click |
+| `dashboard-and-reports` | SHEET data, source routes (`web_fetch`, `http_request`, sandbox), inline-drawn CANVAS or DOCUMENT view, `create_workflow` refresh from a self-contained instruction page, snapshots and republish |
+| `custom-agent` | AI_CHAT page + `update_agent_config`, Agent Memory, knowledge pages, testing with `spawn_session`, accounts added by a person, teams via sessions and CHANNEL pages |
 
-The core six (world model + mechanics) come from an audit of 556 real agent
-conversations. Their requiredTools are the base workspace tools, so every
-agent with `load_skill` is offered them, and inline-instructions points at
+The foundation skills above are quick SOPs (150-300 words) selected per turn
+by the skill router. Each description is a classifier label (it starts with
+"Use when"); the router matches on name and description only. Example requests
+were tried and left out: they lowered set F1 for 2 of 3 routers. The mechanics four come
+from an audit of 556 real agent conversations; inline-instructions points at
 each one where its failure happens (WORKSPACE RULES, SEARCH, AFTER TOOLS),
-gated by the same `isSkillEligible` check as the PAGE TYPES pointers.
+gated by the same `isSkillEligible` check as the PAGE TYPES pointers. The
+longer skills (`canvas-websites`, `spreadsheets`, `sandbox-environment`,
+`local-computer`, ...) are deeper references the SOPs point at. Riteway
+scenarios for each SOP live in `apps/web/ai-evals/<trigger>/`.
 
 Descriptions follow the trigger formula (third person, what + when, user
 vocabulary front-loaded) and pass `validateCommandDescription`. Where a
@@ -169,12 +197,21 @@ Migration 0403 refreshes untouched pages installed from the original body.
 It checks installer provenance, both page revisions, and the full content
 hash before updating the page. Edited or deleted starters keep the user's choice.
 
-Skills carry no example requests: in the router bake-off, adding them to the
-skill text lowered set F1, so the router matches on the description alone.
-Descriptions stay ≤ 200 chars, the `tool_search` clip, enforced by
-`packages/lib/src/commands/__tests__/starter-skills.test.ts`, and pass
-`lintSkillDescription` (no instruction overrides, "always select me" or role
-markers, which would steer the router).
+Note the prompt-budget consequence: a starter is scope `user`, so it rides the
+VOLATILE `AVAILABLE COMMANDS` block rather than the cache-stable `SKILLS:`
+block. Two limits apply, both enforced by
+`packages/lib/src/commands/__tests__/starter-skills.test.ts`:
+
+- **Per description: ≤ 200 chars**, matching `COMMAND_CATALOG_FULL_CLIP` — past
+  that the catalog clips the text anyway, so the extra characters are written
+  for nobody.
+- **In aggregate: ≤ 40% of `COMMAND_CATALOG_CHAR_BUDGET`** (2,000). This is the
+  limit that actually bites as more starters land; exceed it and the whole list,
+  including the commands the *user* wrote, degrades to shorter clips and then to
+  names only.
+
+The per-description cap cannot catch crowding on its own, which is why the
+aggregate guard exists alongside it.
 
 ## Plan binding (`conversations.planPageId`)
 
@@ -222,16 +259,20 @@ Wired: page chat route, Global Assistant (whose bespoke drifted instruction
 block was replaced by the shared `buildGlobalAssistantInstructions`).
 `load_skill` is callable-but-unadvertised anywhere else that composes
 `pageSpaceTools` (consult, headless machine sessions, workflows, v1
-completions) — routing them is additive follow-up.
+completions) — adding their catalogs is additive follow-up.
 
 ## Growth path (documented, not built)
 
+- **Search-backed deferral** (> ~100 catalog entries, per cross-industry
+  data: metadata-stub catalogs hold to low hundreds; beyond that move the
+  long tail behind `tool_search` only and keep a hot set listed).
 - **Construction governance**: agents can already author commands
   (`create_command`); agent-authored skills going live should get a
   proposal → human-approve staging step (OpenClaw Skill Workshop / Hermes
   write-approval precedent) before any autonomous authoring loop.
 - **Telemetry-driven ordering**: `load_skill` invocations are logged per
-  skill (`skill-tools.ts`); use counts to justify or retire packs.
+  skill (`skill-tools.ts`); use counts to order catalog degradation
+  (least-loaded lose descriptions first) and to justify or retire packs.
 - **Eval harness**: per-skill should-trigger / should-not-trigger prompt
   sets with hit-rate measurement, and with-vs-without-skill A/B checks that
   output follows conventions (canvas link shapes, verbatim form embeds).
@@ -249,4 +290,4 @@ completions) — routing them is additive follow-up.
 3. The chip path and `load_skill` resolve through the same permission
    functions; a load the picker wouldn't offer must be indistinguishable
    from not_found.
-4. Routing output is deterministic for a given decision: same selected skills → identical bytes.
+4. Catalog output is deterministic: same inputs → identical bytes.

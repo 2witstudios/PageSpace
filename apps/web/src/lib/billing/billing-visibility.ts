@@ -39,9 +39,9 @@ export function resolveBillingChannel({
 /**
  * What a guarded billing page sells through.
  *
- * - `'stripe'`: Stripe-only pages (`/settings/billing`: portal, invoices,
+ * - `'stripe'`: Stripe-only pages (`/account/billing`: portal, invoices,
  *   payment methods). Redirect everywhere but the Stripe channel.
- * - `'purchases'`: pages that can sell on either store (`/settings/plan`).
+ * - `'purchases'`: pages that can sell on either store (`/account/plan`).
  *   Allowed on the Stripe and Apple channels.
  */
 export type BillingSurface = 'stripe' | 'purchases';
@@ -75,5 +75,5 @@ export function shouldRedirectFromBillingSurface({
  * Returns the redirect destination when a user on iOS tries to access billing pages.
  */
 export function getBillingRedirect(): string {
-  return '/settings';
+  return '/account';
 }

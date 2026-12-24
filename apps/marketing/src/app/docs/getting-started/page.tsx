@@ -52,7 +52,7 @@ Pages form a tree hierarchy. A document can live inside a folder, which lives in
 
 ## 3. Create Your First Document
 
-Click the **+** button in the sidebar or right-click to create a new page. Select **Document** and start typing.
+Click the **+** button in the **Pages** list or right-click to create a new page. Select **Document** and start typing.
 
 Documents use a TipTap rich-text editor with:
 - Markdown input shortcuts (type \`# \` for a heading, \`- \` for a list)
@@ -79,10 +79,10 @@ Open **Settings > AI** to pick a model. The model you pick becomes your account-
 
 AI Chat pages are specialized AI conversations with custom configuration:
 
-1. Right-click in the file tree and select **New AI Chat**
+1. Right-click in the **Pages** list and select **New AI Chat**
 2. Open the agent's settings to configure:
    - **System prompt**: custom instructions for the agent's behavior
-   - **Enabled tools**: which of the 93 workspace tools the agent can call
+   - **Enabled tools**: which of the 97 workspace tools the agent can call
    - **Read-only toggle**: when on, the agent can only read and search — no writes, no trash, no task updates
    - **Web search toggle**: enables the \`web_search\` tool
    - **Provider / Model**: which AI model powers this agent

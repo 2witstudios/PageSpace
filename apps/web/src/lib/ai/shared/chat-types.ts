@@ -110,7 +110,8 @@ export interface LocationContext {
  */
 export interface AgentConfig {
   systemPrompt: string;
-  enabledTools: string[];
+  /** null = every tool; [] = none. */
+  enabledTools: string[] | null;
   availableTools: Array<{ name: string; description: string }>;
   aiProvider?: string;
   aiModel?: string;

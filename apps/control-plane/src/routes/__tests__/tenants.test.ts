@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { UpgradeError } from '../../services/tenant-lifecycle'
 import { createApp } from '../../app'
 
 const API_KEY = 'test-api-key-secret'
@@ -38,9 +39,11 @@ function makeEvent(overrides: Record<string, unknown> = {}) {
 
 function makeMocks() {
   return {
+    alertOperators: vi.fn(),
     repo: {
       createTenant: vi.fn(),
       getTenantBySlug: vi.fn(),
+      getTenantByStripeSubscription: vi.fn().mockResolvedValue(null),
       getTenantById: vi.fn(),
       listTenants: vi.fn().mockResolvedValue([]),
       updateTenantStatus: vi.fn(),
@@ -50,9 +53,12 @@ function makeMocks() {
       getRecentEvents: vi.fn().mockResolvedValue([]),
     },
     provisioningEngine: {
+      stackExists: vi.fn().mockResolvedValue(false),
       provision: vi.fn(),
+      start: vi.fn().mockResolvedValue({ tenantId: 'new-id', finished: Promise.resolve() }),
     },
     lifecycle: {
+      isBusy: vi.fn().mockReturnValue(false),
       suspend: vi.fn(),
       resume: vi.fn(),
       upgrade: vi.fn(),
@@ -82,6 +88,63 @@ describe('tenant routes', () => {
   // POST /api/tenants — validate + fire provision
   // ──────────────────────────────────────────────
   describe('POST /api/tenants', () => {
+    describe('for a payment that apps/web received', () => {
+      const payment = { slug: 'acme-corp', stripeCustomerId: 'cus_1', stripeSubscriptionId: 'sub_1' }
+      const create = (mocks: ReturnType<typeof makeMocks>, extra: Record<string, unknown> = {}) =>
+        buildApp(mocks).app.inject({
+          method: 'POST',
+          url: '/api/tenants',
+          headers: { ...authHeaders(), 'content-type': 'application/json' },
+          payload: { ...payment, name: 'Acme', ownerEmail: 'owner@acme.com', tier: 'pro', ...extra },
+        })
+
+      it('given a new payment, should record it with the tenant and return 202', async () => {
+        const mocks = makeMocks()
+
+        const response = await create(mocks)
+
+        expect(response.statusCode).toBe(202)
+        expect(mocks.provisioningEngine.start).toHaveBeenCalledWith(expect.objectContaining(payment))
+      })
+
+      it('given the Stripe webhook already created this tenant, should return 200 and not alert', async () => {
+        const mocks = makeMocks()
+        mocks.repo.getTenantBySlug.mockResolvedValue(makeTenant())
+        mocks.repo.getTenantByStripeSubscription.mockResolvedValue(makeTenant())
+
+        const response = await create(mocks)
+
+        expect(response.statusCode).toBe(200)
+        expect(mocks.provisioningEngine.start).not.toHaveBeenCalled()
+        expect(mocks.alertOperators).not.toHaveBeenCalled()
+      })
+
+      it('given the provision fails later, should alert the operators', async () => {
+        const mocks = makeMocks()
+        mocks.provisioningEngine.start.mockImplementation(async () => ({ tenantId: 't1', finished: Promise.reject(new Error('x')) }))
+
+        expect((await create(mocks)).statusCode).toBe(202)
+
+        await vi.waitFor(() =>
+          expect(mocks.alertOperators).toHaveBeenCalledWith(expect.any(String), { ...payment, tenantId: 't1' }))
+      })
+
+      it('given the slug belongs to somebody else, should alert and return 409', async () => {
+        const mocks = makeMocks()
+        mocks.provisioningEngine.start.mockRejectedValue(new Error('Tenant slug "acme-corp" conflict: already exists'))
+
+        expect((await create(mocks)).statusCode).toBe(409)
+        expect(mocks.alertOperators).toHaveBeenCalledWith(expect.any(String), payment)
+      })
+
+      it('given only one of the two Stripe IDs, should return 400', async () => {
+        const mocks = makeMocks()
+
+        expect((await create(mocks, { stripeSubscriptionId: undefined })).statusCode).toBe(400)
+        expect(mocks.provisioningEngine.start).not.toHaveBeenCalled()
+      })
+    })
+
     it('given valid input, should return 202 and trigger async provisioning', async () => {
       const mocks = makeMocks()
       mocks.repo.getTenantBySlug.mockResolvedValue(null)
@@ -154,6 +217,28 @@ describe('tenant routes', () => {
 
       expect(response.statusCode).toBe(409)
       expect(response.json().error).toMatch(/already exists/i)
+    })
+
+    it.each([
+      ['already has a stack', async () => true, 409, /ps-acme-corp/],
+      ['cannot be asked', async () => { throw new Error('docker: not found') }, 500, /^Internal server error$/],
+    ])('given Docker %s for the slug, should answer without provisioning', async (_case, answer, status, error) => {
+      const mocks = makeMocks()
+      mocks.repo.getTenantBySlug.mockResolvedValue(null)
+      mocks.provisioningEngine.stackExists.mockImplementation(answer)
+
+      const { app } = buildApp(mocks)
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/tenants',
+        headers: authHeaders(),
+        payload: { slug: 'acme-corp', name: 'Acme Corp', ownerEmail: 'admin@acme.com', tier: 'pro' },
+      })
+
+      expect(response.statusCode).toBe(status)
+      expect(response.json().error).toMatch(error)
+      expect(mocks.provisioningEngine.provision).not.toHaveBeenCalled()
     })
 
     it('given missing required fields, should return 400', async () => {
@@ -497,12 +582,50 @@ describe('tenant routes', () => {
 
       expect(response.statusCode).toBe(404)
     })
+
+    it('given a failed migration, should return 500 with the step and none of the command output', async () => {
+      const mocks = makeMocks()
+      mocks.lifecycle.upgrade.mockRejectedValue(
+        new UpgradeError('migrate', new Error('relation "secret_table" already exists'), true)
+      )
+
+      const { app } = buildApp(mocks)
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/tenants/acme-corp/upgrade',
+        headers: authHeaders(),
+        payload: { imageTag: 'v2.0.0' },
+      })
+
+      expect(response.statusCode).toBe(500)
+      expect(response.json().error).toBe(
+        'Upgrade stopped at migrate. No service was recreated, so what was running still is.'
+      )
+    })
   })
 
   // ──────────────────────────────────────────────
   // DELETE /api/tenants/:slug — async destruction
   // ──────────────────────────────────────────────
   describe('DELETE /api/tenants/:slug', () => {
+    it('given another operation is running, should return 409 and not destroy', async () => {
+      const mocks = makeMocks()
+      mocks.repo.getTenantBySlug.mockResolvedValue(makeTenant({ status: 'active' }))
+      mocks.lifecycle.isBusy.mockReturnValue(true)
+
+      const { app } = buildApp(mocks)
+
+      const response = await app.inject({
+        method: 'DELETE',
+        url: '/api/tenants/acme-corp',
+        headers: authHeaders(),
+      })
+
+      expect(response.statusCode).toBe(409)
+      expect(mocks.lifecycle.destroy).not.toHaveBeenCalled()
+    })
+
     it('given an active tenant, should validate, fire-and-forget destroy, return 202', async () => {
       const mocks = makeMocks()
       mocks.repo.getTenantBySlug.mockResolvedValue(makeTenant({ status: 'active' }))

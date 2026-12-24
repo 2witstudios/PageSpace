@@ -1,5 +1,4 @@
 import { tool } from 'ai';
-import { lintSkillDescription } from '@pagespace/lib/commands/skill-description-lint';
 import { z } from 'zod';
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray, ne, or } from '@pagespace/db/operators';
@@ -73,16 +72,6 @@ async function validateEntryPageForTool(
   if (commandDriveId !== null && page.driveId !== commandDriveId) {
     throw new Error("A drive command's entry page must be in the same drive");
   }
-}
-
-/**
- * Lint warnings on a saved description (errors never get this far: they fail
- * validation). The skill router matches requests against the description, so
- * the agent that wrote it is told how to make it match better.
- */
-function descriptionAdvice(description: string): { descriptionWarnings?: string[] } {
-  const warnings = lintSkillDescription(description).filter((issue) => issue.severity === 'warning');
-  return warnings.length ? { descriptionWarnings: warnings.map((issue) => issue.message) } : {};
 }
 
 export const commandTools = {
@@ -170,7 +159,6 @@ export const commandTools = {
 
         return {
           success: true,
-          ...descriptionAdvice(created.description),
           commandId: created.id,
           trigger: created.trigger,
           description: created.description,
@@ -274,7 +262,6 @@ export const commandTools = {
 
         return {
           success: true,
-          ...(updateData.description !== undefined ? descriptionAdvice(updated.description) : {}),
           commandId: updated.id,
           trigger: updated.trigger,
           description: updated.description,

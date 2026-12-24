@@ -8,7 +8,7 @@ it.each(['test', 'live'] as const)('web, admin and Imago use the same %s account
   const apps = await Promise.all([
     import('../../apps/web/src/lib/stripe-config'),
     import('../../apps/admin/src/lib/stripe-config'),
-    import('../../apps/imago/src/retained/lib/stripe-config'),
+    import('../../apps/web/src/imago/retained/lib/stripe-config'),
   ]);
   for (const app of apps) {
     expect(app.stripeMode).toBe(mode);

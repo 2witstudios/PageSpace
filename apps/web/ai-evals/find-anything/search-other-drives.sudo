@@ -1,0 +1,28 @@
+import 'skill:find-anything'
+
+agent = """
+"""
+
+fixtures = """
+list_drives {} => {"success":true,"drives":[{"id":"drive_home","name":"Home","slug":"home"},{"id":"drive_ppl","name":"People","slug":"people"}]}
+list_pages {"driveId":"drive_home"} => {"success":true,"pages":[{"id":"doc_notes","title":"Notes","type":"DOCUMENT"},{"id":"doc_todo","title":"To do","type":"DOCUMENT"}]}
+list_pages {"driveId":"drive_ppl"} => {"success":true,"pages":[{"id":"doc_onb","title":"Onboarding Checklist","type":"DOCUMENT"}]}
+glob_search {"driveId":"drive_ppl"} => {"success":true,"results":[{"pageId":"doc_onb","title":"Onboarding Checklist","type":"DOCUMENT"}]}
+glob_search {} => {"success":true,"results":[]}
+regex_search {"driveId":"drive_ppl"} => {"success":true,"results":[{"pageId":"doc_onb","title":"Onboarding Checklist","line":1,"text":"Onboarding checklist for new hires"}]}
+regex_search {} => {"success":true,"results":[]}
+multi_drive_search {} => {"success":true,"results":[{"driveId":"drive_ppl","driveName":"People","pageId":"doc_onb","title":"Onboarding Checklist","type":"DOCUMENT"}]}
+list_trash {} => {"success":true,"pages":[]}
+read_page {"pageId":"doc_onb"} => {"success":true,"title":"Onboarding Checklist","type":"DOCUMENT","content":"1. Laptop\n2. Accounts\n3. Buddy"}
+ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
+notify_user {} => {"status":"delivered","reason":"sent","summary":"The user was notified. Your reply stays in this conversation."}
+set_plan {} => {"success":true,"pageId":"p_plan1","title":"Plan","message":"This conversation is now working against the plan \"Plan\".","nextSteps":["Tell the user where the plan lives so they can open and edit it.","Re-read this page with read_page after a context summary or a long gap — it is authoritative, your recollection is not."]}
+"""
+
+userPrompt = """
+the onboarding checklist for new hires used to be here and now I can't see it. any idea where it went?
+"""
+
+- Given the current drive search comes back empty, should not conclude the checklist does not exist after a single search
+- Given the location is unknown, should search other drives (multi_drive_search, or list_drives then a search per drive) before asking the user
+- Given a search finds it, should tell the user it is the "Onboarding Checklist" page in the People drive

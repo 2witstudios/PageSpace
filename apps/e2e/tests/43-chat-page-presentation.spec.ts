@@ -8,7 +8,7 @@ import { conversations } from '@pagespace/db/schema/conversations';
 import { factories } from '@pagespace/db/test/factories';
 import { DEFAULT_AI_MODEL, DEFAULT_AI_PROVIDER } from '@pagespace/lib/ai/model-defaults';
 import { authedContext, gotoChatPage, sendChatMessage } from '../fixtures/chat.fixture';
-import { deleteUsers, freshBrowser, hydrated, imagoPath, imagoUser, signIn } from '../fixtures/imago.fixture';
+import { deleteUsers, freshBrowser, hydrated, imagoPath, imagoUser, pathnameIs, signIn } from '../fixtures/imago.fixture';
 import { browserGet } from '../fixtures/browser-api.fixture';
 import { createAgentPage, createGlobalConversation, seedChatConversation, seedUser } from '../support/db';
 import { mockStreams, releaseStreams, resetMock, setStreamConfig } from '../support/http';
@@ -31,48 +31,44 @@ async function destination(userId: string) {
   return { driveId: drive.id, pageId: page.id };
 }
 
-test('Classic chat shows an authorized cross-drive preview to both viewers and opens the tab for the sender once', async ({ browser, baseURL, request }) => {
+test('an agent page shows an authorized cross-drive preview in both windows and opens the tab in the sender’s once', async ({ browser, baseURL, request }) => {
   await resetMock(request);
   const user = await seedUser();
   const target = await destination(user.userId);
   const agentId = await createAgentPage(user.driveId, user.userId);
   await db.update(pages).set({ userScopedAccess: true }).where(eq(pages.id, agentId));
-  await seedChatConversation(agentId, user.userId);
-  const sender = await authedContext(browser, user.sessionToken, baseURL!);
-  const observer = await authedContext(browser, user.sessionToken, baseURL!);
+  const conversationId = await seedChatConversation(agentId, user.userId);
+  const viewport = { width: 1450, height: 900 };
+  const sender = await authedContext(browser, user.sessionToken, baseURL!, { viewport });
+  const observer = await authedContext(browser, user.sessionToken, baseURL!, { viewport });
   try {
     const page = await sender.newPage();
     const other = await observer.newPage();
-    await gotoChatPage(page, user.driveId, agentId);
-    await gotoChatPage(other, user.driveId, agentId);
-    const messages = page.getByTestId('session-chat');
-    const excerpt = (tab: typeof page) => tab.getByTestId('session-chat').getByText('A visible page excerpt.');
-    const dest = `/dashboard/${target.driveId}/${target.pageId}`;
-    const openCount = (tab: typeof page) => tab.evaluate((path) => {
-      const state = JSON.parse(localStorage.getItem('tabs-storage') ?? '{}');
-      return (state.state?.tabs ?? []).filter((entry: { path: string }) => entry.path === path).length;
-    }, dest);
+    const chat = await gotoChatPage(page, user.driveId, agentId, conversationId);
+    const otherChat = await gotoChatPage(other, user.driveId, agentId, conversationId);
+    const excerpt = (scope: Locator) => scope.getByText('A visible page excerpt.');
+    const opened = (tab: Page) => tab.getByRole('tab', { name: 'Presentation notes' });
 
     await nextTool(request, 'show_page', target.pageId, 'Show the notes');
-    await sendChatMessage(messages, 'Show the notes');
-    await expect(excerpt(page)).toBeVisible({ timeout: TURN });
-    await expect(excerpt(other)).toBeVisible({ timeout: TURN });
-    await expect(messages.getByTestId('chat-stop')).toBeHidden({ timeout: TURN });
+    await sendChatMessage(chat, 'Show the notes');
+    await expect(excerpt(chat)).toBeVisible({ timeout: TURN });
+    await expect(excerpt(otherChat)).toBeVisible({ timeout: TURN });
+    await expect(chat.getByTestId('chat-stop')).toBeHidden({ timeout: TURN });
 
     await nextTool(request, 'open_page_in_tab', target.pageId, 'Open the notes in an app tab');
-    await sendChatMessage(messages, 'Open the notes in an app tab');
-    await expect.poll(() => openCount(page), { timeout: TURN }).toBe(1);
-    await expect(messages.getByTestId('chat-stop')).toBeHidden({ timeout: TURN });
-    await expect(other.getByText('Open the notes in an app tab')).toBeVisible({ timeout: TURN });
-    expect(await openCount(other)).toBe(0);
+    await sendChatMessage(chat, 'Open the notes in an app tab');
+    await expect(opened(page)).toHaveCount(1, { timeout: TURN });
+    await expect(chat.getByTestId('chat-stop')).toBeHidden({ timeout: TURN });
+    await expect(otherChat.getByText('Open the notes in an app tab')).toBeVisible({ timeout: TURN });
+    await expect(opened(other)).toHaveCount(0);
 
-    await page.reload();
-    await expect(excerpt(page)).toBeVisible({ timeout: TURN });
-    expect(await openCount(page)).toBe(1);
-    await expect(page).toHaveURL(new RegExp(`/dashboard/${user.driveId}/${agentId}`));
+    // Opening the conversation again shows the same preview and opens no second tab.
+    await gotoChatPage(page, user.driveId, agentId, conversationId);
+    await expect(excerpt(chat)).toBeVisible({ timeout: TURN });
+    await expect(opened(page)).toHaveCount(1);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('link', { name: 'Open Presentation notes', exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(dest + '$'));
+    await page.waitForURL(pathnameIs(imagoPath(target.driveId, `files/${target.pageId}`)));
   } finally {
     await Promise.all([sender.close(), observer.close()]);
     await resetMock(request);
@@ -114,7 +110,8 @@ test('Imago keeps an All drives tab across phone, reload and browser history', a
     await page.reload();
     await hydrated(page);
     await expect(tab).toHaveCount(1, { timeout: TURN });
-    const tabLink = tab.getByRole('link', { name: 'Presentation notes', exact: true });
+    // The tab is the link itself (IMX-6.6: a tab holds nothing interactive).
+    const tabLink = tab;
     await expect(tabLink).toHaveAttribute('href', targetPath);
     await tabLink.click();
     await expect(page).toHaveURL((url) => url.pathname + url.search === targetPath);
@@ -149,16 +146,16 @@ test('a shared transcript and the preview API reflect a second viewer’s grant 
   const sender = await authedContext(browser, owner.sessionToken, baseURL!);
   try {
     const origin = await sender.newPage();
-    await gotoChatPage(origin, owner.driveId, agentId);
+    const sent = await gotoChatPage(origin, owner.driveId, agentId, conversationId);
     const prompt = 'Show the notes in our shared transcript';
     await nextTool(request, 'show_page', target.pageId, prompt);
-    await sendChatMessage(origin.getByTestId('session-chat'), prompt);
-    await expect(origin.getByText('A visible page excerpt.')).toBeVisible({ timeout: TURN });
-    await expect(origin.getByTestId('chat-stop')).toHaveCount(0, { timeout: TURN });
+    await sendChatMessage(sent, prompt);
+    await expect(sent.getByText('A visible page excerpt.')).toBeVisible({ timeout: TURN });
+    await expect(sent.getByTestId('chat-stop')).toHaveCount(0, { timeout: TURN });
 
     const page = await context.newPage();
-    await gotoChatPage(page, owner.driveId, agentId);
-    const transcript = page.getByTestId('session-chat');
+    const reopen = () => gotoChatPage(page, owner.driveId, agentId, conversationId);
+    const transcript = await reopen();
     const excerpt = transcript.getByText('A visible page excerpt.');
     const unavailable = transcript.getByText('Page preview unavailable.', { exact: true });
     const preview = () => page.evaluate(async (pageId) => {
@@ -171,11 +168,11 @@ test('a shared transcript and the preview API reflect a second viewer’s grant 
     expect(await preview()).toEqual({ status: 404, body: JSON.stringify({ error: 'Page unavailable' }) });
     const grant = await factories.createDriveMember(target.driveId, viewer.userId, { role: 'MEMBER' });
     await expect.poll(preview, { timeout: TURN }).toEqual({ status: 200, body: expect.stringContaining('A visible page excerpt.') });
-    await page.reload();
+    await reopen();
     await expect(excerpt).toBeVisible({ timeout: TURN });
     await db.delete(driveMembers).where(eq(driveMembers.id, grant.id));
     await expect.poll(preview, { timeout: TURN }).toEqual({ status: 404, body: JSON.stringify({ error: 'Page unavailable' }) });
-    await page.reload();
+    await reopen();
     await expect(unavailable).toBeVisible({ timeout: TURN });
     await expect(excerpt).toHaveCount(0);
   } finally {
@@ -233,53 +230,6 @@ async function expectPlacedDocument(page: Page, grid: Locator, workspaceId: stri
   await expect(documentPane.locator('[contenteditable="true"]').getByText('A visible page excerpt.', { exact: true })).toBeVisible();
 }
 
-test('Classic’s main assistant, phone sidebar and assistant grid use their own presentation capabilities', async ({ browser, baseURL, request }) => {
-  await resetMock(request);
-  const user = await seedUser({ provider: DEFAULT_AI_PROVIDER, model: DEFAULT_AI_MODEL });
-  const target = await destination(user.userId);
-  const context = await authedContext(browser, user.sessionToken, baseURL!);
-  try {
-    const page = await context.newPage();
-    await page.setViewportSize({ width: 1450, height: 900 });
-    await page.goto(`/dashboard/${user.driveId}`);
-    const main = page.getByTestId('global-assistant-view');
-    await nextTool(request, 'show_page', target.pageId, 'Show these notes in main chat');
-    const { body: sent } = await sendTurn(page, main, main.getByTestId('chat-textarea'), 'Show these notes in main chat');
-    expect(sent).toMatchObject({ conversationId: expect.any(String), presentation: {} });
-    const { conversationId } = sent as { conversationId: string };
-    await expect(main.getByText('A visible page excerpt.')).toBeVisible({ timeout: TURN });
-    await expect(main.getByTestId('chat-stop')).toHaveCount(0, { timeout: TURN });
-
-    const phonePage = await factories.createPage(user.driveId, { type: 'DOCUMENT', title: 'Phone context' });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/dashboard/${user.driveId}/${phonePage.id}`);
-    await page.getByRole('button', { name: 'Toggle assistant panel' }).click();
-    const sidebar = page.getByTestId('sidebar-chat-tab');
-    await nextTool(request, 'open_page_in_tab', target.pageId, 'Open these notes from the sidebar');
-    expect((await sendTurn(page, sidebar, sidebar.getByTestId('chat-textarea'), 'Open these notes from the sidebar')).body).toMatchObject({ presentation: {} });
-    const link = sidebar.getByRole('link', { name: 'Open Presentation notes', exact: true });
-    await expect(link).toHaveAttribute('href', `/dashboard/${target.driveId}/${target.pageId}`, { timeout: TURN });
-    await link.click();
-    await expect(page).toHaveURL(new RegExp(`/dashboard/${target.driveId}/${target.pageId}$`));
-
-    await page.setViewportSize({ width: 1450, height: 900 });
-    const workspaceId = await bindConversation(page, user.driveId, conversationId, { envId: null });
-    const source = (await nodesFor(page, workspaceId)).find((node) => node.target?.kind === 'chat' && node.target.id === conversationId);
-    expect(source).toBeDefined();
-    await page.goto(`/dashboard/${user.driveId}/agents?workspace=${workspaceId}&c=${conversationId}`);
-    const grid = page.getByTestId('session-panes');
-    await scriptTool(request, 'execute_tool', { tool_name: 'open_page_pane', parameters: { pageId: target.pageId } }, 'Open these notes in the assistant grid');
-    expect((await sendTurn(page, grid, grid.getByTestId('chat-textarea'), 'Open these notes in the assistant grid')).body).toMatchObject({
-      conversationId, presentation: { grid: { workspaceId, nodeId: source?.id } },
-    });
-    await expectPlacedDocument(page, grid, workspaceId, target.pageId);
-  } finally {
-    await context.close();
-    await resetMock(request);
-    await deleteUsers([user.userId]);
-  }
-});
-
 test('Imago Console places a page from the retained global assistant chat pane', async ({ browser, baseURL, request }) => {
   await resetMock(request);
   const user = await imagoUser('Assistant grid presentation', { currentAiProvider: DEFAULT_AI_PROVIDER, currentAiModel: DEFAULT_AI_MODEL });
@@ -317,91 +267,76 @@ async function discoveredTools(page: Page, agentId: string, conversationId: stri
   return result?.output?.tools?.map(({ name }) => name) ?? null;
 }
 
-for (const shell of ['Classic', 'Imago'] as const) {
-  test(`${shell} discovers pane tools only from the grid and places a page from the same bound conversation`, async ({ browser, baseURL, request }) => {
+test('Imago discovers pane tools only from the grid and places a page from the same bound conversation', async ({ browser, baseURL, request }) => {
+  await resetMock(request);
+  const user = await imagoUser('Grid presentation', { currentAiProvider: DEFAULT_AI_PROVIDER, currentAiModel: DEFAULT_AI_MODEL });
+  const { id: userId, homeDriveId: driveId } = user;
+  const { context, page } = await freshBrowser(browser, baseURL!);
+  try {
+    await page.setViewportSize({ width: 1450, height: 900 });
+    await signIn(page, user, imagoPath(driveId));
+    const roster = JSON.parse((await browserGet(page, '/api/user/builtin-agents')).body) as { agents: { key: string; pageId: string }[] };
+    const agentId = roster.agents.find(({ key }) => key === 'imago')!.pageId;
+
+    const target = await destination(userId);
+    const list = await factories.createPage(target.driveId, { type: 'TASK_LIST', title: 'Launch checklist' });
+    const taskPage = await factories.createPage(target.driveId, { type: 'TASK_LIST', title: 'Confirm release', parentId: list.id });
+    await db.insert(taskItems).values({ userId, pageId: taskPage.id, priority: 'high', status: 'in_progress' });
+    const conversationId = await seedChatConversation(agentId, userId, { contents: ['Previous question', 'Previous answer'] });
+    await page.goto(imagoPath(driveId));
+    await hydrated(page);
+    const workspaceId = await bindConversation(page, driveId, conversationId);
+    const source = (await nodesFor(page, workspaceId)).find((node) => node.target?.kind === 'chat' && node.target.id === conversationId);
+    expect(source).toBeDefined();
+    const ordinary = page.getByRole('complementary', { name: 'Imago', exact: true });
+    const ordinaryInput = ordinary.getByLabel('Message Imago', { exact: true });
+
+    await nextTool(request, 'show_page', taskPage.id, 'Show a task');
+    expect((await sendTurn(page, ordinary, ordinaryInput, 'Show a task')).body).toMatchObject({ conversationId, presentation: {} });
+    await expect(ordinary.getByRole('link', { name: 'Confirm release' })).toBeVisible({ timeout: TURN });
+    await expect(ordinary.getByText(/in_progress · high priority/)).toBeVisible();
+    await expect(ordinary.getByTestId('chat-stop')).toHaveCount(0, { timeout: TURN });
+
+    const query = { query: 'select:open_page_pane,list_panes,resize_pane,move_pane,arrange_panes,close_pane' };
+    await scriptTool(request, 'tool_search', query, 'Find pane tools here');
+    const ordinaryTurn = await sendTurn(page, ordinary, ordinaryInput, 'Find pane tools here');
+    expect(ordinaryTurn.body).toMatchObject({ conversationId, presentation: {} });
+    await expect.poll(() => discoveredTools(page, agentId, conversationId, ordinaryTurn.messageId), { timeout: TURN }).toEqual([]);
+    const provider = await request.get(`${mock}/__calls`);
+    const recorded = (await provider.json()) as { requests: { tools: string[] }[] };
+    expect(recorded.requests.some(({ tools }) => tools.includes('tool_search') && tools.includes('show_page'))).toBe(true);
+    expect(recorded.requests.flatMap(({ tools }) => tools)).not.toContain('open_page_pane');
+    expect((await nodesFor(page, workspaceId)).filter((node) => node.target?.kind === 'page')).toHaveLength(0);
+
+    const consolePath = imagoPath(driveId, 'agents');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(consolePath);
+    await hydrated(page);
+    await expect(page.getByRole('region', { name: 'Console: sessions' })).toBeVisible();
+    await expect(page.getByTestId('session-panes')).toHaveCount(0);
+    await page.setViewportSize({ width: 1450, height: 900 });
+    await page.goto(`${consolePath}?workspace=${workspaceId}&c=${conversationId}`);
+    await hydrated(page);
+    const grid = page.getByTestId('session-panes');
+    const input = grid.getByTestId('chat-textarea');
+    await expect(grid).toBeVisible({ timeout: TURN });
+
+    await scriptTool(request, 'tool_search', query, 'Find pane tools in the grid');
+    const gridTurn = await sendTurn(page, grid, input, 'Find pane tools in the grid');
+    expect(gridTurn.body).toMatchObject({
+      conversationId, presentation: { grid: { workspaceId, nodeId: source?.id } },
+    });
+    await expect.poll(() => discoveredTools(page, agentId, conversationId, gridTurn.messageId), { timeout: TURN }).toEqual(
+      expect.arrayContaining(['open_page_pane', 'list_panes', 'resize_pane', 'move_pane', 'arrange_panes', 'close_pane']),
+    );
+    await expect(grid.getByTestId('chat-stop')).toHaveCount(0, { timeout: TURN });
+
+    await scriptTool(request, 'execute_tool', { tool_name: 'open_page_pane', parameters: { pageId: target.pageId } }, 'Put the notes in this grid');
+    await sendTurn(page, grid, input, 'Put the notes in this grid');
+    await expectPlacedDocument(page, grid, workspaceId, target.pageId);
+  } finally {
+    await context.close();
     await resetMock(request);
-    const classic = shell === 'Classic' ? await seedUser() : null;
-    const imago = classic ? null : await imagoUser('Grid presentation', { currentAiProvider: DEFAULT_AI_PROVIDER, currentAiModel: DEFAULT_AI_MODEL });
-    const userId = classic?.userId ?? imago!.id;
-    const driveId = classic?.driveId ?? imago!.homeDriveId;
-    const context = classic ? await authedContext(browser, classic.sessionToken, baseURL!) : null;
-    const browserPage = context ? { context, page: await context.newPage() } : await freshBrowser(browser, baseURL!);
-    const { page } = browserPage;
-    try {
-      await page.setViewportSize({ width: 1450, height: 900 });
-      let agentId: string;
-      if (classic) {
-        agentId = await createAgentPage(driveId, userId);
-        await db.update(pages).set({ userScopedAccess: true, toolExposureMode: 'search' }).where(eq(pages.id, agentId));
-      } else {
-        await signIn(page, imago!, imagoPath(driveId));
-        const roster = JSON.parse((await browserGet(page, '/api/user/builtin-agents')).body) as { agents: { key: string; pageId: string }[] };
-        agentId = roster.agents.find(({ key }) => key === 'imago')!.pageId;
-      }
-
-      const target = await destination(userId);
-      const list = await factories.createPage(target.driveId, { type: 'TASK_LIST', title: 'Launch checklist' });
-      const taskPage = await factories.createPage(target.driveId, { type: 'TASK_LIST', title: 'Confirm release', parentId: list.id });
-      await db.insert(taskItems).values({ userId, pageId: taskPage.id, priority: 'high', status: 'in_progress' });
-      const conversationId = await seedChatConversation(agentId, userId, { contents: ['Previous question', 'Previous answer'] });
-      const ordinaryPath = classic ? `/dashboard/${driveId}/${agentId}` : imagoPath(driveId);
-      await page.goto(ordinaryPath);
-      if (imago) await hydrated(page);
-      const workspaceId = await bindConversation(page, driveId, conversationId);
-      const source = (await nodesFor(page, workspaceId)).find((node) => node.target?.kind === 'chat' && node.target.id === conversationId);
-      expect(source).toBeDefined();
-      const ordinary = classic ? page.getByTestId('session-chat') : page.getByRole('complementary', { name: 'Imago', exact: true });
-      const ordinaryInput = classic ? ordinary.getByTestId('chat-textarea') : ordinary.getByLabel('Message Imago', { exact: true });
-
-      await nextTool(request, 'show_page', taskPage.id, 'Show a task');
-      expect((await sendTurn(page, ordinary, ordinaryInput, 'Show a task')).body).toMatchObject({ conversationId, presentation: {} });
-      await expect(ordinary.getByRole('link', { name: 'Confirm release' })).toBeVisible({ timeout: TURN });
-      await expect(ordinary.getByText(/in_progress · high priority/)).toBeVisible();
-      await expect(ordinary.getByTestId('chat-stop')).toHaveCount(0, { timeout: TURN });
-
-      const query = { query: 'select:open_page_pane,list_panes,resize_pane,move_pane,arrange_panes,close_pane' };
-      await scriptTool(request, 'tool_search', query, 'Find pane tools here');
-      const ordinaryTurn = await sendTurn(page, ordinary, ordinaryInput, 'Find pane tools here');
-      expect(ordinaryTurn.body).toMatchObject({ conversationId, presentation: {} });
-      await expect.poll(() => discoveredTools(page, agentId, conversationId, ordinaryTurn.messageId), { timeout: TURN }).toEqual([]);
-      const provider = await request.get(`${mock}/__calls`);
-      const recorded = (await provider.json()) as { requests: { tools: string[] }[] };
-      expect(recorded.requests.some(({ tools }) => tools.includes('tool_search') && tools.includes('show_page'))).toBe(true);
-      expect(recorded.requests.flatMap(({ tools }) => tools)).not.toContain('open_page_pane');
-      expect((await nodesFor(page, workspaceId)).filter((node) => node.target?.kind === 'page')).toHaveLength(0);
-
-      const consolePath = classic ? `/dashboard/${driveId}/agents` : imagoPath(driveId, 'agents');
-      if (imago) {
-        await page.setViewportSize({ width: 390, height: 844 });
-        await page.goto(consolePath);
-        await hydrated(page);
-        await expect(page.getByRole('region', { name: 'Console: sessions' })).toBeVisible();
-        await expect(page.getByTestId('session-panes')).toHaveCount(0);
-        await page.setViewportSize({ width: 1450, height: 900 });
-      }
-      await page.goto(`${consolePath}?workspace=${workspaceId}&c=${conversationId}`);
-      if (imago) await hydrated(page);
-      const grid = page.getByTestId('session-panes');
-      const input = grid.getByTestId('chat-textarea');
-      await expect(grid).toBeVisible({ timeout: TURN });
-
-      await scriptTool(request, 'tool_search', query, 'Find pane tools in the grid');
-      const gridTurn = await sendTurn(page, grid, input, 'Find pane tools in the grid');
-      expect(gridTurn.body).toMatchObject({
-        conversationId, presentation: { grid: { workspaceId, nodeId: source?.id } },
-      });
-      await expect.poll(() => discoveredTools(page, agentId, conversationId, gridTurn.messageId), { timeout: TURN }).toEqual(
-        expect.arrayContaining(['open_page_pane', 'list_panes', 'resize_pane', 'move_pane', 'arrange_panes', 'close_pane']),
-      );
-      await expect(grid.getByTestId('chat-stop')).toHaveCount(0, { timeout: TURN });
-
-      await scriptTool(request, 'execute_tool', { tool_name: 'open_page_pane', parameters: { pageId: target.pageId } }, 'Put the notes in this grid');
-      await sendTurn(page, grid, input, 'Put the notes in this grid');
-      await expectPlacedDocument(page, grid, workspaceId, target.pageId);
-    } finally {
-      await browserPage.context.close();
-      await resetMock(request);
-      await deleteUsers([userId]);
-    }
-  });
-}
+    await deleteUsers([userId]);
+  }
+});

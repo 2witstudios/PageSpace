@@ -217,10 +217,10 @@ Verified by grep — these are ALL the `canUseCommands` call sites:
 | Surface | File | What appears |
 |---|---|---|
 | `/` picker in every composer | `apps/web/src/components/ai/chat/input/ChatTextarea.tsx:95` | Slash trigger, picker, chip insertion, combobox a11y wiring — in AI chat, assistant sidebar, channels, DMs |
-| Settings hub row | `apps/web/src/app/settings/page.tsx:94` | "Commands" entry under AI Settings |
-| Personal commands page | `apps/web/src/app/settings/commands/page.tsx:26,32` | `/settings/commands` stops redirecting non-admins |
-| Drive settings hub item | `apps/web/src/app/dashboard/[driveId]/settings/page.tsx:39` | "Commands" item in drive settings nav |
-| Drive commands page | `apps/web/src/app/dashboard/[driveId]/settings/commands/page.tsx:33,43` | `/dashboard/{driveId}/settings/commands` — authoring for owners/admins, read-only for members |
+| Settings hub row | `apps/web/src/app/(classic)/settings/page.tsx:94` | "Commands" entry under AI Settings |
+| Personal commands page | `apps/web/src/app/(classic)/settings/commands/page.tsx:26,32` | `/settings/commands` stops redirecting non-admins |
+| Drive settings hub item | `apps/web/src/app/(classic)/dashboard/[driveId]/settings/page.tsx:39` | "Commands" item in drive settings nav |
+| Drive commands page | `apps/web/src/app/(classic)/dashboard/[driveId]/settings/commands/page.tsx:33,43` | `/dashboard/{driveId}/settings/commands` — authoring for owners/admins, read-only for members |
 
 Already live for everyone today (not gated, so no change): chip rendering in
 transcripts, `/api/commands/resolve` for chip state, execution pills on AI

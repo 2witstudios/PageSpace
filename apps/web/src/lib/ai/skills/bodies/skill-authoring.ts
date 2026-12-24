@@ -9,7 +9,7 @@
  * personal vs drive commands, drive owner/admin for drive scope, and page
  * history as the undo.
  */
-export const SKILL_AUTHORING_SKILL_BODY = `A skill in PageSpace is a page of instructions registered as a slash command. Once registered, it shows up in the agent's AVAILABLE COMMANDS list, the agent loads it with \`load_skill\`, and the user can type /trigger in any chat. Use this playbook to save a skill after work that succeeded, and to fix one that misled you.
+export const SKILL_AUTHORING_SKILL_BODY = `A skill in PageSpace is a page of instructions registered as a slash command. Once registered, the router can pick it for a matching request, an agent finds it with \`tool_search\` and loads it with \`load_skill\`, and the user can type /trigger in any chat. Use this playbook to save a skill after work that succeeded, and to fix one that misled you.
 
 ## When to save a skill
 
@@ -45,7 +45,7 @@ Saving a skill changes the user's workspace, so it is their call.
 2. **Write the page.** Create a DOCUMENT with \`create_page\`, then write the body with \`replace_lines\` (see the template below). Save each script it needs as a child CODE page: \`create_page\` with type CODE, then \`copy_content\` the sandbox file into it. When the skill is loaded later, child pages are listed as resources the agent can read on demand.
 3. **Register it** with \`create_command\`:
    - \`trigger\`: lowercase letters, numbers and single hyphens, up to 64 characters. Name the class of task ("weekly-report", "deploy-staging"), not this one instance. Built-in names are reserved, and a trigger must be unique among the user's commands, or the drive's.
-   - \`description\`: what it does and when to use it, in about 160 characters. This line is the only thing an agent sees when deciding whether to load the skill, so put the words a user would actually say up front. Longer descriptions get clipped in the commands list.
+   - \`description\`: what it does and when to use it, in about 160 characters. The router matches requests against this line, so start with when to use it, in the words a user would actually say.
    - \`entryPageId\`: the page from step 2.
 4. **Check it.** Call \`load_skill\` with the new trigger and confirm the body comes back as you wrote it.
 
@@ -86,7 +86,7 @@ Scope rules for edits:
 
 - **A personal skill** is the user's own. You may fix its steps and then tell them.
 - **A drive skill** is relied on by others, so ask the user before changing it. Editing needs edit access to the page, and \`update_command\` on a drive command needs a drive owner or admin. If you can't edit it, tell the user what should change.
-- **A built-in skill** (from the SKILLS list) ships with PageSpace and can't be edited. If one is wrong for this user, offer to save a personal skill that covers the difference, under a different trigger.
+- **A built-in skill** ships with PageSpace and can't be edited. If one is wrong for this user, offer to save a personal skill that covers the difference, under a different trigger.
 - **To retire a skill**, turn it off with \`update_command\` (\`enabled: false\`). Delete it only when the user asks.
 
 ## Keep the set small

@@ -480,7 +480,7 @@ describe('AI settings route', () => {
       const body = await response.json();
 
       expect(response.status).toBe(403);
-      expect(body.upgradeUrl).toBe('/settings/plan');
+      expect(body.upgradeUrl).toBe('/account/plan');
     });
 
     it('lets a free user select an allowlist model (default model)', async () => {

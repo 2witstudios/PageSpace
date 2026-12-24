@@ -15,16 +15,16 @@ A folder is a page whose only job is to hold other pages. It has no editor — o
 
 ## What you can do
 
-- Create a folder from the **+** button in the sidebar and pick **Folder** in the dialog that opens.
-- Nest a folder inside another folder by dragging it in the sidebar; drag children up and down to set the order siblings appear in.
-- Drop one or more files onto a folder in the sidebar and they become child **File** pages at the spot you dropped them.
+- Create a folder from the **+** button in the **Pages** list and pick **Folder** in the dialog that opens.
+- Nest a folder inside another folder by dragging it in the Pages list; drag children up and down to set the order siblings appear in.
+- Drop one or more files onto a folder in the Pages list and they become child **File** pages at the spot you dropped them.
 - Open a folder to see its contents as a list or a grid, sorted by title, type, created date, or last-updated date.
 
 ## How it works
 
 A folder is the same kind of page as your documents, sheets, and chats — one row in the drive's page tree, with a parent and a list of children. What makes it a folder is that it has no body: instead of rendering an editor, a folder renders the list of pages that sit under it. Any page type can be a child of a folder, and folders nest inside folders up to 100 levels deep — past that, the tree refuses the move.
 
-Sibling order is stored per-parent. Dragging a page up or down in the sidebar moves it between its neighbours, and the sidebar tree honours that drag order from then on. The folder's own list view ignores it: it sorts by title by default, and the **sort by title / type / updated / created** controls switch the column it sorts on. Sort is per-view and not remembered across sessions.
+Sibling order is stored per-parent. Dragging a page up or down in the Pages list moves it between its neighbours, and the tree honours that drag order from then on. The folder's own list view ignores it: it sorts by title by default, and the **sort by title / type / updated / created** controls switch the column it sorts on. Sort is per-view and not remembered across sessions.
 
 Dropping files onto a folder creates a File page per file under that folder, in the order you dropped them. Classification, text extraction, and OCR happen in the background, as described in [Files & Uploads](/docs/page-types/file). You can keep working — the tree shows each new child as soon as it's stored.
 

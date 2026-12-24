@@ -30,8 +30,8 @@ import {
  *
  * ## Requires
  *
- * The topology of 32-imago-files.spec.ts (the CI `e2e` job): imago's production build behind
- * the e2e proxy at /imago (`E2E_IMAGO_TARGET`), so the shipped CSP is the one under test, and
+ * The topology of 32-imago-files.spec.ts (the CI `e2e` job): web's production build
+ * behind the e2e proxy, so the shipped CSP is the one under test, and
  * web pointed at the mock server's S3 stand-in (`AWS_ENDPOINT_URL_S3`), because a task is a page
  * and creating one writes its first version to storage.
  *
@@ -319,7 +319,8 @@ test('a card dragged to another column on the Board stays there across a reload'
   // after it picks the card up, so a key that lands before then changes nothing: a step
   // presses again only while the announcement has not moved at all.
   const handle = card(column(page, 'To Do'), 'Order banners').getByRole('button', { name: 'Drag Order banners', exact: true });
-  const live = page.locator('[id^="DndLiveRegion"]');
+  // The board's own live region: the tab bar keeps its reorder announcements in its trough.
+  const live = page.locator('[id^="DndLiveRegion"]:not([data-desktop-drag] *)');
   const announced = (text: string) => expect(live).toHaveText(text);
   const step = async (key: string, from: string, to: string) => {
     for (let tries = 0; tries < 5; tries += 1) {

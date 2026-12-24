@@ -1,13 +1,13 @@
 # Imago Liquid Metal — design
 
-- **Status:** Implemented in `apps/imago/src/ui/metal` (the confirmed prototype, ported)
+- **Status:** Implemented in `apps/web/src/imago/ui/metal` (the confirmed prototype, ported)
 - **Date:** 2026-10-18
 - **Prototype:** `prototypes/imago-liquid-metal/index.html` (one file, WebGL2, no dependencies)
-- **Related:** ADR 0007 (Imago app, token-locked design system), `apps/imago/src/app/globals.css` (tokens), `apps/imago/src/ui/chat/use-agent-chat` (`AgentTurnStatus`)
+- **Related:** ADR 0007 (Imago app, token-locked design system), `apps/web/src/app/(imago)/globals.css` (tokens), `apps/web/src/imago/ui/chat/use-agent-chat` (`AgentTurnStatus`)
 
 ## 1. What we are making
 
-Imago is represented by an orb of liquid metal: a living, polished mirror. It stays one round body, and its surface swells, ripples and settles while the agent listens, thinks and speaks. *Imago* is Latin for image, likeness, or reflection, so the material is the name. Imago has no colour of its own. Everything it shows is reflected from the person's work around it.
+Imago is represented by an orb of liquid metal: a living, polished mirror. It stays one round body, and its surface swells, ripples and settles while the agent listens, thinks and speaks. *Imago* is Latin for image, likeness, or reflection, so the material is the name. Imago has no colour of its own. Everything it shows is reflected from the person's work around it. Every other agent is the same metal in a colour (§4b).
 
 The reference concept is Apple's Liquid Glass, taken as a visual idea rather than a material to copy:
 
@@ -172,19 +172,20 @@ The sizes it is drawn at are tokens:
 | Size | Width | Where |
 |---|---|---|
 | `hero` | 120px (`--spacing-orb-hero`) | Imago's empty chat |
-| `row` | 30px (agent row tile) | Imago's row in the agent picker; the files browser's grid |
+| `row` | 30px (agent row tile) | the agent picker's rows; the files browser's grid |
 | `avatar` | 28px (`--spacing-avatar-sm`) | Imago's channel posts |
 | `tile` | 22px (agent tile) | the chat head and the rail |
 | `glyph` | 16px (`--spacing-orb-glyph`) | lists, tabs, search, the thinking indicator and the Ask buttons |
+| `face` | 150% of a round, clipped tile (`--spacing-orb-face`) | an agent among people's avatars |
 
-(The prototype draws a 200px hero, a 30px avatar and a 22px glyph.) A glyph cannot carry choreography, so it carries only mood: swell and speed.
+(The prototype draws a 200px hero, a 30px avatar and a 22px glyph.) A glyph cannot carry choreography, so it carries only mood: swell and speed. Below 24px every orb, Imago's too, is drawn 1.35 times larger in its canvas, to weigh the same as the icons beside it.
 
-## 4. Architecture in `apps/imago` (as built)
+## 4. Architecture in `apps/web/src/imago` (as built)
 
 One engine, many views. Browsers cap live WebGL contexts at about 16 and destroy the oldest when a page goes over, so a context per orb would fail in a long session.
 
 ```
-apps/imago/src/ui/metal/
+apps/web/src/imago/ui/metal/
   metal-mood.ts           pure: MOODS, moodFor(), detailFor() size classes           (unit-tested)
   metal-springs.ts        pure: makeSprings(), stepSprings(), kick(), orbBalls()    (unit-tested)
   metal-shader.ts         the confirmed GLSL, verbatim from the prototype
@@ -192,8 +193,9 @@ apps/imago/src/ui/metal/
   metal-world.ts          DOM → quarter-scale world texture
   metal-engine.ts         singleton: one WebGL2 context, view registry, rAF loop, context loss
   imago-orb/              <ImagoOrb size live? label?>: container, render, class (exact-string tested)
-  page-icon.tsx           renderPageIcon(): a page's icon, or Imago's orb for Imago's page
-  imago-thread.tsx        context: is this chat Imago's own (its thinking glyph is the orb)
+  agent-orb/              <AgentOrb agentId size live? phase?>: any agent, in its colour; the colours' shared read
+  page-icon.tsx           renderPageIcon(): a page's icon, or the agent's orb for an agent page
+  imago-thread.tsx        context: which agent this chat is with (its thinking glyph is that agent's orb)
   author-avatar.tsx       an agent post's face: Imago posts as its orb
 ```
 
@@ -214,17 +216,26 @@ apps/imago/src/ui/metal/
 
 | Tier | Where | Size |
 |---|---|---|
-| **Live** (moves with Imago's mood) | Chat head picker trigger while Imago is talking | `tile` (22px) |
-| | Imago's empty chat (Home welcome), above the Home line | `hero` (120px) |
-| | Thinking indicator in Imago's own thread (other agents keep the spinner) | `glyph` (16px) |
+| **Live** (moves with its agent's mood) | Chat head picker trigger | `tile` (22px) |
+| | An agent's empty chat (Home welcome), above the Home line; the color picker in an agent's settings | `hero` (120px) |
+| | Thinking indicator in a thread | `glyph` (16px) |
 | | Ask pill, empty-middle "Ask Imago", phone Ask | `glyph` |
 | **Still** (alive on hover) | Rail's Chat button | `tile` |
-| | Left sidebar tree row for Imago's page | the row's 16px |
-| | Imago's row in the agent picker | `row` (30px) |
+| | Left sidebar tree row for an agent page; a conversation's row in the Agents sidebar | the row's 16px |
+| | The agent picker's rows | `row` (30px) |
 | | Tabs, phone open pages, favorites and recents, empty-middle recents, files browser, ⌘K results | `glyph` (`row` in the browser's grid) |
-| | Imago's own posts in channels | `avatar` (28px) |
+| | An agent's posts in channels and threads | `avatar` (28px) |
 
-User agents keep the sparkle and the agent hue. Only Imago is metal. The picker now marks Imago's row by the agent itself (`AgentOption.imago`) rather than by being the first group, so a drive with no built-in agents no longer gives its first agent Imago's tile.
+The picker marks Imago's row by the agent itself (`AgentOption.imago`) rather than by being the first group, so a drive with no built-in agents no longer gives its first agent Imago's tile.
+
+## 4b. Every agent's orb
+
+Every agent is drawn as this orb, not as a page type icon. Imago stays silver. Any other agent has a colour from the mark palette drives use, without slate (`AGENT_ORB_COLORS`). Silver is only ever Imago, and slate metal reads as silver at sidebar size, so the picker does not offer it, the API refuses it, and an orb never draws it.
+
+- **Choice:** an agent's settings, under Behavior, then Appearance. Saved as `pages.orbColor` through `PATCH /api/pages/[pageId]/agent-config`. Null means automatic: `autoOrbColor()` picks a colour from the page id, so it is stable and the same for everyone.
+- **Reading it:** `useAgentOrbColor(agentId)` reads all the viewer's chosen colours once (`GET /api/ai/page-agents/orb-colors`), so a surface needs only the agent's page id. An orb draws nothing until its colour is known. An orb that mounts later uses the same read; `AgentOrbColorSync` reads them again after `page:updated`, `page:created` and `page:restored`. A trashed agent is not among them. Trash passes the page's own colour instead; elsewhere, as in old channel posts, a trashed agent takes its automatic colour until it is restored.
+- **The metal:** `tintStudio()` multiplies the studio's lights by the colour: the bands most, the softboxes least, as on anodised metal. It also lights the dark bands in the colour, so orbs stay apart at 16px. The shader is unchanged, and it is still one context and one loop. Studios are cached per colour and theme.
+- **Mood:** a live orb of another agent takes its own mood (`setMood`), from its own chat's turn. Imago's never moves for another agent. Imago's orb takes one too where the surface gives it: the "Thinking..." indicator does in every thread, so it keeps thinking there even while Imago's own chat streams a reply. Everywhere else it follows Imago's own chat.
 
 ## 5. Environment capture: options considered
 
@@ -283,7 +294,7 @@ It works in every engine, costs about 1–2ms per repaint, is theme-correct by c
 1. **True mirror (camera):** ship it later as an opt-in, or never? (D4)
 2. **Pure silver or a trace of blue?** The design keeps the metal neutral so the accent appears only by reflection, which follows "the accent is the only colour". A faint blue in `F0` would tie Imago to the brand but stop it being a mirror.
 3. **Where it appears in v1:** hero and avatar only, or also the inline glyph and the collapsed ask pill?
-4. **Does Imago reflect other agents?** In a side chat with another agent, should Imago's avatar still be metal, and do user agents get a material of their own?
+4. **Do user agents get a material of their own?** Answered: the same metal, in a colour each agent can choose (§4b).
 5. **Mood vocabulary:** do we need more moods (`waiting on you` for `ask_user`, `working` for long tool runs) beyond the five turn states?
 
 ## 11. Rollout

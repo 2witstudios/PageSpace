@@ -21,7 +21,9 @@ export const USER_SPECIFIC_STORAGE_KEYS = [
  * `pagespace.orgSetup.<userId>.<orgId>`). Purged on an identity switch, like the keys above.
  */
 export const ORG_SETUP_STORAGE_PREFIX = 'pagespace.orgSetup.';
-export const USER_SPECIFIC_STORAGE_PREFIXES = [ORG_SETUP_STORAGE_PREFIX] as const;
+/** Queued messages are keyed by their conversation and name their writer, so a switch drops them entry by entry. */
+export const QUEUED_SENDS_STORAGE_PREFIX = 'pagespace:queued-sends:';
+export const USER_SPECIFIC_STORAGE_PREFIXES = [ORG_SETUP_STORAGE_PREFIX, 'imago:tabs:'] as const;
 
 /**
  * Keys owned by stores that no longer exist. Purged on every sign-in, not just

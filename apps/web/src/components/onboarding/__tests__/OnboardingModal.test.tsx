@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { OnboardingModal } from '../OnboardingModal';
 import { useOnboardingHandoffStore } from '@/stores/useOnboardingHandoffStore';
+import { useAuthStore } from '@/stores/useAuthStore';
 
 vi.mock('@/lib/deployment-mode', () => ({ isOnPrem: () => false }));
 
@@ -19,6 +20,7 @@ beforeEach(() => {
   // The store persists to sessionStorage, so resetting in-memory state alone
   // would let a queued request leak between tests via the storage fallback.
   useOnboardingHandoffStore.setState({ pendingRequest: null });
+  useAuthStore.setState({ user: { id: 'u1', name: 'Ada', email: null } });
   window.sessionStorage.clear();
 });
 
@@ -117,7 +119,7 @@ describe('the first request', () => {
     await user.type(screen.getByLabelText(/your first request/i), 'run my bakery');
     await user.click(screen.getByRole('button', { name: 'Ask' }));
 
-    expect(useOnboardingHandoffStore.getState().pendingRequest).toBe('run my bakery');
+    expect(useOnboardingHandoffStore.getState().pendingRequest).toEqual({ text: 'run my bakery', userId: 'u1' });
     expect(onFinish).toHaveBeenCalledWith({
       scaleLabel: 'A small business or a tight team',
       firstRequest: 'run my bakery',

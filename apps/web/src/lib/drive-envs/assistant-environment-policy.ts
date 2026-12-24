@@ -1,5 +1,6 @@
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { decideEnvReach } from '@pagespace/lib/env-bridge/decide-env-reach';
+import { isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
 import { canRunCode } from '@pagespace/lib/services/sandbox/can-run-code';
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import type { DriveEnvLocalRecord, DriveEnvRecord } from '@pagespace/lib/services/drive-envs/drive-envs-store';
@@ -64,6 +65,9 @@ async function createEnvironmentPolicy(actor: AccessActor, origin: AssistantEnvi
   const authz = { actor, requestOrigin: origin.requestOrigin ?? 'user', agentPageId: origin.agentPageId };
   const resolvePayer = oncePerKey(resolveDriveEnvPayer);
   const cloudPermission = oncePerKey(async (driveId) => (await canRunCode({ ...authz, driveId })).ok);
+  // Asked per env, not per drive: a Free payer may run code in their Home env and in nothing else beside it.
+  const mayRunCodeIn = async (env: DriveEnvRecord) =>
+    (await cloudPermission(env.driveId)) || (env.isHome && (await canRunCode({ ...authz, driveId: env.driveId, envId: env.id })).ok);
   const localPermission = oncePerKey(async (ownerId) => (await canRunCode({ ...authz, ownerId })).ok);
 
   return async (env: DriveEnvRecord, local: DriveEnvLocalRecord | null) => {
@@ -86,13 +90,17 @@ async function createEnvironmentPolicy(actor: AccessActor, origin: AssistantEnvi
     const verdict = decideEnvReach({
       actorId: actor.userId,
       conversationKind: 'global',
-      mayRunCodeInEnvDrive: env.substrate === 'sprite' && await cloudPermission(env.driveId),
+      mayRunCodeInEnvDrive: env.substrate === 'sprite' && await mayRunCodeIn(env),
       env: { substrate: env.substrate, visibleToGlobalAssistant: env.visibleToGlobalAssistant, ownerId: local?.ownerId ?? null },
     });
     if (!verdict.ok) return null;
     const payer = await resolvePayer(env.driveId);
     if (!payer || (env.substrate === 'local' && !await localPermission(payer.payerId))) return null;
-    return { id: env.id, label: local?.label ?? env.name, substrate: env.substrate, driveId: env.driveId, payer };
+    return {
+      id: env.id, label: local?.label ?? env.name, substrate: env.substrate, driveId: env.driveId, payer,
+      /** Set when this is the only machine the payer's plan covers (`services/drive-envs/home-env.ts`). */
+      ...(env.isHome && !isSandboxAvailable(payer.tier) && { homeEnvId: env.id }),
+    };
   };
 }
 
@@ -123,8 +131,8 @@ export async function listGlobalAssistantEnvironments(actor: AccessActor, origin
   for (const { env, local: machine } of candidates) {
     const resolved = await authorize(env, machine);
     if (resolved) {
-      const { id, label, substrate, driveId } = resolved;
-      environments.push({ id, label, substrate, driveId });
+      const { id, label, substrate, driveId, homeEnvId } = resolved;
+      environments.push({ id, label, substrate, driveId, ...(homeEnvId && { homeEnvId }) });
     }
   }
   return environments;

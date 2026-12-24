@@ -107,6 +107,15 @@ describe('Logger log level methods', () => {
     expect(consoleErrorSpy).toHaveBeenCalled();
   });
 
+  it('error() names an error or a cause that has no message', () => {
+    anyLogger.config.format = 'json';
+    logger.error('settle failed', withCause('', new TypeError('')));
+    const entry = JSON.parse(String(consoleErrorSpy.mock.calls[0][0]));
+    expect(entry.error.message).toBe('Error');
+    expect(entry.error.cause).toEqual([{ name: 'TypeError', message: 'TypeError' }]);
+    anyLogger.config.format = 'pretty';
+  });
+
   it('pk862snl: error() logs the cause chain — the driver error Drizzle wraps on .cause — in the entry and its stack', () => {
     anyLogger.config.format = 'json';
     const pg = Object.assign(new Error('sorry, too many clients already'), { code: '53300' });

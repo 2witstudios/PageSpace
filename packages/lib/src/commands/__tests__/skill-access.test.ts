@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   agentSkillSettings,
+  RETIRED_SKILL_REPLACEMENTS,
   BUILTIN_SKILL_SUMMARIES,
   findPermittedSkill,
   FULL_SKILL_ACCESS,
@@ -170,6 +171,31 @@ describe('agentSkillSettings', () => {
 
   it('given a malformed selection, should fall back to the default rather than lock the agent out', () => {
     expect(agentSkillSettings({ enabledSkills: 'everything' }).enabledSkills).toBeNull();
+  });
+
+  it('given a selection saved before the skills were merged, should carry each retired skill to its replacement', () => {
+    expect(
+      agentSkillSettings({
+        enabledSkills: ['safe-page-editing', 'check-before-refusing', 'deferred-tool-calling', 'spreadsheets'],
+        pinnedSkills: ['build-what-you-lack'],
+      })
+    ).toEqual({
+      enabledSkills: ['page-editing', 'tool-calling', 'spreadsheets'],
+      pinnedSkills: ['code-your-own-tools'],
+    });
+  });
+
+  it('given pagespace-world-model, should keep both skills it was split into', () => {
+    expect(agentSkillSettings({ enabledSkills: ['pagespace-world-model'] }).enabledSkills).toEqual([
+      'tool-calling',
+      'code-your-own-tools',
+    ]);
+  });
+
+  it('given every retired name, should map to a skill that exists', () => {
+    for (const replacements of Object.values(RETIRED_SKILL_REPLACEMENTS)) {
+      for (const name of replacements) expect(BUILTIN_SKILLS.map((s) => s.trigger)).toContain(name);
+    }
   });
 });
 

@@ -74,6 +74,44 @@ export type DriveEnvProvisionStore = Pick<
   | 'recordStorageMeasurement'
 >;
 
+const fullEgressEnablement = () =>
+  decideFullEgressEnablement({
+    adminGateEnabled: isCodeExecutionEnabled(),
+    containment: isContainmentVerified() ? { contained: true } : null,
+  });
+
+async function authorizeEnvStart({ row, payer, requester }: {
+  row: Pick<DriveEnvRecord, 'id' | 'driveId'>;
+  payer: DriveEnvPayer;
+  requester: AccessActor;
+}): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const result = await canRunCode({
+    actor: requester,
+    driveId: row.driveId,
+    envId: row.id,
+    ownerId: payer.payerId,
+    startsMachine: true,
+    requestOrigin: 'user',
+  });
+  return result.ok ? { ok: true } : { ok: false, reason: result.reason };
+}
+
+/**
+ * Would {@link ensureDriveEnvSandbox} be allowed to start this cloud env's machine? The same
+ * questions it asks, without touching a machine, for a caller about to destroy the old one.
+ */
+export async function authorizeDriveEnvStart({ row, requester, deps }: {
+  row: Pick<DriveEnvRecord, 'id' | 'driveId'>;
+  requester: AccessActor;
+  deps: Pick<EnsureDriveEnvSandboxDeps, 'resolvePayer' | 'getDriveOrgPolicies'>;
+}): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (!environmentsDecision(await deps.getDriveOrgPolicies(row.driveId)).ok) return { ok: false, reason: 'org_policy' };
+  const payer = await deps.resolvePayer(row.driveId);
+  if (!payer) return { ok: false, reason: 'drive_not_found' };
+  const authorized = await authorizeEnvStart({ row, payer, requester });
+  return authorized.ok ? fullEgressEnablement() : authorized;
+}
+
 /**
  * Build the env's `SpriteHolderProvisionDeps`.
  *
@@ -88,7 +126,7 @@ export function buildEnvProvisionDeps({
   store,
   host,
 }: {
-  row: Pick<DriveEnvRecord, 'driveId'>;
+  row: Pick<DriveEnvRecord, 'id' | 'driveId' | 'isHome'>;
   payer: DriveEnvPayer;
   requester: AccessActor;
   store: DriveEnvProvisionStore;
@@ -122,26 +160,14 @@ export function buildEnvProvisionDeps({
      * is deliberately no separate env-membership concept to check — an env has
      * no permissions of its own, by design.
      */
-    authorize: async () => {
-      const result = await canRunCode({
-        actor: requester,
-        driveId: row.driveId,
-        ownerId: payer.payerId,
-        requestOrigin: 'user',
-      });
-      return result.ok ? { ok: true } : { ok: false, reason: result.reason };
-    },
-    checkFullEgressEnablement: async () =>
-      decideFullEgressEnablement({
-        adminGateEnabled: isCodeExecutionEnabled(),
-        containment: isContainmentVerified() ? { contained: true } : null,
-      }),
+    authorize: () => authorizeEnvStart({ row, payer, requester }),
+    checkFullEgressEnablement: async () => fullEgressEnablement(),
     /**
      * The env ALLOWANCE is metered where the commitment is made — at
      * `createDriveEnv`, on the row. Provisioning an env that already exists adds
      * no allocation to count, so there is no second ceiling here; what this
      * re-asserts is tier ELIGIBILITY, so a payer downgraded since the env was
-     * created stops getting machines for it. That is the same fact `authorize`
+     * created stops getting machines for it (all but Home, which Free includes). That is the same fact `authorize`
      * denies on (`can-run-code`'s tier gate), re-checked at the mint site as
      * defense in depth and reported under the same word rather than dressed up
      * as a quota it is not.
@@ -153,7 +179,7 @@ export function buildEnvProvisionDeps({
      * opening two windows onto one machine.
      */
     checkQuota: async () => {
-      if (isSandboxAvailable(payer.tier)) return { allowed: true };
+      if (isSandboxAvailable(payer.tier, { homeEnv: row.isHome })) return { allowed: true };
       return { allowed: false, denial: 'not_authorized', reason: 'tier_ineligible' };
     },
     /**

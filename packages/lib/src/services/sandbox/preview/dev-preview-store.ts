@@ -23,7 +23,7 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { and, eq, eqOrIsNull, isDistinctFrom, isNotNull, lt, or, sql } from '@pagespace/db/operators';
+import { and, eq, eqOrIsNull, isDistinctFrom, isNotNull, isNull, lt, or, sql } from '@pagespace/db/operators';
 import { devPreviewServices } from '@pagespace/db/schema/dev-preview-services';
 import type { DevPreviewHolderRef, DevPreviewRow, DevPreviewRowIntent } from './dev-preview-core';
 
@@ -135,6 +135,15 @@ export interface DevPreviewStore {
    * read rather than this column, so it still restarts the same relay.
    */
   markRelayStopped(input: { holder: DevPreviewHolderRef; relayServiceName: string }): Promise<void>;
+  /**
+   * Delete the holder's row because the port it names has closed, and only
+   * while the row is still an unclaimed detection of that port on that sprite
+   * instance (`isUnclaimedDetection`). The conditions are in the DELETE
+   * itself, so a Share, pick or Stop that lands first keeps the row.
+   *
+   * Resolves `true` when a row was deleted.
+   */
+  forgetDetection(input: { holder: DevPreviewHolderRef; port: number; spriteInstanceId: string }): Promise<boolean>;
 }
 
 /**
@@ -364,6 +373,25 @@ export function createDbDevPreviewStore(): DevPreviewStore {
             isNotNull(devPreviewServices.stoppedByUserAt),
           ),
         );
+    },
+
+    async forgetDetection({ holder, port, spriteInstanceId }) {
+      const deleted = await db
+        .delete(devPreviewServices)
+        .where(
+          and(
+            eq(holderColumn(holder), holder.id),
+            eq(devPreviewServices.targetPort, port),
+            eq(devPreviewServices.spriteInstanceId, spriteInstanceId),
+            isNull(devPreviewServices.relayServiceName),
+            isNull(devPreviewServices.selectedByUserAt),
+            isNull(devPreviewServices.stoppedByUserAt),
+            // Consent for some OTHER port does not vouch for this one.
+            isDistinctFrom(devPreviewServices.approvedPort, port),
+          ),
+        )
+        .returning({ id: devPreviewServices.id });
+      return deleted.length > 0;
     },
 
     async approvePort(holder, { port, spriteInstanceId, at, byUserId }) {

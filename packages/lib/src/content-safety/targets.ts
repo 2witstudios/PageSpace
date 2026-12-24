@@ -18,6 +18,7 @@ import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { files } from '@pagespace/db/schema/storage';
 import { PUBLISH_HOST } from '../canvas/primary-host';
 import { isDriveSiteHeld, resolvePrefixOwner } from '../organizations/published-visibility';
+import { PAGE_ADDRESS_SOURCE } from '../links/page-address';
 import { normalizeContentHash } from './policy';
 import { collectContentReferences } from './references';
 import type { ContentReferences } from './takedown';
@@ -40,7 +41,7 @@ const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const ASSET_PATH = /^\/assets\/(?:cache\/)?([0-9a-f]{64})(?:\/|$)/i;
 const STORAGE_KEY = /(?:files|cache|chat-attachments)\/([0-9a-f]{64})\//i;
 const AVATAR_PATH = /\/api\/avatar\/([A-Za-z0-9_-]{1,64})\//;
-const DASHBOARD_PATH = /^\/dashboard\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})/;
+const PAGE_ADDRESS = new RegExp(`^${PAGE_ADDRESS_SOURCE}`);
 
 /** Legacy `files/<hash>/original` or a bare hash, as the file readers accept. */
 function hashOfStoredReference(value: string | null | undefined): string | null {
@@ -155,6 +156,13 @@ export function publishSubdomainOf(host: string): string | null {
   return label.length > 0 && !label.includes('.') ? label : null;
 }
 
+/** The page a URL names as an address in the app. On a published site, look up what the site published first. */
+async function resolvePageAddress(url: URL): Promise<ResolvedTarget | null> {
+  const address = url.pathname.match(PAGE_ADDRESS);
+  const loaded = address ? await loadPage(address[2]) : null;
+  return loaded ? finish({ targetType: 'page', targetId: loaded.page.id, ...loaded }) : null;
+}
+
 async function resolveUrl(url: URL): Promise<ResolvedTarget | null> {
   const asset = url.pathname.match(ASSET_PATH) ?? url.pathname.match(STORAGE_KEY);
   if (asset) return finish({ targetType: 'content_hash', targetId: asset[1].toLowerCase(), contentHash: asset[1].toLowerCase() });
@@ -165,17 +173,11 @@ async function resolveUrl(url: URL): Promise<ResolvedTarget | null> {
     return user ? finish({ targetType: 'avatar', targetId: user.id, user }) : null;
   }
 
-  const dashboard = url.pathname.match(DASHBOARD_PATH);
-  if (dashboard) {
-    const loaded = await loadPage(dashboard[2]);
-    if (loaded) return finish({ targetType: 'page', targetId: loaded.page.id, ...loaded });
-  }
-
   // A published site: the host is a registered custom domain, or `<subdomain>.<publish host>`.
-  const host = url.hostname.toLowerCase();
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
   const subdomain = publishSubdomainOf(host);
-  const owner = subdomain !== null ? await resolvePrefixOwner(subdomain) : await resolvePrefixOwner(host);
-  if (!owner) return null;
+  const owner = await resolvePrefixOwner(subdomain ?? host);
+  if (!owner) return subdomain === null ? resolvePageAddress(url) : null;
   const drive = await loadDrive(owner.driveId);
   if (!drive) return null;
 
@@ -203,6 +205,11 @@ async function resolveUrl(url: URL): Promise<ResolvedTarget | null> {
     pageId = row?.pageId ?? null;
   }
   const loaded = pageId ? await loadPage(pageId) : null;
+  if (!loaded && owner.kind === 'platform_domain') {
+    // Our own domain serves the app beside what is published on it, so an unpublished path may be the app's.
+    const inApp = await resolvePageAddress(url);
+    if (inApp) return inApp;
+  }
   // The target is what the URL resolved to — its page, or failing that its drive.
   // The URL itself is never stored or returned: it is a link to the content.
   return loaded

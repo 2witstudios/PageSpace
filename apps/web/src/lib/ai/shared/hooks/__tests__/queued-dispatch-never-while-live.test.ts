@@ -20,12 +20,16 @@ import { join, relative } from 'node:path';
  * exercises; the failure modes here are all one refactor away from a path
  * nobody exercises. IF THIS FAILS, do not adjust the patterns — ask what the
  * new code is trying to do, because a queue drain has exactly one legal
- * trigger and four guards, all below.
+ * trigger and five guards, all below.
  */
 
 const WEB_SRC = join(import.meta.dirname, '../../../../..');
 
-const DRAIN_HOOK = 'lib/ai/shared/hooks/useQueuedSends.ts';
+// Imago's retained copy has its own store, facade and drain, so the same rules hold for each.
+const DRAIN_HOOKS = [
+  'lib/ai/shared/hooks/useQueuedSends.ts',
+  'imago/retained/lib/ai/shared/hooks/useQueuedSends.ts',
+];
 
 const isComment = (line: string): boolean =>
   line.startsWith('//') || line.startsWith('*') || line.startsWith('/*');
@@ -38,8 +42,8 @@ const executableSource = (relPath: string): string =>
     .join('\n');
 
 describe('queued dispatch never while live', () => {
-  it('the drain has no timer — it fires only on the observed end of a stream', () => {
-    const source = executableSource(DRAIN_HOOK);
+  it.each(DRAIN_HOOKS)('the drain has no timer — it fires only on the observed end of a stream (%s)', (drainHook) => {
+    const source = executableSource(drainHook);
 
     expect(
       /setTimeout|setInterval|setImmediate/.test(source),
@@ -56,8 +60,8 @@ describe('queued dispatch never while live', () => {
     ).toBe(true);
   });
 
-  it('the drain keeps all four guards, in order, before it dispatches', () => {
-    const source = executableSource(DRAIN_HOOK);
+  it.each(DRAIN_HOOKS)('the drain keeps all five guards, in order, before it dispatches (%s)', (drainHook) => {
+    const source = executableSource(drainHook);
 
     const order = (marker: RegExp): number => {
       const match = source.match(marker);
@@ -70,12 +74,14 @@ describe('queued dispatch never while live', () => {
     const claimFreshness = order(/claim\.at < CLAIM_FANOUT_WINDOW_MS/);
     const liveness = order(/if \(hasOtherLiveStream\(/);
     const submitted = order(/statusRef\.current === 'submitted'/);
+    const author = order(/queuedByOf\(message\) === person\)/);
     const dispatch = order(/conversationMessagesActions\.shiftQueuedSend\(/);
 
     expect(suppression).toBeLessThan(claimFreshness);
     expect(claimFreshness).toBeLessThan(liveness);
     expect(liveness).toBeLessThan(submitted);
-    expect(submitted).toBeLessThan(dispatch);
+    expect(submitted).toBeLessThan(author);
+    expect(author).toBeLessThan(dispatch);
   });
 
   it('shiftQueuedSend has no callers outside the store, the facade, and the end-event drain', () => {
@@ -87,6 +93,10 @@ describe('queued dispatch never while live', () => {
       'stores/conversationMessages/__tests__/queuedSends.test.ts',
       'lib/ai/shared/hooks/__tests__/useQueuedSends.test.tsx',
       'lib/ai/shared/hooks/__tests__/queued-dispatch-never-while-live.test.ts',
+      // Imago's store, facade and drain.
+      'imago/retained/stores/useConversationMessagesStore.ts',
+      'imago/retained/hooks/conversationMessagesActions.ts',
+      'imago/retained/lib/ai/shared/hooks/useQueuedSends.ts',
     ]);
 
     const offenders: string[] = [];
@@ -112,7 +122,7 @@ describe('queued dispatch never while live', () => {
       offenders,
       'A new module shifts the send queue. The ONLY thing that may dequeue a queued message is '
         + 'the drain inside useQueuedSends, and it runs only on an onStreamSessionEnd event '
-        + 'after the four guards. Any other caller can dispatch while a stream is live — the '
+        + 'after the five guards. Any other caller can dispatch while a stream is live — the '
         + 'one disaster this feature exists to prevent.',
     ).toEqual([]);
   });

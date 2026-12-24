@@ -1,9 +1,6 @@
-import { isV3AuthEnabled } from './v3-auth-enabled';
+import { IMAGO_HOME_PATH } from '@pagespace/lib/imago/imago-routes';
 
-/**
- * Where a signed-in user lands after a signed-out or edge auth flow (email verified,
- * passkey setup). Imago users go to the v3 home; classic users keep /dashboard.
- */
+/** Where a signed-in user lands after a signed-out or edge auth flow (email verified, passkey setup). */
 export function authHomePath(): string {
-  return isV3AuthEnabled() ? '/imago' : '/dashboard';
+  return IMAGO_HOME_PATH;
 }

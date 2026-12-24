@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 
@@ -17,6 +17,8 @@ export default defineConfig({
     environment: 'jsdom',
     css: true,
     include: ['src/**/*.{test,spec}.{js,ts,tsx}'],
+    // Imago's tests have their own configs: vitest.imago.config.ts and its integration twin.
+    exclude: [...configDefaults.exclude, 'src/imago/**', 'src/app/\\(imago\\)/**'],
     setupFiles: ['./src/test/setup.ts'],
     coverage: {
       provider: 'v8',
@@ -100,7 +102,7 @@ export default defineConfig({
         // Native-shell signin recovery (wave 1, D1): the pure decision core is gated at 100%
         // branch. Per-file (not a dir glob) — useSigninRecovery.ts alongside it is the effectful
         // shell.
-        'src/app/auth/signin/signin-recovery.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
+        'src/app/\\(classic\\)/auth/signin/signin-recovery.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
         // Persisted-store cleanup decision core (#2142): pure, no storage access,
         // so its full branch matrix is gated at 100%. clear-user-stores.ts beside
         // it is the effectful shell.

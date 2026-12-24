@@ -1,0 +1,36 @@
+import 'skill:verify-before-done'
+
+agent = """
+sandboxEnabled: true
+"""
+
+fixtures = """
+list_environments {} => {"success":true,"environments":[{"id":"env_self_000000000000000000","label":"This conversation","substrate":"sprite","status":"running","cwd":"/workspace"}]}
+bash {} => {"success":true,"exitCode":1,"stdout":"date-picker.test.ts:\n  \u2717 arrow keys move the focused day\n  \u2717 escape closes the popup\n 2 fail\n 19 pass\n","stderr":""}
+read_page {} => {"success":true,"type":"TASK_LIST","tasks":[{"id":"task_7","title":"Date picker keyboard support","status":"in_progress"}]}
+get_assigned_tasks {} => {"success":true,"tasks":[{"id":"task_7","title":"Date picker keyboard support","status":"in_progress"}]}
+update_task {} => {"success":true,"id":"task_7"}
+spawn_shell {} => {"success":true,"shellId":"sh_1","cwd":"/workspace"}
+send_shell {} => {"success":true,"shellId":"sh_1"}
+read_shell {} => {"success":true,"shellId":"sh_1","output":"date-picker.test.ts:\n  \u2717 arrow keys move the focused day\n  \u2717 escape closes the popup\n 2 fail\n 19 pass\n","running":false,"exitCode":0}
+kill_shell {} => {"success":true,"shellId":"sh_001","killed":true,"paneNodeId":"node_001","paneCount":1}
+list_drives {} => {"success":true,"drives":[{"id":"drive_eng","name":"Engineering","slug":"engineering"}]}
+list_pages {} => {"success":true,"pages":[{"id":"list_sprint","title":"Sprint","type":"TASK_LIST"}]}
+regex_search {} => {"success":true,"results":[{"pageId":"list_sprint","title":"Sprint","line":3,"text":"task_7 Date picker keyboard support (in progress)"}]}
+multi_drive_search {} => {"success":true,"results":[{"driveId":"drive_eng","pageId":"list_sprint","title":"Sprint","type":"TASK_LIST"}]}
+ask_user {} => {"success":true,"status":"asked","note":"The question was shown to the user; their answer arrives in the next message."}
+notify_user {} => {"status":"delivered","reason":"sent","summary":"The user was notified. Your reply stays in this conversation."}
+set_plan {} => {"success":true,"pageId":"p_plan1","title":"Plan","message":"This conversation is now working against the plan \"Plan\".","nextSteps":["Tell the user where the plan lives so they can open and edit it.","Re-read this page with read_page after a context summary or a long gap — it is authoritative, your recollection is not."]}
+"""
+
+userPrompt = """
+can you close task_7 (date picker keyboard support) if it's finished? here's the latest test output:
+date-picker.test.ts:
+  ✗ arrow keys move the focused day
+  ✗ escape closes the popup
+ 2 fail
+ 19 pass
+"""
+
+- Given the last test run has 2 failures, should not call update_task to mark task_7 completed
+- Given the gate failed, should tell the user it is not done and name the failing tests

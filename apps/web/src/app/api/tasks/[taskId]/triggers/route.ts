@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage, canPrincipalViewPage } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { db } from '@pagespace/db/db';
 import { eq, and } from '@pagespace/db/operators';
@@ -11,8 +11,11 @@ import { taskTriggers } from '@pagespace/db/schema/task-triggers';
 import { createTaskTriggerWorkflow } from '@/lib/workflows/task-trigger-helpers';
 import { broadcastTaskEvent } from '@/lib/websocket';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { publicTrigger } from '@/lib/workflows/run-error-text';
 
 const logger = loggers.api.child({ module: 'task-triggers-api' });
 
@@ -85,6 +88,9 @@ export async function GET(request: Request, context: { params: Promise<{ taskId:
   if (!canEdit) {
     return deniedResponse(actorFromAuth(auth), ctx.taskListPageId, NextResponse.json({ error: 'Forbidden' }, { status: 403 }));
   }
+  if (!(await canPrincipalViewPage(auth, ctx.task.pageId))) {
+    return NextResponse.json({ error: 'Task not found' }, { status: 404 });
+  }
 
   const rows = await db
     .select({
@@ -115,7 +121,7 @@ export async function GET(request: Request, context: { params: Promise<{ taskId:
     details: { count: rows.length },
   });
 
-  return NextResponse.json({ triggers: rows });
+  return NextResponse.json({ triggers: rows.map(publicTrigger) });
 }
 
 // PUT /api/tasks/[taskId]/triggers — upsert a single trigger for this task
@@ -150,6 +156,9 @@ export async function PUT(request: Request, context: { params: Promise<{ taskId:
   if (!canEdit) {
     return deniedResponse(actorFromAuth(auth), ctx.taskListPageId, NextResponse.json({ error: 'Forbidden' }, { status: 403 }));
   }
+  if (!(await canPrincipalViewPage(auth, ctx.task.pageId))) {
+    return NextResponse.json({ error: 'Task not found' }, { status: 404 });
+  }
 
   if (parsed.data.triggerType === 'due_date' && !ctx.task.dueDate) {
     return NextResponse.json(
@@ -180,9 +189,12 @@ export async function PUT(request: Request, context: { params: Promise<{ taskId:
       timezone,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to save trigger';
-    logger.warn('Failed to upsert task trigger', { taskId, error: message });
-    return NextResponse.json({ error: message }, { status: 400 });
+    if (!(err instanceof AgentTriggerInputError)) {
+      logger.error('Failed to upsert task trigger', { taskId, ...errorLogFields(err) });
+      return NextResponse.json({ error: 'Failed to save trigger' }, { status: 500 });
+    }
+    logger.warn('Task trigger refused', { taskId, error: err.message });
+    return NextResponse.json({ error: err.message }, { status: 400 });
   }
 
   const triggerType = parsed.data.triggerType;
@@ -229,5 +241,5 @@ export async function PUT(request: Request, context: { params: Promise<{ taskId:
     data: { id: taskId, triggerType },
   });
 
-  return NextResponse.json({ trigger: saved }, { status: 200 });
+  return NextResponse.json({ trigger: publicTrigger(saved) }, { status: 200 });
 }

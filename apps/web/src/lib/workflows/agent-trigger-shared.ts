@@ -15,6 +15,9 @@ import { pages } from '@pagespace/db/schema/core';
  * never drift on what an agent trigger accepts.
  */
 
+/** What was asked for can't be saved, and the message says why. Any other error is a failure on our side. */
+export class AgentTriggerInputError extends Error {}
+
 export const MAX_CONTEXT_PAGES = 10;
 
 /**
@@ -62,27 +65,27 @@ export async function validateAgentTrigger(
   const promptText = agentTrigger.prompt?.trim() ?? '';
 
   if (!promptText && !agentTrigger.instructionPageId) {
-    throw new Error('Agent trigger needs either a prompt or instructionPageId');
+    throw new AgentTriggerInputError('Agent trigger needs either a prompt or instructionPageId');
   }
 
   const contextPageIds = agentTrigger.contextPageIds ?? [];
   if (contextPageIds.length > MAX_CONTEXT_PAGES) {
-    throw new Error(`Agent trigger accepts at most ${MAX_CONTEXT_PAGES} context pages`);
+    throw new AgentTriggerInputError(`Agent trigger accepts at most ${MAX_CONTEXT_PAGES} context pages`);
   }
 
   const agent = await database.query.pages.findFirst({
     where: and(eq(pages.id, agentTrigger.agentPageId), eq(pages.type, 'AI_CHAT'), eq(pages.isTrashed, false)),
     columns: { id: true, driveId: true },
   });
-  if (!agent) throw new Error('Agent page not found or not an AI agent');
-  if (agent.driveId !== driveId) throw new Error(`Agent must be in the same drive as the ${entityLabel}`);
+  if (!agent) throw new AgentTriggerInputError('Agent page not found or not an AI agent');
+  if (agent.driveId !== driveId) throw new AgentTriggerInputError(`Agent must be in the same drive as the ${entityLabel}`);
 
   if (agentTrigger.instructionPageId) {
     const instrPage = await database.query.pages.findFirst({
       where: and(eq(pages.id, agentTrigger.instructionPageId), eq(pages.driveId, driveId), eq(pages.isTrashed, false)),
       columns: { id: true },
     });
-    if (!instrPage) throw new Error('Instruction page not found or not in the same drive');
+    if (!instrPage) throw new AgentTriggerInputError('Instruction page not found or not in the same drive');
   }
 
   if (contextPageIds.length > 0) {
@@ -96,7 +99,7 @@ export async function validateAgentTrigger(
       columns: { id: true },
     });
     if (validPages.length !== contextPageIds.length) {
-      throw new Error('Some context pages were not found or are not in the same drive');
+      throw new AgentTriggerInputError('Some context pages were not found or are not in the same drive');
     }
   }
 

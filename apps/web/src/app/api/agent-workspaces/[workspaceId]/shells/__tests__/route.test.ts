@@ -258,7 +258,7 @@ describe('POST /api/agent-workspaces/[workspaceId]/shells', () => {
 
     expect(response.status).toBe(403);
     const body = await response.json();
-    expect(body.error).toContain('Pro plan');
+    expect(body.error).toBe('Running the agent sandbox requires a Pro plan or above');
     expect(mockAuditRequest).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({

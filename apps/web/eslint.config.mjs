@@ -1,6 +1,8 @@
-import { dirname } from "path";
+import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { FlatCompat } from "@eslint/eslintrc";
+import betterTailwind from "eslint-plugin-better-tailwindcss";
+import { getDefaultSelectors } from "eslint-plugin-better-tailwindcss/defaults";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -32,6 +34,105 @@ const unboundedFindManyRule = {
     "<handle>.query.<table>.findMany(...) needs a `limit` as a direct key of its options object — unbounded findMany() OOM-crashed prod on 2026-07-18. Add `limit: <n>`, or use findFirst() if you only need one row.",
 };
 
+// Package barrels: every import names its leaf, so a bundle never drags in the rest.
+const barrelImports = [
+  {
+    name: "@pagespace/db",
+    message:
+      "Use subpath imports: @pagespace/db/db, @pagespace/db/operators, or @pagespace/db/schema/<name>",
+  },
+  {
+    name: "@pagespace/lib",
+    message:
+      "Use a specific subpath import e.g. @pagespace/lib/auth/session-service",
+  },
+  {
+    name: "@pagespace/lib/audit",
+    message:
+      "Use the specific leaf subpath (e.g. @pagespace/lib/audit/audit-log, not @pagespace/lib/audit)",
+  },
+  {
+    name: "@pagespace/lib/auth",
+    message:
+      "Use the specific leaf subpath (e.g. @pagespace/lib/auth/session-service, not @pagespace/lib/auth)",
+  },
+  {
+    name: "@pagespace/lib/content",
+    message:
+      "Use the specific leaf subpath (e.g. @pagespace/lib/content/tree-utils, not @pagespace/lib/content)",
+  },
+  {
+    name: "@pagespace/lib/encryption",
+    message:
+      "Use the specific leaf subpath: @pagespace/lib/encryption/encryption-utils",
+  },
+  {
+    name: "@pagespace/lib/integrations",
+    message:
+      "Use the specific leaf subpath (e.g. @pagespace/lib/integrations/types, not @pagespace/lib/integrations)",
+  },
+  {
+    name: "@pagespace/lib/integrations/providers",
+    message:
+      "Use @pagespace/lib/integrations/providers/builtin-providers",
+  },
+  {
+    name: "@pagespace/lib/logging",
+    message:
+      "Use the specific leaf subpath (e.g. @pagespace/lib/logging/logger-config, not @pagespace/lib/logging)",
+  },
+  {
+    name: "@pagespace/lib/monitoring",
+    message:
+      "Use the specific leaf subpath (e.g. @pagespace/lib/monitoring/activity-tracker, not @pagespace/lib/monitoring)",
+  },
+  {
+    name: "@pagespace/lib/notifications",
+    message:
+      "Use the specific leaf subpath (e.g. @pagespace/lib/notifications/notifications, not @pagespace/lib/notifications)",
+  },
+  {
+    name: "@pagespace/lib/permissions",
+    message:
+      "Use the specific leaf subpath (e.g. @pagespace/lib/permissions/permissions, not @pagespace/lib/permissions)",
+  },
+  {
+    name: "@pagespace/lib/repositories",
+    message:
+      "Use the specific leaf subpath (e.g. @pagespace/lib/repositories/page-repository, not @pagespace/lib/repositories)",
+  },
+  {
+    name: "@pagespace/lib/security",
+    message:
+      "Use the specific leaf subpath (e.g. @pagespace/lib/security/url-validator, not @pagespace/lib/security)",
+  },
+  {
+    name: "@pagespace/lib/sheets",
+    message:
+      "Use the specific leaf subpath (e.g. @pagespace/lib/sheets/sheet, not @pagespace/lib/sheets)",
+  },
+  {
+    name: "@pagespace/lib/utils",
+    message:
+      "Use the specific leaf subpath (e.g. @pagespace/lib/utils/enums, not @pagespace/lib/utils)",
+  },
+  {
+    name: "@pagespace/lib/validators",
+    message:
+      "Use the specific leaf subpath (e.g. @pagespace/lib/validators/id-validators, not @pagespace/lib/validators)",
+  },
+];
+
+// Imago's code: its screens, and everything under them. Parentheses are extglob syntax to
+// minimatch, hence the escapes.
+const IMAGO_FOLDERS = ["src/imago", "src/app/\\(imago\\)"];
+const imagoFiles = (...globs) =>
+  IMAGO_FOLDERS.flatMap((folder) => globs.map((glob) => `${folder}/${glob}`));
+
+// The token lock's source of truth: better-tailwindcss resolves classes against Imago's own
+// stylesheet, so a default-theme class (one classic may use) is unknown here.
+const imagoStylesheet = join(__dirname, "src/app/(imago)/globals.css");
+
 const eslintConfig = [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
@@ -46,93 +147,7 @@ const eslintConfig = [
       "no-restricted-imports": [
         "error",
         {
-          paths: [
-            {
-              name: "@pagespace/db",
-              message:
-                "Use subpath imports: @pagespace/db/db, @pagespace/db/operators, or @pagespace/db/schema/<name>",
-            },
-            {
-              name: "@pagespace/lib",
-              message:
-                "Use a specific subpath import e.g. @pagespace/lib/auth/session-service",
-            },
-            {
-              name: "@pagespace/lib/audit",
-              message:
-                "Use the specific leaf subpath (e.g. @pagespace/lib/audit/audit-log, not @pagespace/lib/audit)",
-            },
-            {
-              name: "@pagespace/lib/auth",
-              message:
-                "Use the specific leaf subpath (e.g. @pagespace/lib/auth/session-service, not @pagespace/lib/auth)",
-            },
-            {
-              name: "@pagespace/lib/content",
-              message:
-                "Use the specific leaf subpath (e.g. @pagespace/lib/content/tree-utils, not @pagespace/lib/content)",
-            },
-            {
-              name: "@pagespace/lib/encryption",
-              message:
-                "Use the specific leaf subpath: @pagespace/lib/encryption/encryption-utils",
-            },
-            {
-              name: "@pagespace/lib/integrations",
-              message:
-                "Use the specific leaf subpath (e.g. @pagespace/lib/integrations/types, not @pagespace/lib/integrations)",
-            },
-            {
-              name: "@pagespace/lib/integrations/providers",
-              message:
-                "Use @pagespace/lib/integrations/providers/builtin-providers",
-            },
-            {
-              name: "@pagespace/lib/logging",
-              message:
-                "Use the specific leaf subpath (e.g. @pagespace/lib/logging/logger-config, not @pagespace/lib/logging)",
-            },
-            {
-              name: "@pagespace/lib/monitoring",
-              message:
-                "Use the specific leaf subpath (e.g. @pagespace/lib/monitoring/activity-tracker, not @pagespace/lib/monitoring)",
-            },
-            {
-              name: "@pagespace/lib/notifications",
-              message:
-                "Use the specific leaf subpath (e.g. @pagespace/lib/notifications/notifications, not @pagespace/lib/notifications)",
-            },
-            {
-              name: "@pagespace/lib/permissions",
-              message:
-                "Use the specific leaf subpath (e.g. @pagespace/lib/permissions/permissions, not @pagespace/lib/permissions)",
-            },
-            {
-              name: "@pagespace/lib/repositories",
-              message:
-                "Use the specific leaf subpath (e.g. @pagespace/lib/repositories/page-repository, not @pagespace/lib/repositories)",
-            },
-            {
-              name: "@pagespace/lib/security",
-              message:
-                "Use the specific leaf subpath (e.g. @pagespace/lib/security/url-validator, not @pagespace/lib/security)",
-            },
-            {
-              name: "@pagespace/lib/sheets",
-              message:
-                "Use the specific leaf subpath (e.g. @pagespace/lib/sheets/sheet, not @pagespace/lib/sheets)",
-            },
-            {
-              name: "@pagespace/lib/utils",
-              message:
-                "Use the specific leaf subpath (e.g. @pagespace/lib/utils/enums, not @pagespace/lib/utils)",
-            },
-            {
-              name: "@pagespace/lib/validators",
-              message:
-                "Use the specific leaf subpath (e.g. @pagespace/lib/validators/id-validators, not @pagespace/lib/validators)",
-            },
-          ],
+          paths: barrelImports,
         },
       ],
     },
@@ -147,69 +162,6 @@ const eslintConfig = [
     // findMany added anywhere, including in an already-flagged file, still errors.
     rules: {
       "no-restricted-syntax": ["error", unboundedFindManyRule],
-    },
-  },
-  {
-    // Edge-runtime import graph: middleware.ts and every module it
-    // (transitively) imports compiles for the Edge runtime, where db access
-    // and @pagespace/lib's Node-only logger crash at request time — the
-    // 2026-07-07 prod outage. The next.config.ts edge build guard is the
-    // backstop; this rule surfaces the mistake in the editor/lint instead of
-    // at build. Keep this file list in sync with middleware.ts's imports.
-    files: [
-      "src/middleware.ts",
-      "src/middleware/monitoring.ts",
-      "src/middleware/security-headers.ts",
-      "src/lib/auth/origin-validation.ts",
-      "src/lib/auth/cookie-config.ts",
-      "src/lib/auth/token-prefixes.ts",
-      "src/lib/logging/edge-logger.ts",
-      "src/lib/request-id/request-id.ts",
-      "src/lib/monitoring/ingest-sanitizer.ts",
-      "src/lib/well-known/rewrites.ts",
-      "src/lib/security/edge-client-ip.ts",
-    ],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          // `paths` entries match the exact specifier only — required for the
-          // @/lib/auth barrel ban, since a gitignore-style `group` pattern
-          // would also match the allowed leaf modules under @/lib/auth/*.
-          paths: [
-            {
-              name: "@/lib/auth",
-              message:
-                "Edge-runtime middleware graph: the @/lib/auth barrel drags in db + sessions + permissions. Import the specific leaf (e.g. @/lib/auth/token-prefixes, @/lib/auth/origin-validation).",
-            },
-            {
-              name: "@/lib/auth/index",
-              message:
-                "Edge-runtime middleware graph: the @/lib/auth barrel drags in db + sessions + permissions. Import the specific leaf (e.g. @/lib/auth/token-prefixes, @/lib/auth/origin-validation).",
-            },
-          ],
-          patterns: [
-            {
-              group: ["@pagespace/db", "@pagespace/db/*"],
-              message:
-                "Edge-runtime middleware graph: no database access. Persist via the /api/internal/monitoring/ingest route (Node runtime) instead.",
-            },
-            {
-              // Everything under @pagespace/lib except the pure leaves the
-              // edge build legitimately bundles: api-contract-version (a
-              // constant, security-headers.ts) and the two dev-preview leaves
-              // middleware.ts / security-headers.ts read to recognise a
-              // preview host — preview-host (string functions only) and
-              // dev-preview-env (process.env reads only; no logger, no db).
-              // Anything new added here must stay import-free of Node APIs;
-              // next.config.ts's edgeNodeOnlyGuard is the build-time backstop.
-              regex: "^@pagespace/lib(?!/api-contract-version$)(?!/services/sandbox/preview/preview-host$)(?!/services/sandbox/preview/dev-preview-env$)(/.*)?$",
-              message:
-                "Edge-runtime middleware graph: @pagespace/lib is Node-only (logger uses os/process.on; many leaves import the db). Use edge-safe leaf modules under apps/web/src, e.g. @/lib/logging/edge-logger.",
-            },
-          ],
-        },
-      ],
     },
   },
   {
@@ -347,6 +299,188 @@ const eslintConfig = [
       "@typescript-eslint/no-restricted-imports": "off",
       "no-restricted-globals": "off",
       "no-restricted-properties": "off",
+    },
+  },
+  // Imago (ADR 0013). These three blocks reach Imago's folders only: classic has its own
+  // stylesheet and its own rules.
+  {
+    files: imagoFiles("**/*.{ts,tsx}"),
+    // The wrappers themselves, and the one redirect that leaves Imago (to sign-in).
+    ignores: ["src/imago/routing/**", "src/imago/lib/auth/get-viewer.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            ...barrelImports,
+            {
+              name: "lucide-react",
+              importNames: ["Sparkles", "Sparkle", "SparklesIcon", "WandSparkles"],
+              message:
+                "No sparkles in Imago: Imago itself is ImagoOrb (ui/metal/imago-orb), any other agent or AI thing is Bot, and anything else uses its own page-type icon.",
+            },
+            {
+              name: "next/link",
+              message:
+                "Imago's hrefs are its own paths (/<drive>/files): use @/imago/routing/link, which writes the browser address (/d/<drive>/files).",
+            },
+            {
+              name: "next/navigation",
+              importNames: ["useRouter", "usePathname", "redirect", "permanentRedirect"],
+              message:
+                "Imago's paths are its own (/<drive>/files, not /d/<drive>/files): use @/imago/routing/navigation (hooks) or @/imago/routing/redirect.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // Token-locked Tailwind (ADR 0007, from myimago's ADR 0028): classes must
+  // come from the imago theme in globals.css. Arbitrary values and
+  // properties, per-element dark/color-scheme variants, unknown, conflicting
+  // and duplicate classes fail here.
+  {
+    files: imagoFiles("**/*.tsx", "**/*-class.ts"),
+    // Retained feature JSX is checked against its separately scoped classic
+    // stylesheet. The Imago shell keeps the original strict token lock.
+    ignores: ["src/imago/retained/**", "src/imago/retained-adapters/**"],
+    plugins: { "better-tailwindcss": betterTailwind },
+    settings: { "better-tailwindcss": { entryPoint: imagoStylesheet } },
+    rules: {
+      "better-tailwindcss/no-unknown-classes": "error",
+      "better-tailwindcss/no-conflicting-classes": "error",
+      "better-tailwindcss/no-duplicate-classes": "error",
+      "better-tailwindcss/no-restricted-classes": [
+        "error",
+        {
+          restrict: [
+            {
+              pattern: "\\[",
+              message:
+                "Arbitrary values and properties bypass the design tokens; add a token to the theme instead.",
+            },
+            {
+              // Any variant ending in dark (dark:, not-dark:, group-dark:)
+              // or naming a color scheme.
+              pattern: "(^|[:-])(dark|scheme-[a-z-]+):",
+              message:
+                "Theme colors come from light-dark() tokens; do not add per-element color-scheme variants.",
+            },
+            {
+              // An iPad in desktop-class mode (the iOS app, Safari's desktop request) reports a
+              // fine pointer, so these miss the one tablet that most needs them.
+              pattern: "(^|:)pointer-(coarse|fine):",
+              message:
+                "pointer-coarse:/pointer-fine: miss a desktop-class iPad; use touch: or mouse: (globals.css).",
+            },
+            {
+              pattern: "^scheme-",
+              message: "color-scheme is owned by <html data-theme> in globals.css.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/imago/retained/**/*.tsx", "src/imago/retained-adapters/**/*.tsx"],
+    plugins: { "better-tailwindcss": betterTailwind },
+    settings: { "better-tailwindcss": { entryPoint: join(__dirname, "src/imago/retained-adapters/retained.source.css") } },
+    rules: {
+      // Literal custom CSS selectors / semantic markers in the retained styles,
+      // plus a type-index string the analyzer sees inside a cn() expression.
+      "better-tailwindcss/no-unknown-classes": ["error", { ignore: ["^(dark|prose-xs|prose-chat|prose-red|find-highlight|find-highlight-current|not-prose|print-page-number|breadcrumb|editor-readonly|middle-section-scroll|holographic-card|liquid-glass-thin|toaster|status)$"] }],
+      "better-tailwindcss/no-duplicate-classes": "error",
+    },
+  },
+  // Variant class modules hold nothing but class strings, under whatever
+  // variable names read best (`base`, `tones`, `sizes`), so every string and
+  // object value in them is checked, not only the default `className` names.
+  {
+    files: imagoFiles("**/*-class.ts"),
+    settings: {
+      "better-tailwindcss": {
+        entryPoint: imagoStylesheet,
+        selectors: [
+          ...getDefaultSelectors(),
+          {
+            kind: "variable",
+            name: ".*",
+            match: [{ type: "strings" }, { type: "objectValues" }],
+          },
+        ],
+      },
+    },
+  },
+  {
+    // Edge-runtime import graph: middleware.ts and every module it
+    // (transitively) imports compiles for the Edge runtime, where db access
+    // and @pagespace/lib's Node-only logger crash at request time — the
+    // 2026-07-07 prod outage. The next.config.ts edge build guard is the
+    // backstop; this rule surfaces the mistake in the editor/lint instead of
+    // at build. Keep this file list in sync with middleware.ts's imports.
+    // Must stay after the Imago blocks: they set the same rule for src/imago,
+    // and in flat config the last match replaces the earlier one.
+    files: [
+      "src/middleware.ts",
+      "src/middleware/monitoring.ts",
+      "src/middleware/security-headers.ts",
+      "src/lib/auth/origin-validation.ts",
+      "src/lib/auth/cookie-config.ts",
+      "src/lib/auth/token-prefixes.ts",
+      "src/lib/logging/edge-logger.ts",
+      "src/lib/request-id/request-id.ts",
+      "src/lib/monitoring/ingest-sanitizer.ts",
+      "src/lib/well-known/rewrites.ts",
+      "src/lib/security/edge-client-ip.ts",
+      "src/lib/auth/native-shell.ts",
+      "src/lib/imago/page-redirect.ts",
+      "src/imago/lib/auth/sign-in-url.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          // `paths` entries match the exact specifier only — required for the
+          // @/lib/auth barrel ban, since a gitignore-style `group` pattern
+          // would also match the allowed leaf modules under @/lib/auth/*.
+          paths: [
+            {
+              name: "@/lib/auth",
+              message:
+                "Edge-runtime middleware graph: the @/lib/auth barrel drags in db + sessions + permissions. Import the specific leaf (e.g. @/lib/auth/token-prefixes, @/lib/auth/origin-validation).",
+            },
+            {
+              name: "@/lib/auth/index",
+              message:
+                "Edge-runtime middleware graph: the @/lib/auth barrel drags in db + sessions + permissions. Import the specific leaf (e.g. @/lib/auth/token-prefixes, @/lib/auth/origin-validation).",
+            },
+          ],
+          patterns: [
+            {
+              group: ["@pagespace/db", "@pagespace/db/*"],
+              message:
+                "Edge-runtime middleware graph: no database access. Persist via the /api/internal/monitoring/ingest route (Node runtime) instead.",
+            },
+            {
+              // Everything under @pagespace/lib except the pure leaves the
+              // edge build legitimately bundles: api-contract-version (a
+              // constant, security-headers.ts) and the two dev-preview leaves
+              // middleware.ts / security-headers.ts read to recognise a
+              // preview host — preview-host (string functions only) and
+              // dev-preview-env (process.env reads only; no logger, no db) —
+              // and imago/imago-routes (Imago's addresses and where the
+              // old ones moved; no imports at all),
+              // and security/storage-csp-sources (string functions only).
+              // Anything new added here must stay import-free of Node APIs;
+              // next.config.ts's edgeNodeOnlyGuard is the build-time backstop.
+              regex: "^@pagespace/lib(?!/api-contract-version$)(?!/services/sandbox/preview/preview-host$)(?!/services/sandbox/preview/dev-preview-env$)(?!/imago/imago-routes$)(?!/security/storage-csp-sources$)(/.*)?$",
+              message:
+                "Edge-runtime middleware graph: @pagespace/lib is Node-only (logger uses os/process.on; many leaves import the db). Use edge-safe leaf modules under apps/web/src, e.g. @/lib/logging/edge-logger.",
+            },
+          ],
+        },
+      ],
     },
   },
 ];

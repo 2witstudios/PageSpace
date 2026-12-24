@@ -1,4 +1,5 @@
 import { convertToModelMessages, generateText, stepCountIs, type ToolSet } from 'ai';
+import { byokRefusalMessage } from '@/lib/ai/core/plane-inference-fetch';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
@@ -8,6 +9,7 @@ import { createAIProvider, isProviderError, type ProviderRequest } from '@/lib/a
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { MODEL_ENTITLEMENT_MESSAGES, modelEntitlement } from '@/lib/ai/core/model-entitlement';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
+import { addCallableToolsForTurn } from '@/lib/ai/core/callable-tool-surface';
 import { automationRunUnreserved, automationSpend } from '@pagespace/lib/billing/spend-target';
 import { automationRefFor } from '@pagespace/lib/billing/automation-attribution';
 import { isBillingEnabled } from '@pagespace/lib/deployment-mode';
@@ -36,6 +38,8 @@ import { workflowRunSteps } from '@pagespace/db/schema/workflow-run-steps'
 import type { WorkflowStep, WorkflowToolStep } from '@pagespace/db/schema/workflows'
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
+import { redactDbError } from '@pagespace/lib/logging/db-error-redaction';
 import { MAX_WORKFLOW_STEPS, hasAiStep, resolveSteps } from './core/step-plan';
 import { resolveStepArgs } from './core/resolve-step-args';
 import { applyImplicitStepArgs } from './core/implicit-step-args';
@@ -46,7 +50,7 @@ import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
 import { agentsAutonomousDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import { readWorkflowOwnership } from '@pagespace/lib/organizations/automation-ownership';
-import { claimedRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { AUTOMATION_UNRESERVED_ERROR, claimedRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 import { type AccessActor, automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import type { GateReason } from '@pagespace/lib/billing/credit-core';
 import {
@@ -177,12 +181,13 @@ export interface WorkflowExecutionInput {
 export type RunCreditSpend = NonNullable<ToolExecutionContext['creditSpend']>;
 
 /**
- * A caller's go/no-go for a claimed run. `release` runs once the run settles.
+ * A caller's go/no-go for a claimed run. `release` runs once the run settles, and is awaited
+ * before the run reports completion, so a credit hold never outlives the result.
  * A credit refusal names its gate `reason`, so the executor can tell a
  * transient refusal (give the claim back, retry next tick) from a settled one.
  */
 export type RunAdmission =
-  | { admitted: true; release: () => void; creditSpend?: RunCreditSpend }
+  | { admitted: true; release: () => void | Promise<void>; creditSpend?: RunCreditSpend }
   | { admitted: false; error: string; reason?: GateReason };
 
 /** A gate reason that denied a run (the gate's allow reasons excluded). */
@@ -246,7 +251,7 @@ export async function executeWorkflow(
 
   const runId = runRow.id;
   let result: WorkflowExecutionResult;
-  let release: (() => void) | undefined;
+  let release: (() => void | Promise<void>) | undefined;
 
   try {
     // [D-OW-36] Nothing runs under a missing person. Read fresh inside the claim, before the policy, the admission
@@ -277,7 +282,7 @@ export async function executeWorkflow(
         const failed: WorkflowExecutionResult = {
           success: false,
           durationMs: Date.now() - startTime,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLogFields(error).error,
         };
         if (shouldRetryRefusal({ kind: 'transient', source: input.source, now: new Date() })) {
           return await abandonClaim(runId, failed);
@@ -317,7 +322,7 @@ export async function executeWorkflow(
       })) {
         // SPEND-6, fail closed: with no reserved drive wallet this run's usage would settle
         // on the recorded person's personal root (consumeCredits' fallback). Skip instead.
-        result = { success: false, skipped: true, durationMs: Date.now() - startTime, error: 'AI credit gate denied: no drive wallet reserved for this automation' };
+        result = { success: false, skipped: true, durationMs: Date.now() - startTime, error: AUTOMATION_UNRESERVED_ERROR };
       } else {
         // SPEND-10: a run no person is present for is listed as this workflow on the drive's spend.
         const automationRef = automationRefFor(creditSpend.spend, input.workflowId);
@@ -325,14 +330,14 @@ export async function executeWorkflow(
       }
     }
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = errorLogFields(error).error;
     result = {
       success: false,
       durationMs: Date.now() - startTime,
       error: errorMessage,
     };
   } finally {
-    release?.();
+    await release?.();
   }
 
   return settleRun(runId, result);
@@ -360,8 +365,7 @@ async function abandonClaim(runId: string, result: WorkflowExecutionResult): Pro
     await db.delete(workflowRuns).where(eq(workflowRuns.id, runId));
     return { ...result, retryable: true };
   } catch (err) {
-    const errorMessage = err instanceof Error ? err.message : String(err);
-    loggers.api.error('Failed to release workflow_run claim for retry', { runId, error: errorMessage });
+    loggers.api.error('Failed to release workflow_run claim for retry', { runId, ...redactDbError(err) });
     return settleRun(runId, result);
   }
 }
@@ -396,6 +400,8 @@ async function runClaimed(
  * 'error' after STUCK_RUN_TIMEOUT_MS.
  */
 async function finalizeRun(runId: string, result: WorkflowExecutionResult): Promise<string | null> {
+  // Only the id: the error can hold page titles and query values, which stay on the run's row and out of the logs.
+  if (!result.success && !result.skipped) loggers.api.error('Workflow run failed', { runId });
   try {
     await db
       .update(workflowRuns)
@@ -409,12 +415,10 @@ async function finalizeRun(runId: string, result: WorkflowExecutionResult): Prom
       .where(eq(workflowRuns.id, runId));
     return null;
   } catch (err) {
-    const errorMessage = err instanceof Error ? err.message : String(err);
-    loggers.api.error('Failed to finalize workflow_run', {
-      runId,
-      error: errorMessage,
-    });
-    return errorMessage;
+    // The failed query's message repeats the run's error, so neither the logs nor the caller gets it.
+    const cause = redactDbError(err);
+    loggers.api.error('Failed to finalize workflow_run', { runId, ...cause });
+    return [cause.errorName, cause.code].filter(Boolean).join(' ');
   }
 }
 
@@ -609,13 +613,13 @@ async function runToolStep(
     if (failed) {
       const message =
         'error' in (result as Record<string, unknown>)
-          ? String((result as Record<string, unknown>).error)
+          ? errorLogFields((result as Record<string, unknown>).error).error
           : 'tool reported failure';
       return { ok: false, error: message };
     }
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    return { ok: false, error: errorLogFields(error).error };
   }
 }
 
@@ -927,7 +931,7 @@ async function runExecution(
           loggers.api.warn('Workflow executor: session conversation bind failed — running without session-backed tools', {
             workflowId: input.workflowId,
             workspaceId: spawned.session.id,
-            error: error instanceof Error ? error.message : String(error),
+            ...errorLogFields(error),
           });
         }
       } else {
@@ -938,6 +942,17 @@ async function runExecution(
         });
       }
     }
+
+    // 6c'. Saved callable tools (tool__<name>) the workflow's agent lists in
+    // its allowlist — a scheduled run is exactly where a script saved as a tool
+    // beats a runbook re-typed into a fresh sandbox. Only when bash survived
+    // every gate above, since a callable tool runs through it.
+    availableTools = await addCallableToolsForTurn({
+      tools: availableTools,
+      allowlist: enabledTools,
+      actor: workflowActor(input),
+      driveId: agent.driveId ?? input.driveId,
+    });
 
     // 6d. Every run persists into a REAL conversation (#2686). `messages.
     // conversationId` is a hard FK, so a run that bound no session (sandbox
@@ -1135,11 +1150,12 @@ async function runExecution(
 
   } catch (error) {
     const durationMs = Date.now() - startTime;
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const refusal = byokRefusalMessage(error);
+    const errorMessage = refusal ? `AI provider error: ${refusal}` : errorLogFields(error).error;
 
     loggers.api.error('Workflow execution failed', {
       workflowId: input.workflowId,
-      error: errorMessage,
+      ...redactDbError(error),
       durationMs,
     });
 

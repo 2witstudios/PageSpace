@@ -6,14 +6,19 @@ import { pages } from '@pagespace/db/schema/core'
 import { taskLists, taskItems, taskStatusConfigs, taskAssignees } from '@pagespace/db/schema/tasks';
 import { taskTriggers } from '@pagespace/db/schema/task-triggers';
 import { createTaskTriggerWorkflow, type TaskTriggerWorkflowResult } from '@/lib/workflows/task-trigger-helpers';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope } from '@/lib/auth';
 import { canPrincipalViewPage, canPrincipalEditPage } from '@/lib/auth'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { getActorInfo, logPageActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { createTaskAssignedNotification } from '@pagespace/lib/notifications/notifications';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { computeHasContent } from './task-utils';
 import { parseTaskDateInput, isStartAfterDue, START_AFTER_DUE_ERROR } from '@/lib/tasks/task-dates';
+import { resolveVisibleSlot } from '@/lib/tasks/visible-slot';
+import { hideAgentTitles } from '@/lib/tasks/hide-agent-titles';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 import { getSubTaskCountsByPageId } from '@/lib/tasks/subtask-counts';
 import { backfillMissingTaskItems, seedInheritedTaskStatusConfigs, resolveSeedStatus, resolveSeedCompletedAt } from '@/services/api/task-sync-service';
 import { compareByPagePosition, computeTaskMovePosition } from '@/services/api/task-ordering';
@@ -127,7 +132,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
       eq(pages.type, 'TASK_LIST'),
       eq(pages.isTrashed, false),
     ));
-  const childPageIds = childPages.map(p => p.id);
+  const allChildPageIds = childPages.map(p => p.id);
+  // Opening the list opens no task in it: each task page is checked itself
+  const readViewable = viewableByPrincipal(auth);
+  const viewableChildIds = await readViewable(allChildPageIds);
+  const childPageIds = allChildPageIds.filter(id => viewableChildIds.has(id));
   const includeRelationships = req.headers.get('x-pagespace-task-relationships') === '1';
   const placements = includeRelationships
     ? await readTaskPlacements(auth, pageId, { status, statusGroup, perStatus, assigneeId, search, sortOrder, limit, offset })
@@ -146,13 +155,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
     hasMore: false,
   });
 
+  // Self-heal: any TASK_LIST child missing its task_items row (created or moved via a
+  // path that skipped the sync) gets backfilled here so it always shows up as a task.
+  if (allChildPageIds.length > 0) await backfillMissingTaskItems(db, { parentId: pageId, childPageIds: allChildPageIds, userId });
+
   if (childPageIds.length === 0 && placements.length === 0) {
     return emptyTasksResponse();
   }
-
-  // Self-heal: any TASK_LIST child missing its task_items row (created or moved via a
-  // path that skipped the sync) gets backfilled here so it always shows up as a task.
-  if (childPageIds.length > 0) await backfillMissingTaskItems(db, { parentId: pageId, childPageIds, userId });
 
   // Phase 1: a lightweight join resolves the ordered (by pages.position, the single
   // ordering rail — #2143), filtered, bounded set of task ids — this is what keeps
@@ -310,7 +319,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
     },
   });
 
-  const tasks = await decryptTaskUserRelations(await query);
+  const tasks = await hideAgentTitles(await decryptTaskUserRelations(await query), readViewable);
 
   // Phase 2's `inArray` hydration does not preserve phase 1's order, so re-apply it
   // here against the same rail and the same id tiebreaker.
@@ -338,6 +347,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
   // Batch-count sub-tasks (total + completed) for each task's linked page via pages.parentId
   const subTaskCountsByPageId = await getSubTaskCountsByPageId(
     tasks.map(t => t.pageId).filter((id): id is string => !!id),
+    readViewable,
   );
   const [placementHomes, blockers, otherPlacements] = includeRelationships ? await Promise.all([
     readPlacementHomes(auth, placements.filter(({ taskId }) => boundedTaskIds.includes(taskId))),
@@ -518,8 +528,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
     const taskListPeers = await db
       .select({ id: pages.id, position: pages.position })
       .from(pages)
-      .where(and(eq(pages.parentId, pageId), eq(pages.type, 'TASK_LIST'), eq(pages.isTrashed, false)));
-    const plan = computeTaskMovePosition({ peers: taskListPeers, movedId: newTaskPageId, targetIndex: position });
+      .where(and(eq(pages.parentId, pageId), eq(pages.type, 'TASK_LIST'), eq(pages.isTrashed, false)))
+      .orderBy(asc(pages.position), asc(pages.id));
+    const { targetIndex } = await resolveVisibleSlot(taskListPeers.map(p => p.id), newTaskPageId, position, viewableByPrincipal(auth));
+    const plan = computeTaskMovePosition({ peers: taskListPeers, movedId: newTaskPageId, targetIndex });
     if (plan.kind === 'single') {
       initialPagePosition = plan.position;
     } else {
@@ -658,7 +670,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
     }
 
     return { task: newTask, page: taskPage, agentTriggerResult };
+  }).catch((error: unknown) => {
+    // The transaction rolled back: a refused trigger creates no task.
+    if (error instanceof AgentTriggerInputError) return { refused: error.message };
+    throw error;
   });
+  if ('refused' in result) return NextResponse.json({ error: result.refused }, { status: 400 });
 
   // Densify overwrote the insert's position for every sibling including the new
   // page; everything else already landed on `initialPagePosition` at insert time.
@@ -694,7 +711,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
       },
     },
   });
-  const taskWithRelations = await decryptTaskUserRelationsOne(fetchedTask);
+  const decryptedTask = await decryptTaskUserRelationsOne(fetchedTask);
+  const [taskWithRelations] = decryptedTask ? await hideAgentTitles([decryptedTask], viewableByPrincipal(auth)) : [];
 
   const createdTitle = result.page.title;
 
@@ -709,7 +727,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
       createdTitle,
       pageId,
       userId
-    );
+    ).catch((error: unknown) => loggers.api.error('Failed to send task assignment notification:', error as Error));
   }
 
   // Broadcast events
@@ -720,11 +738,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
       taskListId: taskList.id,
       userId,
       pageId,
-      data: {
-        title: createdTitle,
-        priority: result.task.priority,
-        pageId: result.page.id,
-      },
+      // Names nothing: the room can hold people who cannot open the task, and clients refetch
+      data: { id: result.task.id, pageId: result.page.id },
     }),
     broadcastPageEvent(
       createPageEventPayload(taskListPage.driveId, result.page.id, 'created', {

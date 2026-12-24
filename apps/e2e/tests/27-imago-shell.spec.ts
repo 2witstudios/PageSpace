@@ -13,32 +13,30 @@ import {
   emailedMagicLink,
   hydrated,
   imagoAllDrivesPath,
+  imagoHomePath,
   imagoPath,
   imagoUser,
   pathnameIs,
   shell,
 } from '../fixtures/imago.fixture';
 import { getSeedState } from '../fixtures/seed-state';
+import { createGlobalConversation } from '../support/db';
 
 /**
  * # The imago shell never remounts (IMG-3.5)
  *
- * The first browser spec for apps/imago. It runs on one origin, as production does: the e2e
- * proxy (support/e2e-proxy.ts) serves /imago from apps/imago and everything else — classic's
- * sign-in and /api included — from web. That is what makes the signed-out round trip real:
- * imago redirects to /auth/signin?next=/imago/…, and sign-in returns to that path on the same
- * origin. (Under `next dev` on its own port imago sends sign-in to web's origin, which then
- * returns to a /imago path web does not serve.)
+ * It runs on one origin, as production does: the e2e proxy (support/e2e-proxy.ts) puts web and
+ * realtime behind it. Imago redirects a signed-out visit to /auth/signin?next=/d/…, and
+ * sign-in returns to that path on the same origin.
  *
- * imago runs as a PRODUCTION build (`next build`, served by its standalone server), as it ships:
- * the production CSP has no 'unsafe-eval'. (`next dev` hydrates too, since its CSP adds
- * 'unsafe-eval' in development only; spec 26 proves that.)
+ * web runs as a PRODUCTION build, as it ships: the production CSP has no 'unsafe-eval'.
+ * (`next dev` hydrates too, since its CSP adds 'unsafe-eval' in development only; spec 26 proves
+ * that.)
  *
  * ## Requires
  *
- *  - The CI e2e topology (.github/workflows/ci.yml, job `e2e`): web, realtime, and the proxy on
- *    E2E_BASE_URL with E2E_IMAGO_TARGET pointing at imago's standalone server, started with
- *    IMAGO_ENABLED=true and WEB_APP_URL set to the proxy's origin.
+ *  - The CI e2e topology (.github/workflows/ci.yml, job `e2e`): realtime, web started with
+ *    WEB_APP_URL set to the proxy's origin, and the proxy on E2E_BASE_URL.
  *
  * ## Proof technique
  *
@@ -94,8 +92,8 @@ test.beforeAll(async () => {
 });
 
 test.describe('signed in', () => {
-  test('/imago lands in Chat with All drives selected', async ({ page }) => {
-    await page.goto('/imago');
+  test('the front door lands in Chat with All drives selected', async ({ page }) => {
+    await page.goto(imagoHomePath);
 
     await page.waitForURL(addressIs(imagoAllDrivesPath(homeDriveId)));
     await expect(shell(page)).toHaveAttribute('data-section', 'chat');
@@ -343,7 +341,7 @@ test.describe('signed in', () => {
     }
   });
 
-  test('focus survives a disappearing resize seam and keyboard dismissal of both sheets', async ({ page }) => {
+  test('focus survives a disappearing resize seam and keyboard dismissal of Imago and the sidebar', async ({ page }) => {
     const file = await factories.createPage(homeDriveId, { title: 'Focus handoffs' });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(imagoPath(homeDriveId, `files/${file.id}`));
@@ -358,12 +356,174 @@ test.describe('signed in', () => {
     await expect(pageColumn(page).getByRole('button', { name: 'Ask' })).toBeFocused();
 
     await page.setViewportSize({ width: 800, height: 900 });
-    const show = showSidebar(pageColumn(page));
-    await show.click();
-    const dismissSidebar = page.getByRole('button', { name: 'Dismiss sidebar' });
-    await dismissSidebar.focus();
+    await expect(listPane(page)).toHaveAttribute('data-placement', 'inline');
+    await listPane(page).getByRole('button', { name: 'Close sidebar', exact: true }).focus();
     await page.keyboard.press('Enter');
-    await expect(show).toBeFocused();
+    await expect(showSidebar(pageColumn(page))).toBeFocused();
+  });
+
+  test('at a medium width the rail shows each section’s list beside the middle', async ({ page }, testInfo) => {
+    const file = await factories.createPage(homeDriveId, { title: 'Medium width' });
+    await page.setViewportSize({ width: 694, height: 985 });
+    await page.goto(imagoPath(homeDriveId, `files/${file.id}`));
+    await hydrated(page);
+    const sections = rail(page);
+    const list = listPane(page);
+    // The list pushes the middle: it ends where the middle starts.
+    const pushes = async (middle: Locator) => {
+      await expect(list).toHaveAttribute('data-placement', 'inline');
+      await expect.poll(async () => {
+        const [left, right] = await Promise.all([list.boundingBox(), middle.boundingBox()]);
+        return left === null || right === null || left.width < 200 ? null : Math.round(right.x - left.x - left.width);
+      }).toBe(0);
+    };
+    await pushes(page.locator('[data-slot="object"]'));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+
+    await sections.getByRole('link', { name: /^Tasks/ }).click();
+    await page.waitForURL(addressIs(imagoPath(homeDriveId, 'tasks')));
+    await pushes(page.locator('[data-slot="chat"]'));
+    await sections.getByRole('link', { name: /^Pages/ }).click();
+    await page.waitForURL(addressIs(imagoPath(homeDriveId, 'files')));
+    await pushes(page.locator('[data-slot="chat"]'));
+    // The page is in Recents too once its view is recorded.
+    const row = list.locator(`a[href$="/files/${file.id}"]`).first();
+    await expect(row).toBeVisible();
+    await testInfo.attach('Pages from the rail at 694px', { body: await page.screenshot(), contentType: 'image/png' });
+
+    await row.click();
+    await page.waitForURL(addressIs(imagoPath(homeDriveId, `files/${file.id}`)));
+    await pushes(page.locator('[data-slot="object"]'));
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+
+    await pageColumn(page).getByRole('button', { name: 'Ask', exact: true }).click();
+    await expect(shell(page)).toHaveAttribute('data-imago', 'overlay');
+    await sections.getByRole('link', { name: /^Pages/ }).click();
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+    await pushes(page.locator('[data-slot="object"]'));
+    await sections.getByRole('link', { name: /^Pages/ }).click();
+    await expect(list).toHaveAttribute('data-placement', 'hidden');
+    await sections.getByRole('link', { name: /^Pages/ }).click();
+    await pushes(page.locator('[data-slot="object"]'));
+  });
+
+  for (const width of [694, 1100]) {
+    test(`one click in the sidebar opens a channel from under Imago at ${width}px`, async ({ page }, testInfo) => {
+      const [first, second] = await Promise.all(['First', 'Second'].map((name) =>
+        factories.createPage(homeDriveId, { title: `${name} ${width}`, type: 'CHANNEL' })));
+      const row = (id: string) => listPane(page).locator(`a[href$="/messages/${id}"]`).first();
+      const ask = pageColumn(page).getByRole('button', { name: 'Ask', exact: true });
+      const uncovered = async (id: string) => {
+        await page.waitForURL(addressIs(imagoPath(homeDriveId, `messages/${id}`)));
+        await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+        await expect.poll(() => widthOf(imagoColumn(page))).toBe(0);
+      };
+      await page.setViewportSize({ width, height: 985 });
+      await page.goto(imagoPath(homeDriveId, 'messages'));
+      await hydrated(page);
+      await expect(shell(page)).toHaveAttribute('data-imago', 'ground');
+      await row(first.id).click();
+      await uncovered(first.id);
+      await ask.click();
+      await expect(shell(page)).toHaveAttribute('data-imago', 'overlay');
+      // The scrim starts where the list ends, so the list stays in reach.
+      await row(second.id).click();
+      await uncovered(second.id);
+      await testInfo.attach(`second channel at ${width}px`, { body: await page.screenshot(), contentType: 'image/png' });
+      // The row of the channel already open changes no address, and still uncovers it.
+      await ask.click();
+      await expect(shell(page)).toHaveAttribute('data-imago', 'overlay');
+      await row(second.id).click();
+      await uncovered(second.id);
+
+      // None of those folds was the viewer's choice, so a wide window docks Imago again.
+      await page.setViewportSize({ width: 1440, height: 985 });
+      await expect(shell(page)).toHaveAttribute('data-imago', 'docked');
+    });
+  }
+
+  test('narrowing the window with a page open folds Imago, and widening docks it again', async ({ page }) => {
+    const file = await factories.createPage(homeDriveId, { title: 'Narrowed' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(imagoPath(homeDriveId, `files/${file.id}`));
+    await hydrated(page);
+    await expect(shell(page)).toHaveAttribute('data-imago', 'docked');
+    await page.setViewportSize({ width: 694, height: 900 });
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+    await expect(listPane(page)).toHaveAttribute('data-placement', 'inline');
+    await expect.poll(() => widthOf(pageColumn(page))).toBeGreaterThan(380);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(shell(page)).toHaveAttribute('data-imago', 'docked');
+  });
+
+  test('at a medium width Calendar, Console, Settings and a More tool arrive with their lists', async ({ page, context }) => {
+    await page.setViewportSize({ width: 694, height: 985 });
+    await page.goto(imagoPath(homeDriveId));
+    await hydrated(page);
+    const list = listPane(page);
+    const arrives = async (path: string) => {
+      await page.waitForURL(addressIs(imagoPath(homeDriveId, path)));
+      await expect(list).toHaveAttribute('data-placement', 'inline');
+      await expect.poll(() => widthOf(list)).toBeGreaterThanOrEqual(200);
+    };
+    const calendar = rail(page).getByRole('link', { name: /^Calendar/ });
+    await calendar.click();
+    await arrives('calendar/view');
+    await expect(calendar).toHaveAttribute('aria-expanded', 'true');
+    await pageColumn(page).getByRole('link', { name: 'Close page', exact: true }).click();
+    await arrives('calendar');
+    // With its screen closed the calendar's icon opens it again rather than hiding the list.
+    await calendar.click();
+    await arrives('calendar/view');
+    await calendar.click();
+    await expect(list).toHaveAttribute('data-placement', 'hidden');
+    await expect(calendar).toHaveAttribute('aria-expanded', 'false');
+
+    await railLink(page, 'Console').click();
+    await arrives('agents');
+    await railLink(page, 'Drive settings').click();
+    await arrives('settings');
+    await rail(page).getByLabel('More', { exact: true }).click();
+    await rail(page).getByRole('menuitem', { name: 'Members', exact: true }).click();
+    await arrives('members');
+
+    await rail(page).getByRole('link', { name: /^Pages/ }).click();
+    await arrives('files');
+    const opened = context.waitForEvent('page');
+    await rail(page).getByRole('link', { name: /^Pages/ }).click({ modifiers: ['ControlOrMeta'] });
+    await (await opened).close();
+    await expect(list).toHaveAttribute('data-placement', 'inline');
+  });
+
+  test('at a medium width another Console session is uncovered too', async ({ page }) => {
+    await page.setViewportSize({ width: 694, height: 985 });
+    await page.goto(imagoPath(homeDriveId, 'agents'));
+    await hydrated(page);
+    for (const name of ['Session one', 'Session two']) {
+      const conversationId = await createGlobalConversation(getSeedState().userId);
+      expect(await page.evaluate(async ({ driveId, conversationId, name }) => {
+        const { csrfToken } = await (await fetch('/api/auth/csrf')).json();
+        const response = await fetch('/api/agent-workspaces', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+          body: JSON.stringify({ firstThing: 'claim', name, driveId, conversationId, envId: null }),
+        });
+        return response.ok;
+      }, { driveId: homeDriveId, conversationId, name })).toBe(true);
+    }
+    await page.reload();
+    await hydrated(page);
+    const session = (name: string) => listPane(page).getByText(name, { exact: true }).first();
+    const opens = async (name: string) => {
+      const before = new URL(page.url()).searchParams.get('workspace');
+      await session(name).click();
+      await expect.poll(() => new URL(page.url()).searchParams.get('workspace')).not.toBe(before);
+      await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+    };
+    await opens('Session one');
+    await pageColumn(page).getByRole('button', { name: 'Ask', exact: true }).click();
+    await expect(shell(page)).toHaveAttribute('data-imago', 'overlay');
+    await opens('Session two');
   });
 
   test('the Files filter survives a desktop to phone drawer round trip', async ({ page }) => {
@@ -430,11 +590,9 @@ test.describe('signed in', () => {
     await expect(imagoColumn(page).locator('.floating-sheet')).toHaveCount(0);
     await geometryIs(true, false);
     await page.setViewportSize({ width: 850, height: 900 });
-    await geometryIs(false, false);
-    await page.getByRole('button', { name: 'Dismiss Imago overlay' }).click();
-    await showSidebar(object).click();
-    await expect(listPane(page)).toHaveAttribute('data-placement', 'overlay');
-    await geometryIs(false, false);
+    await expect(shell(page)).toHaveAttribute('data-imago', 'collapsed');
+    await expect(listPane(page)).toHaveAttribute('data-placement', 'inline');
+    await geometryIs(true, false);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(object.locator('.floating-sheet')).toHaveCount(0);
@@ -912,7 +1070,18 @@ test.describe('signed in', () => {
       });
       const open = sample();
       close.click();
-      for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
+      // Hold the exit halfway: on a slow machine it can end before a few frames have passed.
+      let exit: Animation[] = [];
+      for (let frame = 0; frame < 60 && exit.length === 0; frame++) {
+        await Promise.resolve();
+        exit = slot.getAnimations().filter((animation) => animation instanceof CSSTransition);
+        if (exit.length === 0) await new Promise(requestAnimationFrame);
+      }
+      if (exit.length === 0) throw new Error('The exit never started');
+      for (const animation of exit) {
+        animation.pause();
+        animation.currentTime = Number(animation.effect!.getComputedTiming().duration) / 2;
+      }
       const closing = sample();
       const ask = [...document.querySelectorAll<HTMLButtonElement>('[data-slot="empty"] button')]
         .find((button) => button.textContent?.trim() === 'Ask Imago');
@@ -942,52 +1111,6 @@ test.describe('signed in', () => {
       body: Buffer.from(JSON.stringify(trace, null, 2)), contentType: 'application/json',
     });
   });
-
-  for (const colorScheme of ['light', 'dark'] as const) {
-    test(`the narrow sidebar keeps its ${colorScheme} overlay tint while closing and reversing`, async ({ page }, testInfo) => {
-      await page.setViewportSize({ width: 850, height: 900 });
-      await page.emulateMedia({ colorScheme });
-      await page.goto(imagoPath(homeDriveId, 'files'));
-      await hydrated(page);
-      await showSidebar(imagoColumn(page)).click();
-      const list = listPane(page);
-      await expect.poll(() => widthOf(list)).toBe(236);
-      const frames = await list.evaluate(async (slot) => {
-        const content = slot.firstElementChild!;
-        const swatch = document.createElement('span');
-        swatch.hidden = true;
-        content.append(swatch);
-        swatch.style.backgroundColor = 'var(--tint)';
-        const tint = getComputedStyle(swatch).backgroundColor;
-        swatch.style.backgroundColor = 'var(--shell-well)';
-        const well = getComputedStyle(swatch).backgroundColor;
-        swatch.remove();
-        const close = slot.querySelector<HTMLButtonElement>('[aria-label="Close sidebar"]')!;
-        const sample = () => ({
-          width: slot.getBoundingClientRect().width,
-          material: getComputedStyle(content).backgroundColor,
-          sameContent: slot.firstElementChild === content,
-          inert: slot.hasAttribute('inert'),
-        });
-        const open = sample();
-        close.click();
-        for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
-        const closing = sample();
-        document.querySelector<HTMLButtonElement>('[data-slot="chat"] [aria-label="Show sidebar"]')!.click();
-        for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
-        return { open, closing, reversing: sample(), tint, well };
-      });
-      expect(frames.open.material).toBe(frames.tint);
-      expect(frames.open.material).not.toBe(frames.well);
-      expect(frames.closing.width).toBeGreaterThan(0);
-      expect(frames.closing.width).toBeLessThan(frames.open.width);
-      expect(frames.closing).toMatchObject({ material: frames.open.material, sameContent: true, inert: true });
-      expect(frames.reversing).toMatchObject({ material: frames.open.material, sameContent: true, inert: false });
-      await testInfo.attach('overlay tint during close and reversal', {
-        body: Buffer.from(JSON.stringify(frames, null, 2)), contentType: 'application/json',
-      });
-    });
-  }
 
   /**
    * Every list-pane width painted from the click until the pane settles, one sample per

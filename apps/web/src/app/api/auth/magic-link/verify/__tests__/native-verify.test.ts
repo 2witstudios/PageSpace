@@ -170,7 +170,7 @@ describe('POST /api/auth/magic-link/verify — native-bound link', () => {
         sessionToken: 'ps_sess_mock',
         csrfToken: 'mock-csrf',
         deviceToken: 'ps_dev_native',
-        redirectTo: '/dashboard?auth=success',
+        redirectTo: '/d?auth=success',
         isNewUser: false,
         user: expect.objectContaining({ id: 'user-1' }),
       }),
@@ -233,7 +233,7 @@ describe('POST /api/auth/magic-link/verify — native-bound link', () => {
     expect(body).not.toHaveProperty('sessionToken');
     expect(body).not.toHaveProperty('csrfToken');
     expect(body).not.toHaveProperty('deviceToken');
-    expect(body.redirectTo).toBe('/dashboard?auth=success');
+    expect(body.redirectTo).toBe('/d?auth=success');
     expect(appendSessionCookie).toHaveBeenCalledWith(expect.any(Headers), 'ps_sess_mock');
     expect(loggers.auth.info).toHaveBeenCalledWith(
       'Magic link redeemed with no device handoff',
@@ -280,13 +280,13 @@ describe('POST /api/auth/magic-link/verify — native-bound link', () => {
 
     const body = await json(await redeem({ token: 'ps_magic_valid', deviceId: 'dev-ios-1' }));
 
-    expect(body.redirectTo).toBe('/dashboard?auth=success&welcome=true');
+    expect(body.redirectTo).toBe('/d?auth=success&welcome=true');
     expect(body.isNewUser).toBe(true);
   });
 
   it('honours a safe next and drops an unsafe one', async () => {
-    const safe = await json(await redeem({ token: 'ps_magic_valid', deviceId: 'dev-ios-1', next: '/dashboard/d1' }));
-    expect(safe.redirectTo).toBe('/dashboard/d1?auth=success');
+    const safe = await json(await redeem({ token: 'ps_magic_valid', deviceId: 'dev-ios-1', next: '/d/d1' }));
+    expect(safe.redirectTo).toBe('/d/d1?auth=success');
 
     vi.clearAllMocks();
     vi.mocked(verifyMagicLinkToken).mockResolvedValue({
@@ -294,7 +294,7 @@ describe('POST /api/auth/magic-link/verify — native-bound link', () => {
       data: { userId: 'user-1', isNewUser: false, metadata: iosMetadata },
     });
     const unsafe = await json(await redeem({ token: 'ps_magic_valid', deviceId: 'dev-ios-1', next: '//evil.example/x' }));
-    expect(unsafe.redirectTo).toBe('/dashboard?auth=success');
+    expect(unsafe.redirectTo).toBe('/d?auth=success');
   });
 
   it('given the device-token mint fails, degrades to the cookie session instead of failing the login', async () => {
@@ -385,7 +385,7 @@ describe('POST /api/auth/magic-link/verify — links with no device binding', ()
 
     expect(body).not.toHaveProperty('sessionToken');
     expect(body).not.toHaveProperty('deviceToken');
-    expect(body.redirectTo).toBe('/dashboard?auth=success');
+    expect(body.redirectTo).toBe('/d?auth=success');
   });
 });
 
@@ -464,9 +464,9 @@ describe('GET /api/auth/magic-link/verify — native-bound link opened in a brow
 
     expect(response.status).toBe(302);
     const location = response.headers.get('Location') || '';
-    expect(location).toContain('/dashboard');
+    expect(location).toContain('/d');
     expect(location).toContain('auth=success');
-    expect(location).not.toContain('desktopExchange');
+    expect(location).not.toContain('desktop-exchange');
     expect(location).not.toContain('ps_dev_native');
     expect(location).not.toContain('ps_sess_mock');
     expect(createExchangeCode).not.toHaveBeenCalled();

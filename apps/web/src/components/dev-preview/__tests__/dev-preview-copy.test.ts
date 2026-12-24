@@ -20,8 +20,8 @@ describe('dev-preview copy', () => {
   });
 
   it('offers an affordance line for every KNOWN dev server and none for "none"', () => {
-    expect(devPreviewAffordanceText(preview({ status: 'live', targetPort: 5173, via: 'relay', message: '' }))).toBe('Dev server detected on :5173');
-    expect(devPreviewAffordanceText(preview({ status: 'starting', targetPort: 5173, via: 'relay', message: '' }))).toBe('Dev server detected on :5173');
+    expect(devPreviewAffordanceText(preview({ status: 'live', targetPort: 5173, via: 'relay', message: '' }))).toBe('Dev server was detected on :5173');
+    expect(devPreviewAffordanceText(preview({ status: 'starting', targetPort: 5173, via: 'relay', message: '' }))).toBe('Dev server was detected on :5173');
     // Not "the dev server is not responding": a `down` preview is as often a
     // relay that was never created, and the server itself may be fine.
     expect(devPreviewAffordanceText(preview({ status: 'down', targetPort: 5173, via: 'relay', error: null, repairable: true, message: '' }))).toBe('Preview of :5173 is not running');
@@ -56,7 +56,13 @@ describe('needs-approval copy', () => {
   it('names the port in the badge and the line, and never claims the preview is live', () => {
     const state = { status: 'needs-approval' as const, targetPort: 9000, message: 'not shared yet' };
     expect(devPreviewBadge(state)).toEqual({ label: 'Needs your OK · :9000', tone: 'secondary' });
-    expect(devPreviewAffordanceText(preview(state))).toBe('Dev server detected on :9000 — not shared yet');
+    expect(devPreviewAffordanceText(preview(state))).toBe('Port 9000 was detected — not shared yet');
+  });
+
+  it('never calls an unusual port a dev server, even once it is shared', () => {
+    expect(devPreviewAffordanceText(preview({ status: 'live', targetPort: 9000, via: 'relay', message: '' }))).toBe('Port 9000 was detected');
+    expect(devPreviewAffordanceText(preview({ status: 'blocked', targetPort: 9000, message: '' }))).toBe('Port 9000 was detected — port 8080 is in use');
+    expect(devPreviewAffordanceText(preview({ status: 'stale', targetPort: 9000, message: '' }))).toBe('Preview of :9000 needs the server started again');
   });
 
   it('states the audience per holder kind — the sentence that makes "share" mean something', () => {

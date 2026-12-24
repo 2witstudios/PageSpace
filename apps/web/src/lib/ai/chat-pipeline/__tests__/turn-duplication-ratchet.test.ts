@@ -143,11 +143,8 @@ const SPEC = path.join(repoRoot(), 'docs/2.0-architecture/agent-sessions.md');
  * lines are that shared module's import and the one `experimental_repairToolCall` field.
  * 159 → 158 (skill-permissions): the page turn now picks its skill settings per agent, so one
  * previously shared skill-catalog line differs between the turns.
- * 158 → 157 (skill router): the router's turn wiring (start routing from the permitted skills,
- * fold the routed bodies into the volatile context) lives once in `turn-skills.ts`; the turns'
- * shared `toSentMessages` definition moved there with it, and the catalog-prompt line is gone.
  */
-const RECORDED_IDENTICAL_LINES = 157;
+const RECORDED_IDENTICAL_LINES = 158;
 
 /** Substantive lines: no blanks, no comments, trimmed. */
 const substantiveLines = (file: string): string[] =>

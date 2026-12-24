@@ -1,5 +1,5 @@
 import type { db as DbType } from '@pagespace/db/db';
-import { eq, and, inArray, ne, gt, sql } from '@pagespace/db/operators';
+import { asc, eq, and, inArray, ne, gt, sql } from '@pagespace/db/operators';
 import { workflows } from '@pagespace/db/schema/workflows';
 import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
@@ -321,7 +321,8 @@ export async function upsertCalendarTriggerWorkflow(
  * from newBaseAt using the caller-supplied recurrenceRule, preserving the
  * existing workflowId so history stays linked.
  *
- * For one-shot events: re-aims the single pending trigger row to newBaseAt.
+ * For one-shot events: re-aims the single pending trigger row to newBaseAt. An event that has
+ * just stopped repeating keeps one of its waiting rows and loses the rest.
  *
  * No-op if the event has no trigger rows at all.
  */
@@ -375,9 +376,9 @@ export async function resyncCalendarTriggerTimings(
       occurrences,
     });
   } else {
-    await tx
-      .update(calendarTriggers)
-      .set({ triggerAt: newBaseAt })
+    const waiting = await tx
+      .select({ id: calendarTriggers.id, occurrenceDate: calendarTriggers.occurrenceDate })
+      .from(calendarTriggers)
       .where(and(
         eq(calendarTriggers.calendarEventId, calendarEventId),
         sql`NOT EXISTS (
@@ -385,6 +386,15 @@ export async function resyncCalendarTriggerTimings(
           WHERE ${workflowRuns.sourceTable} = 'calendarTriggers'
             AND ${workflowRuns.sourceId} = ${calendarTriggers.id}
         )`,
-      ));
+      ))
+      .orderBy(asc(calendarTriggers.triggerAt));
+
+    // A series has one row per day. Once it no longer repeats, one row stays, or none when the
+    // single day left is already over: moving a row there would run the agent at once.
+    const isOver = newBaseAt.getTime() <= Date.now();
+    const kept = waiting.find((row) => !isOver || row.occurrenceDate.getTime() === 0);
+    const surplus = waiting.filter((row) => row !== kept).map((row) => row.id);
+    if (surplus.length > 0) await tx.delete(calendarTriggers).where(inArray(calendarTriggers.id, surplus));
+    if (kept) await tx.update(calendarTriggers).set({ triggerAt: newBaseAt }).where(eq(calendarTriggers.id, kept.id));
   }
 }

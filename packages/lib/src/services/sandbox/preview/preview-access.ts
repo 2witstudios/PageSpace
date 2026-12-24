@@ -59,6 +59,13 @@ export interface PreviewEnvRow {
   spriteTornDownAt: Date | null;
 }
 
+/** Whose compute a wake spends, and in which env: what `canRunCode` decides on (a Free payer's Home env may wake). */
+export interface PreviewWakeSubject {
+  driveId: string | null;
+  ownerId: string;
+  envId: string | null;
+}
+
 export interface PreviewAccessDeps {
   findSession(workspaceId: string): Promise<PreviewSessionRow | null>;
   findEnv(envId: string): Promise<PreviewEnvRow | null>;
@@ -67,7 +74,7 @@ export interface PreviewAccessDeps {
   /** The drive's payer, for the wake gate; null when the drive is gone (fail closed). */
   resolveDrivePayer(driveId: string): Promise<{ payerId: string } | null>;
   /** The centralized code-execution gate — consulted ONLY when a forward would be a wake. */
-  canRunCode(input: { actor: AccessActor; driveId: string | null; ownerId: string }): Promise<CanRunCodeResult>;
+  canRunCode(input: { actor: AccessActor } & PreviewWakeSubject): Promise<CanRunCodeResult>;
   /**
    * Is the PageSpace session that minted this preview's cookie still usable?
    * The preview origin holds a signed cookie naming the session, never the
@@ -87,7 +94,7 @@ export type PreviewAuthorization =
       /** The drive the holder lives in (null only for a global-assistant session). */
       driveId: string | null;
       /** Who pays for a wake — the input `canRunCode` needs. */
-      wakeSubject: { driveId: string | null; ownerId: string };
+      wakeSubject: PreviewWakeSubject;
       /** The holder's LIVE sprite name, or null when it has none right now. */
       sandboxId: string | null;
     }
@@ -127,7 +134,7 @@ export async function authorizePreviewHolder({
     return {
       allowed: true,
       driveId: session.driveId,
-      wakeSubject: { driveId: session.driveId, ownerId: session.ownerId },
+      wakeSubject: { driveId: session.driveId, ownerId: session.ownerId, envId: session.envId },
       sandboxId: resolveLiveSandboxId(session, env),
     };
   }
@@ -146,7 +153,7 @@ export async function authorizePreviewHolder({
   return {
     allowed: true,
     driveId: env.driveId,
-    wakeSubject: { driveId: env.driveId, ownerId: payer.payerId },
+    wakeSubject: { driveId: env.driveId, ownerId: payer.payerId, envId: env.id },
     sandboxId: env.spriteTornDownAt === null ? env.sandboxId : null,
   };
 }

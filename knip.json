@@ -23,7 +23,9 @@
         "src/app/**/layout.tsx",
         "src/app/**/route.ts",
         "src/lib/agent-auth/auth-md.ts",
-        "src/lib/agent-auth/pow/pow.worker.ts"
+        "src/lib/agent-auth/pow/pow.worker.ts",
+        "scripts/*.{ts,mjs}",
+        "src/imago/retained-adapters/retained.source.css"
       ],
       "project": [
         "src/**/*.{ts,tsx}",
@@ -44,13 +46,15 @@
         "src/lib/auth/platform-storage/web-storage.ts",
         "src/test/next-server-stub.ts",
         "src/__fixtures__/eslint-unbounded-findmany/**",
-        "src/components/ai/ui/web-preview.tsx"
+        "src/components/ai/ui/web-preview.tsx",
+        "public/pdf.worker.min.mjs"
       ],
       "ignoreDependencies": [
         "eslint-config-next",
         "eslint",
         "@next/eslint-plugin-next",
         "eslint-plugin-react-hooks",
+        "eslint-plugin-better-tailwindcss",
         "postcss",
         "tailwindcss",
         "tw-animate-css",
@@ -67,47 +71,6 @@
       ],
       "ignore": [
         "src/components/ui/**"
-      ]
-    },
-    "apps/imago": {
-      "ignoreDependencies": [
-        "eslint-config-next",
-        "eslint",
-        "@next/eslint-plugin-next",
-        "eslint-plugin-react-hooks",
-        "eslint-plugin-better-tailwindcss",
-        "tailwindcss",
-        "@ai-sdk/react",
-        "ai",
-        "@dnd-kit/core",
-        "@dnd-kit/sortable",
-        "@dnd-kit/utilities",
-        "@pagespace/db",
-        "@pagespace/editor",
-        "@pagespace/lib",
-        "@tiptap/core",
-        "@tiptap/extension-highlight",
-        "@tiptap/extension-list",
-        "@tiptap/extension-table",
-        "@tiptap/extension-text-align",
-        "@tiptap/extension-text-style",
-        "@tiptap/extensions",
-        "@tiptap/pm",
-        "@tiptap/react",
-        "@tiptap/starter-kit",
-        "lucide-react",
-        "socket.io-client",
-        "streamdown",
-        "swr"
-      ],
-      "entry": [
-        "src/app/**/{page,layout,route}.tsx",
-        "scripts/*.{ts,mjs}",
-        "src/retained-adapters/retained.source.css",
-        "src/retained/styles/tiptap.css"
-      ],
-      "ignore": [
-        "public/pdf.worker.min.mjs"
       ]
     },
     "apps/realtime": {
@@ -491,6 +454,7 @@
         "src/integrations/saga/create-configured-executor.ts",
         "src/integrations/saga/execute-tool.ts",
         "src/integrations/types.ts",
+        "src/links/page-address.ts",
         "src/links/page-url-parser.ts",
         "src/logging/ai-usage-purge.ts",
         "src/logging/logger-browser.ts",
@@ -796,11 +760,11 @@
   "ignoreExportsUsedInFile": true,
   "includeEntryExports": false,
   "ignoreIssues": {
-    "apps/imago/src/retained/**": [
+    "apps/web/src/imago/retained/**": [
       "exports",
       "types"
     ],
-    "apps/imago/src/retained-adapters/{ui-contracts,tool-metadata}.ts": [
+    "apps/web/src/imago/retained-adapters/{ui-contracts,tool-metadata}.ts": [
       "exports",
       "types"
     ]

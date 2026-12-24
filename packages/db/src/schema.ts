@@ -51,6 +51,7 @@ export * from './schema/published-pages';
 export * from './schema/credits';
 export * from './schema/wallets';
 export * from './schema/commands';
+export * from './schema/callable-tools';
 export * from './schema/content-tags';
 export * from './schema/ai-compaction';
 export * from './schema/custom-domains';
@@ -136,6 +137,7 @@ import * as publishedPages from './schema/published-pages';
 import * as credits from './schema/credits';
 import * as walletsSchema from './schema/wallets';
 import * as commands from './schema/commands';
+import * as callableToolsSchema from './schema/callable-tools';
 import * as contentTags from './schema/content-tags';
 import * as aiCompaction from './schema/ai-compaction';
 import * as customDomains from './schema/custom-domains';
@@ -222,6 +224,7 @@ export const schema = {
   ...credits,
   ...walletsSchema,
   ...commands,
+  ...callableToolsSchema,
   ...contentTags,
   ...aiCompaction,
   ...customDomains,

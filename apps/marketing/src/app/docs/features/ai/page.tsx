@@ -16,7 +16,7 @@ AI in PageSpace isn't bolted on — it's a behaviour the whole product shares. A
 ## What you can do
 
 - @mention an AI Chat page from a document, channel, sheet cell, or another AI Chat to pull that agent into the thread.
-- Use the **global assistant** in the right-hand sidebar to work across every drive you can see.
+- Ask **Imago**, the built-in assistant beside every page, to work across every drive you can see.
 - Ask one agent to consult another by name — the called agent runs under its own prompt and tools, then returns a single response.
 - Pick your model in **Settings > AI** from one catalogue spanning every vendor — your account-level pick sets the default, and any individual AI Chat page can override it.
 - Restrict any agent to a specific toolset by editing its AI Chat page's allow-list.
