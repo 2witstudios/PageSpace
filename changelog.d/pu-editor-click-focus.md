@@ -1,0 +1,1 @@
+- **Your cursor lands where you clicked to edit.** On a task list, Show description and Editor view now put the cursor in the text, unless you have already moved to another field. And if you click into a document while it is still checking whether you can edit, your cursor stays there once it can be edited.

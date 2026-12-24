@@ -75,6 +75,7 @@ import { cn } from '@/lib/utils';
 import { TaskKanbanView } from './TaskKanbanView';
 import { TaskListDescriptionContent } from './TaskListDescription';
 import { TaskListHeader } from './TaskListHeader';
+import { useDescriptionFocus } from './use-description-focus';
 import { selfTaskKey } from './useSelfTask';
 import Toolbar from '@/components/editors/Toolbar';
 import { TASK_TABLE_COLUMN_COUNT } from './table-columns';
@@ -466,6 +467,7 @@ function TaskListView({ page }: TaskListViewProps) {
   const setViewMode = useLayoutStore((state) => state.setTaskListViewMode);
   // Description is always collapsed on load; the user expands it via the header toggle.
   const [descriptionOpen, setDescriptionOpen] = useState(false);
+  const descriptionFocus = useDescriptionFocus({ viewMode, setViewMode, descriptionOpen, setDescriptionOpen });
   const [editorInstance, setEditorInstance] = useState<Editor | null>(null);
   const hasLoadedRef = useRef(false);
 
@@ -1126,7 +1128,7 @@ function TaskListView({ page }: TaskListViewProps) {
         <TaskListHeader
           pageId={page.id}
           viewMode="editor"
-          onViewModeChange={setViewMode}
+          onViewModeChange={descriptionFocus.onViewModeChange}
           canEdit={canEdit}
         />
         {canEdit && <Toolbar editor={editorInstance} contentMode="html" />}
@@ -1135,6 +1137,7 @@ function TaskListView({ page }: TaskListViewProps) {
           canEdit={canEdit}
           className="flex-1 overflow-auto px-4 py-3"
           onEditorChange={setEditorInstance}
+          focusFrom={descriptionFocus.focusFrom}
         />
         <TaskListFooterStats data={data} className="shrink-0" />
       </div>
@@ -1167,9 +1170,9 @@ function TaskListView({ page }: TaskListViewProps) {
       <TaskListHeader
         pageId={page.id}
         viewMode={viewMode}
-        onViewModeChange={setViewMode}
+        onViewModeChange={descriptionFocus.onViewModeChange}
         descriptionOpen={descriptionOpen}
-        onDescriptionToggle={() => setDescriptionOpen(prev => !prev)}
+        onDescriptionToggle={descriptionFocus.onDescriptionToggle}
         canEdit={canEdit}
       />
       {descriptionOpen && (
@@ -1177,6 +1180,7 @@ function TaskListView({ page }: TaskListViewProps) {
           pageId={page.id}
           canEdit={canEdit}
           className="h-[40%] shrink-0 overflow-auto px-4 py-3 border-b"
+          focusFrom={descriptionFocus.focusFrom}
         />
       )}
       {/* Narrow Toolbar — one row. Filter tabs and list-management actions move
