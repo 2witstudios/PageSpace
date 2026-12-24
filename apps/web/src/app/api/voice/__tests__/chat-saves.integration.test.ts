@@ -33,6 +33,7 @@ import { buildPageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { selectAssistantTools } from '@/lib/ai/chat-pipeline/assistant-surface';
 import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
 import { voiceToolDispatchDeps } from '@/lib/ai/realtime/voice-runtime-deps';
+import { pageReadTools } from '@/lib/ai/tools/page-read-tools';
 import { filterToolsForSandboxEnablement } from '@/lib/ai/core/tool-filtering';
 import { CLIENT_SECRETS_URL, REALTIME_CALLS_URL } from '@/lib/ai/realtime/session';
 // The realtime server's own side of a call: the app has no other tie to it.
@@ -349,6 +350,10 @@ describe('writing down what the person says', () => {
       await call.hangUp();
     }
     expect((await sources(conversationId)).map(({ source }) => source)).toEqual(['voice_unheard', 'voice_unheard']);
+    // Nor does a model that reads the chat with a tool get an empty reply in its place.
+    const read = await pageReadTools.read_conversation.execute!(
+      { title: 'Chat', pageId: agentId, conversationId }, { toolCallId: 'read', messages: [], experimental_context: { userId: owner.id, accessActor: credentialActor(owner.id, null) } });
+    expect(read).toMatchObject({ success: false, error: expect.stringContaining('no messages') });
     expect(calls[1].attached.seed).toEqual([]);
   });
 });

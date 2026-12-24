@@ -1,0 +1,3 @@
+- **Side questions (`/btw`)** that are refused or don't get through come back to the message field, so you can ask again.
+- **Task descriptions in Imago**: a save that finishes late no longer drops newer text kept for you.
+- **Drive list**: a list that loads after another try failed is shown without the error.

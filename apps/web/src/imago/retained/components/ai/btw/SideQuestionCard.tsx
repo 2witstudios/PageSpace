@@ -32,13 +32,15 @@ export function SideQuestionCard({
           <SpendFallbackNotice data={state.spendFallback} />
         </div>
       )}
-      {state.refusal ? (
-        <ChatErrorBanner cause={state.refusal} className="mt-2 mb-0" />
-      ) : (
-        <div className="mt-2 whitespace-pre-wrap" role="status" aria-live="polite" aria-busy={state.loading}>
-          {state.error ? <span className="text-destructive">{state.error}</span> : state.text || 'Thinking…'}
-        </div>
-      )}
+      <div className="mt-2" role="status" aria-live="polite" aria-busy={state.loading}>
+        {state.refusal ? (
+          <ChatErrorBanner cause={state.refusal} className="mb-0" />
+        ) : (
+          <div className="whitespace-pre-wrap">
+            {state.error ? <span className="text-destructive">{state.error}</span> : state.text || 'Thinking…'}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

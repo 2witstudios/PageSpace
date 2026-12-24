@@ -27,6 +27,7 @@ import {
   extractUsage,
   RESPONSE_CREATE,
   trackUnfinishedTranscripts,
+  CALL_HANDOVER_LEAD_MS,
   buildTranscriptionUpdate,
   extractErrorCodeFor,
   extractTranscriptionUsage,
@@ -45,6 +46,7 @@ import type { RealtimeCallSession } from './realtime-call-session';
 import type { VoiceBridgeClient } from './voice-bridge-client';
 import type { CallMeter, MeterStopReason } from './call-metering';
 import { hangUpCall } from './call-hangup';
+import { REALTIME_MAX_SESSION_SECONDS } from '@pagespace/lib/billing/credit-pricing';
 import { CALL_TRANSCRIPTION_MODEL } from '@pagespace/lib/monitoring/voice-pricing';
 import { createTurnOrder, type FillTurn } from './turn-order';
 
@@ -66,6 +68,9 @@ export const TRANSCRIPT_WAIT_MS = 20_000;
 
 /** How long an ending call waits for the last words said, while the provider can still send them. */
 export const LAST_WORDS_WAIT_MS = 2_000;
+
+/** From here on, a call that closes was most likely replaced by the browser's next one. */
+export const HANDOVER_FROM_MS = REALTIME_MAX_SESSION_SECONDS * 1000 - CALL_HANDOVER_LEAD_MS;
 
 /**
  * Events that mean a human is still in the room.
@@ -114,6 +119,7 @@ export type VoiceCallRuntimeOptions = {
   /** Injected so tests need no real timers. */
   readonly setTimeoutFn?: typeof setTimeout;
   readonly clearTimeoutFn?: typeof clearTimeout;
+  readonly nowFn?: () => number;
 };
 
 export type VoiceCallRuntime = {
@@ -136,6 +142,8 @@ export const startVoiceCallRuntime = (
   const hangUp = options.hangUp ?? hangUpCall;
   const setTimeoutFn = options.setTimeoutFn ?? setTimeout;
   const clearTimeoutFn = options.clearTimeoutFn ?? clearTimeout;
+  const nowFn = options.nowFn ?? Date.now;
+  const startedAt = nowFn();
   const { callId, userId, conversationId } = session;
 
   let stopping: Promise<void> | undefined;
@@ -383,8 +391,8 @@ export const startVoiceCallRuntime = (
   /** Whether the provider writes down what the person says: asked for at the start of a call that has a chat. */
   let transcription: 'asked' | 'on' | 'refused' = 'refused';
   const turns = new Map<string, Turn>();
-  /** The person has started to speak and the provider has not yet taken it as a turn. */
-  let speaking = false;
+  /** What the person has started to say and the provider has not yet taken as a turn, by its item. */
+  let speaking: { readonly itemId: string | undefined } | null = null;
 
   const turnOf = (role: Role, itemId: string | undefined): Turn => {
     const key = `${role}:${itemId ?? ''}`;
@@ -441,10 +449,10 @@ export const startVoiceCallRuntime = (
       }
     }
 
-    if (type === 'input_audio_buffer.speech_started') speaking = true;
+    if (type === 'input_audio_buffer.speech_started') speaking = { itemId };
     if (type === 'input_audio_buffer.committed') {
       const turn = turnOf('user', itemId);
-      speaking = false;
+      speaking = null;
       if (transcription === 'refused') abandonTurn(turn);
       return;
     }
@@ -456,6 +464,8 @@ export const startVoiceCallRuntime = (
       if (type === 'response.done') abandonTurnsOf('assistant');
       return;
     }
+    // Its words are here, so it was taken, whether or not that event arrived.
+    if (spoken.role === 'user' && speaking?.itemId === itemId) speaking = null;
     const turn = turnOf(spoken.role, itemId);
     if (spoken.phase === 'failed') abandonTurn(turn);
     else if (spoken.phase === 'finished') {
@@ -548,8 +558,9 @@ export const startVoiceCallRuntime = (
       unsubscribe();
       // The turns the call ended in the middle of, as far as they got.
       for (const turn of [...turns.values()]) if (!turn.done) abandonTurn(turn);
-      // Cut off by a limit in the middle of speaking. Someone who hangs up ended it themselves.
-      if (speaking && reason !== 'call_ended') order.take()(unheard());
+      // Cut off in the middle of speaking, by a limit or by the next call taking over just before one. Someone who hangs
+      // up ended it themselves.
+      if (speaking && (reason !== 'call_ended' || nowFn() - startedAt >= HANDOVER_FROM_MS)) order.take()(unheard());
       // Metering settles BEFORE the call is torn down: the final window is
       // usually the most expensive part of the call, and a teardown that raced
       // it would drop it.

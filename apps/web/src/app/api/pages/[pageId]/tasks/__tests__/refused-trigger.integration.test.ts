@@ -94,7 +94,8 @@ describe('a task saved with a trigger that is refused', () => {
 
     expect(response.status).toBe(400);
     // A version's content goes to file storage, which the transaction does not undo.
-    expect(createPageVersion).not.toHaveBeenCalled();
+    // The count alone: printing what it was called with would print the whole transaction.
+    expect(vi.mocked(createPageVersion).mock.calls.length).toBe(0);
     expect(await response.json()).toEqual({ error: REASON });
     expect(await stored(task.id)).toEqual({ title: 'Before', priority: 'medium' });
     expect(await triggersOf(task.id)).toEqual([]);

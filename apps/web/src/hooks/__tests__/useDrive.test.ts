@@ -192,6 +192,17 @@ describe('useDriveStore', () => {
       expect(status()).toEqual({ isLoading: false, loadFailed: false });
     });
 
+    it('given an older load that is answered after a newer one failed, should show its list, not a failure', async () => {
+      const endLoad = held();
+      const older = useDriveStore.getState().fetchDrives(true, true);
+      mockFetchWithAuth.mockResolvedValueOnce({ ok: false });
+      await useDriveStore.getState().fetchDrives(true, true);
+      expect(status()).toEqual({ isLoading: false, loadFailed: true });
+      endLoad(answer([]));
+      await older;
+      expect(status()).toEqual({ isLoading: false, loadFailed: false });
+    });
+
     it('given a load that fails after a later refresh was answered, should not call the list failed', async () => {
       const endLoad = held();
       const load = useDriveStore.getState().fetchDrives(true, true);

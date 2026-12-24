@@ -8,7 +8,7 @@
  * states, and read-only gating.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { AgentInfo } from '@/types/agent';
 import { useAskUserAnswerContext } from '@/components/ai/shared/chat/ask-user/AskUserAnswerContext';
 
@@ -373,7 +373,17 @@ describe('AssistantSessionChat, on who pays', () => {
     send(false);
     fireEvent.change(screen.getByTestId('chat-input'), { target: { value: '/btw why?' } });
     fireEvent.click(screen.getByTestId('chat-side-question'));
-    expect(askSideQuestion).toHaveBeenLastCalledWith('why?', { routeType: 'drive', driveId: 'drive-from-pathname' });
+    expect(askSideQuestion).toHaveBeenLastCalledWith('why?', { routeType: 'drive', driveId: 'drive-from-pathname' }, expect.any(Function));
+
+    // Refused: it comes back to the field, unless something else was typed there since.
+    const field = screen.getByTestId('chat-input') as HTMLInputElement;
+    const giveBack = askSideQuestion.mock.lastCall?.[2] as () => void;
+    expect(field.value).toBe('');
+    act(() => giveBack());
+    expect(field.value).toBe('/btw why?');
+    fireEvent.change(field, { target: { value: 'something else' } });
+    act(() => giveBack());
+    expect(field.value).toBe('something else');
   });
 
   it('should name the source and send once it is, with no drive as well', async () => {

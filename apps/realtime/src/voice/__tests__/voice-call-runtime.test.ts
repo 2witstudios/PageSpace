@@ -12,7 +12,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
   },
 }));
 
-import { LAST_WORDS_WAIT_MS, startVoiceCallRuntime, TRANSCRIPT_WAIT_MS } from '../voice-call-runtime';
+import { HANDOVER_FROM_MS, LAST_WORDS_WAIT_MS, startVoiceCallRuntime, TRANSCRIPT_WAIT_MS } from '../voice-call-runtime';
 import type { RealtimeCallSession } from '../realtime-call-session';
 import type { VoiceBridgeClient } from '../voice-bridge-client';
 import { startCallMeter, type CallMeter, type CallMeterOptions } from '../call-metering';
@@ -994,14 +994,27 @@ describe('startVoiceCallRuntime — writing down what the person says', () => {
   });
 
   it.each([
-    ['a limit cuts someone off while they speak, should note it', 'duration_cap', ['not written down']],
-    ['someone hangs up while speaking, should note nothing', 'call_ended', []],
-  ] as const)('given %s', async (_label, reason, saved) => {
+    ['a limit cuts someone off while they speak, should note it', 'duration_cap', 0, ['not written down']],
+    ['the next call takes over just before the limit while they speak, should note it', 'call_ended', HANDOVER_FROM_MS, ['not written down']],
+    ['someone hangs up while speaking, should note nothing', 'call_ended', HANDOVER_FROM_MS - 1, []],
+  ] as const)('given %s', async (_label, reason, after, saved) => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
     const call = spokenCall();
     call.accept();
     call.event('input_audio_buffer.speech_started', { item_id: 'u1' });
+    now.mockReturnValue(1_000 + after);
     await call.runtime.stop(reason);
+    now.mockRestore();
     expect(call.saved).toEqual(saved);
+  });
+
+  it('given words that arrive although the event that takes them was lost, should not note them as lost too', async () => {
+    const call = spokenCall();
+    call.accept();
+    call.event('input_audio_buffer.speech_started', { item_id: 'u1' });
+    call.heard('u1', 'Hi.');
+    await call.runtime.stop('duration_cap');
+    expect(call.saved).toEqual(['user: Hi.']);
   });
 
   it('given the last words do not come, should wait only so long', async () => {

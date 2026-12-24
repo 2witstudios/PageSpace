@@ -535,7 +535,7 @@ const SidebarChatTab: React.FC = () => {
     const question = parseSideQuestionInput(input);
     if (!question || !currentConversationId) return;
     setInput('');
-    void sideQuestion.ask(question, selectedAgent ? undefined : buildFreshContextRef());
+    void sideQuestion.ask(question, selectedAgent ? undefined : buildFreshContextRef(), () => setInput((current) => (current === '' ? input : current)));
   }, [input, currentConversationId, sideQuestion, selectedAgent, buildFreshContextRef]);
   // Who pays is named for the drive a message sent from here would count, which only the server knows.
   const assistantDrive = useAssistantSpendDrive(selectedAgent ? null : buildFreshContextRef(), useSocketStore((state) => state.socket));

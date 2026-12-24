@@ -18,13 +18,14 @@
  * Pure: no I/O, no clock, no randomness, no module-level mutable state. The
  * caller owns the timer; this module only says how long it should be.
  */
+import { CALL_HANDOVER_LEAD_MS } from '@pagespace/lib/realtime/voice-events';
 
 /**
  * Headroom before the cap. It covers a whole handshake — mint, relay to OpenAI,
  * the internal attach — whose own upstream timeout is 15s, plus the moment of
  * swapping which stream feeds the speaker.
  */
-export const CHAIN_LEAD_MS = 20_000;
+export const CHAIN_LEAD_MS = CALL_HANDOVER_LEAD_MS;
 
 /**
  * A floor on how often calls may be churned. Below this, chaining costs more
