@@ -86,9 +86,33 @@ describe.each(COPIES)('a side question the server refused, in %s', (_name, useSi
     await waitFor(() => expect(spending.choose).toHaveBeenCalledWith('w-me'));
   });
 
+  it.each([
+    ['refused', async () => new Response('{}', { status: 402 }), 1],
+    ['cut off before it got through', async () => { throw new TypeError('offline'); }, 1],
+    ['answered', async () => answer({}), 0],
+  ] as const)('gives a question that was %s back to be asked again: %#', async (_label, respond, times) => {
+    fetchMock.mockImplementation(respond);
+    const giveBack = vi.fn();
+    const { result } = renderHook(() => useSideQuestion('conv-1'));
+    await act(async () => { await result.current.ask('Why?', undefined, giveBack); });
+    expect(giveBack).toHaveBeenCalledTimes(times);
+  });
+
+  it('gives nothing back once the card was dismissed or the chat was left', async () => {
+    let refuse = (_: Response) => {};
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { refuse = resolve; }));
+    const giveBack = vi.fn();
+    const { result } = renderHook(() => useSideQuestion('conv-1'));
+    let asked = Promise.resolve();
+    act(() => { asked = result.current.ask('Why?', undefined, giveBack); });
+    act(() => result.current.dismiss());
+    await act(async () => { refuse(new Response('{}', { status: 402 })); await asked; });
+    expect(giveBack).not.toHaveBeenCalled();
+  });
+
   it('says that the person has reached their daily limit', async () => {
     await askAndShow(429, { error: 'daily_cap_exceeded', message: "You've reached your daily AI usage limit. Try again tomorrow." });
-    expect(screen.getByText("You've reached your daily AI usage limit. Try again tomorrow.")).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain("You've reached your daily AI usage limit. Try again tomorrow.");
   });
 
   it.each([[500, { error: 'secret detail' }], [502, '<html>bad gateway</html>']])('says only that it failed for a %i it cannot explain', async (status, body) => {

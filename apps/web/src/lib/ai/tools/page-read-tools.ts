@@ -3,11 +3,11 @@ import { describeToolsBackedByPage } from '@pagespace/lib/callable-tools/callabl
 import { z } from 'zod';
 import { db } from '@pagespace/db/db'
 import { decryptField } from '@pagespace/lib/encryption/field-crypto'
-import { eq, and, ne, asc, isNotNull, count, max, min, inArray } from '@pagespace/db/operators'
+import { eq, and, ne, asc, isNotNull, isNull, or, count, max, min, inArray } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 // Aliased: `conversations` and `messages` are both used as local variable
 // names inside the tools below.
-import { conversations as conversationsTable, messages } from '@pagespace/db/schema/conversations'
+import { conversations as conversationsTable, messages, MESSAGE_SOURCE_VOICE_UNHEARD } from '@pagespace/db/schema/conversations'
 import { taskItems, taskLists, taskStatusConfigs, DEFAULT_TASK_STATUSES } from '@pagespace/db/schema/tasks'
 import { channelMessages } from '@pagespace/db/schema/chat';
 import { buildTree } from '@pagespace/lib/content/tree-utils';
@@ -1805,7 +1805,9 @@ export const pageReadTools = {
             eq(conversationsTable.type, 'page'),
             eq(conversationsTable.contextId, pageId),
             eq(messages.isActive, true),
-            ne(messages.status, 'streaming')
+            ne(messages.status, 'streaming'),
+            // A line for the reader that holds nobody's words.
+            or(isNull(messages.source), ne(messages.source, MESSAGE_SOURCE_VOICE_UNHEARD))
           ))
           .orderBy(asc(messages.createdAt), asc(messages.id));
 

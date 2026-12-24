@@ -12,7 +12,7 @@ import { collabExtensions } from '@pagespace/editor/collab-schema';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSWRConfig } from 'swr';
 import { useWriterGuard } from '@/lib/auth/writer';
-import { dropKeptText, isWrittenOver, keepText, peekKeptText, takeKeptText } from '@/lib/documents/kept-text';
+import { isWrittenOver, keepText, keptTextBefore, peekKeptText, takeKeptText } from '@/lib/documents/kept-text';
 import { offerKeptText } from '@/lib/documents/offer-kept-text';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { savePageContent } from '../task-api/task-api';
@@ -38,8 +38,9 @@ function DescriptionEditor({ pageId, initial }: DescriptionEditorProps): ReactNo
     () =>
       createContentSaver({
         send: async (html) => {
+          const dropKeptText = keptTextBefore(pageId);
           await savePageContent(client, pageId, html);
-          dropKeptText(pageId);
+          dropKeptText(html);
           await mutate(['imago:page-content', pageId], html, { revalidate: false });
         },
         initial: initiallyStored,

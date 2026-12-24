@@ -544,7 +544,7 @@ const SidebarChatTab: React.FC = () => {
     const question = parseSideQuestionInput(input);
     if (!question || !currentConversationId) return;
     setInput('');
-    void sideQuestion.ask(question, selectedAgent ? undefined : buildFreshContextRef());
+    void sideQuestion.ask(question, selectedAgent ? undefined : buildFreshContextRef(), () => setInput((current) => (current === '' ? input : current)));
   }, [input, currentConversationId, sideQuestion, selectedAgent, buildFreshContextRef]);
 
   // ============================================

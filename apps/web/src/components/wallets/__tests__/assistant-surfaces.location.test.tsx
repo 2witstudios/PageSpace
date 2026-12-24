@@ -3,7 +3,7 @@
  * not for the drive in the address, and name nothing until it has answered.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 const seen = vi.hoisted(() => ({ surface: vi.fn(), strip: vi.fn(), asked: vi.fn(), ask: vi.fn(), location: { driveId: null as string | null, isResolving: false } as import('@/hooks/useAssistantSpendDrive').AssistantSpendDrive }));
 vi.mock('@/hooks/useAssistantSpendDrive', () => ({ useAssistantSpendDrive: (place: unknown) => { seen.asked(place); return seen.location; } }));
@@ -47,6 +47,11 @@ describe.each([['the sidebar', SidebarChatTab], ['the dashboard', GlobalAssistan
     render(<Surface />);
     fireEvent.change(screen.getByTestId('input'), { target: { value: '/btw why?' } });
     fireEvent.click(screen.getByTestId('btw'));
-    expect(seen.ask).toHaveBeenCalledWith('why?', expect.objectContaining({ routeType: 'drive', driveId: 'd-address' }));
+    expect(seen.ask).toHaveBeenCalledWith('why?', expect.objectContaining({ routeType: 'drive', driveId: 'd-address' }), expect.any(Function));
+
+    // Refused: it is in the field again.
+    expect(screen.getByTestId<HTMLInputElement>('input').value).toBe('');
+    act(() => (seen.ask.mock.lastCall?.[2] as () => void)());
+    expect(screen.getByTestId<HTMLInputElement>('input').value).toBe('/btw why?');
   });
 });

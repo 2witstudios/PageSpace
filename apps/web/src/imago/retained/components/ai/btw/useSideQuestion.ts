@@ -89,8 +89,11 @@ export function useSideQuestion(conversationId: string) {
     setState(null);
   }, []);
 
-  /** `contextRef`: in a global chat, where the person asks it. As for a typed message, that decides who pays. */
-  const ask = useCallback(async (question: string, contextRef?: ContextRef) => {
+  /**
+   * `contextRef`: in a global chat, where the person asks it. As for a typed message, that decides who pays.
+   * `onNotAnswered`: it was refused or did not get through, so the person may want to ask it again.
+   */
+  const ask = useCallback(async (question: string, contextRef?: ContextRef, onNotAnswered?: () => void) => {
     dismiss();
     const request = createSideQuestionRequest(conversationId, question, contextRef);
     controller.current = request.controller;
@@ -99,6 +102,7 @@ export function useSideQuestion(conversationId: string) {
     // queued decoder chunk or completion from the first must not append into
     // (or clear the loading state of) the replacement card.
     const isCurrent = () => controller.current === request.controller;
+    let isAnswering = false;
     setState({ requestId: request.requestId, question, text: '', loading: true, error: null, refusal: null, spendFallback: null });
     try {
       // fetchWithAuth (not raw fetch) so the session CSRF token is injected —
@@ -115,6 +119,7 @@ export function useSideQuestion(conversationId: string) {
         throw new Error('Side question failed', refusal.code === 'unknown' ? undefined : { cause: refusal });
       }
       if (!response.body) throw new Error('Side question failed');
+      isAnswering = true;
       const spendFallback = response.headers ? readSpendFallbackHeaders(response.headers) : null;
       if (spendFallback) {
         setState((current) => (current && current.requestId === request.requestId ? { ...current, spendFallback } : current));
@@ -133,6 +138,7 @@ export function useSideQuestion(conversationId: string) {
       setState((current) => (current && current.requestId === request.requestId ? { ...current, text: current.text + tail, loading: false } : current));
     } catch (error) {
       if (request.controller.signal.aborted || !isCurrent()) return;
+      if (!isAnswering) onNotAnswered?.();
       setState((current) =>
         current && current.requestId === request.requestId
           ? { ...current, loading: false, error: error instanceof Error ? error.message : 'Side question failed', refusal: error instanceof Error && isAIErrorCause(error.cause) ? error.cause : null }

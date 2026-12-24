@@ -153,7 +153,7 @@ export function SessionChatView({
     const question = parseSideQuestionInput(input) ?? '';
     if (!question) return;
     setInput('');
-    void sideQuestion.ask(question, contextRef);
+    void sideQuestion.ask(question, contextRef, () => setInput((current) => (current === '' ? input : current)));
   }, [input, sideQuestion, contextRef]);
 
   // Queue-send (issue #2676): the composer enqueues during a stream; the

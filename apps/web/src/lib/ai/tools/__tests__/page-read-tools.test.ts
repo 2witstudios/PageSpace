@@ -57,6 +57,7 @@ vi.mock('@pagespace/db/operators', () => ({
   desc: vi.fn(),
   isNull: vi.fn(),
   isNotNull: vi.fn(),
+  or: vi.fn(),
   inArray: vi.fn(),
   notInArray: vi.fn(),
   sql: vi.fn(),
@@ -65,6 +66,7 @@ vi.mock('@pagespace/db/operators', () => ({
   min: vi.fn(),
 }));
 vi.mock('@pagespace/db/schema/conversations', () => ({
+  MESSAGE_SOURCE_VOICE_UNHEARD: 'voice_unheard',
   conversations: { id: 'id', type: 'type', contextId: 'contextId' },
   messages: {
     id: 'id',

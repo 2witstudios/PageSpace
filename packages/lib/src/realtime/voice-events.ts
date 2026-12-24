@@ -22,6 +22,9 @@
 
 import type { RealtimeUsage } from '../monitoring/voice-pricing';
 
+/** How long before a call's time limit the browser starts the next one, which then replaces it. */
+export const CALL_HANDOVER_LEAD_MS = 20_000;
+
 export type FunctionCall = {
   readonly callId: string;
   readonly name: string;

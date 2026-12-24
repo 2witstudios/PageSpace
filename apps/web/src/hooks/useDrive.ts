@@ -80,7 +80,7 @@ export const useDriveStore = create<DriveState>()(
         try {
           const drives = wanted(await readDrives(withTrash), get().withTrash);
           if (!sameSession()) return;
-          if (isNewest(read)) set({ drives, lastFetched: now });
+          if (isNewest(read)) set({ drives, lastFetched: now, loadFailed: false });
           if (load === loads) set({ isLoading: false });
         } catch (error) {
           console.error(error);

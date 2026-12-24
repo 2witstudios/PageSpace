@@ -5,7 +5,7 @@ import { assert } from 'riteway/vitest';
 import type { Editor } from '@tiptap/core';
 import { LAST_USER_KEY } from '@/lib/auth/clear-user-stores';
 import { toast } from 'sonner';
-import { dropKeptText } from '@/lib/documents/kept-text';
+import { dropKeptText, keepText, peekKeptText } from '@/lib/documents/kept-text';
 import { SOMEONE_ELSE_SIGNED_IN } from '@/lib/documents/conflict-resolution';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
@@ -769,6 +769,38 @@ describe('TaskObject: the description', () => {
       actual: { whileAway, shown, saved: (again.web.writes()[0]?.body as { content: string }).content.includes('from Ada') },
       expected: { whileAway: 0, shown: 'Hello team, from Ada', saved: true },
     });
+  });
+
+  test('newer text kept while its own save was still out', async () => {
+    let answer = (_: Response) => {};
+    const { web, detail } = await openTask(server({ 'PATCH /api/pages/page-p': () => new Promise<Response>((resolve) => { answer = resolve; }) }));
+    await settle(() => {
+      if (descriptionOf(detail)?.getAttribute('contenteditable') !== 'true') throw new Error('not editable');
+    });
+    const description = descriptionOf(detail) as HTMLElement & { editor?: Editor };
+    act(() => {
+      description.editor?.commands.setContent('<p>First</p>', { emitUpdate: true });
+    });
+    act(() => {
+      description.dispatchEvent(new FocusEvent('blur'));
+    });
+    await settle(() => {
+      if (web.writes().length === 0) throw new Error('not sent');
+    });
+    unmountAll();
+    // A second opening closed with text it could not save, before the first one's save was answered.
+    keepText('page-p', { text: '<p>Second</p>', mayWrite: () => true, base: '<p>First</p>' });
+    await act(async () => {
+      answer(Response.json({ id: 'page-p' }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    assert({
+      given: 'an older save that is answered after newer text was kept',
+      should: 'leave the newer text kept',
+      actual: peekKeptText('page-p')?.text,
+      expected: '<p>Second</p>',
+    });
+    dropKeptText('page-p');
   });
 
   test('its text kept, and the page changed since', async () => {
