@@ -791,11 +791,10 @@ export const productionListReachableEnvironments: ListReachableEnvironments = as
 /**
  * The conversation's OWN sandbox as a resolved target (leaf C).
  *
- * Exported because the tools that are NOT addressed — the git/gh toolkit and
- * `copy_content`, which are deliberately fixed to the conversation's own
- * sandbox — share `buildRealSandboxRunDeps`, and `acquireSandbox` refuses
- * without a target. They say so explicitly here rather than relying on a
- * fallback: the whole point of leaf C is that no layer has one.
+ * Exported because callers that are NOT addressed share
+ * `buildRealSandboxRunDeps`, and `acquireSandbox` refuses without a target.
+ * They say so explicitly here rather than relying on a fallback: the whole
+ * point of leaf C is that no layer has one.
  */
 export function ownSandboxTarget(ctx: { conversationId: string; driveId?: string; sessionEnvironment?: SessionEnvironment }): SandboxEnvironmentTarget {
   return { id: ctx.conversationId, kind: 'conversation', label: ownSandboxLabel(ctx), driveId: ctx.driveId ?? null };

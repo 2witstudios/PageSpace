@@ -451,7 +451,8 @@ function buildSandboxInstructions(availableTools?: string[]): string {
     // an agent concluding "I can't work with that upload" (and writing that
     // into its memory) when copy_content would have put the file itself here.
     has('copy_content')
-      ? '• Drive files: copy_content copies an uploaded FILE page (PDF, image, archive, …) into /workspace as the REAL FILE — its original bytes, not its extracted text — so you can work on it with tools (pdfimages, tesseract, python). To put a sandbox file into the drive as a real file, copy it with to.kind "new_file_page" (a parentId and a title with its extension).'
+      ? '• Drive files: copy_content copies an uploaded FILE page (PDF, image, archive, …) into /workspace as the REAL FILE — its original bytes, not its extracted text — so you can work on it with tools (pdfimages, tesseract, python). To put a sandbox file into the drive as a real file, copy it with to.kind "new_file_page" (a parentId and a title with its extension).' +
+        (has(LIST_ENVIRONMENTS_TOOL_NAME) ? ' A file on another machine: put its environmentId on the file side.' : '')
       : null,
     hasBash ? '• Each tool call is a fresh process — cd does NOT persist between calls (the filesystem persists, the shell does not).' : null,
     hasBash && hasAnyGitFamily

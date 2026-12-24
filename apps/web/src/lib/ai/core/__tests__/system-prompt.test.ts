@@ -502,6 +502,12 @@ describe('buildSystemPrompt — sandbox guidance', () => {
     expect(result).toContain('new_file_page');
   });
 
+  it('given copy_content, should say a file side can name another machine only beside list_environments', () => {
+    const line = 'put its environmentId on the file side';
+    expect(buildSystemPrompt(false, undefined, true, ['bash', 'copy_content', 'list_environments'])).toContain(line);
+    expect(buildSystemPrompt(false, undefined, true, ['bash', 'copy_content'])).not.toContain(line);
+  });
+
   it('given sandbox tools WITHOUT copy_content, should not name it', () => {
     const result = buildSystemPrompt(false, undefined, true, ['bash']);
     expect(result).not.toContain('copy_content copies');
