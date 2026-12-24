@@ -109,9 +109,18 @@ export const users = pgTable('users', {
    * on self-hosted upgrades (docker-compose runs `db:migrate` and nothing else)
    * and could race accounts created while it walked the table.
    *
-   * Read it through `hasCompletedOnboarding`, never as a bare null check.
+   * Read it through `getOnboardingState`, never as a bare null check.
    */
   onboardingCompletedAt: timestamp('onboardingCompletedAt', { mode: 'date' }),
+  /**
+   * The conversation with the person's own Imago that is their first one: "started",
+   * where `onboardingCompletedAt` is "finished or skipped". NULL = not started.
+   *
+   * A SOFT link with no foreign key: `conversations` already references `users`, and a
+   * stale id is harmless because it is always re-checked against a live conversation of
+   * theirs. Read and write it through packages/lib/src/onboarding/onboarding-state.ts.
+   */
+  onboardingConversationId: text('onboardingConversationId'),
   /**
    * When the person dismissed the one-time "PageSpace has a new look" card shown
    * after the switch to Imago (IMX-1.8). NULL = not dismissed. People who finish

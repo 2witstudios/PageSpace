@@ -36,6 +36,7 @@
 
 import { SANDBOX_TOOL_NAMES, hasSandboxComputeTools } from './tool-filtering';
 import { CORE_TOOL_NAMES } from './stub-tools';
+import { isCallableToolKey } from '@pagespace/lib/callable-tools/callable-tool-core';
 
 /**
  * The two tools the allowlist does not decide: `web_search` and
@@ -59,6 +60,8 @@ export const RUNTIME_TOGGLE_TOOL_NAMES: ReadonlySet<string> = new Set([
 export type BlockedToolGate =
   /** The agent's `sandboxEnabled` switch is off — the sandbox family is stripped wholesale. */
   | 'sandbox_disabled'
+  /** A saved tool (`tool__<name>`) whose runners, `bash` and `writeFile`, are not both granted. */
+  | 'missing_runner'
   /** No tool by that name is registered for this caller (renamed, removed, or kill-switched). */
   | 'not_registered';
 
@@ -116,7 +119,16 @@ export function describeAgentToolSurface(input: {
       granted.push(name);
     }
   } else {
+    // A saved tool is not in any registry: a turn adds it when `bash` and `writeFile`
+    // survived (`withCallableTools`), so those two decide it here as they do there.
+    const hasRunners = ['bash', 'writeFile'].every((runner) => registered.has(runner) && enabledTools.includes(runner));
     for (const name of enabledTools) {
+      if (isCallableToolKey(name)) {
+        if (!sandboxEnabled) blocked.push({ tool: name, gate: 'sandbox_disabled' });
+        else if (!hasRunners) blocked.push({ tool: name, gate: 'missing_runner' });
+        else granted.push(name);
+        continue;
+      }
       // Registration is checked FIRST: when a name is not registered at all,
       // flipping `sandboxEnabled` would not bring it back, so naming the
       // sandbox switch there would send the reader after the wrong fix.
@@ -167,6 +179,14 @@ export function formatAgentToolSurfaceNotes(surface: AgentToolSurface): string[]
       `These configured tools are NOT granted because this agent's sandboxEnabled switch is off: ${sandboxBlocked.join(', ')}. ` +
         'Call update_agent_config with sandboxEnabled: true to grant them — or, if the agent\'s sandbox access was ' +
         'deliberately turned off and these names were simply left behind, remove them from enabledTools.'
+    );
+  }
+
+  const withoutRunner = blockedByGate(surface, 'missing_runner');
+  if (withoutRunner.length > 0) {
+    notes.push(
+      `These saved tools are NOT granted because they run through bash and writeFile: ${withoutRunner.join(', ')}. ` +
+        'Add "bash" and "writeFile" to enabledTools as well.'
     );
   }
 

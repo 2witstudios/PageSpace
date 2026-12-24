@@ -43,7 +43,7 @@ function HomeWelcome({ imago, agentId, onSelect }: { imago: boolean; agentId: st
     <HomeLine line={line} signInRequired={signInRequired} />
     <HomeSuggestions suggestions={line.suggestions} onSelect={onSelect} />
   </>;
-  return <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto px-4">
+  return <div data-keyboard-thread="" className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto px-4">
     {column === '' ? welcome : <div className={cn('flex flex-col items-center', column)}>{welcome}</div>}
   </div>;
 }

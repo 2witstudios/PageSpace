@@ -78,12 +78,19 @@ describe('/api/cron/content-safety-resweep', () => {
   });
 
   it('asks for cases quiet since the presigned-PUT window closed, within the last day, under the attempt cap', async () => {
-    const before = Date.now();
-    await GET(request());
+    // The clock is frozen here too: the window is asserted exactly.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const now = new Date('2026-11-18T12:00:00Z');
+    vi.setSystemTime(now);
+    try {
+      await GET(request());
+    } finally {
+      vi.useRealTimers();
+    }
 
     const { quietBefore, notOlderThan, maxAttempts } = mockDue.mock.calls[0][0] as { quietBefore: Date; notOlderThan: Date; maxAttempts: number };
-    expect(before - quietBefore.getTime()).toBeGreaterThanOrEqual(20 * 60 * 1000 - 5);
-    expect(before - notOlderThan.getTime()).toBeGreaterThanOrEqual(24 * 60 * 60 * 1000 - 5);
+    expect(now.getTime() - quietBefore.getTime()).toBe(20 * 60 * 1000);
+    expect(now.getTime() - notOlderThan.getTime()).toBe(24 * 60 * 60 * 1000);
     expect(maxAttempts).toBe(3);
   });
 

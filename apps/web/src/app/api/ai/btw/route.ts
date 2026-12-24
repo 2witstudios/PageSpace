@@ -95,11 +95,9 @@ export async function POST(request: Request) {
     // BYOK (ADR 0009): whose key the call runs on, decided ONCE for the gate, the provider and billing — and on
     // the conversation whose snapshot the side question carries: one that ever ran on PageSpace's key may hold an
     // org's content in its tool results, so it stays there (I10). On the person's own OpenRouter key there is no hold
-    // and no charge. In a conversation created through the API the drives whose prompts its agent carries count too, as
-    // they do for a message typed there.
-    const contentDriveIds = agentPageId
-      ? (await getAgentContextDrives(agentPageId)).map((drive) => drive.driveId)
-      : [];
+    // and no charge. The drives whose prompts the chat's agent carries count too, as they do for a message typed there.
+    const chatPageId = conversation.type === 'page' ? conversation.contextId : agentPageId;
+    const contentDriveIds = chatPageId ? (await getAgentContextDrives(chatPageId)).map((drive) => drive.driveId) : [];
     const keyDecision = await resolveModelKeySource({ userId, provider: effectiveProvider, driveId: sessionDriveId, contentDriveIds, conversationId });
     if (keyDecision.source === 'refused') return createByokUnavailableResponse();
     const ownKey = keyDecision.source === 'user_key';

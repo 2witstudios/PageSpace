@@ -284,6 +284,16 @@ describe('PUT /api/ai/page-agents/[agentId]/config', () => {
       expect(body.error).toContain('invalid_tool');
     });
 
+    it('should keep a saved tool the agent already has, and refuse one it does not', async () => {
+      vi.mocked(pageAgentRepository.getAgentById).mockResolvedValue(mockAgent({ enabledTools: ['tool__quote_job'] }));
+      const put = (enabledTools: string[]) => PUT(createRequest(mockAgentId, { enabledTools }), createContext(mockAgentId));
+
+      expect((await put(['tool__quote_job', 'read_page'])).status).toBe(200);
+      const refused = await put(['tool__other']);
+      expect(refused.status).toBe(400);
+      expect((await refused.json()).error).toContain('tool__other');
+    });
+
     it('should return 400 when enabledTools is not an array, null, or undefined', async () => {
       const request = createRequest(mockAgentId, {
         enabledTools: 'read_page',

@@ -23,8 +23,8 @@ import { provisionMemoryPages } from '../memory/memory-pages'
  */
 
 export interface OnboardingContext {
-  /** The scale the user chose, in their own words (e.g. "a small business or a tight team"). */
-  scaleLabel: string;
+  /** The scale the user chose, in their own words (e.g. "a small business or a tight team"). The first conversation asks for none. */
+  scaleLabel?: string;
   /** What the user typed as their first request. */
   firstRequest: string;
 }
@@ -78,7 +78,7 @@ export async function recordOnboardingContext(
     '',
     '## From onboarding',
     '',
-    `- Working at this scale: ${neutralizeMarkers(context.scaleLabel)}`,
+    ...(context.scaleLabel ? [`- Working at this scale: ${neutralizeMarkers(context.scaleLabel)}`] : []),
     `- What they came here to do: ${neutralizeMarkers(trimmedRequest)}`,
     '',
     BLOCK_END,

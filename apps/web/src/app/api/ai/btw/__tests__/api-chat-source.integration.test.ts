@@ -13,11 +13,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 
+const plane = vi.hoisted(() => ({ configured: true }));
 const model = vi.hoisted(() => ({ held: null as Promise<void> | null, built: [] as Array<{ driveId?: string | null; keySource?: { source: string } }> }));
 
 vi.mock('@/lib/agent-accounts/agent-accounts-config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/agent-accounts/agent-accounts-config')>()),
-  isAgentAccountsConfigured: () => true,
+  isAgentAccountsConfigured: () => plane.configured,
 }));
 vi.mock('@/lib/ai/core/provider-factory', async (importOriginal) => {
   const { MockLanguageModelV3: Mock } = await import('ai/test');
@@ -222,7 +223,7 @@ async function spend(way: Way, conversationId: string, who: Person = owner, agen
   return { status: response.status, body: null, reserved, charged: await charges(), key, fallback: readSpendFallbackHeaders(response.headers), stream };
 }
 
-describe('a side question in a chat created through the API', () => {
+describe('a side question, compared with a typed message in the same chat created through the API', () => {
   it.each([
     ['the drive wallet', () => driveWalletId, () => driveWalletId],
     ['their seat', () => poolId, () => poolId],
@@ -359,6 +360,42 @@ describe('a side question in a chat created through the API', () => {
       expect(side.key).toEqual({ driveId: ownDriveId, source: 'managed' });
       expect(typed.key).toEqual(side.key);
       expect(side.reserved).toEqual(typed.reserved);
+    });
+
+    describe('and the chat is an ordinary one, with an agent in their own drive', () => {
+      const pageChat = async () => (await db.insert(conversations).values({
+        userId: owner.id, type: 'page', contextId: ownAgentId, updatedAt: new Date(),
+      }).returning())[0].id;
+      const both = async () => ({
+        side: await spend('side question', await pageChat(), owner, ownAgentId),
+        typed: await spend('typed message', await pageChat(), owner, ownAgentId),
+      });
+      beforeEach(async () => {
+        plane.configured = true;
+        await db.delete(driveAgentMembers).where(eq(driveAgentMembers.agentPageId, ownAgentId));
+      });
+      afterAll(() => { plane.configured = true; });
+
+      it('should run on their key, and cost no credits, as a typed message does', async () => {
+        const { side, typed } = await both();
+        expect(side).toMatchObject({ key: { driveId: ownDriveId, source: 'user_key' }, reserved: [], charged: [] });
+        expect(typed).toMatchObject({ key: side.key, reserved: [] });
+      });
+
+      it('should run on PageSpace’s key, and be charged, when the agent carries an organization drive’s prompt, as a typed message is', async () => {
+        await db.insert(driveAgentMembers).values({ driveId: orgDriveId, agentPageId: ownAgentId, includeContext: true, addedBy: lead });
+        const { side, typed } = await both();
+        const own = [{ userId: owner.id, walletId: owner.walletId }];
+        expect(side).toMatchObject({ key: { driveId: ownDriveId, source: 'managed' }, reserved: own, charged: own });
+        expect(typed).toMatchObject({ key: side.key, reserved: own });
+      });
+
+      it('should be refused when their key cannot be used, as a typed message is', async () => {
+        plane.configured = false;
+        const { side, typed } = await both();
+        expect(side).toMatchObject({ status: 503, reserved: [], charged: [], key: null });
+        expect({ status: side.status, body: side.body }).toEqual({ status: typed.status, body: typed.body });
+      });
     });
   });
 });

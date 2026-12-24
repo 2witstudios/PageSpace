@@ -54,6 +54,13 @@ describe('recordOnboardingContext', () => {
     expect(written()).toContain('a small business or a tight team');
   });
 
+  test('given no scale, should save the first request on its own', async () => {
+    await expect(recordOnboardingContext('u1', { firstRequest: CONTEXT.firstRequest })).resolves.toEqual({ written: true });
+    expect(written()).toContain('What they came here to do: Help me run my landscaping business');
+    expect(written()).not.toContain('undefined');
+    expect(written().match(/^- /gm)).toHaveLength(1);
+  });
+
   test('locks the page row so two concurrent completions cannot clobber each other', async () => {
     await recordOnboardingContext('u1', CONTEXT);
     // Without FOR UPDATE both requests read the same content and the later

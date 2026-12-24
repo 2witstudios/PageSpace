@@ -843,8 +843,8 @@ export default function InboxDMPage() {
         </Conversation>
       </div>
 
-      {/* Input */}
-      <div className="flex-shrink-0 border-t border-border p-4">
+      {/* Input. In the app it rises with the keyboard (keyboard-lift.ts). */}
+      <div data-keyboard-foot="" className="flex-shrink-0 border-t border-border p-4">
         <div className="max-w-4xl mx-auto">
           <MessageInput
             ref={chatInputRef}

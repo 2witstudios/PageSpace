@@ -73,10 +73,26 @@ describe('the home-indicator inset with the keyboard up', () => {
     const { join } = await import('node:path');
     const css = readFileSync(join(__dirname, '../../../../app/(imago)/theme/v3.css'), 'utf8');
     assert({
-      given: 'a retained composer (a thread reply) padded by --safe-bottom-offset, with the root marked data-keyboard',
-      should: 'zero the offset on every retained surface, which defines its own copy, so no gap stays above the keyboard',
-      actual: /:root\[data-keyboard\]\s+\.retained-ui\s*\{\s*--safe-bottom-offset:\s*0(px)?;/.test(css),
+      given: 'a retained composer (a thread reply) padded by --safe-bottom-offset, with the root marked data-keyboard, or data-keyboard-over when the app’s keyboard lies over the frame',
+      should: 'zero the offset on every retained surface the keyboard moves the end of, each of which defines its own copy, so no gap stays above the keyboard',
+      actual: /:root\[data-keyboard\]\s+\.retained-ui,\s*:root\[data-keyboard-over\]\s+\.retained-ui:not\(\[data-tier\] \*\)\s*\{\s*--safe-bottom-offset:\s*0(px)?;/.test(css),
       expected: true,
+    });
+  });
+
+  test('the app’s keyboard gets its room inside the thread’s content', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const read = (path: string) => readFileSync(join(__dirname, '../../../..', path), 'utf8');
+    const css = read('app/(imago)/theme/v3.css');
+    assert({
+      given: 'a composer lifted over the app’s keyboard, and use-stick-to-bottom following its thread’s content',
+      should: 'mark that content and give it a spacer as tall as the lift, which the library follows as growth',
+      actual: [
+        /<StickToBottom\.Content[^<]*data-keyboard-thread="gap-8"/.test(read('imago/retained/components/ai/ui/conversation.tsx')),
+        /\[data-keyboard-over\] \[data-keyboard-thread\]::after \{[^}]*height: var\(--keyboard-room, 0px\)/.test(css),
+      ],
+      expected: [true, true],
     });
   });
 

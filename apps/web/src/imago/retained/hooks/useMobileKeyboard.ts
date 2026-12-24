@@ -38,9 +38,9 @@ export interface UseMobileKeyboardReturn {
  * ```
  */
 export function useMobileKeyboard(): UseMobileKeyboardReturn {
-  // Imago: one visualViewport store (lib/native/keyboard-state), the inset the shell's keyboard
-  // frame uses. Classic read body.keyboard-open and --keyboard-height, which only its Capacitor
-  // Keyboard listener (useIOSKeyboardInit) wrote; Imago mounts no such listener.
+  // Imago: one store (lib/native/keyboard-state) over the plugin's events in the iOS app and
+  // visualViewport elsewhere, the inset the shell's keyboard frame uses. Classic read
+  // body.keyboard-open and --keyboard-height, which its useIOSKeyboardInit wrote; Imago writes neither.
   const { open: isOpen, height } = useSyncExternalStore(subscribeKeyboard, keyboardSnapshot, serverKeyboard);
 
   // Dismiss keyboard - only works on iOS Capacitor

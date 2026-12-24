@@ -5,7 +5,7 @@ import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { useMobileKeyboard, getKeyboardHeight, isKeyboardOpen } from '@/imago/retained/hooks/useMobileKeyboard';
 import { useEnterToSend } from '@/imago/retained/hooks/useEnterToSend';
 
-/** iOS's model (Safari and the Capacitor app, Keyboard resize: None): only the visual viewport shrinks. */
+/** iOS Safari's model: only the visual viewport shrinks. The app's is keyboard-viewport.test.tsx. */
 const viewport = { height: 1024, offsetTop: 0, scale: 1, listeners: [] as (() => void)[] };
 const setKeyboard = (covered: number) =>
   act(() => {
@@ -79,7 +79,9 @@ describe('the retained keyboard readers in Imago', () => {
     (window as Window & { Capacitor?: unknown }).Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios' };
     const { result } = renderHook(() => useEnterToSend());
     const external = result.current;
-    setKeyboard(360);
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('keyboardWillShow'), { keyboardHeight: 360 }));
+    });
     assert({
       given: 'the iOS app on an iPad, first with only a hardware keyboard, then with the 360px on-screen keyboard up',
       should: 'send on Enter with the hardware keyboard and insert a newline with the on-screen one',

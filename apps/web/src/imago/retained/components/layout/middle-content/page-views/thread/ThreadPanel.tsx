@@ -747,7 +747,7 @@ export function ThreadPanel({
       </div>
 
       {/* Body */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div data-keyboard-thread="scroller" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="px-4 py-3">{parentSlot}</div>
 
         <div className="flex items-center gap-3 px-4 py-2 text-xs text-muted-foreground">
@@ -939,8 +939,9 @@ export function ThreadPanel({
         </div>
       </div>
 
-      {/* Composer */}
+      {/* Composer. In the app it rises with the keyboard (keyboard-lift.ts). */}
       <div
+        data-keyboard-foot=""
         className="border-t border-border p-3"
         style={{
           // Imago's frame ends at the on-screen keyboard (the shell's keyboard frame), so the
