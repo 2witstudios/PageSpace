@@ -3,7 +3,7 @@ import {
   getContextWindowSize,
 } from '../monitoring/ai-context-calculator';
 import { capToolOutput } from './tool-output-cap';
-import { APPROVED_IMAGE_SHOWN_NOTE, describeApprovedRead, isShowableApprovedImage } from '../env-bridge/approved-read';
+import { APPROVED_IMAGE_NOT_KEPT_NOTE, describeApprovedRead, isShowableApprovedImage } from '../env-bridge/approved-read';
 
 export interface CompactionMessagePart {
   type: string;
@@ -252,7 +252,8 @@ const TOOL_RESULT_MAX_CHARS = 8000;
  * One exception: an image the owner of a connected computer just approved. The
  * turn resumes with that answer as the LAST message, and half an image is no
  * image, so it stays whole there (the approval wire bounds it at 200k base64
- * characters). On every later turn an approved read is described, not carried.
+ * characters). Any other approved read is described, not carried, and described
+ * before the cap, so a cut never makes a whole file look partly read.
  */
 function isToolOutputPartForCap(part: CompactionMessagePart): boolean {
   if (part.type === 'tool-result') return true;
@@ -281,11 +282,12 @@ export function capToolResultSize(
       if (!isToolOutputPartForCap(part)) return part;
       // Canonical format: `result` field; SDK UIMessage format: `output` field
       const stored = 'result' in part ? part.result : part.output;
-      const value = isLast ? stored : describeApprovedRead(stored, APPROVED_IMAGE_SHOWN_NOTE);
+      if (isLast && isShowableApprovedImage(stored)) return part;
+      const value = describeApprovedRead(stored, APPROVED_IMAGE_NOT_KEPT_NOTE, maxChars);
       // Strings AND objects: an object output (read_page, sandbox runs) used
       // to pass through whole. Media bytes are left to budgetToolResultMedia.
       const capped = capToolOutput(value, maxChars);
-      if (capped === stored || (isLast && isShowableApprovedImage(stored))) return part;
+      if (capped === stored) return part;
       didCap = true;
       return 'result' in part ? { ...part, result: capped } : { ...part, output: capped };
     });

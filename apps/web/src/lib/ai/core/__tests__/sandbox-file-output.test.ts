@@ -79,8 +79,8 @@ describe('toModelOutputForEnvApproval', () => {
     expect(out.value.read).not.toHaveProperty('contentB64');
   });
 
-  it('says so when only the start of a text file came back', () => {
-    expect(json(approved(Buffer.from('start').toString('base64'), true)).value.read).toMatchObject({ content: 'start', truncated: true, notice: expect.stringMatching(/first 5 bytes/) });
+  it('says PageSpace shortened a text file cut by the approval bridge', () => {
+    expect(json(approved(Buffer.from('start').toString('base64'), true)).value.read).toMatchObject({ content: 'start', truncated: true, notice: expect.stringMatching(/PageSpace shortened/) });
   });
 
   it('shows a whole image to a model that sees images', () => {
@@ -92,13 +92,14 @@ describe('toModelOutputForEnvApproval', () => {
 
   it.each([
     ['a model that sees no images', approved(PNG), false, /cannot be shown/],
-    ['an image cut by the bridge', approved(PNG.slice(0, 80), true), true, /readFile again/],
+    ['an image cut by the bridge', approved(PNG.slice(0, 80), true), true, /PageSpace shortened/],
     ['another binary', approved(Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), Buffer.alloc(40, 0x9c)]).toString('base64')), true, /archive/],
   ])('gives %s a description and no bytes', (_label, output, canSee, message) => {
     const out = json(output, canSee);
     expect(out.type).toBe('json');
     expect(out.value.read).toMatchObject({ found: true, message: expect.stringMatching(message) });
     expect(JSON.stringify(out)).not.toContain(output.read.contentB64);
+    expect(JSON.stringify(out)).not.toMatch(/ask the owner|came back/i);
   });
 
   it('leaves every other answer as it was', () => {

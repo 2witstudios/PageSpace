@@ -1,0 +1,1 @@
+- **Files read with your approval are described correctly.** When PageSpace shortens a long file you allowed an agent to read on your computer, the agent is now told so, instead of being told only part of the file came back.
