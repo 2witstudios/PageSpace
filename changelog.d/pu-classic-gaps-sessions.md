@@ -1,0 +1,1 @@
+- **Clear out old agent sessions at once.** In a drive with a Home environment, sessions from before Home are listed under "Previous sessions" with an **End all** button. It asks first, because files in those sessions' own sandboxes are lost. Their conversations stay in each agent's history.

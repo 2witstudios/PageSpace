@@ -76,7 +76,7 @@ import { useAgentSettingsSaveState } from '@/lib/ai/shared/hooks/useAgentSetting
 import { useProviderSettings } from '@/imago/retained/lib/ai/shared/hooks/useProviderSettings';
 import { PageAgentHistoryTab, PageAgentSettingsTab, type PageAgentSettingsTabRef } from '@/imago/retained/components/ai/page-agents';
 import { buildAgentSelectionUrl } from '@/lib/agents/agent-selection';
-import EndSessionDialog from '../EndSessionDialog';
+import EndSessionDialog from '@/components/agents/EndSessionDialog';
 import { useResolvedAgent } from '@/components/agents/useResolvedAgent';
 import { useSessionRecord } from '@/components/agents/useSessionRecord';
 import SessionPanes from './SessionPanes';
