@@ -43,6 +43,7 @@ const RUN_HOME_DRIVE_BACKFILL =
 // The only parts of a migrate container's output that are kept. A Postgres error's detail can hold a
 // row's values, such as an email address, and this is stored, logged and returned by the API.
 const SAFE_OUTPUT = [
+  /Gave up waiting for the migration lock [^\n]*/g,
   /Applying: [0-9a-f]+\.\.\. \(\d+\)/g,
   /\b(?:code|constraint|table|column): '[\w.$-]+'/g,
   /user \w+: FAILED — .*/g, // the backfill names users by id and errors by class only

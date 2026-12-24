@@ -6,6 +6,8 @@
  * and the Admin PG ('drizzle_admin' schema) never collide. Tests inject a
  * fake executor — no test opens a connection.
  */
+import { fileURLToPath } from 'node:url';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { describe, it, expect } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
@@ -129,5 +131,20 @@ describe('runMigrations', () => {
         /CREATE TABLE IF NOT EXISTS "drizzle"\."__drizzle_migrations"/.test(s),
       ),
     ).toBe(true);
+  });
+});
+
+describe('the migrations on disk', () => {
+  // The runner knows a migration by its hash. When a run stops between two with the same SQL, the next run skips
+  // the second. 0008 and 0009 only rebuild the same index, so nothing is lost there; a new pair could lose a change.
+  it.each([
+    ['drizzle', [[1763394841416, 1763433452845]]],
+    ['drizzle-admin', []],
+  ])('should have no two with the same SQL in %s, apart from 0008 and 0009', (folder, known) => {
+    const byHash = new Map<string, number[]>();
+    for (const { hash, folderMillis } of readMigrationFiles({ migrationsFolder: fileURLToPath(new URL(`../../${folder}`, import.meta.url)) })) {
+      byHash.set(hash, [...(byHash.get(hash) ?? []), folderMillis]);
+    }
+    expect([...byHash.values()].filter((same) => same.length > 1)).toEqual(known);
   });
 });
