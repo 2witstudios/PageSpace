@@ -21,6 +21,7 @@ import { AIMonitoring, estimateTokens, extractOpenRouterCostDollars, extractOpen
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { getActivePlan } from '@/lib/ai/core/plan-binding';
 import { createAIProvider } from '@/lib/ai/core/provider-factory';
+import { resolveAssistantLocation } from '@/lib/ai/core/assistant-location';
 import { resolveModelKeySource } from '@/lib/ai/core/model-key-source';
 import { createByokUnavailableResponse } from '@/lib/ai/core/byok-responses';
 import { resolveProviderModel } from '@/lib/ai/core/ai-providers-config';
@@ -30,6 +31,7 @@ import { priceInterruptedStep } from '@/lib/ai/core/interrupted-step-cost';
 import { createAdminRestrictedResponse, createSubscriptionRequiredResponse, requiresProSubscription } from '@/lib/subscription/rate-limit-middleware';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
 import { buildSideQuestionSnapshot, createSideQuestionStream } from '@/lib/ai/btw/side-question';
+import { parseContextRef } from '@/lib/ai/shared/buildContextRef';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 export const maxDuration = 60;
@@ -82,9 +84,23 @@ export async function POST(request: Request) {
     const consumerTier = toPersonalSubscriptionTier(user?.subscriptionTier);
     // A side question spends in the session of the conversation it asks about (SPEND-7):
     // a page or drive conversation's drive, the drive of its agent's page for one created through the
-    // API, or personal credits for a global one (SPEND-8).
+    // API. A global one has no drive of its own: there it spends as a message typed in the same place does, in the drive
+    // the client names if they may open it, or else on their own credits (SPEND-8). A client that names none, as older
+    // ones do, spends their own credits.
     // It spends the source stored on that conversation (SPEND-3), or refuses (SPEND-4).
-    const sessionDriveId = await conversationSessionDriveId(conversation);
+    const contextRef = 'contextRef' in body ? parseContextRef(body.contextRef) : undefined;
+    const sessionDriveId = conversation.type === 'global'
+      ? (await resolveAssistantLocation(auth, contextRef, (denied) => {
+        auditRequest(request, {
+          eventType: 'authz.access.denied',
+          userId,
+          resourceType: denied.routeType === 'drive' ? 'drive' : 'page',
+          resourceId: denied.routeType === 'drive' ? denied.driveId : denied.pageId,
+          details: { reason: 'context_ref_denied', method: 'POST', conversationId },
+          riskScore: 0.3,
+        });
+      })).location?.currentDrive?.id ?? null
+      : await conversationSessionDriveId(conversation);
     const spend = conversationSpend(sessionDriveId, conversationId);
     // The reservation for this call. Also the ceiling on what an aborted run's
     // estimate may charge (see priceInterruptedStep).
