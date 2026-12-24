@@ -191,7 +191,7 @@ describe('magic-link round-trip — next honoured end-to-end', () => {
     const sendResp = await sendPost(
       buildSendRequest({
         email: 'user@example.com',
-        next: '/dashboard/drive_abc',
+        next: '/d/drive_abc',
         tosAccepted: true,
       }),
     );
@@ -199,12 +199,12 @@ describe('magic-link round-trip — next honoured end-to-end', () => {
 
     const url = extractUrlFromEmailCall();
     expect(url).toContain('token=tok_round_trip');
-    expect(url).toContain('next=%2Fdashboard%2Fdrive_abc');
+    expect(url).toContain('next=%2Fd%2Fdrive_abc');
 
     const verifyResp = await verifyGet(new Request(url, { method: 'GET' }));
     expect(verifyResp.status).toBe(302);
     const location = verifyResp.headers.get('Location')!;
-    expect(location).toContain('/dashboard/drive_abc');
+    expect(location).toContain('/d/drive_abc');
     expect(location).toContain('auth=success');
   });
 
@@ -224,7 +224,7 @@ describe('magic-link round-trip — next honoured end-to-end', () => {
 
     const verifyResp = await verifyGet(new Request(url, { method: 'GET' }));
     const location = verifyResp.headers.get('Location')!;
-    expect(location).toContain('/dashboard');
+    expect(location).toContain('/d');
     expect(location).not.toContain('evil.com');
   });
 
@@ -232,7 +232,7 @@ describe('magic-link round-trip — next honoured end-to-end', () => {
     const sendResp = await sendPost(
       buildSendRequest({
         email: 'user@example.com',
-        next: '/dashboard/drive_abc',
+        next: '/d/drive_abc',
         tosAccepted: true,
       }),
     );
@@ -247,7 +247,7 @@ describe('magic-link round-trip — next honoured end-to-end', () => {
 
     const verifyResp = await verifyGet(new Request(tamperedUrl, { method: 'GET' }));
     const location = verifyResp.headers.get('Location')!;
-    expect(location).toContain('/dashboard');
+    expect(location).toContain('/d');
     expect(location).not.toContain('evil.com');
   });
 });
@@ -337,7 +337,7 @@ describe('magic-link round-trip — inviteToken metadata binding end-to-end', ()
     );
 
     const location = verifyResp.headers.get('Location')!;
-    expect(location).toContain('/dashboard/drive_invited_abc');
+    expect(location).toContain('/d/drive_invited_abc');
     expect(location).toContain('invited=1');
     expect(location).toContain('auth=success');
   });
@@ -376,14 +376,14 @@ describe('magic-link round-trip — requested from the iOS app', () => {
         platform: 'ios',
         deviceId: 'dev_iphone',
         deviceName: 'iOS App',
-        next: '/dashboard/drive_abc',
+        next: '/d/drive_abc',
       }),
     );
     expect(sendResp.status).toBe(200);
 
     // The email carries the claimed page, not the API endpoint.
     const url = extractUrlFromEmailCall();
-    expect(url).toBe('https://example.com/auth/magic-link/tok_round_trip?next=%2Fdashboard%2Fdrive_abc');
+    expect(url).toBe('https://example.com/auth/magic-link/tok_round_trip?next=%2Fd%2Fdrive_abc');
 
     // The row remembers which device asked.
     const metadata = persistedMetadata();
@@ -413,7 +413,7 @@ describe('magic-link round-trip — requested from the iOS app', () => {
         sessionToken: 'ps_sess_round_trip',
         csrfToken: 'mock-csrf-token',
         deviceToken: 'ps_dev_round_trip',
-        redirectTo: '/dashboard/drive_abc?auth=success',
+        redirectTo: '/d/drive_abc?auth=success',
       }),
     );
   });
@@ -443,7 +443,7 @@ describe('magic-link round-trip — requested from the iOS app', () => {
       }),
     );
     const body = (await redeemResp.json()) as Record<string, unknown>;
-    expect(body.redirectTo).toBe('/dashboard?auth=success');
+    expect(body.redirectTo).toBe('/d?auth=success');
     expect(body).not.toHaveProperty('sessionToken');
     expect(body).not.toHaveProperty('deviceToken');
   });

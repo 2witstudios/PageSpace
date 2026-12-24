@@ -10,7 +10,7 @@ import { db } from '@pagespace/db/db';
 import { eq, inArray, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { contentBlocks, contentCases } from '@pagespace/db/schema/content-safety';
-import { drives } from '@pagespace/db/schema/core';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { filePages, files } from '@pagespace/db/schema/storage';
@@ -471,6 +471,61 @@ describe('takedown database edge — real Postgres', () => {
     it('resolves a published URL to its page, as a page target', async () => {
       const resolved = await resolveTakedownTarget(`https://${SITE}.pagespace.site/Gallery/cat/`);
       expect(resolved).toMatchObject({ targetType: 'page', targetId: filePageId, page: { id: filePageId }, drive: { id: driveId }, contentHash: HASH });
+    });
+
+    it.each(['dashboard/DRIVE/PAGE', 'imago/DRIVE/files/PAGE', 'd/DRIVE/files/PAGE'])('resolves a page’s address in the app: /%s', async (address) => {
+      const path = address.replace('DRIVE', driveId).replace('PAGE', filePageId);
+      expect(await resolveTakedownTarget(`https://pagespace.ai/${path}`)).toMatchObject({ targetType: 'page', targetId: filePageId, drive: { id: driveId } });
+    });
+
+    // Our own domain serves the app, and can also be registered to a drive that publishes pages on it.
+    describe('on a platform domain registered to a drive', () => {
+      const OURS = `ours-${run}.example.test`;
+      let marketing: string;
+
+      beforeAll(async () => {
+        marketing = (await factories.createDrive(uploader)).id;
+        await db.insert(customDomains).values({ driveId: marketing, hostname: OURS, platformOwned: true });
+      });
+      afterAll(async () => {
+        await db.delete(drives).where(eq(drives.id, marketing));
+      });
+
+      it.each(['dashboard/DRIVE/PAGE', 'imago/DRIVE/files/PAGE', 'd/DRIVE/files/PAGE'])('resolves a page’s address in the app: /%s', async (address) => {
+        const path = address.replace('DRIVE', driveId).replace('PAGE', filePageId);
+        expect(await resolveTakedownTarget(`https://${OURS}/${path}`)).toMatchObject({ targetType: 'page', targetId: filePageId, drive: { id: driveId } });
+      });
+
+      it('resolves a page published there before any app address its path names', async () => {
+        const published = await factories.createPage(marketing, { title: 'Published', type: 'CANVAS' });
+        const path = `d/x/files/${filePageId}`;
+        await db.insert(publishedPages).values({ driveId: marketing, pageId: published.id, path, artifactKey: `k/${published.id}` });
+        expect(await resolveTakedownTarget(`https://${OURS}/${path}`)).toMatchObject({ targetType: 'page', targetId: published.id });
+      });
+
+      it('resolves any other address there to the drive', async () => {
+        expect(await resolveTakedownTarget(`https://${OURS}/d/x/files/nothing`)).toMatchObject({ targetType: 'drive', targetId: marketing });
+      });
+    });
+
+    it('reads a host written with its trailing dot as the same site', async () => {
+      expect(await resolveTakedownTarget(`https://${SITE}.pagespace.site./gallery/cat`)).toMatchObject({ targetType: 'page', targetId: filePageId });
+    });
+
+    // A site may publish a page at any path, one shaped like an app address included. Read as an app
+    // address, it would file a report about the published page against the other page it names.
+    it.each(['imago/x/files/PAGE', 'd/x/files/PAGE', 'dashboard/x/PAGE'])('resolves a page published at /%s to that page, not the one its path names', async (shape) => {
+      const published = await factories.createPage(driveId, { title: 'Published', type: 'CANVAS' });
+      const path = shape.replace('PAGE', filePageId);
+      await db.insert(publishedPages).values({ driveId, pageId: published.id, path, artifactKey: `k/${published.id}` });
+      try {
+        for (const host of [`${SITE}.pagespace.site`, DOMAIN]) {
+          expect(await resolveTakedownTarget(`https://${host}/${path}`)).toMatchObject({ targetType: 'page', targetId: published.id });
+        }
+      } finally {
+        await db.delete(publishedPages).where(eq(publishedPages.pageId, published.id));
+        await db.delete(pages).where(eq(pages.id, published.id));
+      }
     });
 
     it('resolves a published URL with no matching page to its drive', async () => {

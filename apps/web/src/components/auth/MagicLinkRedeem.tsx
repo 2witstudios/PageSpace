@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Loader2, ShieldAlert } from 'lucide-react';
 import { AuthLayout } from '@/components/auth/AuthLayout';
+import { AuthProgressStatus } from '@/components/auth/AuthProgressStatus';
+import { authControlClass } from '@/components/auth/auth-v3-styles';
 import { Button } from '@/components/ui/button';
 import { isCapacitorApp } from '@/lib/capacitor-bridge';
 import { landSignedIn } from '@/lib/imago/land-signed-in';
@@ -58,9 +59,8 @@ const NETWORK_MESSAGE =
  * own jar (the whole reason the link comes here instead of Safari), and when
  * the server recognises this device it also returns bearer tokens, stored
  * through the platform's secure store exactly as native Google / Apple
- * sign-in store theirs. Navigation is `router.replace`, never
- * `window.location`: a top-level load outside `/dashboard` reaches
- * Capacitor's navigation delegate and blanks the WebView.
+ * sign-in store theirs. Success leaves with a page load (`landSignedIn`),
+ * because the destination is usually Imago, which is a separate app.
  */
 export function MagicLinkRedeem({ token, next }: { token: string; next?: string }) {
   const router = useRouter();
@@ -175,10 +175,9 @@ export function MagicLinkRedeem({ token, next }: { token: string; next?: string 
 
     setStatus({ kind: 'redirecting' });
     // Without a readable body we cannot know where they were headed, but they
-    // are signed in, so the dashboard is the right place to land.
-    // A full page load in a browser, so the middleware can forward /dashboard to Imago;
-    // the router in the native shells (see landSignedIn).
-    landSignedIn(data?.redirectTo ?? '/dashboard', { router });
+    // are signed in, so home is the right place to land.
+    // A full page load: Imago has its own root layout (see landSignedIn).
+    landSignedIn(data?.redirectTo ?? '/d', { router });
   }, [router, token, next]);
 
   const run = useCallback(() => {
@@ -210,33 +209,28 @@ export function MagicLinkRedeem({ token, next }: { token: string; next?: string 
 
   return (
     <AuthLayout>
-      <div className="flex flex-col items-center gap-4 py-6 text-center">
-        {status.kind === 'error' ? (
-          <>
-            <ShieldAlert className="h-8 w-8 text-destructive" />
-            <div>
-              <p className="text-sm font-medium text-foreground">Sign-in failed</p>
-              <p className="mt-1 text-xs text-muted-foreground">{status.message}</p>
-            </div>
-            {/* The retry has to live here: `DeepLinkHandler` drops a repeat of
-                the URL it just handled, so re-tapping the same link does
-                nothing, and the user would otherwise have to restart the app
-                or ask for another link for a token that was never spent. */}
-            {status.retryable && (
-              <Button type="button" variant="outline" size="sm" onClick={run}>
+      {status.kind === 'error' ? (
+        <AuthProgressStatus
+          kind="failed"
+          title="Sign-in failed"
+          lines={[status.message]}
+          // The retry has to live here: `DeepLinkHandler` drops a repeat of the URL it just
+          // handled, so re-tapping the same link does nothing, and the user would otherwise have
+          // to restart the app or ask for another link for a token that was never spent.
+          action={
+            status.retryable && (
+              <Button type="button" variant="outline" size="sm" className={authControlClass()} onClick={run}>
                 Try again
               </Button>
-            )}
-          </>
-        ) : (
-          <>
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            <p className="text-sm font-medium text-foreground">
-              {status.kind === 'redirecting' ? 'Signed in — opening PageSpace…' : 'Signing you in…'}
-            </p>
-          </>
-        )}
-      </div>
+            )
+          }
+        />
+      ) : (
+        <AuthProgressStatus
+          kind="running"
+          title={status.kind === 'redirecting' ? 'Signed in — opening PageSpace…' : 'Signing you in…'}
+        />
+      )}
     </AuthLayout>
   );
 }

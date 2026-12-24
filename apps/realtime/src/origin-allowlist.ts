@@ -9,7 +9,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
  *
  * The allowlist is the web app's origin (CORS_ORIGIN, else WEB_APP_URL) plus
  * ADDITIONAL_ALLOWED_ORIGINS. Any browser app on another origin must be listed
- * there — imago in local dev (http://localhost:3006) is, see .env.example.
+ * there.
  */
 
 /**

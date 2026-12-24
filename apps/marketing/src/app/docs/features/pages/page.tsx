@@ -15,8 +15,8 @@ A page is the one thing everything in PageSpace is made of — documents, folder
 
 ## What you can do
 
-- Create a page from the **+** button next to a folder in the sidebar, or from the slash menu inside another page.
-- Drag a page in the sidebar to reorder it among its siblings or to nest it under a different parent.
+- Create a page from the **+** button next to a folder in the **Pages** list, or from the slash menu inside another page.
+- Drag a page in the **Pages** list to reorder it among its siblings or to nest it under a different parent.
 - Right-click a page to rename, move, copy, or trash it.
 - Select multiple pages and move, copy, or trash them in one action — across drives if you need to.
 - Link pages to each other by typing **@** and picking a page; the link follows the page if you rename it later.

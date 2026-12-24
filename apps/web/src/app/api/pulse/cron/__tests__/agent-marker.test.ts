@@ -291,4 +291,11 @@ describe('POST /api/pulse/cron — agent names in the prompt are labelled', () =
     expect(ctx.sharedWithYou.map((s) => s.by)).toEqual([jane.name]);
     expect(vi.mocked(groupActivitiesForDiff).mock.calls[0][0][0].actorDisplayName).toBe(jane.name);
   });
+
+  it('names only pages the user can open in mentions and shares', async () => {
+    setupTables([jane]);
+    h.accessiblePageIds = [];
+    const ctx = await promptContext();
+    expect([ctx.mentions, ctx.sharedWithYou]).toEqual([[], []]);
+  });
 });

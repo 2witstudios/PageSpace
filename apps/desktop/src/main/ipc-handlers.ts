@@ -96,8 +96,8 @@ export function registerIPCHandlers(): void {
       console.warn('[IPC] Blocked auth:get-session-token from untrusted sender');
       return null;
     }
-    const session = await getOrLoadSession();
-    return isTrustedSender(event) ? session?.sessionToken ?? null : null;
+    const stored = await getOrLoadSession();
+    return isTrustedSender(event) ? stored?.sessionToken ?? null : null;
   });
 
   ipcMain.handle('auth:get-session', async (event) => {
@@ -105,8 +105,8 @@ export function registerIPCHandlers(): void {
       console.warn('[IPC] Blocked auth:get-session from untrusted sender');
       return null;
     }
-    const session = await getOrLoadSession();
-    return isTrustedSender(event) ? session : null;
+    const stored = await getOrLoadSession();
+    return isTrustedSender(event) ? stored : null;
   });
 
   // Begin a desktop-initiated auth flow (security finding L9). Records a

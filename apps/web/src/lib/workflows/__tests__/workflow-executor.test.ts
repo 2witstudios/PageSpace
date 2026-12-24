@@ -205,12 +205,14 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 }));
 
 import { executeWorkflow, type WorkflowExecutionInput } from '../workflow-executor';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { generateText } from 'ai';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { createId } from '@paralleldrive/cuid2';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { DEFAULT_ORG_POLICIES } from '@pagespace/lib/organizations/policies-core';
+import { BYOK_REFUSALS, byokErrorResponse } from '@/lib/ai/core/plane-inference-fetch';
 
 const createInputFixture = (overrides: Partial<WorkflowExecutionInput> = {}): WorkflowExecutionInput => ({
   workflowId: 'wf_1',
@@ -766,7 +768,7 @@ describe('executeWorkflow', () => {
     test('a conversation-bind failure ends the just-minted session and degrades to no sandbox tools', async () => {
       mockResolveSandboxToolEligibility.mockResolvedValue(true);
       mockSpawnSession.mockResolvedValue({ ok: true, session: { id: 'wf-ses-2' } });
-      mockCreateConversationInSession.mockRejectedValue(new Error('bind blew up'));
+      mockCreateConversationInSession.mockRejectedValue(new Error('bind blew up\nparams: bound-secret'));
       setupSelectChain(
         [{ ...mockAgent, sandboxEnabled: true, enabledTools: ['list_pages', 'bash'] }],
         [mockDrive],
@@ -779,6 +781,9 @@ describe('executeWorkflow', () => {
       expect(Object.keys(genCall.tools as object)).not.toContain('bash');
       // The scratch session must not be left live and billing.
       expect(mockEndSession).toHaveBeenCalledWith('wf-ses-2');
+      const warned = JSON.stringify(vi.mocked(loggers.api.warn).mock.calls);
+      expect(warned).toContain('bind blew up');
+      expect(warned).not.toContain('bound-secret');
     });
   });
 
@@ -1094,6 +1099,71 @@ describe('executeWorkflow', () => {
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 
+  test('logs a failed run by its id, never with its error, which can hold page titles or query values', async () => {
+    setupSelectChain([{ ...mockAgent, isTrashed: true }], [mockDrive]);
+
+    const result = await executeWorkflow(createInputFixture());
+
+    expect(result.success).toBe(false);
+    const calls = vi.mocked(loggers.api.error).mock.calls.filter(([message]) => message === 'Workflow run failed');
+    expect(calls).toHaveLength(1);
+    expect(Object.keys(calls[0][1] as object)).toEqual(['runId']);
+  });
+
+  test('logs a run that threw without the message, which can hold a query and its values', async () => {
+    setupSelectChain([mockAgent], [mockDrive]);
+    vi.mocked(generateText).mockRejectedValueOnce(new Error('Failed query: select 1 params: Salaries 2027'));
+
+    const result = await executeWorkflow(createInputFixture());
+
+    expect(result.error).toContain('Salaries 2027');
+    const calls = vi.mocked(loggers.api.error).mock.calls;
+    expect(calls.map(([message]) => message)).toContain('Workflow execution failed');
+    expect(JSON.stringify(calls)).not.toContain('Salaries 2027');
+  });
+
+  test('keeps the values of a failed query out of what the run and its credit check store and return', async () => {
+    const failedQuery = () => new Error('Failed query: select 1\nparams: bound-secret');
+    setupSelectChain([mockAgent], [mockDrive]);
+    vi.mocked(generateText).mockRejectedValueOnce(failedQuery());
+    const run = await executeWorkflow(createInputFixture());
+    setupSelectChain([mockAgent], [mockDrive]);
+    const gate = await executeWorkflow(createInputFixture(), { admit: vi.fn().mockRejectedValue(failedQuery()) });
+
+    expect(run.error).toContain('Failed query: select 1');
+    expect(gate.error).toContain('Failed query: select 1');
+    expect(JSON.stringify([run, gate, mockUpdateSet.mock.calls])).not.toContain('bound-secret');
+  });
+
+  test("stores why the creator's own key was refused, also when the call was retried", async () => {
+    const refusal = byokErrorResponse('limits_exceeded');
+    const call = Object.assign(new Error('Too many requests'), { statusCode: refusal.status, responseBody: await refusal.text() });
+    for (const thrown of [call, Object.assign(new Error('Failed after 3 attempts.'), { errors: [call], lastError: call })]) {
+      setupSelectChain([mockAgent], [mockDrive]);
+      vi.mocked(generateText).mockRejectedValueOnce(thrown);
+      expect((await executeWorkflow(createInputFixture())).error).toBe(`AI provider error: ${BYOK_REFUSALS.limits_exceeded.message}`);
+    }
+  });
+
+  test('keeps the last cause of a retried call, not a refusal that came before it', async () => {
+    const refusal = Object.assign(new Error('Unavailable'), { responseBody: await byokErrorResponse('plane_unavailable').text() });
+    const last = Object.assign(new Error('Insufficient credits'), { responseBody: '{"error":{"message":"Insufficient credits"}}' });
+    setupSelectChain([mockAgent], [mockDrive]);
+    vi.mocked(generateText).mockRejectedValueOnce(Object.assign(new Error('Failed after 2 attempts. Last error: Insufficient credits'), { errors: [refusal, last], lastError: last }));
+
+    expect((await executeWorkflow(createInputFixture())).error).toBe('Failed after 2 attempts. Last error: Insufficient credits');
+  });
+
+  test("never logs or returns the message of a failed end-of-run save, which repeats the run's error", async () => {
+    setupSelectChain([mockAgent], [mockDrive]);
+    mockUpdateWhere.mockRejectedValueOnce(new Error('Failed query: update params: Salaries 2027'));
+
+    const result = await executeWorkflow(createInputFixture());
+
+    expect(result.finalizeError).toBeTruthy();
+    expect(JSON.stringify([result.finalizeError, vi.mocked(loggers.api.error).mock.calls])).not.toContain('Salaries 2027');
+  });
+
   test('surfaces a finalizeError on the result when the end-of-run UPDATE fails', async () => {
     setupSelectChain([mockAgent], [mockDrive]);
     // Simulate a transient DB failure on the finalize UPDATE.
@@ -1105,7 +1175,7 @@ describe('executeWorkflow', () => {
     // but persisted state diverges (row stuck in 'running'), so callers
     // see finalizeError.
     expect(result.success).toBe(true);
-    expect(result.finalizeError).toBe('connection terminated');
+    expect(result.finalizeError).toBe('Error');
   });
 
   // ==========================================================================
@@ -1445,6 +1515,21 @@ describe('executeWorkflow — explicit step chains', () => {
     expect(skippedBatches[0]).toEqual([
       expect.objectContaining({ position: 1, status: 'skipped', toolName: 'insert_content' }),
     ]);
+  });
+
+  test.each([
+    ['a tool that throws a failed query', () => mockToolExecute.mockRejectedValueOnce(new Error('Failed query: select 1\nparams: bound-secret'))],
+    ['a tool that answers with one', () => mockToolExecute.mockResolvedValueOnce({ success: false, error: 'Failed query: select 1\nparams: bound-secret' })],
+    ['a step row that cannot be saved', () => mockInsertValues
+      .mockImplementationOnce(() => ({ onConflictDoNothing: mockOnConflictDoNothing }))
+      .mockImplementationOnce(() => { throw new Error('Failed query: select 1\nparams: bound-secret'); })],
+  ])('given %s, stores and returns none of its values', async (_, arrange) => {
+    arrange();
+
+    const result = await executeWorkflow(createInputFixture({ agentPageId: null, prompt: '', steps: [toolStep] }));
+
+    expect(result.error).toContain('Failed query: select 1');
+    expect(JSON.stringify([result, mockUpdateSet.mock.calls, vi.mocked(loggers.api.error).mock.calls])).not.toContain('bound-secret');
   });
 
   test('mixed chain: tool step then ai step — one generateText, aggregated counts', async () => {

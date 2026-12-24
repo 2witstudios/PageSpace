@@ -1,0 +1,1 @@
+- **PageSpace now tells you why an invite didn't work.** If you sign in with an invite that has expired, was already used or was sent to another email address, a message at the top of the app says so. Before, you landed on your home screen with no explanation.

@@ -24,7 +24,7 @@ it('renders authorized task details and excerpt with a link to the page’s own 
     children: [{ id: 'task', title: 'Write the release notes', status: 'pending', priority: 'medium', dueDate: null }],
   }));
   mount();
-  expect(await screen.findByRole('link', { name: 'Release notes' })).toHaveAttribute('href', '/dashboard/other-drive/page');
+  expect(await screen.findByRole('link', { name: 'Release notes' })).toHaveAttribute('href', '/d/other-drive/files/page');
   expect(screen.getByText('What is shipping')).toBeVisible();
   expect(screen.getByText('Write the release notes')).toBeVisible();
 });

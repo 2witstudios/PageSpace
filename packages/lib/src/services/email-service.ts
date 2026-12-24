@@ -92,6 +92,11 @@ export interface SendEmailOptions {
  */
 export type SendEmailOutcome = { status: 'sent' } | { status: 'disabled' } | { status: 'suppressed' };
 
+/** Whether this deployment can send email at all: never on-prem, and nowhere without a Resend key. */
+export function canSendEmail(): boolean {
+  return !isOnPrem() && Boolean(process.env.RESEND_API_KEY);
+}
+
 export async function sendEmail(options: SendEmailOptions): Promise<SendEmailOutcome> {
   if (isOnPrem()) {
     console.warn('[email-service] Email sending is disabled in on-premise deployment mode');

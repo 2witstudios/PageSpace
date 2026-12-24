@@ -24,6 +24,8 @@ vi.mock('@/lib/auth', () => ({
     canShare: false,
     canDelete: false,
   }),
+  getPrincipalBatchPagePermissions: vi.fn(async (_auth: unknown, pageIds: string[]) =>
+    new Map(pageIds.map((id) => [id, { canView: true }]))),
 }));
 
 vi.mock('@pagespace/lib/permissions/permissions', () => ({
@@ -453,7 +455,7 @@ describe('MCP Documents API — TASK_LIST read', () => {
     const { POST } = await import('../route');
     await POST(makeRequest({ operation: 'read', pageId: 'page_tl' }));
 
-    expect(mockFetchEnrichedTasks).toHaveBeenCalledWith('page_tl');
+    expect(mockFetchEnrichedTasks).toHaveBeenCalledWith('page_tl', expect.any(Function));
   });
 
   it('calls backfillMissingTaskItems with child page ids before fetching tasks', async () => {

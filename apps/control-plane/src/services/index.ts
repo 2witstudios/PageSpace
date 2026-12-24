@@ -1,5 +1,6 @@
 export { createShellExecutor, createMockExecutor, type ShellExecutor, type ExecResult, type ExecOptions } from './shell-executor'
-export { createAdminSeeder, type TenantDbConnection, type SeedInput, type SeedResult } from './admin-seeder'
+export { createAdminSeeder, type SeedInput, type SeedResult } from './admin-seeder'
+export { createTenantAccess, type TenantAccessDeps } from './tenant-access'
 export { createProvisioningEngine, type ProvisioningDeps } from './provisioning-engine'
 export { createTenantLifecycle, type LifecycleDeps } from './tenant-lifecycle'
 export { createBackupService, type BackupDeps, type BackupServiceRepo, type BackupFs, type BackupFailureAlert } from './backup-service'

@@ -1,0 +1,1 @@
+- **Classic and Imago look and read more alike.** Classic's confirmation dialogs and popovers now have Imago's rounder corners and larger shadow, and its out-of-credits message says, as Imago's does, that more arrive with your next monthly allowance. In Imago's chat, two tools now have the shorter names classic uses, such as "Wakeups" for "List Wakeups".

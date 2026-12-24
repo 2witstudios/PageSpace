@@ -1,9 +1,11 @@
+import { PAGE_ADDRESS_SOURCE } from './page-address';
+
 export interface ParsedPageUrl {
   pageId: string;
   driveId?: string;
 }
 
-const DASHBOARD_RE = /\/dashboard\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)/;
+const PAGE_ADDRESS_RE = new RegExp(PAGE_ADDRESS_SOURCE);
 const DEEP_LINK_RE = /\/p\/([a-zA-Z0-9_-]+)/;
 const SHARE_LINK_RE = /\/s\/[a-zA-Z0-9_-]+/;
 
@@ -48,9 +50,9 @@ export function parsePageUrl(url: string): ParsedPageUrl | null {
 
   if (SHARE_LINK_RE.test(path)) return null;
 
-  const dashboardMatch = DASHBOARD_RE.exec(path);
-  if (dashboardMatch) {
-    return { driveId: dashboardMatch[1], pageId: dashboardMatch[2] };
+  const addressMatch = PAGE_ADDRESS_RE.exec(path);
+  if (addressMatch) {
+    return { driveId: addressMatch[1], pageId: addressMatch[2] };
   }
 
   const deepLinkMatch = DEEP_LINK_RE.exec(path);
@@ -66,7 +68,7 @@ export function parsePageUrl(url: string): ParsedPageUrl | null {
 // because it is not followed by any constraint that requires backtracking.
 const ABS_URL_RE = /https?:\/\/[^\s<>"']+/g;
 // REL_PATH_RE captures relative PageSpace paths; fixed alternation with no ambiguity.
-const REL_PATH_RE = /\/(?:dashboard\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+|p\/[a-zA-Z0-9_-]+)(?=[^a-zA-Z0-9_-]|$)/g;
+const REL_PATH_RE = new RegExp(`(?:${PAGE_ADDRESS_SOURCE}|\\/p\\/[a-zA-Z0-9_-]+)(?=[^a-zA-Z0-9_-]|$)`, 'g');
 
 export function extractPageUrls(text: string): ParsedPageUrl[] {
   if (!text) return [];

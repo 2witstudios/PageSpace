@@ -81,11 +81,12 @@ const secondConnection = new Pool({ connectionString: process.env.DATABASE_URL, 
 /** Everything this file minted; the owning users cascade the rest away. */
 const ownerIds: string[] = [];
 let agentPageId = '';
+let driveId = '';
 
 async function createWorkspace(): Promise<string> {
   const [row] = await db
     .insert(agentWorkspaces)
-    .values({ id: createId(), driveId: null, ownerId: ownerIds[0] })
+    .values({ id: createId(), driveId, ownerId: ownerIds[0] })
     .returning({ id: agentWorkspaces.id });
   return row.id;
 }
@@ -140,6 +141,7 @@ beforeAll(async () => {
   ownerIds.push(owner.id);
   const drive = await factories.createDrive(owner.id);
   const agentPage = await factories.createPage(drive.id, { type: 'AI_CHAT', title: 'Binding Agent' });
+  driveId = drive.id;
   agentPageId = agentPage.id;
 });
 

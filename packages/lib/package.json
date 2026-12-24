@@ -96,6 +96,11 @@
       "import": "./dist/db/like-pattern.js",
       "require": "./dist/db/like-pattern.js"
     },
+    "./ai/model-context-windows": {
+      "types": "./dist/ai/model-context-windows.d.ts",
+      "import": "./dist/ai/model-context-windows.js",
+      "require": "./dist/ai/model-context-windows.js"
+    },
     "./ai/normalize-parts": {
       "types": "./dist/ai/normalize-parts.d.ts",
       "import": "./dist/ai/normalize-parts.js",
@@ -760,6 +765,11 @@
       "types": "./dist/ai/model-defaults.d.ts",
       "import": "./dist/ai/model-defaults.js",
       "require": "./dist/ai/model-defaults.js"
+    },
+    "./links/page-address": {
+      "types": "./dist/links/page-address.d.ts",
+      "import": "./dist/links/page-address.js",
+      "require": "./dist/links/page-address.js"
     },
     "./links/page-url-parser": {
       "types": "./dist/links/page-url-parser.d.ts",
@@ -2401,6 +2411,11 @@
       "import": "./dist/imago/imago-routes.js",
       "require": "./dist/imago/imago-routes.js"
     },
+    "./imago/handled-deep-links": {
+      "types": "./dist/imago/handled-deep-links.d.ts",
+      "import": "./dist/imago/handled-deep-links.js",
+      "require": "./dist/imago/handled-deep-links.js"
+    },
     "./notifications/agent-message-path": {
       "types": "./dist/notifications/agent-message-path.d.ts",
       "import": "./dist/notifications/agent-message-path.js",
@@ -2660,6 +2675,11 @@
       "types": "./dist/security/auth-handoff-sweep.d.ts",
       "import": "./dist/security/auth-handoff-sweep.js",
       "require": "./dist/security/auth-handoff-sweep.js"
+    },
+    "./security/storage-csp-sources": {
+      "types": "./dist/security/storage-csp-sources.d.ts",
+      "import": "./dist/security/storage-csp-sources.js",
+      "require": "./dist/security/storage-csp-sources.js"
     },
     "./security/web-fetch-ssrf": {
       "types": "./dist/security/web-fetch-ssrf.d.ts",
@@ -3845,6 +3865,9 @@
       "ai/model-defaults": [
         "./dist/ai/model-defaults.d.ts"
       ],
+      "links/page-address": [
+        "./dist/links/page-address.d.ts"
+      ],
       "links/page-url-parser": [
         "./dist/links/page-url-parser.d.ts"
       ],
@@ -4396,6 +4419,9 @@
       ],
       "imago/imago-routes": [
         "./dist/imago/imago-routes.d.ts"
+      ],
+      "imago/handled-deep-links": [
+        "./dist/imago/handled-deep-links.d.ts"
       ],
       "notifications/agent-message-path": [
         "./dist/notifications/agent-message-path.d.ts"

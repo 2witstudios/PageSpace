@@ -1,6 +1,3 @@
-import { isCapacitorApp } from '@/lib/capacitor-bridge';
-import { isElectron } from '@/lib/utils/utils';
-
 type LandingRouter = { readonly push: (href: string) => void; readonly replace: (href: string) => void };
 type LandingLocation = {
   readonly href: string;
@@ -25,7 +22,7 @@ const withoutFragment = (url: URL): string => url.href.slice(0, url.href.length 
 /**
  * A destination with a #fragment on the current document is a same-document navigation:
  * assign/replace only scroll, so no request reaches the server (sign-in recovery on a deep
- * link, or the emailed step-up link `/dashboard?reauthenticate=1#step_up_token=…`).
+ * link whose address has a fragment).
  */
 const isSameDocument = (destination: string, current: string): boolean => {
   const target = new URL(destination, current);
@@ -36,8 +33,6 @@ export type LandSignedInOptions = {
   readonly router: LandingRouter;
   /** `replace` (the default) leaves no history entry for the page being left. */
   readonly history?: 'push' | 'replace';
-  /** The Capacitor or desktop shell. Defaults to detecting it. */
-  readonly nativeShell?: boolean;
   readonly location?: LandingLocation;
   readonly windowHistory?: LandingHistory;
   /** Holds the one-shot marker. `null` means no storage: the router fallback is used. */
@@ -63,8 +58,13 @@ const isLandingAttempt = (value: unknown): value is LandingAttempt =>
 /**
  * Claim the one forced load for `href`. False when it was already spent within the TTL (the
  * load came back to the same document, so another would loop) or there is nowhere to record it.
+ * `href` is kept in storage, so it carries no fragment, which can hold a step-up grant.
  */
-const claimForcedLoad = (storage: LandingStorage | null, href: string, now: number): boolean => {
+export const claimForcedLoad = (
+  href: string,
+  storage: LandingStorage | null = sessionStorageOrNull(),
+  now: number = Date.now(),
+): boolean => {
   if (!storage) return false;
   try {
     const raw = storage.getItem(LANDING_ATTEMPT_KEY);
@@ -81,22 +81,15 @@ const claimForcedLoad = (storage: LandingStorage | null, href: string, now: numb
 };
 
 /**
- * Leave a sign-in or edge page for a signed-in destination (usually /dashboard…).
+ * Leave a sign-in or edge page for a signed-in destination (usually /d…).
  *
- * In a browser this is a full page load, so web's middleware sees a document request and
- * can forward /dashboard to Imago (IMX-1.1, IMX-1.3): it cannot see an App Router soft
- * navigation as one, because Next strips the RSC header before middleware runs. The
- * Capacitor and desktop shells keep the router: they stay on classic in phase 1, and in the
- * Capacitor WebView a top-level load outside /dashboard blanks the screen (MagicLinkRedeem).
+ * On every client this is a full page load: Imago has its own root layout and stylesheet, so
+ * moving there always needs a new document (IMX-1.1, IMX-1.3). The
+ * shells keep the load in their WebView because `allowNavigation` lists pagespace.ai
+ * (apps/ios and apps/android capacitor.config.ts).
  */
 export function landSignedIn(destination: string, options: LandSignedInOptions): void {
   const history = options.history ?? 'replace';
-  const nativeShell = options.nativeShell ?? (isCapacitorApp() || isElectron());
-  if (nativeShell) {
-    if (history === 'push') options.router.push(destination);
-    else options.router.replace(destination);
-    return;
-  }
   const location = options.location ?? window.location;
   if (isSameDocument(destination, location.href)) {
     // Fragment-free: a loop always returns to the same document, and the fragment can hold
@@ -104,7 +97,7 @@ export function landSignedIn(destination: string, options: LandSignedInOptions):
     const href = withoutFragment(new URL(destination, location.href));
     const storage = options.storage === undefined ? sessionStorageOrNull() : options.storage;
     const now = (options.now ?? Date.now)();
-    if (!claimForcedLoad(storage, href, now)) {
+    if (!claimForcedLoad(href, storage, now)) {
       // The forced load already came back here (or can't be guarded): the router makes a
       // same-origin server request, which carries the session, and cannot loop.
       if (history === 'push') options.router.push(destination);

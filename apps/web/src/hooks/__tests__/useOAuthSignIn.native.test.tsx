@@ -51,6 +51,10 @@ vi.mock('@/lib/native-apple-auth', () => ({
   signInWithApple: (o: unknown) => signInWithApple(o),
 }));
 
+// landSignedIn's page-load/router choice is tested on its own (lib/imago/__tests__/land-signed-in).
+const landSignedIn = vi.fn();
+vi.mock('@/lib/imago/land-signed-in', () => ({ landSignedIn: (...args: unknown[]) => landSignedIn(...args) }));
+
 import { useOAuthSignIn } from '../useOAuthSignIn';
 
 describe('useOAuthSignIn: native sign-in branches', () => {
@@ -119,7 +123,20 @@ describe('useOAuthSignIn: native sign-in branches', () => {
     await act(async () => { await result.current.handleGoogleSignIn(); });
 
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(routerReplace).toHaveBeenCalledWith('/dashboard');
+    expect(landSignedIn).toHaveBeenCalledWith('/d', expect.anything());
+  });
+
+  it.each([
+    ['Google', signInWithGoogle, 'handleGoogleSignIn'],
+    ['Apple', signInWithApple, 'handleAppleSignIn'],
+  ] as const)('given native %s sign-in from Imago, should load /imago as a page, not through the router', async (_name, signIn, handler) => {
+    signIn.mockResolvedValue({ success: true, returnUrl: '/imago' });
+
+    const { result } = renderHook(() => useOAuthSignIn({ returnUrl: '/imago' }));
+    await act(async () => { await result.current[handler](); });
+
+    expect(landSignedIn).toHaveBeenCalledWith('/imago', expect.anything());
+    expect(routerReplace).not.toHaveBeenCalled();
   });
 
   it('given the platform has no native provider at all, should go straight to web OAuth', async () => {

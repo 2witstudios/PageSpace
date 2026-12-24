@@ -1,5 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { validateSlug, validateEmail, validateTier } from '../validation/tenant-validation'
+import { UpgradeError } from '../services/tenant-lifecycle'
 import { canTransition, type TenantStatus } from '../validation/status-transitions'
 
 const VALID_STATUSES: ReadonlySet<string> = new Set<string>([
@@ -7,10 +8,12 @@ const VALID_STATUSES: ReadonlySet<string> = new Set<string>([
 ])
 
 type ProvisioningEngine = {
+  stackExists(slug: string): Promise<boolean>
   provision(request: { slug: string; name?: string; ownerEmail: string; tier: string }): Promise<unknown>
 }
 
 type Lifecycle = {
+  isBusy(slug: string): boolean
   suspend(slug: string): Promise<void>
   resume(slug: string): Promise<void>
   upgrade(slug: string, imageTag: string): Promise<void>
@@ -30,6 +33,8 @@ export type TenantRouteDeps = {
 }
 
 function classifyError(error: Error): { status: number; error: string } {
+  // First: its message holds command output, which can contain any of the phrases below
+  if (error instanceof UpgradeError) return { status: 500, error: error.publicMessage }
   const msg = error.message
   if (msg.includes('Invalid slug')) return { status: 400, error: msg }
   if (msg.includes('not found')) return { status: 404, error: msg }
@@ -80,6 +85,19 @@ export async function tenantRoutes(app: FastifyInstance, deps: TenantRouteDeps) 
     const existing = await repo.getTenantBySlug(slug)
     if (existing) {
       return reply.status(409).send({ error: `Tenant slug "${slug}" already exists` })
+    }
+
+    // provision() refuses this too, but it is not awaited, so the caller has to be told here
+    try {
+      if (await provisioningEngine.stackExists(slug)) {
+        return reply.status(409).send({
+          error: `Tenant slug "${slug}" conflict: Docker already has containers or volumes for ps-${slug}`,
+        })
+      }
+    } catch (error) {
+      // Not classified by its text: Docker's own message can contain "not found"
+      request.log.error({ err: error, slug }, 'could not check Docker for an existing stack')
+      return reply.status(500).send({ error: 'Internal server error' })
     }
 
     // Fire-and-forget: engine owns tenant creation + provisioning
@@ -174,6 +192,11 @@ export async function tenantRoutes(app: FastifyInstance, deps: TenantRouteDeps) 
       return reply.status(409).send({
         error: `Cannot transition from ${tenant.status} to destroying`,
       })
+    }
+
+    // destroy() refuses this too, but it is not awaited, so the caller has to be told here
+    if (lifecycle.isBusy(slug)) {
+      return reply.status(409).send({ error: `Tenant "${slug}" conflict: another operation on it is still running` })
     }
 
     // Fire-and-forget: destroy runs backup + teardown in background

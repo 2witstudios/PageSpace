@@ -13,7 +13,7 @@ Commands:
   down      Stop and remove the tenant stack
   status    Show container status
   health    Check web service health endpoint
-  upgrade   Pull latest images and recreate services
+  upgrade   Pull latest images, migrate the databases, then recreate services
 
 Options:
   --env-file <path>   Path to .env file (default: /data/tenants/<slug>/.env)
@@ -87,6 +87,49 @@ compose() {
   docker compose -p "$PROJECT" -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"
 }
 
+# Migration 0256 deletes the old session layout, which a script on an earlier release has to copy first
+# (UPGRADE.md, "Minimum upgrade path"). Answers t while 0256 is pending on a database with tables.
+BEFORE_0256_SQL="SELECT to_regclass('public.users') IS NOT NULL AND (to_regclass('public.agent_workspace_nodes') IS NULL OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'conversations' AND column_name = 'workspaceId'))"
+
+# Migration 0411 stops, changing nothing, when an assistant session's owner has no Home drive.
+# Matches the raised text, not the migration's own SQL, which a different failure can print.
+# Keep these commands and checks in step with apps/control-plane/src/services/tenant-lifecycle.ts.
+MISSING_HOME_DRIVES='agent_workspaces drive backfill \(0411\): [0-9]+ agent_workspaces row'
+
+# Not left to `run`, which would replace a database container whose definition changed while the old
+# version is still using it.
+prepare_databases() {
+  local before_0256
+  compose up -d --no-recreate --wait postgres postgres-admin || return 1
+  # shellcheck disable=SC2016
+  before_0256="$(compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"' sh "$BEFORE_0256_SQL" < /dev/null)" || return 1
+  if [[ "$before_0256" != "f" ]]; then
+    echo "Migration 0256 is pending and would delete the session layout. See \"Minimum upgrade path\" in infrastructure/UPGRADE.md" >&2
+    return 1
+  fi
+}
+
+run_in_migrate() {
+  compose run --rm --no-deps -T migrate "$@" < /dev/null
+}
+
+# Called as a condition, where `set -e` is off, so every failure is returned explicitly.
+migrate_database() {
+  local output status=0
+  output="$(mktemp)" || return 1
+  run_in_migrate 2>&1 | tee "$output" || status=1
+  if [[ $status -ne 0 ]] && grep -qE "$MISSING_HOME_DRIVES" "$output"; then
+    echo "Creating the missing Home drives, then migrating again..."
+    status=0
+    # Without the key the script exits 0 but writes activity-log entries that cannot be corrected.
+    # shellcheck disable=SC2016
+    run_in_migrate sh -c '[ -n "$ENCRYPTION_KEY" ] || { echo "ENCRYPTION_KEY does not reach the migrate service: update docker-compose.tenant.yml and check .env" >&2; exit 1; }; exec bun scripts/backfill-imago-agents.ts' \
+      && run_in_migrate || status=1
+  fi
+  rm -f "$output"
+  return "$status"
+}
+
 # Support DRY_RUN for testing
 if [[ "${DRY_RUN:-}" == "1" ]]; then
   echo "DRY_RUN: command=$COMMAND slug=$SLUG project=$PROJECT env_file=$ENV_FILE"
@@ -123,6 +166,11 @@ case "$COMMAND" in
       export IMAGE_TAG
     fi
     compose pull
+    echo "Migrating databases..."
+    if ! { prepare_databases && migrate_database; }; then
+      echo "Error: The migration of ${PROJECT} failed. No service was recreated, so what was running still is. See infrastructure/UPGRADE.md" >&2
+      exit 1
+    fi
     for svc in processor web realtime cron; do
       echo "Recreating ${svc}..."
       compose up -d --no-deps "$svc"

@@ -1,0 +1,1 @@
+- **Pages you open reach Recents again.** Opening a page, channel or task adds it to **Recents** and to your activity summary, and clears its changed dot in the page tree.

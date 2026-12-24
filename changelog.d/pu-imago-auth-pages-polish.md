@@ -1,0 +1,3 @@
+- **Finished sign-in, sign-up and edge pages.** The new sign-in, sign-up, invite, consent, device, unsubscribe and status pages now carry the PageSpace logo on a proper brand panel, share one layout and one set of buttons, and follow your light or dark theme.
+  - **Readable sign-up buttons.** Continue with Google and Continue with Apple no longer show dark text on black when your theme is dark.
+  - **Less repetition.** Sign-in states the terms once, and "Check your email" replaces the form instead of appearing under it.

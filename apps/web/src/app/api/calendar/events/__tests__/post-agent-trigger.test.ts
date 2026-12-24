@@ -142,6 +142,7 @@ import {
   validateCalendarAgentTrigger,
 } from '@/lib/workflows/calendar-trigger-helpers';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 
 const USER_ID = 'user-1';
 const DRIVE_ID = 'drive-1';
@@ -190,6 +191,24 @@ describe('POST /api/calendar/events — agent trigger context', () => {
       endAt: new Date('2026-06-01T10:00:00Z'),
       attendees: [],
     });
+  });
+
+  it.each([
+    ['a refused trigger with 400 and its reason', new AgentTriggerInputError('Agent must be in the same drive as the event'), 400, 'Agent must be in the same drive as the event'],
+    ['any other failure with 500 and none of its text', new Error('connect ECONNREFUSED db.internal:5432'), 500, 'Failed to create calendar event'],
+  ])('answers %s', async (_name, thrown, status, error) => {
+    (validateCalendarAgentTrigger as Mock).mockRejectedValueOnce(thrown);
+    const res = await POST(makeRequest({
+      driveId: DRIVE_ID,
+      title: 'Standup',
+      startAt: '2026-06-01T09:00:00Z',
+      endAt: '2026-06-01T10:00:00Z',
+      timezone: 'UTC',
+      agentTrigger: { agentPageId: 'agent-1', prompt: 'p' },
+    }));
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ error });
+    expect(upsertCalendarTriggerWorkflowInTx).not.toHaveBeenCalled();
   });
 
   it('forwards agentTrigger.instructionPageId and contextPageIds to upsertCalendarTriggerWorkflowInTx', async () => {

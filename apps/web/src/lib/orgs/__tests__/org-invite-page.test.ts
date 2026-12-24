@@ -29,7 +29,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ actions: { logout: vi.fn() } }) }));
 
 import { loadOrgInvitePage } from '../org-invite-page';
-import InvitePage from '@/app/invite/[token]/page';
+import InvitePage from '@/app/(classic)/invite/[token]/page';
 
 const SECRETS = ['tomas@northwind.test', 'Northwind Labs', 'org_nw1', 'Jono Woodall', 'ADMIN'];
 const DAY = 86_400_000;

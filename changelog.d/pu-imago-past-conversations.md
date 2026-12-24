@@ -1,0 +1,3 @@
+- **Your past conversations are in the Console.** With no session open, the Console lists every conversation you have had, Global Assistant ones included, under your sessions, on desktop and phone. Pick one to open it with its history, in the session it already has or in a new one. If you have no sessions left, it opens in the chat instead.
+  - **Old links open the conversation again.** A bookmarked Global Assistant link, or a notification about one of its messages, now opens that conversation instead of Home.
+  - **Conversation times are right in every timezone.** Outside UTC, a conversation in the Console's list or a Global Assistant's History could show its last activity hours off.

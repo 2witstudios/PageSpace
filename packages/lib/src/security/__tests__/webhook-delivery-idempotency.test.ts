@@ -111,10 +111,11 @@ describe('claimWebhookDelivery', () => {
 
   it('fails OPEN when the store is unreachable — delivery proceeds and the failure is logged', async () => {
     insertMock.mockImplementation(() => {
-      throw new Error('db down');
+      throw new Error('Failed query: select\nparams: bound-value');
     });
     await expect(claimWebhookDelivery('wh-1', 'id-1')).resolves.toBe('claimed');
     expect(warnMock).toHaveBeenCalledTimes(1);
+    expect(warnMock.mock.calls[0][1]).toEqual({ webhookId: 'wh-1', error: 'Failed query: select\nparams: [redacted]' });
   });
 });
 
@@ -141,10 +142,11 @@ describe('completeWebhookDelivery', () => {
 
   it('never throws when the store is unreachable — the claim stays pending (replays answer retryable, never double-deliver)', async () => {
     updateMock.mockImplementation(() => {
-      throw new Error('db down');
+      throw new Error('Failed query: select\nparams: bound-value');
     });
     await expect(completeWebhookDelivery('wh-1', 'id-1')).resolves.toBeUndefined();
     expect(warnMock).toHaveBeenCalledTimes(1);
+    expect(warnMock.mock.calls[0][1]).toEqual({ webhookId: 'wh-1', error: 'Failed query: select\nparams: [redacted]' });
   });
 });
 
@@ -168,9 +170,10 @@ describe('releaseWebhookDelivery', () => {
 
   it('never throws when the store is unreachable — the claim self-expires with its lease', async () => {
     deleteMock.mockImplementation(() => {
-      throw new Error('db down');
+      throw new Error('Failed query: select\nparams: bound-value');
     });
     await expect(releaseWebhookDelivery('wh-1', 'id-1')).resolves.toBeUndefined();
     expect(warnMock).toHaveBeenCalledTimes(1);
+    expect(warnMock.mock.calls[0][1]).toEqual({ webhookId: 'wh-1', error: 'Failed query: select\nparams: [redacted]' });
   });
 });

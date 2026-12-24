@@ -184,6 +184,7 @@ vi.mock('chrono-node', () => ({
 }));
 
 import { calendarWriteTools } from '../calendar-write-tools';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { db } from '@pagespace/db/db'
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
@@ -1264,6 +1265,20 @@ describe('calendar-write-tools', () => {
             }),
           }),
         );
+      });
+
+      it.each([
+        ['answers with the reason a trigger was refused', new AgentTriggerInputError('Agent must be in the same drive as the event'), { success: false, error: 'Agent must be in the same drive as the event' }],
+        ['keeps the values of a failed query out of its error', new Error('Failed query: select\nparams: bound-value'), 'Failed to update calendar event: Failed query: select\nparams: [redacted]'],
+      ])('%s', async (_name, thrown, expected) => {
+        mockDb.query.calendarEvents.findFirst = vi.fn().mockResolvedValue(createMockEvent({ createdById: 'user-123', driveId: 'drive-1' }));
+        const { validateCalendarAgentTrigger } = await import('@/lib/workflows/calendar-trigger-helpers');
+        vi.mocked(validateCalendarAgentTrigger).mockRejectedValueOnce(thrown);
+        const answer = await Promise.resolve(calendarWriteTools.update_calendar_event.execute!(
+          { eventId: 'event-1', agentTrigger: { agentPageId: 'agent-1', prompt: 'p' } },
+          createAuthContext(),
+        )).catch((error: Error) => error.message);
+        expect(answer).toEqual(expected);
       });
 
       it('removes the trigger when agentTrigger is null', async () => {

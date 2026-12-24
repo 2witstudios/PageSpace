@@ -1,0 +1,3 @@
+- Chat history shows when each conversation was really last used. Before, a conversation whose newest message was later than its stored time showed the older time.
+- In Imago, deleting your latest chat from the sidebar no longer closes a Console conversation you have open over it.
+- In Imago, opening a conversation link before you have a Home drive gives you one that shows up straight away.

@@ -112,6 +112,13 @@ describe('executeWebhookTrigger (Zoom)', () => {
     expect(mockExecuteWorkflow.mock.calls[0][0]).toMatchObject({ createdBy: 'user-lena' });
   });
 
+  it('keeps the values of a failed query out of the error it returns', async () => {
+    mockSelectWhere.mockReset();
+    mockSelectWhere.mockRejectedValueOnce(new Error('Failed query: select\nparams: bound-value'));
+    const result = await executeWebhookTrigger(TRIGGER, EVENT, CONNECTION);
+    expect(result).toMatchObject({ success: false, error: 'Failed query: select\nparams: [redacted]' });
+  });
+
   it('SPEND-6 (partial) the gate names the drive as consumer, never the connection owner\'s credits', async () => {
     await executeWebhookTrigger(TRIGGER, EVENT, CONNECTION);
 

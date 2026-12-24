@@ -452,6 +452,30 @@ describe('validateData', () => {
       // Without the user arm this is 1.
       expect(await countFor('channel_message_reactions')).toBe(0);
     });
+
+    it('does not count a workspace whose drive is outside the bundle, nor its tree', async () => {
+      // The owner's own workspace holding the owner's own exported thread, in a
+      // drive that does not travel. Without the drive arm these are 2 and 3.
+      await db.execute(sql.raw(
+        `INSERT INTO agent_workspaces (id, "driveId", "ownerId", name, "createdAt", "updatedAt")`
+        + ` VALUES ('test_ws_outside_100', '${OUTSIDE_DRIVE}', '${FIXTURES.users.owner.id}', 'Outside', NOW(), NOW())`,
+      ));
+      await db.execute(sql.raw(
+        `INSERT INTO conversations (id, "userId", title, type, "createdAt", "updatedAt")`
+        + ` VALUES ('test_convo_outside_100', '${FIXTURES.users.owner.id}', 'Outside thread', 'global', NOW(), NOW())`,
+      ));
+      await db.execute(sql.raw(
+        `INSERT INTO agent_workspace_nodes (id, "rootId", "parentId", position, "nodeType", axis, "createdAt", "updatedAt")`
+        + ` VALUES ('test_node_outside_root', 'test_ws_outside_100', NULL, 0, 'root', 'row', NOW(), NOW())`,
+      ));
+      await db.execute(sql.raw(
+        `INSERT INTO agent_workspace_nodes (id, "rootId", "parentId", position, "nodeType", "targetKind", "targetId", "createdAt", "updatedAt")`
+        + ` VALUES ('test_node_outside_pane', 'test_ws_outside_100', 'test_node_outside_root', 0, 'pane', 'chat', 'test_convo_outside_100', NOW(), NOW())`,
+      ));
+
+      expect(await countFor('agent_workspaces')).toBe(1);
+      expect(await countFor('agent_workspace_nodes')).toBe(2);
+    });
   });
 
   it('detects missing page in target', async () => {

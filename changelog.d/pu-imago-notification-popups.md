@@ -1,0 +1,1 @@
+- New notifications pop up in the new PageSpace again when it is open in a browser: a card you can click to open or dismiss, at the level you chose in Settings, Notifications.

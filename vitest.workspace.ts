@@ -1,4 +1,4 @@
-import { defineWorkspace } from 'vitest/config'
+import { configDefaults, defineWorkspace } from 'vitest/config'
 import path from 'path'
 
 export default defineWorkspace([
@@ -34,6 +34,8 @@ export default defineWorkspace([
       environment: 'jsdom',
       globals: true,
       css: false,
+      // Imago's tests run by apps/web/vitest.imago.config.ts below.
+      exclude: [...configDefaults.exclude, 'src/imago/**', 'src/app/\\(imago\\)/**'],
       setupFiles: ['./src/test/setup.ts'],
       coverage: {
         provider: 'v8',
@@ -57,6 +59,7 @@ export default defineWorkspace([
       },
     },
   },
+  './apps/web/vitest.imago.config.ts',
   {
     test: {
       name: 'realtime',

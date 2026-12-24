@@ -45,6 +45,9 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
     api: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
   },
 }));
+const { getHomeDrive, provisionImagoAgents } = vi.hoisted(() => ({ getHomeDrive: vi.fn(), provisionImagoAgents: vi.fn() }));
+vi.mock('@pagespace/lib/services/drive-service', () => ({ getHomeDrive }));
+vi.mock('@pagespace/lib/agents/provision-imago-agents', () => ({ provisionImagoAgents }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({
   auditRequest: vi.fn(),
 }));
@@ -77,6 +80,8 @@ describe('GET /api/user/builtin-agents', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     rows.value = [];
+    getHomeDrive.mockReset().mockResolvedValue(null);
+    provisionImagoAgents.mockReset();
     signedIn();
   });
 
@@ -123,6 +128,35 @@ describe('GET /api/user/builtin-agents', () => {
     expect(agents).toEqual([{ key: 'imago', pageId: null, title: 'Imago' }]);
   });
 
+  it('given a Home drive that never got its agent, should provision it and answer with the new page (IMX-2.4)', async () => {
+    getHomeDrive.mockResolvedValue({ id: 'home' });
+    provisionImagoAgents.mockResolvedValue({ agents: { imago: 'page_new' } });
+
+    const agents = await readAgents(await GET(new Request('http://localhost/api/user/builtin-agents')));
+
+    expect(provisionImagoAgents.mock.calls).toEqual([[VIEWER]]);
+    expect(agents).toEqual([{ key: 'imago', pageId: 'page_new', title: 'Imago' }]);
+  });
+
+  it('given provisioning that fails, should still answer, with no page', async () => {
+    getHomeDrive.mockResolvedValue({ id: 'home' });
+    provisionImagoAgents.mockRejectedValue(new Error('lock timeout'));
+
+    const response = await GET(new Request('http://localhost/api/user/builtin-agents'));
+
+    expect(response.status).toBe(200);
+    expect(await readAgents(response)).toEqual([{ key: 'imago', pageId: null, title: 'Imago' }]);
+  });
+
+  it.each([false, true])('given an agent page already there (trashed: %s), should provision nothing', async (isTrashed) => {
+    getHomeDrive.mockResolvedValue({ id: 'home' });
+    rows.value = [{ key: 'imago', pageId: 'page_imago', isTrashed }];
+
+    await GET(new Request('http://localhost/api/user/builtin-agents'));
+
+    expect(provisionImagoAgents).not.toHaveBeenCalled();
+  });
+
   it('given a stored key the registry no longer defines (a retired Planner or Researcher), should leave it out', async () => {
     rows.value = [
       { key: 'imago-planner', pageId: 'page_planner', isTrashed: false },
@@ -155,7 +189,7 @@ describe('GET /api/user/builtin-agents', () => {
     expect(eq).not.toHaveBeenCalledWith(expect.anything(), 'user_other');
   });
 
-  it('should write nothing', async () => {
+  it('given no Home drive, should write nothing', async () => {
     await GET(new Request('http://localhost/api/user/builtin-agents'));
 
     expect(insert).not.toHaveBeenCalled();

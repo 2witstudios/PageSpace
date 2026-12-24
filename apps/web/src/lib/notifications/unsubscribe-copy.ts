@@ -15,10 +15,5 @@ export const NOTIFICATION_TYPE_LABELS: Readonly<Record<string, string>> = {
   AGENT_MESSAGE: 'Agent Messages',
 };
 
-/**
- * Where "manage preferences" links point: Imago's account page where this deployment serves
- * Imago (the runtime IMAGO_ENABLED, read by the caller on the server), classic's otherwise.
- */
-export function getNotificationPreferencesHref(imagoServed: boolean): string {
-  return imagoServed ? '/imago/account/notifications' : '/settings/notifications';
-}
+/** Where "manage preferences" links point. */
+export const NOTIFICATION_PREFERENCES_HREF = '/account/notifications';

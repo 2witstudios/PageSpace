@@ -21,7 +21,7 @@ export const USER_SPECIFIC_STORAGE_KEYS = [
  * `pagespace.orgSetup.<userId>.<orgId>`). Purged on an identity switch, like the keys above.
  */
 export const ORG_SETUP_STORAGE_PREFIX = 'pagespace.orgSetup.';
-export const USER_SPECIFIC_STORAGE_PREFIXES = [ORG_SETUP_STORAGE_PREFIX] as const;
+export const USER_SPECIFIC_STORAGE_PREFIXES = [ORG_SETUP_STORAGE_PREFIX, 'imago:tabs:'] as const;
 
 /**
  * Keys owned by stores that no longer exist. Purged on every sign-in, not just

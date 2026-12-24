@@ -92,7 +92,7 @@ export function WorkflowList({ workflows, spendContext, onRun, onToggle, onEdit,
               : { kind: 'normal' as const };
             const creatorName = workflow.createdBy ? spendContext?.creatorNames[workflow.createdBy] ?? null : null;
             const status = runState.kind === 'skipped' && spendContext ? (
-              <AutomationSkippedBadge state={runState} creatorName={creatorName} context={spendContext} />
+              <AutomationSkippedBadge state={runState} creatorName={creatorName} pressedByHand={workflow.lastRun?.pressedByHand} context={spendContext} />
             ) : (
               <Tooltip>
                 <TooltipTrigger>

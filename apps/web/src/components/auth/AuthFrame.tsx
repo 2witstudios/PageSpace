@@ -1,60 +1,55 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { MotionConfig } from 'motion/react';
+import { AuthFrameFooter } from './AuthFrameFooter';
+import { BrandMark } from './BrandMark';
 
 interface AuthFrameProps {
   children: ReactNode;
-  /** Display name of the signed-in viewer; renders the "Signed in as" avatar on the spine. */
+  /** Display name of the signed-in viewer; renders the "Signed in as" avatar in the card's corner. */
   signedInAs?: string;
 }
 
 /**
- * The v3 signed-out frame: a 72px blue spine carrying only the PageSpace spark tile
- * (plus an optional signed-in avatar), and a rounded sheet with a centred card column.
+ * The v3 signed-out frame, "Quiet card" (IMX-1.13): one centred card, headed by the PageSpace mark
+ * and name, on a single page surface with a soft blue glow at the top, and the site links under it.
+ * It follows the app theme like every other page.
  * Pages render this through AuthLayout, never directly.
  */
 export function AuthFrame({ children, signedInAs }: AuthFrameProps) {
   const initial = signedInAs?.trim().charAt(0).toUpperCase();
   return (
-    <div
-      data-auth-frame=""
-      className="flex h-screen min-h-[640px] overflow-hidden bg-[oklch(0.35_0.08_235)] text-[oklch(0.15_0.01_220)]"
-    >
+    // The entrance animations inside are motion's, which globals.css's reduced-motion rule can't reach.
+    <MotionConfig reducedMotion="user">
       <div
-        data-testid="auth-frame-spine"
-        className="flex w-[72px] shrink-0 flex-col items-center py-[14px] shadow-[inset_-1px_0_0_oklch(0_0_0/0.15)]"
+        data-auth-frame=""
+        className="flex h-dvh flex-col overflow-y-auto bg-background bg-[radial-gradient(900px_420px_at_50%_-10%,var(--auth-glow),transparent_70%)] px-4 pb-[calc(1.125rem+var(--safe-area-bottom))] pt-[calc(1.5rem+var(--safe-area-top))] text-foreground"
       >
-        <span
-          role="img"
-          aria-label="PageSpace"
-          className="grid size-9 place-items-center rounded-[11px] bg-[oklch(0.98_0.005_235)]"
+        <div
+          data-testid="auth-frame-card"
+          className="m-auto w-full max-w-[420px] shrink-0 rounded-2xl border border-border bg-auth-card px-5 pb-6 pt-7 shadow-[0_24px_60px_-28px_rgb(10_30_60/0.35)] wrap-anywhere sm:px-[30px] sm:pb-[26px] sm:pt-[34px]"
         >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="oklch(0.35 0.08 235)" aria-hidden="true">
-            <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" />
-          </svg>
-        </span>
-        <div className="flex-1" />
-        {initial && (
-          <span
-            role="img"
-            aria-label={`Signed in as ${signedInAs}`}
-            title={`Signed in as ${signedInAs}`}
-            className="grid size-8 place-items-center rounded-full bg-[oklch(1_0_0/0.15)] text-xs font-semibold text-[oklch(1_0_0)]"
-          >
-            {initial}
-          </span>
-        )}
-      </div>
-      <div
-        data-testid="auth-frame-sheet"
-        className="mt-2 flex min-w-0 flex-1 flex-col overflow-auto rounded-tl-[22px] bg-[oklch(0.995_0.002_240)] px-6 pb-12 pt-10 shadow-[-8px_0_32px_rgb(0_0_0/0.18)]"
-      >
-        <div className="flex-1" />
-        <div data-testid="auth-frame-card" className="mx-auto w-full max-w-[400px]">
+          <div data-testid="auth-frame-brand" className="relative mb-[22px] flex items-center justify-center gap-[9px]">
+            <BrandMark className="size-7 rounded-[7px]" />
+            <span aria-hidden="true" className="text-[15px] font-semibold tracking-[-0.01em]">
+              PageSpace
+            </span>
+            {initial && (
+              <span
+                role="img"
+                aria-label={`Signed in as ${signedInAs}`}
+                title={`Signed in as ${signedInAs}`}
+                className="absolute right-0 grid size-7 place-items-center rounded-full bg-muted text-xs font-semibold text-muted-foreground"
+              >
+                {initial}
+              </span>
+            )}
+          </div>
           {children}
         </div>
-        <div className="flex-1" />
+        <AuthFrameFooter />
       </div>
-    </div>
+    </MotionConfig>
   );
 }

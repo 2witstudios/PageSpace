@@ -6,17 +6,18 @@ const config: CapacitorConfig = {
   appName: 'PageSpace',
   webDir: './public', // Fallback for offline scenarios; app loads from server.url
   server: {
-    // Production: load directly to dashboard, bypassing landing page
-    url: 'https://pagespace.ai/dashboard',
+    // Production: open Imago directly, bypassing the landing page. Signed out, Imago
+    // redirects to /auth/signin?next=/imago, which allowNavigation below keeps in-app.
+    url: 'https://pagespace.ai/imago',
     cleartext: false,
     // Required. With no allowNavigation, Capacitor's allowedNavigationHostnames
     // stays empty and shouldAllowNavigation() is false for *every* host —
     // including pagespace.ai itself. WebViewDelegationHandler.swift:98-116 then
     // falls back to a raw string-prefix test of the target URL against
-    // server.url, which carries the `/dashboard` path: any top-level navigation
-    // to another path (e.g. the signin redirect) fails it, gets handed to system
-    // Safari, and is cancelled in the WebView — leaving no document at all. The
-    // host check runs first, so listing our hosts here short-circuits that trap.
+    // server.url, which carries the `/imago` path: any top-level navigation to
+    // another path (the signin redirect, /invite, classic's /dashboard) fails it,
+    // gets handed to system Safari, and is cancelled in the WebView — leaving no
+    // document at all. The host check runs first, so listing our hosts here short-circuits that trap.
     //
     // The apex must be listed separately: doesHost() compares dot-component counts, so
     // '*.pagespace.ai' (3) does not match 'pagespace.ai' (2).

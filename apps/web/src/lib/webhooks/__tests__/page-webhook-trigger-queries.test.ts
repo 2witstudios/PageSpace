@@ -51,4 +51,11 @@ describe('findEnabledPageWebhookTriggers', () => {
     expect(result.success).toBe(false);
     expect(result.success === false && result.error).toBe('db down');
   });
+
+  it('answers a failed query without the values it bound, since the route logs the answer', async () => {
+    mockFindMany.mockRejectedValue(new Error('Failed query: select 1\nparams: bound-secret'));
+    const result = await findEnabledPageWebhookTriggers('wh-1');
+    expect(result.success === false && result.error).toContain('Failed query: select 1');
+    expect(JSON.stringify(result)).not.toContain('bound-secret');
+  });
 });

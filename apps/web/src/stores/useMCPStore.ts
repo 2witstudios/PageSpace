@@ -8,6 +8,7 @@
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { onPersonChange } from '@/lib/auth/session-end';
 
 interface MCPStoreState {
   // Per-chat, per-server MCP toggles
@@ -118,3 +119,5 @@ export const useMCPStore = create<MCPStoreState>()(
     }
   )
 );
+
+onPersonChange(() => useMCPStore.getState().clearAllChatMCPSettings());

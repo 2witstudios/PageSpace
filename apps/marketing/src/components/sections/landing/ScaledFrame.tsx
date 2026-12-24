@@ -6,8 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
  * Renders children at a fixed design size and scales the whole thing down to fit
  * the available width, preserving aspect ratio — so a desktop-proportioned mock
  * looks right (just smaller) on a narrow card instead of reflowing. Used for the
- * carousel page-type cards; the hero uses ScaledAppWindow (which exempts desktop
- * so the window can bleed).
+ * carousel page-type cards; the hero's window is scaled in landing.css.
  */
 export function ScaledFrame({ designWidth, designHeight, children }: { designWidth: number; designHeight: number; children: ReactNode }) {
   const outerRef = useRef<HTMLDivElement>(null);

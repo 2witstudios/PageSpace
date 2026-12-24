@@ -11,6 +11,7 @@ import { join } from 'node:path';
 const SRC = join(__dirname, '../../..');
 const CONSENT_SURFACES = [
   'components/auth/OAuthButtons.tsx',
+  'components/auth/AuthLegalNotice.tsx',
   'components/auth/MagicLinkForm.tsx',
   'components/auth/PasskeySignupButton.tsx',
 ];

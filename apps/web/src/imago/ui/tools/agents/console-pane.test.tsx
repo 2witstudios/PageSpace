@@ -1,0 +1,84 @@
+// @vitest-environment jsdom
+import type { ReactNode } from 'react';
+import { act } from 'react';
+import { afterEach, describe, test, vi } from 'vitest';
+import { assert } from 'riteway/vitest';
+import { mount, unmountAll } from '@/imago/ui/test-support/dom';
+
+vi.mock('@/imago/retained-adapters/retained-provider', () => ({
+  RetainedSurface: ({ children }: { children: ReactNode }) => <div data-retained="">{children}</div>,
+}));
+vi.mock('@/imago/retained/components/layout/left-sidebar/AgentsSidebar', () => ({ default: () => <div data-agents-sidebar="" /> }));
+
+vi.mock('@/imago/retained/components/agents/AgentsPastConversationsList', () => ({
+  default: ({ driveId }: { driveId?: string }) => <div data-past={driveId ?? 'all'} />,
+}));
+const address = vi.hoisted(() => ({ search: '' }));
+vi.mock('@/imago/routing/navigation', async (original) => ({
+  ...(await original<typeof import('@/imago/routing/navigation')>()),
+  useSearchParams: () => new URLSearchParams(address.search),
+}));
+
+const { ConsolePane } = await import('./console-pane');
+const { useAgentSurfaceStore } = await import('@/imago/retained/stores/agents/useAgentSurfaceStore');
+const { getUiState } = await import('../../store/store');
+const { dispatch, transactions } = await import('../../store/transactions');
+
+afterEach(() => { unmountAll(); address.search = ''; });
+
+describe('ConsolePane', () => {
+  test("is classic's Agents sidebar under the Console head", () => {
+    const root = mount(<ConsolePane driveId="d1" close={<button type="button">Close sidebar</button>} />);
+    const pane = root.querySelector('section[aria-label="Console: sessions"]');
+    assert({
+      given: 'the Console tool on a drive',
+      should: 'title the pane Console, keep Close sidebar in its head and mount the retained sidebar',
+      actual: [
+        pane?.querySelector('header')?.textContent,
+        pane?.querySelector('[data-retained] [data-agents-sidebar]') !== null,
+      ],
+      expected: ['ConsoleClose sidebar', true],
+    });
+  });
+
+  test('lists past conversations while no session is open', () => {
+    const past = (search: string, allDrives: boolean, variant: 'list' | 'drawer') => {
+      address.search = search;
+      return mount(<ConsolePane driveId="d1" close={null} allDrives={allDrives} variant={variant} />)
+        .querySelector('[data-past]')?.getAttribute('data-past') ?? null;
+    };
+    assert({
+      given: 'a drive’s Console, All drives, the phone drawer, then an open session',
+      should: 'list that drive’s, every drive’s, the drawer’s, and none beside a session',
+      actual: [past('', false, 'list'), past('scope=all', true, 'list'), past('', false, 'drawer'), past('workspace=w1&c=c1', false, 'list')],
+      expected: ['d1', 'all', 'd1', null],
+    });
+  });
+
+  test('sets the session store’s drive scope itself, every drive on Home', () => {
+    mount(<ConsolePane driveId="d1" close={null} />);
+    const drive = useAgentSurfaceStore.getState().driveId;
+    unmountAll();
+    mount(<ConsolePane driveId="home" close={null} allDrives />);
+    assert({
+      given: 'a drive’s Console pane, then Home’s, with no route surface mounted (a phone)',
+      should: 'scope picks to that drive, then to every drive',
+      actual: [drive, useAgentSurfaceStore.getState().driveId],
+      expected: ['d1', null],
+    });
+  });
+
+  test('a selection from the pane closes the narrow pane sheet, even of the session already open', () => {
+    mount(<ConsolePane driveId="d1" close={null} />);
+    act(() => useAgentSurfaceStore.getState().selectSession('s1'));
+    act(() => dispatch(transactions.expandSection, 'settings'));
+    const reopened = getUiState().resources.paneSheetOpen;
+    act(() => useAgentSurfaceStore.getState().selectSession('s1'));
+    assert({
+      given: 'the sheet reopened over session s1, then s1 picked again (a page or shell row in it)',
+      should: 'close the sheet',
+      actual: [reopened, getUiState().resources.paneSheetOpen],
+      expected: [true, false],
+    });
+  });
+});

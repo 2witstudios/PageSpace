@@ -8,13 +8,14 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { authenticateRequestWithOptions, isAuthError, canManagePageWebhooks } from '@/lib/auth';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { webhookFireErrorText } from '@pagespace/lib/services/page-webhook-core';
 
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 
 /** Strip the encrypted secret from every response — the new plaintext is returned exactly once, below. */
 function toPublicWebhook(row: typeof pageWebhooks.$inferSelect) {
   const { webhookSecretEncrypted: _webhookSecretEncrypted, ...publicRow } = row;
-  return publicRow;
+  return { ...publicRow, lastFireError: webhookFireErrorText(row.lastFireError) };
 }
 
 // POST /api/pages/[pageId]/webhooks/[id]/rotate — mint a new signing secret in

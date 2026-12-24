@@ -14,6 +14,8 @@ import {
   handleDesktopAuthResponse,
   isDesktopPlatform,
 } from '@/lib/desktop-auth';
+import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
+import { authControlClass, authPrimaryClass } from './auth-v3-styles';
 import { buildPasskeyExternalUrl } from './passkeyExternal';
 
 interface PasskeyLoginButtonProps {
@@ -234,7 +236,7 @@ export function PasskeyLoginButton({
       variant={variant}
       onClick={handleLogin}
       disabled={isAuthenticating || isSupported === null}
-      className={cn('w-full', className)}
+      className={cn('w-full', variant === 'default' ? authPrimaryClass() : authControlClass(), className)}
     >
       {isAuthenticating ? (
         <>
@@ -244,7 +246,7 @@ export function PasskeyLoginButton({
       ) : (
         <>
           <Fingerprint className="mr-2 h-4 w-4" />
-          Sign in with Passkey
+          {isV3AuthEnabled() ? 'Sign in with passkey' : 'Sign in with Passkey'}
         </>
       )}
     </Button>

@@ -1,0 +1,1 @@
+- **Older assistant sessions now live in your Home drive.** Assistant sessions started before they were kept in Home have moved there, next to your newer ones. They no longer show up in the session list of every other drive. Their chats, files and billing are unchanged.

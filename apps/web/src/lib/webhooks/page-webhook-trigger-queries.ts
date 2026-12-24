@@ -1,8 +1,9 @@
 import { db } from '@pagespace/db/db';
 import { and, eq } from '@pagespace/db/operators';
 import { webhookTriggers, type WebhookTrigger } from '@pagespace/db/schema/webhook-triggers';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 
-const toError = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const toError = (e: unknown): string => errorLogFields(e).error;
 
 /**
  * Pure DB lookups for the page-webhook trigger firing path — the page-anchored

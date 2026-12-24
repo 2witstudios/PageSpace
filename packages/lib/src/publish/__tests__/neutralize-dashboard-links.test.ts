@@ -27,6 +27,15 @@ describe('neutralizeDashboardLinks', () => {
     });
   });
 
+  it.each(['/d/drive1/files/page1', '/d/drive1/messages/page1', '/imago/drive1/files/page1'])('converts a link to %s into a span', (href) => {
+    assert({
+      given: 'an anchor to a page at its present or earlier address',
+      should: 'leave no link into the app',
+      actual: neutralizeDashboardLinks(`<a href="${href}" data-mention-type="page" data-page-id="page1">@My Page</a>`),
+      expected: '<span data-mention-type="page" data-page-id="page1">@My Page</span>',
+    });
+  });
+
   it('preserves data-mention-type and data-page-id in source order', () => {
     assert({
       given: 'an anchor with data-page-id before data-mention-type',

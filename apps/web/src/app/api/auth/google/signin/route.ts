@@ -86,7 +86,7 @@ export async function POST(req: Request) {
     // Create signed state with HMAC-SHA256 + timestamp for tamper protection and expiration.
     const stateParam = createSignedState(
       {
-        returnUrl: returnUrl || '/dashboard',
+        returnUrl: returnUrl || '/d',
         platform: platform || 'web',
         ...(shell && { shell }),
         ...(deviceId && { deviceId }),

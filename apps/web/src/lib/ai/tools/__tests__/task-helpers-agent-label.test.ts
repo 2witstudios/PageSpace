@@ -35,7 +35,7 @@ const row = {
 describe('fetchEnrichedTasks / serializeTaskItem — agent label', () => {
   it('selects accountType for the assignee and every assignees[].user', async () => {
     vi.mocked(db.query.taskItems.findMany).mockResolvedValue([] as never);
-    await fetchEnrichedTasks('parent');
+    await fetchEnrichedTasks('parent', async (ids) => new Set(ids));
     const query = vi.mocked(db.query.taskItems.findMany).mock.calls[0][0] as unknown as {
       with: { assignee: { columns: Record<string, boolean> }; assignees: { with: { user: { columns: Record<string, boolean> } } } };
     };

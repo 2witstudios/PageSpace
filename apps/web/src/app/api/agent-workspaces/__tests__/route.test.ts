@@ -1259,9 +1259,9 @@ describe('POST /api/agent-workspaces — spawn ceiling (review M6/F4)', () => {
     expect(body.error).toMatch(/owner/i);
     expect(body.error).toMatch(/has not given it an access level/);
     // The pointer names a route, and that route has a page file in this tree.
-    const routeMatch = body.error.match(/\(\/dashboard\/\{driveId\}\/settings\/([a-z-]+)\)/);
+    const routeMatch = body.error.match(/\(\/d\/\{driveId\}\/settings\/([a-z-]+)\)/);
     expect(routeMatch).not.toBeNull();
-    const pageFile = path.join(__dirname, '..', '..', '..', 'dashboard', '[driveId]', 'settings', routeMatch![1]!, 'page.tsx');
+    const pageFile = path.join(__dirname, '..', '..', '..', '(imago)', '(shell)', 'd', '[driveId]', 'settings', routeMatch![1]!, 'page.tsx');
     expect(existsSync(pageFile), `the message names a page that does not exist: ${pageFile}`).toBe(true);
     expect(body.error).toMatch(/Drive settings → Environments/);
     // Only the levels that page renders may be named — the same three words everywhere (LEN-7, LEN-11).

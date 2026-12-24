@@ -18,6 +18,7 @@ import { automationSpend } from '@pagespace/lib/billing/spend-target';
 import { creditDeniedError } from '@/lib/workflows/workflow-credit-gate';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import { classifyGateRefusal, type DeniedGateReason } from '@pagespace/lib/billing/classify-gate-refusal';
 import { shouldRetryRefusal } from './core/refusal-retry';
@@ -128,9 +129,9 @@ export async function executeCalendarTrigger(
         { spend, skipDailyCap: true },
       );
     } catch (gateErr) {
-      const error = gateErr instanceof Error ? gateErr.message : String(gateErr);
+      const error = errorLogFields(gateErr).error;
       if (shouldRetryRefusal({ kind: 'transient', source, now: new Date() })) {
-        logger.warn('Calendar trigger: deferred (credit gate failed)', { triggerId: trigger.id, error });
+        logger.warn('Calendar trigger: deferred (credit gate failed)', { triggerId: trigger.id, ...errorLogFields(gateErr) });
         return { success: false, retryable: true, durationMs: Date.now() - startTime, error };
       }
       await recordUnstartedRun(trigger, 'error', error);
@@ -199,11 +200,11 @@ export async function executeCalendarTrigger(
 
   } catch (error) {
     const durationMs = Date.now() - startTime;
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = errorLogFields(error).error;
 
     logger.error('Calendar trigger execution failed', {
       triggerId: trigger.id,
-      error: errorMessage,
+      ...errorLogFields(error),
       durationMs,
     });
 

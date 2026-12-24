@@ -1,0 +1,1 @@
+- Recents no longer lists pages you can no longer open. Before, a page's title stayed there after your access to it was removed.

@@ -1,0 +1,1 @@
+- **The desktop app returns to where you were after you sign in.** If your session ends while a page is open, signing in again opens that page instead of your home screen.

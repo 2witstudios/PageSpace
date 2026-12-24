@@ -1,0 +1,1 @@
+- **The drive switcher keeps up.** In Imago, a drive you're added to, removed from or given access to elsewhere now shows in the drive switcher right away, even while it's open. It could take up to five minutes.

@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '@/lib/auth/auth-fetch';
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), post: vi.fn(), logout: vi.fn(), assign: vi.fn() }));
@@ -96,5 +96,47 @@ describe('ORG-3 (partial) the org invitation page', () => {
     expect(screenAfterAccept({ ok: true, orgId: 'o', joined: false })).toBe('already_member');
     expect(screenAfterAccept({ ok: false, code: 'already_accepted' })).toBe('invalid');
     expect(screenAfterAccept({ ok: false, code: null })).toBe('failed');
+  });
+});
+
+describe('the org invitation in the v3 card (IMX-1.13)', () => {
+  beforeEach(() => vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
+
+  const heading = () => screen.getByRole('heading', { level: 1 });
+
+  it('given sign_up, shows the left-aligned heading, the terms once and the measured primary button', () => {
+    render(<OrgInviteCard {...props('sign_up')} />);
+    expect(heading()).toHaveTextContent('Join Northwind Labs');
+    expect(heading()).toHaveClass('text-2xl', 'text-foreground');
+    expect(heading().parentElement).not.toHaveClass('text-center');
+    expect(screen.getByText('Northwind Labs')).toHaveClass('text-auth-link');
+    expect(screen.getAllByRole('link', { name: 'Terms' })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Create account & join' })).toHaveAttribute('href', `/auth/signup?invite=${TOKEN}`);
+    expect(screen.getByRole('link', { name: 'Create account & join' })).toHaveClass('block');
+    expect(screen.getByRole('button', { name: 'Create account & join' })).toHaveClass('bg-auth-action', 'h-[42px]');
+  });
+
+  it('given accept, joins with the measured primary button and lands on the org hub', async () => {
+    mocks.post.mockResolvedValue({ orgId: 'org_nw', role: 'MEMBER', joined: true });
+    render(<OrgInviteCard {...props('accept')} />);
+    const join = screen.getByRole('button', { name: 'Join Northwind Labs' });
+    expect(join).toHaveClass('bg-auth-action');
+    await userEvent.click(join);
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/orgs/org_nw/settings'));
+  });
+
+  it('given wrong_account, names both accounts and offers to switch', () => {
+    render(<OrgInviteCard {...props('wrong_account', { viewerEmail: 'marcus@northwind.test' })} />);
+    expect(screen.getByTestId('org-invite-wrong_account')).not.toHaveClass('text-center');
+    expect(screen.getByText('marcus@northwind.test')).toHaveClass('text-foreground');
+    expect(heading().nextElementSibling).toHaveClass('mt-1.5');
+    expect(screen.getByRole('button', { name: 'Sign out and use another account' })).toHaveClass('bg-auth-action');
+  });
+
+  it('given a spent invitation, offers the measured secondary button', () => {
+    render(<OrgInviteCard {...props('expired')} />);
+    expect(heading()).toHaveTextContent('This invitation has expired');
+    expect(screen.getByRole('button', { name: 'Go to PageSpace' })).toHaveClass('bg-auth-card', 'border-auth-border-strong');
   });
 });

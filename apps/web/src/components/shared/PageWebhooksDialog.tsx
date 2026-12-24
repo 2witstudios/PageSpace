@@ -1,6 +1,6 @@
 'use client';
 
-import { AutomationSkipNote, AutomationSpendLine, isSpendSkip } from '@/components/wallets/AutomationSpendState';
+import { AutomationSpendLine } from '@/components/wallets/AutomationSpendState';
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Check, Copy, Webhook } from 'lucide-react';
 import { toast } from 'sonner';
@@ -417,8 +417,6 @@ function PageWebhooksDialogImpl({ open, onOpenChange, pageId, pageType }: PageWe
                       </span>
                       {webhook.ownerLeftAt ? (
                         <AutomationSpendLine creatorName={null} walletLabel={null} ownerLeft />
-                      ) : isSpendSkip(webhook.lastFireError) ? (
-                        <AutomationSkipNote error={webhook.lastFireError} driveId={null} className="text-xs text-muted-foreground mt-1" />
                       ) : webhook.lastFireError && (
                         <p className="text-xs text-destructive mt-1">Last delivery failed: {webhook.lastFireError}</p>
                       )}

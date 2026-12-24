@@ -9,6 +9,8 @@ const REALISTIC_ENV = [
   'DEPLOYMENT_MODE=tenant',
 ].join('\n')
 
+const NO_STACK = { stdout: '', stderr: '', exitCode: 0 }
+
 function makeMockRepo() {
   return {
     getTenantBySlug: vi.fn().mockResolvedValue(null),
@@ -27,7 +29,9 @@ function makeMockRepo() {
 
 function makeMockExecutor() {
   return {
-    exec: vi.fn().mockResolvedValue({ stdout: REALISTIC_ENV, stderr: '', exitCode: 0 }),
+    exec: vi.fn(async (command: string) => ({
+      stdout: command.startsWith('docker ps') ? '' : REALISTIC_ENV, stderr: '', exitCode: 0,
+    })),
     history: [] as Array<{ command: string; exitCode: number }>,
   }
 }
@@ -36,7 +40,6 @@ function makeMockFs() {
   return {
     mkdir: vi.fn().mockResolvedValue(undefined),
     writeFile: vi.fn().mockResolvedValue(undefined),
-    readFile: vi.fn().mockResolvedValue(REALISTIC_ENV),
   }
 }
 
@@ -65,6 +68,7 @@ function makeDeps(overrides: Partial<ProvisioningDeps> = {}): ProvisioningDeps {
     seeder: makeMockSeeder(),
     pollHealth: makeMockHealthPoller(),
     sendProvisioningEmail: makeMockEmailSender(),
+    cleanupSettleMs: 0,
     basePath: '/data/tenants',
     scriptsPath: '/opt/infrastructure/scripts',
     composePath: '/opt/infrastructure/docker-compose.tenant.yml',
@@ -120,7 +124,7 @@ describe('ProvisioningEngine', () => {
       await engine.provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
 
       const composeCall = (deps.executor.exec as ReturnType<typeof vi.fn>).mock.calls.find(
-        (call: unknown[]) => (call[0] as string).includes('docker compose')
+        (call: unknown[]) => (call[0] as string).startsWith('docker compose')
       )
       expect(composeCall).toBeDefined()
       expect(composeCall![0]).toContain('-p ps-acme')
@@ -183,35 +187,6 @@ describe('ProvisioningEngine', () => {
     })
   })
 
-  describe('DATABASE_URL construction', () => {
-    test('given generated env with POSTGRES_* vars, should build DATABASE_URL for seeder', async () => {
-      const deps = makeDeps()
-      const engine = createProvisioningEngine(deps)
-
-      await engine.provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
-
-      expect(deps.seeder.seed).toHaveBeenCalledWith(
-        expect.objectContaining({
-          databaseUrl: 'postgresql://pagespace:abc123secret@postgres:5432/pagespace',
-        })
-      )
-    })
-
-    test('given env without POSTGRES_* vars, should use pagespace defaults', async () => {
-      const deps = makeDeps()
-      ;(deps.fs.readFile as ReturnType<typeof vi.fn>).mockResolvedValue('DEPLOYMENT_MODE=tenant')
-      const engine = createProvisioningEngine(deps)
-
-      await engine.provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
-
-      expect(deps.seeder.seed).toHaveBeenCalledWith(
-        expect.objectContaining({
-          databaseUrl: 'postgresql://pagespace:@postgres:5432/pagespace',
-        })
-      )
-    })
-  })
-
   describe('slug validation', () => {
     test('given an invalid slug, should reject without calling shell', async () => {
       const deps = makeDeps()
@@ -256,7 +231,7 @@ describe('ProvisioningEngine', () => {
   describe('failure handling', () => {
     test('given env generation failure, should update status to failed with step info', async () => {
       const deps = makeDeps()
-      ;(deps.executor.exec as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>).mockResolvedValueOnce(NO_STACK).mockResolvedValueOnce({
         stdout: '', stderr: 'script error', exitCode: 1,
       })
       const engine = createProvisioningEngine(deps)
@@ -276,6 +251,7 @@ describe('ProvisioningEngine', () => {
     test('given docker compose up failure, should attempt cleanup with docker compose down', async () => {
       const deps = makeDeps()
       ;(deps.executor.exec as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce(NO_STACK)
         .mockResolvedValueOnce({ stdout: REALISTIC_ENV, stderr: '', exitCode: 0 }) // env gen
         .mockResolvedValueOnce({ stdout: '', stderr: 'compose error', exitCode: 1 }) // compose up fails
         .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 }) // compose down cleanup
@@ -288,7 +264,159 @@ describe('ProvisioningEngine', () => {
       const downCall = (deps.executor.exec as ReturnType<typeof vi.fn>).mock.calls.find(
         (call: unknown[]) => (call[0] as string).includes('down --volumes')
       )
-      expect(downCall).toBeDefined()
+      expect(downCall![0]).toBe(
+        'docker compose -p ps-acme -f /opt/infrastructure/docker-compose.tenant.yml ' +
+        '--env-file /data/tenants/acme/.env down --volumes'
+      )
+      expect(deps.repo.recordEvent).not.toHaveBeenCalledWith(
+        'tenant-123', 'provisioning_cleanup_failed', expect.anything()
+      )
+    })
+
+    test.each([
+      ['has a stack nobody recorded', { stdout: 'ps-acme_postgres_data\n', stderr: '', exitCode: 0 }],
+      ['cannot be asked', { stdout: '', stderr: 'daemon down', exitCode: 1 }],
+    ])('given Docker %s, should change and clean up nothing', async (_case, answer) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const deps = makeDeps()
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>).mockResolvedValueOnce(answer)
+      const engine = createProvisioningEngine(deps)
+
+      await expect(
+        engine.provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
+      ).rejects.toThrow()
+
+      log.mockRestore()
+      expect(deps.executor.exec).toHaveBeenCalledTimes(1)
+      expect(deps.fs.writeFile).not.toHaveBeenCalled()
+      // A record would let DELETE /api/tenants/:slug remove a stack this engine never created
+      expect(deps.repo.createTenant).not.toHaveBeenCalled()
+    })
+
+    test('given the working tenant cannot be recorded, should not delete its stack', async () => {
+      const deps = makeDeps()
+      ;(deps.repo.recordEvent as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('db blip'))
+      const engine = createProvisioningEngine(deps)
+
+      await expect(
+        engine.provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
+      ).rejects.toThrow('db blip')
+
+      const commands = (deps.executor.exec as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0] as string)
+      expect(commands.some((c) => c.includes('down'))).toBe(false)
+    })
+
+    test.each([
+      ['one container that appeared late', 1, false],
+      ['something that never goes away', Infinity, true],
+    ])('given the cleanup leaves %s, should take it down again and record only a real leftover', async (_case, leftovers, recorded) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const deps = makeDeps()
+      let downs = 0
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>).mockImplementation(async (cmd: string) => {
+        if (cmd.startsWith('docker ps')) return { ...NO_STACK, stdout: downs > 0 && downs <= leftovers ? 'abc123' : '' }
+        if (cmd.includes('up -d')) return { stdout: '', stderr: 'compose error', exitCode: 1 }
+        if (cmd.includes('down --volumes')) downs++
+        return { stdout: REALISTIC_ENV, stderr: '', exitCode: 0 }
+      })
+
+      await expect(
+        createProvisioningEngine(deps).provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
+      ).rejects.toThrow('compose error')
+
+      expect(downs).toBe(2)
+      const events = (deps.repo.recordEvent as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[1])
+      expect(events.includes('provisioning_cleanup_failed')).toBe(recorded)
+      log.mockRestore()
+    })
+
+    test('given a failed provision, should mark it failed only after the cleanup, so it cannot be deleted meanwhile', async () => {
+      const deps = makeDeps()
+      const order: string[] = []
+      ;(deps.pollHealth as ReturnType<typeof vi.fn>).mockResolvedValue({ healthy: false })
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>).mockImplementation(async (cmd: string) => {
+        if (cmd.includes('down --volumes')) order.push('cleanup')
+        return cmd.startsWith('docker ps') ? NO_STACK : { stdout: REALISTIC_ENV, stderr: '', exitCode: 0 }
+      })
+      ;(deps.repo.updateTenantStatus as ReturnType<typeof vi.fn>).mockImplementation(async (_id, status) => {
+        order.push(status)
+      })
+
+      await expect(
+        createProvisioningEngine(deps).provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
+      ).rejects.toThrow()
+
+      expect(order).toEqual(['cleanup', 'failed'])
+    })
+
+    test('given Docker stops answering during the cleanup, should give up and still mark the tenant failed', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const deps = makeDeps()
+      ;(deps.pollHealth as ReturnType<typeof vi.fn>).mockResolvedValue({ healthy: false })
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>).mockImplementation(async (cmd: string, options) => {
+        if (cmd.includes('down --volumes')) {
+          // Without a limit the real command would never return
+          expect(options.timeout).toBeGreaterThan(0)
+          return { stdout: '', stderr: 'timed out', exitCode: 1 }
+        }
+        return cmd.startsWith('docker ps') ? NO_STACK : { stdout: REALISTIC_ENV, stderr: '', exitCode: 0 }
+      })
+
+      await expect(
+        createProvisioningEngine(deps).provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
+      ).rejects.toThrow()
+
+      const exec = (deps.executor.exec as ReturnType<typeof vi.fn>).mock.calls
+      for (const [, options] of exec.filter(([cmd]) => cmd.startsWith('docker ps'))) {
+        expect(options.timeout).toBeGreaterThan(0)
+      }
+      expect(deps.repo.recordEvent).toHaveBeenCalledWith(expect.anything(), 'provisioning_cleanup_failed', {
+        error: 'exit 1: timed out',
+      })
+      expect(deps.repo.updateTenantStatus).toHaveBeenLastCalledWith(expect.anything(), 'failed')
+      log.mockRestore()
+    })
+
+    test('given the cleanup exits non-zero, should record and log it and keep the provisioning error', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const deps = makeDeps()
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce(NO_STACK)
+        .mockResolvedValueOnce({ stdout: REALISTIC_ENV, stderr: '', exitCode: 0 })
+        .mockResolvedValueOnce({ stdout: '', stderr: 'compose error', exitCode: 1 })
+        .mockResolvedValueOnce({ stdout: '', stderr: 'volume is in use', exitCode: 1 })
+      const engine = createProvisioningEngine(deps)
+
+      await expect(
+        engine.provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
+      ).rejects.toThrow('Docker compose up failed: compose error')
+
+      expect(deps.repo.recordEvent).toHaveBeenCalledWith(
+        'tenant-123', 'provisioning_cleanup_failed', { error: 'exit 1: volume is in use' }
+      )
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('acme'), expect.any(Error))
+      log.mockRestore()
+    })
+
+    test('given the cleanup throws and cannot be recorded, should log each and keep the provisioning error', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const deps = makeDeps()
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce(NO_STACK)
+        .mockResolvedValueOnce({ stdout: REALISTIC_ENV, stderr: '', exitCode: 0 })
+        .mockResolvedValueOnce({ stdout: '', stderr: 'compose error', exitCode: 1 })
+        .mockRejectedValueOnce(new Error('spawn failed'))
+      ;(deps.repo.recordEvent as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('db down'))
+      const engine = createProvisioningEngine(deps)
+
+      await expect(
+        engine.provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
+      ).rejects.toThrow('compose error')
+
+      // the failed provision, the cleanup itself, and the cleanup's own record
+      expect(log).toHaveBeenCalledTimes(3)
+      expect(deps.repo.updateTenantStatus).toHaveBeenLastCalledWith(expect.anything(), 'failed')
+      log.mockRestore()
     })
 
     test('given health poll timeout, should update status to failed', async () => {
@@ -324,12 +452,12 @@ describe('ProvisioningEngine', () => {
 
     test('given health poll returns unhealthy, should update status to failed and not seed', async () => {
       const deps = makeDeps()
-      ;(deps.pollHealth as ReturnType<typeof vi.fn>).mockResolvedValue({ healthy: false })
+      ;(deps.pollHealth as ReturnType<typeof vi.fn>).mockResolvedValue({ healthy: false, reason: 'HTTP 503' })
       const engine = createProvisioningEngine(deps)
 
       await expect(
         engine.provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
-      ).rejects.toThrow()
+      ).rejects.toThrow('Health check failed: HTTP 503')
 
       expect(deps.repo.updateTenantStatus).toHaveBeenCalledWith('tenant-123', 'failed')
       expect(deps.seeder.seed).not.toHaveBeenCalled()
@@ -453,6 +581,7 @@ describe('ProvisioningEngine', () => {
 
       const executor = {
         exec: vi.fn().mockImplementation(async (cmd: string) => {
+          if (cmd.startsWith('docker ps')) return NO_STACK
           if (cmd.includes('generate-tenant-env')) callOrder.push('generate-env')
           if (cmd.includes('up -d')) callOrder.push('compose-up')
           return { stdout: REALISTIC_ENV, stderr: '', exitCode: 0 }
@@ -463,7 +592,6 @@ describe('ProvisioningEngine', () => {
       const fs = {
         mkdir: vi.fn().mockImplementation(async () => { callOrder.push('mkdir') }),
         writeFile: vi.fn().mockImplementation(async () => { callOrder.push('write-env') }),
-        readFile: vi.fn().mockResolvedValue(REALISTIC_ENV),
       }
 
       const seeder = {
