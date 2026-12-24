@@ -1,0 +1,1 @@
+- **No more band across the top of the sign-in pages.** In Safari, the blue glow on the sign-in, sign-up and invite pages met the plain status bar in a hard line. It now fades in smoothly from the page color.
