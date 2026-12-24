@@ -5,7 +5,7 @@
 // apps/web (GET /api/drives and GET /api/user/favorites) through the drive and favorites stores. The
 // organization grouping and drive visibility are not on this branch and are left out.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { toast } from 'sonner';
 import { useDriveStore, type Drive } from '@/hooks/useDrive';
@@ -31,6 +31,7 @@ import {
   type DriveSort,
   type DriveSortKey,
 } from './account-drives-model';
+import { LockedDrives } from './locked-drives';
 
 export type AccountDrivesViewProps = {
   readonly groups: readonly DriveGroup[];
@@ -44,6 +45,8 @@ export type AccountDrivesViewProps = {
   readonly onToggleMenu: (driveId: string) => void;
   readonly onAction: (drive: Drive, action: DriveAction) => void;
   readonly onOpen: (drive: Drive) => void;
+  /** Shown above the list: the organization drives this sign-in cannot open yet. */
+  readonly locked?: ReactNode;
 };
 
 const SORTABLE: readonly { readonly key: DriveSortKey; readonly label: string }[] = [
@@ -150,6 +153,7 @@ export function AccountDrivesView({
   onToggleMenu,
   onAction,
   onOpen,
+  locked,
 }: AccountDrivesViewProps) {
   return (
     <SettingsScreen
@@ -172,6 +176,7 @@ export function AccountDrivesView({
         </>
       }
     >
+      {locked}
       {groups.length === 0 ? (
         <p className="text-sm text-ink-muted">No drives yet. Create one to start organizing your content.</p>
       ) : layout === 'list' ? (
@@ -351,6 +356,7 @@ export function AccountDrives() {
         onToggleMenu={(driveId) => setOpenMenuId((current) => (current === driveId ? null : driveId))}
         onAction={onAction}
         onOpen={open}
+        locked={<LockedDrives />}
       />
       <CreateDriveDialog isOpen={createOpen} setIsOpen={setCreateOpen} />
       <RenameDialog
