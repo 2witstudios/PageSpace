@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { SlotLayout, WorkspaceSlot } from '../shell/workspace-layout';
 import { floatingSheetClass, paneClass } from './pane-class';
+import { Shown } from './shown';
 
 /** The outgoing pane is painted while inert, so its controls immediately leave tab order. */
 export function renderPane({ layout, slot, raised, middle, floating, content }: {
@@ -22,7 +23,9 @@ export function renderPane({ layout, slot, raised, middle, floating, content }: 
       aria-hidden={layout.interactive ? undefined : true}
       tabIndex={-1}
     >
-      {middle ? <div className={floating === undefined ? 'contents' : floatingSheetClass}>{content}</div> : content}
+      <Shown when={layout.placement !== 'hidden'}>
+        {middle ? <div className={floating === undefined ? 'contents' : floatingSheetClass}>{content}</div> : content}
+      </Shown>
     </div>
   );
 }

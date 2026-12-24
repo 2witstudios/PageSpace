@@ -1,6 +1,5 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
 import { AudioLines } from 'lucide-react';
 import { toast } from 'sonner';
 import { useVoiceSession, useVoiceSessionControls } from '@/contexts/VoiceSessionContext';
@@ -13,8 +12,8 @@ import { isOnPrem } from '@/lib/deployment-mode';
  * THIS conversation. Pressing starts a call on it (a call on another conversation
  * is rebound by the session) or, while live, ends it.
  *
- * A failed start leaves the session unbound, so the toggle reads unpressed; the
- * session's own error sentence is surfaced as a toast, as the classic trigger does.
+ * A failed start leaves the session unbound, so the toggle reads unpressed; the shell's
+ * CallBarElsewhere says why, on whichever screen the person is by then.
  * Hidden on-prem, where voice (an external realtime service) is not available.
  */
 export function ImagoVoiceCallToggle({ agentId, conversationId }: {
@@ -26,18 +25,6 @@ export function ImagoVoiceCallToggle({ agentId, conversationId }: {
   const { start, stop } = useVoiceSessionControls();
   const chrome = describeCall({ status, error, failure, attached, bound: target !== null });
   const pressed = isCallOnConversation(target, conversationId) && isCallLive(chrome.state);
-
-  const reportedRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (chrome.state !== 'error') {
-      reportedRef.current = null;
-      return;
-    }
-    const sentence = chrome.detail;
-    if (sentence === null || reportedRef.current === sentence) return;
-    reportedRef.current = sentence;
-    toast.error(sentence);
-  }, [chrome.state, chrome.detail]);
 
   if (isOnPrem()) return null;
 

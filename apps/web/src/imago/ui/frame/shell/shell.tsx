@@ -76,6 +76,7 @@ import { renderShell } from './shell.render';
 import { useHydrated } from './use-hydrated';
 import { useDesktopFrame } from './desktop-frame';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
+import { CallBarElsewhere } from '@/imago/retained-adapters/running-call';
 import { OrgReauthenticationPrompt } from '@/imago/retained/components/auth/OrgReauthenticationPrompt';
 import { OrgSurfaceBanner } from '@/imago/retained/components/orgs/OrgSurfaceBanner';
 import { parseAgentSelection } from '@/lib/agents/agent-selection';
@@ -437,7 +438,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
         footer={<AvatarMenu active={stage.section === 'account'} />}
       />
     ),
-    banner: <>{phone ? <PhoneInviteFailedBanner /> : <AppBanner />}<SwitchNotice /><RetainedSurface fill={false}><OrgSurfaceBanner /></RetainedSurface></>,
+    banner: <>{phone ? <PhoneInviteFailedBanner /> : <AppBanner />}<SwitchNotice /><RetainedSurface fill={false}><OrgSurfaceBanner /><CallBarElsewhere /></RetainedSurface></>,
     tabBar: quiet ? null : <TabBar stage={stage} driveKey={tabDriveKey(stage)} homeHref={phoneChatHref} />,
     list: missing || stage.list === 'closed' ? null : (
       <Fragment key={`${scopeDriveOf(stage) ?? 'all'}:${stage.section}`}>

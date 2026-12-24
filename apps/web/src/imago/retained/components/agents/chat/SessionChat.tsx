@@ -31,7 +31,7 @@ import { ChatErrorBanner } from '@/imago/retained/components/ai/shared/chat/Chat
 import { ChatMessagesArea } from '@/imago/retained/components/ai/shared/chat/ChatMessagesArea';
 import { composerFootClass, useChatColumnClass } from '@/imago/retained/components/ai/shared/chat/chat-column';
 import { cn } from '@/lib/utils';
-import { VoiceCallBarForConversation } from '@/imago/retained/components/ai/voice/realtime';
+import { CallBarInChat } from '@/imago/retained-adapters/running-call';
 import { ImagoVoiceCallToggle } from './ImagoVoiceCallToggle';
 import { Conversation, ConversationScrollButton } from '@/imago/retained/components/ai/ui/conversation';
 import { SidebarMessagesContent } from '@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab';
@@ -313,9 +313,7 @@ export function SessionChatView({
       style={floats ? ({ '--composer-clear': `${composerClear}px` } as React.CSSProperties) : undefined}
     >
       {/* In a roomy chat every bar in the thread reads in its column, as the messages do. */}
-      {imagoComposer && (column
-        ? <div data-testid="voice-call-bar-column" className={column}><VoiceCallBarForConversation conversationId={conversationId} assistantName={name} /></div>
-        : <VoiceCallBarForConversation conversationId={conversationId} assistantName={name} />)}
+      {imagoComposer && <CallBarInChat conversationId={conversationId} assistantName={name} className={column} />}
       {chat.hasLoadError && (
         <div data-testid="session-chat-load-error" className={cn('flex items-center justify-between gap-2 border-b border-destructive/20 bg-destructive/10 px-3 py-1.5 text-xs text-destructive', column)}>
           <span className="truncate">Failed to load messages</span>

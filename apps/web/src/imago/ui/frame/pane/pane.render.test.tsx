@@ -3,11 +3,25 @@ import { assert } from 'riteway/vitest';
 import { createElement as h } from 'react';
 import { renderToString } from 'react-dom/server';
 import { renderPane } from './pane.render';
+import { useShown } from './shown';
 
 const visible = { placement: 'inline', left: '0px', right: '40%', interactive: true } as const;
 const hidden = { placement: 'hidden', left: '0px', right: '100%', interactive: false } as const;
 
+const ShownProbe = () => h('p', null, useShown() ? 'seen' : 'not seen');
+
 describe('renderPane()', () => {
+  test('what its content knows about being seen', () => {
+    const shown = (layout: typeof visible | typeof hidden) =>
+      renderToString(renderPane({ layout, slot: 'chat', raised: false, content: h(ShownProbe) })).includes('<p>seen</p>');
+    assert({
+      given: 'the same content in an open and in a closed pane',
+      should: 'tell it whether it can be seen, since it stays mounted either way',
+      actual: [shown(visible), shown(hidden)],
+      expected: [true, false],
+    });
+  });
+
   test('an open pane', () => {
     const html = renderToString(
       renderPane({ layout: visible, slot: 'list', raised: false, content: h('p', null, 'tree') }),

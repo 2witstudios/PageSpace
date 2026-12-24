@@ -24,6 +24,7 @@ const navigation = vi.hoisted(() => ({ pathname: '/drive-1' as string | null, se
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('@/imago/retained/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => null }));
 vi.mock('@/imago/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => null }));
+vi.mock('@/imago/retained-adapters/running-call', () => ({ CallBarElsewhere: () => <p data-call-bar-elsewhere="" /> }));
 
 vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => navigation.pathname,
@@ -999,6 +1000,20 @@ describe('Shell with the on-screen keyboard up', () => {
       should: 'mark the root and publish the visible box and the keyboard inset, then clear them all',
       actual: [closed, open, read()],
       expected: [[false, '', '', ''], [true, '40px', '500px', '304px'], [false, '', '', '']],
+    });
+  });
+});
+
+describe('a running voice call on another screen', () => {
+  test.each([1440, 1100, 390])('at %ipx', (width) => {
+    setWidth(width);
+    render('/drive-1/files/page-1');
+    const bar = slot('stage').querySelector('[data-call-bar-elsewhere]');
+    assert({
+      given: 'any width of the frame',
+      should: 'give the way back to the call one place, above the columns',
+      actual: [bar !== null, bar?.closest('[data-slot="object"], [data-slot="chat"], [data-slot="list"]')],
+      expected: [true, null],
     });
   });
 });

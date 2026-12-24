@@ -20,6 +20,7 @@ vi.mock('@/imago/routing/navigation', () => ({
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/imago/retained/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => null }));
 vi.mock('@/imago/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => null }));
+vi.mock('@/imago/retained-adapters/running-call', () => ({ CallBarElsewhere: () => null }));
 vi.mock('@/imago/ui/components/theme-switcher/theme-switcher', () => ({ ThemeSwitcher: () => null }));
 vi.mock('@/imago/ui/components/text-size-switcher/text-size-switcher', () => ({ TextSizeSwitcher: () => null }));
 vi.mock('@/imago/retained/components/layout/navbar/DriveSwitcherDialog', () => ({ default: () => null }));

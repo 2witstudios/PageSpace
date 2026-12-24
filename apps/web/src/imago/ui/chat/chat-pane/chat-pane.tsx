@@ -24,6 +24,7 @@ import type { UiState } from '@/imago/ui/store/state';
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { usePageTrail } from '@/imago/ui/tasks/use-tasks/use-tasks';
 import { usePhone } from '../../frame/viewport/use-viewport-tier';
+import { Shown } from '../../frame/pane/shown';
 import { railDrive, railHref } from '../../frame/rail/rail-items';
 import { chatContextFor, type Stage } from '../../frame/stage/stage';
 import type { ImagoPlace } from '../../frame/stage/columns';
@@ -186,13 +187,13 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
       {chatActions.dialogs}
     </>
   );
-  const thread = <div ref={chatHost} hidden={view === 'history'} className={chatHostClass}><RetainedChat home={stage.section === 'chat'} column={chatColumnClass(context.density)} agentId={agentId} name={agentName} conversationId={conversationId} resolving={resolving} placeholder={context.placeholder} ownsCreditsAlert
+  const thread = <div ref={chatHost} hidden={view === 'history'} className={chatHostClass}><Shown when={view !== 'history'}><RetainedChat home={stage.section === 'chat'} column={chatColumnClass(context.density)} agentId={agentId} name={agentName} conversationId={conversationId} resolving={resolving} placeholder={context.placeholder} ownsCreditsAlert
     firstRun={helloShown && invitation !== undefined ? {
       begin: first.start,
       render: (slots) => <Hello {...slots} invitation={invitation} driveId={stage.driveId} driveName={driveName} onLookAround={first.finish} />,
     } : undefined}
     starters={looking ? SKIPPED_STARTERS : undefined} onStarter={startsTour}
-    aboveComposer={<><FirstBar conversationId={conversationId} agentId={agentId} onShown={onFirstShown} />{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} agentName={headerAgent?.title ?? agentName} /></>} /></div>;
+    aboveComposer={<><FirstBar conversationId={conversationId} agentId={agentId} onShown={onFirstShown} />{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} agentName={headerAgent?.title ?? agentName} /></>} /></Shown></div>;
   return renderChatPane({
     density: context.density,
     placement,

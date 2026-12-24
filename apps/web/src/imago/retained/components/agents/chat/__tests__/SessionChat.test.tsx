@@ -209,9 +209,8 @@ function spendFailed() {
 vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
   useConversationSpend: (conversationId: string | null) => (conversationId ? spendHook.current : { ...spendHook.current, spend: null, isPending: false, error: null }),
 }));
-vi.mock('@/imago/retained/components/ai/voice/realtime', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  VoiceCallBarForConversation: () => null,
+vi.mock('@/imago/retained-adapters/running-call', () => ({
+  CallBarInChat: ({ className }: { className?: string }) => <div data-testid="call-bar" data-column={className} />,
 }));
 // Imago's own strip, recorded so a test can read what the composer told it.
 const imagoStrip = vi.hoisted(() => ({ props: [] as { hasMessages?: boolean }[] }));
@@ -407,11 +406,11 @@ describe('SessionChat', () => {
         <SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />
       </ChatColumnProvider>,
     );
-    expect(screen.getByTestId('voice-call-bar-column').className).toBe(column);
+    expect(screen.getByTestId('call-bar').dataset.column).toBe(column);
     roomy.unmount();
 
     render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />);
-    expect(screen.queryByTestId('voice-call-bar-column')).toBeNull();
+    expect(screen.getByTestId('call-bar').dataset.column).toBeFalsy();
   });
 
   it('leaves a docked chat’s composer full width', () => {
