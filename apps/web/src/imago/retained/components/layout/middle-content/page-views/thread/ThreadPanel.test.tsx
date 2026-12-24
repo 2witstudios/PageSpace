@@ -4,7 +4,9 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { SWRConfig } from 'swr';
-import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { click, mount, press, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
+import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useThreadPanelStore } from '@/stores/useThreadPanelStore';
 import { ThreadPanel, type ThreadPanelProps } from './ThreadPanel';
 
 const spies = vi.hoisted(() => ({
@@ -33,7 +35,17 @@ vi.mock('@/imago/retained/components/messages/RichText', () => ({
 vi.mock('@/imago/retained/components/messages/MessageLinkPreviews', () => ({ MessageLinkPreviews: () => null }));
 vi.mock('@/imago/retained/components/shared/MessageAttachments', () => ({ MessageAttachments: () => null }));
 vi.mock('@/imago/retained/components/shared/MessageReactions', () => ({ MessageReactions: () => null }));
-vi.mock('@/imago/retained/components/shared/MessageHoverToolbar', () => ({ MessageHoverToolbar: () => null }));
+vi.mock('@/imago/retained/components/shared/MessageHoverToolbar', () => ({
+  MessageHoverToolbar: ({ canEdit, onEdit, onDelete }: { canEdit: boolean; onEdit: () => void; onDelete: () => void }) =>
+    canEdit
+      ? createElement(
+          'div',
+          null,
+          createElement('button', { 'aria-label': 'Edit reply', onClick: onEdit }),
+          createElement('button', { 'aria-label': 'Delete reply', onClick: onDelete }),
+        )
+      : null,
+}));
 
 const keyboard = vi.hoisted(() => ({ isOpen: false, height: 0 }));
 vi.mock('@/imago/retained/hooks/useMobileKeyboard', () => ({
@@ -378,6 +390,107 @@ describe('ThreadPanel composer above the on-screen keyboard', () => {
       should: 'keep only its own padding (the keyboard covers the home indicator), not pad by the keyboard a second time',
       actual: composer?.style.paddingBottom,
       expected: '0.75rem',
+    });
+  });
+});
+
+describe('ThreadPanel text of a reply being edited', () => {
+  const OWN = { ...CHANNEL_REPLY, id: 'mine', content: 'My reply', userId: 'me' };
+  const mine = listing({ messages: [CHANNEL_REPLY, OWN] });
+  const listeners = new Map<string, (data: unknown) => void>();
+
+  const field = (): HTMLTextAreaElement | null => document.querySelector('textarea');
+  const shown = (): string | null => {
+    const row = field()?.closest('[data-testid="thread-reply"]');
+    return row ? `${[...document.querySelectorAll('[data-testid="thread-reply"]')].indexOf(row)}: ${field()?.value}` : null;
+  };
+  const clickOn = (label: string): void => {
+    const button = findButton(label) ?? [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
+    if (!button) throw new Error(`no button ${label}`);
+    click(button);
+  };
+  /** The page builds a new panel when the thread moves between the sheet and the side column. */
+  const move = async (overrides: Partial<ThreadPanelProps> = {}) => {
+    unmountAll();
+    renderPanel(overrides, mine);
+    await flush();
+  };
+  const startEdit = async (text: string) => {
+    renderPanel({}, mine);
+    await flush();
+    clickOn('Edit reply');
+    const input = field();
+    if (!input) throw new Error('no edit field');
+    typeInto(input, text);
+  };
+
+  beforeEach(() => {
+    spies.fetchWithAuth.mockReset();
+    spies.fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }));
+    listeners.clear();
+    const socket = { on: (name: string, on: (data: unknown) => void) => listeners.set(name, on), off: () => {}, emit: () => {} };
+    useSocketStore.setState({ socket: socket as never, connectionStatus: 'connected' });
+  });
+  afterEach(() => {
+    unmountAll();
+    useSocketStore.setState({ socket: null, connectionStatus: 'disconnected' });
+    useThreadPanelStore.setState({ replyEdits: {} });
+  });
+
+  test('stays, as an edit of that reply, when the thread moves between sheet and side column', async () => {
+    await startEdit('My reply, longer');
+    await move();
+    const sideColumn = shown();
+    await move();
+    assert({
+      given: 'a reply being edited, and the thread moved to the side column and back',
+      should: 'still show that reply as being edited, with the typed text',
+      actual: [sideColumn, shown()],
+      expected: ['1: My reply, longer', '1: My reply, longer'],
+    });
+  });
+
+  test('stays when all of it was removed', async () => {
+    await startEdit('');
+    await move();
+    assert({
+      given: 'an edit that was emptied, and the thread moved',
+      should: 'still show the empty edit, not the old text',
+      actual: shown(),
+      expected: '1: ',
+    });
+  });
+
+  for (const [how, end] of [
+    ['saved', () => clickOn('Save')],
+    ['cancelled', () => clickOn('Cancel')],
+    ['cancelled with Escape', () => void press(field() as HTMLTextAreaElement, 'Escape')],
+    ['deleted on another device', () => act(() => listeners.get('message_deleted')?.({ messageId: 'mine' }))],
+  ] as const) {
+    test(`goes when the reply is ${how}`, async () => {
+      await startEdit('My reply, longer');
+      end();
+      await flush();
+      await move();
+      assert({
+        given: `an edit that was ${how}, and the thread moved`,
+        should: 'not bring the edit back',
+        actual: { shown: shown(), kept: Object.keys(useThreadPanelStore.getState().replyEdits) },
+        expected: { shown: null, kept: [] },
+      });
+    });
+  }
+
+  test('belongs to the person who typed it', async () => {
+    await startEdit('My reply, longer');
+    await move({ currentUserId: 'u2' });
+    const theirs = shown();
+    await move();
+    assert({
+      given: 'the panel shown for somebody else, then for its writer again',
+      should: 'show the edit to its writer only',
+      actual: [theirs, shown()],
+      expected: [null, '1: My reply, longer'],
     });
   });
 });

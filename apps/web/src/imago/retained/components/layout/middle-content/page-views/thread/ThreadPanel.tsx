@@ -42,6 +42,7 @@ import { MessageHoverToolbar } from '@/imago/retained/components/shared/MessageH
 import { fetchWithAuth, post, patch, del } from '@/lib/auth/auth-fetch';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import { useThreadInboxStore } from '@/stores/useThreadInboxStore';
+import { replyEditOf, useThreadPanelStore } from '@/stores/useThreadPanelStore';
 import type { AttachmentMeta, FileRelation } from '@/lib/attachment-utils';
 import { useMobileKeyboard } from '@/imago/retained/hooks/useMobileKeyboard';
 import { cn } from '@/lib/utils';
@@ -235,8 +236,15 @@ export function ThreadPanel({
   const [optimisticFollowing, setOptimisticFollowing] = useState<boolean | undefined>(undefined);
   const [followError, setFollowError] = useState<string | null>(null);
   const [followInFlight, setFollowInFlight] = useState(false);
-  const [editingReplyId, setEditingReplyId] = useState<string | null>(null);
-  const [editContent, setEditContent] = useState('');
+  // Kept outside the panel: it is built again when the thread moves between sheet and side column.
+  const replyEdits = useThreadPanelStore((state) => state.replyEdits);
+  const setReplyEdit = useThreadPanelStore((state) => state.setReplyEdit);
+  const editReply = useCallback(
+    (replyId: string, text: string | null) => {
+      if (currentUserId) setReplyEdit(currentUserId, replyId, text);
+    },
+    [currentUserId, setReplyEdit],
+  );
 
   // Clear the unread-thread badge for this root the moment the panel opens.
   // Subsequent fan-outs while the panel is open could re-bump the badge; the
@@ -267,8 +275,6 @@ export function ThreadPanel({
     setOptimisticFollowing(undefined);
     setFollowError(null);
     setFollowInFlight(false);
-    setEditingReplyId(null);
-    setEditContent('');
   }, [parentId, contextId, source]);
 
   // Effective follow state: optimistic value wins while the toggle is
@@ -376,6 +382,7 @@ export function ThreadPanel({
     };
 
     const handleDeleted = (data: { messageId: string }) => {
+      editReply(data.messageId, null);
       mutate(
         (current) => {
           if (!current) return current;
@@ -450,7 +457,7 @@ export function ThreadPanel({
       socket.off('reaction_added', handleReactionAdded);
       socket.off('reaction_removed', handleReactionRemoved);
     };
-  }, [socket, connectionStatus, source, parentId, mutate]);
+  }, [socket, connectionStatus, source, parentId, mutate, editReply]);
 
   const replies = useMemo<ThreadReply[]>(() => {
     const fromServer = (data?.messages ?? []).map(normalizeReply);
@@ -565,7 +572,7 @@ export function ThreadPanel({
             : current,
         { revalidate: false },
       );
-      setEditingReplyId(null);
+      editReply(id, null);
       try {
         await patch(buildReplyUrl(id), { content });
       } catch (err) {
@@ -573,11 +580,12 @@ export function ThreadPanel({
         setSubmitError('Failed to edit reply');
       }
     },
-    [mutate, buildReplyUrl],
+    [mutate, buildReplyUrl, editReply],
   );
 
   const handleDeleteReply = useCallback(
     async (id: string) => {
+      editReply(id, null);
       mutate(
         (current) =>
           current
@@ -593,7 +601,7 @@ export function ThreadPanel({
         setSubmitError('Failed to delete reply');
       }
     },
-    [mutate, buildReplyUrl],
+    [mutate, buildReplyUrl, editReply],
   );
 
   const handleAddReaction = useCallback(
@@ -796,7 +804,8 @@ export function ThreadPanel({
             const isOwn = reply.authorId === currentUserId;
             const isAi = !!reply.aiSenderName;
             const isTemp = reply.id.startsWith('temp-');
-            const isEditing = editingReplyId === reply.id;
+            const editContent = replyEditOf({ replyEdits }, currentUserId, reply.id);
+            const isEditing = editContent !== undefined;
             // Mirror the main channel/DM list: actions only on persisted,
             // non-editing rows; owner controls only on the user's own
             // (non-AI) replies.
@@ -849,14 +858,14 @@ export function ThreadPanel({
                         className="w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                         rows={3}
                         value={editContent}
-                        onChange={(e) => setEditContent(e.target.value)}
+                        onChange={(e) => editReply(reply.id, e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' && !e.shiftKey) {
                             e.preventDefault();
                             if (editContent.trim())
                               handleEditReply(reply.id, editContent.trim());
                           }
-                          if (e.key === 'Escape') setEditingReplyId(null);
+                          if (e.key === 'Escape') editReply(reply.id, null);
                         }}
                         autoFocus
                       />
@@ -872,7 +881,7 @@ export function ThreadPanel({
                           <Check size={12} /> Save
                         </button>
                         <button
-                          onClick={() => setEditingReplyId(null)}
+                          onClick={() => editReply(reply.id, null)}
                           className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted"
                           type="button"
                         >
@@ -926,10 +935,7 @@ export function ThreadPanel({
                     currentUserId={currentUserId ?? undefined}
                     onAddReaction={(emoji) => handleAddReaction(reply.id, emoji)}
                     onRemoveReaction={(emoji) => handleRemoveReaction(reply.id, emoji)}
-                    onEdit={() => {
-                      setEditingReplyId(reply.id);
-                      setEditContent(reply.content);
-                    }}
+                    onEdit={() => editReply(reply.id, reply.content)}
                     onDelete={() => handleDeleteReply(reply.id)}
                   />
                 )}
