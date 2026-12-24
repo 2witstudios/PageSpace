@@ -146,31 +146,24 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
   const findIndex = useFindStore((s) => s.currentIndex);
   const isFindOpen = useFindStore((s) => s.isOpen);
   const reportMatches = useFindStore((s) => s.reportMatches);
-  const [findMatchIds, setFindMatchIds] = useState<string[]>([]);
-
-  useEffect(() => {
-    if (!isFindOpen || !findQuery) {
-      setFindMatchIds([]);
-      reportMatches(0);
-      return;
-    }
+  // Worked out while rendering, so closing find or changing the query never pairs a new index with the old matches.
+  const findMatchIds = useMemo(() => {
+    if (!isFindOpen || !findQuery) return [];
     const q = findQuery.toLowerCase();
-    const ids = messages
+    return messages
       .filter((m) => m.content?.toLowerCase().includes(q))
       .map((m) => m.id);
-    setFindMatchIds(ids);
-    reportMatches(ids.length);
-  }, [isFindOpen, findQuery, messages, reportMatches]);
-
-  useEffect(() => {
-    const id = findMatchIds[findIndex];
-    if (!id) return;
-    const el = document.querySelector(`[data-message-id="${id}"]`);
-    el?.scrollIntoView({ block: 'center' });
-  }, [findIndex, findMatchIds]);
+  }, [isFindOpen, findQuery, messages]);
+  useEffect(() => { reportMatches(findMatchIds.length); }, [findMatchIds, reportMatches]);
 
   const findMatchSet = useMemo(() => new Set(findMatchIds), [findMatchIds]);
   const currentFindMsgId = findMatchIds[findIndex] ?? null;
+
+  // Only when the match itself changes: a new post or reaction must not pull the reader back to it.
+  useEffect(() => {
+    if (!currentFindMsgId) return;
+    document.querySelector(`[data-message-id="${currentFindMsgId}"]`)?.scrollIntoView({ block: 'center' });
+  }, [currentFindMsgId]);
   const channelInputRef = useRef<ChannelInputRef>(null);
 
   // Use centralized socket store for proper authentication

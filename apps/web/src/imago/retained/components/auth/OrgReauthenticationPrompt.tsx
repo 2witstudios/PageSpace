@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { KeyRound, Loader2, Lock } from 'lucide-react';
 import { toast } from 'sonner';
@@ -68,9 +68,25 @@ export function OrgReauthenticationPrompt() {
   const unlocked = async () => {
     toast.success('Confirmed. You can carry on.');
     dismiss();
-    setAwaitingEmail(false);
     await Promise.all([mutate(() => true), fetchDrives(false, true), refreshLocked()]);
   };
+
+  // The emailed link finishes in another tab. This one learns of it when the locked list is read again on coming back:
+  // the orgs that asked were on it and no longer are. However the prompt closes, the next one starts without the email.
+  const stillLocked = data?.locked.some((l) => denials.some((d) => d.orgId === null || d.orgId === l.orgId));
+  const sawLocked = useRef(false);
+  const onUnlocked = useRef(unlocked);
+  useEffect(() => { onUnlocked.current = unlocked; });
+  useEffect(() => {
+    if (!open) {
+      sawLocked.current = false;
+      setAwaitingEmail(false);
+    } else if (stillLocked) {
+      sawLocked.current = true;
+    } else if (stillLocked === false && sawLocked.current && awaitingEmail) {
+      void onUnlocked.current();
+    }
+  }, [open, stillLocked, awaitingEmail]);
 
   const confirm = async () => {
     setBusy(true);
@@ -103,7 +119,7 @@ export function OrgReauthenticationPrompt() {
         <ul className="space-y-1.5 text-sm" aria-label="What each organization requires">
           {requirements.map((r) => <li key={r.key}>{describeOrgSignInRequirement(r.code, r.orgName)}</li>)}
         </ul>
-        {awaitingEmail ? (
+        {awaitingEmail && !strong ? (
           <p className="text-sm text-muted-foreground" role="status">We emailed you a confirmation link. Open it in this browser to finish.</p>
         ) : null}
         {!strong ? (

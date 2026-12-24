@@ -4,6 +4,7 @@ import { act } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { useFindStore } from '@/stores/useFindStore';
 import ChannelView from './ChannelView';
 
 const fixtures = vi.hoisted(() => ({
@@ -305,6 +306,61 @@ describe('ChannelView posts and composer copy', () => {
         expected: true,
       });
     });
+  });
+});
+
+describe('ChannelView find in page', () => {
+  test('scrolls to a match when it becomes the current one, not when the channel changes', async () => {
+    const scrolled: (string | null)[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.getAttribute('data-message-id'));
+    };
+    try {
+      fixtures.messages = [
+        message('m1', '2026-10-05T08:00:00.000Z', 'them', 'The venue is booked'),
+        message('m2', '2026-10-05T08:05:00.000Z', 'them', 'Which venue?', {
+          reactions: [{ id: 'x1', emoji: '👍', userId: 'me', user: { id: 'me', name: 'Jono' } }],
+        }),
+      ];
+      const container = mount(createElement(ChannelView, { page }));
+      await settle(() => {});
+      act(() => {
+        useFindStore.getState().open();
+        useFindStore.getState().setQuery('venue');
+      });
+      await settle(() => {});
+      const onFind = [...scrolled];
+
+      const chip = () => {
+        const beside = container.querySelector('[data-message-id="m2"] button[aria-label="Add reaction"]')?.previousElementSibling;
+        return beside instanceof HTMLElement ? beside : null;
+      };
+      const before = chip();
+      if (before === null) throw new Error('no reaction chip');
+      click(before.querySelector('button') ?? before);
+      await settle(() => {});
+      const afterReaction = [...scrolled];
+      const chipLeft = chip()?.textContent ?? null;
+
+      act(() => useFindStore.getState().next());
+      await settle(() => {});
+      const afterNext = [...scrolled];
+
+      act(() => useFindStore.getState().close());
+      await settle(() => {});
+      const afterClose = [...scrolled];
+
+      assert({
+        given: 'a find with two matches, then a reaction changing the channel, then the next match, then closing find',
+        should: 'scroll once to each match, and not at all for the reaction or on closing',
+        actual: { onFind, chipLeft, afterReaction, afterNext, afterClose },
+        expected: { onFind: ['m1'], chipLeft: null, afterReaction: ['m1'], afterNext: ['m1', 'm2'], afterClose: ['m1', 'm2'] },
+      });
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      act(() => useFindStore.getState().reset());
+    }
   });
 });
 
