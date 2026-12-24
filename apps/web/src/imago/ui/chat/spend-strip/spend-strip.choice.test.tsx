@@ -8,7 +8,7 @@ vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => ({ apiFetch: st
 vi.mock('@/imago/realtime/realtime-provider', () => ({ useSocketEvent: () => {} }));
 vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
   conversationSpendKey: (id: string) => `/api/wallets/conversations/${id}`,
-  useConversationSpend: () => ({ spend: null, choose: vi.fn() }),
+  useConversationSpend: () => ({ spend: null, canChoose: true, choose: vi.fn() }),
   useDriveSpend: () => ({ spend: { driveId: 'd1', options: [
     { source: 'drive_wallet', walletId: 'drive', label: 'Design wallet', remainingCredits: '100', driveName: 'Design', orgName: 'Team' },
     { source: 'own_credits', walletId: 'own', label: 'Your credits', remainingCredits: '50', driveName: null, orgName: null },

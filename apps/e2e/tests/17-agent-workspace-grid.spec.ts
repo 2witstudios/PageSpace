@@ -14,6 +14,7 @@ import {
 } from '@pagespace/lib/consent';
 import { seedUser, type SeededUser } from '../support/db';
 import { sessionPost } from '../support/http';
+import { imagoPath } from '../fixtures/imago.fixture';
 
 /**
  * # Pane-grid convergence across two devices (epic Phase 3 — the client cutover)
@@ -40,7 +41,7 @@ import { sessionPost } from '../support/http';
  * Two independent `BrowserContext`s for the SAME user — the same two-window
  * shape `openTwoWindows` (`fixtures/dispatch.fixture.ts`) builds for the chat
  * surface, rebuilt here for the AGENTS surface because that fixture navigates to
- * an AI_CHAT page and this grid lives at `/dashboard/<driveId>/agents?workspace=…`.
+ * an AI_CHAT page and this grid lives in the drive's Console (`?workspace=…`).
  * Independent contexts mean independent `X-Browser-Session-Id`s, which is the
  * app's per-tab identity — this is the real two-device topology, not two tabs
  * sharing a store.
@@ -173,7 +174,7 @@ async function openGridWindow(
   openContexts.push(context);
   const page = await context.newPage();
   await page.goto(
-    `/dashboard/${user.driveId}/agents?workspace=${session.sessionId}&c=${session.conversationId}`,
+    `${imagoPath(user.driveId, 'agents')}?workspace=${session.sessionId}&c=${session.conversationId}`,
   );
   await page.getByTestId(SESSION_PANES).waitFor({ state: 'visible', timeout: 60_000 });
   await expect(page.getByTestId(PANE_BAR)).toHaveCount(expectedPanes, { timeout: 60_000 });

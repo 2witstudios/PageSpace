@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { seedUser, createAgentPage, createMcpToken, getBalance, getLedger, getHolds } from '../support/db';
-import { mcpPost, resetMock, mockCallCount } from '../support/http';
+import { mcpPost, resetMock, mockCallCount, userTurn } from '../support/http';
 import { MOCK_COST_DOLLARS } from '../support/mock-openrouter';
 
 /**
@@ -9,7 +9,8 @@ import { MOCK_COST_DOLLARS } from '../support/mock-openrouter';
  * usage.cost = $0.02 (2¢ real); at the 1.5× markup the charged amount is 3¢.
  */
 
-test.use({ storageState: { cookies: [], origins: [] } });
+// The chat routes refuse a call that names no browser session.
+test.use({ storageState: { cookies: [], origins: [] }, extraHTTPHeaders: { 'X-Browser-Session-Id': 'e2e-metering-billing' } });
 
 const EXPECTED_REAL_CENTS = Math.round(MOCK_COST_DOLLARS * 100); // 2
 const EXPECTED_CHARGE_CENTS = Math.round(EXPECTED_REAL_CENTS * 1.5); // 3
@@ -27,7 +28,7 @@ test('a funded chat call hits the model and debits exactly cost × markup', asyn
   await resetMock(request);
 
   const res = await mcpPost(request, '/api/ai/chat', mcp, {
-    messages: [{ role: 'user', content: 'ping' }],
+    messages: [userTurn('ping')],
     chatId,
   });
   expect(res.status()).toBe(200);

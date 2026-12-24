@@ -1,13 +1,14 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { seedUser, seedChannel, addDriveMember } from '../support/db';
 import { sessionPost } from '../support/http';
 import { authedContext } from '../fixtures/chat.fixture';
+import { hydrated, imagoPath } from '../fixtures/imago.fixture';
 
 /**
- * # The Channels count moves when someone posts, without a reload
+ * # The Messages count moves when someone posts, without a reload
  *
- * The user story: **a message in a channel you belong to raises the number beside
- * "Channels" while you are looking at something else.** Before this, the badge
+ * The user story: **a message in a channel you belong to raises the number on
+ * Messages while you are looking at something else.** Before this, the badge
  * counted unread @mentions only, so an ordinary message left it at zero.
  *
  * ## Why this spec exists when the pieces were already tested
@@ -50,7 +51,15 @@ import { authedContext } from '../fixtures/chat.fixture';
  * `e2e` job in `.github/workflows/ci.yml`.
  */
 
-const BADGE = 'nav-badge-channels';
+/** The Messages stop in the sidebar, whose name carries the count: "Messages, 1 unread", or "Messages" at none. */
+const messagesCounting = (page: Page, unread: number) =>
+  page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: unread > 0 ? `Messages, ${unread} unread` : 'Messages', exact: true });
+
+const open = async (page: Page, path: string): Promise<void> => {
+  await page.goto(path);
+  await hydrated(page);
+};
+
 const BADGE_ENDPOINT = '/api/sidebar/badges';
 
 /** Long enough for the 250ms debounce plus a refetch, short enough to stay a test. */
@@ -78,7 +87,7 @@ async function waitForFetchesToSettle(count: () => number, stableForMs = 2_000):
   }
 }
 
-test.describe('Channels badge, live', () => {
+test.describe('Messages count, live', () => {
   test('counts a message posted while the reader is on another page, with no reload', async ({
     browser,
     request,
@@ -101,8 +110,8 @@ test.describe('Channels badge, live', () => {
 
     // The reader sits in their OWN drive, never opening the channel — the badge is
     // user-wide, so a message in a drive they merely belong to must still count.
-    await page.goto(`/dashboard/${reader.driveId}`);
-    await expect(page.getByTestId(BADGE)).toHaveCount(0);
+    await open(page, imagoPath(reader.driveId, 'files'));
+    await expect(messagesCounting(page, 0)).toBeVisible();
 
     // Let mount settle before measuring. The hook fetches twice on mount — SWR's own
     // fetch plus the effect watching the notification store's unread count — and both
@@ -119,14 +128,14 @@ test.describe('Channels badge, live', () => {
       badgeFetches,
       'the badge endpoint was refetched during a quiet period — this spec can no longer tell a socket update from a poll',
     ).toBe(fetchesAfterLoad);
-    await expect(page.getByTestId(BADGE)).toHaveCount(0);
+    await expect(messagesCounting(page, 0)).toBeVisible();
 
     const res = await sessionPost(request, `/api/channels/${channelId}/messages`, poster, {
       content: 'anyone around?',
     });
     expect(res.status(), await res.text()).toBe(201);
 
-    await expect(page.getByTestId(BADGE)).toHaveText('1', { timeout: APPEAR_TIMEOUT });
+    await expect(messagesCounting(page, 1)).toBeVisible({ timeout: APPEAR_TIMEOUT });
 
     await context.close();
   });
@@ -139,39 +148,48 @@ test.describe('Channels badge, live', () => {
 
     const context = await authedContext(browser, reader.sessionToken, baseURL!);
     const page = await context.newPage();
-    await page.goto(`/dashboard/${reader.driveId}`);
+    await open(page, imagoPath(reader.driveId, 'files'));
 
     await sessionPost(request, `/api/channels/${channelId}/messages`, poster, {
       content: 'first',
     });
-    await expect(page.getByTestId(BADGE)).toHaveText('1', { timeout: APPEAR_TIMEOUT });
+    await expect(messagesCounting(page, 1)).toBeVisible({ timeout: APPEAR_TIMEOUT });
 
     // Opening the channel advances the read watermark, which broadcasts
     // inbox:read_status_changed back to this same reader and clears the count.
-    await page.goto(`/dashboard/${poster.driveId}/${channelId}`);
-    await expect(page.getByTestId(BADGE)).toHaveCount(0, { timeout: APPEAR_TIMEOUT });
+    await open(page, imagoPath(poster.driveId, `messages/${channelId}`));
+    await expect(messagesCounting(page, 0)).toBeVisible({ timeout: APPEAR_TIMEOUT });
 
     await context.close();
   });
 
   test('does not count a channel the reader cannot see', async ({ browser, request, baseURL }) => {
     const poster = await seedUser();
+    const colleague = await seedUser();
     const outsider = await seedUser();
-    // Deliberately NOT a member of the poster's drive.
-    const channelId = await seedChannel(poster.driveId);
+    // The outsider is in the colleague's drive and deliberately NOT in the poster's.
+    await addDriveMember(colleague.driveId, outsider.userId);
+    const hidden = await seedChannel(poster.driveId);
+    const shared = await seedChannel(colleague.driveId);
+    const post = async (channelId: string, author: typeof poster, content: string) => {
+      const res = await sessionPost(request, `/api/channels/${channelId}/messages`, author, { content });
+      expect(res.status(), await res.text()).toBe(201);
+    };
 
     const context = await authedContext(browser, outsider.sessionToken, baseURL!);
     const page = await context.newPage();
-    await page.goto(`/dashboard/${outsider.driveId}`);
+    await open(page, imagoPath(outsider.driveId, 'files'));
+    await expect(messagesCounting(page, 0)).toBeVisible();
 
-    await sessionPost(request, `/api/channels/${channelId}/messages`, poster, {
-      content: 'private business',
-    });
+    // The hidden message goes first, so by the time the shared one is counted a leak would show as 2.
+    await post(hidden, poster, 'private business');
+    await post(shared, colleague, 'hello everybody');
+    await expect(messagesCounting(page, 1)).toBeVisible({ timeout: APPEAR_TIMEOUT });
 
-    // Give it the same window the positive case gets, so this is a real negative
-    // rather than a race that happens to pass.
-    await page.waitForTimeout(APPEAR_TIMEOUT);
-    await expect(page.getByTestId(BADGE)).toHaveCount(0);
+    // Read again from the server: the count is not merely late.
+    await page.reload();
+    await hydrated(page);
+    await expect(messagesCounting(page, 1)).toBeVisible({ timeout: APPEAR_TIMEOUT });
 
     await context.close();
   });

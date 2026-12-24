@@ -27,10 +27,10 @@ export function ComposerSpendStrip({ conversationId, driveId, isGlobal, hasMessa
   persistentBelowLg?: boolean;
   className?: string;
 }) {
-  const { spend, isPending, error, choose, refresh } = useConversationSpend(conversationId, { driveId, isGlobal });
+  const { spend, canChoose, isPending, error, choose, refresh } = useConversationSpend(conversationId, { driveId, isGlobal });
   const [open, setOpen] = useState(false);
   const stayBelowLg = persistentBelowLg && hasMessages;
-  const strip = spend ? composerStripModel({ options: spend.options, resolved: spend.resolved, hasMessages: hasMessages && !stayBelowLg }) : null;
+  const strip = spend ? composerStripModel({ options: spend.options, resolved: spend.resolved, hasMessages: hasMessages && !stayBelowLg, canChoose }) : null;
   // JOURNEYS-2: in a drive (multi-source) context an UNRESOLVED source is state the sender
   // must see. Pending names what is being resolved; a failed preview offers the retry.
   if (!spend) {
@@ -93,22 +93,24 @@ export function ComposerSpendStrip({ conversationId, driveId, isGlobal, hasMessa
           strip.detail
         )}
       </span>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button type="button" className="shrink-0 font-medium text-primary hover:underline">
-            {strip.label && strip.tone !== 'refused' ? 'Change' : 'Choose'}
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="end" side="top" className="w-[min(24rem,calc(100vw-2rem))] p-0">
-          <SpendSourceOptionsPanel
-            options={spend.options}
-            selectedWalletId={selected?.walletId ?? spend.chosenWalletId}
-            driveName={spend.options.find((o) => o.driveName)?.driveName ?? null}
-            onChoose={(walletId) => choose(walletId)}
-            onDone={() => setOpen(false)}
-          />
-        </PopoverContent>
-      </Popover>
+      {canChoose && (
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <button type="button" className="shrink-0 font-medium text-primary hover:underline">
+              {strip.label && strip.tone !== 'refused' ? 'Change' : 'Choose'}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="end" side="top" className="w-[min(24rem,calc(100vw-2rem))] p-0">
+            <SpendSourceOptionsPanel
+              options={spend.options}
+              selectedWalletId={selected?.walletId ?? spend.chosenWalletId}
+              driveName={spend.options.find((o) => o.driveName)?.driveName ?? null}
+              onChoose={(walletId) => choose(walletId)}
+              onDone={() => setOpen(false)}
+            />
+          </PopoverContent>
+        </Popover>
+      )}
     </div>
   );
 }

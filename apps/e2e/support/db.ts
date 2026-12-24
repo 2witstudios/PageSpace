@@ -222,33 +222,6 @@ export async function seedChatConversation(
   return conversationId;
 }
 
-export interface SeededChatPage {
-  pageId: string;
-  /** The older conversation. */
-  conversationA: string;
-  /** The newer conversation — what the page opens on. */
-  conversationB: string;
-}
-
-/**
- * An AI_CHAT page with TWO seeded conversations, both non-empty. This is the shape the
- * switch-and-return spec (7.3) and the history specs (7.5) need: switching between two
- * conversations that each have enough messages to visibly render is what makes a blanked
- * list detectable.
- */
-export async function seedChatPage(userId: string, driveId: string): Promise<SeededChatPage> {
-  const pageId = await createAgentPage(driveId, userId);
-  const conversationA = await seedChatConversation(pageId, userId, {
-    contents: ['conversation A: user asks', 'conversation A: assistant answers'],
-    startedAt: new Date(Date.now() - 120_000),
-  });
-  const conversationB = await seedChatConversation(pageId, userId, {
-    contents: ['conversation B: user asks', 'conversation B: assistant answers'],
-    startedAt: new Date(Date.now() - 60_000),
-  });
-  return { pageId, conversationA, conversationB };
-}
-
 /** Create a global conversation owned by the user (for /api/ai/global/[id]/messages). */
 export async function createGlobalConversation(userId: string): Promise<string> {
   const [row] = await db

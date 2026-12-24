@@ -52,6 +52,8 @@ import {
 } from '../drive-wallet-service';
 import { encodeAutomationRef } from '../../billing/automation-attribution';
 import { formatCreditCount } from '../../billing/money-model';
+import { canConsumeAI } from '../../billing/credit-gate';
+import { conversationSpend } from '../../billing/spend-target';
 import { credentialActor, automationActor, inDrives } from '../../permissions/access-actor';
 
 const accountActor = (userId: string) => credentialActor(userId, { authenticatedAtMs: Date.now(), assurance: 'user_verified_passkey' });
@@ -555,6 +557,59 @@ describe('drive-wallet service (real Postgres)', () => {
     expect(await getConversationSpend(accountActor(world.ids.marcus), lenasConv.id)).toMatchObject({ ok: false, status: 404 });
     expect(await setConversationSpend(accountActor(world.ids.marcus), lenasConv.id, null, 'session')).toMatchObject({ ok: false, status: 404 });
   });
+  it('SPEND-2 (partial) SPEND-3 (partial) someone a page conversation is shared with reads the source the gate spends for THEM, and nothing of the owner\'s choice', async () => {
+    if (!world) return;
+    const page = await factories.createPage(world.productId, { title: 'Shared agent', type: 'AI_CHAT' });
+    const [conv] = await db.insert(conversations).values({ userId: world.ids.lena, type: 'page', contextId: page.id, isShared: true, updatedAt: new Date() }).returning();
+    const [lenaWallet] = await db.insert(wallets).values({ userId: world.ids.lena }).returning();
+    await db.update(conversations).set({ chosenWalletId: lenaWallet.id }).where(eq(conversations.id, conv.id));
+
+    const read = await getConversationSpend(accountActor(world.ids.marcus), conv.id);
+    expect(read).toMatchObject({ ok: true, driveId: world.productId, chosenWalletId: null, canChoose: false, resolved: { kind: 'spend' } });
+    if (!read.ok || read.resolved.kind !== 'spend') throw new Error('expected a source');
+    expect(JSON.stringify(read)).not.toContain(lenaWallet.id);
+    expect(read.options.map((o) => o.source)).toEqual(['drive_wallet', 'seat_allowance', 'own_credits']);
+
+    const gate = await canConsumeAI(world.ids.marcus, 'free', { spend: conversationSpend(world.productId, conv.id) });
+    expect(gate).toMatchObject({ allowed: true, spendSource: read.resolved.source, walletId: read.resolved.walletId });
+
+    // The owner still reads and holds their own choice; the member cannot store one.
+    expect(await getConversationSpend(accountActor(world.ids.lena), conv.id)).toMatchObject({ ok: true, chosenWalletId: lenaWallet.id, canChoose: true });
+    expect(await setConversationSpend(accountActor(world.ids.marcus), conv.id, null, 'session')).toMatchObject({ ok: false, status: 404 });
+    expect((await db.select().from(conversations).where(eq(conversations.id, conv.id)))[0].chosenWalletId).toBe(lenaWallet.id);
+  });
+
+  it('SPEND-2 (partial) a shared API client thread, sent in on its agent\'s page, reads the source of that page\'s drive', async () => {
+    if (!world) return;
+    const page = await factories.createPage(world.productId, { title: 'Agent', type: 'AI_CHAT' });
+    const thread = { userId: world.ids.lena, type: 'client', contextId: world.productId, updatedAt: new Date() };
+    const [open, unshared, noAgent] = await db.insert(conversations).values([
+      { ...thread, agentPageId: page.id, isShared: true },
+      { ...thread, agentPageId: page.id, isShared: false },
+      { ...thread, isShared: true },
+    ]).returning();
+    expect(await getConversationSpend(accountActor(world.ids.marcus), open.id)).toMatchObject({ ok: true, driveId: world.productId, canChoose: false, resolved: { kind: 'spend', walletId: world.productWalletId } });
+    expect(await getConversationSpend(accountActor(world.ids.outsider), open.id)).toMatchObject({ ok: false, status: 404 });
+    for (const row of [unshared, noAgent]) expect(await getConversationSpend(accountActor(world.ids.marcus), row.id)).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it('SPEND-3 (partial) a conversation not shared, deleted, not on a page, or on a page the person cannot open stays 404', async () => {
+    if (!world) return;
+    const page = await factories.createPage(world.productId, { title: 'Agent', type: 'AI_CHAT' });
+    const onPage = { userId: world.ids.lena, type: 'page', contextId: page.id, updatedAt: new Date() };
+    const rows = await db.insert(conversations).values([
+      { ...onPage, isShared: false },
+      { ...onPage, isShared: true, isActive: false },
+      { ...onPage, isShared: true, type: 'global', contextId: null },
+      { ...onPage, isShared: true, type: 'drive', contextId: world.productId },
+    ]).returning();
+    for (const row of rows) {
+      expect(await getConversationSpend(accountActor(world.ids.marcus), row.id), row.type).toMatchObject({ ok: false, status: 404 });
+    }
+    const [shared] = await db.insert(conversations).values({ ...onPage, isShared: true }).returning();
+    expect(await getConversationSpend(accountActor(world.ids.outsider), shared.id)).toMatchObject({ ok: false, status: 404 });
+  });
+
   it('SPEND-7 (partial) SPEND-3 (partial) a page conversation\'s options come from its page\'s drive; a global one offers own credits unless a drive is named, and a drive the person cannot open is refused', async () => {
     if (!world) return;
     const page = await factories.createPage(world.productId, { title: 'Roadmap', type: 'AI_CHAT' });
@@ -902,6 +957,31 @@ describe('drive-wallet service (real Postgres)', () => {
     expect(await getConversationSpend(actor, conversation.id)).toMatchObject(expected);
     expect(await setConversationSpend(actor, conversation.id, null, 'session')).toMatchObject(expected);
     expect((await db.select().from(conversations).where(eq(conversations.id, conversation.id)))[0].chosenWalletId).toBe(w.productWalletId);
+  });
+
+  it.each(['weak', 'expired'] as const)('tells a member of a shared conversation to sign in again when the org refuses their %s sign-in, and tells an outsider nothing', async (kind) => {
+    if (!world) return;
+    const w = world;
+    const page = await factories.createPage(w.productId, { title: 'Shared agent', type: 'AI_CHAT' });
+    const byLena = { userId: w.ids.lena, updatedAt: new Date() };
+    const [onPage, thread, unshared, deleted] = await db.insert(conversations).values([
+      { ...byLena, type: 'page', contextId: page.id, isShared: true },
+      { ...byLena, type: 'client', contextId: w.productId, agentPageId: page.id, isShared: true },
+      { ...byLena, type: 'page', contextId: page.id, isShared: false },
+      { ...byLena, type: 'page', contextId: page.id, isShared: true, isActive: false },
+    ]).returning();
+    await db.update(organizations).set({ policies: { requireStrongSignIn: true, maximumSessionAgeMinutes: 15 } }).where(eq(organizations.id, w.orgId));
+    const refusedActor = (userId: string) => credentialActor(userId, { authenticatedAtMs: kind === 'expired' ? Date.now() - 3600000 : Date.now(), assurance: kind === 'weak' ? 'single_factor' : 'user_verified_passkey' });
+    const code = kind === 'weak' ? 'org_strong_sign_in_required' : 'org_reauthentication_required';
+    const plain404 = { ok: false, status: 404, code: 'not_found', message: 'Conversation not found' };
+
+    for (const row of [onPage, thread]) {
+      expect(await getConversationSpend(refusedActor(w.ids.marcus), row.id), row.type).toMatchObject({ ok: false, status: 403, code });
+      expect(await getConversationSpend(refusedActor(w.ids.outsider), row.id), row.type).toEqual(plain404);
+      // An automation kept to another drive cannot sign in again.
+      expect(await getConversationSpend(automationActor(w.ids.marcus, 'scheduled workflow', inDrives(w.researchId)), row.id), row.type).toEqual(plain404);
+    }
+    for (const row of [unshared, deleted]) expect(await getConversationSpend(refusedActor(w.ids.marcus), row.id)).toEqual(plain404);
   });
 
   it('confines an automation source reader and writer to the automation drive', async () => {

@@ -29,7 +29,8 @@ import {
   type SpendSourceKindValue,
 } from '@pagespace/db/schema/wallets';
 import { isBillingEnabled } from '../deployment-mode';
-import { getDriveIdsForUser, getUserDriveAccess, holdsDriveAccess } from '../permissions/permissions';
+import { explainSignInRefusal, getDriveIdsForUser, getUserDriveAccess, holdsDriveAccess } from '../permissions/permissions';
+import { canAccessConversation } from '../permissions/conversation-access';
 import { checkActorDriveAuthentication, checkActorOrgAuthentication, filterDrivesForActor } from '../permissions/actor-authentication';
 import { loadDriveWalletStanding, type DriveWalletStanding } from '../permissions/spend-standing';
 import { holdsOrgRole } from '../organizations/authorize-core';
@@ -1448,7 +1449,10 @@ export interface ConversationSpendRead {
   ok: true;
   conversationId: string;
   driveId: string | null;
+  /** The stored choice; always null for anyone but the conversation's owner, whose choice it is. */
   chosenWalletId: string | null;
+  /** Whether this person may store a choice here: only the owner of the conversation can. */
+  canChoose: boolean;
   /** What this person may pick here, by wallet. */
   options: SpendChoice[];
   /** What the next call would spend, as the gate would decide it now (the chip and strip). */
@@ -1465,12 +1469,59 @@ export interface ConversationSpendRead {
  * the stored wallet against the real session drive on every call.
  */
 async function ownConversation(userId: string, conversationId: string, globalDriveId: string | null) {
-  const [row] = await db
-    .select({ id: conversations.id, chosenWalletId: conversations.chosenWalletId, type: conversations.type, contextId: conversations.contextId })
-    .from(conversations)
-    .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId)))
-    .limit(1);
+  const row = await conversationRow(conversationId);
+  return row && row.userId === userId ? withSessionDrive(row, globalDriveId) : null;
+}
+
+/**
+ * The conversation as its owner, or as someone it is shared with, who sends in it from their own sources. The stored
+ * choice is the owner's alone: the gate ignores it for anyone else (spend-resolution `chosenWalletOf`), and it is
+ * never told to them.
+ */
+async function readableConversation(actor: AccessActor, conversationId: string, globalDriveId: string | null) {
+  const row = await conversationRow(conversationId);
   if (!row) return null;
+  if (row.userId === actor.userId) return { ...(await withSessionDrive(row, globalDriveId)), canChoose: true };
+  if (!row.isActive) return null;
+  // An API client thread is opened, and sent in, on its agent's page: the turn spends in that page's drive.
+  const onPage = row.type === 'client' && row.agentPageId ? { ...row, type: 'page', contextId: row.agentPageId } : row;
+  if (!(await canAccessConversation(actor, onPage))) return sharedPageRefusal(actor, onPage);
+  return { ...(await withSessionDrive(onPage, null)), chosenWalletId: null, canChoose: false };
+}
+
+/**
+ * Why someone may not read a shared conversation, when the answer is a sign-in the page's org does not accept: the
+ * code the client asks them to sign in again from, as the owner gets. Null, a plain 404, for anyone else: the code is
+ * named only for a person who can otherwise open the page (explainSignInRefusal).
+ */
+async function sharedPageRefusal(
+  actor: AccessActor,
+  row: { isShared: boolean; type: string; contextId: string | null },
+): Promise<WalletServiceError | null> {
+  if (!row.isShared || row.type !== 'page' || !row.contextId) return null;
+  const code = await explainSignInRefusal(actor, row.contextId);
+  return code && signInRequired(code);
+}
+
+async function conversationRow(conversationId: string) {
+  const [row] = await db
+    .select({
+      id: conversations.id,
+      userId: conversations.userId,
+      isShared: conversations.isShared,
+      isActive: conversations.isActive,
+      chosenWalletId: conversations.chosenWalletId,
+      type: conversations.type,
+      contextId: conversations.contextId,
+      agentPageId: conversations.agentPageId,
+    })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .limit(1);
+  return row ?? null;
+}
+
+async function withSessionDrive(row: NonNullable<Awaited<ReturnType<typeof conversationRow>>>, globalDriveId: string | null) {
   let sessionDriveId: string | null = null;
   if (row.type === 'drive') sessionDriveId = row.contextId;
   else if (row.type === 'page' && row.contextId) {
@@ -1501,12 +1552,15 @@ async function conversationDriveRefusal(actor: AccessActor, driveId: string | nu
  * turn itself spends in the drive the server resolved from its contextRef (none: personal
  * credits, SPEND-8). A client must therefore preview with the same drive its turns will carry
  * in their contextRef.
+ *
+ * Someone the conversation is shared with reads what THEIR next message would spend.
  */
 export async function getConversationSpend(actor: AccessActor, conversationId: string, globalDriveId: string | null = null): Promise<ConversationSpendRead | WalletServiceError> {
   const userId = actor.userId;
-  const conversation = await ownConversation(userId, conversationId, globalDriveId);
+  const conversation = await readableConversation(actor, conversationId, globalDriveId);
   if (!conversation) return notFound('Conversation not found');
-  const { sessionDriveId } = conversation;
+  if ('ok' in conversation) return conversation;
+  const { sessionDriveId, chosenWalletId, canChoose } = conversation;
   const refusal = await conversationDriveRefusal(actor, sessionDriveId);
   if (refusal) return refusal;
   const [user] = await db.select({ tier: users.subscriptionTier }).from(users).where(eq(users.id, userId)).limit(1);
@@ -1521,7 +1575,7 @@ export async function getConversationSpend(actor: AccessActor, conversationId: s
     // The preview the gate would decide: a claimed agent's own credits are its owner's (ADR 0008 D8).
     ownCredits: await resolveOwnCreditsPayer({ userId, tier: consumerTier }),
   });
-  return { ok: true, conversationId, driveId: sessionDriveId, chosenWalletId: conversation.chosenWalletId, options, resolved };
+  return { ok: true, conversationId, driveId: sessionDriveId, chosenWalletId, canChoose, options, resolved };
 }
 
 export interface DriveSpendRead {

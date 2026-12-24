@@ -25,7 +25,7 @@ export function AiBalanceWidget() {
   const entries = useSpendContextStore((state) => state.entries);
   const [pinned, setPinned] = useState<SpendContext | null>(null);
   const target = pinned ?? active;
-  const { spend: conversationSpend, isMissingDraft, choose } = useConversationSpend(target?.conversationId ?? null, {
+  const { spend: conversationSpend, isMissingDraft, canChoose, choose } = useConversationSpend(target?.conversationId ?? null, {
     driveId: target?.driveId ?? null,
     isGlobal: target?.isGlobal ?? false,
   });
@@ -59,7 +59,7 @@ export function AiBalanceWidget() {
   }
 
   const spend = conversationSpend;
-  const chip = spend ? spendChipModel({ options: spend.options, resolved: spend.resolved }) : null;
+  const chip = spend ? spendChipModel({ options: spend.options, resolved: spend.resolved, canChoose }) : null;
   if (!spend && target?.driveId) return null;
   if (!spend || !chip) return <CreditBalance />;
 
@@ -72,7 +72,8 @@ export function AiBalanceWidget() {
       driveName={driveName}
       open={pinned !== null}
       onOpenChange={(open) => setPinned(open ? active : null)}
-      onChoose={(walletId) => choose(walletId)}
+      onChoose={canChoose ? (walletId) => choose(walletId) : undefined}
+      isShared={!canChoose}
     />
   );
 }

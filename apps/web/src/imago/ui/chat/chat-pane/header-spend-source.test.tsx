@@ -4,11 +4,11 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest';
 import { useSpendContextStore } from '@/stores/useSpendContextStore';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
-const api = vi.hoisted(() => ({ choose: vi.fn(), read: vi.fn(), unresolved: false, single: false, refused: false, missingDraft: false }));
+const api = vi.hoisted(() => ({ choose: vi.fn(), read: vi.fn(), unresolved: false, single: false, refused: false, missingDraft: false, canChoose: true }));
 const options = [{ source: 'drive_wallet' as const, walletId: 'wallet', label: 'Product wallet', driveName: 'Product', orgName: 'Northwind', remainingCents: 900, remainingCredits: '900' }, { source: 'own_credits' as const, walletId: 'own', label: 'Your credits', driveName: null, orgName: null, remainingCents: 100, remainingCredits: '100' }];
 const shown = () => (api.single ? options.slice(0, 1) : options);
 const decision = () => (api.refused ? { kind: 'refuse', source: 'drive_wallet', reason: 'source_empty', options: [{ source: 'own_credits', walletId: 'own' }] } : { kind: 'spend', source: 'drive_wallet', walletId: 'wallet', fallbackApplied: false, fallbackFrom: null });
-vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({ useConversationSpend: (conversationId: string | null, scope: unknown) => { api.read(conversationId, scope); return { spend: api.unresolved ? null : { conversationId, chosenWalletId: null, options: shown(), resolved: decision() }, choose: api.choose, isPending: api.unresolved, isMissingDraft: api.missingDraft }; }, useDriveSpend: (driveId: string | null) => ({ spend: driveId ? { options, resolved: { kind: 'spend', source: 'drive_wallet', walletId: 'wallet' } } : null }) }));
+vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({ useConversationSpend: (conversationId: string | null, scope: unknown) => { api.read(conversationId, scope); return { spend: api.unresolved ? null : { conversationId, chosenWalletId: null, options: shown(), resolved: decision() }, canChoose: api.canChoose, choose: api.choose, isPending: api.unresolved, isMissingDraft: api.missingDraft }; }, useDriveSpend: (driveId: string | null) => ({ spend: driveId ? { options, resolved: { kind: 'spend', source: 'drive_wallet', walletId: 'wallet' } } : null }) }));
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: React.ReactNode }) => children }));
 import { HeaderSpendSource } from './header-spend-source';
 beforeEach(() => {
@@ -18,6 +18,7 @@ beforeEach(() => {
   api.single = false;
   api.refused = false;
   api.missingDraft = false;
+  api.canChoose = true;
   useSpendContextStore.setState({ entries: [], active: null });
   useRetainedChatSelection.getState().select(null);
 });
@@ -99,4 +100,13 @@ it('previews spending for a retained draft without offering a write for a conver
   expect(screen.getByText(/Open a conversation to switch its source/)).toBeVisible();
   expect(screen.getAllByRole('radio').every((choice) => choice.hasAttribute('disabled'))).toBe(true);
   expect(api.choose).not.toHaveBeenCalled();
+});
+
+it('shows a member of a shared conversation their own source, read only', () => {
+  api.canChoose = false;
+  useSpendContextStore.getState().register('focused', { conversationId: 'c-shared', driveId: 'd-product', isGlobal: false });
+  render(<HeaderSpendSource agentId="agent-route" conversationId="c-shared" />);
+  fireEvent.click(screen.getByTestId('spend-source-chip'));
+  expect(screen.getByText(/messages in this shared conversation spend from/)).toBeTruthy();
+  for (const row of screen.getAllByRole('radio')) expect(row.hasAttribute('disabled')).toBe(true);
 });

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { seedUser, createAgentPage, createMcpToken, getLedger } from '../support/db';
-import { mcpPost, resetMock, mockCallCount } from '../support/http';
+import { mcpPost, resetMock, mockCallCount, userTurn } from '../support/http';
 
 /**
  * The per-user/day exposure cap, exercised against the real chat route. A runaway loop can
@@ -9,20 +9,19 @@ import { mcpPost, resetMock, mockCallCount } from '../support/http';
  * holds + charged spend would cross the ceiling the route must return 429 `daily_cap_exceeded`
  * — without calling the model and without billing past the cap.
  *
- * GOTCHA: dailyExposureCapForTier reads DAILY_CAP_<TIER>_CENTS at CALL time, in the WEB
- * SERVER's process, so it must be in the app's launch env, NOT set from inside this spec.
- * Run this spec separately from the other metering specs against an app launched
- * with the Pro cap below. Personal accounts support Free/Pro only.
- * Launch the app for this run with (in addition to README.metering.md):
- *   DAILY_CAP_PRO_CENTS=25
- * With the 25¢ stub-model hold estimate, the first call fits the 25¢ cap and the next is denied.
+ * The cap is read in the WEB SERVER's process at call time, so it is part of that server's launch
+ * env. It would refuse the other metering specs' calls too, so this spec calls the dev server
+ * (E2E_DEV_URL, which spec 26 needs anyway), launched with DAILY_CAP_PRO_CENTS=25. With the 25¢
+ * stub-model hold estimate, the first call fits the cap and the next is denied.
  */
 
 const CAP_CENTS = 25;
 
-test.use({ storageState: { cookies: [], origins: [] }, extraHTTPHeaders: { 'X-Browser-Session-Id': 'e2e-metering-daily-cap' } });
+test.use({ baseURL: process.env.E2E_DEV_URL ?? 'http://localhost:3101', storageState: { cookies: [], origins: [] }, extraHTTPHeaders: { 'X-Browser-Session-Id': 'e2e-metering-daily-cap' } });
 
 test('429 daily_cap_exceeded once the daily ceiling is reached; model not called, nothing billed past the cap', async ({ request }) => {
+  // The dev server compiles the chat route on its first call.
+  test.setTimeout(180_000);
   const user = await seedUser({
     tier: 'pro',
     provider: 'openrouter',
@@ -42,7 +41,7 @@ test('429 daily_cap_exceeded once the daily ceiling is reached; model not called
   for (let i = 0; i < 5 && !capDenialSeen; i++) {
     const before = await mockCallCount(request);
     const res = await mcpPost(request, '/api/ai/chat', mcp, {
-      messages: [{ id: `metering-message-${i}`, role: 'user', parts: [{ type: 'text', text: 'ping' }] }],
+      messages: [userTurn('ping')],
       chatId,
     });
     statuses.push(res.status());
@@ -60,7 +59,7 @@ test('429 daily_cap_exceeded once the daily ceiling is reached; model not called
     }
   }
 
-  // The cap actually fired (requires DAILY_CAP_PRO_CENTS in the app env — see header).
+  // The cap actually fired (requires DAILY_CAP_PRO_CENTS on the dev server — see header).
   expect(capDenialSeen, 'expected a daily_cap_exceeded denial within the burst').toBe(true);
   // At least one call got through before the cap — proves we were "driven past" a real ceiling,
   // not denied from the first request.

@@ -352,6 +352,31 @@ describe('GET /api/auth/google/callback', () => {
     process.env.OAUTH_STATE_SECRET = originalEnv.OAUTH_STATE_SECRET;
   });
 
+  describe('sign-in completes in the system browser', () => {
+    const PAGESPACE_UA =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) PageSpace/1.0.32 Chrome/130.0.0.0 Electron/33.4.11 Safari/537.36';
+
+    it('serves the system-browser page to the desktop shell', async () => {
+      const url = new URL('http://localhost/api/auth/google/callback');
+      url.searchParams.set('code', 'oauth-code');
+      url.searchParams.set('state', defaultSignedState);
+      const request = new Request(url.toString(), {
+        method: 'GET',
+        headers: { 'User-Agent': PAGESPACE_UA },
+      });
+
+      const response = await GET(request);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('text/html');
+      expect(response.headers.get('location')).toBeNull();
+      // The OAuth round-trip is left for the system browser to finish.
+      expect(mockGetToken).not.toHaveBeenCalled();
+      const body = await response.text();
+      expect(body.toLowerCase()).toContain('open this link in your browser');
+    });
+  });
+
   describe('OAuth error handling', () => {
     it('redirects with access_denied when Google returns access_denied error', async () => {
       const request = createCallbackRequest({ error: 'access_denied' });

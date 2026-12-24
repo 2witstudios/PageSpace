@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { APIRequestContext, APIResponse } from '@playwright/test';
 import type { SeededUser } from './db';
 import type { StreamMode } from './mock-openrouter';
@@ -76,6 +77,9 @@ export function mcpPost(
     data: body === undefined ? undefined : JSON.stringify(body),
   });
 }
+
+/** A user turn as the app's own chat client sends it; the chat routes refuse one without an id or parts. */
+export const userTurn = (text: string) => ({ id: randomUUID(), role: 'user' as const, parts: [{ type: 'text' as const, text }] });
 
 /** Reset the mock OpenRouter call recorder. */
 export async function resetMock(request: APIRequestContext): Promise<void> {

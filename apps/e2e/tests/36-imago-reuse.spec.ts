@@ -1,7 +1,6 @@
 import { createMcpToken } from '../support/db';
 import { mcpPost } from '../support/http';
 import { browserGet } from '../fixtures/browser-api.fixture';
-import { CLASSIC_ORIGIN } from '../support/origins';
 import { DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL } from '@pagespace/lib/ai/model-defaults';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
@@ -288,7 +287,7 @@ test('IMG-SET built-in Imago settings use the Home page, user credentials and en
   await expect(page.getByRole('heading', { name: 'Agent Accounts', exact: true })).toBeVisible();
 });
 
-test('Classic and Imago persist an agent model independently of the account default', async ({ browser, baseURL }, testInfo) => {
+test('an agent’s model persists independently of the account default', async ({ browser, baseURL }, testInfo) => {
   test.setTimeout(90_000);
   const agent = await factories.createPage(user.homeDriveId, {
     type: 'AI_CHAT',
@@ -299,12 +298,7 @@ test('Classic and Imago persist an agent model independently of the account defa
   const { context, page } = await freshBrowser(browser, baseURL!);
   contexts.push(context);
 
-  const classicPath = `/dashboard/${user.homeDriveId}/${agent.id}`;
-  const openClassicSettings = async () => {
-    await page.getByRole('tab', { name: 'Model test agent settings' }).click();
-    await page.getByRole('button', { name: /^Behavior/ }).click();
-  };
-  const openImagoSettings = async () => {
+  const openAgentSettings = async () => {
     await page.goto(`${imagoPath(user.homeDriveId, `files/${agent.id}`)}?tab=settings&category=behavior`);
     await hydrated(page);
     const dismissChat = page.getByRole('button', { name: 'Dismiss Imago overlay' });
@@ -317,33 +311,33 @@ test('Classic and Imago persist an agent model independently of the account defa
     answer.request().method() === 'PATCH' && new URL(answer.url()).pathname === `/api/pages/${agent.id}/agent-config`);
 
   await signIn(page, user, imagoPath(user.homeDriveId));
-  await page.goto(`${CLASSIC_ORIGIN}${classicPath}`);
-  await openClassicSettings();
+  await openAgentSettings();
   await expect(provider).toHaveText('OpenAI');
   await expect(model).toHaveText('GPT-6 Luna');
   await provider.click();
   await page.getByRole('option', { name: 'Anthropic', exact: true }).click();
   await expect(model).toContainText('Claude');
-  await testInfo.attach('classic-agent-provider-and-model', { body: await page.screenshot(), contentType: 'image/png' });
+  await testInfo.attach('agent-provider-and-model', { body: await page.screenshot(), contentType: 'image/png' });
   const providerSaved = nextAgentSave();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   expect((await providerSaved).ok()).toBe(true);
 
   await page.setViewportSize({ width: 850, height: 760 });
-  await openImagoSettings();
+  await openAgentSettings();
   await expect(provider).toHaveText('Anthropic');
   await model.click();
   await expect(page.getByRole('option', { name: /GPT-6 Luna/ })).toHaveCount(0);
   await page.getByRole('option', { name: 'Claude Haiku 4.5', exact: true }).click();
-  await testInfo.attach('imago-agent-provider-and-model-narrow', { body: await page.screenshot(), contentType: 'image/png' });
+  await testInfo.attach('agent-provider-and-model-narrow', { body: await page.screenshot(), contentType: 'image/png' });
   const modelSaved = nextAgentSave();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   expect((await modelSaved).ok()).toBe(true);
-  await openImagoSettings();
+  await openAgentSettings();
   await expect(model).toHaveText('Claude Haiku 4.5');
 
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto(`${CLASSIC_ORIGIN}/settings/ai`);
+  await page.goto(imagoAccountPath('ai'));
+  await hydrated(page);
   await expect(provider).toHaveText('Anthropic');
   await expect(model).toHaveText('Claude Haiku 5.5');
   const providerBox = await provider.boundingBox();
@@ -355,7 +349,7 @@ test('Classic and Imago persist an agent model independently of the account defa
   await model.click();
   await expect(paidModel).toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.press('Escape');
-  await testInfo.attach('classic-account-default-narrow', { body: await page.screenshot(), contentType: 'image/png' });
+  await testInfo.attach('account-default-narrow', { body: await page.screenshot(), contentType: 'image/png' });
 });
 
 test('read-only members cannot edit document or canvas, including while permissions are loading', async ({ browser, baseURL }) => {

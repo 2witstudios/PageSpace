@@ -7,6 +7,7 @@ import {
 } from '@pagespace/lib/consent';
 import { seedUser, type SeededUser } from '../support/db';
 import { sessionGet, sessionPost } from '../support/http';
+import { imagoPath } from '../fixtures/imago.fixture';
 
 /**
  * # Dev-server preview, end to end through a REAL browser and a REAL sandbox
@@ -183,7 +184,7 @@ async function runInShell(
   { interruptFirst = false }: { interruptFirst?: boolean } = {},
 ) {
   const page = await context.newPage();
-  await page.goto(`/dashboard/${user.driveId}/agents?workspace=${workspaceId}`);
+  await page.goto(`${imagoPath(user.driveId, 'agents')}?workspace=${workspaceId}`);
   const terminal = page.locator('.xterm-helper-textarea').first();
   await terminal.waitFor({ state: 'attached', timeout: SANDBOX_TIMEOUT_MS });
   await terminal.focus();
@@ -241,7 +242,7 @@ test.describe('dev-server preview: the browser journey', () => {
     expect(detected.canApprove).toBe(false);
 
     const page = await context.newPage();
-    await page.goto(`/dashboard/${user.driveId}/agents?workspace=${workspaceId}`);
+    await page.goto(`${imagoPath(user.driveId, 'agents')}?workspace=${workspaceId}`);
     await page.getByTestId('dev-preview-affordance').waitFor({ timeout: DETECTION_TIMEOUT_MS });
     await page.getByRole('button', { name: 'Preview' }).click();
     const frame = page.frameLocator('[data-testid="dev-preview-frame"]');
@@ -319,7 +320,7 @@ test.describe('dev-server preview: the browser journey', () => {
     // layer: no way to open it, and the server-side refusal itself is covered
     // exhaustively by the forward gate's own tests.
     const beforePage = await context.newPage();
-    await beforePage.goto(`/dashboard/${user.driveId}/agents?workspace=${workspaceId}`);
+    await beforePage.goto(`${imagoPath(user.driveId, 'agents')}?workspace=${workspaceId}`);
     await beforePage.getByTestId('dev-preview-affordance').waitFor({ timeout: DETECTION_TIMEOUT_MS });
     await expect(beforePage.getByRole('button', { name: 'Details' })).toBeVisible();
     await expect(beforePage.getByRole('button', { name: 'Preview' })).toHaveCount(0);
@@ -346,7 +347,7 @@ test.describe('dev-server preview: the browser journey', () => {
 
     await waitForPreview(request, user, workspaceId, (preview) => preview.canOpen, DETECTION_TIMEOUT_MS);
     const page = await context.newPage();
-    await page.goto(`/dashboard/${user.driveId}/agents?workspace=${workspaceId}`);
+    await page.goto(`${imagoPath(user.driveId, 'agents')}?workspace=${workspaceId}`);
     await page.getByRole('button', { name: 'Preview' }).click();
     await expect(page.frameLocator('[data-testid="dev-preview-frame"]').locator('body')).toContainText('unlisted app', { timeout: 60_000 });
   });
@@ -371,7 +372,7 @@ test.describe('dev-server preview: the browser journey', () => {
     const live = await waitForPreview(request, user, workspaceId, (preview) => preview.canOpen, SANDBOX_TIMEOUT_MS);
 
     const page = await context.newPage();
-    await page.goto(`/dashboard/${user.driveId}/agents?workspace=${workspaceId}`);
+    await page.goto(`${imagoPath(user.driveId, 'agents')}?workspace=${workspaceId}`);
     await page.getByRole('button', { name: 'Preview' }).click();
     const frame = page.frameLocator('[data-testid="dev-preview-frame"]');
     await expect(frame.locator('body')).toContainText('still here', { timeout: 60_000 });

@@ -537,21 +537,9 @@ jobs:
   # proved by Playwright specs that, until this job, ran only when a human remembered to run
   # them. The specs' own headers said so ("There is no e2e job in CI, so these run locally").
   #
-  # SCOPE: specs 11 (task tree), 15-20 and 30-34, not the whole e2e suite. 15-20 are the live-delivery gate; the
-  # metering and storage specs (09-14, 08) need Stripe and real S3 credentials and cost far
-  # more runner time than their regression risk here justifies. Widening the list means
-  # widening `E2E_SPECS` below AND the citations in the evidence manifest. During the Imago C v3
-  # redesign (owner decision, plan Revision 3) only imago's behaviour stories run here (27 shell
-  # never remounts, 29 live messaging, 31 chat streaming, 33 task persistence, 36 retained-UI
-  # behaviour); per-screen and visual-baseline specs were removed, and new e2e is added per user
-  # story from PageSpace "E2E backlog — Imago C v3".
-  #
-  # 11 (task tree) creates pages, whose first version goes to object storage; the mock bucket below
-  # (AWS_ENDPOINT_URL_S3) lets it in. 08 tests that storage itself, so it still needs a real one.
-  #
-  # 19 joins for the same reason 18 did: the sidebar Channels count is delivered over the
-  # same socket topology, both ends of its seam are unit- and integration-tested, and a typo
-  # in an event name or room fails silently as "no unread" rather than as a red test.
+  # SCOPE: every spec except two that need outside services and run locally: 08 (a real S3 bucket)
+  # and 21 (a real sandbox). A new spec joins `E2E_SPECS` below, or it never runs here. The model,
+  # Stripe and the page bucket are stand-ins Playwright starts itself.
   #
   # 30-34 are the Organizations & Wallets browser specs (ORG-2, SEAT-9, UI-7, UI-8, X-4): org
   # membership UI, the lapsed-org banners and refusals, the org settings pages, the spend
@@ -601,14 +589,13 @@ jobs:
       # on :4998. The app must be pointed at it at RUNTIME, so it is set for build and start.
       OPENROUTER_DEFAULT_API_KEY: sk-e2e
       OPENROUTER_BASE_URL: http://127.0.0.1:4998/api/v1
+      # Turns voice on, which spec 09 asks for with no credits: it is refused before any call to OpenAI.
+      OPENAI_DEFAULT_API_KEY: sk-e2e
       # One origin for the browser: the proxy. The app and the seeder derive cookie domain and
       # absolute URLs from these, so they must name the proxy, not the backend port.
       WEB_APP_URL: http://127.0.0.1:3000
       NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
       E2E_BASE_URL: http://127.0.0.1:3000
-      # The same build with E2E_SERVE_CLASSIC, on which classic's specs run until classic is
-      # deleted (apps/e2e/support/origins.ts).
-      E2E_CLASSIC_BASE_URL: http://127.0.0.1:3010
       # Server-to-server broadcast hop. Not the browser's path — this one may be cross-origin.
       INTERNAL_REALTIME_URL: http://127.0.0.1:3001
       # NEXT_PUBLIC_REALTIME_URL is deliberately UNSET. See the proxy step.
@@ -627,7 +614,7 @@ jobs:
       BUCKET_NAME: pagespace-e2e
       # Org lapse tests reach the publishing policy guard before any upload.
       PUBLISH_BUCKET: pagespace-e2e-published
-      E2E_SPECS: tests/11-task-tree.spec.ts tests/15-chat-fixture-smoke.spec.ts tests/16-dispatch-multiplayer.spec.ts tests/17-agent-workspace-grid.spec.ts tests/18-sidebar-directory-live.spec.ts tests/19-channels-badge-live.spec.ts tests/20-pane-lifecycle.spec.ts tests/26-imago-dev-server.spec.ts tests/27-imago-shell.spec.ts tests/29-imago-messages.spec.ts tests/31-imago-chat.spec.ts tests/33-imago-tasks.spec.ts tests/36-imago-reuse.spec.ts tests/37-imago-org-wallet-cutover.spec.ts tests/30-org-membership-ui.spec.ts tests/31-org-lapsed.spec.ts tests/32-org-settings-pages.spec.ts tests/33-org-spend-surfaces.spec.ts tests/34-org-realtime-live.spec.ts tests/38-agent-signup-browser.spec.ts tests/39-agent-signup-api-door.spec.ts tests/40-agent-dreams-settings.spec.ts tests/41-dream-check-in-notify.spec.ts tests/42-existing-imago-check-in-tools.spec.ts tests/43-chat-page-presentation.spec.ts tests/44-chat-input-alignment.spec.ts tests/45-personal-billing.spec.ts tests/46-v3-edge-flows.spec.ts tests/47-imago-access-revoked.spec.ts tests/48-imago-notifications.spec.ts tests/49-calendar-column-alignment.spec.ts
+      E2E_SPECS: tests/05-search.spec.ts tests/07-file-uploads.spec.ts tests/09-metering-no-bypass.spec.ts tests/10-metering-billing.spec.ts tests/11-metering-limits.spec.ts tests/11-task-tree.spec.ts tests/12-token-packs.spec.ts tests/13-metering-reconcile.spec.ts tests/14-metering-daily-cap.spec.ts tests/15-concurrent-chats.spec.ts tests/16-dispatch-multiplayer.spec.ts tests/17-agent-workspace-grid.spec.ts tests/18-sidebar-directory-live.spec.ts tests/19-channels-badge-live.spec.ts tests/20-agent-wakeups.spec.ts tests/20-pane-lifecycle.spec.ts tests/25-home-signal-line.spec.ts tests/26-imago-dev-server.spec.ts tests/27-imago-shell.spec.ts tests/29-imago-messages.spec.ts tests/30-org-membership-ui.spec.ts tests/31-imago-chat.spec.ts tests/31-org-lapsed.spec.ts tests/32-org-settings-pages.spec.ts tests/33-imago-tasks.spec.ts tests/33-org-spend-surfaces.spec.ts tests/34-org-realtime-live.spec.ts tests/36-imago-reuse.spec.ts tests/37-imago-org-wallet-cutover.spec.ts tests/38-agent-signup-browser.spec.ts tests/39-agent-signup-api-door.spec.ts tests/40-agent-dreams-settings.spec.ts tests/40-agent-messages.spec.ts tests/41-dream-check-in-notify.spec.ts tests/42-existing-imago-check-in-tools.spec.ts tests/43-chat-page-presentation.spec.ts tests/44-chat-input-alignment.spec.ts tests/45-personal-billing.spec.ts tests/46-v3-edge-flows.spec.ts tests/47-imago-access-revoked.spec.ts tests/48-imago-notifications.spec.ts tests/49-calendar-column-alignment.spec.ts
 
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -749,8 +736,6 @@ jobs:
         env:
           PORT: '3001'
           LOG_LEVEL: debug
-          # The classic origin's sockets; WEB_APP_URL is the Imago one.
-          ADDITIONAL_ALLOWED_ORIGINS: http://127.0.0.1:3010
 
       # Web listens on 3100, NOT the origin the browser uses. The browser only ever talks to
       # the proxy on 3000.
@@ -758,21 +743,16 @@ jobs:
         run: nohup bun run start --port 3100 > /tmp/web.log 2>&1 &
         working-directory: apps/web
 
-      - name: Start web with classic's pages (production server, for classic's specs)
-        run: nohup bun run start --port 3110 > /tmp/web-classic.log 2>&1 &
-        working-directory: apps/web
-        env:
-          WEB_APP_URL: http://127.0.0.1:3010
-          E2E_SERVE_CLASSIC: 'true'
-
       # Spec 26 opens Imago on this server to prove Imago hydrates under `next dev`, whose CSP
       # differs from production's. NEXT_DIST_DIR keeps it out of the production build's .next,
-      # which the server above is serving from.
+      # which the server above is serving from. Spec 14 calls it too, for a daily spending cap that
+      # the other metering specs' calls must not meet.
       - name: Start web (dev server)
         run: nohup bun run dev --port 3101 > /tmp/web-dev.log 2>&1 &
         working-directory: apps/web
         env:
           NEXT_DIST_DIR: .next-dev
+          DAILY_CAP_PRO_CENTS: '25'
 
       # THE PIECE THAT IS EASY TO GET WRONG AND FAILS SILENTLY.
       # The shipped CSP is `connect-src 'self' ws: wss:` and Socket.IO opens with an XHR
@@ -792,13 +772,6 @@ jobs:
         env:
           E2E_PROXY_PORT: '3000'
 
-      - name: Start the classic origin's proxy
-        run: nohup bun run support/e2e-proxy.ts > /tmp/proxy-classic.log 2>&1 &
-        working-directory: apps/e2e
-        env:
-          E2E_PROXY_PORT: '3010'
-          E2E_WEB_TARGET: http://127.0.0.1:3110
-
       # Both probes go through the PROXY on purpose. The socket.io one is the important half:
       # a 200 with a session id on the polling handshake proves web, proxy and realtime are all
       # up AND that the /socket.io route really reaches realtime. Probing realtime directly on
@@ -809,14 +782,12 @@ jobs:
           for i in $(seq 1 60); do
             if curl -sf http://127.0.0.1:3000/api/health > /dev/null \
                && curl -sf "http://127.0.0.1:3000/socket.io/?EIO=4&transport=polling" | grep -q '"sid"' \
-               && curl -sf http://127.0.0.1:3010/api/health > /dev/null \
-               && curl -sf "http://127.0.0.1:3010/socket.io/?EIO=4&transport=polling" | grep -q '"sid"' \
                && curl -sf http://127.0.0.1:3101/api/health > /dev/null; then
-              echo "stack up: web + same-origin socket.io handshake, on both origins, + web dev server"; exit 0
+              echo "stack up: web + same-origin socket.io handshake + web dev server"; exit 0
             fi
             sleep 2
           done
-          echo "stack did not come up"; tail -n 50 /tmp/web.log /tmp/realtime.log /tmp/proxy.log /tmp/web-classic.log /tmp/proxy-classic.log /tmp/web-dev.log; exit 1
+          echo "stack did not come up"; tail -n 50 /tmp/web.log /tmp/realtime.log /tmp/proxy.log /tmp/web-dev.log; exit 1
 
       # Playwright starts the OpenRouter mock itself on :4998 via its `webServer` config.
       - name: Run browser e2e specs
@@ -855,7 +826,7 @@ jobs:
       # the CSP path broke rather than the feature.
       - name: Server logs (on failure)
         if: failure()
-        run: tail -n 200 /tmp/web.log /tmp/realtime.log /tmp/proxy.log /tmp/web-classic.log /tmp/proxy-classic.log /tmp/web-dev.log
+        run: tail -n 200 /tmp/web.log /tmp/realtime.log /tmp/proxy.log /tmp/web-dev.log
 
   # The one check to require. It passes only when every shard passed: a shard that failed, was
   # cancelled, or never ran because the build failed leaves a result other than `success`, and

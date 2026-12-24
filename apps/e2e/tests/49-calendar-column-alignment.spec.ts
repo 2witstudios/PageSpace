@@ -5,7 +5,6 @@ import { calendarEvents } from '@pagespace/db/schema/calendar';
 import { taskItems } from '@pagespace/db/schema/tasks';
 import { dismissSwitchNotice } from '@pagespace/lib/onboarding/switch-notice';
 import { deleteUsers, hydrated, imagoPath, imagoUser, signIn, type ImagoUser } from '../fixtures/imago.fixture';
-import { CLASSIC_ORIGIN } from '../support/origins';
 
 /**
  * The calendar's day headings stand over their day columns (IMX-4.22), with an all-day event whose
@@ -119,13 +118,3 @@ for (const [view, day] of [['week', '2026-12-25'], ['month', '2026-12-02']] as c
     await expect(popover).toBeHidden();
   });
 }
-
-test("classic's week view keeps each day heading over its column (IMX-4.22)", async ({ page }) => {
-  // Classic has no date in its address: it opens on today.
-  const user = await personWithEvent(new Date().toISOString().slice(0, 10));
-  await signIn(page, user, imagoPath(user.homeDriveId));
-  await page.goto(`${CLASSIC_ORIGIN}/dashboard/${user.homeDriveId}/calendar`);
-  await page.getByRole('button', { name: 'Week view', exact: true }).click();
-  await expectAligned(page);
-  await expectFocusClearOfHeadings(page);
-});

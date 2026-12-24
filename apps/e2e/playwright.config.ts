@@ -1,6 +1,6 @@
 import path from 'path';
 import { defineConfig, devices } from '@playwright/test';
-import { CLASSIC_ORIGIN, CLASSIC_SPECS, IMAGO_ORIGIN } from './support/origins';
+import { IMAGO_ORIGIN } from './support/origins';
 
 const stripePort = process.env.STRIPE_TEST_API_PORT;
 const mockPort = Number(process.env.E2E_MOCK_OPENROUTER_PORT ?? 4998);
@@ -52,17 +52,7 @@ export default defineConfig({
   globalTeardown: './global-teardown.ts',
   projects: [
     {
-      name: 'classic',
-      testMatch: CLASSIC_SPECS,
-      use: {
-        ...devices['Desktop Chrome'],
-        baseURL: CLASSIC_ORIGIN,
-        storageState: storageStatePath,
-      },
-    },
-    {
       name: 'imago',
-      testIgnore: CLASSIC_SPECS,
       use: {
         ...devices['Desktop Chrome'],
         baseURL: IMAGO_ORIGIN,

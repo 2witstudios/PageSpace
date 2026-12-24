@@ -6,7 +6,12 @@ import { AuthProgressStatus } from '@/components/auth/AuthProgressStatus';
 import { FullPageLink } from '@/components/auth/FullPageLink';
 import { authPrimaryClass } from '@/components/auth/auth-v3-styles';
 import { Button } from '@/components/ui/button';
-import { desktopExchangeDeepLink, parseDesktopExchange } from '@/lib/auth/desktop-exchange';
+import {
+  desktopExchangeDeepLink,
+  mayFinishDesktopExchange,
+  parseDesktopExchange,
+} from '@/lib/auth/desktop-exchange';
+import { isDesktopPlatform } from '@/lib/desktop-auth';
 import { authHomePath } from '@/lib/imago/auth-home';
 import { cn } from '@/lib/utils';
 
@@ -24,13 +29,14 @@ export default function DesktopExchangePage() {
     started.current = true;
     const exchange = parseDesktopExchange(window.location.search);
     setNext(exchange.next);
-    setHandingOff(exchange.code !== null);
-    if (!exchange.code) return;
+    // The hand-off belongs in the system browser. When this page is open in
+    // the desktop app's own window there is nothing to finish here.
+    const canHandOff = exchange.code !== null && mayFinishDesktopExchange(isDesktopPlatform());
+    setHandingOff(canHandOff);
+    if (!canHandOff) return;
     // The code is single-use: keep it out of the address bar and the history.
     window.history.replaceState(null, '', window.location.pathname);
-    void desktopExchangeDeepLink(exchange.code).then((deepLink) => {
-      window.location.href = deepLink;
-    });
+    window.location.href = desktopExchangeDeepLink(exchange.code);
   }, []);
 
   // Unknown until the address is read. Without a code (a reload, a bookmark) nothing here says

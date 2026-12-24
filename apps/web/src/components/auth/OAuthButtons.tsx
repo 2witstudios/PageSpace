@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { Loader2 } from 'lucide-react';
 import { MarketingLink } from '@/components/ui/MarketingLink';
 import { Button } from '@/components/ui/button';
+import { useCapacitor } from '@/hooks/useCapacitor';
 import { cn } from '@/lib/utils';
 import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import { authControlClass } from './auth-v3-styles';
@@ -25,6 +26,11 @@ export function OAuthButtons({
 }: OAuthButtonsProps) {
   const isAnyLoading = isGoogleLoading || isAppleLoading;
   const v3 = isV3AuthEnabled();
+  // The Android app has no native Apple SDK, and Apple's web flow leaves the app for the
+  // external browser, so the button could never sign the app in (#2559). Android browsers
+  // are not the app: Apple's web flow works there, and they keep the button.
+  const { isAndroid } = useCapacitor();
+  const showApple = !isAndroid;
   const buttonClass = cn('w-full', v3 ? 'gap-2' : 'gap-3', authControlClass());
 
   return (
@@ -59,39 +65,41 @@ export function OAuthButtons({
         </Button>
       </motion.div>
 
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2, duration: 0.3 }}
-        whileHover={{ scale: 1.01 }}
-        whileTap={{ scale: 0.99 }}
-      >
-        <Button
-          type="button"
-          variant="outline"
-          className={buttonClass}
-          onClick={onAppleClick}
-          disabled={disabled || isAnyLoading}
+      {showApple && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.2, duration: 0.3 }}
+          whileHover={{ scale: 1.01 }}
+          whileTap={{ scale: 0.99 }}
         >
-          {isAppleLoading ? (
-            <Loader2 className="h-5 w-5 animate-spin" />
-          ) : (
-            <>
-              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09l.01-.01zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
-              </svg>
-              <span>Continue with Apple</span>
-            </>
-          )}
-        </Button>
-      </motion.div>
+          <Button
+            type="button"
+            variant="outline"
+            className={buttonClass}
+            onClick={onAppleClick}
+            disabled={disabled || isAnyLoading}
+          >
+            {isAppleLoading ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : (
+              <>
+                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09l.01-.01zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
+                </svg>
+                <span>Continue with Apple</span>
+              </>
+            )}
+          </Button>
+        </motion.div>
+      )}
 
       {/* ToS + age attestation for OAuth: continuing past this disclosure is the
           affirmative confirmation (OAuth has no form to collect a checkbox). The v3
           pages state it once for the whole card instead, in AuthLegalNotice. */}
       {!v3 && (
         <p className="text-center text-xs text-muted-foreground">
-          By continuing with Google or Apple, you confirm you are at least 16 and agree to our{' '}
+          By continuing with {showApple ? 'Google or Apple' : 'Google'}, you confirm you are at least 16 and agree to our{' '}
           <MarketingLink href="/terms" className="underline hover:text-foreground">
             Terms
           </MarketingLink>{' '}

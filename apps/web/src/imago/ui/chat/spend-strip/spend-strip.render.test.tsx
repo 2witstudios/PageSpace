@@ -5,7 +5,7 @@ import { SpendStrip } from './spend-strip';
 const state = vi.hoisted(() => ({ spend: null as ConversationSpend | null, error: undefined as Error | undefined }));
 vi.mock('@/imago/realtime/realtime-provider', () => ({ useSocketEvent: () => {} }));
 vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
-  useConversationSpend: (id: string | null) => ({ spend: id ? state.spend : null, error: id ? state.error : undefined, choose: vi.fn(), refresh: vi.fn() }),
+  useConversationSpend: (id: string | null) => ({ spend: id ? state.spend : null, canChoose: state.spend?.canChoose !== false, error: id ? state.error : undefined, choose: vi.fn(), refresh: vi.fn() }),
   useDriveSpend: (id: string | null) => ({ spend: id ? state.spend : null, error: id ? state.error : undefined, refresh: vi.fn() }),
 }));
 const options: ConversationSpend['options'] = [
@@ -96,5 +96,27 @@ describe('nothing to choose and nothing wrong', () => {
   });
   test('an unscoped personal chat shows no billing line', () => {
     expect(renderToStaticMarkup(<SpendStrip />)).toBe('');
+  });
+});
+
+describe('someone else\'s shared conversation: the sender\'s own source, with no choice to store', () => {
+  // A conversation has messages before it can be shared, so mid-thread is the usual case here.
+  test.each([true, false])('names the source and offers no change (has messages: %s)', hasMessages => {
+    state.spend = { ...spending('drive_wallet'), chosenWalletId: null, canChoose: false };
+    expect(markup(hasMessages)).toContain('Design wallet');
+    expect(markup(hasMessages)).not.toContain('Change');
+  });
+  test('with no usable default it does not ask for a choice', () => {
+    state.spend = { conversationId: 'c1', driveId: 'd1', chosenWalletId: null, canChoose: false, options, resolved: { kind: 'refuse', source: null, reason: 'no_source_chosen', options: [] } };
+    expect(markup(true)).toContain('No source is set for your messages here');
+    expect(markup(true)).not.toContain('Choose');
+  });
+  test('a refused source is named without asking for another', () => {
+    state.spend = { ...refusedDrive(), chosenWalletId: null, canChoose: false };
+    for (const result of [markup(), markup(true)]) {
+      expect(result).toContain('Design wallet');
+      expect(result).not.toContain('Choose');
+      expect(result).not.toContain('nother source');
+    }
   });
 });
