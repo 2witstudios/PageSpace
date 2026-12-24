@@ -33,7 +33,7 @@ export function AssistantPreferences() {
 
   return (
     <div className="space-y-6">
-      <SettingsSection title="Assistant preferences" description="Used by Imago and the Classic Global Assistant in this browser.">
+      <SettingsSection title="Assistant preferences" description="Used by Imago in this browser.">
         <SettingsGroup>
           <SettingsRow label="Include workspace structure">
             <Switch aria-label="Include workspace structure" checked={showPageTree} onCheckedChange={setShowPageTree} />

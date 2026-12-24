@@ -601,13 +601,13 @@ export async function POST(request: Request) {
       ? 'Shell'
       : wantsClaim
         // A page claim with no title anywhere must fall back to 'Agent', not
-        // 'Global Assistant' — that terminal fallback is for the GLOBAL
+        // 'Imago' — that terminal fallback is for the GLOBAL
         // claim case only (review finding — CodeRabbit: a titleless page
-        // claim was misnaming a drive-scoped session "Global Assistant").
-        ? (claimTitle?.trim() || (claimIsGlobal ? 'Global Assistant' : (agentTitle ?? 'Agent')))
+        // claim was misnaming a drive-scoped session after the assistant).
+        ? (claimTitle?.trim() || (claimIsGlobal ? 'Imago' : (agentTitle ?? 'Agent')))
         : agentPageId !== null
           ? (agentTitle ?? 'Agent')
-          : 'Global Assistant';
+          : 'Imago';
     const existingSessions = await listSessions({ ownerId: auth.userId });
     const existingNames = existingSessions.map((session) => session.name);
     // No `.slice` here: the helper is length-aware and already returns a

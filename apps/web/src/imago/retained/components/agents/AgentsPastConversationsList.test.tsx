@@ -276,7 +276,7 @@ describe('AgentsPastConversationsList', () => {
     renderList();
     const user = userEvent.setup();
 
-    await user.click(await screen.findByText('Global Assistant chat'));
+    await user.click(await screen.findByText('Imago chat'));
 
     await waitFor(() =>
       expect(mockPost).toHaveBeenCalledWith('/api/agent-workspaces', {
@@ -305,13 +305,13 @@ describe('AgentsPastConversationsList', () => {
     expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
   });
 
-  test('a Global Assistant row no session can hold opens in Imago’s chat', async () => {
+  test('an Imago row no session can hold opens in Imago’s chat', async () => {
     // 409 with no session named: it sits in a session of a drive the viewer has left.
     mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
     mockPost.mockRejectedValue(new ApiRequestError('That conversation already belongs to a session', 409));
     renderList();
 
-    await userEvent.setup().click(await screen.findByText('Global Assistant chat'));
+    await userEvent.setup().click(await screen.findByText('Imago chat'));
 
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
     expect(useRetainedChatSelection.getState().selection).toMatchObject({ conversationId: 'conv-global', agentId: null, sessionId: null });
@@ -323,7 +323,7 @@ describe('AgentsPastConversationsList', () => {
     let land!: (value: unknown) => void;
     mockPost.mockReturnValue(new Promise((resolve) => (land = resolve)));
     const list = renderList();
-    await userEvent.setup().click(await screen.findByText('Global Assistant chat'));
+    await userEvent.setup().click(await screen.findByText('Imago chat'));
     list.unmount();
     land({ session: { workspaceId: 'ses-new' }, conversationId: 'conv-global' });
 
@@ -331,14 +331,14 @@ describe('AgentsPastConversationsList', () => {
     expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
   });
 
-  test('a Global Assistant row opens on the thread, with the drawer closed, over the chat already there', async () => {
+  test('an Imago row opens on the thread, with the drawer closed, over the chat already there', async () => {
     dispatch(transactions.toggleChatHistory, undefined);
     dispatch(transactions.openPhoneDrawer, undefined);
     expect(getUiState().resources).toMatchObject({ chatView: 'history', phoneDrawerOpen: true });
     mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
     mockPost.mockRejectedValue(new ApiRequestError('That conversation already belongs to a session', 409));
     renderList();
-    await userEvent.setup().click(await screen.findByText('Global Assistant chat'));
+    await userEvent.setup().click(await screen.findByText('Imago chat'));
 
     await waitFor(() => expect(getUiState().resources).toMatchObject({ chatView: 'thread', phoneDrawerOpen: false }));
   });
@@ -351,7 +351,7 @@ describe('AgentsPastConversationsList', () => {
     mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
     mockPost.mockRejectedValueOnce(new ApiRequestError('Down', 503, { reason: ASSISTANT_DEFAULT_UNAVAILABLE }));
     const list = renderList(driveId ?? undefined);
-    await userEvent.setup().click(await screen.findByText('Global Assistant chat'));
+    await userEvent.setup().click(await screen.findByText('Imago chat'));
     await waitFor(() => expect(mockToastError).toHaveBeenCalled());
     list.unmount();
     useAgentSurfaceStore.setState({ consolePath: null });
@@ -367,7 +367,7 @@ describe('AgentsPastConversationsList', () => {
     mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
     mockPost.mockRejectedValueOnce(new ApiRequestError('Down', 503, { reason: ASSISTANT_DEFAULT_UNAVAILABLE }));
     renderList();
-    await userEvent.setup().click(await screen.findByText('Global Assistant chat'));
+    await userEvent.setup().click(await screen.findByText('Imago chat'));
     await waitFor(() => expect(mockToastError).toHaveBeenCalled());
     cleanup();
     let land!: (value: unknown) => void;
@@ -387,7 +387,7 @@ describe('AgentsPastConversationsList', () => {
     let land!: (value: unknown) => void;
     mockPost.mockReturnValue(new Promise((resolve) => (land = resolve)));
     renderList();
-    await userEvent.setup().click(await screen.findByText('Global Assistant chat'));
+    await userEvent.setup().click(await screen.findByText('Imago chat'));
     dispatch(transactions.closePhoneDrawer, undefined);
     land({ session: { workspaceId: 'ses-new' }, conversationId: 'conv-global' });
 
@@ -399,7 +399,7 @@ describe('AgentsPastConversationsList', () => {
     mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
     mockPost.mockRejectedValue(new ApiRequestError('Conversation not found', 404));
     renderList();
-    await userEvent.setup().click(await screen.findByText('Global Assistant chat'));
+    await userEvent.setup().click(await screen.findByText('Imago chat'));
 
     await waitFor(() => expect(mockToastInfo).toHaveBeenCalled());
     await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalledTimes(2));
@@ -417,7 +417,7 @@ describe('AgentsPastConversationsList', () => {
     expect(mockToastError).toHaveBeenCalledWith(expect.any(String), { description: 'Out of sessions' });
   });
 
-  test('a drive asks for its own conversations and the Global Assistant ones; every drive asks for all', async () => {
+  test('a drive asks for its own conversations and the Imago ones; every drive asks for all', async () => {
     mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
     renderList('drive-1');
     renderList();

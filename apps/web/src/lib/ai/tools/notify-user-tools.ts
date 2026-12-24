@@ -84,7 +84,7 @@ export const notifyUserTools = {
 
       const agentPageId = ctx.chatSource?.type === 'page' ? ctx.chatSource.agentPageId ?? null : null;
       const facts = agentPageId ? await agentPageFacts(agentPageId) : { driveId: null, title: null };
-      const agentName = ctx.chatSource?.agentTitle || facts.title || (agentPageId ? 'Your agent' : 'Global Assistant');
+      const agentName = ctx.chatSource?.agentTitle || facts.title || (agentPageId ? 'Your agent' : 'Imago');
 
       try {
         const result = await notifyOwnerOfAgentMessage({

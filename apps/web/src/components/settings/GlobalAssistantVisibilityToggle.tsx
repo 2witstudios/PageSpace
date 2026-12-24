@@ -2,7 +2,7 @@
 
 /**
  * The per-computer setting that decides whether the owner's assistants — the
- * built-in Imago and the Classic Global Assistant — may reach this machine.
+ * built-in Imago — may reach this machine.
  *
  * ON FROM THE START (LEN-12): a computer created now is written visible when
  * it is created, because an assistant that cannot see the computer its owner
@@ -47,8 +47,8 @@ export function GlobalAssistantVisibilityToggle({ driveId, envId, label, visible
         await patch(`/api/drives/${encodeURIComponent(driveId)}/envs/${encodeURIComponent(envId)}`, { visibleToGlobalAssistant: next });
         toast.success(
           next
-            ? `Imago and the Classic Global Assistant can now see ${label} and run there when you name it`
-            : `Imago and the Classic Global Assistant can no longer reach ${label}`,
+            ? `Imago can now see ${label} and run there when you name it`
+            : `Imago can no longer reach ${label}`,
         );
         onChanged();
       } catch (error) {
@@ -67,7 +67,7 @@ export function GlobalAssistantVisibilityToggle({ driveId, envId, label, visible
           Let your assistants use this machine
         </Label>
         <p className="text-xs text-muted-foreground">
-          On from the moment this computer is paired. While it is on, Imago and the Classic Global Assistant can use this machine with your access. Turning it off also applies to existing assistant sessions bound here, and takes effect on the assistant’s next request. Commands and sensitive writes still follow the computer’s access level and its approvals.
+          On from the moment this computer is paired. While it is on, Imago can use this machine with your access. Turning it off also applies to existing assistant sessions bound here, and takes effect on the assistant’s next request. Commands and sensitive writes still follow the computer’s access level and its approvals.
         </p>
       </div>
       {isOwner ? (

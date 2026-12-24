@@ -109,7 +109,7 @@ describe('spawn_session from the global assistant (issue #2335)', () => {
       .select({ name: agentWorkspaces.name })
       .from(agentWorkspaces)
       .where(eq(agentWorkspaces.id, ensured.session.id));
-    expect(mintedRow?.name).toBe('Global Assistant');
+    expect(mintedRow?.name).toBe('Imago');
 
     // 3. The worker conversation itself — createWorkerSession's inner call.
     const workerConversationId = createId();

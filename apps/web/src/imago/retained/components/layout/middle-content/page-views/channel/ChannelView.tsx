@@ -805,7 +805,7 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
                         const displayName = isAi ? m.aiMeta!.senderName : m.user?.name;
                         const aiLabel = isAi
                           ? m.aiMeta!.senderType === 'global_assistant'
-                            ? 'Global assistant'
+                            ? 'Imago'
                             : m.aiMeta!.senderType === 'webhook'
                               ? 'Webhook'
                               : 'Agent'

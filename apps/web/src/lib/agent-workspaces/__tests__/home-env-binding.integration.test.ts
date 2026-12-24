@@ -543,7 +543,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     const homeDriveId = await homeDriveIdOf(owner.id);
     const [home] = await homeEnvsOf(homeDriveId as string);
     expect(home).toMatchObject({ name: 'Home', isHome: true, createdBy: owner.id });
-    expect(ensured.session).toMatchObject({ driveId: homeDriveId, envId: home.id, name: 'Global Assistant' });
+    expect(ensured.session).toMatchObject({ driveId: homeDriveId, envId: home.id, name: 'Imago' });
   });
 
   it('given twelve Global Assistant conversations, should run them all on ONE machine — the Home env — with no per-conversation Sprite', async () => {

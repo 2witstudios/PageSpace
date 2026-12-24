@@ -46,7 +46,7 @@ export default function AssistantSessionChat({
     <SessionChatView
       conversationId={conversationId}
       chat={chat}
-      name="Global Assistant"
+      name="Imago"
       visionModel={currentModel || ''}
       commandDriveId={contextRef.driveId ?? null}
       spendScope={{ ...spendDrive, isGlobal: true }}

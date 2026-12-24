@@ -442,7 +442,7 @@ export async function computeAgentFinishedSignal(userId: string, since: Date, no
   let subject: Signal['subject'];
   if (total === 1 && rows[0]) {
     const [row] = rows;
-    const where = row.driveName ?? 'Global Assistant';
+    const where = row.driveName ?? 'Imago';
     leadText = `An agent session finished in ${where}`;
     shortText = '1 session finished';
     subject = { type: 'session', id: row.id, title: where };

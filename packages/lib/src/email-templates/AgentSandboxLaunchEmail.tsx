@@ -177,7 +177,7 @@ export function AgentSandboxLaunchEmail({
                 Sandbox access follows whoever pays for the workspace: in a
                 drive owned by a Pro account, every member with edit access
                 gets the sandbox in that drive&apos;s sessions, even members
-                on Free themselves. Your personal Global Assistant sessions
+                on Free themselves. Your personal Imago sessions
                 run on your own plan. Upgrade to Pro and the sandbox turns on
                 everywhere it already shows up in your workspace, billed from
                 the same credit balance as everything else you do in

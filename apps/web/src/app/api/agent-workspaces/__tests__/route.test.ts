@@ -454,13 +454,13 @@ describe('POST /api/agent-workspaces — spawn', () => {
     expect(mockProvisionSessionSandbox).not.toHaveBeenCalled();
   });
 
-  it('spawns a GLOBAL-ASSISTANT session from the both-null shape, auto-naming it "Global Assistant"', async () => {
+  it('spawns a GLOBAL-ASSISTANT session from the both-null shape, auto-naming it "Imago"', async () => {
     const response = await spawn({});
     expect(response.status).toBe(201);
     const body = await response.json();
     expect(typeof body.conversationId).toBe('string');
     // No envId in the body: the session defaults into the owner's Home env.
-    expect(mockSpawnAutoSession).toHaveBeenCalledWith({ actor: expect.objectContaining({ userId: 'user-1' }), driveId: null, env: 'home', name: 'Global Assistant', assistantPlacement: {} });
+    expect(mockSpawnAutoSession).toHaveBeenCalledWith({ actor: expect.objectContaining({ userId: 'user-1' }), driveId: null, env: 'home', name: 'Imago', assistantPlacement: {} });
     expect(mockSpawnSession).not.toHaveBeenCalled();
     // The first conversation is an assistant thread: no agent page.
     expect(mockCreateConversationInSession).toHaveBeenCalledWith(
@@ -478,7 +478,7 @@ describe('POST /api/agent-workspaces — spawn', () => {
     expect(response.status).toBe(201);
     const body = await response.json();
     expect(typeof body.conversationId).toBe('string');
-    expect(mockSpawnSession).toHaveBeenCalledWith({ actor: expect.objectContaining({ userId: 'user-1' }), driveId: 'drive-1', envId: null, name: 'Global Assistant' });
+    expect(mockSpawnSession).toHaveBeenCalledWith({ actor: expect.objectContaining({ userId: 'user-1' }), driveId: 'drive-1', envId: null, name: 'Imago' });
     expect(mockCreateConversationInSession).toHaveBeenCalledWith(
       expect.objectContaining({ agentPageId: null, workspaceId: 'ses-new' }),
     );
@@ -1024,11 +1024,11 @@ describe('POST /api/agent-workspaces — blank name auto-generates a unique one'
     );
   });
 
-  it('given a blank name for the global-assistant shape, should derive the base label "Global Assistant"', async () => {
+  it('given a blank name for the global-assistant shape, should derive the base label "Imago"', async () => {
     const response = await spawn({});
     expect(response.status).toBe(201);
     expect(mockSpawnAutoSession).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Global Assistant' }),
+      expect.objectContaining({ name: 'Imago' }),
     );
   });
 

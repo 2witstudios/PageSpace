@@ -438,7 +438,7 @@ describe('createWorkerSession — placement', () => {
       await deps.createWorkerSession({ ...baseInput, workspace: 'new' });
 
       expect(mockSpawnAutoSession).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'Global Assistant' }),
+        expect.objectContaining({ name: 'Imago' }),
       );
     });
 
@@ -457,7 +457,7 @@ describe('createWorkerSession — placement', () => {
     test('scans past an existing label rather than colliding with it', async () => {
       // Cosmetic uniqueness only — names carry no constraint — but a sidebar
       // of five identical rows is unreadable.
-      mockListSessions.mockResolvedValue([{ name: 'Global Assistant' }, { name: 'Global Assistant 2' }]);
+      mockListSessions.mockResolvedValue([{ name: 'Imago' }, { name: 'Imago 2' }]);
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
       mockCreateConversationInSession.mockResolvedValue(undefined);
@@ -466,7 +466,7 @@ describe('createWorkerSession — placement', () => {
       await deps.createWorkerSession({ ...baseInput, workspace: 'new' });
 
       expect(mockSpawnAutoSession).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'Global Assistant 3' }),
+        expect.objectContaining({ name: 'Imago 3' }),
       );
     });
 
@@ -484,7 +484,7 @@ describe('createWorkerSession — placement', () => {
 
       expect(result).toEqual(expect.objectContaining({ ok: true }));
       expect(mockSpawnAutoSession).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'Global Assistant' }),
+        expect.objectContaining({ name: 'Imago' }),
       );
     });
 
