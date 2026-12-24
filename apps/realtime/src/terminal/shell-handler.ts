@@ -238,6 +238,9 @@ export function planColdTailPersist(
   };
 }
 
+const RECORD_OPENER_RETRIES = 3;
+const RECORD_OPENER_RETRY_MS = 5_000;
+
 /**
  * Everything STARTING a PTY needs — and nothing about who asked for it.
  *
@@ -1449,9 +1452,11 @@ export async function ensureShellSession(
       commandOverride: sandbox.commandOverride,
     });
 
-    const recordOpener = (openedShellId: string, openedBy: TerminalOpener): void => {
-      void persistOpened?.({ shellId: openedShellId, openedBy, openedAt: new Date() }).catch((error) => {
-        loggers.realtime.error('Failed to record who opened a terminal', error instanceof Error ? error : new Error(String(error)), { sessionKey });
+    const recordOpener = (openedShellId: string, openedBy: TerminalOpener, openedAt = new Date(), retriesLeft = RECORD_OPENER_RETRIES): void => {
+      void persistOpened?.({ shellId: openedShellId, openedBy, openedAt }).catch((error) => {
+        loggers.realtime.error('Failed to record who opened a terminal', error instanceof Error ? error : new Error(String(error)), { sessionKey, retriesLeft });
+        // Same `openedAt`, so a late retry never overwrites a newer opening or a final output.
+        if (retriesLeft > 0) setTimeout(() => recordOpener(openedShellId, openedBy, openedAt, retriesLeft - 1), RECORD_OPENER_RETRY_MS).unref();
       });
     };
 

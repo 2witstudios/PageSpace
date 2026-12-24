@@ -392,8 +392,8 @@ Inside the computer's own workspace, an assistant whose commands wait for approv
 in terminals an assistant opened with that approval (`terminalOpenToAssistants`). Realtime
 records who opened a terminal on the live session and in `agent_workspace_shells.openedBy`,
 together with its final output, and both tiers ask. `list_sessions` marks the others
-`unavailable`. Web relies on realtime for this, so deploy realtime first and roll web back
-before realtime.
+`unavailable`. Web relies on realtime for this: deploy realtime first, and do not roll
+realtime back alone below this version.
 
 ## 3. The source-of-truth contract
 

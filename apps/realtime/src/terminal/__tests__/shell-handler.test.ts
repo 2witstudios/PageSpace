@@ -3934,6 +3934,24 @@ describe('ensureShellSession — a LOCAL environment terminal (M2)', () => {
     }
   });
 
+  it('given recording the opener fails, should try again with the same time, a bounded number of times', async () => {
+    vi.useFakeTimers();
+    try {
+      const persistOpened = vi.fn().mockRejectedValue(new Error('db blip'));
+      await ensureShellSession(
+        { sessionMap: createTerminalSessionMap(), openShell, openLocalShell: () => makeShell(), checkAuth: vi.fn().mockResolvedValue({ ok: true }) as unknown as ShellCheckAuthFn, persistSpriteExecId, persistOpened },
+        { access: makeLocalAuth(), target: { shellId: 'shl-local' }, actor: credentialActor('user1', null), cols: 80, rows: 24, abandoned: () => false } as unknown as Parameters<typeof ensureShellSession>[1],
+      );
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(persistOpened).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(persistOpened).toHaveBeenCalledTimes(4);
+      expect(new Set(persistOpened.mock.calls.map(([call]) => call.openedAt.getTime())).size).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('given a terminal still opening for an assistant that does not wait for approval, should hold no input from one that does', async () => {
     const written: string[] = [];
     const map = createTerminalSessionMap();
