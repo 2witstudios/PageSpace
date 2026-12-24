@@ -21,7 +21,7 @@ export type ApprovalBody =
   | { readonly kind: 'text'; readonly type: string | null; readonly text: string; readonly shownChars: number; readonly totalChars: number; readonly redacted: boolean }
   | { readonly kind: 'binary'; readonly type: string | null; readonly bytes: number }
   /** A script's request: its body is not written into the chat. */
-  | { readonly kind: 'from_script' };
+  | { readonly kind: 'from_script'; readonly type: string | null };
 
 // Controls (tab and line ends stay), direction marks and overrides, separators and zero-width characters (joiners stay: emoji use them).
 const DECEPTIVE = /[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;

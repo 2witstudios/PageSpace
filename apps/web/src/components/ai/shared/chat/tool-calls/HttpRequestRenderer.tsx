@@ -55,9 +55,12 @@ const count = (value: number) => value.toLocaleString('en-US');
 /** What the request sends. It always says how much there is, and what is cut or hidden. */
 function ApprovalBodyView({ body, bytes }: { readonly body: ApprovalBody | undefined; readonly bytes: number }) {
   if (body?.kind !== 'text') {
-    const type = body?.kind === 'binary' && body.type !== null ? ` (${body.type})` : '';
-    const why = body?.kind === 'binary' ? 'It is not text, so it can’t be shown.' : body?.kind === 'from_script' ? 'It was sent by a script and is not shown here.' : 'It is not shown here.';
-    return <div className="text-xs">Body: {count(bytes)} bytes{type}. {why}</div>;
+    const type = body === undefined || body.type === null ? '' : body.type;
+    if (body?.kind === 'from_script') {
+      return <div className="text-xs">This request came from a script. PageSpace can’t show its contents ({count(bytes)} bytes{type && `, ${type}`}). Approve only if you know what the script sends.</div>;
+    }
+    const why = body?.kind === 'binary' ? 'It is not text, so it can’t be shown.' : 'It is not shown here.';
+    return <div className="text-xs">Body: {count(bytes)} bytes{type && ` (${type})`}. {why}</div>;
   }
   const cut = body.shownChars < body.totalChars;
   return (

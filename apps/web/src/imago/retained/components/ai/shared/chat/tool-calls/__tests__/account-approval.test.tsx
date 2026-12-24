@@ -129,7 +129,8 @@ describe('approving an agent account request in the chat', () => {
 
     it.each([
       [{ kind: 'binary', type: 'image/png', bytes: 12345 }, 'Body: 12,345 bytes (image/png). It is not text, so it can’t be shown.'],
-      [{ kind: 'from_script' }, 'Body: 12,345 bytes. It was sent by a script and is not shown here.'],
+      [{ kind: 'from_script', type: 'application/json' }, 'This request came from a script. PageSpace can’t show its contents (12,345 bytes, application/json). Approve only if you know what the script sends.'],
+      [{ kind: 'from_script', type: null }, 'This request came from a script. PageSpace can’t show its contents (12,345 bytes). Approve only if you know what the script sends.'],
       [undefined, 'Body: 12,345 bytes. It is not shown here.'],
     ])('given %j, should give its size and why it is not shown', (body, sentence) => {
       show('http_request', withBody(body));

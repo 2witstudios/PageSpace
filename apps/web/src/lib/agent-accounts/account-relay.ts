@@ -57,8 +57,10 @@ async function sandboxFacts(ctx: SandboxActorContext, facts: AccountRelayFacts):
  * shared. The body is in neither yet, so it stays out.
  */
 function withoutBody(result: HttpRequestToolResult): HttpRequestToolResult {
-  if (!('approval' in result) || result.approval.subject.body === undefined) return result;
-  return { ...result, approval: { ...result.approval, subject: { ...result.approval.subject, body: { kind: 'from_script' } } } };
+  if (!('approval' in result)) return result;
+  const { subject } = result.approval;
+  if (subject.body === undefined) return result;
+  return { ...result, approval: { ...result.approval, subject: { ...subject, body: { kind: 'from_script', type: subject.body.type } } } };
 }
 
 export function createAccountRelayResolver(facts: AccountRelayFacts): ResolveAccountRelay {
