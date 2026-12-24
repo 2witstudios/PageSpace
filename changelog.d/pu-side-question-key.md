@@ -1,0 +1,1 @@
+- **Side questions choose the model key the same way as typed messages.** In a chat with an agent that carries another drive's prompt, `/btw` now counts that drive when it decides between your own model key and PageSpace's. If the drive belongs to an organization, both run on PageSpace's key and are charged to the chat's credit source; before, `/btw` could still use your own key.

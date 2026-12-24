@@ -159,7 +159,7 @@ export const SidebarMessagesContent: React.FC<SidebarMessagesContentProps> = ({
   ]);
 
   return (
-    <ConversationContent data-testid="chat-messages-area" className={cn('p-3 min-w-0 gap-3', column, contentClassName)}>
+    <ConversationContent data-testid="chat-messages-area" data-keyboard-thread="gap-3" className={cn('p-3 min-w-0 gap-3', column, contentClassName)}>
       {/* display: contents, so the thread's gap still spaces the messages; one tab stop for them all. */}
       <div ref={roving} className="contents">
       {isEmpty ? (

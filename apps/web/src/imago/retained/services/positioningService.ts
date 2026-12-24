@@ -1,3 +1,5 @@
+import { readKeyboardViewport } from '@/imago/lib/native/keyboard-viewport';
+
 export interface Position {
   top?: number;
   left: number;
@@ -23,12 +25,9 @@ export interface InlinePositionParams {
   preferredWidth?: number;
 }
 
-/**
- * Get the effective viewport height, accounting for iOS keyboard.
- * Uses Visual Viewport API when available (modern browsers, iOS Safari).
- */
+/** The height of what the viewer can see, down to the on-screen keyboard. */
 export function getViewportHeight(): number {
-  return window.visualViewport?.height ?? window.innerHeight;
+  return getVisibleViewport().height;
 }
 
 /**
@@ -36,10 +35,11 @@ export function getViewportHeight(): number {
  * getBoundingClientRect reports and `position: fixed` is placed in.
  *
  * iOS Safari and the Capacitor iOS app never shrink the layout viewport for the on-screen
- * keyboard; only the visual viewport shrinks, and Safari may pan it down inside the layout one
- * (offsetTop). So the visible part runs from `top` to `top + height`, and a fixed `bottom` is
- * measured from `layoutHeight`, not from the visual viewport. visualViewport is the one source of
- * truth for the keyboard: nothing here adds a keyboard height on top of it.
+ * keyboard. Safari shrinks the visual one, and may pan it down inside the layout one (offsetTop);
+ * the app shrinks neither, and its keyboard comes from the plugin. So the visible part runs from
+ * `top` to `top + height`, and a fixed `bottom` is measured from `layoutHeight`, not from the
+ * visual viewport. readKeyboardViewport is the one source of the keyboard: nothing here adds a
+ * keyboard height on top of it.
  */
 export interface VisibleViewport {
   readonly top: number;
@@ -49,11 +49,11 @@ export interface VisibleViewport {
 }
 
 export function getVisibleViewport(): VisibleViewport {
-  const layoutHeight = document.documentElement.clientHeight || window.innerHeight;
-  const viewport = window.visualViewport;
+  const { layoutHeight, viewport } = readKeyboardViewport();
+  const width = window.visualViewport?.width ?? window.innerWidth;
   return viewport
-    ? { top: viewport.offsetTop, height: viewport.height, width: viewport.width, layoutHeight }
-    : { top: 0, height: window.innerHeight, width: window.innerWidth, layoutHeight };
+    ? { top: viewport.offsetTop, height: viewport.height, width, layoutHeight }
+    : { top: 0, height: window.innerHeight, width, layoutHeight };
 }
 
 /**
@@ -142,7 +142,7 @@ export const positioningService = {
     let left = cursorRect.left;
 
     // Handle vertical overflow - position above if not enough space below. The visible screen
-    // ends at the keyboard (visualViewport), which may be panned down inside the layout viewport.
+    // ends at the keyboard, and may be panned down inside the layout viewport.
     const visibleBottom = visible.top + visible.height;
     if (top + popupHeight > visibleBottom - 20) {
       top = cursorRect.top - popupHeight - gap;

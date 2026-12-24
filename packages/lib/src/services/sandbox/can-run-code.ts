@@ -43,7 +43,8 @@ import type { DrivePermissionLevel, PermissionLevel } from '../../permissions/pe
 import type { HomeEnvRef } from '../drive-envs/home-env';
 import { isFreeHomeComputeEnabled, resolveSandboxPayerTier, isSandboxAvailable } from '../../billing/sandbox-eligibility';
 import type { SubscriptionTier } from '../../billing/subscription-tiers';
-import type { LookupDriveBillingFacts } from '../../billing/sandbox-payer';
+import { payerForDrive, type LookupDriveBillingFacts } from '../../billing/sandbox-payer';
+import { computeChargeFor, type ComputeCharge } from '../../billing/compute-charge';
 import type { OrgPolicies } from '../../organizations/policies-core';
 import { sandboxDecision } from '../../organizations/org-action-decisions';
 import type { AccessActor } from '../../permissions/access-actor';
@@ -51,7 +52,7 @@ import type { AccessActor } from '../../permissions/access-actor';
 export type CodeExecutionDenialReason =
   | 'kill_switch_off'
   | 'tier_ineligible'
-  /** A Free payer with nothing left to spend asked to start or wake their Home machine. */
+  /** The payer has nothing left to spend, and this call would start or wake a machine. */
   | 'no_credits'
   /** SEAT-9: the paying org is lapsed — it starts no sandbox until it reactivates (named apart from a plan that lacks sandboxes). */
   | 'org_lapsed'
@@ -87,8 +88,8 @@ export interface CanRunCodeDeps {
   isOrgLapsed?: (orgId: string) => Promise<boolean>;
   /** Is this env the drive's Home env? Asked only of a payer whose plan covers nothing else. Absent: no. */
   isHomeEnv?: (ref: HomeEnvRef) => Promise<boolean>;
-  /** Can this Free account still spend? Asked only under `startsMachine`, in Home. Absent: no. */
-  hasFreeCredits?: (userId: string) => Promise<boolean>;
+  /** Can whoever pays still fund a machine? Asked only under `startsMachine`, once everything else allows the run. Absent: no. */
+  canFundMachine?: (charge: ComputeCharge) => Promise<boolean>;
 }
 
 export interface CanRunCodeInput {
@@ -105,7 +106,7 @@ export interface CanRunCodeInput {
    *  grants incorrectly). */
   ownerId?: string;
   /**
-   * This call may start or wake the machine. A Free payer must then have credits. Leave it off to reach files on a machine: someone with
+   * This call may start or wake the machine, so whoever pays must have credits. Leave it off to reach files on a machine: someone with
    * no credits can still open and delete what is theirs.
    */
   startsMachine?: boolean;
@@ -129,18 +130,24 @@ export function isCodeExecutionEnabled(): boolean {
   return process.env.CODE_EXECUTION_ENABLED === 'true';
 }
 
-/** Could this Free account open a metered machine window? The credit gate's own rule, hold and reserve floor included. */
-export async function canAffordFreeMachine(userId: string): Promise<boolean> {
-  const [{ isBillingEnabled }, { readSpendableCents }, { evaluateGate }, { MACHINE_HOLD_ESTIMATE_CENTS, RESERVE_FLOOR_CENTS }] = await Promise.all([
-    import('../../deployment-mode'),
+/**
+ * Could this charge's wallet open a metered machine window? A read: it holds nothing. An org charge asks the org's
+ * pool; a person's asks the credit gate's own rule, hold and reserve floor included.
+ */
+export async function canFundMachine(charge: ComputeCharge): Promise<boolean> {
+  const { isBillingEnabled } = await import('../../deployment-mode');
+  if (!isBillingEnabled()) return true;
+  const { hasSpendableComputeBalance, resolveComputeChargeTier } = await import('../../billing/compute-gate');
+  if (charge.kind === 'org') return hasSpendableComputeBalance(charge);
+  const [{ readSpendableCents }, { evaluateGate }, { MACHINE_HOLD_ESTIMATE_CENTS, RESERVE_FLOOR_CENTS }] = await Promise.all([
     import('../../billing/credit-balance'),
     import('../../billing/credit-core'),
     import('../../billing/credit-pricing'),
   ]);
-  if (!isBillingEnabled()) return true;
+  const spendable = await readSpendableCents(charge.userId, await resolveComputeChargeTier(charge));
   return evaluateGate({
     billingEnabled: true,
-    balance: { monthlyCents: await readSpendableCents(userId, 'free'), topupCents: 0 },
+    balance: { monthlyCents: spendable, topupCents: 0 },
     estCostCents: MACHINE_HOLD_ESTIMATE_CENTS,
     reserveFloorCents: RESERVE_FLOOR_CENTS,
   }).allowed;
@@ -175,7 +182,7 @@ const defaultDeps: CanRunCodeDeps = {
     ),
   isCodeExecutionEnabled,
   isHomeEnv: (ref) => import('../drive-envs/home-env').then((m) => m.isHomeEnvOfDrive(ref)),
-  hasFreeCredits: canAffordFreeMachine,
+  canFundMachine,
   getDriveOrgPolicies: (driveId) =>
     import('../../organizations/policy-reader').then(async (m) => (await m.getDrivePolicies(driveId))?.policies ?? null),
 };
@@ -221,7 +228,6 @@ async function authorizeSandboxTierEligibility(
   driveId: string | undefined,
   ownerId: string | undefined,
   envId: string | null | undefined,
-  startsMachine: boolean,
   deps: CanRunCodeDeps,
 ): Promise<CanRunCodeResult> {
   // SEAT-9 (review #2761): a lapsed paying org is refused AS lapsed — not as a plan without sandboxes.
@@ -248,16 +254,29 @@ async function authorizeSandboxTierEligibility(
   if (isSandboxAvailable(payerTier)) return { ok: true };
   if (!isFreeHomeComputeEnabled()) return deny('tier_ineligible');
   const homeEnv = Boolean(envId && driveId && deps.isHomeEnv && (await deps.isHomeEnv({ envId, driveId })));
-  if (!homeEnv || !isSandboxAvailable(payerTier, { homeEnv })) return deny('tier_ineligible');
-  if (!startsMachine) return { ok: true };
-  // A Home drive is never an org's, so its owner is the payer.
-  const payerId = driveId ? (await deps.lookupDriveBillingFacts(driveId))?.ownerId : undefined;
-  return payerId && (await deps.hasFreeCredits?.(payerId)) ? { ok: true } : deny('no_credits');
+  return homeEnv && isSandboxAvailable(payerTier, { homeEnv }) ? { ok: true } : deny('tier_ineligible');
+}
+
+/** Whether whoever pays for the machine can fund starting it: the drive's payer, or `userId` when there is no drive. */
+async function authorizeFunding(userId: string, driveId: string | undefined, deps: CanRunCodeDeps): Promise<CanRunCodeResult> {
+  let charge: ComputeCharge = { kind: 'user', userId };
+  if (driveId) {
+    const facts = await deps.lookupDriveBillingFacts(driveId);
+    if (!facts) return deny('no_credits');
+    charge = computeChargeFor(payerForDrive(facts), userId);
+  }
+  return (await deps.canFundMachine?.(charge)) ? { ok: true } : deny('no_credits');
+}
+
+/** POL-10: the org's cloud-sandbox switch, read live. */
+async function authorizeOrgPolicy(driveId: string, deps: CanRunCodeDeps): Promise<CanRunCodeResult> {
+  return sandboxDecision(await deps.getDriveOrgPolicies(driveId)).ok ? { ok: true } : deny('org_policy');
 }
 
 /**
- * The payer's half of {@link canRunCode}: the kill switch, and whether the payer's plan covers this machine. It says
- * nothing about who is asking, or about credits, so it never permits a start or a wake. Fail-closed like
+ * The payer's half of {@link canRunCode}: the kill switch, whether the payer's plan covers this machine, and the
+ * organization's cloud-sandbox policy. It says nothing about who is asking, or about credits, so it never permits a
+ * start or a wake. Fail-closed like
  * `canRunCode`: a check that could not be made is `error`.
  */
 export async function canPayerRunCode({
@@ -274,18 +293,29 @@ export async function canPayerRunCode({
 }): Promise<CanRunCodeResult> {
   try {
     if (!deps.isCodeExecutionEnabled()) return deny('kill_switch_off');
-    return await authorizeSandboxTierEligibility(ownerId, driveId, ownerId, envId, false, deps);
+    const tierResult = await authorizeSandboxTierEligibility(ownerId, driveId, ownerId, envId, deps);
+    return tierResult.ok && driveId ? await authorizeOrgPolicy(driveId, deps) : tierResult;
   } catch {
     return deny('error');
   }
 }
 
-export async function canRunCode({
+export async function canRunCode(input: CanRunCodeInput): Promise<CanRunCodeResult> {
+  const allowed = await authorizeRun(input);
+  if (!allowed.ok || !input.startsMachine) return allowed;
+  // Last, so that someone the run is refused to anyway never learns whether the payer has credits.
+  try {
+    return await authorizeFunding(input.ownerId ?? input.actor.userId, input.driveId, input.deps ?? defaultDeps);
+  } catch {
+    return deny('error');
+  }
+}
+
+async function authorizeRun({
   actor,
   driveId,
   envId,
   ownerId,
-  startsMachine = false,
   requestOrigin = 'user',
   agentPageId,
   deps = defaultDeps,
@@ -293,7 +323,7 @@ export async function canRunCode({
   try {
     if (!deps.isCodeExecutionEnabled()) return deny('kill_switch_off');
 
-    const tierResult = await authorizeSandboxTierEligibility(actor.userId, driveId, ownerId, envId, startsMachine, deps);
+    const tierResult = await authorizeSandboxTierEligibility(actor.userId, driveId, ownerId, envId, deps);
     if (!tierResult.ok) return tierResult;
 
     // Drive-scoped checks are intentionally skipped when no driveId is present
@@ -317,9 +347,9 @@ export async function canRunCode({
     const userResult = await authorizeUser(actor, driveId, deps);
     if (!userResult.ok) return userResult;
 
-    // POL-10: the org's cloud-sandbox switch, read live where the run is authorized. After the
-    // access gate so a caller with no access to the drive never learns its policy.
-    if (!sandboxDecision(await deps.getDriveOrgPolicies(driveId)).ok) return deny('org_policy');
+    // After the access gate, so a caller with no access to the drive never learns its policy.
+    const policyResult = await authorizeOrgPolicy(driveId, deps);
+    if (!policyResult.ok) return policyResult;
 
     // Agent-origin runs additionally require the agent page itself to hold
     // drive edit access — both the actor and the agent must be entitled.

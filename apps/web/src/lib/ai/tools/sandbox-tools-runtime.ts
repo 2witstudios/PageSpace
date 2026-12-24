@@ -291,6 +291,7 @@ export function buildRealSandboxRunDeps({
         const provisioned = await provisionSessionSandbox(row, actor);
         if (!provisioned.ok) {
           if (provisioned.reason === 'denied') {
+            if (provisioned.detail === 'no_credits') return { ok: false, reason: 'no_credits' };
             return provisioned.denial === 'not_authorized'
               ? { ok: false, reason: 'no_drive_access' }
               : { ok: false, reason: 'provision_failed', cause: provisioned.denial };
@@ -354,6 +355,7 @@ export function buildRealSandboxRunDeps({
         if (provisioned.reason === 'denied') {
           // `not_authorized` is the capability denial the runners already speak
           // (canRunCode's vocabulary); everything else is a provisioning fault.
+          if (provisioned.detail === 'no_credits') return { ok: false, reason: 'no_credits' };
           return provisioned.denial === 'not_authorized'
             ? { ok: false, reason: 'no_drive_access' }
             : { ok: false, reason: 'provision_failed', cause: provisioned.denial };

@@ -233,12 +233,52 @@
   }
 }
 /* A retained surface (a thread reply, a sheet's footer) pads by its own --safe-bottom-offset, which
-   classic zeroes only under body.keyboard-open. Imago reads the keyboard from visualViewport and
-   marks the root data-keyboard instead (useKeyboardFrame): the keyboard covers the home indicator,
+   classic zeroes only under body.keyboard-open. Imago reads the keyboard itself (keyboard-viewport.ts)
+   and marks the root data-keyboard instead (useKeyboardFrame): the keyboard covers the home indicator,
    so the offset would only leave a gap above it. Every .retained-ui defines its own copy, so the
-   override names it. */
-:root[data-keyboard] .retained-ui {
+   override names it. In the iOS app the keyboard lies over the frame, whose composers are lifted past
+   their inset (keyboard-lift.ts), so only what is outside the frame (a sheet, a dialog) drops it. */
+:root[data-keyboard] .retained-ui,
+:root[data-keyboard-over] .retained-ui:not([data-tier] *) {
   --safe-bottom-offset: 0px;
+}
+/* The iOS app says where its keyboard will end as it starts to move, so what rises with it (a
+   composer, the formatting dock) and what ends at it (a sheet or dialog) slide with it on iOS's own
+   curve. Marked only while it moves: a rotation or a resized window still lands at once. Safari
+   reports its keyboard once it has stopped, so nothing is marked there. `transform` is the phone
+   drawer's own slide: it is a dialog too, and opening it closes the keyboard. */
+:root[data-keyboard-moving]
+  :is([role='dialog'], [data-phone-toolbar], [data-clears-home-indicator], [data-keyboard-foot]) {
+  transition-property: top, bottom, height, max-height, padding-bottom, transform, translate;
+  transition-duration: 250ms;
+  transition-timing-function: cubic-bezier(0.38, 0.7, 0.125, 1);
+}
+/* The room a thread keeps at its end while its composer is lifted over the app's keyboard
+   (keyboard-lift.ts sets --keyboard-room on the pane they share). A spacer after the last message
+   is part of the thread's content, so what follows its end sees it grow and shrink; padding on the
+   scroller would read as the reader scrolling away. A thread that spaces its messages spaces
+   the spacer too, so it gives that gap back. The scroll-to-end button rises with it, and the
+   composer, now over the thread, hides what runs on under it. */
+:root[data-keyboard-over] [data-keyboard-thread]::after {
+  flex: none;
+  display: block;
+  height: var(--keyboard-room, 0px);
+  content: '';
+}
+:root[data-keyboard-over] [data-keyboard-thread='gap-3']::after {
+  margin-top: -0.75rem;
+}
+:root[data-keyboard-over] [data-keyboard-thread='gap-8']::after {
+  margin-top: -2rem;
+}
+:root[data-keyboard-over] [data-keyboard-thread-end] {
+  margin-bottom: var(--keyboard-room, 0px);
+}
+:root:is([data-keyboard-over], [data-keyboard-moving]) [data-keyboard-foot] {
+  position: relative;
+  /* Over the messages' own action bars (z-10) and the scroll-to-end button (z-20). */
+  z-index: 30;
+  background-color: var(--background);
 }
 /* A layer fixed over the visible screen: from the visible top down to the on-screen keyboard. Fixed
    is measured in the layout viewport, which the iOS keyboard does not shrink, so `inset-0` would run

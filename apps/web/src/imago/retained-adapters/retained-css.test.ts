@@ -210,3 +210,24 @@ describe('classic’s iOS-app document rules inside the retained scope', () => {
     });
   });
 });
+
+describe('the composer where WebKit ignores @scope', () => {
+  test('its classes are repeated outside the scope', () => {
+    // iOS 26.3 and older apply no @scope rule to an <input> or <textarea>.
+    const inScope = new Map<string, string>();
+    const outside = new Map<string, string>();
+    sheet.walkRules((rule) => {
+      const body = rule.nodes.map(String).join(';').replace(/\s+/g, ' ');
+      const twin = /^:where\(\.retained-ui textarea\)(\..+)$/.exec(rule.selector);
+      if (twin) outside.set(twin[1], body);
+      else inScope.set(rule.selector, body);
+    });
+    const needed = ['.px-2\\.5', '.px-3', '.py-2', '.field-sizing-content', '.max-h-48', '.min-h-\\[36px\\]', '.resize-none', '.leading-relaxed'];
+    assert({
+      given: 'the classes the chat composer’s textarea is laid out by',
+      should: 'give the textarea each one outside @scope too, with the scoped values',
+      actual: needed.map((name) => outside.get(name)),
+      expected: needed.map((name) => inScope.get(name) ?? `${name} is not in the scoped sheet`),
+    });
+  });
+});

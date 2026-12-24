@@ -1,0 +1,1 @@
+- **Agents with a limited tool list can use tools you saved.** Ask your assistant to give an agent a tool it built, and the agent keeps it. Saved tools now appear in the agent's tool settings, and **Select All** keeps them.

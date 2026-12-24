@@ -1025,7 +1025,7 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
             <ConversationScrollButton className="z-20 bottom-6" />
           </Conversation>
         </div>
-        <div className="flex-shrink-0 border-t border-border p-4">
+        <div data-keyboard-foot="" className="flex-shrink-0 border-t border-border p-4">
           <div className="max-w-4xl mx-auto">
             {canEdit ? (
               <MessageInput

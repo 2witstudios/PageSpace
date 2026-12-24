@@ -497,7 +497,7 @@ export interface SandboxReconnectPrincipal {
 export type SandboxToolDenialReason =
   | 'kill_switch_off'
   | 'tier_ineligible'
-  /** A Free payer out of credits: their Home machine is not started. */
+  /** The payer is out of credits: the machine is not started. */
   | 'no_credits'
   /** WAL-9: the drive's org pays, and its pool wallet is missing, paused, or cannot cover the run. Nothing started. */
   | 'org_wallet_unavailable'

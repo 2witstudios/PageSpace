@@ -45,7 +45,7 @@ export const MIN_REPORTED_DIFFERENCE_DOLLARS = 0.01;
 /** Browser machines have no row of ours; they are known by name (`packages/browser-worker/src/browser-sprite-name.ts`). */
 const BROWSER_MACHINE_NAME = /^bw[ms]-/;
 
-/** `unknown`: no row of ours names this machine, e.g. it was deleted since or belongs to another deployment. */
+/** `unknown`: no row of ours names this machine, e.g. it was deleted since or belongs to another deployment. What we recorded for it may then be in `recordedWithoutMachineDollars`. */
 export type MachineKind = 'session' | 'env' | 'browser' | 'unknown';
 
 export interface RecordedUsage {

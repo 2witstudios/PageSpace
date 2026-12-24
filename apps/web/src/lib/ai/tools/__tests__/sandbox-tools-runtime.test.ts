@@ -754,6 +754,12 @@ describe('buildRealSandboxRunDeps.acquireSandbox (session-anchored)', () => {
     expect(mockRecordSessionActivity).not.toHaveBeenCalled();
   });
 
+  it('given provisioning is denied because the payer is out of credits, should say so', async () => {
+    mockProvisionSessionSandbox.mockResolvedValue({ ok: false, reason: 'denied', denial: 'not_authorized', detail: 'no_credits' });
+    const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
+    expect(await deps.acquireSandbox(baseInput())).toEqual({ ok: false, reason: 'no_credits' });
+  });
+
   it('given provisioning is denied for any other reason, should map to provision_failed with the denial as the cause', async () => {
     mockProvisionSessionSandbox.mockResolvedValue({ ok: false, reason: 'denied', denial: 'session_torn_down' });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
