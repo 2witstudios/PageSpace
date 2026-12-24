@@ -258,7 +258,7 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
   agent_workspace_shells: {
     columns: [
       'id', 'workspaceId', 'ownerId', 'name', 'agentType', 'command',
-      'coldTail', 'coldTailAt', 'coldTailHasOutput', 'createdAt', 'updatedAt',
+      'coldTail', 'coldTailAt', 'coldTailHasOutput', 'openedBy', 'createdAt', 'updatedAt',
     ],
     excluded: {
       spriteExecId:
