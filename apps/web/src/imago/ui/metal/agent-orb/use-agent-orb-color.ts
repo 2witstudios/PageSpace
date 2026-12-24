@@ -16,7 +16,7 @@ export type OrbColor = AgentOrbColor | 'silver';
 
 export type ChosenColors = Readonly<Record<string, unknown>>;
 
-export const chosenOrbColors = (body: unknown): ChosenColors => {
+const chosenOrbColors = (body: unknown): ChosenColors => {
   const colors = typeof body === 'object' && body !== null ? (body as { readonly colors?: unknown }).colors : null;
   return typeof colors === 'object' && colors !== null ? (colors as ChosenColors) : {};
 };
