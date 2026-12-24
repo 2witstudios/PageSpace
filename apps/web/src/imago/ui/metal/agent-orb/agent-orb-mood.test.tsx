@@ -36,12 +36,13 @@ const moodsOf = async (agentId: string) => {
     </ImagoSWRProvider>,
   );
   const orbs = () => [...root.querySelectorAll('canvas')];
-  const drawn = agentId === 'p-imago' ? undefined : 'pink';
+  // Until its colour is known an orb is idle; then Imago's lets go of its mood, and another agent's is coloured.
+  const known = (orb: HTMLCanvasElement) => (agentId === 'p-imago' ? moods.get(orb) === null : orb.dataset['orbColor'] === 'pink');
   await vi.waitFor(async () => {
     await act(async () => {});
-    if (web.count(`GET ${ORB_COLORS_PATH}`) === 0 || orbs().some((orb) => orb.dataset['orbColor'] !== drawn)) throw new Error('not yet');
+    const last = orbs().at(-1);
+    if (last === undefined || !known(last)) throw new Error('not yet');
   });
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
   return orbs().map((orb) => moods.get(orb));
 };
 
