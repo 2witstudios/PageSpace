@@ -2,7 +2,7 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
-import { accountNav, type NavContext } from '../settings-nav/settings-nav';
+import { accountNav, ADMIN_CONSOLE_URL, type NavContext } from '../settings-nav/settings-nav';
 import { AccountOverviewView } from './account-overview';
 import { overviewGroups } from './account-overview-model';
 
@@ -107,6 +107,17 @@ describe('AccountOverviewView', () => {
         groups: ['You', 'AI', 'Plan & data', 'Connections', 'Other'],
         profile: 'ProfileName, sign-in, passkeys and devices',
       },
+    });
+  });
+
+  test('the Admin Console opens beside Imago', () => {
+    const container = view({ groups: overviewGroups(accountNav({ ...cloud, isPlatformAdmin: true })) });
+    const opened = (href: string) => container.querySelector(`a[href="${href}"]`)?.getAttribute('target');
+    assert({
+      given: 'a platform admin',
+      should: 'open the separate app in its own tab, and describe it, while Imago rows stay in place',
+      actual: [opened(ADMIN_CONSOLE_URL), container.textContent?.includes('System administration'), opened('/account/drives')],
+      expected: ['_blank', true, null],
     });
   });
 

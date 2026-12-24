@@ -251,14 +251,14 @@ export function ThreadPanel({
     [currentUserId, setReplyEdit],
   );
 
-  // Clear the unread-thread badge for this root the moment the panel opens.
-  // Subsequent fan-outs while the panel is open could re-bump the badge; the
-  // page-side mount unsubscribes from the badge by closing the panel.
+  // Clear the unread-thread badge for this root when the panel opens, and again for each reply
+  // that arrives while it is open: Imago's Messages list shows the count beside the open thread.
   const { isOpen: isKeyboardOpen } = useMobileKeyboard();
   const clearThreadBadge = useThreadInboxStore((state) => state.clearRoot);
+  const hasNewReplies = useThreadInboxStore((state) => (state.contexts[`${source}:${contextId}`]?.byRoot[parentId] ?? 0) > 0);
   useEffect(() => {
-    clearThreadBadge({ source, contextId, rootMessageId: parentId });
-  }, [source, contextId, parentId, clearThreadBadge]);
+    if (hasNewReplies) clearThreadBadge({ source, contextId, rootMessageId: parentId });
+  }, [source, contextId, parentId, hasNewReplies, clearThreadBadge]);
 
   // Identity ref guards async work against thread switches: a send may
   // outlive the panel's current parentId if the user opens another thread

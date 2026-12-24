@@ -1,2 +1,2 @@
 - **New replies in threads, in the new Messages list.** A channel or direct message shows how many threads hold replies you have not opened, beside its unread count.
-- **Unpaid organizations in an agent's drives.** A drive whose organization is unpaid is marked and cannot be added to an agent. Removing it, or turning its context off, still works.
+- **Unpaid organizations in an agent's drives.** When adding a drive to an agent, one whose organization is unpaid is marked and cannot be picked. Removing a drive already added, or turning its context off, still works.

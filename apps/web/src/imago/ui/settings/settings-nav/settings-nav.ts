@@ -28,6 +28,10 @@ export type NavContext = {
 /** The admin app's address (apps/admin), as classic's settings page links it. */
 export const ADMIN_CONSOLE_URL = process.env.NEXT_PUBLIC_ADMIN_APP_URL || 'http://localhost:3005';
 
+/** A row that leaves Imago opens beside it, as in classic; the iOS app hands such links to the browser. */
+export const externalLinkProps = (href: string): { readonly target?: '_blank'; readonly rel?: string } =>
+  /^https?:/.test(href) ? { target: '_blank', rel: 'noopener noreferrer' } : {};
+
 type Gated = NavItem & { readonly when?: (ctx: NavContext) => boolean };
 
 const keep = (items: readonly Gated[], ctx: NavContext): readonly NavItem[] =>

@@ -6,6 +6,7 @@ import { assert } from 'riteway/vitest';
 import { SWRConfig } from 'swr';
 import { click, mount, press, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useThreadInboxStore } from '@/stores/useThreadInboxStore';
 import { useThreadPanelStore } from '@/stores/useThreadPanelStore';
 import { Sheet, SheetContent, SheetTitle } from '@/imago/retained/components/ui/sheet';
 import { runPersonChange } from '@/lib/auth/session-end';
@@ -531,6 +532,31 @@ describe('ThreadPanel text of a reply being edited', () => {
       should: 'show the edit to its writer only',
       actual: [theirs, shown()],
       expected: [null, '1: My reply, longer'],
+    });
+  });
+});
+
+describe('ThreadPanel and the new-replies count', () => {
+  test('replies arriving while the thread is open', async () => {
+    const { bump, contextUnreadCount } = useThreadInboxStore.getState();
+    const reply = (rootMessageId: string) => bump({ source: 'channel', contextId: 'page-1', rootMessageId });
+    const count = () => contextUnreadCount('channel', 'page-1');
+    useThreadInboxStore.setState({ contexts: {} });
+    reply('root-1');
+    renderPanel();
+    await flush();
+    const opened = count();
+    act(() => reply('root-1'));
+    const first = count();
+    act(() => reply('root-1'));
+    const second = count();
+    act(() => reply('root-2'));
+
+    assert({
+      given: 'an open thread with a reply from before, two while it is open, and one in another thread',
+      should: 'count nothing for the open thread, only the other',
+      actual: [opened, first, second, count()],
+      expected: [0, 0, 0, 1],
     });
   });
 });

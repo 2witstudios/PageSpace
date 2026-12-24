@@ -11,7 +11,7 @@ import { useMyOrganizations } from '@/hooks/useMyOrganizations';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
 import { ListPane } from '../../frame/list-pane/list-pane';
-import { accountNav, activeNavHref, driveSettingsNav, type NavContext, type NavItem } from './settings-nav';
+import { accountNav, activeNavHref, driveSettingsNav, externalLinkProps, type NavContext, type NavItem } from './settings-nav';
 import { useCanClaimAgents } from './use-can-claim-agents';
 import { navGroupLabelClass, navRowClass } from './settings-nav-class';
 
@@ -47,6 +47,7 @@ const rows = (items: readonly NavItem[], active: string | null): ReactNode =>
     <Link
       key={item.href}
       href={item.href}
+      {...externalLinkProps(item.href)}
       prefetch={true}
       className={navRowClass(item.href === active)}
       aria-current={item.href === active ? 'page' : undefined}
