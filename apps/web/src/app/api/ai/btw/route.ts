@@ -11,6 +11,7 @@ import { canAccessConversation } from '@pagespace/lib/permissions/conversation-a
 import { canConsumeAI, resolveEntitlementTier } from '@pagespace/lib/billing/credit-gate';
 import { conversationSpend } from '@pagespace/lib/billing/spend-target';
 import { spendFallbackHeaders, spendFallbackNotice, type SpendFallbackNotice } from '@pagespace/lib/billing/spend-fallback';
+import { getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { MAX_CHAT_INFLIGHT } from '@pagespace/lib/billing/credit-pricing';
 import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
     // `body` would reset inside those callbacks and fail the build).
     const { conversationId, question } = body;
     if (typeof conversationId !== 'string' || typeof question !== 'string' || !question.trim() || question.length > MAX_QUESTION_CHARS) return NextResponse.json({ error: 'Invalid side question' }, { status: 400 });
-    const [conversation] = await db.select({ userId: conversations.userId, isShared: conversations.isShared, type: conversations.type, contextId: conversations.contextId }).from(conversations).where(eq(conversations.id, conversationId)).limit(1);
+    const [conversation] = await db.select({ userId: conversations.userId, isShared: conversations.isShared, type: conversations.type, contextId: conversations.contextId, agentPageId: conversations.agentPageId }).from(conversations).where(eq(conversations.id, conversationId)).limit(1);
     if (!conversation || !(await canAccessConversation(actorFromAuth(auth), conversation))) {
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_btw', resourceId: conversationId, details: { reason: 'conversation_not_accessible', method: 'POST' }, riskScore: 0.5 });
       return deniedResponse(actorFromAuth(auth), conversation?.userId === userId ? conversation.contextId : null, NextResponse.json({ error: 'Conversation not found' }, { status: 404 }));
@@ -72,7 +73,8 @@ export async function POST(request: Request) {
     const { provider: effectiveProvider, model: effectiveModel } = resolveProviderModel(undefined, undefined, user?.currentAiProvider, user?.currentAiModel);
     const consumerTier = toPersonalSubscriptionTier(user?.subscriptionTier);
     // A side question spends in the session of the conversation it asks about (SPEND-7):
-    // a page or drive conversation's drive, or personal credits for a global one (SPEND-8).
+    // a page or drive conversation's drive, the drive of its agent's page for one created through the
+    // API, or personal credits for a global one (SPEND-8).
     // It spends the source stored on that conversation (SPEND-3), or refuses (SPEND-4).
     const sessionDriveId = await conversationSessionDriveId(conversation);
     const spend = conversationSpend(sessionDriveId, conversationId);
@@ -85,8 +87,12 @@ export async function POST(request: Request) {
     // BYOK (ADR 0009): whose key the call runs on, decided ONCE for the gate, the provider and billing — and on
     // the conversation whose snapshot the side question carries: one that ever ran on PageSpace's key may hold an
     // org's content in its tool results, so it stays there (I10). On the person's own OpenRouter key there is no hold
-    // and no charge.
-    const keyDecision = await resolveModelKeySource({ userId, provider: effectiveProvider, driveId: sessionDriveId, conversationId });
+    // and no charge. In a conversation created through the API the drives whose prompts its agent carries count too, as
+    // they do for a message typed there.
+    const contentDriveIds = conversation.type === 'client' && conversation.agentPageId
+      ? (await getAgentContextDrives(conversation.agentPageId)).map((drive) => drive.driveId)
+      : [];
+    const keyDecision = await resolveModelKeySource({ userId, provider: effectiveProvider, driveId: sessionDriveId, contentDriveIds, conversationId });
     if (keyDecision.source === 'refused') return createByokUnavailableResponse();
     const ownKey = keyDecision.source === 'user_key';
     let entitlementTier: SubscriptionTier | undefined;

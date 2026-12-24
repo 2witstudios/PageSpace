@@ -46,7 +46,7 @@ vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: mocks.audit }))
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: { ai: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } },
 }));
-vi.mock('@pagespace/db/schema/conversations', () => ({ conversations: { __table: 'conversations', id: 'id', userId: 'userId', isShared: 'isShared', type: 'type', contextId: 'contextId' } }));
+vi.mock('@pagespace/db/schema/conversations', () => ({ conversations: { __table: 'conversations', id: 'id', userId: 'userId', isShared: 'isShared', type: 'type', contextId: 'contextId', agentPageId: 'agentPageId' } }));
 vi.mock('@pagespace/db/schema/auth', () => ({ users: { __table: 'users', id: 'id', subscriptionTier: 'subscriptionTier', role: 'role', currentAiProvider: 'currentAiProvider', currentAiModel: 'currentAiModel' } }));
 vi.mock('@pagespace/db/operators', () => ({ eq: vi.fn() }));
 vi.mock('@pagespace/db/db', () => ({
@@ -78,6 +78,7 @@ vi.mock('@/lib/subscription/rate-limit-middleware', () => ({
   requiresProSubscription: mocks.requiresPro,
 }));
 vi.mock('@pagespace/lib/billing/credit-gate', () => ({ canConsumeAI: mocks.gate, resolveEntitlementTier: mocks.entitlement }));
+vi.mock('@pagespace/lib/services/drive-agent-service', () => ({ getAgentContextDrives: vi.fn().mockResolvedValue([]) }));
 vi.mock('@/lib/ai/core/session-spend', () => ({ conversationSessionDriveId: mocks.sessionDrive }));
 vi.mock('@pagespace/lib/billing/credit-consume', () => ({ releaseHold: mocks.releaseHold }));
 vi.mock('@pagespace/lib/billing/credit-pricing', () => ({ MAX_CHAT_INFLIGHT: 8, MARKUP_BPS: 15000 }));
@@ -113,7 +114,7 @@ describe('POST /api/ai/btw credit gate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.auth.mockResolvedValue({ userId: 'u1' });
-    mocks.conversationRow.mockResolvedValue([{ userId: 'u1', isShared: false, type: 'page', contextId: 'p1' }]);
+    mocks.conversationRow.mockResolvedValue([{ userId: 'u1', isShared: false, type: 'page', contextId: 'p1', agentPageId: null }]);
     mocks.userRow.mockResolvedValue([{ subscriptionTier: 'free', role: 'user', currentAiProvider: 'openrouter', currentAiModel: 'openai/gpt-5.4-nano' }]);
     mocks.access.mockResolvedValue(true);
     mocks.messages.mockResolvedValue([]);
@@ -132,7 +133,7 @@ describe('POST /api/ai/btw credit gate', () => {
 
   it('SPEND-7 (partial) SPEND-3 (partial) names the drive of the conversation the side question asks about, and that conversation (whose stored source the gate reads); the route chooses nothing', async () => {
     await post();
-    expect(mocks.sessionDrive).toHaveBeenCalledWith({ userId: 'u1', isShared: false, type: 'page', contextId: 'p1' });
+    expect(mocks.sessionDrive).toHaveBeenCalledWith({ userId: 'u1', isShared: false, type: 'page', contextId: 'p1', agentPageId: null });
     const spend = { kind: 'drive', driveId: 'd1', chosen: null, conversationId: 'c1' };
     expect(mocks.gate).toHaveBeenCalledWith('u1', 'free', expect.objectContaining({ spend }));
     expect(mocks.entitlement).toHaveBeenCalledWith('u1', 'free', spend);
