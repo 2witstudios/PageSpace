@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import { ApiRequestError, post } from '@/lib/auth/auth-fetch';
 import { runWebauthnStepUp } from '@/lib/auth/step-up-ceremony';
 import { cn } from '@/lib/utils';
-import type { ApprovalBody } from '@pagespace/lib/agent-accounts/render-approval-body';
+import type { ApprovalBody, CutText } from '@pagespace/lib/agent-accounts/render-approval-body';
+import type { ApprovalMail, MailNote } from '@pagespace/lib/agent-accounts/render-approval-mail';
 
 /** The server-rendered approval subject (ADR 0004 §3.3) — derived from the canonical request, never model text. */
 export type HttpRequestApprovalSubject = {
@@ -21,6 +22,8 @@ export type HttpRequestApprovalSubject = {
   readonly bodyBytes?: number;
   /** The body as the server rendered it; absent from requests made before it was recorded. */
   readonly body?: ApprovalBody;
+  /** The email in a Gmail send or draft request, as the server decoded it. */
+  readonly mail?: ApprovalMail;
   readonly headerNames?: readonly string[];
   /** An SSH command, verbatim: what the person approves running. */
   readonly command?: string;
@@ -62,13 +65,88 @@ function ApprovalBodyView({ body, bytes }: { readonly body: ApprovalBody | undef
     const why = body?.kind === 'binary' ? 'It is not plain text, so it can’t be shown.' : 'It is not shown here.';
     return <div className="text-xs">Body: {count(bytes)} bytes{type && ` (${type})`}. {why}</div>;
   }
-  const cut = body.shownChars < body.totalChars;
   return (
     <div className="space-y-1">
       <div className="text-xs font-medium">Body ({body.type === null ? '' : `${body.type}, `}{count(bytes)} bytes):</div>
       <pre tabIndex={0} aria-label="Request body" className="text-xs font-mono whitespace-pre-wrap break-all rounded bg-background/60 border p-2 max-h-60 overflow-auto">{body.text}</pre>
-      {cut && <div className="text-xs font-medium">Showing the first {count(body.shownChars)} of {count(body.totalChars)} characters. The rest is sent too.</div>}
-      {body.redacted && <div className="text-xs font-medium">Some values that look like keys or passwords are hidden here. They are sent as written.</div>}
+      <CutNote value={body} />
+    </div>
+  );
+}
+
+const MAIL_NOTES: Readonly<Record<MailNote, string>> = {
+  html_differs: 'This email has an HTML version, which most people will see instead of the text. Its source is shown here, and it may look different when opened.',
+  repeated_header: 'A field is given more than once. The recipient may see either one.',
+  undecoded_header: 'Part of a field or file name could not be decoded. It is shown as written.',
+  undecoded_part: 'Part of this email could not be decoded and is not shown.',
+  unshown_parts: 'This email has more parts than are shown here.',
+  text_outside_parts: 'This email has extra text that is not shown here.',
+  other_fields: 'The request has other settings that are not shown here.',
+  in_thread: 'It joins an existing conversation.',
+};
+
+/** What is cut from a text, or hidden in it. */
+function CutNote({ value }: { readonly value: CutText }) {
+  return (
+    <>
+      {value.shownChars < value.totalChars && <div className="text-xs font-medium">Showing the first {count(value.shownChars)} of {count(value.totalChars)} characters. The rest is sent too.</div>}
+      {value.redacted && <div className="text-xs font-medium">Some values that look like keys or passwords are hidden here. They are sent as written.</div>}
+    </>
+  );
+}
+
+function MailText({ label, value }: { readonly label: string; readonly value: CutText }) {
+  return (
+    <div className="space-y-1">
+      <div className="text-xs font-medium">{label}:</div>
+      <pre tabIndex={0} aria-label={label} className="text-xs font-mono whitespace-pre-wrap break-all rounded bg-background/60 border p-2 max-h-60 overflow-auto">{value.text}</pre>
+      <CutNote value={value} />
+    </div>
+  );
+}
+
+/** An email, read from the request itself. The encoded request stays one press away. */
+function ApprovalMailView({ mail, body, bytes }: { readonly mail: ApprovalMail; readonly body: ApprovalBody | undefined; readonly bytes: number }) {
+  if (mail.kind !== 'message') {
+    return (
+      <div className="space-y-2">
+        <div className="text-xs font-medium">
+          {mail.kind === 'saved_draft'
+            ? 'This sends a draft that is already saved in Gmail. The request does not hold the email, so it can’t be shown. Read the draft in Gmail before you approve.'
+            : 'This email could not be decoded, so this card can’t show what it says or who gets it. The request is shown as it is sent.'}
+        </div>
+        <ApprovalBodyView body={body} bytes={bytes} />
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <div className="text-xs font-medium">{mail.draft ? 'This saves a draft. It does not send it.' : 'This sends an email.'}</div>
+      {mail.fields.map(({ name, value }, index) => (
+        <div key={`${name}-${index}`} className="text-xs break-words">
+          <span className="font-medium">{name}:</span> <span className="break-all">{value.text}</span>
+          <CutNote value={value} />
+        </div>
+      ))}
+      {mail.text !== null && <MailText label="Text" value={mail.text} />}
+      {mail.html !== null && <MailText label="HTML version" value={mail.html} />}
+      {mail.text === null && mail.html === null && <div className="text-xs">No text is shown for this email.</div>}
+      {mail.attachments.length > 0 && (
+        <div className="text-xs">
+          <div className="font-medium">Attachments (their contents are not shown):</div>
+          <ul>
+            {mail.attachments.map(({ name, type, bytes: size }, index) => (
+              <li key={index} className="break-all">{name ?? 'Unnamed'} ({type}, {size === null ? 'size unknown' : `${count(size)} bytes`})</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {mail.notes.map((note) => <div key={note} className="text-xs font-medium">{MAIL_NOTES[note]}</div>)}
+      {mail.otherHeaders.length > 0 && <div className="text-xs font-medium break-all">It also has headers whose values are not shown: {mail.otherHeaders.join(', ')}.</div>}
+      <details className="text-xs">
+        <summary className="cursor-pointer">Show the request as it is sent</summary>
+        <ApprovalBodyView body={body} bytes={bytes} />
+      </details>
     </div>
   );
 }
@@ -157,7 +235,9 @@ export function AccountApprovalCard({ approval }: { readonly approval: NonNullab
           ))}
         </ul>
       )}
-      {subject.command === undefined && subject.login === undefined && subject.bodyBytes ? <ApprovalBodyView body={subject.body} bytes={subject.bodyBytes} /> : null}
+      {subject.command === undefined && subject.login === undefined && subject.bodyBytes ? (
+        subject.mail === undefined ? <ApprovalBodyView body={subject.body} bytes={subject.bodyBytes} /> : <ApprovalMailView mail={subject.mail} body={subject.body} bytes={subject.bodyBytes} />
+      ) : null}
       <div className="text-xs text-muted-foreground">
         {subject.login?.saved === true
           ? 'The agent’s isolated browser is signed in again from the sign-in you saved earlier; nothing is typed, and the agent never sees it. Once signed in, the agent can act on the site as this account. Approving allows this one reuse.'
