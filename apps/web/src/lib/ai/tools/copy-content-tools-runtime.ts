@@ -30,6 +30,8 @@ import {
   copySandboxFile,
   MAX_BINARY_COPY_BYTES,
   DENIAL_MESSAGES,
+  nameEnvironmentOnResult,
+  type SandboxActorContext,
 } from '@pagespace/lib/services/sandbox/tool-runners';
 import { resolveUploadQuotaTarget, STORAGE_TIERS } from '@pagespace/lib/services/storage-limits';
 import { getActorInfo, logFileActivity } from '@pagespace/lib/monitoring/activity-logger';
@@ -51,7 +53,7 @@ import { canActorViewPage, canActorEditPage } from './actor-permissions';
 import { buildAiMutationContext } from './page-write-tools';
 import {
   buildRealSandboxRunDeps,
-  resolveOwnSandboxContext,
+  productionResolveEnvironmentTarget,
   resolveSandboxActorContext,
   productionSandboxGate,
 } from './sandbox-tools-runtime';
@@ -62,21 +64,40 @@ import { toolActor } from './actor-permissions';
 const copyLogger = loggers.ai.child({ module: 'copy-content-tools' });
 
 /**
- * Resolve the actor + run the standard sandbox gate, then hand back the pieces
- * the copy runners need. Same two-step every sandbox tool performs.
+ * Resolve the actor, then the machine the call names (the conversation's own
+ * when it names none), then gate on THAT machine's payer: the steps and order
+ * `bash` takes, through the same resolver (#3319).
  */
-async function openSandbox(context: ToolExecutionContext) {
-  const ctx = await resolveSandboxActorContext(context);
-  if ('error' in ctx) return { ok: false as const, failure: { success: false as const, ...ctx } };
+async function openSandbox({ context, environmentId }: { context: ToolExecutionContext; environmentId?: string }) {
+  const own = await resolveSandboxActorContext(context);
+  if ('error' in own) return { ok: false as const, failure: { success: false as const, ...own } };
   const actor = toolActor(context);
-  const resolved = await resolveOwnSandboxContext(ctx, actor);
-  if ('error' in resolved) return { ok: false as const, failure: { success: false as const, ...resolved } };
-  const decision = await productionSandboxGate(resolved, actor);
-  if (!decision.ok) return { ok: false as const, failure: { success: false as const, error: decision.error } };
-  // `copy_content` is deliberately NOT addressed: its file arms work on the
-  // conversation's own sandbox, so they name that target explicitly rather than
-  // relying on a fallback — `acquireSandbox` has none (leaf C).
-  return { ok: true as const, ctx: resolved, actor };
+  const resolved = await productionResolveEnvironmentTarget({ ctx: own, actor, environmentId: environmentId ?? own.conversationId });
+  if (!resolved.ok) {
+    const failure = {
+      success: false as const,
+      error: resolved.error,
+      ...(resolved.reason && {
+        reason: resolved.reason,
+        recovery: { kind: 'conversation' as const, conversationId: own.conversationId },
+      }),
+    };
+    return { ok: false as const, failure };
+  }
+  const { gateDriveId, ...payer } = resolved.payer;
+  const ctx: SandboxActorContext = { ...own, homeEnvId: undefined, ...payer, environment: resolved.target };
+  const decision = await productionSandboxGate({ ...ctx, driveId: gateDriveId }, actor);
+  if (!decision.ok) {
+    const failure = { success: false as const, error: decision.error, ...(decision.retryAfter && { retryAfter: decision.retryAfter }) };
+    return { ok: false as const, failure: nameEnvironmentOnResult(resolved.target, failure) };
+  }
+  return {
+    ok: true as const,
+    ctx,
+    deps: buildRealSandboxRunDeps({ actor }),
+    /** Names the machine on a step's result, from the server's record of it. */
+    named: <T extends object>(result: T) => nameEnvironmentOnResult(resolved.target, result),
+  };
 }
 
 /**
@@ -177,22 +198,22 @@ const productionDeps: CopyContentDeps = {
     );
   },
 
-  readSandboxFile: async ({ path, context }) => {
-    const opened = await openSandbox(context);
+  readSandboxFile: async ({ path, environmentId, context }) => {
+    const opened = await openSandbox({ context, environmentId });
     if (!opened.ok) return opened.failure;
-    const result = await readSandboxFileForCopy({ path, ctx: opened.ctx, deps: buildRealSandboxRunDeps({ actor: opened.actor }) });
+    const result = await readSandboxFileForCopy({ path, ctx: opened.ctx, deps: opened.deps });
     return result.success
-      ? { success: true, content: result.content, bytes: result.bytes }
-      : { success: false, error: result.error ?? DENIAL_MESSAGES[result.reason] };
+      ? opened.named({ success: true, content: result.content, bytes: result.bytes })
+      : opened.named({ ...result, error: result.error ?? DENIAL_MESSAGES[result.reason] });
   },
 
-  writeSandboxFile: async ({ path, content, context }) => {
-    const opened = await openSandbox(context);
+  writeSandboxFile: async ({ path, content, environmentId, context }) => {
+    const opened = await openSandbox({ context, environmentId });
     if (!opened.ok) return opened.failure;
-    const result = await writeSandboxFile({ path, content, ctx: opened.ctx, deps: buildRealSandboxRunDeps({ actor: opened.actor }) });
+    const result = await writeSandboxFile({ path, content, ctx: opened.ctx, deps: opened.deps });
     return result.success
-      ? { success: true, bytesWritten: result.bytesWritten }
-      : { success: false, error: result.error ?? DENIAL_MESSAGES[result.reason] };
+      ? opened.named({ success: true, bytesWritten: result.bytesWritten })
+      : opened.named({ ...result, error: result.error ?? DENIAL_MESSAGES[result.reason] });
   },
 
   fetchFileOriginal: ({ page, deadlineAt, context }) =>
@@ -207,23 +228,23 @@ const productionDeps: CopyContentDeps = {
       }
     ),
 
-  writeSandboxBinaryFile: async ({ path, content, deadlineAt, context }) => {
-    const opened = await openSandbox(context);
+  writeSandboxBinaryFile: async ({ path, content, deadlineAt, environmentId, context }) => {
+    const opened = await openSandbox({ context, environmentId });
     if (!opened.ok) return opened.failure;
     const result = await writeSandboxBinaryFile({
       path,
       content,
       deadlineAt,
       ctx: opened.ctx,
-      deps: buildRealSandboxRunDeps({ actor: opened.actor }),
+      deps: opened.deps,
     });
     return result.success
-      ? { success: true, bytesWritten: result.bytesWritten }
-      : { success: false, error: result.error ?? DENIAL_MESSAGES[result.reason], reason: result.reason };
+      ? opened.named({ success: true, bytesWritten: result.bytesWritten })
+      : opened.named({ ...result, error: result.error ?? DENIAL_MESSAGES[result.reason] });
   },
 
-  readSandboxBinaryFile: async ({ path, maxBytes, deadlineAt, context }) => {
-    const opened = await openSandbox(context);
+  readSandboxBinaryFile: async ({ path, maxBytes, deadlineAt, environmentId, context }) => {
+    const opened = await openSandbox({ context, environmentId });
     if (!opened.ok) return opened.failure;
     // The runner probes the file's size and offers it here (between its two
     // sessions) BEFORE reading, so the bytes are reserved before they arrive.
@@ -231,32 +252,32 @@ const productionDeps: CopyContentDeps = {
     const { result, release } = await holdUntilHandedOff(copyByteBudget, (reserve) =>
       readSandboxBinaryFileForCopy({
         path,
-        maxBytes,
+        maxBytes: maxBytes ?? MAX_BINARY_COPY_BYTES,
         deadlineAt,
         admit: reserve,
         ctx: opened.ctx,
-        deps: buildRealSandboxRunDeps({ actor: opened.actor }),
+        deps: opened.deps,
       })
     );
     return result.success
-      ? { success: true, content: result.content, release }
-      : { success: false, error: result.error ?? DENIAL_MESSAGES[result.reason], reason: result.reason };
+      ? opened.named({ success: true, content: result.content, release })
+      : opened.named({ ...result, error: result.error ?? DENIAL_MESSAGES[result.reason] });
   },
 
   // Inside the sandbox: nothing reaches this server, so nothing is reserved.
-  copySandboxFile: async ({ fromPath, toPath, deadlineAt, context }) => {
-    const opened = await openSandbox(context);
+  copySandboxFile: async ({ fromPath, toPath, deadlineAt, environmentId, context }) => {
+    const opened = await openSandbox({ context, environmentId });
     if (!opened.ok) return opened.failure;
     const result = await copySandboxFile({
       fromPath,
       toPath,
       deadlineAt,
       ctx: opened.ctx,
-      deps: buildRealSandboxRunDeps({ actor: opened.actor }),
+      deps: opened.deps,
     });
     return result.success
-      ? { success: true, bytesWritten: result.bytesWritten }
-      : { success: false, error: result.error ?? DENIAL_MESSAGES[result.reason], reason: result.reason };
+      ? opened.named({ success: true, bytesWritten: result.bytesWritten })
+      : opened.named({ ...result, error: result.error ?? DENIAL_MESSAGES[result.reason] });
   },
 
   // The per-file limit of whoever PAYS for the drive's storage (the org for an
