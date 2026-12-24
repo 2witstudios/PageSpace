@@ -141,6 +141,23 @@ test('the old name typed back while a rename is saving that then fails', async (
   });
 });
 
+test('a space typed after the old name while a rename is saving that then fails', async () => {
+  const { field, save } = open();
+  let failed = () => {};
+  fake.patch.mockReturnValueOnce(new Promise<void>((_resolve, reject) => { failed = () => reject(new Error('offline')); }));
+  act(() => typeInto(field, 'Brand'));
+  act(() => click(save));
+  act(() => field.focus());
+  act(() => typeInto(field, 'Design '));
+  await act(async () => failed());
+  assert({
+    given: 'the field still being typed in',
+    should: 'keep the space',
+    actual: field.value,
+    expected: 'Design ',
+  });
+});
+
 test('only a space typed after the name', () => {
   const { field, save } = open();
   act(() => field.focus());

@@ -112,8 +112,9 @@ import { db } from '@pagespace/db/db';
 import { canUserEditPage } from '@pagespace/lib/permissions/permissions';
 import type { ToolExecutionContext } from '../../core/types';
 import { checkSubTasksComplete } from '@/lib/tasks/completion-guard';
-import { syncTaskDueDateTrigger } from '@/lib/workflows/task-trigger-helpers';
-import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
+import { createTaskTriggerWorkflow, syncTaskDueDateTrigger } from '@/lib/workflows/task-trigger-helpers';
+import { broadcastPageEvent, broadcastTaskEvent, createPageEventPayload } from '@/lib/websocket';
+import { applyPageMutation } from '@/services/api/page-mutation-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
 const mockDb = vi.mocked(db);
@@ -291,6 +292,43 @@ describe('task-management-tools', () => {
       expect(consoleError).toHaveBeenCalled();
       expect(JSON.stringify(consoleError.mock.calls)).not.toContain('bound-value');
       consoleError.mockRestore();
+    });
+
+    describe('with an agent trigger', () => {
+      const agentTrigger = { agentPageId: 'agent-1', prompt: 'go', triggerType: 'completion' as const };
+      const update = (listPage: { driveId: string } | undefined) => {
+        const task = { id: 'task-1', pageId: 'task-page-1', status: 'pending', metadata: null, dueDate: null, page: { title: 'Existing' } };
+        mockDb.query.taskItems.findFirst = vi.fn().mockResolvedValue(task);
+        mockDb.query.taskLists.findFirst = vi.fn().mockResolvedValue({ id: 'list-1', pageId: 'tasklist-page-1', userId: 'user-123' });
+        mockDb.query.pages.findFirst = vi.fn().mockResolvedValue(listPage);
+        mockDb.query.taskStatusConfigs.findMany = vi.fn().mockResolvedValue([]);
+        mockCanUserEditPage.mockResolvedValue(true);
+        const tx = {
+          update: () => ({ set: () => ({ where: () => ({ returning: async () => [task] }) }) }),
+          select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ revision: 1 }] }) }) }),
+        };
+        mockDb.transaction = vi.fn(async (run: (t: unknown) => unknown) => run(tx)) as never;
+        const context = {
+          toolCallId: '1', messages: [],
+          experimental_context: { userId: 'user-123', accessActor: credentialActor('user-123', null) } as ToolExecutionContext,
+        };
+        return { tx, result: taskManagementTools.update_task.execute!({ taskId: 'task-1', title: 'New', priority: 'high', agentTrigger }, context) };
+      };
+
+      it('creates it in the transaction of the task, before the rename, so a refusal saves and announces nothing', async () => {
+        vi.mocked(createTaskTriggerWorkflow).mockRejectedValueOnce(new Error('Agent page not found or not an AI agent'));
+        const { tx, result } = update({ driveId: 'drive-1' });
+        await expect(result).rejects.toThrow('Agent page not found');
+        expect(createTaskTriggerWorkflow).toHaveBeenCalledWith(expect.objectContaining({ database: tx, driveId: 'drive-1', taskId: 'task-1' }));
+        expect(applyPageMutation).not.toHaveBeenCalled();
+        expect(broadcastTaskEvent).not.toHaveBeenCalled();
+        expect(broadcastPageEvent).not.toHaveBeenCalled();
+      });
+
+      it('changes nothing when the task list has no drive', async () => {
+        await expect(update(undefined).result).resolves.toEqual({ success: false, error: 'Agent triggers require a drive-based task list' });
+        expect(mockDb.transaction).not.toHaveBeenCalled();
+      });
     });
 
     describe('completion guard', () => {

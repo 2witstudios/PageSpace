@@ -98,6 +98,17 @@ describe('validateAgentTrigger', () => {
     ).rejects.toThrow(/context pages were not found/);
   });
 
+  it('accepts the same context page named twice', async () => {
+    mockQueryPages.findMany.mockResolvedValueOnce([{ id: 'ctx-1' }]);
+    await expect(
+      validateAgentTrigger(db, {
+        driveId: DRIVE,
+        entityLabel: 'task list',
+        agentTrigger: { agentPageId: 'agent-1', prompt: 'x', contextPageIds: ['ctx-1', 'ctx-1'] },
+      }),
+    ).resolves.toEqual({ agentPageId: 'agent-1' });
+  });
+
   it('rejects more than MAX_CONTEXT_PAGES context pages', async () => {
     const tooMany = Array.from({ length: MAX_CONTEXT_PAGES + 1 }, (_, i) => `ctx-${i}`);
     await expect(

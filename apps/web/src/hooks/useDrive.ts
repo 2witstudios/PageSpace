@@ -51,6 +51,9 @@ const isNewest = (read: number): boolean => {
   return true;
 };
 
+/** Only the newest fetchDrives says whether the list is loading or could not be loaded. */
+let loads = 0;
+
 export const useDriveStore = create<DriveState>()(
   persist(
     (set, get) => ({
@@ -70,16 +73,19 @@ export const useDriveStore = create<DriveState>()(
         }
         
         const read = ++reads;
+        const load = ++loads;
         const sameSession = sessionGuard();
         const withTrash = includeTrash || state.withTrash;
         set({ isLoading: true, loadFailed: false, withTrash });
         try {
           const drives = wanted(await readDrives(withTrash), get().withTrash);
           if (!sameSession()) return;
-          set(isNewest(read) ? { drives, isLoading: false, lastFetched: now } : { isLoading: false });
+          if (isNewest(read)) set({ drives, lastFetched: now });
+          if (load === loads) set({ isLoading: false });
         } catch (error) {
           console.error(error);
-          if (sameSession()) set({ isLoading: false, loadFailed: true });
+          // A refresh sent later may have been answered already: then there is a list to show.
+          if (sameSession() && load === loads) set({ isLoading: false, loadFailed: read > shown });
         }
       },
       refreshDrives: async () => {
@@ -91,7 +97,7 @@ export const useDriveStore = create<DriveState>()(
         const sameSession = sessionGuard();
         try {
           const drives = wanted(await readDrives(withTrash), get().withTrash);
-          if (sameSession() && isNewest(read)) set({ drives, lastFetched: now });
+          if (sameSession() && isNewest(read)) set({ drives, lastFetched: now, loadFailed: false });
         } catch (error) {
           console.error(error);
         }

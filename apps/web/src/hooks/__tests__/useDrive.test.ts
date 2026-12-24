@@ -152,6 +152,57 @@ describe('useDriveStore', () => {
     });
   });
 
+  describe('reads that end out of order', () => {
+    const held = () => {
+      let end: (value: unknown) => void = () => {};
+      mockFetchWithAuth.mockReturnValueOnce(new Promise((resolve) => { end = resolve; }));
+      return (value: unknown) => end(value);
+    };
+    const answer = (drives: Drive[]) => ({ ok: true, json: () => Promise.resolve(drives) });
+    const status = () => {
+      const { isLoading, loadFailed } = useDriveStore.getState();
+      return { isLoading, loadFailed };
+    };
+    beforeEach(() => {
+      useDriveStore.setState({ loadFailed: false });
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([['an answer', answer([])], ['a failure', { ok: false }]])('given %s to an older load, should still be loading the newer one', async (_what, older) => {
+      const [endOlder, endNewer] = [held(), held()];
+      const [first, second] = [useDriveStore.getState().fetchDrives(false, true), useDriveStore.getState().fetchDrives(true, true)];
+      endOlder(older);
+      await first;
+      expect(status()).toEqual({ isLoading: true, loadFailed: false });
+      const drives = [createMockDrive({ isTrashed: true })];
+      endNewer(answer(drives));
+      await second;
+      expect(status()).toEqual({ isLoading: false, loadFailed: false });
+      expect(useDriveStore.getState().drives).toEqual(drives);
+    });
+
+    it('given a refresh that is answered after a load failed, should no longer say so', async () => {
+      useDriveStore.setState({ lastFetched: 1 });
+      mockFetchWithAuth.mockResolvedValueOnce({ ok: false });
+      await useDriveStore.getState().fetchDrives(true, true);
+      expect(status()).toEqual({ isLoading: false, loadFailed: true });
+      mockFetchWithAuth.mockResolvedValueOnce(answer([]));
+      await useDriveStore.getState().refreshDrives();
+      expect(status()).toEqual({ isLoading: false, loadFailed: false });
+    });
+
+    it('given a load that fails after a later refresh was answered, should not call the list failed', async () => {
+      const endLoad = held();
+      const load = useDriveStore.getState().fetchDrives(true, true);
+      mockFetchWithAuth.mockResolvedValueOnce(answer([]));
+      await useDriveStore.getState().refreshDrives();
+      endLoad({ ok: false });
+      await load;
+      expect(status()).toEqual({ isLoading: false, loadFailed: false });
+    });
+  });
+
   describe('fetchDrives', () => {
     it('given successful API response, should update drives', async () => {
       const mockDrives = [createMockDrive(), createMockDrive()];

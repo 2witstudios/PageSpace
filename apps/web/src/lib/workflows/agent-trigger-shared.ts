@@ -98,7 +98,7 @@ export async function validateAgentTrigger(
       ),
       columns: { id: true },
     });
-    if (validPages.length !== contextPageIds.length) {
+    if (validPages.length !== new Set(contextPageIds).size) {
       throw new AgentTriggerInputError('Some context pages were not found or are not in the same drive');
     }
   }

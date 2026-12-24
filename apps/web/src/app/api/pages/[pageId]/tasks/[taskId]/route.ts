@@ -322,6 +322,21 @@ export async function PATCH(
           .returning();
       }
 
+      // In the same transaction as the task, so a trigger that is refused saves nothing. Before the title: a
+      // refused edit announces no rename, and the trigger is not checked while the activity chain is locked.
+      if (normalizedAgentTrigger && taskListPage?.driveId) {
+        agentTriggerResult = await createTaskTriggerWorkflow({
+          database: tx,
+          driveId: taskListPage.driveId,
+          userId,
+          taskId,
+          taskMetadata: task.metadata as Record<string, unknown> | null,
+          agentTrigger: normalizedAgentTrigger,
+          dueDate: task.dueDate,
+          timezone: resolvedTimezone,
+        });
+      }
+
       // Title is owned by the linked page — sync there when it changes.
       if (trimmedTitle !== undefined) {
         const [linkedPage] = await tx
@@ -398,20 +413,6 @@ export async function PATCH(
         if (assigneeRows.length > 0) {
           await tx.insert(taskAssignees).values(assigneeRows);
         }
-      }
-
-      // In the same transaction as the task, so a trigger that is refused saves nothing.
-      if (normalizedAgentTrigger && taskListPage?.driveId) {
-        agentTriggerResult = await createTaskTriggerWorkflow({
-          database: tx,
-          driveId: taskListPage.driveId,
-          userId,
-          taskId,
-          taskMetadata: task.metadata as Record<string, unknown> | null,
-          agentTrigger: normalizedAgentTrigger,
-          dueDate: task.dueDate,
-          timezone: resolvedTimezone,
-        });
       }
 
       return [task];

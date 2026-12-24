@@ -148,7 +148,9 @@ export default function GeneralSettingsPage() {
     } catch {
       // Typed back to the name the drive still has: nothing to save, so the field follows the drive again.
       const kept = useDriveStore.getState().drives.find((d) => d.id === driveId)?.name;
-      setDraft((current) => (current?.driveId === driveId && current.name.trim() === kept ? null : current));
+      // While the field has focus a space at the end can be the start of the next word.
+      const isTyping = document.activeElement?.id === 'drive-name';
+      setDraft((current) => (current?.driveId === driveId && (isTyping ? current.name : current.name.trim()) === kept ? null : current));
       toast.error('Failed to rename drive');
     } finally {
       setIsSaving(false);
