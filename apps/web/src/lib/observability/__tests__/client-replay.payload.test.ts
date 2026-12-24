@@ -35,7 +35,7 @@ beforeAll(async () => {
   const gate = createReplayGate({ allowed: () => true, create: () => replay });
   replay = Sentry.replayIntegration({ ...REPLAY_PRIVACY, minReplayDuration: 0 });
   Sentry.init({
-    ...getSentryOptions({ nodeEnv: 'test', dsn: 'https://key@reports.example.com/1' }),
+    ...getSentryOptions({ nodeEnv: 'test', dsn: 'https://key@reports.example.com/1' }, [Sentry.breadcrumbsIntegration({ console: false })]),
     replaysSessionSampleRate: 1,
     transport: withReplayGate(() => ({
       send: async (envelope) => {
@@ -48,6 +48,8 @@ beforeAll(async () => {
   Sentry.addIntegration(replay);
   gate.sync();
   document.getElementById('menu')!.click();
+  document.querySelector('input')!.dispatchEvent(new KeyboardEvent('keypress', { key: 'P', bubbles: true }));
+  console.info('PrivateConsole');
   document.getElementById('menu')!.setAttribute('aria-label', 'Actions for PrivateChange');
   const added = document.createElement('button');
   added.setAttribute('aria-label', 'PrivateAdded');
@@ -80,8 +82,12 @@ describe('what leaves the browser', () => {
     expect(of(type).match(/Private\w+/g) ?? []).toEqual([]);
   });
 
-  it('should keep in an error report which kind of element was used, without its label', () => {
-    expect(of('event')).toMatch(/button#menu\[title\]\[aria-label\]|button#menu\[aria-label\]\[title\]|button#menu\[aria-label\]/);
+  it('should keep in an error report only which kind of element was used, and no console lines', () => {
+    const { breadcrumbs } = JSON.parse(of('event')) as { breadcrumbs: { category: string; message?: string }[] };
+    const used = breadcrumbs.filter(({ category }) => category.startsWith('ui.'));
+    expect(used.map(({ category, message }) => [category, message])).toEqual([['ui.click', 'button'], ['ui.input', 'input']]);
+    expect(breadcrumbs.map(({ category }) => category)).toContain('navigation');
+    expect(breadcrumbs.map(({ category }) => category)).not.toContain('console');
   });
 
   it('should hold no picture address from a style, whether it was there or changed later', async () => {

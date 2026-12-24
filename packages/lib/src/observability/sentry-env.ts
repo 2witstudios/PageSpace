@@ -33,14 +33,46 @@ export const trimAddressesIntegration = {
   },
 };
 
-export function getSentryOptions(env: SentryEnv) {
+interface Breadcrumb {
+  category?: string;
+  message?: string;
+  data?: Record<string, unknown>;
+}
+
+/** The element of a click or a key press. Sentry hands over the event, or the element itself. */
+function kindOfElement(hint: object | undefined): string | undefined {
+  const event: unknown = hint !== undefined && 'event' in hint ? hint.event : undefined;
+  if (typeof event !== 'object' || event === null) return undefined;
+  const element: unknown = 'target' in event && event.target ? event.target : event;
+  if (typeof element !== 'object' || element === null || !('tagName' in element)) return undefined;
+  return typeof element.tagName === 'string' ? element.tagName.toLowerCase() : undefined;
+}
+
+/** What happened before an error: no console lines, and of an element only its kind. */
+export function shortenBreadcrumb<T extends Breadcrumb>(breadcrumb: T, hint?: object): T | null {
+  if (breadcrumb.category === 'console') return null;
+  if (!breadcrumb.category?.startsWith('ui.')) return breadcrumb;
+  return { ...breadcrumb, message: kindOfElement(hint), data: undefined };
+}
+
+interface Integration {
+  name: string;
+}
+
+/** `extra`: integrations of the caller's own SDK. One with the name of a default replaces it. */
+export function getSentryOptions(env: SentryEnv, extra: readonly Integration[] = []) {
   const isDev = env.nodeEnv === 'development';
   return {
     dsn: env.dsn,
     tracesSampleRate: isDev ? 1.0 : 0.1,
     enableLogs: true as const,
     sendDefaultPii: env.sendDefaultPii ?? false,
-    // Added to each SDK's own integrations, not instead of them.
-    integrations: [trimAddressesIntegration],
+    // Each SDK's own integrations stay, except the one that copies console lines.
+    integrations: <I extends Integration>(defaults: I[]): Integration[] => [
+      ...defaults.filter(({ name }) => name !== 'Console'),
+      ...extra,
+      trimAddressesIntegration,
+    ],
+    beforeBreadcrumb: shortenBreadcrumb,
   };
 }
