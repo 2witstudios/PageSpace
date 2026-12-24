@@ -3,7 +3,9 @@
 import { isAssistantDefaultUnavailable } from '@pagespace/lib/drive-envs/env-contract';
 
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
-import { Bot, Boxes, Laptop, Plus, SquareTerminal, Zap } from 'lucide-react';
+import { Boxes, Laptop, Plus, SquareTerminal, Zap } from 'lucide-react';
+import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
+import { AgentOrb } from '@/imago/ui/metal/agent-orb/agent-orb';
 import { toast } from 'sonner';
 import { useImagoAgents } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { imagoPageIdOf } from '@/imago/ui/chat/chat-agents/chat-agents';
@@ -24,6 +26,7 @@ import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/
 import { useDriveEnvs, driveEnvsKey } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
 import { reportDriveEnvWriteFailure } from '@/hooks/drive-envs/drive-env-writes';
 import { useDriveStore } from '@/hooks/useDrive';
+import { useTouchDevice } from '@/hooks/useTouchDevice';
 import { canManageDrive } from '@/imago/retained/hooks/usePermissions';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
 import { useEditingSession } from '@/stores/useEditingSession';
@@ -729,6 +732,8 @@ function SpawnSessionPalette({
   // server puts a session nobody chose a place for, so it is what the picker
   // offers first — with "New sandbox" still right below it.
   const agentDefaultEnv = pickedImago ? null : envs.find((env) => env.id === pickedAgent?.defaultEnvId) ?? null;
+  // On touch a search waits for a tap, so the on-screen keyboard does not cover the choices.
+  const isTouch = useTouchDevice();
   const defaultEnv = agentDefaultEnv ?? envs.find((env) => env.isHome) ?? null;
   /** Free covers Home alone; an environment kept from a paid plan is listed but refused. */
   const needsPro = (env: DriveEnvDTO) => sandboxHomeOnly && !env.isHome;
@@ -826,7 +831,7 @@ function SpawnSessionPalette({
         </div>
       ) : step === 'env' ? (
         <>
-          <CommandInput placeholder="Search environments…" autoFocus />
+          <CommandInput placeholder="Search environments…" autoFocus={!isTouch} />
           <CommandList>
             <CommandGroup>
               {/* Ordering decides cmdk's INITIAL highlight, not just visual
@@ -922,7 +927,7 @@ function SpawnSessionPalette({
         </div>
       ) : (
         <>
-          <CommandInput placeholder="Search agents…" autoFocus />
+          <CommandInput placeholder="Search agents…" autoFocus={!isTouch} />
           <CommandList>
             <CommandGroup>
               <CommandItem
@@ -930,7 +935,7 @@ function SpawnSessionPalette({
                 disabled={spawning}
                 onSelect={() => onPickTarget({ kind: 'assistant', agentPageId: null, label: 'Global Assistant' })}
               >
-                <Bot className="size-3.5" aria-hidden="true" />
+                <ImagoOrb size="glyph" className="size-4" />
                 <span className="truncate">Global Assistant</span>
               </CommandItem>
               {agents.map((agent) => (
@@ -940,7 +945,7 @@ function SpawnSessionPalette({
                   disabled={spawning}
                   onSelect={() => onPickTarget({ kind: 'agent', agentPageId: agent.id, label: agent.title ?? 'Agent' })}
                 >
-                  <Bot className="size-3.5" aria-hidden="true" />
+                  <AgentOrb agentId={agent.id} size="glyph" className="size-4" />
                   <span className="truncate">{agent.title ?? 'Agent'}</span>
                 </CommandItem>
               ))}

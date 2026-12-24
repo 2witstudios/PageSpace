@@ -255,6 +255,45 @@
   );
 }
 
+/* An agent's still ball: the same chrome in its colour. The engine reads the colour itself. */
+canvas[data-orb-color].orb-chrome {
+  background: radial-gradient(
+    circle at 36% 30%,
+    var(--metal-key) 0 5%,
+    color-mix(in oklch, var(--orb-color) 55%, var(--metal-key)) 18%,
+    var(--orb-color) 42%,
+    color-mix(in oklch, var(--orb-color) 45%, var(--metal-flag)) 72%,
+    var(--orb-color) 100%
+  );
+}
+canvas[data-orb-color='red'] {
+  --orb-color: var(--mark-red);
+}
+canvas[data-orb-color='orange'] {
+  --orb-color: var(--mark-orange);
+}
+canvas[data-orb-color='amber'] {
+  --orb-color: var(--mark-amber);
+}
+canvas[data-orb-color='green'] {
+  --orb-color: var(--mark-green);
+}
+canvas[data-orb-color='teal'] {
+  --orb-color: var(--mark-teal);
+}
+canvas[data-orb-color='blue'] {
+  --orb-color: var(--mark-blue);
+}
+canvas[data-orb-color='indigo'] {
+  --orb-color: var(--mark-indigo);
+}
+canvas[data-orb-color='violet'] {
+  --orb-color: var(--mark-violet);
+}
+canvas[data-orb-color='pink'] {
+  --orb-color: var(--mark-pink);
+}
+
 /* Border widths are not a token namespace in Tailwind v4, so the two the
    frame needs own a utility rather than an arbitrary value. */
 @utility border-l-quote {

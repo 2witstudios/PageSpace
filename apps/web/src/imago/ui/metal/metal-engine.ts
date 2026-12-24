@@ -13,11 +13,11 @@
 // using slows down, and on a coarse pointer it stops until the next touch.
 
 import { getUiState, subscribeUiState } from '../store/store';
-import { budgetFor, frameDue, paceFor, type MetalBudget } from './metal-budget';
+import { budgetFor, frameDue, isBusy, paceFor, type MetalBudget } from './metal-budget';
 import { MOODS, detailFor, moodFor, type MetalMood } from './metal-mood';
 import { kick, makeSprings, orbBalls, stepSprings, type Gaze, type Springs } from './metal-springs';
 import { METAL_FRAGMENT_SHADER, METAL_UNIFORMS, METAL_VERTEX_SHADER, type MetalUniform } from './metal-shader';
-import { readStudio, type Studio } from './metal-studio';
+import { readMarkColor, readStudio, tintStudio, type Studio } from './metal-studio';
 import { paintWorld } from './metal-world';
 
 export type OrbMode = 'live' | 'still';
@@ -36,7 +36,9 @@ type View = {
   /** Frames are owed until then: a hover, a press, or a still view's first draw. */
   aliveUntil: number;
   dirty: boolean;
-  /** Its own studio when it sits on a dark surface; else the page's. */
+  /** An agent's own mood; null follows Imago's. */
+  mood: MetalMood | null;
+  /** Its own studio when it sits on a dark surface or has a colour; else the page's. */
   studio: Studio | null;
 };
 
@@ -53,6 +55,8 @@ class MetalEngine {
   private uniforms = {} as Record<MetalUniform, WebGLUniformLocation | null>;
   private worldTexture: WebGLTexture | null = null;
   private studio: Studio;
+  /** The studios of coloured orbs and dark surfaces in this theme, by what sets them apart. */
+  private readonly studios = new Map<string, Studio>();
   private lost = false;
   private frame = 0;
   /** The last frame's time while the loop runs; 0 once it stops, so a resume steps one frame. */
@@ -166,6 +170,7 @@ class MetalEngine {
       visible: true,
       aliveUntil: 0,
       dirty: true,
+      mood: null,
       studio: null,
     };
     view.studio = this.studioFor(canvas);
@@ -191,6 +196,16 @@ class MetalEngine {
       this.observer.unobserve(canvas);
       this.views.delete(view);
     };
+  }
+
+  /** Gives an orb a mood of its own (an agent's turn), or null to follow Imago's. */
+  setMood(canvas: HTMLCanvasElement, mood: MetalMood | null): void {
+    const view = this.viewOf(canvas);
+    if (view === undefined || view.mood === mood) return;
+    view.mood = mood;
+    if (view.mode !== 'live') return;
+    view.dirty = true;
+    this.input();
   }
 
   private viewOf(target: Element): View | undefined {
@@ -246,17 +261,28 @@ class MetalEngine {
    * An orb on a dark surface (`data-orb-surface="dark"`, the spine) keeps the page's silver body
    * but takes the dark studio's bright rim for its silhouette: the light studio's dark rim and
    * grazing flag would read as a ragged dark ring against the dark surface.
+   * An agent's orb (`data-orb-color`) is the same metal in its colour. A list draws many orbs in a
+   * few colours, so each studio is read once per theme.
    */
   private studioFor(canvas: HTMLCanvasElement): Studio | null {
-    if (canvas.dataset['orbSurface'] !== 'dark') return null;
-    const { rim } = readStudio(this.doc, 'dark');
-    return { ...this.studio, rim, flag: rim, shadow: 0 };
+    const dark = canvas.dataset['orbSurface'] === 'dark';
+    const color = canvas.dataset['orbColor'];
+    if (!dark && color === undefined) return null;
+    const key = `${dark ? 'dark' : 'page'}:${color ?? ''}`;
+    const known = this.studios.get(key);
+    if (known !== undefined) return known;
+    const rim = dark ? readStudio(this.doc, 'dark').rim : null;
+    const base = rim === null ? this.studio : { ...this.studio, rim, flag: rim, shadow: 0 };
+    const studio = color === undefined ? base : tintStudio(base, readMarkColor(this.doc, color));
+    this.studios.set(key, studio);
+    return studio;
   }
 
   /** The theme or the viewport changed: re-read the studio when asked, and redraw everything. */
   private restyle(theme: boolean): void {
     if (theme) {
       this.studio = readStudio(this.doc);
+      this.studios.clear();
       for (const view of this.views) view.studio = this.studioFor(view.canvas);
     }
     this.worldDirty = true;
@@ -301,7 +327,10 @@ class MetalEngine {
       this.lastInput = now;
       for (const view of this.views) if (view.mode === 'live') view.dirty = true;
     }
-    const pace = paceFor(this.budget, { now, lastInput: this.lastInput, mood });
+    const moodOf = (view: View): MetalMood => (view.mode === 'live' ? (view.mood ?? mood) : 'idle');
+    // An agent's orb that is thinking or speaking keeps the full rate, as Imago's does.
+    const busy = [...this.views].find((view) => view.visible && view.mode === 'live' && view.mood !== null && isBusy(view.mood));
+    const pace = paceFor(this.budget, { now, lastInput: this.lastInput, mood: busy?.mood ?? mood });
     // Under the frame cap: wait for the next vsync without touching layout or the GPU.
     if (!frameDue(this.budget, pace, now, this.lastDrawn)) {
       this.schedule();
@@ -312,8 +341,8 @@ class MetalEngine {
     this.lastDrawn = now;
     const still = this.reduceMotion.matches;
     // Speaking ripples the surface as the reply arrives; never under reduced motion.
-    if (!still && mood === 'speaking' && now >= this.nextTokenPulse) {
-      for (const view of this.views) if (view.mode === 'live') view.pulse = Math.min(1.4, view.pulse + 0.32);
+    if (!still && now >= this.nextTokenPulse) {
+      for (const view of this.views) if (moodOf(view) === 'speaking') view.pulse = Math.min(1.4, view.pulse + 0.32);
       this.nextTokenPulse = now + 70 + Math.random() * 110;
     }
 
@@ -339,7 +368,7 @@ class MetalEngine {
       if (!view.visible) continue;
       const animating = animates(view);
       if (!animating && !view.dirty) continue;
-      const targets = MOODS[view.mode === 'live' ? mood : 'idle'];
+      const targets = MOODS[moodOf(view)];
       view.springs = stepSprings(view.springs, targets, dt, still);
       if (animating) {
         view.time += dt;
@@ -410,7 +439,7 @@ class MetalEngine {
     gl.uniform2f(u.uViewport, win.innerWidth, win.innerHeight);
     gl.uniform1f(u.uScale, rect.width / 2);
     gl.uniform1i(u.uWorld, 0);
-    gl.uniform4fv(u.uBalls, orbBalls({ springs: s, time: view.time, phase: view.phase, gaze: view.gaze, drops: detail.drops }));
+    gl.uniform4fv(u.uBalls, orbBalls({ springs: s, time: view.time, phase: view.phase, gaze: view.gaze, drops: detail.drops }).map((value) => value * detail.zoom));
     gl.uniform1i(u.uCount, detail.drops);
     gl.uniform1f(u.uK, s.k.x);
     gl.uniform1f(u.uChurn, s.churn.x * detail.churnScale);

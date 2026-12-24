@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MarketingLink } from '@/components/ui/MarketingLink';
+import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import { useAppleProducts } from '@/hooks/useAppleProducts';
 import { includedCreditsPhraseForCents } from '@/imago/retained/lib/subscription/credits';
 import type { PlanDefinition } from '@/imago/retained/lib/subscription/plans';
@@ -49,7 +50,11 @@ export function ApplePlanPanel({ plan, subscriptionTier, billingProvider, onChan
   const [busy, setBusy] = useState<Busy>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const action = applePlanAction({ subscriptionTier, billingProvider });
-  const sellsHere = action === 'subscribe' || action === 'manage';
+  const { showPurchases } = useBillingVisibility();
+  // An AI agent account is sold nothing, but can still restore, or cancel, what Apple already sold.
+  const refusesAgent = action === 'subscribe' && !showPurchases;
+  const inAppStore = action === 'subscribe' || action === 'manage';
+  const sellsHere = inAppStore && !refusesAgent;
 
   const subscribe = async () => {
     if (!pro) return;
@@ -141,7 +146,10 @@ export function ApplePlanPanel({ plan, subscriptionTier, billingProvider, onChan
         </dl>
 
         <div className="flex flex-col gap-2">
-          {action === 'subscribe' && (
+          {refusesAgent && (
+            <p className="text-center text-sm text-muted-foreground">An AI agent account is billed through its owner, so it cannot subscribe.</p>
+          )}
+          {action === 'subscribe' && !refusesAgent && (
             <Button className="w-full" onClick={subscribe} disabled={!pro || busy !== null}>
               {busy === 'subscribe' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Subscribe
@@ -158,7 +166,7 @@ export function ApplePlanPanel({ plan, subscriptionTier, billingProvider, onChan
           {action === 'included' && (
             <p className="text-center text-sm text-muted-foreground">Your account already includes {plan.displayName}.</p>
           )}
-          {sellsHere && (
+          {inAppStore && (
             <Button className="w-full" variant="ghost" onClick={restore} disabled={busy !== null}>
               {busy === 'restore' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Restore Purchases

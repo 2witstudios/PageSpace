@@ -9,6 +9,7 @@ import {
 } from './avatar-class';
 import { renderAvatar } from './avatar.render';
 import { presenceDotClass } from '../presence-dot/presence-dot-class';
+import { imagoOrbClass } from '../../metal/imago-orb/imago-orb-class';
 
 describe('renderAvatar()', () => {
   test('initials', () => {
@@ -53,22 +54,12 @@ describe('renderAvatar()', () => {
   });
 
   test('an agent', () => {
-    const html = renderToString(
-      renderAvatar({ name: 'research-worker', agent: true, size: 'stack' }),
-    );
+    const html = renderToString(renderAvatar({ name: 'research-worker', agentId: 'a1', size: 'stack' }));
     assert({
       given: 'an AI agent',
-      should:
-        'draw the hidden bot glyph at stroke 1.5 on the accent tint, marked as an agent and named',
-      actual: [
-        html.startsWith(`<span class="${avatarClass('stack', 'agent')}" data-agent="true"><svg`),
-        html.includes('lucide-bot'),
-        /<svg[^>]* width="12"/.test(html),
-        /<svg[^>]* stroke-width="1.5"/.test(html),
-        /<svg[^>]* aria-hidden="true"/.test(html),
-        html.endsWith('<span class="sr-only">research-worker</span></span>'),
-      ],
-      expected: [true, true, true, true, true, true],
+      should: 'fill the face with its orb, hidden from screen readers, marked as an agent and named',
+      actual: html,
+      expected: `<span class="${avatarClass('stack', 'agent')}" data-agent="true"><canvas class="${imagoOrbClass('face', false)}" data-imago-orb="face" aria-hidden="true"></canvas><span class="sr-only">research-worker</span></span>`,
     });
   });
 

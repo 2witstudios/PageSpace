@@ -14,8 +14,8 @@ export type TabRenderProps = {
   readonly icon: IconName;
   /** The type hue class (text-type-*), or none for screens. */
   readonly hue: string | null;
-  /** Imago's own page: its orb in place of the type icon. */
-  readonly imago?: boolean;
+  /** An agent page: its orb in place of the type icon. */
+  readonly agentId?: string | undefined;
   readonly selected: boolean;
   /** Pinned (IMX-6.6): its icon alone, no close button. */
   readonly pinned?: boolean;
@@ -36,7 +36,7 @@ export type TabRenderProps = {
  * with Delete or ⌘/Ctrl+W, and Shift+F10 or the menu key opens the menu.
  */
 export function renderTab(props: TabRenderProps): ReactNode {
-  const { path, title, icon, hue, imago, selected, pinned = false, focusable = selected, onOpen, onClose, menu, row } = props;
+  const { path, title, icon, hue, agentId, selected, pinned = false, focusable = selected, onOpen, onClose, menu, row } = props;
   return (
     <div {...row} className={tabClass(selected, pinned)} data-tab-path={path} data-pinned={pinned ? '' : undefined}>
       <Link
@@ -52,7 +52,7 @@ export function renderTab(props: TabRenderProps): ReactNode {
         onClick={(event) => !event.defaultPrevented && onOpen()}
       >
         <span className={hue ?? 'text-ink-muted'} aria-hidden="true">
-          {renderPageIcon({ icon, size: 14, imago })}
+          {renderPageIcon({ icon, size: 14, agentId })}
         </span>
         {pinned ? null : <span className={tabTitleClass}>{title}</span>}
       </Link>

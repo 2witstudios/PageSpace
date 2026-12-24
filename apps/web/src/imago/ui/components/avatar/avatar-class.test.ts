@@ -11,7 +11,7 @@ import {
 const base =
   'relative inline-flex shrink-0 items-center justify-center rounded-round font-medium';
 const person = 'bg-surface-overlay text-ink-muted';
-const agent = 'bg-accent-soft text-accent';
+const agent = 'overflow-hidden bg-surface-overlay';
 
 describe('avatarClass()', () => {
   test('sizes', () => {
@@ -33,7 +33,7 @@ describe('avatarClass()', () => {
   test('agent tone', () => {
     assert({
       given: 'an agent avatar',
-      should: 'draw it on the accent tint instead of the neutral, never both',
+      should: 'clip the orb that fills it to the round face, with no text colour of its own',
       actual: avatarClass('stack', 'agent'),
       expected: `${base} size-avatar-stack border-2 border-background text-2xs ${agent}`,
     });

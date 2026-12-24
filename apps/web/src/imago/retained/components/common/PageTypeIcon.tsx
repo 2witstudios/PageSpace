@@ -14,14 +14,13 @@ import {
 } from 'lucide-react';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { getPageTypeIconName } from '@pagespace/lib/content/page-types.config';
-import { useImagoPageId } from '@/imago/ui/chat/use-chat-data/use-chat-data';
-import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
+import { AgentOrb } from '@/imago/ui/metal/agent-orb/agent-orb';
 
 interface PageTypeIconProps {
   type: PageType;
   className?: string;
   isTaskLinked?: boolean;
-  /** The page's id: Imago's own agent page is drawn as Imago's orb (Imago maintained edit). */
+  /** The page's id: an agent page is drawn as the agent's orb (Imago maintained edit). */
   pageId?: string;
 }
 
@@ -39,14 +38,8 @@ const iconMap = {
   SquareCheckBig,
 } as const;
 
-/** An agent page's icon: Imago's own page is its orb, still until hovered. */
-function AgentPageIcon({ pageId, className }: { pageId: string; className?: string }) {
-  const imago = useImagoPageId() === pageId;
-  return imago ? <ImagoOrb size="glyph" className={className} /> : <BotMessageSquare className={className} />;
-}
-
 export function PageTypeIcon({ type, className, isTaskLinked, pageId }: PageTypeIconProps) {
-  if (type === 'AI_CHAT' && pageId !== undefined) return <AgentPageIcon pageId={pageId} className={className} />;
+  if (type === 'AI_CHAT' && pageId !== undefined) return <AgentOrb agentId={pageId} size="glyph" className={className} />;
   const iconName = getPageTypeIconName(type);
 
   if (type === 'DOCUMENT' && isTaskLinked) {

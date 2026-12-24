@@ -96,7 +96,7 @@ function AssigneeOptions({ assigned, offered, toggle }: AssigneeOptionsProps): R
                     onClick={() => toggle(entry)}
                   >
                     <span aria-hidden="true" className="flex">
-                      <Avatar name={entry.name} src={entry.image} size="xs" agent={entry.type === 'agent'} />
+                      <Avatar name={entry.name} src={entry.image} size="xs" agentId={entry.type === 'agent' ? entry.id : undefined} />
                     </span>
                     <span className="min-w-0 flex-1 truncate">{entry.name}</span>
                     {entry.type === 'user' ? <AgentMark accountType={entry.accountType} /> : null}

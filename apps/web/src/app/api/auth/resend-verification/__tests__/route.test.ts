@@ -33,6 +33,9 @@ vi.mock('@/lib/auth/send-verification-email', () => ({
   sendVerificationEmail: vi.fn().mockResolvedValue(undefined),
 }));
 
+const mail = vi.hoisted(() => ({ canSend: true }));
+vi.mock('@pagespace/lib/services/email-service', () => ({ canSendEmail: () => mail.canSend }));
+
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: {
       auth: {
@@ -85,6 +88,7 @@ describe('POST /api/auth/resend-verification', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mail.canSend = true;
     process.env = {
       ...originalEnv,
       WEB_APP_URL: 'https://example.com',
@@ -115,6 +119,16 @@ describe('POST /api/auth/resend-verification', () => {
 
   afterEach(() => {
     process.env = originalEnv;
+  });
+
+  describe('a server that cannot send email', () => {
+    it('says so instead of claiming the email was sent', async () => {
+      mail.canSend = false;
+      const response = await POST(createResendRequest());
+      expect(response.status).toBe(503);
+      expect((await response.json()).error).toMatch(/cannot send email/);
+      expect(sendVerificationEmail).not.toHaveBeenCalled();
+    });
   });
 
   describe('authentication', () => {

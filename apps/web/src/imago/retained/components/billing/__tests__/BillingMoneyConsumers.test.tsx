@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({ post: vi.fn(), fetch: vi.fn() }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ post: api.post, fetchWithAuth: api.fetch }));
 vi.mock('@stripe/react-stripe-js', () => ({ useStripe: () => null, useElements: () => null, PaymentElement: () => <div /> }));
 vi.mock('@/components/billing/PromoCodeInput', () => ({ PromoCodeInput: () => null }));
-vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({ showBilling: true }) }));
+vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({ showBilling: true, showPurchases: true }) }));
 vi.mock('@/imago/retained/hooks/useCreditBalance', () => ({ useCreditBalance: () => ({ balance: { subscriptionTier: 'pro' } }) }));
 vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => '/settings/usage' }));
 vi.mock('@/imago/retained/components/ui/dropdown-menu', () => {

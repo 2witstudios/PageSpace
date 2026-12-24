@@ -52,7 +52,7 @@ export function AvatarMenu({ active = false, drawer = false }: { readonly active
         signingOut,
         credits: creditsCardOf(balance),
         // An AI agent cannot pay, claimed or not: the server refuses its purchases.
-        canBuyCredits: showPurchases && profile.agent === null,
+        canBuyCredits: showPurchases,
         stripeBilling: showBilling && profile.agent === null,
         onFeedback: () => setFeedbackOpen(true),
         verifyEmail: profile.mustVerifyEmail ? { onVerify: () => { setOpen(false); void resend(); } } : null,

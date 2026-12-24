@@ -3,12 +3,12 @@
 import { createContext, useContext } from 'react';
 
 /**
- * Whether the chat around a component is Imago's own. Imago's thread shows its orb where any
- * other agent's shows a spinner, so the retained chat parts ask this rather than taking a prop
- * through every layer between the chat host and them.
+ * The agent page the chat around a component is with, or null outside one. A thread shows its
+ * agent's orb while the agent thinks, so the retained chat parts ask this rather than taking a
+ * prop through every layer between the chat host and them.
  */
-const ImagoThreadContext = createContext(false);
+const AgentThreadContext = createContext<string | null>(null);
 
-export const ImagoThread = ImagoThreadContext.Provider;
+export const AgentThread = AgentThreadContext.Provider;
 
-export const useInImagoThread = (): boolean => useContext(ImagoThreadContext);
+export const useThreadAgentId = (): string | null => useContext(AgentThreadContext);

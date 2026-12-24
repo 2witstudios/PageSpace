@@ -1,6 +1,6 @@
 export type AvatarSize = 'stack' | 'xs' | 'sm' | 'md' | 'lg';
 
-/** A person on the neutral, or an AI agent on the accent tint. */
+/** A person on the neutral, or an AI agent, whose orb brings its own colour. */
 export type AvatarTone = 'person' | 'agent';
 
 const base =
@@ -19,7 +19,7 @@ const sizes: Readonly<Record<AvatarSize, string>> = {
 
 const tones: Readonly<Record<AvatarTone, string>> = {
   person: 'bg-surface-overlay text-ink-muted',
-  agent: 'bg-accent-soft text-accent',
+  agent: 'overflow-hidden bg-surface-overlay',
 };
 
 export const avatarSizes = Object.keys(sizes) as readonly AvatarSize[];
