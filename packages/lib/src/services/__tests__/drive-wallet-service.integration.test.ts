@@ -959,6 +959,31 @@ describe('drive-wallet service (real Postgres)', () => {
     expect((await db.select().from(conversations).where(eq(conversations.id, conversation.id)))[0].chosenWalletId).toBe(w.productWalletId);
   });
 
+  it.each(['weak', 'expired'] as const)('tells a member of a shared conversation to sign in again when the org refuses their %s sign-in, and tells an outsider nothing', async (kind) => {
+    if (!world) return;
+    const w = world;
+    const page = await factories.createPage(w.productId, { title: 'Shared agent', type: 'AI_CHAT' });
+    const byLena = { userId: w.ids.lena, updatedAt: new Date() };
+    const [onPage, thread, unshared, deleted] = await db.insert(conversations).values([
+      { ...byLena, type: 'page', contextId: page.id, isShared: true },
+      { ...byLena, type: 'client', contextId: w.productId, agentPageId: page.id, isShared: true },
+      { ...byLena, type: 'page', contextId: page.id, isShared: false },
+      { ...byLena, type: 'page', contextId: page.id, isShared: true, isActive: false },
+    ]).returning();
+    await db.update(organizations).set({ policies: { requireStrongSignIn: true, maximumSessionAgeMinutes: 15 } }).where(eq(organizations.id, w.orgId));
+    const refusedActor = (userId: string) => credentialActor(userId, { authenticatedAtMs: kind === 'expired' ? Date.now() - 3600000 : Date.now(), assurance: kind === 'weak' ? 'single_factor' : 'user_verified_passkey' });
+    const code = kind === 'weak' ? 'org_strong_sign_in_required' : 'org_reauthentication_required';
+    const plain404 = { ok: false, status: 404, code: 'not_found', message: 'Conversation not found' };
+
+    for (const row of [onPage, thread]) {
+      expect(await getConversationSpend(refusedActor(w.ids.marcus), row.id), row.type).toMatchObject({ ok: false, status: 403, code });
+      expect(await getConversationSpend(refusedActor(w.ids.outsider), row.id), row.type).toEqual(plain404);
+      // An automation kept to another drive cannot sign in again.
+      expect(await getConversationSpend(automationActor(w.ids.marcus, 'scheduled workflow', inDrives(w.researchId)), row.id), row.type).toEqual(plain404);
+    }
+    for (const row of [unshared, deleted]) expect(await getConversationSpend(refusedActor(w.ids.marcus), row.id)).toEqual(plain404);
+  });
+
   it('confines an automation source reader and writer to the automation drive', async () => {
     if (!world) return;
     const w = world;

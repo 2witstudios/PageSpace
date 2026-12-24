@@ -29,7 +29,7 @@ import {
   type SpendSourceKindValue,
 } from '@pagespace/db/schema/wallets';
 import { isBillingEnabled } from '../deployment-mode';
-import { getDriveIdsForUser, getUserDriveAccess, holdsDriveAccess } from '../permissions/permissions';
+import { explainSignInRefusal, getDriveIdsForUser, getUserDriveAccess, holdsDriveAccess } from '../permissions/permissions';
 import { canAccessConversation } from '../permissions/conversation-access';
 import { checkActorDriveAuthentication, checkActorOrgAuthentication, filterDrivesForActor } from '../permissions/actor-authentication';
 import { loadDriveWalletStanding, type DriveWalletStanding } from '../permissions/spend-standing';
@@ -1485,8 +1485,22 @@ async function readableConversation(actor: AccessActor, conversationId: string, 
   if (!row.isActive) return null;
   // An API client thread is opened, and sent in, on its agent's page: the turn spends in that page's drive.
   const onPage = row.type === 'client' && row.agentPageId ? { ...row, type: 'page', contextId: row.agentPageId } : row;
-  if (!(await canAccessConversation(actor, onPage))) return null;
+  if (!(await canAccessConversation(actor, onPage))) return sharedPageRefusal(actor, onPage);
   return { ...(await withSessionDrive(onPage, null)), chosenWalletId: null, canChoose: false };
+}
+
+/**
+ * Why someone may not read a shared conversation, when the answer is a sign-in the page's org does not accept: the
+ * code the client asks them to sign in again from, as the owner gets. Null, a plain 404, for anyone else: the code is
+ * named only for a person who can otherwise open the page (explainSignInRefusal).
+ */
+async function sharedPageRefusal(
+  actor: AccessActor,
+  row: { isShared: boolean; type: string; contextId: string | null },
+): Promise<WalletServiceError | null> {
+  if (!row.isShared || row.type !== 'page' || !row.contextId) return null;
+  const code = await explainSignInRefusal(actor, row.contextId);
+  return code === null || code === 'automation_out_of_scope' ? null : signInRequired(code);
 }
 
 async function conversationRow(conversationId: string) {
@@ -1545,6 +1559,7 @@ export async function getConversationSpend(actor: AccessActor, conversationId: s
   const userId = actor.userId;
   const conversation = await readableConversation(actor, conversationId, globalDriveId);
   if (!conversation) return notFound('Conversation not found');
+  if ('ok' in conversation) return conversation;
   const { sessionDriveId, chosenWalletId, canChoose } = conversation;
   const refusal = await conversationDriveRefusal(actor, sessionDriveId);
   if (refusal) return refusal;
