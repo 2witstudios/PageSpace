@@ -113,12 +113,7 @@ beforeEach(() => {
 
 type ShellProps = ComponentProps<typeof ShellComponent>;
 type Wrapped = ReactElement<{ children?: ReactNode }>;
-const elementsIn = (node: ReactNode): Wrapped[] => [node].flat().filter((child): child is Wrapped => isValidElement(child));
-/** From the outside in: at each level the element that has something inside it, not one that stands beside it. */
-const wrappers = (node: ReactNode): Wrapped[] => {
-  const wrapper = elementsIn(node).find((element) => element.props.children !== undefined);
-  return wrapper ? [wrapper, ...wrappers(wrapper.props.children)] : [];
-};
+const wrappers = (node: ReactNode): Wrapped[] => (isValidElement<{ children?: ReactNode }>(node) ? [node, ...wrappers(node.props.children)] : []);
 const providersOf = (node: ReactNode) => wrappers(node).map((element) => element.type);
 /** The Shell element the layout renders, inside its providers. */
 const shellIn = async (layout: (props: { children: ReactNode }) => Promise<ReactNode>) => {
@@ -137,20 +132,13 @@ describe('the (shell) layout', () => {
     const { RealtimeProvider } = await import('@/imago/realtime/realtime-provider');
     const { NativeBootstrap } = await import('@/imago/lib/native/native-bootstrap');
     const { RetainedProvider } = await import('@/imago/retained-adapters/retained-provider');
+    const { ReloadForNewPerson } = await import('@/imago/lib/auth/reload-for-new-person');
 
     assert({
       given: 'the providers that need a signed-in viewer',
-      should: 'nest them around the shell: one cache, then the socket that fetches its token through it, then the native app',
+      should: 'nest them around the shell: one cache, then whom the page is for, then the socket that fetches its token through it, then the native app',
       actual: providersOf(await ShellLayout({ children: 'route' })),
-      expected: [ImagoSWRProvider, RealtimeProvider, NativeBootstrap, RetainedProvider, Shell],
-    });
-    const { ReloadForNewPerson } = await import('@/imago/lib/auth/reload-for-new-person');
-    const [outermost] = wrappers(await ShellLayout({ children: 'route' }));
-    assert({
-      given: 'someone else signing in on this page later',
-      should: 'watch for them beside the shell, for the viewer it was rendered for',
-      actual: elementsIn(outermost.props.children).filter((element) => element.type === ReloadForNewPerson).map((element) => element.props),
-      expected: [{ viewerId: 'user-1' }],
+      expected: [ImagoSWRProvider, ReloadForNewPerson, RealtimeProvider, NativeBootstrap, RetainedProvider, Shell],
     });
     getViewer.mockClear();
     getHomeDrive.mockClear();

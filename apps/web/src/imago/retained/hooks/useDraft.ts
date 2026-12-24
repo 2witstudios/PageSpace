@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { currentPersonId } from '@/lib/auth/current-person';
 import { lastStoredUserId } from '@/lib/auth/clear-user-stores';
+import { usePageViewerId } from '@/imago/lib/auth/reload-for-new-person';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { mergeDrafts, shouldPersist } from '@/lib/draft/draft';
 import {
@@ -21,7 +22,10 @@ const DEBOUNCE_MS = 400;
  * browser tab signs someone else in, what is typed here stays in this field only. Requests would go out as the new person.
  */
 export const useDraft = (contextKey: string) => {
-  const person = useAuthStore((state) => state.user?.id ?? null);
+  const viewer = usePageViewerId();
+  const shown = useAuthStore((state) => state.user?.id ?? null);
+  // Whom the page was loaded for is known at once; the auth store may name nobody until the session has been asked.
+  const person = viewer ?? shown;
   const [value, setValue] = useState<string>(() =>
     contextKey && person ? readLocal(person, contextKey) : '',
   );
@@ -30,6 +34,8 @@ export const useDraft = (contextKey: string) => {
   // Set once the user types or clears under the current key: a server read that lands after
   // that is stale and must not put sent text back.
   const editedRef = useRef(false);
+  // Set while an edit has not gone out to the owner's account.
+  const unsentRef = useRef(false);
   const keyRef = useRef(contextKey);
   // Whose text the field holds. Null until the session has named someone; it stays when the session expires.
   const ownerRef = useRef<string | null>(null);
@@ -49,22 +55,26 @@ export const useDraft = (contextKey: string) => {
     if (v) writeLocal(owner, key, v);
     else removeLocal(owner, key);
     // Asked again when the request goes out: this can outlive the field.
-    const asOwner = (send: () => void) => { if (currentPersonId() === owner) send(); };
+    unsentRef.current = true;
+    const asOwner = (send: () => void) => {
+      if (currentPersonId() !== owner) return;
+      unsentRef.current = false;
+      send();
+    };
     if (shouldPersist(v)) debounceRef.current = setTimeout(() => asOwner(() => void saveDraft(key, v)), DEBOUNCE_MS);
     else asOwner(() => void deleteDraft(key));
   }, []);
 
-  // On mount, a key change, or another person: fetch from server for cross-device restore.
-  // localStorage value wins if already present; server fills the gap otherwise.
-  // A read for a key or person this hook has moved off, or one that lands after an edit, is dropped.
+  // On mount, a key change, or another person: show what this browser keeps for them.
   useEffect(() => {
     if (keyRef.current !== contextKey) {
       keyRef.current = contextKey;
       editedRef.current = false;
+      unsentRef.current = false;
       if (contextKey) show('');
     }
     if (!contextKey || !person) return;
-    // Typed before the session named anyone: it is this person's, so keep it.
+    // Typed before anyone was named: it is this person's, so keep it.
     const typedFirst = ownerRef.current === null && editedRef.current;
     ownerRef.current = person;
     if (typedFirst) {
@@ -73,6 +83,14 @@ export const useDraft = (contextKey: string) => {
     }
     editedRef.current = false;
     show(readLocal(person, contextKey));
+  }, [contextKey, person, keep, show]);
+
+  // Then their account, for what they wrote on another device, as soon as the session names them. What is already in
+  // the field wins. A read for a key or person this hook has moved off, or one that lands after an edit, is dropped.
+  useEffect(() => {
+    if (!contextKey || !person || currentPersonId() !== person) return;
+    if (unsentRef.current) keep(contextKey, valueRef.current);
+    if (editedRef.current) return;
     let current = true;
     fetchDraft(contextKey).then((server) => {
       if (!server || !current || editedRef.current) return;
@@ -81,7 +99,7 @@ export const useDraft = (contextKey: string) => {
     return () => {
       current = false;
     };
-  }, [contextKey, person, keep, show]);
+  }, [contextKey, person, shown, keep, show]);
 
   const setDraft = useCallback(
     (next: string | ((current: string) => string)) => {

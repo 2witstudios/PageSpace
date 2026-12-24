@@ -28,6 +28,14 @@ describe('ReloadForNewPerson', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it('should still load it anew when a refresh of the layout named the new person first', async () => {
+    const reload = vi.fn();
+    const { rerender } = render(<ReloadForNewPerson viewerId="ada" reload={reload} />);
+    rerender(<ReloadForNewPerson viewerId="ben" reload={reload} />);
+    await signIn('ben');
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it('should leave it alone when the same person comes back after an expired session', async () => {
     const reload = vi.fn();
     render(<ReloadForNewPerson viewerId="ada" reload={reload} />);
