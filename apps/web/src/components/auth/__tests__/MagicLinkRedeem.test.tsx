@@ -151,7 +151,7 @@ describe('MagicLinkRedeem', () => {
 
     render(<MagicLinkRedeem token="ps_magic_abc" />);
 
-    await waitFor(() => expect(screen.getByText(/open this link in your browser/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/open pagespace in your browser/i)).toBeInTheDocument());
     expect(mockReplace).not.toHaveBeenCalled();
     expect(mockStoreSession).not.toHaveBeenCalled();
     expect(screen.getByRole('link', { name: 'Go to PageSpace' }).getAttribute('href')).toBe('/');
