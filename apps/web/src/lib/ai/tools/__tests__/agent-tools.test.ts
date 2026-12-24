@@ -849,6 +849,14 @@ describe('agent-tools', () => {
         expect(applyPageMutation).not.toHaveBeenCalled();
       });
 
+      it('given one the agent already has but the person cannot reach, should keep it', async () => {
+        mockAgentRepository.findById.mockResolvedValue({ ...agent, enabledTools: ['tool__colleagues'] });
+        await give(['tool__colleagues', 'read_page']);
+        expect(applyPageMutation).toHaveBeenCalledWith(
+          expect.objectContaining({ updates: expect.objectContaining({ enabledTools: ['tool__colleagues', 'read_page'] }) }),
+        );
+      });
+
       it('given no saved tool, should not look any up', async () => {
         await give(['read_page']);
         expect(loadSavedTools).not.toHaveBeenCalled();

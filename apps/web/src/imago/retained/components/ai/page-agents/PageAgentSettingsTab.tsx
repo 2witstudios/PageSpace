@@ -17,6 +17,7 @@ import Link from '@/imago/retained-adapters/link';
 import { ProviderModelControls } from '../chat/input/ProviderModelControls';
 import { getRoleColorClasses } from '@/lib/utils';
 import { AgentDrivesCard } from './AgentDrivesCard';
+import { isCallableToolKey } from '@pagespace/lib/callable-tools/callable-tool-core';
 import { SANDBOX_TOOL_NAMES } from '@/imago/retained/lib/ai/core/tool-filtering';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { imagoPageIdOf } from '@/imago/ui/chat/chat-agents/chat-agents';
@@ -597,10 +598,16 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
   // this tool-list gate share one live value.)
 
   const visibleTools = useMemo(
-    () =>
-      (config?.availableTools || []).filter(
+    () => [
+      ...(config?.availableTools || []).filter(
         (tool) => sandboxEnabled || !SANDBOX_TOOL_NAMES.has(tool.name)
       ),
+      // Saved tools the agent was given are in no registry. Listed from its saved config, so
+      // they can be seen and unticked, and Select All keeps them.
+      ...(config?.enabledTools ?? [])
+        .filter(isCallableToolKey)
+        .map((name) => ({ name, description: 'A saved tool this agent was given.' })),
+    ],
     [config, sandboxEnabled]
   );
 
