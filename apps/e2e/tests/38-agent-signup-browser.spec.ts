@@ -2,6 +2,7 @@ import { test, expect, type BrowserContext } from '@playwright/test';
 import { getBalance, seedUser } from '../support/db';
 import { mockCallCount, resetMock } from '../support/http';
 import { authedContext } from '../fixtures/chat.fixture';
+import { hydrated, imagoAccountPath } from '../fixtures/imago.fixture';
 import {
   anonymousContext,
   chatTurnBody,
@@ -98,11 +99,29 @@ test.describe('agent signup: browser door to owner pays', () => {
     await continueButton.click();
 
     // ── 2. Into the app, signed in as the agent ───────────────────────────────────────────
-    await agent.waitForURL(/\/d(?:\/|$)/);
-    // Classic's header, until Imago's has the notice (it must before IMX-4.3 deletes this one).
-    await agent.goto('/dashboard');
-    // Unclaimed: the header says it has no AI credits where a person would see "Verify email".
-    await expect(agent.getByTestId('agent-unfunded-notice')).toBeVisible();
+    await hydrated(agent);
+    // Unclaimed: the shell says it has no AI credits where a person would be asked to verify an
+    // email, which an agent, having no inbox, never is. Its link opens the card with the claim link.
+    const unfunded = agent.locator('[data-banner="agentFunding"]');
+    await expect(unfunded).toContainText('This agent has no AI credits.');
+    await expect(agent.getByText('Verify your email')).toHaveCount(0);
+    // A new account is welcomed once; the dialog is over the strip until it is closed.
+    const welcome = agent.getByRole('dialog');
+    await expect(welcome).toBeVisible();
+    await agent.keyboard.press('Escape');
+    await expect(welcome).toHaveCount(0);
+    await agent.locator('summary[aria-label="Account menu"]').click();
+    await expect(agent.locator('[data-credits-card]')).toBeVisible();
+    await expect(agent.locator('ul[aria-label="Account"]').getByRole('link', { name: /buy credits|^billing/i })).toHaveCount(0);
+    await agent.locator('summary[aria-label="Account menu"]').click();
+    await unfunded.getByRole('link', { name: 'Get claim link' }).click();
+    await expect(agent.getByTestId('agent-identity-card').getByRole('button', { name: 'Get claim link' })).toBeInViewport();
+    await expect(agent.getByLabel('Email', { exact: true })).toBeVisible();
+    await expect(agent.getByText('Your email is not verified.')).toHaveCount(0);
+    await agent.goto(imagoAccountPath('usage'));
+    await expect(agent.getByText('Credit balance')).toBeVisible();
+    await expect(agent.getByText('credits', { exact: true }).first()).toBeVisible();
+    await expect(agent.getByRole('button', { name: /buy credits|upgrade/i })).toHaveCount(0);
     // Shown once means once: nothing the app serves the agent afterwards carries the secret.
     expect(await agent.content()).not.toContain(secret);
     const me = await inPageFetch(agent, '/api/auth/me');
@@ -169,8 +188,8 @@ test.describe('agent signup: browser door to owner pays', () => {
     await human.getByRole('button', { name: 'Claim and pay' }).click();
     await expect(human.getByText('Agent claimed', { exact: true })).toBeVisible();
 
-    // Settings → Agents lists the agent the person now owns (US6).
-    await human.goto('/settings/agents');
+    // Settings → Claimed agents lists the agent the person now owns (US6).
+    await human.goto(imagoAccountPath('claimed-agents'));
     await expect(human.getByText(agentName, { exact: true }).first()).toBeVisible();
 
     // ── 5. The agent's AI call now succeeds and bills the owner ───────────────────────────
@@ -205,9 +224,20 @@ test.describe('agent signup: browser door to owner pays', () => {
     expect(ownChoice?.label).toBe('Billed to E2E Agent Owner');
     expect(ownChoice?.walletId).toBe((await getBalance(owner.userId))?.id);
 
-    // Claimed, the agent's header no longer asks for funding and says whom it bills.
+    // Claimed, the agent is no longer asked for funding, and its account menu says whom it bills
+    // and offers no credits to buy: the wallet is its owner's.
     await agent.reload();
-    await expect(agent.getByTestId('agent-unfunded-notice')).toBeHidden();
-    await expect(agent.getByTestId('credit-billed-to')).toHaveText('Billed to E2E Agent Owner');
+    await hydrated(agent);
+    await agent.locator('summary[aria-label="Account menu"]').click();
+    const creditsCard = agent.locator('[data-credits-card]');
+    await expect(creditsCard).toContainText('Billed to E2E Agent Owner');
+    await expect(creditsCard.getByRole('link', { name: 'Buy credits' })).toHaveCount(0);
+    await expect(unfunded).toHaveCount(0);
+    await expect(agent.locator('ul[aria-label="Account"]').getByRole('link', { name: /^Billing/ })).toHaveCount(0);
+    await agent.locator('ul[aria-label="Account"]').getByRole('link', { name: 'Usage', exact: true }).click();
+    const balance = agent.locator('section', { hasText: 'Credit balance' }).last();
+    await expect(agent.getByText('Billed to E2E Agent Owner').last()).toBeVisible();
+    await expect(balance).toBeVisible();
+    await expect(agent.getByRole('button', { name: /buy credits|upgrade/i })).toHaveCount(0);
   });
 });

@@ -25,12 +25,14 @@ vi.mock('@pagespace/db/db', () => ({
     query: {
       pages: { findFirst: vi.fn() },
     },
-    select: vi.fn(() => ({
+    select: vi.fn((columns: Record<string, unknown>) => ({
       from: vi.fn(() => ({
         innerJoin: vi.fn(() => ({
           where: vi.fn(() => ({
             orderBy: vi.fn(() => ({
-              limit: vi.fn(async () => listing.rows),
+              // As the database does: only the columns the route asked for.
+              limit: vi.fn(async () => listing.rows.map((row) =>
+                Object.fromEntries(Object.entries(row).filter(([column]) => column in columns)))),
             })),
           })),
         })),
@@ -74,6 +76,7 @@ vi.mock('@pagespace/db/schema/conversations', () => ({
     messageType: 'messages.messageType',
     status: 'messages.status',
     userId: 'messages.userId',
+    source: 'messages.source',
   },
   conversations: {
     id: 'conversations.id',
@@ -244,6 +247,16 @@ describe('GET /api/ai/page-agents/[agentId]/conversations/[conversationId]/messa
 
       expect(authors.messageAuthorsById).toHaveBeenCalledWith(['u-ada']);
       expect(body.messages.map((m) => [m.id, m.userId, m.userName])).toEqual([['m1', 'u-ada', 'Ada L.'], ['m2', null, undefined]]);
+    });
+
+    it('says which messages nobody typed, so a scheduled wakeup is not shown as the person’s words', async () => {
+      vi.mocked(conversationRepository.getConversation).mockResolvedValue(mockConversationRow({ userId: mockUserId }));
+      listing.rows = [{ ...row('m2', 'user', mockUserId), source: 'wakeup' }, { ...row('m1', 'user', mockUserId), source: null }];
+
+      const response = await GET(createRequest(mockAgentId, mockConversationId), createContext(mockAgentId, mockConversationId));
+      const body = await response.json() as { messages: Array<{ id: string; source: string | null }> };
+
+      expect(body.messages.map((m) => [m.id, m.source])).toEqual([['m1', null], ['m2', 'wakeup']]);
     });
   });
 });

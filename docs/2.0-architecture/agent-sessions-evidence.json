@@ -66,7 +66,7 @@
         },
         {
           "file": "apps/e2e/tests/16-dispatch-multiplayer.spec.ts",
-          "name": "a page-chat dispatch persists both sides of the turn (visible after reload)",
+          "name": "a page-chat dispatch persists both sides of the turn (there when the conversation is opened again)",
           "suite": "e2e-playwright"
         }
       ],

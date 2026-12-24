@@ -1,12 +1,7 @@
 import { expect, test, type Locator, type TestInfo } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
-import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
-import { authedContext } from '../fixtures/chat.fixture';
-import { CLASSIC_ORIGIN } from '../support/origins';
 import { deleteUsers, freshBrowser, hydrated, imagoPath, imagoUser, signIn } from '../fixtures/imago.fixture';
-import { seedUser } from '../support/db';
 
-const surfaces = ['Classic main', 'Classic sidebar', 'Imago'] as const;
 const widths = [1280, 390];
 const textLayout = [
   'fontFamily', 'fontSize', 'fontStyle', 'fontWeight', 'fontVariantLigatures', 'fontKerning',
@@ -126,186 +121,158 @@ async function insertPlan(input: Locator) {
   await expect(option).toHaveCount(0);
 }
 
-for (const surface of surfaces) {
-  for (const width of widths) {
-    test(`${surface} at ${width}px keeps token geometry and native editing aligned`, async ({ browser, baseURL }, info) => {
-      const imago = surface === 'Imago';
-      const user = imago ? await imagoUser('Composer alignment') : await seedUser();
-      const userId = 'homeDriveId' in user ? user.id : user.userId;
-      const context = 'homeDriveId' in user
-        ? (await freshBrowser(browser, baseURL!)).context
-        : await authedContext(browser, user.sessionToken, CLASSIC_ORIGIN, { hasTouch: width === 390 });
+for (const width of widths) {
+  test(`Imago at ${width}px keeps token geometry and native editing aligned`, async ({ browser, baseURL }, info) => {
+    const user = await imagoUser('Composer alignment');
+    const { context, page } = await freshBrowser(browser, baseURL!);
 
-      try {
-        // The Classic fixture shortcuts sign-in, where Home provisions the personal /plan command.
-        if (!('homeDriveId' in user)) await provisionHomeDriveIfNeeded(user.userId);
-        const page = context.pages()[0] ?? await context.newPage();
-        const cdp = await context.newCDPSession(page);
-        if (imago && width === 390) {
-          await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-        }
-        await page.setViewportSize({ width, height: 900 });
-        let scope: Locator;
-        if ('homeDriveId' in user) {
-          await signIn(page, user, imagoPath(user.homeDriveId));
-          await hydrated(page);
-          scope = page.getByRole('complementary', { name: 'Imago', exact: true });
-        } else if (surface === 'Classic sidebar') {
-          const doc = await factories.createPage(user.driveId, { type: 'DOCUMENT', title: 'Composer sidebar' });
-          await page.goto(`/dashboard/${user.driveId}/${doc.id}`);
-          const toggle = page.getByRole('button', { name: /^(Toggle|Collapse) assistant panel$/ });
-          scope = page.getByTestId('sidebar-chat-tab');
-          if (!(await scope.isVisible())) await toggle.click({ timeout: 10_000 });
-        } else {
-          await page.goto(`/dashboard/${user.driveId}`);
-          scope = page.getByTestId('global-assistant-view');
-        }
+    try {
+      const cdp = await context.newCDPSession(page);
+      if (width === 390) {
+        await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+      }
+      await page.setViewportSize({ width, height: 900 });
+      await signIn(page, user, imagoPath(user.homeDriveId));
+      await hydrated(page);
+      const scope = page.getByRole('complementary', { name: 'Imago', exact: true });
 
-        const input = scope.getByTestId('chat-textarea');
-        await expect(input).toBeEditable();
-        if (surface === 'Classic sidebar' && width === 1280) {
-          // A flex pane can allocate a fractional width that clientWidth rounds.
-          await input.evaluate((el) => { el.parentElement!.style.flex = '0 0 188.25px'; });
+      const input = scope.getByTestId('chat-textarea');
+      await expect(input).toBeEditable();
+      // Exercise a consumer width utility in the same cascade layer as w-full.
+      const overrideWidth = width === 1280;
+      const readWidth = () => input.evaluate((el) => el.getBoundingClientRect().width);
+      if (overrideWidth) {
+        await input.evaluate((el) => {
+          el.parentElement!.style.flex = '0 0 301px';
+          el.dataset.testWidthOverride = '';
+        });
+      }
+      // Force a layout-consuming track even on macOS. Keep the normal textarea
+      // overflow policy and verify the gutter actually appears at the cap.
+      await page.addStyleTag({ content: `
+        @layer utilities {
+          textarea[data-test-width-override] { width: 50%; }
         }
-        // Exercise a consumer width utility in the same cascade layer as w-full.
-        const overrideWidth = width === 1280 && surface !== 'Classic sidebar';
-        const readWidth = () => input.evaluate((el) => el.getBoundingClientRect().width);
-        if (overrideWidth) {
-          await input.evaluate((el) => {
-            el.parentElement!.style.flex = '0 0 301px';
-            el.dataset.testWidthOverride = '';
-          });
-        }
-        if (!imago && width === 390) {
-          await page.evaluate(() => document.documentElement.classList.add('capacitor-ios'));
-        }
-        // Force a layout-consuming track even on macOS. Keep the normal textarea
-        // overflow policy and verify the gutter actually appears at the cap.
-        await page.addStyleTag({ content: `
-          @layer utilities {
-            textarea[data-test-width-override] { width: 50%; }
-          }
-          textarea[data-testid="chat-textarea"] { scrollbar-width: auto !important; scrollbar-color: auto !important; }
-          textarea[data-testid="chat-textarea"]::-webkit-scrollbar { width: 17px !important; }
-        ` });
-        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        textarea[data-testid="chat-textarea"] { scrollbar-width: auto !important; scrollbar-color: auto !important; }
+        textarea[data-testid="chat-textarea"]::-webkit-scrollbar { width: 17px !important; }
+      ` });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
-        const overlay = overlayFor(input);
-        await expect(overlay).toHaveCount(0);
-        if (overrideWidth) expect(await readWidth()).toBe(150.5);
-        await insertPlan(input);
-        await input.pressSequentially('hello');
-        await expect(input).toHaveValue('/plan hello');
-        await expect(overlay).toHaveText('/plan hello');
-        if (overrideWidth) expect(await readWidth()).toBe(150.5);
+      const overlay = overlayFor(input);
+      await expect(overlay).toHaveCount(0);
+      if (overrideWidth) expect(await readWidth()).toBe(150.5);
+      await insertPlan(input);
+      await input.pressSequentially('hello');
+      await expect(input).toHaveValue('/plan hello');
+      await expect(overlay).toHaveText('/plan hello');
+      if (overrideWidth) expect(await readWidth()).toBe(150.5);
 
-        const short = await geometry(input);
-        expect(short.differences).toEqual([]);
-        expect(short.fontSize).toBe(width === 390 ? '16px' : imago ? '15px' : '14px');
-        expect(short.contentWidthDelta).toBe(0);
-        await expectGlyph(input, 2, 0.5);
-        await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 5));
-        expect((await geometry(input)).selectionColor).toBe('rgba(0, 0, 0, 0)');
-        expect((await geometry(input)).selectionBackground).not.toBe('rgba(0, 0, 0, 0)');
-        await record(input, 'selected-command', info);
-        if (width === 1280) {
-          await page.emulateMedia({ forcedColors: 'active' });
-          const forced = await geometry(input);
-          expect(forced.textColor).toBe('rgba(0, 0, 0, 0)');
-          expect(forced.selectionColor).toBe('rgba(0, 0, 0, 0)');
-          await record(input, 'selected-command-forced-colors', info);
-          await page.emulateMedia({ forcedColors: 'none' });
-        }
+      const short = await geometry(input);
+      expect(short.differences).toEqual([]);
+      expect(short.fontSize).toBe(width === 390 ? '16px' : '15px');
+      expect(short.contentWidthDelta).toBe(0);
+      await expectGlyph(input, 2, 0.5);
+      await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 5));
+      expect((await geometry(input)).selectionColor).toBe('rgba(0, 0, 0, 0)');
+      expect((await geometry(input)).selectionBackground).not.toBe('rgba(0, 0, 0, 0)');
+      await record(input, 'selected-command', info);
+      if (width === 1280) {
+        await page.emulateMedia({ forcedColors: 'active' });
+        const forced = await geometry(input);
+        expect(forced.textColor).toBe('rgba(0, 0, 0, 0)');
+        expect(forced.selectionColor).toBe('rgba(0, 0, 0, 0)');
+        await record(input, 'selected-command-forced-colors', info);
+        await page.emulateMedia({ forcedColors: 'none' });
+      }
 
-        await input.focus();
+      await input.focus();
+      await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
+      // Soft wraps, including a URL-like word wider than the entire composer.
+      const long = ` ${'wrapped words in the composer '.repeat(55)}${'x'.repeat(160)} final W`;
+      await page.keyboard.insertText(long);
+      await expect(input).toHaveValue(`/plan hello${long}`);
+      // The overlay takes its scroll position with the text, but its size from a ResizeObserver,
+      // which can run after that. Wait for all of it to settle, not for the scroll position only.
+      await expect.poll(async () => {
+        const g = await geometry(input);
+        return {
+          scrolled: g.overlayTop > 0,
+          scrollbar: g.scrollbar,
+          width: g.overlayWidth - (g.inputBoxWidth - g.scrollbar),
+          height: g.overlayHeight - (g.inputBoxHeight - g.horizontalScrollbar),
+          scrollHeight: g.overlayScrollHeight - g.inputScrollHeight,
+          top: g.overlayTop - g.inputTop,
+        };
+      }).toEqual({ scrolled: true, scrollbar: 17, width: 0, height: 0, scrollHeight: 0, top: 0 });
+      const lastIndex = '/plan hello'.length + long.length - 1;
+      await expectGlyph(input, lastIndex, 1);
+
+      await input.press('Shift+Enter');
+      await expect(input).toHaveValue(`/plan hello${long}\n`);
+      await expect.poll(async () => {
+        const g = await geometry(input);
+        return [g.overlayScrollHeight - g.inputScrollHeight, g.overlayTop - g.inputTop];
+      }).toEqual([0, 0]);
+      await expectGlyph(input, lastIndex, 1);
+      await record(input, 'overflow-at-trailing-newline', info);
+
+      await input.fill('Plain draft');
+      await expect(overlay).toHaveCount(0);
+      if (overrideWidth) expect(await readWidth()).toBe(150.5);
+      const unselected = await input.evaluate((el) => getComputedStyle(el, '::selection').color);
+      expect(unselected).not.toBe('rgba(0, 0, 0, 0)');
+
+      if (width === 1280) {
+        // Real Chromium composition events must flow through the native field.
+        // Enter during composition must leave the draft in the native field.
         await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
-        // Soft wraps, including a URL-like word wider than the entire composer.
-        const long = ` ${'wrapped words in the composer '.repeat(55)}${'x'.repeat(160)} final W`;
-        await page.keyboard.insertText(long);
-        await expect(input).toHaveValue(`/plan hello${long}`);
-        // The overlay takes its scroll position with the text, but its size from a ResizeObserver,
-        // which can run after that. Wait for all of it to settle, not for the scroll position only.
-        await expect.poll(async () => {
-          const g = await geometry(input);
-          return {
-            scrolled: g.overlayTop > 0,
-            scrollbar: g.scrollbar,
-            width: g.overlayWidth - (g.inputBoxWidth - g.scrollbar),
-            height: g.overlayHeight - (g.inputBoxHeight - g.horizontalScrollbar),
-            scrollHeight: g.overlayScrollHeight - g.inputScrollHeight,
-            top: g.overlayTop - g.inputTop,
-          };
-        }).toEqual({ scrolled: true, scrollbar: 17, width: 0, height: 0, scrollHeight: 0, top: 0 });
-        const lastIndex = '/plan hello'.length + long.length - 1;
-        await expectGlyph(input, lastIndex, 1);
+        await cdp.send('Input.imeSetComposition', { text: '日本', selectionStart: 2, selectionEnd: 2 });
+        await expect(input).toHaveValue('Plain draft日本');
+        await input.press('Enter');
+        await page.keyboard.insertText('日本');
+        await expect(input).toHaveValue('Plain draft日本\n');
+      }
 
-        await input.press('Shift+Enter');
-        await expect(input).toHaveValue(`/plan hello${long}\n`);
-        await expect.poll(async () => {
-          const g = await geometry(input);
-          return [g.overlayScrollHeight - g.inputScrollHeight, g.overlayTop - g.inputTop];
-        }).toEqual([0, 0]);
-        await expectGlyph(input, lastIndex, 1);
-        await record(input, 'overflow-at-trailing-newline', info);
+      if (width === 1280) {
+        await factories.createPage(user.homeDriveId, { type: 'DOCUMENT', title: 'Alignment mention target' });
+        await input.fill('');
+        await scope.getByRole('button', { name: 'Mention a page' }).click();
+        await expect(input).toHaveValue('@');
+        const picker = page.locator('#retained-portals [data-retained-picker="mention"]');
+        await picker.getByPlaceholder('Search mentions...').fill('Alignment mention target');
+        await picker.getByRole('option').filter({ hasText: 'Alignment mention target' }).first().click();
+        await expect(overlay.locator('span.underline')).toHaveText('@Alignment mention target');
+        await expectGlyph(input, 1, 0.5);
+      }
 
+      if (width === 1280) {
         await input.fill('Plain draft');
         await expect(overlay).toHaveCount(0);
-        if (overrideWidth) expect(await readWidth()).toBe(150.5);
-        const unselected = await input.evaluate((el) => getComputedStyle(el, '::selection').color);
-        expect(unselected).not.toBe('rgba(0, 0, 0, 0)');
+        await input.evaluate((el) => {
+          const container = el.parentElement!;
+          container.style.flex = '0 0 301.25px';
+          container.style.transform = 'scale(0.8)';
+          container.style.transformOrigin = 'top left';
+        });
 
-        if (width === 1280) {
-          // Real Chromium composition events must flow through the native field.
-          // Enter during composition must leave the draft in the native field.
-          await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
-          await cdp.send('Input.imeSetComposition', { text: '日本', selectionStart: 2, selectionEnd: 2 });
-          await expect(input).toHaveValue('Plain draft日本');
-          await input.press('Enter');
-          await page.keyboard.insertText('日本');
-          await expect(input).toHaveValue('Plain draft日本\n');
-        }
-
-        if ('homeDriveId' in user && width === 1280) {
-          await factories.createPage(user.homeDriveId, { type: 'DOCUMENT', title: 'Alignment mention target' });
-          await input.fill('');
-          await scope.getByRole('button', { name: 'Mention a page' }).click();
-          await expect(input).toHaveValue('@');
-          const picker = page.locator('#retained-portals [data-retained-picker="mention"]');
-          await picker.getByPlaceholder('Search mentions...').fill('Alignment mention target');
-          await picker.getByRole('option').filter({ hasText: 'Alignment mention target' }).first().click();
-          await expect(overlay.locator('span.underline')).toHaveText('@Alignment mention target');
-          await expectGlyph(input, 1, 0.5);
-        }
-
-        if (width === 1280) {
-          await input.fill('Plain draft');
-          await expect(overlay).toHaveCount(0);
-          await input.evaluate((el) => {
-            const container = el.parentElement!;
-            container.style.flex = '0 0 301.25px';
-            container.style.transform = 'scale(0.8)';
-            container.style.transformOrigin = 'top left';
-          });
-
-          const plainWidth = await readWidth();
-          expect(plainWidth).toBeCloseTo(overrideWidth ? 120.5 : 241, 3);
-          await insertPlan(input);
-          await expect(overlay).toHaveText('/plan');
-          expect(await readWidth()).toBe(plainWidth);
-          await expect.poll(async () => {
-            const display = await overlay.evaluate((el) => el.getBoundingClientRect());
-            const native = await input.evaluate((el) => el.getBoundingClientRect());
-            return Math.max(Math.abs(display.width - native.width), Math.abs(display.height - native.height));
-          }).toBeLessThanOrEqual(0.02);
-          await record(input, 'scaled-tokenized-composer', info);
-          await input.fill('Plain draft');
-          await expect(overlay).toHaveCount(0);
-          expect(await readWidth()).toBe(plainWidth);
-        }
-      } finally {
-        await context.close();
-        await deleteUsers([userId]);
+        const plainWidth = await readWidth();
+        expect(plainWidth).toBeCloseTo(120.5, 3);
+        await insertPlan(input);
+        await expect(overlay).toHaveText('/plan');
+        expect(await readWidth()).toBe(plainWidth);
+        await expect.poll(async () => {
+          const display = await overlay.evaluate((el) => el.getBoundingClientRect());
+          const native = await input.evaluate((el) => el.getBoundingClientRect());
+          return Math.max(Math.abs(display.width - native.width), Math.abs(display.height - native.height));
+        }).toBeLessThanOrEqual(0.02);
+        await record(input, 'scaled-tokenized-composer', info);
+        await input.fill('Plain draft');
+        await expect(overlay).toHaveCount(0);
+        expect(await readWidth()).toBe(plainWidth);
       }
-    });
-  }
+    } finally {
+      await context.close();
+      await deleteUsers([user.id]);
+    }
+  });
 }

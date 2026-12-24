@@ -75,8 +75,7 @@ test.describe('agent wakeups and watches', () => {
     const context = await authedContext(browser, user.sessionToken, baseURL!);
     openContexts.push(context);
     const page = await context.newPage();
-    await gotoChatPage(page, user.driveId, pageId);
-    const chat = page.getByTestId('session-chat');
+    const chat = await gotoChatPage(page, user.driveId, pageId, conversationId);
 
     // The delivered wakeup is labelled, and is not a human bubble.
     await expect(chat.getByTestId('wakeup-turn-label')).toHaveText(/^Scheduled wakeup — set (today|yesterday) \d{2}:\d{2}$/);
@@ -114,8 +113,8 @@ test.describe('agent wakeups and watches', () => {
     const page = await context.newPage();
     await gotoChatPage(page, user.driveId, pageId);
 
-    await page.getByRole('tab', { name: /Settings/ }).or(page.getByRole('button', { name: /^Settings$/ })).first().click();
-    await page.getByRole('button', { name: /Scheduled/ }).click();
+    await page.getByRole('tab', { name: /settings$/ }).click();
+    await page.getByRole('navigation', { name: 'Agent settings' }).getByRole('button', { name: /^Scheduled/ }).click();
 
     const panel = page.getByTestId('agent-scheduled-panel');
     const row = panel.locator(`[data-wakeup-id="${watch.id}"]`);

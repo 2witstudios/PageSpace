@@ -1,4 +1,4 @@
-import { type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { createId } from '@paralleldrive/cuid2';
 import type { SeededUser } from '../support/db';
 import { sessionPost } from '../support/http';
@@ -30,25 +30,10 @@ import { authedContext, gotoChatPage } from './chat.fixture';
  *   was always FOR: the persistence and broadcast path a dispatched turn lands on, which both
  *   entry points share downstream of auth. The signing hop itself is unit-tested in
  *   `session-tools-dispatch.test.ts` and `api/internal/agent-dispatch/__tests__/route.test.ts`.
- * - {@link openChatPane} / {@link renderedMessages} — open an AI_CHAT page's pane in its own
- *   browser context and read back what the pane actually rendered.
- * - {@link openTwoWindows} — two independent browser contexts (two "windows") for the same
- *   user on the same pane; each context mints its own `X-Browser-Session-Id`, so the app
- *   treats them as separate tabs.
- *
- * ## Which specs gate which phase (tests/16-dispatch-multiplayer.spec.ts)
- *
- * - PASSING today: the fixture smokes — dispatch → the turn is present after a manual reload
- *   (page-chat surface) / present via the messages API (global surface). These pin the harness
- *   itself; if they break, the fixme specs prove nothing.
- * - `test.fixme` until epic Phase 2 / PR 3 lands (delete the `.fixme` then):
- *   - blank-pane repro: a dispatch into an open pane renders live, NO reload;
- *   - two windows on one conversation both see both sides of a dispatched turn live.
- *   Phase 2's gate is exactly these two flipping green; PRs 7 and 12 re-verify them.
+ * - {@link openChatWindow} — a conversation in its own browser context. Two of them for one user
+ *   are two windows: each context mints its own `X-Browser-Session-Id`, so the app treats them as
+ *   separate tabs.
  */
-
-const PAGE_CHAT_SURFACE = 'session-chat'; // page-chat surface root since phase-6 unified AgentView (see chat.fixture gotoChatPage)
-const CHAT_MESSAGE = 'chat-message';
 
 export interface DispatchOptions {
   /**
@@ -115,60 +100,22 @@ export async function dispatchMessage(
   // ok() implies the stream body was fully buffered — the assistant turn has completed.
 }
 
-/**
- * Open an AI_CHAT page's pane in a fresh logged-in context. The pane opens on the page's
- * NEWEST conversation, so seed exactly the conversation the spec wants open before calling.
- * Caller owns closing `context` (push it onto the spec's cleanup list).
- */
-export async function openChatPane(
+/** One signed-in window with an agent's conversation open in it. */
+export interface ChatWindow {
+  context: BrowserContext;
+  page: Page;
+  chat: Locator;
+}
+
+/** Opens a conversation of an agent page in a browser of its own. The caller closes `context`. */
+export async function openChatWindow(
   browser: Browser,
   user: SeededUser,
   baseURL: string,
-  driveId: string,
   pageId: string,
-): Promise<{ context: BrowserContext; page: Page }> {
+  conversationId: string,
+): Promise<ChatWindow> {
   const context = await authedContext(browser, user.sessionToken, baseURL);
   const page = await context.newPage();
-  await gotoChatPage(page, driveId, pageId);
-  return { context, page };
-}
-
-export interface RenderedMessage {
-  /** `data-role` of the bubble: 'user' | 'assistant' (null if the attribute is missing). */
-  role: string | null;
-  text: string;
-}
-
-/**
- * What the pane has actually RENDERED, in order — scoped to the page's own chat surface
- * (`session-chat`) so a sidebar chat can never leak into the reading. No auto-waiting: this
- * is a snapshot, so wrap it in `expect(...).toPass()` / `expect.poll` when asserting on
- * eventual state.
- */
-export async function renderedMessages(page: Page): Promise<RenderedMessage[]> {
-  const bubbles = await page.getByTestId(PAGE_CHAT_SURFACE).getByTestId(CHAT_MESSAGE).all();
-  return Promise.all(
-    bubbles.map(async (bubble) => ({
-      role: await bubble.getAttribute('data-role'),
-      text: await bubble.innerText(),
-    })),
-  );
-}
-
-/**
- * Two "windows": two independent logged-in contexts for the SAME user, both showing the same
- * AI_CHAT pane. Independent contexts mean independent `X-Browser-Session-Id`s — the app's
- * per-tab identity — so this is the real two-window topology, not two tabs sharing state.
- * Caller owns closing both contexts.
- */
-export async function openTwoWindows(
-  browser: Browser,
-  user: SeededUser,
-  baseURL: string,
-  driveId: string,
-  pageId: string,
-): Promise<{ contexts: [BrowserContext, BrowserContext]; pages: [Page, Page] }> {
-  const first = await openChatPane(browser, user, baseURL, driveId, pageId);
-  const second = await openChatPane(browser, user, baseURL, driveId, pageId);
-  return { contexts: [first.context, second.context], pages: [first.page, second.page] };
+  return { context, page, chat: await gotoChatPage(page, user.driveId, pageId, conversationId) };
 }

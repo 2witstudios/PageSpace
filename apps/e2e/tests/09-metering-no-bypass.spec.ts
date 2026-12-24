@@ -7,7 +7,7 @@ import {
   getLedger,
   type SeededUser,
 } from '../support/db';
-import { sessionPost, mcpPost, resetMock, mockCallCount } from '../support/http';
+import { sessionPost, mcpPost, resetMock, mockCallCount, userTurn } from '../support/http';
 import { cronHeaders } from '../support/sign';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
@@ -22,7 +22,8 @@ import { pulseSummaries } from '@pagespace/db/schema/dashboard';
 
 // These are pure API tests — drop the seeded browser session so only our explicit
 // per-user auth headers are in play.
-test.use({ storageState: { cookies: [], origins: [] } });
+// The chat routes refuse a call that names no browser session.
+test.use({ storageState: { cookies: [], origins: [] }, extraHTTPHeaders: { 'X-Browser-Session-Id': 'e2e-metering-no-bypass' } });
 
 async function expectNoUsage(user: SeededUser) {
   const usage = await getLedger(user.userId, 'usage');
@@ -59,7 +60,7 @@ test.describe('metering cannot be bypassed (enforcement ON, 0 credits)', () => {
     await resetMock(request);
 
     const res = await mcpPost(request, '/api/ai/chat', mcp, {
-      messages: [{ role: 'user', content: 'hello' }],
+      messages: [userTurn('hello')],
       chatId,
     });
 
@@ -93,7 +94,7 @@ test.describe('metering cannot be bypassed (enforcement ON, 0 credits)', () => {
     const res = await mcpPost(request, '/api/v1/chat/completions', mcp, {
       messages: [{ role: 'user', content: 'hello' }],
       pageId,
-      model: 'e2e/stub-model',
+      model: `ps-agent://${pageId}`,
     });
 
     expect(res.status()).toBe(402);
@@ -106,7 +107,7 @@ test.describe('metering cannot be bypassed (enforcement ON, 0 credits)', () => {
     const conversationId = await createGlobalConversation(user.userId);
 
     const res = await sessionPost(request, `/api/ai/global/${conversationId}/messages`, user, {
-      messages: [{ role: 'user', content: 'hello' }],
+      messages: [userTurn('hello')],
     });
 
     expect(res.status()).toBe(402);

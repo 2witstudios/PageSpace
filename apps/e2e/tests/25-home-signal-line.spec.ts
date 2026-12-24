@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures/auth.fixture';
+import { imagoHomePath } from '../fixtures/imago.fixture';
 
 // Mocks /api/pulse so the Home signal line renders deterministically without
 // seeding real mentions/tasks/invites — the composition itself is covered by
@@ -58,7 +59,7 @@ test('shows the mention as the lead fact when the user has something waiting', a
   await page.route('**/api/pulse', (route) =>
     route.fulfill({ json: pulseResponse({ signals: [mentionSignal, overdueSignal] }) }),
   );
-  await page.goto('/dashboard');
+  await page.goto(imagoHomePath);
 
   await expect(page.getByText('Sarah is waiting on you in design-review')).toBeVisible();
   await expect(page.getByText('1 task overdue')).toBeVisible();
@@ -66,7 +67,7 @@ test('shows the mention as the lead fact when the user has something waiting', a
 
 test('shows the quiet state with no lead fact when nothing is waiting', async ({ page }) => {
   await page.route('**/api/pulse', (route) => route.fulfill({ json: pulseResponse({ signals: [] }) }));
-  await page.goto('/dashboard');
+  await page.goto(imagoHomePath);
 
   await expect(page.getByText(/All caught up across/)).toBeVisible();
 });
@@ -85,7 +86,7 @@ test('clicking a suggestion seeds the composer without sending it', async ({ pag
     return route.continue();
   });
 
-  await page.goto('/dashboard');
+  await page.goto(imagoHomePath);
   await page.getByRole('button', { name: 'Reply to Sarah' }).click();
 
   const textarea = page.getByTestId('chat-textarea');

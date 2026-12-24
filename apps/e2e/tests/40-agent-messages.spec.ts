@@ -4,7 +4,7 @@
  *  - Settings → Notifications → Agent messages: every control persists through the real route
  *    (a reload reads it back), and the browser's timezone is saved on app load.
  *  - A held agent-message notification is released by the REAL signed cron route, shows in the
- *    notifications list, and opening it lands on the agent's conversation scrolled to the
+ *    bell's list, and opening it lands on the agent's conversation scrolled to the
  *    message (SLP-2.1 deep link).
  *
  * Needs the web app running with the same DATABASE_URL and CRON_SECRET as this process.
@@ -15,6 +15,8 @@ import { eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { agentMessageDeliveries, userAgentMessagePreferences } from '@pagespace/db/schema/agent-messages';
 import { factories } from '@pagespace/db/test/factories';
+import { agentPagePath } from '../fixtures/chat.fixture';
+import { hydrated, imagoAccountPath, imagoPath, pathnameIs } from '../fixtures/imago.fixture';
 import { getSeedState } from '../fixtures/seed-state';
 import { cronHeaders } from '../support/sign';
 
@@ -30,7 +32,7 @@ test.describe('Agent messages', () => {
   test('settings persist, and the browser timezone is saved on app load', async ({ page }) => {
     const { userId } = getSeedState();
 
-    await page.goto('/settings/notifications');
+    await page.goto(imagoAccountPath('notifications'));
     const enabled = page.getByRole('switch', { name: 'Notify me when an agent messages me' });
     await expect(enabled).toHaveAttribute('data-state', 'checked');
 
@@ -90,12 +92,15 @@ test.describe('Agent messages', () => {
     expect(tick.status()).toBe(200);
     expect((await tick.json()).released).toBeGreaterThanOrEqual(1);
 
-    await page.goto('/notifications');
-    const row = page.getByText('E2E Check-in Agent: Brief ready');
+    // The bell lists it, and its row opens the conversation the message is in.
+    await page.goto(imagoPath(driveId, 'files'));
+    await hydrated(page);
+    await page.getByRole('button', { name: /^Notifications/ }).click();
+    const row = page.getByRole('dialog', { name: 'Notifications' }).locator('[data-notification-type="AGENT_MESSAGE"]').filter({ hasText: 'Brief ready' });
     await expect(row).toBeVisible();
-    await row.click();
+    await row.getByRole('button').first().click();
 
-    await expect(page).toHaveURL(new RegExp(`/dashboard/${driveId}/${agent.id}`));
+    await page.waitForURL(pathnameIs(agentPagePath(driveId, agent.id)));
     const message = page.locator(`[data-message-id="${reply.id}"]`);
     await expect(message).toBeVisible();
     await expect(message).toBeInViewport();
