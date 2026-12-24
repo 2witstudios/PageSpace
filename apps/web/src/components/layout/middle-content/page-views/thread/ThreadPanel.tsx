@@ -44,6 +44,7 @@ import { useThreadInboxStore } from '@/stores/useThreadInboxStore';
 import type { AttachmentMeta, FileRelation } from '@/lib/attachment-utils';
 import { useMobileKeyboard } from '@/hooks/useMobileKeyboard';
 import { cn } from '@/lib/utils';
+import { mayKeepFor } from '@/lib/auth/current-person';
 import { useDraft } from '@/hooks/useDraft';
 import { buildDraftKey } from '@/lib/draft/draft';
 import { AgentBadge } from '@/components/shared/AgentBadge';
@@ -506,6 +507,8 @@ export function ThreadPanel({
         console.error('Thread reply failed', err);
         if (activeThreadKeyRef.current !== submitThreadKey) return;
         setOptimisticReplies((prev) => prev.filter((r) => r.id !== tempId));
+        // Someone else's field now.
+        if (!mayKeepFor(currentUserId)) return;
         setDraft(content);
         setSubmitError('Failed to send reply');
       }

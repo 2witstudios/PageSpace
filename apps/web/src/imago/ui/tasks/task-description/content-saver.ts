@@ -3,6 +3,8 @@
 // flush while one is in flight waits for its answer, then sends only the
 // latest text, so an older save can never land after a newer one.
 
+import { SOMEONE_ELSE_SIGNED_IN } from '@/lib/documents/conflict-resolution';
+import type { KeptText } from '@/lib/documents/kept-text';
 import { ApiError } from '@/imago/api/errors';
 
 export type SaveResult = { readonly ok: true } | { readonly ok: false; readonly refusal: string };
@@ -14,6 +16,8 @@ export type ContentSaverOptions = {
   readonly send: (html: string) => Promise<unknown>;
   /** Told how every save ended. */
   readonly onResult: (result: SaveResult) => void;
+  /** Taken with each edit; asked as it is sent, whether it still goes out as the person who wrote it. */
+  readonly writerGuard?: () => () => boolean;
   /** How long typing must pause before a save. */
   readonly delayMs?: number;
   readonly schedule?: (run: () => void, delayMs: number) => TimerId;
@@ -21,10 +25,12 @@ export type ContentSaverOptions = {
 };
 
 export type ContentSaver = {
-  /** Records the latest content and saves it once typing pauses. */
-  readonly save: (html: string) => void;
+  /** Records the latest content and saves it once typing pauses. `mayWrite` comes with text kept from before. */
+  readonly save: (html: string, mayWrite?: () => boolean) => void;
   /** Saves the latest unsaved content now; nothing when there is none. */
   readonly flush: () => Promise<void>;
+  /** The text that may not be sent, as someone else signed in; null when there is none. */
+  readonly unsaved: () => KeptText | null;
 };
 
 /** The pause before a description is saved. */
@@ -35,11 +41,12 @@ const UNREACHABLE = 'Could not save the description';
 export const createContentSaver = ({
   send,
   onResult,
+  writerGuard = () => () => true,
   delayMs = DESCRIPTION_SAVE_DELAY_MS,
   schedule = (run, ms) => setTimeout(run, ms),
   cancel = (id) => clearTimeout(id),
 }: ContentSaverOptions): ContentSaver => {
-  let pending: string | null = null;
+  let pending: KeptText | null = null;
   let timer: TimerId | undefined;
   let inFlight: Promise<void> | null = null;
 
@@ -58,22 +65,27 @@ export const createContentSaver = ({
     // Wait out the save already out; whoever wakes first sends the latest text.
     while (inFlight !== null) await inFlight;
     if (pending === null) return;
-    const html = pending;
+    if (!pending.mayWrite()) {
+      onResult({ ok: false, refusal: SOMEONE_ELSE_SIGNED_IN });
+      return;
+    }
+    const { text } = pending;
     pending = null;
-    const saving = send1(html);
+    const saving = send1(text);
     inFlight = saving;
     await saving;
     if (inFlight === saving) inFlight = null;
   };
 
   return {
-    save: (html) => {
-      pending = html;
+    save: (html, mayWrite = writerGuard()) => {
+      pending = { text: html, mayWrite };
       cancel(timer);
       timer = schedule(() => {
         void flush();
       }, delayMs);
     },
     flush,
+    unsaved: () => pending,
   };
 };

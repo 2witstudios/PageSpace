@@ -164,6 +164,19 @@ describe('what one person had not sent yet', () => {
     expect(patches()).toEqual(['one']);
   });
 
+  it.each(['the session ended', 'no session was named yet'])('should not send a classic document save when %s and another tab signed someone else in', async (state) => {
+    const patches = () => api.fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PATCH');
+    useDocumentManagerStore.getState().upsertDocument('p3', 'stored', 'html', 1);
+    const { result } = renderHook(() => useDocument('p3'));
+    act(() => result.current.updateContent('from Ada'));
+    act(() => useAuthStore.getState().endSession());
+    if (state === 'no session was named yet') act(() => useAuthStore.setState({ user: { id: 'ada', name: 'Ada', email: null } }));
+    localStorage.setItem(LAST_USER_KEY, 'ben');
+    await act(async () => void (await result.current.forceSave()));
+    expect(patches()).toEqual([]);
+    expect(useDocumentManagerStore.getState().documents.get('p3')).toMatchObject({ content: 'from Ada', isDirty: true });
+  });
+
   it('should not leave the chosen agent and conversation in the cookies for the next person', () => {
     conversationState.setActiveAgentId('a1');
     conversationState.setActiveConversationId('c1');

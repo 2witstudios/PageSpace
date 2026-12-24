@@ -3,6 +3,9 @@ import { act } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import type { Editor } from '@tiptap/core';
+import { LAST_USER_KEY } from '@/lib/auth/clear-user-stores';
+import { SOMEONE_ELSE_SIGNED_IN } from '@/lib/documents/conflict-resolution';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { blur, click, mount, press, typeInto, unmountAll } from '../../test-support/dom';
 import { createInitialState } from '../../store/state';
@@ -719,6 +722,42 @@ describe('TaskObject: the description', () => {
       should: 'say why under the description',
       actual: detail.querySelector('[data-description-notice]')?.textContent,
       expected: 'You need edit permission',
+    });
+  });
+
+  test('closed by its writer after another tab signed someone else in', async () => {
+    useAuthStore.setState({ user: { id: 'u-1', name: 'Ada', email: null } });
+    localStorage.setItem(LAST_USER_KEY, 'u-1');
+    const { web, detail } = await openTask();
+    await settle(() => {
+      if (descriptionOf(detail)?.getAttribute('contenteditable') !== 'true') throw new Error('not editable');
+    });
+    const description = descriptionOf(detail) as HTMLElement & { editor?: Editor };
+    act(() => {
+      description.editor?.commands.setContent('<p>Hello team, from Ada</p>', { emitUpdate: true });
+    });
+    localStorage.setItem(LAST_USER_KEY, 'u-2');
+    act(() => {
+      description.dispatchEvent(new FocusEvent('blur'));
+    });
+    await settle(() => {
+      if (!detail.textContent?.includes(SOMEONE_ELSE_SIGNED_IN)) throw new Error('no notice');
+    });
+    unmountAll();
+    await act(async () => {});
+    const whileAway = web.writes().length;
+    localStorage.setItem(LAST_USER_KEY, 'u-1');
+    const again = await openTask();
+    const shown = descriptionOf(again.detail)?.textContent;
+    await settle(() => {
+      if (again.web.writes().length === 0) throw new Error('not saved');
+    });
+    localStorage.removeItem(LAST_USER_KEY);
+    assert({
+      given: 'text that could not be saved, then its writer back',
+      should: 'send nothing meanwhile, then show the text and save it',
+      actual: { whileAway, shown, saved: (again.web.writes()[0]?.body as { content: string }).content.includes('from Ada') },
+      expected: { whileAway: 0, shown: 'Hello team, from Ada', saved: true },
     });
   });
 

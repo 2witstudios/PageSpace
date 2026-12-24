@@ -11,6 +11,8 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import { collabExtensions } from '@pagespace/editor/collab-schema';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSWRConfig } from 'swr';
+import { useWriterGuard } from '@/lib/auth/writer';
+import { keepText, peekKeptText, takeKeptText } from '@/lib/documents/kept-text';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { savePageContent } from '../task-api/task-api';
 import { usePageContent, usePageEditable } from '../use-tasks/use-tasks';
@@ -26,6 +28,9 @@ function DescriptionEditor({ pageId, initial }: DescriptionEditorProps): ReactNo
   // It saves as it is typed: editable only on a definite yes.
   const editable = usePageEditable(pageId) === true;
   const [refusal, setRefusal] = useState<string | null>(null);
+  const writerGuard = useWriterGuard();
+  // Closed before with text it could not save: that is shown, and saved after all once its writer is back.
+  const [opened] = useState(() => peekKeptText(pageId)?.text ?? initial);
   const saver = useMemo(
     () =>
       createContentSaver({
@@ -33,21 +38,26 @@ function DescriptionEditor({ pageId, initial }: DescriptionEditorProps): ReactNo
           await savePageContent(client, pageId, html);
           await mutate(['imago:page-content', pageId], html, { revalidate: false });
         },
+        writerGuard,
         onResult: (result) => setRefusal(result.ok ? null : result.refusal),
       }),
-    [client, mutate, pageId],
+    [client, mutate, pageId, writerGuard],
   );
   // Leaving the task saves what was typed since the last pause.
-  useEffect(
-    () => () => {
-      void saver.flush();
-    },
-    [saver],
-  );
+  useEffect(() => {
+    const kept = takeKeptText(pageId);
+    if (kept) saver.save(kept.text, kept.mayWrite);
+    return () => {
+      void saver.flush().then(() => {
+        const unsaved = saver.unsaved();
+        if (unsaved) keepText(pageId, unsaved);
+      });
+    };
+  }, [saver, pageId]);
   const editor = useEditor(
     {
       extensions: collabExtensions(),
-      content: initial,
+      content: opened,
       editable: false,
       immediatelyRender: false,
       // The stylesheet TipTap would inject has no CSP nonce; the class carries what it needs.

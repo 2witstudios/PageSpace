@@ -79,6 +79,15 @@ describe('a page, once the session has named its person', () => {
     expect([first.reload.mock.calls.length, second.reload.mock.calls.length]).toEqual([1, 0]);
   });
 
+  it('should not ask to sign in again while it is already loading anew', async () => {
+    const page = await loadPage('ada', 'ben', <p>what Ada has open</p>);
+    page.show();
+    await page.name('ben');
+    await page.name('ben');
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Sign in again' })).toBeNull();
+  });
+
   it('should be loaded anew the next time, after one that was right', async () => {
     const first = await loadPage('ada', 'ben');
     first.show();

@@ -1,6 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createId } from '@paralleldrive/cuid2';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { toast } from 'sonner';
+import { useWriterGuard } from '@/lib/auth/writer';
+import { SOMEONE_ELSE_SIGNED_IN } from '@/lib/documents/conflict-resolution';
+import { keepText, takeKeptText } from '@/lib/documents/kept-text';
 import { useEditingStore } from '@/stores/useEditingStore';
 
 export interface UsePageContentOptions {
@@ -34,11 +38,24 @@ export const usePageContent = ({
   const [isSaving, setIsSaving] = useState(false);
 
   const pendingContentRef = useRef<string | null>(null);
+  /** Whether what is pending still goes out as the person who wrote it. */
+  const mayWriteRef = useRef<() => boolean>(() => true);
+  const writerGuard = useWriterGuard();
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [sessionId] = useState(() => createId());
 
   useEffect(() => {
     if (!pageId || !enabled) return;
+
+    // Closed before with text it could not save: that is shown, and saved on the next blur or edit.
+    const kept = takeKeptText(pageId);
+    if (kept) {
+      seededRef.current = false;
+      pendingContentRef.current = kept.text;
+      mayWriteRef.current = kept.mayWrite;
+      setContent(kept.text);
+      return;
+    }
 
     // Skip the initial fetch when caller seeded content; fetch on subsequent
     // pageId changes as normal (seededRef flips to false after first skip).
@@ -74,7 +91,13 @@ export const usePageContent = ({
     return () => {
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
       const pending = pendingContentRef.current;
-      if (isDirty(pending) && pageId) {
+      pendingContentRef.current = null;
+      if (pending !== null && pageId) {
+        if (!mayWriteRef.current()) {
+          keepText(pageId, { text: pending, mayWrite: mayWriteRef.current });
+          toast.error(SOMEONE_ELSE_SIGNED_IN, { id: `not-saved-${pageId}` });
+          return;
+        }
         useEditingStore.getState().startEditing(sessionId, 'document', { pageId });
         fetchWithAuth(`/api/pages/${pageId}`, {
           method: 'PATCH',
@@ -92,6 +115,10 @@ export const usePageContent = ({
   const performSave = useCallback(
     async (contentToSave: string) => {
       if (!pageId) return;
+      if (!mayWriteRef.current()) {
+        toast.error(SOMEONE_ELSE_SIGNED_IN, { id: `not-saved-${pageId}` });
+        return;
+      }
       setIsSaving(true);
       useEditingStore.getState().startEditing(sessionId, 'document', { pageId });
       try {
@@ -118,6 +145,7 @@ export const usePageContent = ({
     (html: string) => {
       if (!pageId) return;
       pendingContentRef.current = html;
+      mayWriteRef.current = writerGuard();
       setContent(html);
 
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
@@ -126,7 +154,7 @@ export const usePageContent = ({
         if (pending !== null) performSave(pending).catch(() => {});
       }, debounceMs);
     },
-    [pageId, debounceMs, performSave]
+    [pageId, debounceMs, performSave, writerGuard]
   );
 
   const forceSave = useCallback(async () => {
