@@ -252,7 +252,7 @@ export const channelTools = {
           senderType: senderIdentity.senderType,
           messagePreview: content.trim(),
           message: `Successfully sent message to channel "${channel.title}"`,
-          summary: `Posted to #${channel.title} as ${senderIdentity.senderName} (${senderIdentity.senderType === 'global_assistant' ? 'global assistant' : 'agent'})`,
+          summary: `Posted to #${channel.title} as ${senderIdentity.senderName} (${senderIdentity.senderType === 'global_assistant' ? 'Imago' : 'agent'})`,
         };
       } catch (error) {
         channelLogger.error('Failed to send channel message', error instanceof Error ? error : undefined, {

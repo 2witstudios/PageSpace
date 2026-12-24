@@ -1,1 +1,1 @@
-- The assistant is now called Imago everywhere in PageSpace. The Console's new session list, pane picker, agent menu and past conversations, along with settings, channels and notifications, no longer say "Global Assistant". Each list offers Imago once.
+- The Console now calls your assistant Imago instead of "Global Assistant": in the new session list, pane picker, agent menu, sidebar and past conversations. Settings, channels and notifications do too. Each list offers Imago once. Sessions already named "Global Assistant" keep their name.

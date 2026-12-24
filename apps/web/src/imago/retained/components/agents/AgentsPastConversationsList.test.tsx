@@ -305,7 +305,7 @@ describe('AgentsPastConversationsList', () => {
     expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
   });
 
-  test('a Imago row no session can hold opens in Imago’s chat', async () => {
+  test('an Imago row no session can hold opens in Imago’s chat', async () => {
     // 409 with no session named: it sits in a session of a drive the viewer has left.
     mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
     mockPost.mockRejectedValue(new ApiRequestError('That conversation already belongs to a session', 409));
@@ -331,7 +331,7 @@ describe('AgentsPastConversationsList', () => {
     expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
   });
 
-  test('a Imago row opens on the thread, with the drawer closed, over the chat already there', async () => {
+  test('an Imago row opens on the thread, with the drawer closed, over the chat already there', async () => {
     dispatch(transactions.toggleChatHistory, undefined);
     dispatch(transactions.openPhoneDrawer, undefined);
     expect(getUiState().resources).toMatchObject({ chatView: 'history', phoneDrawerOpen: true });
