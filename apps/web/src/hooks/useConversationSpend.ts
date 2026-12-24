@@ -11,6 +11,8 @@ export interface ConversationSpend {
   conversationId: string;
   driveId: string | null;
   chosenWalletId: string | null;
+  /** False where someone else's conversation is shared with this person: they spend their own sources, but store no choice. */
+  canChoose?: boolean;
   options: SurfaceChoice[];
   resolved: SurfaceDecision;
 }
@@ -122,7 +124,9 @@ export function useConversationSpend(conversationId: string | null, options: { d
     await Promise.all([mutate(), previewDriveId ? refreshPreview() : undefined]);
   }, [key, mutate, previewDriveId, refreshPreview]);
 
-  return { spend, isPending, isMissingDraft, error: lookupError, isLoading, choose, refresh };
+  const canChoose = spend?.canChoose !== false;
+
+  return { spend, canChoose, isPending, isMissingDraft, error: lookupError, isLoading, choose, refresh };
 }
 
 /** `GET /api/wallets/drives/[driveId]` (Spec SPEND-2): a drive's options and what a new conversation there would spend. */

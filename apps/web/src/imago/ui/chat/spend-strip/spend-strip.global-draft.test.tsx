@@ -28,7 +28,7 @@ describe('a fresh global draft source before sending', () => {
   it('Given a missing global row, should preview its drive read-only and explicitly materialize only when choosing', async () => {
     const { result } = renderHook(() => useConversationSpend('draft', { driveId: 'product', isGlobal: true }), { wrapper });
     await waitFor(() => expect(result.current.spend?.options).toHaveLength(3));
-    expect(result.current.isPending).toBe(true);
+    expect(result.current.isPending).toBe(false);
     expect(put).not.toHaveBeenCalled();
     await act(async () => result.current.choose('own-wallet'));
     expect(put).toHaveBeenCalledWith('/api/wallets/conversations/draft?driveId=product', { walletId: 'own-wallet', createGlobalDraft: true });

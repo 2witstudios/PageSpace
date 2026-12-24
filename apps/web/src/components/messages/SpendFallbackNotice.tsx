@@ -18,7 +18,7 @@ import { useSpendSurface } from '@/components/wallets/SpendSurface';
 export function SpendFallbackNotice({ data }: { data: unknown }) {
   const surface = useSpendSurface();
   const [open, setOpen] = useState(false);
-  const { spend, choose } = useConversationSpend(surface?.conversationId ?? null, {
+  const { spend, canChoose, choose } = useConversationSpend(surface?.conversationId ?? null, {
     driveId: surface?.driveId ?? null,
     isGlobal: surface?.isGlobal ?? false,
   });
@@ -35,7 +35,7 @@ export function SpendFallbackNotice({ data }: { data: unknown }) {
     >
       <ArrowRight size={12} aria-hidden="true" className="shrink-0" />
       <span>{text}</span>
-      {spend && spend.options.length > 1 && (
+      {spend && canChoose && spend.options.length > 1 && (
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
             <button type="button" className="ml-1 font-medium text-primary hover:underline">

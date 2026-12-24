@@ -58,6 +58,8 @@ export interface RefusalCopyInput {
   cap?: { window: CapWindow | null; capCents: number | null };
   /** Whether the card offers other sources to send from. */
   hasOptions: boolean;
+  /** False in someone else's shared conversation, where this person can store no choice. */
+  canChoose?: boolean;
   now: Date;
 }
 
@@ -102,10 +104,15 @@ function capCopy(input: RefusalCopyInput): RefusalCopy {
 }
 
 const REFUSAL_COPY: Record<RefusalReason, (input: RefusalCopyInput) => RefusalCopy> = {
-  no_source_chosen: () => ({
-    title: 'Choose what to spend from',
-    body: `This drive has more than one source and none is chosen for this conversation. ${NOTHING_CHARGED}`,
-  }),
+  no_source_chosen: ({ canChoose = true }) => canChoose
+    ? {
+        title: 'Choose what to spend from',
+        body: `This drive has more than one source and none is chosen for this conversation. ${NOTHING_CHARGED}`,
+      }
+    : {
+        title: 'No source is set for your messages here',
+        body: `Only the person who started this conversation can choose its source. You can set your default in your wallet settings. ${NOTHING_CHARGED}`,
+      },
   source_empty: ({ source, now }) => ({
     title: `${nameOf(source)} is empty for ${monthName(now)}`,
     body: `This month's credits on ${nameOf(source)} have been spent. ${NOTHING_CHARGED} ${whoControls(source)}`,

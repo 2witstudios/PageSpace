@@ -130,6 +130,18 @@ describe('composerStripModel: the strip before the first message', () => {
     expect(composerStripModel({ options: [product, own], resolved: refused, hasMessages: false }))
       .toEqual({ label: null, detail: 'Choose what this conversation spends from', tone: 'refused' });
   });
+
+  it('SPEND-3 (partial) a person who can store no choice here is told what is wrong, and not asked to choose', () => {
+    const refuse = (source: SurfaceChoice['source'] | null, reason: string): SurfaceDecision => ({ kind: 'refuse', source, reason, options: [] });
+    const strip = (resolved: SurfaceDecision) => composerStripModel({ options: [product, own], resolved, hasMessages: false, canChoose: false });
+    expect(strip(refuse('drive_wallet', 'source_paused'))).toEqual({ label: 'Product wallet', detail: 'paused', tone: 'refused' });
+    expect(strip(refuse(null, 'no_source_chosen'))).toEqual({ label: null, detail: 'No source is set for your messages here · set your default in your wallet settings', tone: 'refused' });
+    expect(strip(refuse('drive_wallet', 'source_unavailable'))).toEqual({ label: null, detail: 'Your sources cannot pay for this conversation right now', tone: 'refused' });
+    const chip = (resolved: SurfaceDecision) => spendChipModel({ options: [product, own], resolved, canChoose: false })?.text;
+    expect([chip(refuse(null, 'no_source_chosen')), chip(refuse('drive_wallet', 'source_unavailable')), chip(spends(product))]).toEqual(['Not set', 'Unavailable', spendChipModel({ options: [product, own], resolved: spends(product) })?.text]);
+    // They never chose the source, so it stays named once there are messages.
+    expect(composerStripModel({ options: [product, own], resolved: spends(product), hasMessages: true, canChoose: false })?.label).toBe('Product wallet');
+  });
 });
 
 describe('spendFallbackCopy: the fallback notice', () => {
