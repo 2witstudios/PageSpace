@@ -4,9 +4,9 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useDocumentManagerStore } from '@/imago/retained/stores/useDocumentManagerStore';
+import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
 }));
 
@@ -19,7 +19,7 @@ vi.mock('@/imago/retained/hooks/useSocket', () => ({
 }));
 
 import { PageSetupButton } from '../PageSetupButton';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 
 const pageId = 'page-123';

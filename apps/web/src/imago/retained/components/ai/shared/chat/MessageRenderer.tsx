@@ -1,15 +1,15 @@
 import React from 'react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { RotateCw } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { ToolCallRenderer, ToolRunGroup } from './tool-calls';
 
 import { MessageTextBlock } from './MessageTextBlock';
 import { isOwnMessage } from './message-author';
 import { wholeMessageText } from './message-actions';
-import { DeleteMessageDialog } from './DeleteMessageDialog';
-import { TodoListMessage } from './TodoListMessage';
-import { ErrorBoundary } from '@/imago/retained/components/ai/shared/ErrorBoundary';
+import { DeleteMessageDialog } from '@/components/ai/shared/chat/DeleteMessageDialog';
+import { TodoListMessage } from '@/components/ai/shared/chat/TodoListMessage';
+import { ErrorBoundary } from '@/components/ai/shared/ErrorBoundary';
 import { useMessageRendererState } from './useMessageRendererState';
 import type { ConversationMessage } from './message-types';
 import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecutionPart, isSpendFallbackPart, isTurnErrorPart, isToolRunGroupPart } from './message-types';

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { UserPlus } from 'lucide-react';
 import { MemberRow } from './MemberRow';
 import { AgentMemberRow, type AgentMember } from './AgentMemberRow';
@@ -13,11 +13,11 @@ import { DriveShareLinkSection } from './DriveShareLinkSection';
 import type { PendingInvite } from './PendingInviteRow';
 import { toast } from 'sonner';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
-import { del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { del, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
-import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/imago/retained/hooks/useOrgLapsed';
+import { useDriveStore } from '@/hooks/useDrive';
+import { useMyOrganizations } from '@/hooks/useMyOrganizations';
+import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/hooks/useOrgLapsed';
 import { MemberSourceLegend, PageLinkGuestsSection, type PageLinkGuest } from './PageLinkGuestsSection';
 import { partitionMembers } from '@/imago/ui/tools/members/members-roster';
 

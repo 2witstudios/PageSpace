@@ -876,7 +876,7 @@ describe('getUserAccessiblePagesInDrive', () => {
 
   it('returns non-private pages plus explicit pages for drive member', async () => {
     const nonPrivatePageIds = [{ id: 'non-private-page' }];
-    const permPages = [{ pageId: 'page-with-perm' }];
+    const permPages = [{ pageId: 'page-with-perm', canView: true }];
     vi.mocked(db.select)
       // drive lookup (not owner)
       .mockReturnValueOnce({
@@ -909,7 +909,7 @@ describe('getUserAccessiblePagesInDrive', () => {
   });
 
   it('returns only explicit pages for non-member without drive membership', async () => {
-    const permPages = [{ pageId: 'page-with-perm' }];
+    const permPages = [{ pageId: 'page-with-perm', canView: true }];
     vi.mocked(db.select)
       // drive lookup (not owner)
       .mockReturnValueOnce({

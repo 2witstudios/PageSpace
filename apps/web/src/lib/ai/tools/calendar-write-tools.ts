@@ -12,11 +12,12 @@ import {
   upsertCalendarTriggerWorkflowInTx,
   validateCalendarAgentTrigger,
 } from '@/lib/workflows/calendar-trigger-helpers';
-import { agentTriggerBaseSchema } from '@/lib/workflows/agent-trigger-shared';
+import { AgentTriggerInputError, agentTriggerBaseSchema } from '@/lib/workflows/agent-trigger-shared';
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { getAllMemberUserIdsForEvent, shareEventWithDrive, unshareEventFromDrive } from '@pagespace/lib/services/calendar-event-drive-service';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import type { ToolExecutionContext } from '../core/types';
 import { driveDeniedByAppToken, isMcpScoped, toolActor } from './actor-permissions';
@@ -415,7 +416,7 @@ export const calendarWriteTools = {
           title,
         });
         throw new Error(
-          `Failed to create calendar event: ${error instanceof Error ? error.message : String(error)}`
+          `Failed to create calendar event: ${errorLogFields(error).error}`
         );
       }
     },
@@ -544,10 +545,8 @@ export const calendarWriteTools = {
               agentTrigger,
             });
           } catch (err) {
-            return {
-              success: false,
-              error: err instanceof Error ? err.message : 'Invalid agent trigger',
-            };
+            if (!(err instanceof AgentTriggerInputError)) throw err;
+            return { success: false, error: err.message };
           }
         }
 
@@ -676,7 +675,7 @@ export const calendarWriteTools = {
           eventId: maskIdentifier(eventId),
         });
         throw new Error(
-          `Failed to update calendar event: ${error instanceof Error ? error.message : String(error)}`
+          `Failed to update calendar event: ${errorLogFields(error).error}`
         );
       }
     },
@@ -810,7 +809,7 @@ export const calendarWriteTools = {
           eventId: maskIdentifier(eventId),
         });
         throw new Error(
-          `Failed to delete calendar event: ${error instanceof Error ? error.message : String(error)}`
+          `Failed to delete calendar event: ${errorLogFields(error).error}`
         );
       }
     },
@@ -915,7 +914,7 @@ export const calendarWriteTools = {
           userId: maskIdentifier(userId),
           eventId: maskIdentifier(eventId),
         });
-        throw new Error(`Failed to update RSVP: ${error instanceof Error ? error.message : String(error)}`);
+        throw new Error(`Failed to update RSVP: ${errorLogFields(error).error}`);
       }
     },
   }),
@@ -1070,7 +1069,7 @@ export const calendarWriteTools = {
           eventId: maskIdentifier(eventId),
         });
         throw new Error(
-          `Failed to invite attendees: ${error instanceof Error ? error.message : String(error)}`
+          `Failed to invite attendees: ${errorLogFields(error).error}`
         );
       }
     },
@@ -1184,7 +1183,7 @@ export const calendarWriteTools = {
           targetUserId: maskIdentifier(removeUserId),
         });
         throw new Error(
-          `Failed to remove attendee: ${error instanceof Error ? error.message : String(error)}`
+          `Failed to remove attendee: ${errorLogFields(error).error}`
         );
       }
     },

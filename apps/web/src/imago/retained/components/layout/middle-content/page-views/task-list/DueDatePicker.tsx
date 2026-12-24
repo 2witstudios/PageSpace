@@ -6,11 +6,11 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '@/imago/retained/components/ui/popover';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Calendar } from '@/imago/retained/components/ui/calendar';
+} from '@/components/ui/popover';
+import { Button } from '@/components/ui/button';
+import { Calendar } from '@/components/ui/calendar';
 import { Calendar as CalendarIcon, X } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 
 interface DueDatePickerProps {
   currentDate: string | null;

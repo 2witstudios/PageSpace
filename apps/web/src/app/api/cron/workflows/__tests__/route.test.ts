@@ -89,6 +89,7 @@ import { executeWorkflow } from '@/lib/workflows/workflow-executor';
 import { getNextRunDate } from '@/lib/workflows/cron-utils';
 import { isNull } from '@pagespace/db/operators';
 import { workflows } from '@pagespace/db/schema/workflows';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 
 // ============================================================================
 // Fixtures
@@ -345,7 +346,7 @@ describe('POST /api/cron/workflows', () => {
 
   it('should handle thrown exceptions during execution', async () => {
     mockSelectWhere.mockResolvedValue([MOCK_WORKFLOW]);
-    vi.mocked(executeWorkflow).mockRejectedValue(new Error('Network error'));
+    vi.mocked(executeWorkflow).mockRejectedValue(new Error('Network error\nparams: bound-secret'));
     vi.mocked(getNextRunDate).mockReturnValue(new Date('2025-01-02T09:00:00Z'));
 
     const request = new Request('https://example.com/api/cron/workflows', { method: 'POST' });
@@ -356,6 +357,21 @@ describe('POST /api/cron/workflows', () => {
     expect(body.executed).toBe(0);
     expect(body.errors).toBeDefined();
     expect(body.errors[0]).toContain('Network error');
+    const logged = JSON.stringify(vi.mocked(loggers.api.error).mock.calls);
+    expect(logged).toContain('Network error');
+    expect(logged + JSON.stringify(body)).not.toContain('bound-secret');
+  });
+
+  it('keeps the values of a failed schedule update out of the log', async () => {
+    mockSelectWhere.mockResolvedValue([MOCK_WORKFLOW]);
+    vi.mocked(executeWorkflow).mockRejectedValue(new Error('Network error'));
+    vi.mocked(getNextRunDate).mockImplementationOnce(() => { throw new Error('Failed query: update 1\nparams: bound-secret'); });
+
+    await POST(new Request('https://example.com/api/cron/workflows', { method: 'POST' }));
+
+    const logged = JSON.stringify(vi.mocked(loggers.api.error).mock.calls);
+    expect(logged).toContain('Failed query: update 1');
+    expect(logged).not.toContain('bound-secret');
   });
 
   describe('credit gate', () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { creditDeniedError, runSkipReason, automationRunState } from '../automation-run-record';
+import { creditDeniedError, runDeniedReason, runSkipReason, automationRunState } from '../automation-run-record';
 
 describe('the run record of a refused automation', () => {
   it('SPEND-6 (partial) the denied-run text reads back to the gate reason it was written from', () => {
@@ -19,6 +19,22 @@ describe('the run record of a refused automation', () => {
   });
 });
 
+describe('runDeniedReason: a run the gate refused without naming a source', () => {
+  it('SPEND-6 (partial) a denial with no refusal reads back to its gate reason', () => {
+    for (const reason of ['out_of_credits', 'daily_cap_exceeded', 'too_many_in_flight', 'needs_init', 'requires_funding'] as const) {
+      expect(runDeniedReason(creditDeniedError(reason))).toBe(reason);
+    }
+  });
+
+  it('SPEND-6 (partial) a named refusal, an unknown reason or any other error is not one', () => {
+    expect(runDeniedReason('AI credit gate denied: source_refused (drive_wallet_empty)')).toBeNull();
+    expect(runDeniedReason('AI credit gate denied: ok')).toBeNull();
+    expect(runDeniedReason('AI credit gate denied: toString')).toBeNull();
+    expect(runDeniedReason('Model timed out')).toBeNull();
+    expect(runDeniedReason(null)).toBeNull();
+  });
+});
+
 describe('automationRunState: what a workflow or trigger row shows', () => {
   it('SPEND-6 (partial) an automation whose creator left the org is disabled and flagged owner-left, whatever its last run said (D-OW-36)', () => {
     expect(automationRunState({ ownerLeftAt: '2026-09-30T00:00:00Z', lastRunStatus: 'success', lastRunError: null })).toEqual({ kind: 'owner_left' });
@@ -29,6 +45,11 @@ describe('automationRunState: what a workflow or trigger row shows', () => {
       .toEqual({ kind: 'skipped', reason: 'creator_departed' });
     expect(automationRunState({ ownerLeftAt: null, lastRunStatus: 'error', lastRunError: 'AI credit gate denied: source_refused (source_cap_reached)' }))
       .toEqual({ kind: 'skipped', reason: 'source_cap_reached' });
+  });
+
+  it('SPEND-6 (partial) a run refused without a named source shows as skipped too', () => {
+    expect(automationRunState({ ownerLeftAt: null, lastRunStatus: 'cancelled', lastRunError: 'AI credit gate denied: out_of_credits' }))
+      .toEqual({ kind: 'skipped', reason: 'out_of_credits' });
   });
 
   it('SPEND-6 (partial) any other run is its plain status', () => {

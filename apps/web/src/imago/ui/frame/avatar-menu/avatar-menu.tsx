@@ -12,38 +12,7 @@ import { useDisclosure } from '../disclosure/use-disclosure';
 import { useVerifyEmail } from '../banners/verify-email-banner';
 import { creditsCardOf } from './avatar-menu-model';
 import { renderAvatarMenu } from './avatar-menu.render';
-
-/** apps/web's profile route (apps/web/src/app/api/auth/me/route.ts). */
-export const ME = '/api/auth/me';
-
-export type Profile = {
-  readonly name: string | null;
-  readonly email: string | null;
-  readonly image: string | null;
-  /** null until the profile loads, or when the route did not say. */
-  readonly emailVerified: boolean | null;
-};
-
-/**
- * The name, email, picture and verification state from /api/auth/me. The route already drops
- * external pictures; anything but a same-origin path is dropped here too, so the avatar never
- * loads from another origin.
- */
-export const profileFrom = (body: unknown): Profile => {
-  if (typeof body !== 'object' || body === null) return { name: null, email: null, image: null, emailVerified: null };
-  const { name, email, image, emailVerified } = body as {
-    readonly name?: unknown;
-    readonly email?: unknown;
-    readonly image?: unknown;
-    readonly emailVerified?: unknown;
-  };
-  return {
-    name: typeof name === 'string' && name.trim() !== '' ? name : null,
-    email: typeof email === 'string' && email.trim() !== '' ? email : null,
-    image: typeof image === 'string' && image.startsWith('/') && !image.startsWith('//') ? image : null,
-    emailVerified: typeof emailVerified === 'boolean' ? emailVerified : null,
-  };
-};
+import { ME, profileFrom } from './profile';
 
 /**
  * The avatar menu, bound to the viewer's profile, the credit balance, the page's theme, the
@@ -82,10 +51,11 @@ export function AvatarMenu({ active = false, drawer = false }: { readonly active
         onSignOut,
         signingOut,
         credits: creditsCardOf(balance),
-        canBuyCredits: showPurchases,
-        stripeBilling: showBilling,
+        // An AI agent cannot pay, claimed or not: the server refuses its purchases.
+        canBuyCredits: showPurchases && profile.agent === null,
+        stripeBilling: showBilling && profile.agent === null,
         onFeedback: () => setFeedbackOpen(true),
-        verifyEmail: profile.emailVerified === false ? { onVerify: () => { setOpen(false); void resend(); } } : null,
+        verifyEmail: profile.mustVerifyEmail ? { onVerify: () => { setOpen(false); void resend(); } } : null,
         detailsRef: ref,
         active,
         drawer,

@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTabsStore, selectActiveTab } from '@/stores/useTabsStore';
 import { toHref } from '@/lib/tabs/tab-navigation';
+import { onPersonChange } from '@/lib/auth/session-end';
 
 /**
  * Syncs URL navigation with the browser-style tabs store.
@@ -132,4 +133,14 @@ export function useTabSync() {
     currentState.navigateInActiveTab(pathname, search);
     lastSyncedHref.current = href;
   }, [pathname, search, rehydrated, router, setDesktopRestoreAttempted]);
+
+  // The store empties its tabs then, and the address has not changed: open its tab again.
+  useEffect(
+    () =>
+      onPersonChange(() => {
+        const { tabs, createTab } = useTabsStore.getState();
+        if (tabs.length === 0) createTab({ path: pathname, search });
+      }),
+    [pathname, search],
+  );
 }

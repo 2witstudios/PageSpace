@@ -10,14 +10,14 @@ import {
   FileText,
   Zap,
 } from 'lucide-react';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { usePageContent } from '@/imago/retained/hooks/usePageContent';
+import { Skeleton } from '@/components/ui/skeleton';
+import { usePageContent } from '@/hooks/usePageContent';
 
 const RichEditor = dynamic(() => import('@/imago/retained/components/editors/RichEditor'), { ssr: false });
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Sheet,
   SheetContent,
@@ -31,8 +31,8 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/imago/retained/components/ui/select';
-import { cn } from '@/imago/retained/lib/utils';
+} from '@/components/ui/select';
+import { cn } from '@/lib/utils';
 import { MultiAssigneeSelect } from '@/imago/retained/components/layout/middle-content/page-views/task-list/MultiAssigneeSelect';
 import { DueDatePicker } from '@/imago/retained/components/layout/middle-content/page-views/task-list/DueDatePicker';
 import { TaskAgentTriggersDialog } from '@/imago/retained/components/layout/middle-content/page-views/task-list/TaskAgentTriggersDialog';
@@ -42,10 +42,10 @@ import {
   getStatusOrder,
   type TaskPriority,
   type TaskStatusConfig,
-} from '@/imago/retained/components/layout/middle-content/page-views/task-list/task-list-types';
+} from '@/components/layout/middle-content/page-views/task-list/task-list-types';
 import { usePermissions } from '@/imago/retained/hooks/usePermissions';
-import type { Task } from './types';
-import { getStatusDisplay } from './task-helpers';
+import type { Task } from '@/components/tasks/types';
+import { getStatusDisplay } from '@/components/tasks/task-helpers';
 
 export interface TaskDetailSheetProps {
   task: Task | null;

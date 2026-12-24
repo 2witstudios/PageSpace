@@ -3,14 +3,14 @@
 import { useEffect } from 'react';
 import { usePathname } from '@/imago/retained-adapters/navigation';
 
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { useVoiceBinding } from '@/imago/retained/hooks/voice/useVoiceBinding';
-import { useVoiceRebindStore } from '@/imago/retained/stores/useVoiceRebindStore';
-import { useVoiceSession, useVoiceSessionControls } from '@/imago/retained/contexts/VoiceSessionContext';
-import { resolveLocationContext } from '@/imago/retained/lib/ai/shared/resolveLocationContext';
-import { toVoiceLocationContext } from '@/imago/retained/lib/ai/realtime/voice-location';
-import { rebindAction } from '@/imago/retained/lib/ai/realtime/voice-rebind';
-import { describeCall, isCallLive } from '@/imago/retained/lib/ai/realtime/call-chrome';
+import { useVoiceRebindStore } from '@/stores/useVoiceRebindStore';
+import { useVoiceSession, useVoiceSessionControls } from '@/contexts/VoiceSessionContext';
+import { resolveLocationContext } from '@/lib/ai/shared/resolveLocationContext';
+import { toVoiceLocationContext } from '@/lib/ai/realtime/voice-location';
+import { rebindAction } from '@/lib/ai/realtime/voice-rebind';
+import { describeCall, isCallLive } from '@/lib/ai/realtime/call-chrome';
 
 /**
  * The two things that must happen to a live call while nobody is looking at it.

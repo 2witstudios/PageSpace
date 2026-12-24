@@ -3,19 +3,19 @@
 import React, { forwardRef, useRef, useImperativeHandle, useEffect, useCallback } from 'react';
 import { AtSign, Lock } from 'lucide-react';
 import type { UIMessage } from 'ai';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { ChatTextarea, type ChatTextareaRef } from './ChatTextarea';
 import { InputActions } from './InputActions';
-import { AttachButton } from './AttachButton';
-import { AttachmentPreviewStrip } from './AttachmentPreviewStrip';
-import { QueueTray } from './QueueTray';
+import { AttachButton } from '@/components/ai/chat/input/AttachButton';
+import { AttachmentPreviewStrip } from '@/components/ai/chat/input/AttachmentPreviewStrip';
+import { QueueTray } from '@/components/ai/chat/input/QueueTray';
 import { InputFooter } from '@/imago/retained/components/ui/floating-input';
-import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
-import { isImageGenerationAllowed } from '@/imago/retained/lib/ai/core/image-gen-access';
-import { useSpeechRecognition } from '@/imago/retained/hooks/useSpeechRecognition';
+import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
+import { isImageGenerationAllowed } from '@/lib/ai/core/image-gen-access';
+import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
 import { useMobileKeyboard } from '@/imago/retained/hooks/useMobileKeyboard';
-import type { ImageAttachment } from '@/imago/retained/lib/ai/shared/hooks/useImageAttachments';
-import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
+import type { ImageAttachment } from '@/lib/ai/shared/hooks/useImageAttachments';
+import { AgentBadge } from '@/components/shared/AgentBadge';
 
 /**
  * Two ESC presses inside this window are a STRONGER interrupt (issue #2676):

@@ -5,7 +5,9 @@ import { pages } from '@pagespace/db/schema/core'
 import { taskLists, taskItems, taskStatusConfigs, taskAssignees } from '@pagespace/db/schema/tasks';
 import type { ToolExecutionContext } from '../core/types';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
-import { canActorEditPage } from './actor-permissions';
+import { canActorEditPage, canActorViewPage, viewableByActor } from './actor-permissions';
+import type { ReadViewablePages } from '@/lib/auth/viewable-pages';
+import { resolveVisibleSlot } from '@/lib/tasks/visible-slot';
 import {
   seedInheritedTaskStatusConfigs,
   resolveSeedStatus,
@@ -19,6 +21,7 @@ import { applyPageMutation, PageRevisionMismatchError } from '@/services/api/pag
 import { reorderTaskListChildPages } from '@/services/api/task-reorder-service';
 import { compareByPagePosition, computeTaskMovePosition } from '@/services/api/task-ordering';
 import { computeReorderPlan } from '@pagespace/lib/services/reorder';
+import { hideAgentTitles } from '@/lib/tasks/hide-agent-titles';
 import { decryptTaskUserRelations } from '@/lib/tasks/decrypt-task-relations';
 import { isStartAfterDue, parseTaskDateInput, START_AFTER_DUE_ERROR } from '@/lib/tasks/task-dates';
 import { modelContextName } from '../core/model-context-name';
@@ -129,6 +132,10 @@ export async function resolveTaskForUpdate(
     if (!hasAccess) {
       throw new Error('You do not have permission to update tasks on this page');
     }
+    // Editing the list does not open its tasks: each is a page of its own
+    if (!(await canActorViewPage(context, existingTask.pageId))) {
+      throw new Error('Task not found');
+    }
   } else if (taskList.userId !== userId) {
     throw new Error('You do not have permission to update this task');
   }
@@ -183,7 +190,8 @@ export async function syncTaskAssignees(
   }
 }
 
-export async function fetchEnrichedTasks(parentPageId: string) {
+/** The tasks in a list whose pages the reader can open. */
+export async function fetchEnrichedTasks(parentPageId: string, readViewable: ReadViewablePages) {
   // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
   const tasks = await db.query.taskItems.findMany({
     where: inArray(taskItems.pageId, db.select({ id: pages.id }).from(pages).where(and(
@@ -206,7 +214,9 @@ export async function fetchEnrichedTasks(parentPageId: string) {
   // Ordered in JS, not SQL: the ordering rail is pages.position on the joined page,
   // and a relational findMany cannot order by a joined table's column. Same order the
   // GET tasks route serves, so AI tools and the UI never disagree (#2143).
-  const decrypted = await decryptTaskUserRelations(tasks);
+  const viewable = await readViewable(tasks.flatMap((task) => (task.pageId ? [task.pageId] : [])));
+  const visible = tasks.filter((task) => task.pageId && viewable.has(task.pageId));
+  const decrypted = await hideAgentTitles(await decryptTaskUserRelations(visible), readViewable);
   return decrypted.sort((a, b) => compareByPagePosition(a, b));
 }
 
@@ -251,21 +261,20 @@ export function serializeTaskItem(t: EnrichedTaskItem) {
 /**
  * Emit the `task_updated` event so collaborators and other clients see field
  * edits and reorders. Shared by update_task and reorder_task so both surfaces
- * broadcast the same payload shape.
+ * broadcast the same payload shape. Names nothing: the list's room can hold
+ * people who cannot open the task, and clients refetch.
  */
 export async function broadcastTaskUpdated(params: {
   taskId: string;
   userId: string;
   taskListPageId: string | null;
-  title: string;
-  note?: string;
 }): Promise<void> {
   await broadcastTaskEvent({
     type: 'task_updated',
     taskId: params.taskId,
     userId: params.userId,
     pageId: params.taskListPageId || undefined,
-    data: { title: params.title, note: params.note },
+    data: { id: params.taskId },
   });
 }
 
@@ -294,10 +303,11 @@ type TaskResponseTask = Pick<
 
 /**
  * Build the shared create/update/reorder response: the acted-on task, the
- * refreshed task list (with driveId), and every task in the list. Callers pass
+ * refreshed task list (with driveId), and every task in it the actor can open. Callers pass
  * the parent TASK_LIST page id used to scope the list query.
  */
 export async function buildTaskListResponse(params: {
+  context: ToolExecutionContext;
   action: 'created' | 'updated';
   parentPageId: string;
   taskListId: string;
@@ -305,10 +315,10 @@ export async function buildTaskListResponse(params: {
   resultTitle: string;
   message: string;
 }) {
-  const { action, parentPageId, taskListId, resultTask, resultTitle, message } = params;
+  const { context, action, parentPageId, taskListId, resultTask, resultTitle, message } = params;
 
   // Get all tasks for response with assignee relations
-  const allTasks = await fetchEnrichedTasks(parentPageId);
+  const allTasks = await fetchEnrichedTasks(parentPageId, viewableByActor(context));
 
   // Refresh task list with page info for driveId
   const refreshedTaskList = await db.query.taskLists.findFirst({
@@ -461,8 +471,10 @@ export async function createTask(
     const taskListPeers = await db
       .select({ id: pages.id, position: pages.position })
       .from(pages)
-      .where(and(eq(pages.parentId, pageId), eq(pages.type, 'TASK_LIST'), eq(pages.isTrashed, false)));
-    const plan = computeTaskMovePosition({ peers: taskListPeers, movedId: newTaskPageId, targetIndex: position });
+      .where(and(eq(pages.parentId, pageId), eq(pages.type, 'TASK_LIST'), eq(pages.isTrashed, false)))
+      .orderBy(asc(pages.position), asc(pages.id));
+    const { targetIndex } = await resolveVisibleSlot(taskListPeers.map(p => p.id), newTaskPageId, position, viewableByActor(context));
+    const plan = computeTaskMovePosition({ peers: taskListPeers, movedId: newTaskPageId, targetIndex });
     if (plan.kind === 'single') {
       initialPagePosition = plan.position;
     } else {
@@ -612,7 +624,7 @@ export async function createTask(
       taskListId: taskList.id,
       userId,
       pageId,
-      data: { title: resultTitle, priority: resultTask.priority, pageId: createdPage.id },
+      data: { id: resultTask.id, pageId: createdPage.id },
     }),
     broadcastPageEvent(
       createPageEventPayload(taskListPage.driveId, createdPage.id, 'created', {
@@ -639,6 +651,7 @@ export async function createTask(
   });
 
   return buildTaskListResponse({
+    context,
     action: 'created',
     parentPageId: pageId,
     taskListId: taskList.id,
@@ -739,7 +752,7 @@ export async function deleteTask(
       taskListId,
       userId,
       pageId: taskListPageId || undefined,
-      data: { id: taskId, title: existingTitle },
+      data: { id: taskId },
     }),
   ];
   if (deletedDriveId) {
@@ -757,7 +770,7 @@ export async function deleteTask(
   // Return the refreshed task list + remaining tasks so client UIs
   // (e.g. useAggregatedTasks → TasksDropdown) can drop the deleted
   // task immediately instead of waiting for a subsequent tool call.
-  const remainingTasks = await fetchEnrichedTasks(taskList.pageId!);
+  const remainingTasks = await fetchEnrichedTasks(taskList.pageId!, viewableByActor(context));
   const refreshedTaskList = await db.query.taskLists.findFirst({
     where: eq(taskLists.id, taskListId),
   });
@@ -811,6 +824,7 @@ export async function reorderTaskPeers(
   taskId: string,
   position: number,
   actor: TaskReorderActor,
+  readViewable: ReadViewablePages,
 ): Promise<{ index: number; position: number }> {
   const task = await db.query.taskItems.findFirst({
     where: eq(taskItems.id, taskId),
@@ -831,18 +845,23 @@ export async function reorderTaskPeers(
     ))
     .orderBy(asc(pages.position), asc(pages.id));
 
+  const { targetIndex, index, unmoved } = await resolveVisibleSlot(peers.map(p => p.id), task.pageId, position, readViewable);
+  const current = peers.find(p => p.id === task.pageId);
+  // Tasks that share a position are listed in another order than here, so there the move is written.
+  const tied = peers.some(p => p.id !== current?.id && p.position === current?.position);
+  if (unmoved && current && !tied) return { index, position: current.position };
   const plan = computeTaskMovePosition({
     peers: peers.map(p => ({ id: p.id, position: p.position })),
     movedId: task.pageId,
-    targetIndex: position,
+    targetIndex,
   });
 
   if (plan.kind === 'densify') {
     await db.transaction(async (tx) => {
       await reorderTaskListChildPages(tx, taskListPageId, computeReorderPlan([...plan.positions]));
     });
-    // Densified positions are 0..n-1, so the slot and the stored position coincide.
-    return { index: plan.index, position: plan.index };
+    // Densified positions are 0..n-1, so the whole-list slot is the stored position.
+    return { index, position: plan.index };
   }
 
   const actorInfo = await getActorInfo(actor.userId);
@@ -853,7 +872,7 @@ export async function reorderTaskPeers(
       operation: 'move',
       updates: { position: plan.position },
       updatedFields: ['position'],
-      expectedRevision: peers.find(p => p.id === task.pageId)?.revision,
+      expectedRevision: current?.revision,
       context: {
         userId: actor.userId,
         actorEmail: actorInfo.actorEmail,
@@ -870,5 +889,5 @@ export async function reorderTaskPeers(
   });
   deferredTrigger?.();
 
-  return { index: plan.index, position: plan.position };
+  return { index, position: plan.position };
 }

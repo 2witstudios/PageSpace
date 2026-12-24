@@ -1,6 +1,6 @@
 import path from 'path';
 import { defineConfig, devices } from '@playwright/test';
-import { CLASSIC_ORIGIN, IMAGO_ORIGIN, IMAGO_SPECS } from './support/origins';
+import { CLASSIC_ORIGIN, CLASSIC_SPECS, IMAGO_ORIGIN } from './support/origins';
 
 const stripePort = process.env.STRIPE_TEST_API_PORT;
 const mockPort = Number(process.env.E2E_MOCK_OPENROUTER_PORT ?? 4998);
@@ -19,9 +19,10 @@ export default defineConfig({
   workers: 1,
   // The 'json' reporter is read back by scripts/check-spec-coverage.ts (via the
   // spec-coverage CI job) to derive requirement-ID coverage from what actually PASSED, rather
-  // than from a static read of test source — see that script's module comment for why.
+  // than from a static read of test source — see that script's module comment for why. CI runs the
+  // specs in shards and that job reads every shard's file together, so each has its own name.
   reporter: process.env.CI
-    ? [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'test-results/playwright-results.json' }]]
+    ? [['list'], ['html', { open: 'never' }], ['json', { outputFile: `test-results/playwright-results-${process.env.E2E_SHARD ?? 'all'}.json` }]]
     : 'list',
   use: {
     trace: 'on-first-retry',
@@ -52,7 +53,7 @@ export default defineConfig({
   projects: [
     {
       name: 'classic',
-      testIgnore: IMAGO_SPECS,
+      testMatch: CLASSIC_SPECS,
       use: {
         ...devices['Desktop Chrome'],
         baseURL: CLASSIC_ORIGIN,
@@ -61,7 +62,7 @@ export default defineConfig({
     },
     {
       name: 'imago',
-      testMatch: IMAGO_SPECS,
+      testIgnore: CLASSIC_SPECS,
       use: {
         ...devices['Desktop Chrome'],
         baseURL: IMAGO_ORIGIN,

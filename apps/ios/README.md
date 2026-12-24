@@ -238,9 +238,8 @@ bundle exec fastlane release   # deliver: push metadata + submit the App Store v
 ## Submitting to the App Store — checklist
 
 - [ ] Version + build number bumped and committed
-- [ ] `IMAGO_ENABLED` is on in production and staying on: builds start at `/imago`, which
-      answers 404 when `IMAGO_ENABLED` is off. Once a build with this start page ships,
-      turning that flag off strands it on every launch; it can no longer be used to roll back
+- [ ] Production still redirects `/imago` to `/d` (IMX-4.1): builds start at `/imago`, so without
+      that redirect every launch would open on a 404
 - [ ] `cap sync` run immediately before archiving; `capacitor.config.json` matches `capacitor.config.ts`
 - [ ] Archive signed with an **Apple Distribution** identity (check Xcode Organizer before uploading)
 - [ ] AASA verified live: `curl https://pagespace.ai/.well-known/apple-app-site-association`

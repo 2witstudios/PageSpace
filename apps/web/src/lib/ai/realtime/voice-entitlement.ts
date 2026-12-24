@@ -14,5 +14,5 @@ export function voiceEntitled(funderTier: string): boolean {
 export const VOICE_PLAN_REQUIRED = Object.freeze({
   error: 'Pro plan required',
   message: 'Voice mode requires a Pro or above subscription.',
-  upgradeUrl: '/settings/plan',
+  upgradeUrl: '/account/plan',
 });

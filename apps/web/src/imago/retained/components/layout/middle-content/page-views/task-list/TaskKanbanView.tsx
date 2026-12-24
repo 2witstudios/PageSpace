@@ -21,12 +21,12 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Card, CardContent } from '@/imago/retained/components/ui/card';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
-import { ScrollArea } from '@/imago/retained/components/ui/scroll-area';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,8 +42,8 @@ import {
   Plus,
   Zap,
 } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
-import { compareByPagePosition } from '@/imago/retained/services/api/task-ordering';
+import { cn } from '@/lib/utils';
+import { compareByPagePosition } from '@/services/api/task-ordering';
 import {
   TaskItem,
   TaskStatusConfig,
@@ -53,8 +53,8 @@ import {
   getStatusOrder,
   isCompletedStatus,
   PRIORITY_CONFIG,
-} from './task-list-types';
-import { SubTaskProgress } from './SubTaskProgress';
+} from '@/components/layout/middle-content/page-views/task-list/task-list-types';
+import { SubTaskProgress } from '@/components/layout/middle-content/page-views/task-list/SubTaskProgress';
 import { PriorityBars } from './TaskRowCells';
 import { AssigneeAvatars } from './TaskAssigneeAvatars';
 import { TaskTriggerBadge } from './TaskTriggerBadge';

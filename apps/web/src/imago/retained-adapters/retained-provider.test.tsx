@@ -16,21 +16,22 @@ const { passthrough, nothing } = vi.hoisted(() => ({
 
 vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => mocks.auth }));
 vi.mock('@/imago/retained/hooks/useAppleTransactionObserver', () => ({ useAppleTransactionObserver: mocks.observer }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({
+vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: { getState: () => ({ fetchDrives: vi.fn(), setCurrentDrive: vi.fn() }) },
 }));
 vi.mock('@/imago/routing/navigation', () => ({ useParams: () => ({}) }));
 vi.mock('@/imago/lib/theme/theme-provider', () => ({ useThemePreference: () => ({ preference: 'light' }) }));
-vi.mock('@/imago/retained/components/ui/tooltip', () => ({ TooltipProvider: passthrough }));
+vi.mock('@/components/ui/tooltip', () => ({ TooltipProvider: passthrough }));
 vi.mock('@/imago/retained/components/ui/sonner', () => ({ Toaster: nothing }));
 vi.mock('@/imago/retained/components/create/QuickCreatePalette', () => ({ default: nothing }));
 vi.mock('@/imago/retained/components/ai/shared/DerivedStreamingRegistrations', () => ({ DerivedStreamingRegistrations: nothing }));
 vi.mock('./streaming-bridge', () => ({ StreamingBridge: nothing }));
 vi.mock('@/imago/retained/lib/realtime/session-directory-listener', () => ({ SessionDirectoryListener: nothing }));
 vi.mock('@/imago/retained/lib/realtime/workspace-nodes-listener', () => ({ WorkspaceNodesListener: nothing }));
-vi.mock('@/imago/retained/contexts/VoiceSessionContext', () => ({ VoiceSessionProvider: passthrough }));
+vi.mock('@/contexts/VoiceSessionContext', () => ({ VoiceSessionProvider: passthrough }));
 vi.mock('@/imago/retained/components/ai/voice/realtime', () => ({ VoiceSessionBridge: nothing }));
 vi.mock('./chat-attachments', () => ({ ChatAttachmentsProvider: passthrough }));
+vi.mock('@/imago/ui/frame/notification-toasts/notification-toasts', () => ({ NotificationToasts: nothing }));
 
 vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }));
 

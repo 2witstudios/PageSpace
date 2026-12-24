@@ -110,9 +110,9 @@ describe('getViewer()', () => {
   test('no session cookie', async () => {
     assert({
       given: 'no session cookie',
-      should: 'redirect to sign-in and back to the requested imago path',
+      should: 'redirect to sign-in and back to the requested address',
       actual: signInTarget(await run({})),
-      expected: { url: SIGN_IN, next: '/imago/drive-1/files' },
+      expected: { url: SIGN_IN, next: '/d/drive-1/files' },
     });
   });
 
@@ -124,7 +124,7 @@ describe('getViewer()', () => {
       given: 'a session revoked in the database',
       should: 'redirect to sign-in',
       actual: signInTarget(await run({ session: token })),
-      expected: { url: SIGN_IN, next: '/imago/drive-1/files' },
+      expected: { url: SIGN_IN, next: '/d/drive-1/files' },
     });
   });
 
@@ -136,7 +136,7 @@ describe('getViewer()', () => {
       given: "a session minted before the user's token version was bumped",
       should: 'redirect to sign-in',
       actual: signInTarget(await run({ session: token })),
-      expected: { url: SIGN_IN, next: '/imago/drive-1/files' },
+      expected: { url: SIGN_IN, next: '/d/drive-1/files' },
     });
   });
 
@@ -147,7 +147,7 @@ describe('getViewer()', () => {
       given: 'a session past its expiry',
       should: 'redirect to sign-in',
       actual: signInTarget(await run({ session: token })),
-      expected: { url: SIGN_IN, next: '/imago/drive-1/files' },
+      expected: { url: SIGN_IN, next: '/d/drive-1/files' },
     });
   });
 
@@ -156,7 +156,7 @@ describe('getViewer()', () => {
       given: 'a well-formed token the database never issued',
       should: 'redirect to sign-in',
       actual: signInTarget(await run({ session: `ps_sess_${'a'.repeat(43)}` })),
-      expected: { url: SIGN_IN, next: '/imago/drive-1/files' },
+      expected: { url: SIGN_IN, next: '/d/drive-1/files' },
     });
   });
 
@@ -167,16 +167,16 @@ describe('getViewer()', () => {
       given: 'a live socket token replayed in the session cookie',
       should: 'reject it as not a browser session and redirect to sign-in',
       actual: signInTarget(await run({ session: token })),
-      expected: { url: SIGN_IN, next: '/imago/drive-1/files' },
+      expected: { url: SIGN_IN, next: '/d/drive-1/files' },
     });
   });
 
   test('a spoofed pathname header', async () => {
     assert({
       given: 'a protocol-relative look-alike in the pathname header',
-      should: 'fall back to the bare /imago root',
+      should: 'fall back to the home address',
       actual: signInTarget(await run({ pathname: '//evil.com' })),
-      expected: { url: SIGN_IN, next: '/imago' },
+      expected: { url: SIGN_IN, next: '/d' },
     });
   });
 });

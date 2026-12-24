@@ -3,10 +3,10 @@
 import { useMemo, useState } from 'react';
 import useSWR from 'swr';
 import { toast } from 'sonner';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Button } from '@/imago/retained/components/ui/button';
-import { fetchWithAuth, patch, put } from '@/imago/retained/lib/auth/auth-fetch';
+import { Switch } from '@/components/ui/switch';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { fetchWithAuth, patch, put } from '@/lib/auth/auth-fetch';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 export interface AgentMessagePreferencesView {

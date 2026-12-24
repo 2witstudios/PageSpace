@@ -227,7 +227,7 @@ const mockExistingUser = {
   emailVerified: new Date(),
 };
 
-const defaultSignedState = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+const defaultSignedState = createSignedState({ returnUrl: '/d', platform: 'web' });
 
 const createCallbackRequest = (
   params: Record<string, string> = {}
@@ -406,7 +406,7 @@ describe('GET /api/auth/google/callback', () => {
     });
 
     it('rejects when code is empty string', async () => {
-      const state = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({ code: '', state });
       const response = await GET(request);
 
@@ -418,13 +418,13 @@ describe('GET /api/auth/google/callback', () => {
 
   describe('state parameter parsing', () => {
     it('parses valid signed state with returnUrl', async () => {
-      const state = createSignedState({ returnUrl: '/settings', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/account', platform: 'web' });
       const request = createCallbackRequest({ code: 'valid-code', state });
       const response = await GET(request);
 
       expect(response.status).toBe(307);
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/settings');
+      expect(location).toContain('/account');
     });
 
     it('rejects state with invalid signature', async () => {
@@ -477,7 +477,7 @@ describe('GET /api/auth/google/callback', () => {
 
     it('extracts deviceId and deviceName from valid state', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'dev-abc',
         deviceName: 'My Mac',
@@ -511,12 +511,12 @@ describe('GET /api/auth/google/callback', () => {
       const response = await GET(request);
 
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
     });
   });
 
   describe('unsafe returnUrl fallback', () => {
-    it('falls back to /dashboard when returnUrl is unsafe', async () => {
+    it('falls back to /d when returnUrl is unsafe', async () => {
       vi.mocked(isSafeReturnUrl).mockReturnValue(false);
 
       const state = createSignedState({ returnUrl: 'https://evil.com', platform: 'web' });
@@ -524,7 +524,7 @@ describe('GET /api/auth/google/callback', () => {
       const response = await GET(request);
 
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(location).not.toContain('evil.com');
     });
   });
@@ -736,7 +736,7 @@ describe('GET /api/auth/google/callback', () => {
       const response = await GET(request);
 
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard/provisioned-drive-id');
+      expect(location).toContain('/d/provisioned-drive-id');
     });
 
     it('uses original returnUrl when drive already exists', async () => {
@@ -745,12 +745,12 @@ describe('GET /api/auth/google/callback', () => {
         created: false,
       });
 
-      const state = createSignedState({ returnUrl: '/settings', platform: 'web' });
+      const state = createSignedState({ returnUrl: '/account', platform: 'web' });
       const request = createCallbackRequest({ code: 'valid-code', state });
       const response = await GET(request);
 
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/settings');
+      expect(location).toContain('/account');
     });
 
     it('continues on drive provisioning error', async () => {
@@ -846,7 +846,7 @@ describe('GET /api/auth/google/callback', () => {
 
       expect(response.status).toBe(307);
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(location).toContain('auth=success');
       expect(location).not.toContain('csrfToken');
     });
@@ -865,7 +865,7 @@ describe('GET /api/auth/google/callback', () => {
   describe('desktop platform redirect', () => {
     it('returns handoff bridge HTML containing deep link with exchange code', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'desktop-dev-123',
         deviceName: 'My Mac',
@@ -885,7 +885,7 @@ describe('GET /api/auth/google/callback', () => {
 
     it('emits hardened security headers on the handoff bridge response', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'desktop-dev-123',
         deviceName: 'My Mac',
@@ -914,7 +914,7 @@ describe('GET /api/auth/google/callback', () => {
       });
 
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'desktop-dev-123',
       });
@@ -928,7 +928,7 @@ describe('GET /api/auth/google/callback', () => {
 
     it('redirects with error when desktop platform has no deviceId', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
       });
 
@@ -942,7 +942,7 @@ describe('GET /api/auth/google/callback', () => {
 
     it('uses user-agent as fallback device name for desktop', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'dev-123',
       });
@@ -960,7 +960,7 @@ describe('GET /api/auth/google/callback', () => {
 
     it('resets rate limit for desktop platform', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'dev-123',
       });
@@ -976,7 +976,7 @@ describe('GET /api/auth/google/callback', () => {
 
     it('logs warning when desktop rate limit reset fails', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'dev-123',
       });
@@ -998,7 +998,7 @@ describe('GET /api/auth/google/callback', () => {
 
     it('tracks desktop auth events', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'dev-123',
       });
@@ -1018,7 +1018,7 @@ describe('GET /api/auth/google/callback', () => {
 
     it('creates exchange code with correct parameters', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'dev-123',
       });
@@ -1041,7 +1041,7 @@ describe('GET /api/auth/google/callback', () => {
   describe('iOS platform redirect', () => {
     it('redirects to deep link with exchange code', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'ios',
         deviceId: 'ios-dev-123',
       });
@@ -1057,7 +1057,7 @@ describe('GET /api/auth/google/callback', () => {
 
     it('generates deviceId when not provided for iOS', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'ios',
       });
 
@@ -1080,7 +1080,7 @@ describe('GET /api/auth/google/callback', () => {
       });
 
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'ios',
         deviceId: 'ios-dev',
       });
@@ -1094,7 +1094,7 @@ describe('GET /api/auth/google/callback', () => {
 
     it('uses iOS App as default device name', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'ios',
         deviceId: 'ios-dev',
       });
@@ -1116,7 +1116,7 @@ describe('GET /api/auth/google/callback', () => {
 
     it('logs warning when iOS rate limit reset fails', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'ios',
         deviceId: 'ios-dev',
       });
@@ -1136,7 +1136,7 @@ describe('GET /api/auth/google/callback', () => {
 
     it('tracks iOS auth events', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'ios',
         deviceId: 'ios-dev',
       });
@@ -1156,7 +1156,7 @@ describe('GET /api/auth/google/callback', () => {
 
     it('creates exchange code with correct parameters for iOS', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'ios',
         deviceId: 'ios-dev',
       });
@@ -1308,7 +1308,7 @@ describe('GET /api/auth/google/callback', () => {
 
     it('masks email in desktop missing-deviceId error log', async () => {
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
       });
 
@@ -1342,7 +1342,7 @@ describe('GET /api/auth/google/callback', () => {
     // timestamp and could expire mid-suite, causing flaky failures.
     const stateWithInvite = () =>
       createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'web',
         inviteToken: 'ps_invite_abc123def456',
       });
@@ -1381,7 +1381,7 @@ describe('GET /api/auth/google/callback', () => {
       );
 
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard/drive-789');
+      expect(location).toContain('/d/drive-789');
       expect(location).toContain('invited=1');
     });
 
@@ -1420,12 +1420,12 @@ describe('GET /api/auth/google/callback', () => {
         expect.objectContaining({ isNewUser: false }),
       );
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard/drive-existing');
+      expect(location).toContain('/d/drive-existing');
       expect(location).toContain('invited=1');
     });
 
     it('does not redirect to a drive when inviteToken is absent from state', async () => {
-      const stateNoInvite = createSignedState({ returnUrl: '/dashboard', platform: 'web' });
+      const stateNoInvite = createSignedState({ returnUrl: '/d', platform: 'web' });
       const request = createCallbackRequest({ code: 'valid-code', state: stateNoInvite });
       await GET(request);
 
@@ -1477,7 +1477,7 @@ describe('GET /api/auth/google/callback', () => {
       });
 
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'desktop-dev-123',
         deviceName: 'My Mac',
@@ -1501,7 +1501,7 @@ describe('GET /api/auth/google/callback', () => {
       });
 
       const state = createSignedState({
-        returnUrl: '/dashboard',
+        returnUrl: '/d',
         platform: 'ios',
         deviceId: 'ios-dev-123',
         deviceName: 'iPhone',

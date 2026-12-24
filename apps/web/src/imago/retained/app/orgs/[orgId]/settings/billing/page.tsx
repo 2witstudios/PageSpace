@@ -7,19 +7,20 @@ import { Folder } from 'lucide-react';
 import { toast } from 'sonner';
 import { orgRoleAtLeast } from '@pagespace/lib/organizations/org-roles';
 import { formatCreditCount } from '@pagespace/lib/billing/money-model';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/imago/retained/components/ui/progress';
-import { Switch } from '@/imago/retained/components/ui/switch';
+import { Switch } from '@/components/ui/switch';
+import { ORG_PLAN_MANAGED_TEXT } from '@/lib/iap/apple-store-core';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import { useOrgAdminRead, useOrgSeats, useOrgWalletRealtime } from '@/imago/retained/hooks/useOrgs';
-import { OrgBadge } from '@/imago/retained/components/orgs/OrgBadge';
+import { OrgBadge } from '@/components/orgs/OrgBadge';
 import { OrgStorageCard } from '@/imago/retained/components/orgs/OrgStorageCard';
 import { goToOrgBillingPortal } from '@/imago/retained/components/orgs/OrgBillingBanner';
 import { OrgSettingsShell, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
-import { isOrgKey, orgReadKeys, setOrgPoolPaused, setOrgSeatAutoAdd, type OrgPoolSplit } from '@/imago/retained/lib/orgs/org-api';
-import { invoiceLine, planFigures, poolFigures, seatFigures, type OrgInvoice } from '@/imago/retained/lib/orgs/org-billing';
-import { orgErrorCode, orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { isOrgKey, orgReadKeys, setOrgPoolPaused, setOrgSeatAutoAdd, type OrgPoolSplit } from '@/lib/orgs/org-api';
+import { invoiceLine, planFigures, poolFigures, seatFigures, type OrgInvoice } from '@/lib/orgs/org-billing';
+import { orgErrorCode, orgErrorMessage } from '@/lib/orgs/org-error-copy';
 
 function Stat({ value, label }: { value: string; label: string }) {
   return (
@@ -250,10 +251,12 @@ function BillingBody({ orgId, orgName, role, notice }: OrgSettingsContext) {
 }
 
 export default function OrgBillingPage() {
-  const { showBilling } = useBillingVisibility();
+  const { showBilling, channel } = useBillingVisibility();
+  // Org plans are web-only (Guideline 3.1.3(c)): the iOS app states it, with no CTA.
+  const unavailable = channel === 'apple' ? ORG_PLAN_MANAGED_TEXT : 'Billing is not available here.';
   return (
     <OrgSettingsShell title="Plan & seats" description={(orgName) => `${orgName} is billed separately from your personal plan.`}>
-      {(ctx) => (showBilling ? <BillingBody {...ctx} /> : <p className="text-muted-foreground">Billing is not available here.</p>)}
+      {(ctx) => (showBilling ? <BillingBody {...ctx} /> : <p className="text-muted-foreground">{unavailable}</p>)}
     </OrgSettingsShell>
   );
 }

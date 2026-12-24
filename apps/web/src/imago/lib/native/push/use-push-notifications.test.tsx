@@ -27,7 +27,7 @@ vi.mock('@capacitor/push-notifications', () => ({
   },
 }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ post: mockPost, del: mockDel }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ post: mockPost, del: mockDel }));
 
 vi.mock('@/imago/retained/lib/analytics', () => ({
   getOrCreateDeviceId: () => 'device-abc',
@@ -70,7 +70,7 @@ const WEB_STATE: MockCapacitorState = {
 
 let mockCapacitorState: MockCapacitorState = ANDROID_STATE;
 
-vi.mock('@/imago/retained/hooks/useCapacitor', () => ({
+vi.mock('@/hooks/useCapacitor', () => ({
   useCapacitor: () => mockCapacitorState,
 }));
 
@@ -83,7 +83,7 @@ const DENIAL_KEY = 'push_permission_denied';
 
 /**
  * Handlers captured from PushNotifications.addListener, keyed by event name.
- * Held as `unknown` because the four handlers take four different payloads;
+ * Held as `unknown` because the handlers take different payloads;
  * each test narrows the one it fires.
  */
 let listeners: Record<string, unknown>;
@@ -127,7 +127,7 @@ describe('usePushNotifications', () => {
     expect(mockAddListener).not.toHaveBeenCalled();
   });
 
-  it('regression: attaches all four listeners BEFORE reporting supported, so nothing downstream can register into a missing registration listener', async () => {
+  it('regression: attaches its listeners BEFORE reporting supported, so nothing downstream can register into a missing registration listener', async () => {
     let releaseListeners: () => void = () => {};
     const attached = new Promise<void>((resolve) => {
       releaseListeners = resolve;
@@ -140,8 +140,8 @@ describe('usePushNotifications', () => {
 
     const { result } = renderHook(() => usePushNotifications());
 
-    await waitFor(() => expect(mockAddListener).toHaveBeenCalledTimes(4));
-    // All four addListener calls are in flight and none has resolved yet — if
+    await waitFor(() => expect(mockAddListener).toHaveBeenCalledTimes(3));
+    // All three addListener calls are in flight and none has resolved yet — if
     // isSupported were set first, a consumer could call register() here.
     expect(result.current.isSupported).toBe(false);
 
@@ -152,7 +152,6 @@ describe('usePushNotifications', () => {
 
     await waitFor(() => expect(result.current.isSupported).toBe(true));
     expect(Object.keys(listeners).sort()).toEqual([
-      'pushNotificationActionPerformed',
       'pushNotificationReceived',
       'registration',
       'registrationError',

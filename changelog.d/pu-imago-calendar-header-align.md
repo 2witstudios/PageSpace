@@ -1,0 +1,1 @@
+- Fixed the calendar week and month views so the day headings line up with the day columns below them, even when a day has a long all-day event or task, or when the calendar has a scrollbar.

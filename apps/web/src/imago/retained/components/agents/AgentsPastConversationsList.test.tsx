@@ -16,8 +16,8 @@ vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
 
 const mockFetchWithAuth = vi.hoisted(() => vi.fn());
 const mockPost = vi.hoisted(() => vi.fn());
-vi.mock('@/imago/retained/lib/auth/auth-fetch', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/imago/retained/lib/auth/auth-fetch')>();
+vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/auth/auth-fetch')>();
   return {
     ...actual,
     fetchWithAuth: (...args: unknown[]) => mockFetchWithAuth(...args),
@@ -45,9 +45,9 @@ import { ASSISTANT_DEFAULT_UNAVAILABLE } from '@pagespace/lib/drive-envs/env-con
 import { getUiState, setUiState } from '@/imago/ui/store/store';
 import { createInitialState } from '@/imago/ui/store/state';
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
-import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
-import { isAgentWorkspacesKey } from './panes/workspace-conversations';
-import type { PastConversationDTO } from '@/imago/retained/lib/agent-workspaces/past-conversation-dto';
+import { ApiRequestError } from '@/lib/auth/auth-fetch';
+import { isAgentWorkspacesKey } from '@/components/agents/panes/workspace-conversations';
+import type { PastConversationDTO } from '@/lib/agent-workspaces/past-conversation-dto';
 
 /**
  * The wire shape, imported — NOT re-declared here. A private `interface Row`

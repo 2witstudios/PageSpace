@@ -4,8 +4,8 @@ import { useEffect, useState, useRef, useCallback, Fragment } from 'react';
 import { useParams } from '@/imago/retained-adapters/navigation';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useDraft } from '@/imago/retained/hooks/useDraft';
-import { buildDraftKey } from '@/imago/retained/lib/draft/draft';
-import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { buildDraftKey } from '@/lib/draft/draft';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   Conversation,
   ConversationContent,
@@ -14,37 +14,37 @@ import {
 import { type ChannelInputRef } from '@/imago/retained/components/layout/middle-content/page-views/channel/ChannelInput';
 import { MessageInput } from '@/imago/retained/components/shared/MessageInput';
 import { MessageDropZone } from '@/imago/retained/components/layout/middle-content/page-views/channel/MessageDropZone';
-import type { FileAttachment } from '@/imago/retained/hooks/useAttachmentUpload';
+import type { FileAttachment } from '@/hooks/useAttachmentUpload';
 import { MessageAttachments } from '@/imago/retained/components/shared/MessageAttachments';
-import type { MessageAttachmentLike } from '@/imago/retained/lib/attachment-utils';
+import type { MessageAttachmentLike } from '@/lib/attachment-utils';
 import { createId } from '@paralleldrive/cuid2';
-import { reconcileOptimistic, sameAttachmentBatch } from '@/imago/retained/lib/messages/reconcile-optimistic';
+import { reconcileOptimistic, sameAttachmentBatch } from '@/lib/messages/reconcile-optimistic';
 import { MessageReactions, type Reaction } from '@/imago/retained/components/shared/MessageReactions';
 import { MessageHoverToolbar } from '@/imago/retained/components/shared/MessageHoverToolbar';
 import { RichText, addHardLineBreaks } from '@/imago/retained/components/messages/RichText';
 import { MessageLinkPreviews } from '@/imago/retained/components/messages/MessageLinkPreviews';
-import type { AttachmentMeta } from '@/imago/retained/lib/attachment-utils';
+import type { AttachmentMeta } from '@/lib/attachment-utils';
 import useSWR from 'swr';
 import { toast } from 'sonner';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
-import { post, patch, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { post, patch, del, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { refetchNotificationsIfMarkedRead } from '@/imago/retained/stores/useNotificationStore';
 import { Check, MessageSquareText, X } from 'lucide-react';
 import MessageQuoteBlock from '@/imago/retained/components/messages/MessageQuoteBlock';
 import { ThreadOriginBadge } from '@/imago/retained/components/messages/ThreadOriginBadge';
 import type { QuotedMessageSnapshot } from '@pagespace/lib/services/quote-enrichment';
 import { buildThreadPreview } from '@pagespace/lib/services/preview';
-import { useThreadPanelStore } from '@/imago/retained/stores/useThreadPanelStore';
+import { useThreadPanelStore } from '@/stores/useThreadPanelStore';
 import { ThreadPanel } from '@/imago/retained/components/layout/middle-content/page-views/thread/ThreadPanel';
 import { Sheet, SheetContent, SheetTitle } from '@/imago/retained/components/ui/sheet';
-import { useMobile } from '@/imago/retained/hooks/useMobile';
+import { useMobile } from '@/hooks/useMobile';
 import { formatDistanceToNow } from 'date-fns';
-import { isFirstInGroup, formatMessageDate } from '@/imago/retained/lib/messages/grouping';
-import { MessageDateSeparator } from '@/imago/retained/components/messages/MessageDateSeparator';
-import { cn } from '@/imago/retained/lib/utils';
+import { isFirstInGroup, formatMessageDate } from '@/lib/messages/grouping';
+import { MessageDateSeparator } from '@/components/messages/MessageDateSeparator';
+import { cn } from '@/lib/utils';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import { unreadMarkerOf, type UnreadMarker } from '@/imago/retained/lib/messages/unread-divider';
-import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
+import { AgentBadge } from '@/components/shared/AgentBadge';
 
 interface MessageAttachmentBearing {
   conversationId?: string;

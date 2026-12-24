@@ -3,7 +3,7 @@
 import { format } from 'date-fns';
 import { Loader2, PanelLeft, RotateCcw, X } from 'lucide-react';
 import Link from '@/imago/retained-adapters/link';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import type { SnapshotPageNode } from '@/imago/retained-adapters/ui-contracts';
 
 export type SnapshotReaderProps = {

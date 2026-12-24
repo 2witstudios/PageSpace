@@ -1,8 +1,8 @@
 import type { UIMessage } from 'ai';
 import type { ConversationCacheEntry } from '@/imago/retained/stores/conversationMessages/seedEmpty';
-import type { PendingStream } from '@/imago/retained/stores/usePendingStreamsStore';
-import { synthesizeAssistantMessage } from './synthesizeAssistantMessage';
-import { dedupRemoteStreams } from './dedupRemoteStreams';
+import type { PendingStream } from '@/stores/usePendingStreamsStore';
+import { synthesizeAssistantMessage } from '@/lib/ai/streams/synthesizeAssistantMessage';
+import { dedupRemoteStreams } from '@/lib/ai/streams/dedupRemoteStreams';
 
 export type RenderedMessageMode = 'confirmed' | 'optimistic' | 'streaming';
 

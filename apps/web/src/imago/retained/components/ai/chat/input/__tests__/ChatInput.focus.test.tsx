@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from '@testing-library/react';
 import React from 'react';
 
-vi.mock('@/imago/retained/stores/useAssistantSettingsStore', () => ({
+vi.mock('@/stores/useAssistantSettingsStore', () => ({
   useAssistantSettingsStore: (selector: (s: unknown) => unknown) =>
     selector({
       webSearchEnabled: false,
@@ -20,7 +20,7 @@ vi.mock('@/imago/retained/stores/useAssistantSettingsStore', () => ({
     }),
 }));
 
-vi.mock('@/imago/retained/hooks/useSpeechRecognition', () => ({
+vi.mock('@/hooks/useSpeechRecognition', () => ({
   useSpeechRecognition: () => ({
     isListening: false,
     isSupported: false,
@@ -38,11 +38,11 @@ vi.mock('../ChatTextarea', () => ({
   ChatTextarea: () => <textarea data-testid="chat-textarea" readOnly />,
 }));
 
-vi.mock('../AttachButton', () => ({
+vi.mock('@/components/ai/chat/input/AttachButton', () => ({
   AttachButton: () => <div data-testid="attach-button" />,
 }));
 
-vi.mock('../AttachmentPreviewStrip', () => ({
+vi.mock('@/components/ai/chat/input/AttachmentPreviewStrip', () => ({
   AttachmentPreviewStrip: () => null,
 }));
 

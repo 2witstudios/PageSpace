@@ -1,3 +1,4 @@
+import { IMAGO_FIXED_ROUTES } from '@pagespace/lib/imago/imago-routes';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
   isSafeReturnUrl,
@@ -531,6 +532,26 @@ describe('isSafeNextPath', () => {
 
     it('given traversal out of /imago, should return false', () => {
       expect(isAllowed('/imago/../api/auth/logout')).toBe(false);
+    });
+  });
+
+  describe("the app's own addresses under the real signin allowlist (IMX-4.1)", () => {
+    const isAllowed = (path: string) => isSafeNextPath({ path, allowedPrefixes: SIGNIN_NEXT_ALLOWED_PREFIXES });
+    const areas = ['/d', ...IMAGO_FIXED_ROUTES.map((name) => `/${name}`)];
+
+    it.each(areas)('given %s, or an address inside it, should return true', (area) => {
+      for (const path of [area, `${area}/x_1`, `${area}/x_1/files/pg_1?tab=chat#latest`, `${area}?a=1`]) expect(isAllowed(path), path).toBe(true);
+    });
+
+    it.each(areas)('given a look-alike of %s, a way out of it, or another site, should return false', (area) => {
+      for (const path of [
+        `${area}evil`, `${area}-evil`, `${area}.evil.com`, `${area}/../api/auth/logout`, `${area}/%2e%2e/api/auth/logout`,
+        `/${area}`, `//evil.com${area}`, `https://evil.com${area}`, `/\\evil.com${area}`, `/%5Cevil.com${area}`, `/%2Fevil.com${area}`, `${area}/javascript:alert(1)`,
+      ]) expect(isAllowed(path), path).toBe(false);
+    });
+
+    it('given the root, an API route or a sign-in page, should still return false', () => {
+      for (const path of ['/', '/api/auth/logout', '/auth/signin', '/invite/abc', '/settings/plan']) expect(isAllowed(path), path).toBe(false);
     });
   });
 

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ComposedLine } from '@pagespace/lib/home-signals/composer';
 import { HomeLine } from './HomeLine';
-import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
+import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 
 const LINE: ComposedLine = {
   greeting: 'Good morning.',

@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { SWRConfig } from 'swr';
 import { beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import type { CreditBalance } from '@/imago/retained/hooks/useCreditBalance';
@@ -12,7 +13,7 @@ vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   useBillingVisibility: () => ({ channel: state.channel, showBilling: state.channel === 'stripe', showPurchases: state.channel !== 'none' }),
 }));
 vi.mock('@/imago/retained/components/billing/BuyCreditsButton', () => ({ BuyCreditsButton: () => <button type="button">Buy credits</button> }));
-vi.mock('@/imago/retained/components/billing/UpgradeTierButton', () => ({ UpgradeTierButton: () => null }));
+vi.mock('@/imago/retained/components/billing/UpgradeTierButton', () => ({ UpgradeTierButton: ({ isFree }: { isFree: boolean }) => (isFree && state.channel !== 'none' ? <button type="button">Upgrade</button> : null) }));
 
 const { CreditBalanceCard } = await import('./CreditBalanceCard');
 
@@ -28,9 +29,9 @@ const balance = (overrides: Partial<CreditBalance> = {}): CreditBalance => ({
   ...overrides,
 });
 
-const text = (value: CreditBalance) => {
+const text = (value: CreditBalance, me: unknown = { accountType: 'human' }) => {
   state.balance = value;
-  return renderToStaticMarkup(<CreditBalanceCard />).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  return renderToStaticMarkup(<SWRConfig value={{ fallback: { '/api/auth/me': me } }}><CreditBalanceCard /></SWRConfig>).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 };
 
 beforeEach(() => {
@@ -91,6 +92,30 @@ describe('CreditBalanceCard', () => {
       should: 'show the total with no next grant and no top-up note',
       actual: [shown.includes('40 credits'), shown.includes('more on'), shown.includes('from top-ups')],
       expected: [true, false, false],
+    });
+  });
+
+  test('a claimed agent', () => {
+    const free = { subscriptionTier: 'free' as const, spendable: 400, topup: { remaining: 0 }, monthly: { remaining: 400, allowance: 1000, periodEnd: null } };
+    const own = text(balance(free));
+    const owners = text(balance({ ...free, billedTo: { userId: 'owner-1', name: 'Grace Hopper' } }));
+
+    assert({
+      given: 'a free balance of one’s own, and the same balance billed to an owner',
+      should: 'offer to buy and upgrade only on the first, and name the owner on the second',
+      actual: [/Buy credits/.test(own) && /Upgrade/.test(own), /buy|upgrade/i.test(owners), owners.includes('Billed to Grace Hopper')],
+      expected: [true, false, true],
+    });
+  });
+
+  test('an unclaimed agent', () => {
+    const shown = text(balance({ subscriptionTier: 'free', spendable: 0, topup: { remaining: 0 }, billedTo: null }), { accountType: 'agent', agent: { ownerUserId: null } });
+
+    assert({
+      given: 'an AI agent no human pays for yet',
+      should: 'show its balance and offer nothing to buy: the server refuses its purchases',
+      actual: [shown.includes('0 credits'), /buy|upgrade/i.test(shown)],
+      expected: [true, false],
     });
   });
 

@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { cn } from '@/imago/retained/lib/utils';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Tabs, TabsList, TabsTrigger } from '@/imago/retained/components/ui/tabs';
-import type { MentionSuggestion, MentionType } from '@/imago/retained/types/mentions';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import type { MentionSuggestion, MentionType } from '@/types/mentions';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 
 export type TabType = 'all' | 'people' | 'pages' | 'groups';
 

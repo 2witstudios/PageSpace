@@ -2,7 +2,7 @@
  * Type definitions for Electron API when running in desktop app
  */
 
-import type { MCPConfig, MCPServerStatusInfo, MCPTool, ToolExecutionResult } from './mcp';
+import type { MCPConfig, MCPServerStatusInfo, MCPTool, ToolExecutionResult } from '@/types/mcp';
 import type { DesktopPairingBrowserHandoff, DesktopPairingSurface } from '@pagespace/lib/env-bridge/desktop-pairing';
 
 export interface ElectronAPI {

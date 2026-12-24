@@ -11,17 +11,17 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { Label } from '@/imago/retained/components/ui/label';
-import { ScrollArea } from '@/imago/retained/components/ui/scroll-area';
-import { Avatar, AvatarFallback } from '@/imago/retained/components/ui/avatar';
-import { fetchWithAuth, post } from '@/imago/retained/lib/auth/auth-fetch';
+} from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
+import { Label } from '@/components/ui/label';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { fetchWithAuth, post } from '@/lib/auth/auth-fetch';
 import { formatDistanceToNow } from 'date-fns';
-import { createClientLogger } from '@/imago/retained/lib/logging/client-logger';
+import { createClientLogger } from '@/lib/logging/client-logger';
 import type { RollbackToPointPreview } from '@/imago/retained-adapters/ui-contracts';
-import { getInitials } from './utils';
+import { getInitials } from '@/components/activity/utils';
 
 const logger = createClientLogger({ namespace: 'rollback', component: 'RollbackToPointDialog' });
 

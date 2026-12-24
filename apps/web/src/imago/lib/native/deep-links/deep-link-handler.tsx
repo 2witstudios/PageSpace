@@ -2,8 +2,8 @@
 
 import { useEffect } from 'react';
 import { deepLinkKey, deepLinkStorage, markDeepLinkHandled, wasDeepLinkHandled } from '@pagespace/lib/imago/handled-deep-links';
-import { isCapacitorApp } from '@/imago/retained/lib/capacitor-bridge';
-import { openExternalUrl } from '@/imago/retained/lib/navigation/app-navigation';
+import { isCapacitorApp } from '@/lib/capacitor-bridge';
+import { openExternalUrl } from '@/lib/navigation/app-navigation';
 import { resolveDeepLink } from './deep-links';
 
 /**
@@ -13,7 +13,7 @@ import { resolveDeepLink } from './deep-links';
  * - **Cold start**: the link is only recoverable from `App.getLaunchUrl()`.
  * - **Warm start**: the shell only notifies plugins (`appUrlOpen`); nothing loads the URL.
  *
- * Both pages are classic's, outside /imago, so Imago's router cannot reach them:
+ * Both pages are classic's, outside Imago, so Imago's router cannot reach them:
  * the page navigates there instead, as the bell does for a classic destination. The app's
  * `server.allowNavigation` names pagespace.ai, so the WebView keeps the navigation rather than
  * handing it to Safari (apps/ios/capacitor.config.ts). Web's handler records the link once that

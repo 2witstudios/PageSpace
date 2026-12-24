@@ -1,0 +1,1 @@
+- In Imago, a drive you create from an organization's Settings > Drives appears in the list straight away. Before, it was missing until the page was reloaded.

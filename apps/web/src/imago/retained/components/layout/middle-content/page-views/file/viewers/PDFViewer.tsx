@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { TreePage } from '@/imago/retained/hooks/usePageTree';
+import { TreePage } from '@/hooks/usePageTree';
 import { Loader2 } from 'lucide-react';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { PdfControls } from './PdfControls';
 
 // Dynamically import react-pdf to avoid SSR issues

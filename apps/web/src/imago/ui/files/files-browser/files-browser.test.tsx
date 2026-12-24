@@ -6,7 +6,7 @@ import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import type { RealtimeClient, RealtimeSocket } from '@/imago/realtime/realtime-client';
 import { click, mount, press, unmountAll } from '../../test-support/dom';
-import { useMultiSelectStore } from '@/imago/retained/stores/useMultiSelectStore';
+import { useMultiSelectStore } from '@/stores/useMultiSelectStore';
 import { fakeWeb, type FakeRoute } from '../../test-support/fake-web';
 import { createInitialState } from '../../store/state';
 import { setUiState } from '../../store/store';

@@ -5,9 +5,9 @@ import { useEffect, useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { DriveMembers } from '@/imago/retained/components/members/DriveMembers';
 import { DriveJoinRequests } from '@/imago/retained/components/members/DriveJoinRequests';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { membersRosterKey } from '@/imago/ui/tools/members/use-members-roster';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Skeleton } from '@/components/ui/skeleton';
 
 export default function MembersPage() {
   const params = useParams();
@@ -29,7 +29,7 @@ export default function MembersPage() {
   
   const drive = drives.find(d => d.id === driveId);
 
-  if (isLoading) {
+  if (isLoading && !drive) {
     return (
       <div className="h-full overflow-auto">
         <div className="max-w-6xl mx-auto p-6">

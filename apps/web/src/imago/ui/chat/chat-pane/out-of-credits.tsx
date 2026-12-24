@@ -5,7 +5,7 @@
 // menu and, wherever a store may sell, the Pro upsell that opens the plan page
 // (Stripe on the web, In-App Purchase in the iOS app with StoreKit).
 
-import { useChatErrorStore } from '@/imago/retained/stores/useChatErrorStore';
+import { useChatErrorStore } from '@/stores/useChatErrorStore';
 import Link from '@/imago/retained-adapters/link';
 import { BuyCreditsButton } from '@/imago/retained/components/billing/BuyCreditsButton';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';

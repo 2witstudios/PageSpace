@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useRouter } from '@/imago/retained-adapters/navigation';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,7 +13,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
+} from '@/components/ui/alert-dialog';
 import { PermissionsGrid, type PageNode, type PermissionsGridRef } from '@/imago/retained/components/members/PermissionsGrid';
 import {
   changedPages,
@@ -23,14 +23,14 @@ import {
 } from '@/imago/retained/components/members/member-permission-changes';
 import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
-import { patch, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { getRoleColorClasses } from '@/imago/retained/lib/utils';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/imago/retained/hooks/useOrgLapsed';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { patch, del, fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { getRoleColorClasses } from '@/lib/utils';
+import { useEditingStore } from '@/stores/useEditingStore';
+import { useDriveStore } from '@/hooks/useDrive';
+import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/hooks/useOrgLapsed';
 import { memberAccessWidens, pageFlagsWiden, type MemberAccess } from '@pagespace/lib/organizations/loosening-core';
 
 interface MemberDetails {

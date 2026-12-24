@@ -42,7 +42,10 @@ export type AvatarMenuRenderProps = {
   /** Void action: revokes the session and leaves for sign-in. */
   readonly onSignOut: () => void;
   readonly signingOut: boolean;
-  /** The credits card and the Usage and Billing figures; null until billing is known to be on and loaded. */
+  /**
+   * The credits card and the Usage and Billing figures; null until billing is known to be on and
+   * loaded. Credits billed to someone else offer neither Buy credits nor Billing.
+   */
   readonly credits: CreditsCard | null;
   /**
    * A store may sell credits here (useBillingVisibility().showPurchases): Stripe on the web, App
@@ -135,7 +138,8 @@ export function renderAvatarMenu(props: AvatarMenuRenderProps): ReactNode {
                 {countOf(credits.nextGrant.amount)} more on {credits.nextGrant.on}
               </span>
             )}
-            {canBuyCredits ? (
+            {credits.billedTo === null ? null : <span className={creditsNoteClass}>Billed to {credits.billedTo}</span>}
+            {canBuyCredits && credits.billedTo === null ? (
               <Link href={USAGE_PATH} prefetch={true} className={creditsBuyClass} onClick={onPick}>
                 Buy credits
               </Link>
@@ -157,7 +161,7 @@ export function renderAvatarMenu(props: AvatarMenuRenderProps): ReactNode {
             Usage
           </Link>
         </li>
-        {credits === null || !stripeBilling ? null : (
+        {credits === null || credits.billedTo !== null || !stripeBilling ? null : (
           <li>
             <Link href={BILLING_PATH} prefetch={true} className={accountItemClass} onClick={onPick}>
               {credits.plan === null ? 'Billing' : `Billing (${credits.plan})`}

@@ -7,16 +7,16 @@ import type { Drive } from '@pagespace/lib/types';
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock('@/imago/retained-adapters/navigation', () => ({ imagoHref: (href: string) => href, useRouter: () => ({ push }), useParams: () => ({}), usePathname: () => '/dashboard' }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(() => Promise.resolve(new Response(null, { status: 200 }))), post: vi.fn(), del: vi.fn() }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(() => Promise.resolve(new Response(null, { status: 200 }))), post: vi.fn(), del: vi.fn() }));
 vi.mock('@/imago/retained/components/layout/left-sidebar/CreateDriveDialog', () => ({ default: () => null }));
-vi.mock('@/imago/retained/hooks/useMyOrganizations', () => ({
+vi.mock('@/hooks/useMyOrganizations', () => ({
   useMyOrganizations: () => ({ organizations: [{ id: 'o-northwind', name: 'Northwind Labs', slug: 'northwind', avatarUrl: null, role: 'MEMBER' }] }),
 }));
 
 import DriveSwitcherDialog from '../DriveSwitcherDialog';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { useFavorites } from '@/imago/retained/hooks/useFavorites';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 
 const drive = (o: Partial<Drive> & Pick<Drive, 'id' | 'name'>): Drive => ({
   slug: o.name.toLowerCase(), ownerId: 'u1', isTrashed: false, trashedAt: null,

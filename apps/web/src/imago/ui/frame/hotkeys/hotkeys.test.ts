@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { getHotkeyDefinition } from '@/imago/retained/lib/hotkeys/registry';
+import { getHotkeyDefinition } from '@/lib/hotkeys/registry';
 import { resolvePlatformBinding } from '@/imago/retained/stores/useHotkeyStore';
 import { firesHotkey, tabHotkeyOf, type BindingOf, type HotkeyEvent } from './hotkeys';
 

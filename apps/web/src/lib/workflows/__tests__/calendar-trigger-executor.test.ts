@@ -126,6 +126,13 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 import { executeCalendarTrigger } from '@/lib/workflows/calendar-trigger-executor';
 import type { CalendarEvent } from '@pagespace/db/schema/calendar'
 import type { CalendarTrigger } from '@pagespace/db/schema/calendar-triggers';
+import { loggers } from '@pagespace/lib/logging/logger-config';
+
+/** Everything these modules logged. Taken at import: beforeEach clears the calls, not the loggers. */
+const childLoggers = vi.mocked(loggers.api.child).mock.results.map((made) => made.value as Record<'warn' | 'error', ReturnType<typeof vi.fn>>);
+const logged = () => JSON.stringify(childLoggers.flatMap(({ warn, error }) => [...warn.mock.calls, ...error.mock.calls]));
+/** As drizzle words a failed query: the values it bound follow the marker. */
+const failedQuery = () => new Error('Failed query: update "t" set "x" = $1\nparams: bound-secret');
 
 // ============================================================================
 // Fixtures
@@ -367,6 +374,15 @@ describe('executeCalendarTrigger', () => {
     expect(result.error).toBe('Unexpected explosion');
   });
 
+  it('keeps the values of a failed query out of the logs and the stored error', async () => {
+    mockExecuteWorkflow.mockRejectedValue(failedQuery());
+    const run = await executeCalendarTrigger(createTrigger(), createEvent());
+
+    expect(run.error).toContain('Failed query: update');
+    expect(JSON.stringify([run, logged()])).not.toContain('bound-secret');
+    expect(logged()).toContain('Calendar trigger execution failed');
+  });
+
   it('fails when scheduling user no longer has drive access', async () => {
     mockIsUserDriveMember.mockResolvedValue(false);
 
@@ -489,6 +505,19 @@ describe('executeCalendarTrigger', () => {
       expect(result).toMatchObject({ success: false, retryable: true, error: 'db down' });
       expect(result.refusal).toBeUndefined();
       expect(mockInsert).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a fresh occurrence, which is retried', fresh, 0],
+      ['one past the 24h window, which is recorded', stale, 1],
+    ])('given the gate fails on a query for %s, should log, record and return none of its values', async (_, trigger, recorded) => {
+      mockCanConsumeAI.mockRejectedValue(failedQuery());
+
+      const result = await executeCalendarTrigger(trigger(), createEvent());
+
+      expect(result.error).toContain('Failed query');
+      expect(unstartedRuns()).toHaveLength(recorded);
+      expect(JSON.stringify([result, unstartedRuns(), logged()])).not.toContain('bound-secret');
     });
 
     it('given the gate keeps throwing past the 24h window, should record one error run', async () => {

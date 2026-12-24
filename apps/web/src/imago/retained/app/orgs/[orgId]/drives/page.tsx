@@ -5,20 +5,20 @@ import { useEffect, useState } from 'react';
 import { useParams } from '@/imago/retained-adapters/navigation';
 import { Folder, Loader2, Lock } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { Textarea } from '@/imago/retained/components/ui/textarea';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Textarea } from '@/components/ui/textarea';
 import { DriveJoinRequests } from '@/imago/retained/components/members/DriveJoinRequests';
-import { OrgBadge } from '@/imago/retained/components/orgs/OrgBadge';
+import { OrgBadge } from '@/components/orgs/OrgBadge';
 import { OrgPageContainer, OrgPageHeader } from '@/imago/retained/components/orgs/OrgPageHeader';
 import { useOrg, useOrgDriveDirectory, useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { orgRoleAtLeast } from '@pagespace/lib/organizations/org-roles';
-import { requestToJoinDrive, type OrgDriveDirectoryEntry } from '@/imago/retained/lib/orgs/org-api';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { directoryAction, directorySections, VISIBILITY_COPY, type DirectorySection } from '@/imago/retained/lib/orgs/org-drives';
+import { requestToJoinDrive, type OrgDriveDirectoryEntry } from '@/lib/orgs/org-api';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
+import { directoryAction, directorySections, VISIBILITY_COPY, type DirectorySection } from '@/lib/orgs/org-drives';
 
 const SECTION_COPY: Record<DirectorySection['kind'], { title: string; description: (orgName: string) => string }> = {
   mine: { title: 'Your drives', description: () => 'Open drives, and drives you have joined.' },
@@ -27,7 +27,7 @@ const SECTION_COPY: Record<DirectorySection['kind'], { title: string; descriptio
 };
 
 /** Join request dialog: an optional note to the drive lead. */
-function RequestToJoinDialog({ drive, onOpenChange, onRequested }: { drive: OrgDriveDirectoryEntry | null; onOpenChange: (open: boolean) => void; onRequested: () => void }) {
+function RequestToJoinDialog({ drive, onOpenChange, onRequested }: { drive: OrgDriveDirectoryEntry | null; onOpenChange: (open: boolean) => void; onRequested: (driveId: string) => void }) {
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const open = drive !== null;
@@ -46,7 +46,7 @@ function RequestToJoinDialog({ drive, onOpenChange, onRequested }: { drive: OrgD
       await requestToJoinDrive(drive.id, message.trim() || undefined);
       toast.success(`Request sent to ${drive.lead.name ?? 'the drive lead'}`);
       setMessage('');
-      onRequested();
+      onRequested(drive.id);
       onOpenChange(false);
     } catch (error) {
       toast.error(orgErrorMessage(error, 'The request could not be sent.'));
@@ -149,6 +149,11 @@ export default function OrgDrivesDirectoryPage() {
   const [asking, setAsking] = useState<OrgDriveDirectoryEntry | null>(null);
   useOrgRealtime(orgId);
 
+  // Written into the list on screen: this dialog counts as editing, which pauses a re-read.
+  const markRequested = (driveId: string) => void directory.mutate((current) => current && {
+    drives: current.drives.map((drive) => (drive.id === driveId ? { ...drive, joinRequest: 'pending' as const } : drive)),
+  });
+
   if (isLoading) {
     return (
       <OrgPageContainer>
@@ -188,7 +193,7 @@ export default function OrgDrivesDirectoryPage() {
       ) : (
         <Skeleton className="h-64 w-full" />
       )}
-      <RequestToJoinDialog drive={asking} onOpenChange={(open) => !open && setAsking(null)} onRequested={() => void directory.mutate()} />
+      <RequestToJoinDialog drive={asking} onOpenChange={(open) => !open && setAsking(null)} onRequested={markRequested} />
     </OrgPageContainer>
   );
 }

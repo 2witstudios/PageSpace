@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { useSocketStore } from './useSocketStore';
 import type { LegacyNotification } from '@pagespace/lib/notifications/types';
-import { patch, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { patch, del, fetchWithAuth } from '@/lib/auth/auth-fetch';
 
 // Use LegacyNotification type for backward compatibility
 type Notification = LegacyNotification & {
@@ -36,6 +36,9 @@ interface NotificationStore {
   initializeSocketListeners: () => void;
   cleanupSocketListeners: () => void;
 }
+
+/** One handler for on and off: `off` with no handler would also remove every other listener's. */
+const onNewNotification = (notification: Notification) => useNotificationStore.getState().addNotification(notification);
 
 export const useNotificationStore = create<NotificationStore>((set, get) => ({
   notifications: [],
@@ -185,21 +188,15 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
   initializeSocketListeners: () => {
     const socket = useSocketStore.getState().getSocket();
     if (!socket) return;
-    
-    const { addNotification } = get();
-    
-    // Listen for new notifications
-    socket.on('notification:new', (notification: Notification) => {
-      console.log('New notification received:', notification);
-      addNotification(notification);
-    });
+
+    socket.on('notification:new', onNewNotification);
   },
   
   cleanupSocketListeners: () => {
     const socket = useSocketStore.getState().getSocket();
     if (!socket) return;
 
-    socket.off('notification:new');
+    socket.off('notification:new', onNewNotification);
   },
 }));
 

@@ -1,21 +1,21 @@
 'use client';
 
 import { ChevronRight } from 'lucide-react';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Textarea } from '@/imago/retained/components/ui/textarea';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Button } from '@/components/ui/button';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/imago/retained/components/ui/select';
+} from '@/components/ui/select';
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from '@/imago/retained/components/ui/collapsible';
+} from '@/components/ui/collapsible';
 import { TriggerPagePicker } from '@/imago/retained/components/layout/middle-content/page-views/task-list/TriggerPagePicker';
 
 export const MAX_CONTEXT_PAGES = 10;

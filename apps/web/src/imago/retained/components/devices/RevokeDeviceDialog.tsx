@@ -10,11 +10,11 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
-import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
+} from '@/components/ui/alert-dialog';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { AlertTriangle } from 'lucide-react';
-import type { Device } from '@/imago/retained/hooks/useDevices';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import type { Device } from '@/hooks/useDevices';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 

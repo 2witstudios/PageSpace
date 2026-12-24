@@ -3,13 +3,13 @@
 import { MouseEvent, KeyboardEvent } from 'react';
 import useSWR from 'swr';
 import { useRouter } from '@/imago/retained-adapters/navigation';
-import { Tooltip, TooltipTrigger, TooltipContent } from '@/imago/retained/components/ui/tooltip';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { cn } from '@/imago/retained/lib/utils';
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { cn } from '@/lib/utils';
 import {
   buildCommandChipViewModel,
   type CommandChipResolution,
-} from '@/imago/retained/lib/commands/command-chip-model';
+} from '@/lib/commands/command-chip-model';
 
 interface CommandChipProps {
   commandId: string;

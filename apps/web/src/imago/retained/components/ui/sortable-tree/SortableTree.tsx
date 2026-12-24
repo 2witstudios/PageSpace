@@ -21,8 +21,8 @@ import {
   getProjection,
   removeChildrenOf,
   Projection,
-} from "@/imago/retained/lib/tree/sortable-tree";
-import { SortableTreeItem } from "./SortableTreeItem";
+} from "@/lib/tree/sortable-tree";
+import { SortableTreeItem } from "@/components/ui/sortable-tree/SortableTreeItem";
 import { useSortableTreeSensors } from "./sortable-tree-sensors";
 import { useSortable } from "@dnd-kit/sortable";
 

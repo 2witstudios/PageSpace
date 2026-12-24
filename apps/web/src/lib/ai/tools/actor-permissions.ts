@@ -1,4 +1,5 @@
 import type { ToolExecutionContext } from '../core/types';
+import type { ReadViewablePages } from '@/lib/auth/viewable-pages';
 import {
   getUserAccessLevel,
   getUserDriveAccess,
@@ -24,7 +25,7 @@ import { checkDriveAccess } from '@pagespace/lib/services/drive-member-service';
 import { checkActorDriveAuthentication, checkActorResourceAuthentication, dropWithheldDerivedPages } from '@pagespace/lib/permissions/actor-authentication';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { db } from '@pagespace/db/db';
-import { eq } from '@pagespace/db/operators';
+import { eq, inArray } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { resolveUserAssistantIdentity } from '../core/user-assistant-identity';
@@ -609,6 +610,27 @@ export async function getActorAccessiblePagesInDrive(
       };
     });
 }
+
+/** Which pages the actor can view. Each drive is listed once and kept, so make a new one for each read. */
+export const viewableByActor = (context: ToolExecutionContext): ReadViewablePages => {
+  const listDrive = async (driveId: string): Promise<ReadonlySet<string>> => {
+    // The drive check also refuses a scoped key whose owner left the drive
+    const listed = (await canActorAccessDrive(context, driveId)) ? await getActorAccessiblePagesInDrive(context, driveId) : [];
+    return new Set(listed.map((page) => page.id));
+  };
+  const drives = new Map<string, Promise<ReadonlySet<string>>>();
+
+  return async (pageIds) => {
+    if (pageIds.length === 0) return new Set();
+    const rows = await db.selectDistinct({ driveId: pages.driveId }).from(pages).where(inArray(pages.id, pageIds));
+    const listed = await Promise.all(rows.map(({ driveId }) => {
+      const drive = drives.get(driveId) ?? listDrive(driveId);
+      drives.set(driveId, drive);
+      return drive;
+    }));
+    return new Set(pageIds.filter((id) => listed.some((drive) => drive.has(id))));
+  };
+};
 
 /**
  * Drive-level ceiling for tools that authorize via primitives other than the

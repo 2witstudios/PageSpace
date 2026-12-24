@@ -57,7 +57,7 @@ export async function sendSubscriptionReceiptEmail(params: {
         taxFormatted: taxCents > 0 ? formatCents(taxCents, currency) : undefined,
         totalFormatted: formatCents(invoice.amount_paid, currency),
         invoiceUrl: invoice.hosted_invoice_url ?? undefined,
-        billingSettingsUrl: `${resolveAppUrl()}/settings/billing`,
+        billingSettingsUrl: `${resolveAppUrl()}/account/billing`,
       }),
       idempotencyKey: `receipt:${eventId}`,
     });
@@ -114,7 +114,7 @@ export async function sendTopupReceiptEmail(params: {
         totalFormatted: formatCents(amountCents, currency),
         last4,
         invoiceUrl,
-        billingSettingsUrl: `${resolveAppUrl()}/settings/billing`,
+        billingSettingsUrl: `${resolveAppUrl()}/account/billing`,
       }),
       idempotencyKey: `receipt:${session.id}`,
     });

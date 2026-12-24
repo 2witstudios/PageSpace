@@ -1,9 +1,9 @@
 'use client';
 
 import { Bot } from 'lucide-react';
-import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
-import { cn } from '@/imago/retained/lib/utils';
-import type { TaskItem } from './task-list-types';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { cn } from '@/lib/utils';
+import type { TaskItem } from '@/components/layout/middle-content/page-views/task-list/task-list-types';
 import { withAgentMarker } from '@pagespace/lib/auth/agent/display-name';
 
 export interface AssigneeAvatar {

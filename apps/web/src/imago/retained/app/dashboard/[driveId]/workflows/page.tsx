@@ -2,8 +2,8 @@
 
 import { useEffect, Suspense } from 'react';
 import { useParams } from '@/imago/retained-adapters/navigation';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useDriveStore } from '@/hooks/useDrive';
 import { WorkflowDetail } from '@/imago/retained/components/workflows/WorkflowDetail';
 
 function WorkflowsContent() {
@@ -19,7 +19,7 @@ function WorkflowsContent() {
 
   const drive = drives.find(d => d.id === driveId);
 
-  if (isLoading) {
+  if (isLoading && !drive) {
     return (
       <div className="h-full overflow-y-auto">
         <div className="mx-auto max-w-3xl space-y-6 p-6">

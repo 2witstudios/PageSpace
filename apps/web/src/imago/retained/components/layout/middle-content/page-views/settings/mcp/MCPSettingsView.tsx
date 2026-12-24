@@ -1,10 +1,10 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select,
   SelectContent,
@@ -12,7 +12,7 @@ import {
   SelectSeparator,
   SelectTrigger,
   SelectValue,
-} from '@/imago/retained/components/ui/select';
+} from '@/components/ui/select';
 import {
   Dialog,
   DialogContent,
@@ -25,12 +25,12 @@ import {
 import {
   Alert,
   AlertDescription,
-} from '@/imago/retained/components/ui/alert';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/imago/retained/components/ui/tabs';
+} from '@/components/ui/alert';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Copy, Plus, Eye, EyeOff, Check, Download, AlertTriangle, Shield } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
-import { post, del, patch, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { post, del, patch, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import {
   SettingsGroup,
   SettingsScreen,

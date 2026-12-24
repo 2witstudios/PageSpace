@@ -5,14 +5,15 @@ import { useTheme } from '@/imago/retained-adapters/theme';
 import { AlertTriangle, Info, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { OrgBillingNotice } from '@pagespace/lib/organizations/status-core';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
 import { StripeProvider } from '@/imago/retained/components/billing/StripeProvider';
 import { FeedbackDialog } from '@/imago/retained/components/shared/FeedbackDialog';
-import { openOrgBillingPortal, startOrgSubscription } from '@/imago/retained/lib/orgs/org-api';
-import { ORG_ERROR_COPY, orgErrorCode, orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { cn } from '@/imago/retained/lib/utils/index';
+import { openOrgBillingPortal, startOrgSubscription } from '@/lib/orgs/org-api';
+import { ORG_ERROR_COPY, orgErrorCode, orgErrorMessage } from '@/lib/orgs/org-error-copy';
+import { cn } from '@/lib/utils';
 import { documentAllowsPaymentElement, paymentRouteFor } from '@/imago/retained/lib/orgs/payment-routes';
+import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import { OrgPaymentForm } from './OrgPaymentForm';
 
 /** Opens the org's Stripe billing portal (it returns to /orgs/[orgId]/settings). */
@@ -44,6 +45,9 @@ export function OrgBillingBanner({ orgId, orgName, notice, onReactivated, classN
   className?: string;
 }) {
   const { resolvedTheme } = useTheme();
+  // Reactivation and the portal are Stripe: never offered in the iOS app, where
+  // org plans are web-only (Guideline 3.1.3(c)) and there is no CTA or link.
+  const { showBilling } = useBillingVisibility();
   const [busy, setBusy] = useState(false);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [needsSupport, setNeedsSupport] = useState(false);
@@ -82,12 +86,12 @@ export function OrgBillingBanner({ orgId, orgName, notice, onReactivated, classN
 
   // Arrived from Reactivate on another org page: start paying here.
   useEffect(() => {
-    if (autoStarted.current || notice?.kind !== 'reactivate') return;
+    if (autoStarted.current || notice?.kind !== 'reactivate' || !showBilling) return;
     if (new URLSearchParams(window.location.search).get('reactivate') !== '1') return;
     autoStarted.current = true;
     void reactivate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notice?.kind]);
+  }, [notice?.kind, showBilling]);
 
   if (!notice) return null;
 
@@ -115,21 +119,25 @@ export function OrgBillingBanner({ orgId, orgName, notice, onReactivated, classN
                 Payment received — activation is finishing; this page updates automatically.
               </span>
             ) : null}
-            <div className="mt-1.5 flex flex-wrap gap-2">
-              {needsSupport ? (
-                <Button size="sm" onClick={() => setSupportOpen(true)}>
-                  Contact support
+            {showBilling ? (
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {needsSupport ? (
+                  <Button size="sm" onClick={() => setSupportOpen(true)}>
+                    Contact support
+                  </Button>
+                ) : activationPending ? null : (
+                  <Button size="sm" onClick={() => void reactivate()} disabled={busy}>
+                    {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                    Reactivate
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" onClick={() => void goToOrgBillingPortal(orgId)}>
+                  Billing portal
                 </Button>
-              ) : activationPending ? null : (
-                <Button size="sm" onClick={() => void reactivate()} disabled={busy}>
-                  {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-                  Reactivate
-                </Button>
-              )}
-              <Button size="sm" variant="ghost" onClick={() => void goToOrgBillingPortal(orgId)}>
-                Billing portal
-              </Button>
-            </div>
+              </div>
+            ) : (
+              <span className="text-xs text-foreground/80">Organization billing isn&apos;t managed in this app.</span>
+            )}
           </>
         ) : (
           <>

@@ -1,3 +1,4 @@
+import { IMAGO_FIXED_ROUTES } from '@pagespace/lib/imago/imago-routes';
 import { ALL_DRIVES_SCOPE, hasScope, SCOPE_PARAM } from '../drives/section-scope';
 
 /**
@@ -97,8 +98,8 @@ export const isConsole = (stage: Stage): boolean => stage.driveId !== null && st
 export const consoleStage = (stage: Stage, sessionOpen: boolean): Stage =>
   isConsole(stage) && sessionOpen ? { ...stage, list: 'tree', object: { kind: 'tool' } } : stage;
 
-/** First segments that name a route, never a drive. */
-const reserved: readonly string[] = ['c', 'dm', 'account', 'orgs', 'chat', 'settings', 'notifications', ...listSections];
+/** First segments that name a route, never a drive; `d` is what an address like /d/account reads as. */
+const reserved: readonly string[] = [...IMAGO_FIXED_ROUTES, 'd', 'chat', 'settings', ...listSections];
 
 /**
  * Drive, page and conversation ids are cuid2s. Anything else (dots, percent
@@ -185,7 +186,7 @@ const driveStage = (driveId: string, rest: readonly string[]): Stage => {
  * The URL is the single source of truth for the stage. The shell never
  * remounts between stages; it reads this and moves its panes.
  *
- * `pathname` is basePath-relative, as Next's usePathname() returns it. A shape
+ * `pathname` is Imago's own path, as its usePathname() returns it. A shape
  * no route claims falls back to its drive's chat, or to the root (which the
  * server redirects to All drives Chat) when no drive is named.
  */

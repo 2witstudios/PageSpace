@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
-import type { TreePage } from '@/imago/retained/hooks/usePageTree';
+import type { TreePage } from '@/hooks/usePageTree';
 import { ChannelPage } from './channel-page';
 
 const route = vi.hoisted(() => ({ path: '/d1/files/c1' }));

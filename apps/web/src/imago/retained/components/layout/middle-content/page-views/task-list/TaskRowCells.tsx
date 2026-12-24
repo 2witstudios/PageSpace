@@ -1,13 +1,13 @@
 'use client';
 
-import { TableCell } from '@/imago/retained/components/ui/table';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { TableCell } from '@/components/ui/table';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/imago/retained/components/ui/select';
+} from '@/components/ui/select';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/imago/retained/components/ui/dropdown-menu';
@@ -15,7 +15,7 @@ import {
   MoreHorizontal, Pencil, Trash2, FileText, Zap,
   ChevronRight, ChevronDown, ListPlus,
 } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { MultiAssigneeSelect } from './MultiAssigneeSelect';
 import { DueDatePicker } from './DueDatePicker';
 import {
@@ -27,14 +27,14 @@ import {
   isCompletedStatus,
   PRIORITY_CONFIG,
   type TaskPriority,
-} from './task-list-types';
+} from '@/components/layout/middle-content/page-views/task-list/task-list-types';
 import {
   canExpandNode,
   depthIndentStyle,
   type TaskNodePath,
-} from './task-tree-core';
+} from '@/components/layout/middle-content/page-views/task-list/task-tree-core';
 import { useTaskTree } from './task-tree-context';
-import { SubTaskProgress } from './SubTaskProgress';
+import { SubTaskProgress } from '@/components/layout/middle-content/page-views/task-list/SubTaskProgress';
 import { TaskTriggerBadge } from './TaskTriggerBadge';
 
 /** How many of the three bars a priority fills; the board's Pri. column. */

@@ -7,11 +7,11 @@ import { headControlClass, headDividerClass } from '../../frame/controls/control
 import { renderIcon } from '../../components/icon/icon.render';
 import { dispatch, transactions } from '../../store/transactions';
 import EndSessionDialog from '@/imago/retained/components/agents/EndSessionDialog';
-import { useSessionRecord } from '@/imago/retained/components/agents/useSessionRecord';
+import { useSessionRecord } from '@/components/agents/useSessionRecord';
 import { DevPreviewAffordance } from '@/imago/retained/components/dev-preview/DevPreviewAffordance';
-import { sessionDevPreviewPath } from '@/imago/retained/hooks/dev-preview/useDevPreviewStatus';
+import { sessionDevPreviewPath } from '@/hooks/dev-preview/useDevPreviewStatus';
 import { useDriveEnvs } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
-import { del } from '@/imago/retained/lib/auth/auth-fetch';
+import { del } from '@/lib/auth/auth-fetch';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
 import { useAgentPaneRequestStore } from '@/imago/retained/stores/agent-workspace/useAgentPaneRequestStore';
 import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';

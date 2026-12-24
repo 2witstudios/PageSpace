@@ -1,15 +1,15 @@
 'use client';
 
 import React, { useState, useMemo, useCallback } from 'react';
-import { cn } from '@/imago/retained/lib/utils';
-import { Input } from '@/imago/retained/components/ui/input';
-import { ScrollArea } from '@/imago/retained/components/ui/scroll-area';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/imago/retained/components/ui/tabs';
+import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '@/imago/retained/components/ui/popover';
+} from '@/components/ui/popover';
 import { Smile, Search, Clock, Heart, ThumbsUp, PartyPopper, Lightbulb, Flag } from 'lucide-react';
 
 // Common emoji categories with frequently used emojis

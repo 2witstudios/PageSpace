@@ -392,12 +392,12 @@ describe('imagoPathOf()', () => {
     const origin = 'http://localhost:3000';
     assert({
       given: 'an imago link, the imago root, a classic link and another origin',
-      should: 'give the basePath-relative path for imago links only',
+      should: 'give Imago’s own path for its links only',
       actual: [
-        imagoPathOf('/imago/d1/files/plan', origin, '/imago'),
-        imagoPathOf('/imago', origin, '/imago'),
-        imagoPathOf('/dashboard', origin, '/imago'),
-        imagoPathOf('https://example.com/imago/d1', origin, '/imago'),
+        imagoPathOf('/d/d1/files/plan', origin),
+        imagoPathOf('/d', origin),
+        imagoPathOf('/dashboard', origin),
+        imagoPathOf('https://example.com/d/d1', origin),
       ],
       expected: ['/d1/files/plan', '/', null, null],
     });

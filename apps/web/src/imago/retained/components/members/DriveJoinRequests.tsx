@@ -2,12 +2,12 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
-import { useOrgLapsed, LAPSED_LOOSEN_NOTE } from '@/imago/retained/hooks/useOrgLapsed';
-import { answerDriveJoinRequest, type DriveJoinRequestView } from '@/imago/retained/lib/orgs/org-api';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { useOrgLapsed, LAPSED_LOOSEN_NOTE } from '@/hooks/useOrgLapsed';
+import { answerDriveJoinRequest, type DriveJoinRequestView } from '@/lib/orgs/org-api';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
 import { useDriveJoinRequests, type JoinRequestDrive } from './useDriveJoinRequests';
 
 /**

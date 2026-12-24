@@ -2,8 +2,8 @@ import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { resolvePushDestination } from './push-destination';
 
-const route = (href: string) => ({ kind: 'route', href });
-const page = (href: string) => ({ kind: 'page', href });
+const route = (href: string) => ({ kind: 'route' as const, href });
+const page = (href: string) => ({ kind: 'page' as const, href });
 
 describe('resolvePushDestination() in Imago', () => {
   test('each notification type lands on its Imago screen, not /dashboard', () => {
@@ -17,6 +17,9 @@ describe('resolvePushDestination() in Imago', () => {
       ['a drive invitation', { type: 'DRIVE_INVITED', driveId: 'd1' }, route('/d1')],
       ['a connection request', { type: 'CONNECTION_REQUEST' }, route('/account/connections')],
       ['an email-verification reminder', { type: 'EMAIL_VERIFICATION_REQUIRED' }, route('/account/account')],
+      ['a drive wallet’s cap alert', { type: 'WALLET_CAP_ALERT', driveId: 'd1' }, route('/d1/settings/wallet')],
+      ['a personal wallet’s debt', { type: 'WALLET_DEBT' }, route('/account/wallets')],
+      ['a skipped automation', { type: 'AUTOMATION_SKIPPED', driveId: 'd1' }, route('/d1/workflows/view')],
       [
         'an agent’s message',
         { type: 'AGENT_MESSAGE', agentPageId: 'agent-1', driveId: 'd1', conversationId: 'c1', messageId: 'm1' },
@@ -47,10 +50,10 @@ describe('resolvePushDestination() in Imago', () => {
 
   test('an off-site document link is not followed', () => {
     assert({
-      given: 'a terms update whose documentUrl names another origin',
+      given: 'terms updates whose documentUrl names another origin, one of them as browsers read a backslash',
       should: 'open Home rather than navigate the app to a URL from a push payload',
-      actual: resolvePushDestination({ type: 'TOS_PRIVACY_UPDATED', documentUrl: 'https://evil.example/terms' }),
-      expected: route('/'),
+      actual: ['https://evil.example/terms', '//evil.example/terms', '/\\evil.example/terms'].map((documentUrl) => resolvePushDestination({ type: 'TOS_PRIVACY_UPDATED', documentUrl })),
+      expected: [route('/'), route('/'), route('/')],
     });
   });
 

@@ -1,11 +1,11 @@
 'use client';
 
-import { useDevices, type Device } from '@/imago/retained/hooks/useDevices';
+import { useDevices, type Device } from '@/hooks/useDevices';
 import { DeviceRow } from './DeviceRow';
 import { RevokeDeviceDialog } from './RevokeDeviceDialog';
 import { useState, useEffect } from 'react';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { AlertCircle } from 'lucide-react';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
 import { toast } from 'sonner';

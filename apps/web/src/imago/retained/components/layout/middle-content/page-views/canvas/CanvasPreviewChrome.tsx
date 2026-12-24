@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Maximize2 } from 'lucide-react';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 
 interface FormTargetSummary {
   sheetPageId: string;

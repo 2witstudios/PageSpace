@@ -99,7 +99,7 @@ describe('useAccessRevocation', () => {
       expect(mockToast.error).toHaveBeenCalled();
 
       // Should redirect to dashboard
-      expect(mockPush).toHaveBeenCalledWith('/dashboard');
+      expect(mockPush).toHaveBeenCalledWith('/d');
     });
 
     it('given page room revocation, should show notification', () => {

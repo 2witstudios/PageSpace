@@ -7,12 +7,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/imago/retained/components/ui/dialog";
-import { Button } from "@/imago/retained/components/ui/button";
-import { Alert, AlertDescription } from "@/imago/retained/components/ui/alert";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/imago/retained/components/ui/select";
+import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertTriangle, Loader2, Users, Trash2, ArrowRightLeft } from "lucide-react";
 import { toast } from "sonner";
-import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { post } from '@/lib/auth/auth-fetch';
 
 interface Admin {
   id: string;

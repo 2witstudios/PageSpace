@@ -5,9 +5,9 @@ import Link from '@/imago/retained-adapters/link';
 import { toast } from 'sonner';
 import { Check, ChevronDown } from 'lucide-react';
 import { spendChoiceAmount, spendChoiceHint, type SpendChipModel, type SurfaceChoice } from '@pagespace/lib/billing/spend-surface';
-import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { cn } from '@/imago/retained/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
+import { cn } from '@/lib/utils';
 import { SpendSourceIcon } from './SpendSourceIcon';
 
 interface SpendSourcePopoverProps {

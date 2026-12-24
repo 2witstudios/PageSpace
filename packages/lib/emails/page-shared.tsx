@@ -9,7 +9,7 @@ export default function PageSharedPreview() {
       pageTitle="2025 Product Roadmap"
       permissions={['view', 'comment', 'edit']}
       viewUrl="https://app.pagespace.com/page/roadmap-2025"
-      unsubscribeUrl="https://app.pagespace.com/settings/notifications/unsubscribe?type=page-sharing"
+      unsubscribeUrl="https://app.pagespace.com/account/notifications/unsubscribe?type=page-sharing"
     />
   );
 }

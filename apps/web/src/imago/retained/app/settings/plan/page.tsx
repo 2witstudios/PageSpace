@@ -4,18 +4,19 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { useRouter, useSearchParams } from '@/imago/retained-adapters/navigation';
 import { useSWRConfig } from 'swr';
 import { useTheme } from '@/imago/retained-adapters/theme';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Alert, AlertDescription } from '@/imago/retained/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { XCircle, Loader2 } from 'lucide-react';
-import { fetchWithAuth, post, getCachedCSRFToken } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, post, getCachedCSRFToken } from '@/lib/auth/auth-fetch';
 import { StripeProvider } from '@/imago/retained/components/billing/StripeProvider';
 import { EmbeddedCheckoutForm } from '@/imago/retained/components/billing/EmbeddedCheckoutForm';
 import { PlanChangeConfirmation } from '@/imago/retained/components/billing/PlanChangeConfirmation';
 import { BillingGuard } from '@/imago/retained/components/billing/BillingGuard';
 import { ApplePlanPanel } from '@/imago/retained/components/billing/ApplePlanPanel';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
-import { PromoCodeInput, type AppliedPromo } from '@/imago/retained/components/billing/PromoCodeInput';
+import { PromoCodeInput, type AppliedPromo } from '@/components/billing/PromoCodeInput';
 import Link from '@/imago/retained-adapters/link';
+import { documentAllowsPaymentElement, paymentRouteFor } from '@/imago/retained/lib/orgs/payment-routes';
 import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
 import { getPlan, getTierFromPriceId, withCreditOverrides, type SubscriptionTier, type PlanDefinition } from '@/imago/retained/lib/subscription/plans';
 import {
@@ -23,7 +24,7 @@ import {
   MANAGED_IN_APP_STORE_DETAIL,
   MANAGED_IN_APP_STORE_TITLE,
   type BillingProvider,
-} from '@/imago/retained/lib/iap/apple-store-core';
+} from '@/lib/iap/apple-store-core';
 import {
   CREDIT_PACK_LIST,
   centsFromCredits,
@@ -67,6 +68,8 @@ interface SubscriptionData {
   billingProvider?: BillingProvider;
 }
 
+type PromoCheck = Partial<Omit<AppliedPromo, 'code'>> & { valid: boolean; error?: string };
+
 function PlanPageContent() {
   const { mutate: mutate } = useSWRConfig();
   const router = useRouter();
@@ -88,6 +91,8 @@ function PlanPageContent() {
   const [applyingPromo, setApplyingPromo] = useState(false);
   // Promo entered in the page header; applied to the subscription when Pro checkout starts.
   const [pendingPromo, setPendingPromo] = useState<AppliedPromo | null>(null);
+  // It came in the address (resumeUpgrade), so the header's own field does not know about it.
+  const [promoFromAddress, setPromoFromAddress] = useState(false);
   const { balance } = useCreditBalance();
 
   // Plan change dialog state
@@ -214,7 +219,13 @@ function PlanPageContent() {
 
     // If currently on free and selecting a paid plan, start checkout
     if (currentTier === 'free' && targetTier !== 'free') {
-      await startCheckout(target);
+      // The card form only loads on a document served without COEP, and moving here inside Imago
+      // keeps the previous page's: load this page afresh, which starts the checkout (below).
+      if (!documentAllowsPaymentElement()) {
+        window.location.assign(paymentRouteFor({ kind: 'upgrade', promoCode: pendingPromo?.code }));
+        return;
+      }
+      await startCheckout(target, pendingPromo);
       return;
     }
 
@@ -226,7 +237,7 @@ function PlanPageContent() {
     }
   };
 
-  const startCheckout = async (plan: PlanDefinition) => {
+  const startCheckout = async (plan: PlanDefinition, promo: AppliedPromo | null) => {
     if (!plan.stripePriceId) {
       setError('This plan is not available for purchase');
       return;
@@ -249,16 +260,16 @@ function PlanPageContent() {
       if (result.clientSecret && result.subscriptionId) {
         let checkoutSecret = result.clientSecret;
         let checkoutSubscriptionId = result.subscriptionId;
-        if (pendingPromo && plan.id === 'pro') {
+        if (promo && plan.id === 'pro') {
           // Apply the header promo by recreating the incomplete subscription with it, the same
           // path the checkout form's own promo field takes.
           const applied = await post<ApplyPromoResponse>('/api/stripe/apply-promo', {
             subscriptionId: checkoutSubscriptionId,
-            promotionCodeId: pendingPromo.promotionCodeId,
+            promotionCodeId: promo.promotionCodeId,
           });
           checkoutSubscriptionId = applied.subscriptionId;
           if (applied.clientSecret) checkoutSecret = applied.clientSecret;
-          setAppliedPromo(pendingPromo);
+          setAppliedPromo(promo);
         }
         setCheckoutPlan(plan);
         setClientSecret(checkoutSecret);
@@ -272,6 +283,37 @@ function PlanPageContent() {
       setCheckoutLoading(false);
     }
   };
+
+  // Arrived by the full load above: start the checkout that was asked for, once.
+  const upgradeStarted = useRef(false);
+  const resumeUpgrade = async (promoCode: string | null) => {
+    const plan = getPlan('pro');
+    if (promoCode === null) return startCheckout(plan, null);
+    setCheckoutLoading(true);
+    // The code came in the address, so ask again what it is worth. One that fails stops here:
+    // never start a checkout at a price the person did not choose.
+    const { valid, error: refusal, promotionCodeId, coupon, discount } = await post<PromoCheck>(
+      '/api/stripe/validate-promo-code',
+      { code: promoCode, priceId: plan.stripePriceId },
+    ).catch((): PromoCheck => ({ valid: false, error: 'Failed to validate promotion code' }));
+    if (valid && promotionCodeId && coupon && discount) {
+      const promo = { code: promoCode, promotionCodeId, coupon, discount };
+      setPendingPromo(promo);
+      setPromoFromAddress(true);
+      return startCheckout(plan, promo);
+    }
+    setCheckoutLoading(false);
+    setError(refusal || 'Invalid promotion code');
+  };
+
+  useEffect(() => {
+    if (upgradeStarted.current || !subscriptionData || searchParams.get('upgrade') !== 'pro') return;
+    upgradeStarted.current = true;
+    router.replace('/settings/plan');
+    if (isAppleChannel || subscriptionData.billingProvider === 'apple' || subscriptionData.subscriptionTier !== 'free') return;
+    void resumeUpgrade(searchParams.get('promo'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subscriptionData, searchParams, isAppleChannel]);
 
   const handleCheckoutSuccess = async () => {
     subscriptionIdRef.current = null;
@@ -437,11 +479,26 @@ function PlanPageContent() {
 
   const promoField = (
     <div role="group" aria-label="Promo code" className="w-72">
-      <PromoCodeInput
-        priceId={proPriceId}
-        onPromoApplied={setPendingPromo}
-        disabled={!proPriceId || checkoutPlan !== null}
-      />
+      {promoFromAddress && pendingPromo ? (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-1 text-sm">
+          <span><span className="font-medium">{pendingPromo.code}</span> · {pendingPromo.discount.savingsFormatted} off</span>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Remove promotion code"
+            disabled={checkoutPlan !== null}
+            onClick={() => { setPendingPromo(null); setPromoFromAddress(false); }}
+          >
+            <XCircle className="size-4" aria-hidden />
+          </Button>
+        </div>
+      ) : (
+        <PromoCodeInput
+          priceId={proPriceId}
+          onPromoApplied={setPendingPromo}
+          disabled={!proPriceId || checkoutPlan !== null}
+        />
+      )}
     </div>
   );
 

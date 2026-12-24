@@ -2,7 +2,7 @@
 
 import React, { memo } from 'react';
 import { Clock, Play, Pause, Bot } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 
 export interface WorkflowData {

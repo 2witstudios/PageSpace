@@ -5,7 +5,7 @@ import DocumentConflictBanner from './DocumentConflictBanner';
 import type {
   ConflictResolutionChoice,
   DocumentConflict,
-} from '@/imago/retained/lib/documents/conflict-resolution';
+} from '@/lib/documents/conflict-resolution';
 
 interface DocumentConflictGateProps {
   /** From the view's OWN `useDocument(pageId)` — see the note below. */

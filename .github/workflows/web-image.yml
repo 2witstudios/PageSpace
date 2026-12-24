@@ -59,32 +59,26 @@ jobs:
           cache-to: type=gha,scope=web-image,mode=max
 
       # No database: these requests are answered before anything reads one.
-      - name: Boot as a tenant, with Imago on and off
+      - name: Boot as a tenant
         run: |
           secret() { openssl rand -hex 32; }
-          boot() {
-            docker run -d --name "$1" -p "$2:3000" -e IMAGO_ENABLED="$3" -e DEPLOYMENT_MODE=tenant \
-              -e NEXT_PUBLIC_DEPLOYMENT_MODE=tenant -e DATABASE_URL=postgresql://none:none@127.0.0.1:1/none \
-              -e WEB_APP_URL="http://127.0.0.1:$2" -e CSRF_SECRET="$(secret)" -e ENCRYPTION_KEY="$(secret)" \
-              -e REALTIME_BROADCAST_SECRET="$(secret)" -e CRON_SECRET="$(secret)" \
-              -e SENTRY_DSN=local-dev-placeholder-not-a-real-dsn pagespace-web:ci
-          }
-          boot on 3000 true
-          boot off 3001 false
+          docker run -d --name web -p 3000:3000 -e DEPLOYMENT_MODE=tenant \
+            -e NEXT_PUBLIC_DEPLOYMENT_MODE=tenant -e DATABASE_URL=postgresql://none:none@127.0.0.1:1/none \
+            -e WEB_APP_URL=http://127.0.0.1:3000 -e CSRF_SECRET="$(secret)" -e ENCRYPTION_KEY="$(secret)" \
+            -e REALTIME_BROADCAST_SECRET="$(secret)" -e CRON_SECRET="$(secret)" \
+            -e SENTRY_DSN=local-dev-placeholder-not-a-real-dsn pagespace-web:ci
           status() { curl -s -m 10 -o /dev/null -w '%{http_code} %{redirect_url}' "$1"; }
-          for port in 3000 3001; do
-            for _ in $(seq 1 30); do
-              [ "$(status "http://127.0.0.1:$port/auth/signin")" = "200 " ] && break
-              sleep 2
-            done
+          for _ in $(seq 1 30); do
+            [ "$(status http://127.0.0.1:3000/auth/signin)" = "200 " ] && break
+            sleep 2
           done
 
           fail=0
           check() { if grep -qE "^$3\$" <<< "$2"; then echo "ok: $1"; else echo "FAILED: $1: got '$2'"; fail=1; fi; }
-          check "Imago on: /imago asks for sign-in" "$(status http://127.0.0.1:3000/imago)" '307 .*/auth/signin\?next=%2Fimago'
-          check "Imago off: /imago is a 404" "$(status http://127.0.0.1:3001/imago)" '404 '
+          check "/d asks for sign-in" "$(status http://127.0.0.1:3000/d)" '307 .*/auth/signin\?next=%2Fd'
+          check "/imago has moved to /d" "$(status http://127.0.0.1:3000/imago)" '308 .*/d'
           check "a missing build file is a 404" "$(status http://127.0.0.1:3000/_next/static/gone.js)" '404 '
           check "the runtime deployment mode reaches the page" \
             "$(curl -s -m 10 http://127.0.0.1:3000/auth/signin | grep -o 'data-deployment-mode="[a-z]*"' | head -1)" \
             'data-deployment-mode="tenant"'
-          [ "$fail" = 0 ] || { docker logs on; docker logs off; exit 1; }
+          [ "$fail" = 0 ] || { docker logs web; exit 1; }

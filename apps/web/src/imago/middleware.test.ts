@@ -7,7 +7,7 @@ import { config, middleware } from '../middleware';
 import { NONCE_HEADER } from '../middleware/security-headers';
 import { PATHNAME_HEADER } from './lib/auth/sign-in-url';
 
-// What apps/web's one middleware does for /imago, unmocked: the IMAGO_ENABLED gate, the session
+// What apps/web's one middleware does for Imago's addresses, unmocked: the session
 // gate, the CSP and the pathname handed to the render.
 
 type RequestOptions = { session?: string | null; headers?: Record<string, string> };
@@ -23,7 +23,6 @@ const cspSource = (response: Response, name: string) =>
   response.headers.get('Content-Security-Policy')?.split('; ').find((entry) => entry.startsWith(`${name} `));
 
 beforeEach(() => {
-  vi.stubEnv('IMAGO_ENABLED', 'true');
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 
@@ -32,9 +31,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('middleware: a signed-in /imago page', () => {
+describe('middleware: a signed-in Imago page', () => {
   test('the render', async () => {
-    const response = await middleware(request('/imago/drive-1/files'));
+    const response = await middleware(request('/d/drive-1/files'));
     const nonce = forwarded(response, NONCE_HEADER);
 
     assert({
@@ -46,14 +45,14 @@ describe('middleware: a signed-in /imago page', () => {
 
     assert({
       given: 'a page request',
-      should: 'forward the pathname relative to /imago for getViewer()',
+      should: 'forward Imago’s own path for getViewer()',
       actual: forwarded(response, PATHNAME_HEADER),
       expected: '/drive-1/files',
     });
   });
 
   test('a client-supplied pathname header', async () => {
-    const response = await middleware(request('/imago/drive-1', { headers: { [PATHNAME_HEADER]: '//evil.com' } }));
+    const response = await middleware(request('/d/drive-1', { headers: { [PATHNAME_HEADER]: '//evil.com' } }));
     assert({
       given: 'a spoofed value',
       should: "overwrite it with the request's own pathname",
@@ -65,7 +64,7 @@ describe('middleware: a signed-in /imago page', () => {
   test('the realtime origin', async () => {
     const connectSrc = async (url: string) => {
       vi.stubEnv('NEXT_PUBLIC_REALTIME_URL', url);
-      return cspSource(await middleware(request('/imago')), 'connect-src') ?? '';
+      return cspSource(await middleware(request('/d')), 'connect-src') ?? '';
     };
 
     assert({
@@ -87,7 +86,7 @@ describe('middleware: a signed-in /imago page', () => {
   test('plain-http storage', async () => {
     vi.stubEnv('AWS_ENDPOINT_URL_S3', 'http://storage.example.test:9000');
     vi.stubEnv('BUCKET_NAME', 'owned');
-    const response = await middleware(request('/imago'));
+    const response = await middleware(request('/d'));
     assert({
       given: 'an http storage endpoint',
       should: 'allow the endpoint and our bucket, never a wildcard, in connect-src, img-src and media-src',
@@ -98,7 +97,7 @@ describe('middleware: a signed-in /imago page', () => {
   });
 });
 
-describe('middleware: the /imago session gate', () => {
+describe('middleware: the Imago session gate', () => {
   test('no session cookie', async () => {
     const locationOf = async (pathname: string, headers = {}) => {
       const response = await middleware(request(pathname, { session: null, headers }));
@@ -109,54 +108,23 @@ describe('middleware: the /imago session gate', () => {
     assert({
       given: 'the index and a screen',
       should: 'redirect to sign-in and back, as for any page',
-      actual: [await locationOf('/imago'), await locationOf('/imago/drive-1/files')],
-      expected: [[307, '/auth/signin', '/imago'], [307, '/auth/signin', '/imago/drive-1/files']],
+      actual: [await locationOf('/d'), await locationOf('/d/drive-1/files')],
+      expected: [[307, '/auth/signin', '/d'], [307, '/auth/signin', '/d/drive-1/files']],
     });
 
+    const desktop = await middleware(request('/d/drive-1', { session: null, headers: { 'user-agent': 'Mozilla/5.0 PageSpace/1.0 Electron/33.0.0' } }));
     assert({
       given: "the desktop app, whose Bearer Imago's server components cannot read",
-      should: 'send it to sign-in too',
-      actual: await locationOf('/imago/drive-1', { 'user-agent': 'Mozilla/5.0 PageSpace/1.0 Electron/33.0.0' }),
-      expected: [307, '/auth/signin', '/imago/drive-1'],
+      should: 'render the page that restores its session cookie, at the same address',
+      actual: [desktop.headers.get('location'), new URL(desktop.headers.get('x-middleware-rewrite') ?? '').pathname],
+      expected: [null, '/auth/restore-session'],
     });
   });
 });
 
-describe('middleware: the IMAGO_ENABLED gate', () => {
-  test('anything but true', async () => {
-    const answer = async (flag: string, pathname: string, session: string | null) => {
-      vi.stubEnv('IMAGO_ENABLED', flag);
-      const response = await middleware(request(pathname, { session }));
-      return [response.status, response.headers.get('Cache-Control'), response.headers.get('location')];
-    };
-
-    assert({
-      given: 'the flag unset or misspelled, signed in or not',
-      should: 'answer an uncached 404: no render and no sign-in redirect',
-      actual: await Promise.all([
-        answer('', '/imago', null),
-        answer('1', '/imago/drive-1', 'ps_sess_test'),
-        answer('TRUE', '/imago', 'ps_sess_test'),
-      ]),
-      expected: [[404, 'no-store', null], [404, 'no-store', null], [404, 'no-store', null]],
-    });
-  });
-
-  test('classic', async () => {
-    vi.stubEnv('IMAGO_ENABLED', '');
-    const statusOf = async (pathname: string) => (await middleware(request(pathname))).status;
-    assert({
-      given: 'the flag unset',
-      should: 'leave classic pages, and paths that only start like /imago, alone',
-      actual: [await statusOf('/dashboard'), await statusOf('/imagoes')],
-      expected: [200, 200],
-    });
-  });
-});
-
-describe("middleware: Stripe's frames on /imago", () => {
+describe("middleware: Stripe's frames on Imago's pages", () => {
   const STRIPE_PAGES = ['/account/billing', '/account/plan', '/account/organizations', '/orgs/org-1/settings/billing'];
-  const OTHER_PAGES = ['', '/account', '/account/billing-extra', '/drive-1/files/page-1'];
+  const OTHER_PAGES = ['/d', '/account', '/account/billing-extra', '/d/drive-1/files/page-1'];
 
   // The deployment mode is read once, when the module loads.
   const embedderPolicies = async (mode: string, pages: string[]) => {
@@ -164,7 +132,7 @@ describe("middleware: Stripe's frames on /imago", () => {
     vi.resetModules();
     const { middleware: fresh } = await import('../middleware');
     return Promise.all(pages.map(async (page) =>
-      (await fresh(request(`/imago${page}`))).headers.get('Cross-Origin-Embedder-Policy')));
+      (await fresh(request(page))).headers.get('Cross-Origin-Embedder-Policy')));
   };
 
   test('cloud', async () => {
@@ -195,7 +163,7 @@ describe("middleware: Stripe's frames on /imago", () => {
   });
 });
 
-describe('middleware config.matcher for /imago', () => {
+describe('middleware config.matcher for Imago', () => {
   const matches = (url: string, headers: Record<string, string> = {}): boolean =>
     unstable_doesMiddlewareMatch({ config, nextConfig, url, headers });
 
@@ -203,7 +171,7 @@ describe('middleware config.matcher for /imago', () => {
     assert({
       given: 'RSC: 1 with next-router-prefetch: 1, which renders no page',
       should: 'skip middleware',
-      actual: ['/imago', '/imago/drive-1'].map((url) => matches(url, { rsc: '1', 'next-router-prefetch': '1' })),
+      actual: ['/d', '/d/drive-1'].map((url) => matches(url, { rsc: '1', 'next-router-prefetch': '1' })),
       expected: [false, false],
     });
   });
@@ -218,7 +186,7 @@ describe('middleware config.matcher for /imago', () => {
       { rsc: '1', 'next-router-prefetch': '2' },
       { rsc: '1', purpose: 'prefetch' },
     ];
-    for (const url of ['/imago', '/imago/drive-1/files']) {
+    for (const url of ['/d', '/d/drive-1/files']) {
       assert({
         given: `${url} with any other mix of the prefetch headers a client can send`,
         should: 'run middleware, so no document skips the gates',

@@ -32,6 +32,7 @@ import { EmptyMiddle } from '../empty-middle/empty-middle';
 import { PageHead } from '../../files/page-head/page-head';
 import { ConversationHead } from '../../messages/dm-head/conversation-head';
 import { AppBanner } from '../banners/app-banner';
+import { PhoneInviteFailedBanner } from '../banners/invite-failed-banner';
 import { SwitchNotice } from '../switch-notice/switch-notice';
 import { useNativeLinks } from '../native-links/use-native-links';
 import { TabBar } from '../tabs/tab-bar';
@@ -76,7 +77,7 @@ import { useDesktopFrame } from './desktop-frame';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import { OrgReauthenticationPrompt } from '@/imago/retained/components/auth/OrgReauthenticationPrompt';
 import { OrgSurfaceBanner } from '@/imago/retained/components/orgs/OrgSurfaceBanner';
-import { parseAgentSelection } from '@/imago/retained/lib/agents/agent-selection';
+import { parseAgentSelection } from '@/lib/agents/agent-selection';
 import { SessionToolbar } from '../../tools/agents/session-toolbar';
 import { TimezoneSync } from '@/imago/ui/frame/timezone-sync/timezone-sync';
 
@@ -405,7 +406,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
         footer={<AvatarMenu active={stage.section === 'account'} />}
       />
     ),
-    banner: <>{phone ? null : <AppBanner />}<SwitchNotice /><RetainedSurface fill={false}><OrgSurfaceBanner /></RetainedSurface></>,
+    banner: <>{phone ? <PhoneInviteFailedBanner /> : <AppBanner />}<SwitchNotice /><RetainedSurface fill={false}><OrgSurfaceBanner /></RetainedSurface></>,
     tabBar: <TabBar stage={stage} driveKey={tabDriveKey(stage)} homeHref={phoneChatHref} />,
     list: missing || stage.list === 'closed' ? null : (
       <Fragment key={`${scopeDriveOf(stage) ?? 'all'}:${stage.section}`}>

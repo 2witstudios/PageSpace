@@ -1,32 +1,34 @@
 "use client";
 
+import { signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
 import { useState, useEffect } from "react";
 import { useAuth } from "@/imago/retained/hooks/useAuth";
 import { useRouter, retainedRouterHref } from "@/imago/retained-adapters/navigation";
 import useSWR from "swr";
-import { Button } from "@/imago/retained/components/ui/button";
-import { Input } from "@/imago/retained/components/ui/input";
-import { Label } from "@/imago/retained/components/ui/label";
-import { Avatar, AvatarFallback, AvatarImage } from "@/imago/retained/components/ui/avatar";
-import { Alert, AlertDescription } from "@/imago/retained/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { toast } from "sonner";
 import { User, Mail, Loader2, X, CheckCircle2, Download, Clock, Upload } from "lucide-react";
-import { Badge } from "@/imago/retained/components/ui/badge";
-import { patch, post, del, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { useAuthStore } from "@/imago/retained/stores/useAuthStore";
+import { Badge } from "@/components/ui/badge";
+import { patch, post, del, fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { useAuthStore } from "@/stores/useAuthStore";
 import { DeleteAccountDialog, ownedOrganizationsFrom } from "@/imago/retained/components/dialogs/DeleteAccountDialog";
-import type { AppleSignInRevocation } from "@/imago/retained/components/account/SignInWithAppleDeletionNotice";
-import { postDeletionDestination } from "@/imago/retained/lib/account/post-deletion-destination";
+import type { AppleSignInRevocation } from "@/components/account/SignInWithAppleDeletionNotice";
+import { postDeletionDestination } from "@/lib/account/post-deletion-destination";
 import { DriveOwnershipDialog } from "@/imago/retained/components/dialogs/DriveOwnershipDialog";
 import { ImageCropperDialog } from "@/imago/retained/components/dialogs/ImageCropperDialog";
 import { DeviceList } from "@/imago/retained/components/devices/DeviceList";
-import { RevokeAllDevicesDialog } from "@/imago/retained/components/devices/RevokeAllDevicesDialog";
+import { RevokeAllDevicesDialog } from "@/components/devices/RevokeAllDevicesDialog";
 import { ConnectedAppsList } from "@/imago/retained/components/oauth-grants/ConnectedAppsList";
-import { useDevices } from "@/imago/retained/hooks/useDevices";
+import { useDevices } from "@/hooks/useDevices";
 import { PasskeyManager } from "@/imago/retained/components/settings/PasskeyManager";
 import { AgentIdentityCard } from "@/imago/retained/components/agent-auth/AgentIdentityCard";
 import { AppStoreSubscriptionDeletionNotice } from "@/imago/retained/components/account/AppStoreSubscriptionDeletionNotice";
 import { SettingsScreen, SettingsSection } from "@/imago/ui/settings/settings-screen/settings-screen";
+import { ME, profileFrom } from "@/imago/ui/frame/avatar-menu/profile";
 
 
 const fetcher = async (url: string) => {
@@ -59,6 +61,9 @@ export default function AccountPage() {
     user ? '/api/account/verification-status' : null,
     fetcher
   );
+  // The strip's rule: not an AI agent, and only where the server can send the email.
+  const { data: me } = useSWR<unknown>(ME);
+  const { mustVerifyEmail } = profileFrom(me);
 
   // Profile form state
   const [name, setName] = useState("");
@@ -142,7 +147,7 @@ export default function AccountPage() {
   // flashing the sign-in page at the user for a second on their way out.
   useEffect(() => {
     if (!authLoading && !user && !isDeletingAccount) {
-      router.push("/auth/signin");
+      router.push(signinRouteFromHere());
     }
   }, [authLoading, user, isDeletingAccount, router]);
 
@@ -505,7 +510,7 @@ export default function AccountPage() {
               required
             />
             {/* Unverified email: the classic resend stays as a conditional row. */}
-            {!accountDataLoading && !accountDataError && accountData && !accountData.emailVerified && (
+            {!accountDataLoading && !accountDataError && accountData && !accountData.emailVerified && mustVerifyEmail && (
               verificationEmailSent ? (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <CheckCircle2 className="h-4 w-4 text-green-600" />

@@ -5,9 +5,9 @@ import { UIMessage } from 'ai';
 import useSWR from 'swr';
 import { ClipboardList, ExternalLink, X } from 'lucide-react';
 import Link from '@/imago/retained-adapters/link';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/imago/retained/components/ui/popover';
-import { fetchWithAuth, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { fetchWithAuth, del } from '@/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 
 /**

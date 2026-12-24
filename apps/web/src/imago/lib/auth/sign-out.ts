@@ -1,5 +1,8 @@
-import { purgePendingSetups } from '@/imago/retained/lib/orgs/pending-setup';
-import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
+import { purgePendingSetups } from '@/lib/orgs/pending-setup';
+import { forgetOpenTabs } from '@/lib/auth/session-end';
+import { useAuthStore } from '@/stores/useAuthStore';
+import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
+import { leaveWithoutReturn } from '@/lib/auth/resolve-signin-next';
 import { SIGN_IN_PATH } from './sign-in-url';
 
 /**
@@ -72,6 +75,8 @@ const readWithin = async (device: DeviceSession): Promise<DeviceCredentials | nu
  * user asked to leave, and sign-in is where a still-valid session is noticed.
  */
 export async function signOut({ fetch, navigate, device, unregisterPush }: SignOutIO): Promise<void> {
+  // First: from here on the session can end on screen at any moment.
+  leaveWithoutReturn();
   try {
     const stored = await readWithin(device);
     await unregisterPush().catch(() => undefined);
@@ -92,6 +97,8 @@ export async function signOut({ fetch, navigate, device, unregisterPush }: SignO
     await device.clear().catch(() => undefined);
     purgePendingSetups();
     useOrgReauthStore.getState().dismiss();
+    useAuthStore.getState().endSession();
+    forgetOpenTabs();
     navigate(SIGN_IN_PATH);
   }
 }

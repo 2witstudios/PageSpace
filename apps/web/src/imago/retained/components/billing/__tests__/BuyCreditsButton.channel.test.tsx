@@ -23,9 +23,9 @@ vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   }),
 }));
 vi.mock('@/imago/retained/hooks/useCreditBalance', () => ({ useCreditBalance: () => ({ balance: { subscriptionTier: 'pro' } }) }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ post: mocks.post }));
-vi.mock('@/imago/retained/lib/iap/apple-store', () => ({ purchaseAppleProduct: mocks.purchase }));
-vi.mock('@/imago/retained/hooks/useAppleProducts', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({ post: mocks.post }));
+vi.mock('@/lib/iap/apple-store', () => ({ purchaseAppleProduct: mocks.purchase }));
+vi.mock('@/hooks/useAppleProducts', () => ({
   useAppleProducts: () => ({
     isLoading: false,
     isError: false,

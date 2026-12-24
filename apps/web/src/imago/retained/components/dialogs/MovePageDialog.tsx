@@ -9,21 +9,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/imago/retained/components/ui/dialog";
-import { Button } from "@/imago/retained/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/imago/retained/components/ui/select";
-import { Label } from "@/imago/retained/components/ui/label";
+} from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
 import { Loader2, FolderInput, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
-import { useDriveStore, Drive } from "@/imago/retained/hooks/useDrive";
-import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch";
-import { SelectedPageInfo } from "@/imago/retained/stores/useMultiSelectStore";
-import { cn } from "@/imago/retained/lib/utils";
+import { useDriveStore, Drive } from "@/hooks/useDrive";
+import { fetchWithAuth } from "@/lib/auth/auth-fetch";
+import { SelectedPageInfo } from "@/stores/useMultiSelectStore";
+import { cn } from "@/lib/utils";
 
 interface TreeNode {
   id: string;
@@ -102,20 +102,21 @@ export function MovePageDialog({
     fetchTree();
   }, [selectedDriveId]);
 
-  // Reset state when dialog opens/closes
+  // Reset when the dialog opens, not when the drive list is read again: that would undo the choice made so far.
+  const pageIds = pages.map((p) => p.id).join();
   useEffect(() => {
-    if (isOpen) {
-      // Set default drive to the first page's current drive, or first available
-      const currentDriveId = pages[0]?.driveId;
-      if (currentDriveId && availableDrives.some((d: Drive) => d.id === currentDriveId)) {
-        setSelectedDriveId(currentDriveId);
-      } else if (availableDrives.length > 0) {
-        setSelectedDriveId(availableDrives[0].id);
-      }
-      setSelectedParentId(null);
-      setExpandedNodes(new Set());
-    }
-  }, [isOpen, pages, availableDrives]);
+    if (isOpen) setSelectedDriveId("");
+  }, [isOpen, pageIds]);
+
+  // Nothing chosen yet, or the chosen drive is gone: the first page's current drive, or the first available
+  const currentDriveId = pages[0]?.driveId;
+  useEffect(() => {
+    if (!isOpen || availableDrives.some((d: Drive) => d.id === selectedDriveId)) return;
+    const next = availableDrives.find((d: Drive) => d.id === currentDriveId) ?? availableDrives[0];
+    setSelectedDriveId(next?.id ?? "");
+    setSelectedParentId(null);
+    setExpandedNodes(new Set());
+  }, [isOpen, availableDrives, currentDriveId, selectedDriveId]);
 
   const toggleExpanded = useCallback((nodeId: string) => {
     setExpandedNodes((prev) => {

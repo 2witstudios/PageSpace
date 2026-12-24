@@ -4,17 +4,17 @@ import { useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { Copy, Info, Loader2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
-import { OrgBadge } from '@/imago/retained/components/orgs/OrgBadge';
+import { OrgBadge } from '@/components/orgs/OrgBadge';
 import { OrgSettingsShell, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
-import { ApiRequestError, del, patch, post } from '@/imago/retained/lib/auth/auth-fetch';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { isOrgSignInDenialCode } from '@/imago/retained/lib/auth/org-sign-in-denial';
+import { ApiRequestError, del, patch, post } from '@/lib/auth/auth-fetch';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { isOrgSignInDenialCode } from '@/lib/auth/org-sign-in-denial';
 import { reauthenticateCurrentSession } from '@/imago/retained/lib/auth/session-reauthentication';
 import {
   SESSION_AGE_OPTIONS,
@@ -27,10 +27,10 @@ import {
   signInPreviewQuery,
   type SignInBlockedCounts,
   type SignInPolicyDraft,
-} from '@/imago/retained/lib/orgs/sign-in-policy-ui';
-import { isOrgKey, orgReadKeys, type OrgPolicies } from '@/imago/retained/lib/orgs/org-api';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { formatOrgLongDate } from '@/imago/retained/lib/orgs/org-format';
+} from '@/lib/orgs/sign-in-policy-ui';
+import { isOrgKey, orgReadKeys, type OrgPolicies } from '@/lib/orgs/org-api';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
+import { formatOrgLongDate } from '@/lib/orgs/org-format';
 
 interface OrgDomain {
   id: string;

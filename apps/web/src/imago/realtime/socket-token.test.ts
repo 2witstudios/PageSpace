@@ -24,7 +24,7 @@ const clientAnswering = (answer: () => Response) => {
     navigate: (url) => {
       navigations.push(url);
     },
-    location: () => ({ pathname: '/imago/drive-1/files' }),
+    location: () => ({ pathname: '/d/drive-1/files' }),
     refreshSession: async () => false,
   });
   return { client, calls, navigations };
@@ -113,7 +113,7 @@ describe('fetchSocketToken', () => {
       given: 'a 401 from the socket-token route',
       should: "send the page to sign-in through the API client's 401 handling",
       actual: navigations,
-      expected: ['/auth/signin?next=%2Fimago%2Fdrive-1%2Ffiles'],
+      expected: ['/auth/signin?next=%2Fd%2Fdrive-1%2Ffiles'],
     });
   });
 });

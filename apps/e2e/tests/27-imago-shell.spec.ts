@@ -13,6 +13,7 @@ import {
   emailedMagicLink,
   hydrated,
   imagoAllDrivesPath,
+  imagoHomePath,
   imagoPath,
   imagoUser,
   pathnameIs,
@@ -24,7 +25,7 @@ import { getSeedState } from '../fixtures/seed-state';
  * # The imago shell never remounts (IMG-3.5)
  *
  * It runs on one origin, as production does: the e2e proxy (support/e2e-proxy.ts) puts web and
- * realtime behind it. Imago redirects a signed-out visit to /auth/signin?next=/imago/…, and
+ * realtime behind it. Imago redirects a signed-out visit to /auth/signin?next=/d/…, and
  * sign-in returns to that path on the same origin.
  *
  * web runs as a PRODUCTION build, as it ships: the production CSP has no 'unsafe-eval'.
@@ -34,7 +35,7 @@ import { getSeedState } from '../fixtures/seed-state';
  * ## Requires
  *
  *  - The CI e2e topology (.github/workflows/ci.yml, job `e2e`): realtime, web started with
- *    IMAGO_ENABLED=true and WEB_APP_URL set to the proxy's origin, and the proxy on E2E_BASE_URL.
+ *    WEB_APP_URL set to the proxy's origin, and the proxy on E2E_BASE_URL.
  *
  * ## Proof technique
  *
@@ -90,8 +91,8 @@ test.beforeAll(async () => {
 });
 
 test.describe('signed in', () => {
-  test('/imago lands in Chat with All drives selected', async ({ page }) => {
-    await page.goto('/imago');
+  test('the front door lands in Chat with All drives selected', async ({ page }) => {
+    await page.goto(imagoHomePath);
 
     await page.waitForURL(addressIs(imagoAllDrivesPath(homeDriveId)));
     await expect(shell(page)).toHaveAttribute('data-section', 'chat');
@@ -908,7 +909,18 @@ test.describe('signed in', () => {
       });
       const open = sample();
       close.click();
-      for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
+      // Hold the exit halfway: on a slow machine it can end before a few frames have passed.
+      let exit: Animation[] = [];
+      for (let frame = 0; frame < 60 && exit.length === 0; frame++) {
+        await Promise.resolve();
+        exit = slot.getAnimations().filter((animation) => animation instanceof CSSTransition);
+        if (exit.length === 0) await new Promise(requestAnimationFrame);
+      }
+      if (exit.length === 0) throw new Error('The exit never started');
+      for (const animation of exit) {
+        animation.pause();
+        animation.currentTime = Number(animation.effect!.getComputedTiming().duration) / 2;
+      }
       const closing = sample();
       const ask = [...document.querySelectorAll<HTMLButtonElement>('[data-slot="empty"] button')]
         .find((button) => button.textContent?.trim() === 'Ask Imago');

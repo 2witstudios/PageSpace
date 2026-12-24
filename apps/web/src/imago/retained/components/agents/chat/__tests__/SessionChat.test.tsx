@@ -14,8 +14,8 @@ import { createInitialState } from '@/imago/ui/store/state';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { FileUIPart } from 'ai';
-import type { ImageAttachment } from '@/imago/retained/lib/ai/shared/hooks/useImageAttachments';
-import type { AgentInfo } from '@/imago/retained/types/agent';
+import type { ImageAttachment } from '@/lib/ai/shared/hooks/useImageAttachments';
+import type { AgentInfo } from '@/types/agent';
 import { useAskUserAnswerContext } from '@/imago/retained/components/ai/shared/chat/ask-user/AskUserAnswerContext';
 
 const chatState = vi.hoisted(() => ({
@@ -36,14 +36,14 @@ vi.mock('@/imago/retained/components/ai/shared/chat/ChatMessagesArea', () => ({
 const imageState = vi.hoisted(() => ({ attachments: [] as ImageAttachment[], files: [] as FileUIPart[], remove: vi.fn() }));
 vi.mock('@/imago/retained-adapters/chat-attachments', () => ({ useChatAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, restoreFiles: vi.fn(), getFilesForSend: () => imageState.files }) }));
 // A pane's draft is classic's useDraft: localStorage here, with the server sync stubbed.
-vi.mock('@/imago/retained/lib/draft/draft.io', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/imago/retained/lib/draft/draft.io')>()),
+vi.mock('@/lib/draft/draft.io', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/draft/draft.io')>()),
   fetchDraft: vi.fn(async () => null),
   saveDraft: vi.fn(async () => {}),
   deleteDraft: vi.fn(async () => {}),
 }));
 // A pane's own attachments (classic's useImageAttachments) read the same fixture, so the composer wiring holds either way.
-vi.mock('@/imago/retained/lib/ai/shared/hooks/useImageAttachments', () => ({ useImageAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, restoreFiles: vi.fn(), getFilesForSend: () => imageState.files }) }));
+vi.mock('@/lib/ai/shared/hooks/useImageAttachments', () => ({ useImageAttachments: () => ({ attachments: imageState.attachments, addFiles: vi.fn(), removeFile: imageState.remove, restoreFiles: vi.fn(), getFilesForSend: () => imageState.files }) }));
 const sidebarContent = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
 vi.mock('@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab', () => ({
   SidebarMessagesContent: (props: Record<string, unknown>) => {
@@ -113,7 +113,7 @@ vi.mock('../useAssistantSessionChat', () => ({
 
 const assistantModel = vi.hoisted(() => ({ pageId: null as string | null, currentModel: 'claude-sonnet-5', loadSettings: vi.fn(async () => {}) }));
 vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoPageId: () => assistantModel.pageId }));
-vi.mock('@/imago/retained/stores/useAssistantSettingsStore', () => ({
+vi.mock('@/stores/useAssistantSettingsStore', () => ({
   useAssistantSettingsStore: (selector: (state: unknown) => unknown) => selector(assistantModel),
 }));
 
@@ -123,7 +123,7 @@ vi.mock('@/imago/retained/components/ai/shared/chat/ChatErrorBanner', () => ({
 }));
 
 import SessionChat from '../SessionChat';
-import { ChatColumnProvider } from '@/imago/retained/components/ai/shared/chat/chat-column';
+import { ChatColumnProvider, composerFootClass } from '@/imago/retained/components/ai/shared/chat/chat-column';
 import AssistantSessionChat from '../AssistantSessionChat';
 
 function agentFixture(): AgentInfo {
@@ -330,6 +330,17 @@ describe('SessionChat', () => {
       ruled: screen.getByTestId('chat-input').closest('.border-t') !== null,
       cleared: sidebarContent.props?.contentClassName === 'pb-[calc(var(--composer-clear)+0.75rem)]',
     }).toEqual({ inComposer: true, overlays: true, overThread: true, ruled: false, cleared: true });
+  });
+
+  // Imago's phone frame drops its own home-indicator inset around a composer that carries this mark
+  // (phone-safe-bottom), so only a composer that pads itself by the inset may carry it.
+  it('has only the floating composer clear the home indicator', () => {
+    const marked = () => [...document.querySelectorAll('[data-clears-home-indicator]')].map((node) => node.className.includes(composerFootClass));
+    const { unmount } = render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" imagoComposer={{ placeholder: 'Ask anything…' }} />);
+    const floating = marked();
+    unmount();
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="console" />);
+    expect([floating, marked()]).toEqual([[true], []]);
   });
 
   it('keeps a console chat’s composer docked under the thread', () => {

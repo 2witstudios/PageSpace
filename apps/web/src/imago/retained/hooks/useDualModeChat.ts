@@ -1,7 +1,7 @@
 import { useMemo, useCallback, useRef } from 'react';
 import { UIMessage } from 'ai';
 import { useChatSession, type ChatSessionRegenerateOptions, type ChatSessionStatus } from '@/imago/retained/lib/ai/shared/hooks/useChatSession';
-import type { AgentInfo } from '@/imago/retained/types/agent';
+import type { AgentInfo } from '@/types/agent';
 
 /**
  * Return type for the unified dual-mode chat interface.

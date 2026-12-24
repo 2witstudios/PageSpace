@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react';
 import { ChevronsUpDown, Folder, Layers } from 'lucide-react';
 
 import DriveSwitcherDialog from '@/imago/retained/components/layout/navbar/DriveSwitcherDialog';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { focusDriveId, useFocus, type Focus, type FocusSection } from '@/imago/retained/lib/dashboard/focus';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 
 const ALL_DRIVES_LABEL = 'All drives';
 

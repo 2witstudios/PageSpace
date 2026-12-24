@@ -1,5 +1,5 @@
 import { browserLoggers } from '@pagespace/lib/logging/logger-browser';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 import { refreshConversationSnapshot } from '@/imago/retained/hooks/conversationMessagesLoaders';
 

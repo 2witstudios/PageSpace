@@ -19,7 +19,7 @@ export default function OfflinePage() {
             <WifiOff className="size-[22px]" aria-hidden="true" />
           </span>
           <h1 className={V3_HEADING}>You&apos;re offline</h1>
-          <p className={V3_BODY}>Check your internet connection and try again. Some features may be available from cache.</p>
+          <p className={V3_BODY}>Check your internet connection and try again.</p>
           <div className="mt-[26px]">
             <RefreshButton />
           </div>
@@ -38,7 +38,7 @@ export default function OfflinePage() {
         <h1 className="mb-2 text-2xl font-bold tracking-tight">You&apos;re offline</h1>
 
         <p className="mb-8 max-w-sm text-muted-foreground">
-          Check your internet connection and try again. Some features may be available from cache.
+          Check your internet connection and try again.
         </p>
 
         <RefreshButton />

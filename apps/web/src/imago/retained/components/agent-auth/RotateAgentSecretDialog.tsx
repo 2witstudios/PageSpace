@@ -2,13 +2,13 @@
 
 import { useEffect, useId, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
-import { Label } from '@/imago/retained/components/ui/label';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
-import { post } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
-import { CopyValueButton } from './CopyValueButton';
+import { post } from '@/lib/auth/auth-fetch';
+import { useEditingStore } from '@/stores/useEditingStore';
+import { CopyValueButton } from '@/components/agent-auth/CopyValueButton';
 
 interface RotateResponse {
   identity_assertion: string;

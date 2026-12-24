@@ -8,23 +8,23 @@ describe('imagoReturnPath()', () => {
   test('paths under the basePath', () => {
     assert({
       given: 'the imago root (basePath-relative "/")',
-      should: 'return /imago',
+      should: 'return /d',
       actual: imagoReturnPath('/'),
-      expected: '/imago',
+      expected: '/d',
     });
 
     assert({
       given: 'a nested imago path',
       should: 'prefix it with the basePath',
       actual: imagoReturnPath('/drive-1/files/page-9'),
-      expected: '/imago/drive-1/files/page-9',
+      expected: '/d/drive-1/files/page-9',
     });
 
     assert({
       given: 'a percent-encoded segment',
       should: 'keep it as requested',
       actual: imagoReturnPath('/drive-1/files/caf%C3%A9'),
-      expected: '/imago/drive-1/files/caf%C3%A9',
+      expected: '/d/drive-1/files/caf%C3%A9',
     });
   });
 
@@ -39,7 +39,7 @@ describe('imagoReturnPath()', () => {
       ['an encoded dot-segment escape', '/%2e%2e/auth/signin'],
       ['a scheme in the path', '/javascript:alert(1)'],
       ['an encoded scheme in the path', '/javascript%3Aalert(1)'],
-      ['an absolute URL', 'https://evil.com/imago'],
+      ['an absolute URL', 'https://evil.com/d'],
       ['a path without a leading slash', 'evil.com'],
       ['a malformed escape', '/%E0%A4%A'],
       ['a control character', '/a%0d%0aLocation:evil'],
@@ -48,9 +48,9 @@ describe('imagoReturnPath()', () => {
     for (const [given, pathname] of cases) {
       assert({
         given,
-        should: 'fall back to the bare /imago root',
+        should: 'fall back to the bare /d root',
         actual: imagoReturnPath(pathname),
-        expected: '/imago',
+        expected: '/d',
       });
     }
   });
@@ -58,9 +58,9 @@ describe('imagoReturnPath()', () => {
   test('missing input', () => {
     assert({
       given: 'no pathname (a request middleware never saw)',
-      should: 'fall back to the bare /imago root',
+      should: 'fall back to the bare /d root',
       actual: imagoReturnPath(null),
-      expected: '/imago',
+      expected: '/d',
     });
   });
 });
@@ -73,14 +73,14 @@ describe('signInLocation()', () => {
       given: 'an imago path',
       should: 'point at sign-in, outside /imago, on whatever origin the browser is on',
       actual: location,
-      expected: '/auth/signin?next=%2Fimago%2Fdrive-1%2Ffiles',
+      expected: '/auth/signin?next=%2Fd%2Fdrive-1%2Ffiles',
     });
 
     assert({
       given: 'an imago path',
       should: 'carry the requested imago path as next=',
       actual: nextOf(location),
-      expected: '/imago/drive-1/files',
+      expected: '/d/drive-1/files',
     });
 
     assert({
@@ -96,7 +96,7 @@ describe('signInLocation()', () => {
       given: 'a protocol-relative look-alike',
       should: 'never forward it as next=',
       actual: nextOf(signInLocation('//evil.com')),
-      expected: '/imago',
+      expected: '/d',
     });
   });
 });

@@ -7,10 +7,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/imago/retained/components/ui/dialog";
-import { Button } from "@/imago/retained/components/ui/button";
-import { Input } from "@/imago/retained/components/ui/input";
-import { Label } from "@/imago/retained/components/ui/label";
-import { useEditingSession } from "@/imago/retained/stores/useEditingSession";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useEditingSession } from "@/stores/useEditingSession";
 
 interface RenameDialogProps {
   isOpen: boolean;

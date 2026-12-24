@@ -23,6 +23,8 @@ vi.mock('@/lib/auth', () => ({
   checkMCPDriveScope: vi.fn(() => null),
   canPrincipalViewPage: vi.fn(async (_auth, pageId: string) => !denied.has(pageId)),
   canPrincipalEditPage: vi.fn(async (_auth, pageId: string) => !denied.has(pageId)),
+  getPrincipalBatchPagePermissions: vi.fn(async (_auth: unknown, pageIds: string[]) =>
+    new Map(pageIds.map((id) => [id, { canView: !denied.has(id) }]))),
 }));
 vi.mock('@/lib/websocket', () => ({
   broadcastTaskEvent: vi.fn(),

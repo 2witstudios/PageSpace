@@ -509,10 +509,9 @@ export function BoardView({
           void actions.toggleComplete(taskId).then(report(taskId));
         },
         addTask: (listPageId, at, title) => {
-          void actions.create(listPageId, { title }).then((result) => {
-            report(at)(result);
-            if (result.ok && at !== task.id) expand(at);
-          });
+          // Open the parent now, not once it is saved: by then the person may have closed it again.
+          if (at !== below.pageId) expand(at);
+          void actions.create(listPageId, { title }).then(report(at));
         },
         taskHref,
         addLabel: 'Add subtask',

@@ -1,8 +1,8 @@
 'use client';
 
 import FileViewer from '@/imago/retained/components/layout/middle-content/page-views/file/FileViewer';
-import { usePageTree } from '@/imago/retained/hooks/usePageTree';
-import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
+import { usePageTree } from '@/hooks/usePageTree';
+import { findNodeAndParent } from '@/lib/tree/tree-utils';
 import { renderErrorState, renderLoadingState } from '@/imago/ui/frame/edge-state/edge-state.render';
 
 /** Classic's authorized tree DTO carries MIME/name metadata omitted by the page DTO. */

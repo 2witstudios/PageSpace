@@ -1,0 +1,1 @@
+- **A task you close stays closed.** Closing a task's sub-tasks right after adding one no longer opens them again when the new sub-task finishes saving.

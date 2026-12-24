@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { TableCell, TableRow } from '@/imago/retained/components/ui/table';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { post, del } from '@/imago/retained/lib/auth/auth-fetch';
-import { useTaskWriter } from '@/imago/retained/lib/tasks/task-write-machinery';
-import { taskWriteErrorMessage } from '@/imago/retained/lib/tasks/task-write-errors';
+import { TableCell, TableRow } from '@/components/ui/table';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { post, del } from '@/lib/auth/auth-fetch';
+import { useTaskWriter } from '@/lib/tasks/task-write-machinery';
+import { taskWriteErrorMessage } from '@/lib/tasks/task-write-errors';
 import {
   appendTaskToPages,
   applySubTaskCountsToPages,
@@ -18,14 +18,14 @@ import {
   blockedByOpenSubTasks,
   blockedStatusTransition,
   subTasksBlockedMessage,
-} from '@/imago/retained/lib/tasks/task-cache-core';
+} from '@/lib/tasks/task-cache-core';
 import {
   type TaskItem,
   type TaskStatusConfig,
   type LocatedTaskHandlers,
   isCompletedStatus,
-} from './task-list-types';
-import { TASK_TABLE_COLUMN_COUNT } from './table-columns';
+} from '@/components/layout/middle-content/page-views/task-list/task-list-types';
+import { TASK_TABLE_COLUMN_COUNT } from '@/components/layout/middle-content/page-views/task-list/table-columns';
 import {
   canAddSubTaskAt,
   canExpandNode,
@@ -34,12 +34,12 @@ import {
   makeNodePath,
   resolveNodeStatusConfigs,
   type TaskNodePath,
-} from './task-tree-core';
+} from '@/components/layout/middle-content/page-views/task-list/task-tree-core';
 import { useTaskTree } from './task-tree-context';
-import { useEditingSession } from '@/imago/retained/stores/useEditingSession';
+import { useEditingSession } from '@/stores/useEditingSession';
 import { TaskRowCells } from './TaskRowCells';
 import { TaskDocumentRow } from './TaskDocumentRow';
-import { useTaskSubTasks } from './useTaskSubTasks';
+import { useTaskSubTasks } from '@/components/layout/middle-content/page-views/task-list/useTaskSubTasks';
 
 /**
  * Nested task rows, rendered as SIBLING `<tr>`s in the same `<tbody>`.

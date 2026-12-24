@@ -1,11 +1,12 @@
 import { create } from 'zustand';
-import { getHotkeyDefinition } from '@/imago/retained/lib/hotkeys/registry';
+import { onPersonChange, onSessionEnd } from '@/lib/auth/session-end';
+import { getHotkeyDefinition } from '@/lib/hotkeys/registry';
 import {
   isMacPlatform,
   isUsableBinding,
   resolveEventKey,
   splitBinding,
-} from '@/imago/retained/lib/hotkeys/binding';
+} from '@/lib/hotkeys/binding';
 
 interface HotkeyBinding {
   hotkeyId: string;
@@ -74,6 +75,11 @@ export const useHotkeyStore = create<HotkeyState>((set) => ({
     set({ userBindings: new Map(), loaded: false });
   },
 }));
+
+/** Hotkey overrides are per person. `useHotkeyPreferences` clears the loaded answer, which is in Imago's own cache. */
+const forgetHotkeys = () => useHotkeyStore.getState().reset();
+onSessionEnd(forgetHotkeys);
+onPersonChange(forgetHotkeys);
 
 /**
  * Get the effective binding for a hotkey (user override or default).

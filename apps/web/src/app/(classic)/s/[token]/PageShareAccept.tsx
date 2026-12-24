@@ -55,9 +55,8 @@ export function PageShareAccept({ token, info }: PageShareAcceptProps) {
           setError(data.message ?? 'Your request is waiting for approval.');
           return;
         }
-        // Classic's path, loaded as a full page: middleware forwards it to Imago where this
-        // deployment serves Imago.
-        landSignedIn(`/dashboard/${data.driveId}/${data.pageId}`, { router, history: 'push' });
+        // A full page load: Imago has its own root layout (see landSignedIn).
+        landSignedIn(`/d/${data.driveId}/files/${data.pageId}`, { router, history: 'push' });
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
         setError('Something went wrong. Please try again.');
@@ -113,7 +112,7 @@ export function PageShareAccept({ token, info }: PageShareAcceptProps) {
       <div>
         <h1 className={V3_HEADING}>Something went wrong</h1>
         <p className={V3_BODY} role="alert">{error}</p>
-        <FullPageLink href="/dashboard" className={`${V3_SECONDARY_BUTTON} mt-6`}>
+        <FullPageLink href="/d" className={`${V3_SECONDARY_BUTTON} mt-6`}>
           Go to dashboard
         </FullPageLink>
       </div>
@@ -129,7 +128,7 @@ export function PageShareAccept({ token, info }: PageShareAcceptProps) {
           </h1>
           <p className="mt-3 text-sm text-muted-foreground">{error}</p>
         </div>
-        <FullPageLink href="/dashboard">
+        <FullPageLink href="/d">
           <Button variant="outline" className="w-full">Go to dashboard</Button>
         </FullPageLink>
       </div>

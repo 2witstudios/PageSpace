@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db'
-import { eq, asc, and, count, isNotNull, inArray } from '@pagespace/db/operators'
+import { eq, asc, and } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core';
-import { taskItems, taskLists, taskStatusConfigs, DEFAULT_TASK_STATUSES } from '@pagespace/db/schema/tasks';
+import { taskLists, taskStatusConfigs, DEFAULT_TASK_STATUSES } from '@pagespace/db/schema/tasks';
 import { channelMessages } from '@pagespace/db/schema/chat';
 import { fetchEnrichedTasks, serializeTaskItem } from '@/lib/ai/tools/task-helpers';
 import { backfillMissingTaskItems, ensureTaskListForPage, seedInheritedTaskStatusConfigs } from '@/services/api/task-sync-service';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
+import { getSubTaskCountsByPageId } from '@/lib/tasks/subtask-counts';
 import { computeHasContent } from '@/app/api/pages/[pageId]/tasks/task-utils';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { isSheetType, isValidCellAddress } from '@pagespace/lib/sheets/sheet';
@@ -321,9 +323,11 @@ export async function POST(req: NextRequest) {
             await backfillMissingTaskItems(db, { parentId: pageId, childPageIds, userId });
           }
 
+          // Opening the list opens neither its tasks nor its parent: each page is checked itself
+          const readViewable = viewableByPrincipal(auth);
           // Both are re-read after the repair below, which writes twice.
           let [tasks, statusConfigs] = await Promise.all([
-            fetchEnrichedTasks(pageId),
+            fetchEnrichedTasks(pageId, readViewable),
             // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
             db.query.taskStatusConfigs.findMany({
               where: eq(taskStatusConfigs.taskListId, taskList.id),
@@ -367,7 +371,7 @@ export async function POST(req: NextRequest) {
               // Reporting the new vocabulary beside the old statuses would name
               // slugs the response itself says do not exist.
               [tasks, statusConfigs] = await Promise.all([
-                fetchEnrichedTasks(pageId),
+                fetchEnrichedTasks(pageId, readViewable),
                 // eslint-disable-next-line no-restricted-syntax -- unbounded on purpose: the read it replaces is unbounded, and the seeding path it re-reads no longer caps either. Reporting 200 of a 260-status vocabulary beside rows the sweep just moved to a slug at position 259 names statuses the same response says do not exist.
                 db.query.taskStatusConfigs.findMany({
                   where: eq(taskStatusConfigs.taskListId, taskList.id),
@@ -399,7 +403,7 @@ export async function POST(req: NextRequest) {
 
           // Resolve parent task list (if this list is nested under another task).
           let parentTaskList: { pageId: string; title: string; taskListId: string } | null = null;
-          if (page.parentId) {
+          if (page.parentId && (await readViewable([page.parentId])).has(page.parentId)) {
             const parentPage = await db.query.pages.findFirst({
               where: and(eq(pages.id, page.parentId), eq(pages.isTrashed, false)),
               columns: { id: true, title: true, type: true },
@@ -417,31 +421,7 @@ export async function POST(req: NextRequest) {
 
           // Batch sub-task counts (total + completed) per task page.
           const taskPageIds = tasks.map(t => t.pageId).filter((id): id is string => !!id);
-          const subTaskCountMap = new Map<string, number>();
-          const subTaskCompletedMap = new Map<string, number>();
-          if (taskPageIds.length > 0) {
-            const baseWhere = and(inArray(pages.parentId, taskPageIds), eq(pages.isTrashed, false));
-            const [subTaskRows, completedRows] = await Promise.all([
-              db
-                .select({ parentId: pages.parentId, total: count() })
-                .from(taskItems)
-                .innerJoin(pages, eq(pages.id, taskItems.pageId))
-                .where(baseWhere)
-                .groupBy(pages.parentId),
-              db
-                .select({ parentId: pages.parentId, total: count() })
-                .from(taskItems)
-                .innerJoin(pages, eq(pages.id, taskItems.pageId))
-                .where(and(baseWhere, isNotNull(taskItems.completedAt)))
-                .groupBy(pages.parentId),
-            ]);
-            for (const row of subTaskRows) {
-              if (row.parentId) subTaskCountMap.set(row.parentId, Number(row.total));
-            }
-            for (const row of completedRows) {
-              if (row.parentId) subTaskCompletedMap.set(row.parentId, Number(row.total));
-            }
-          }
+          const subTaskCounts = await getSubTaskCountsByPageId(taskPageIds, readViewable);
 
           // A TASK_LIST page also has its own content body (e.g. an
           // individual task page whose body holds the description / sub-tasks).
@@ -466,8 +446,8 @@ export async function POST(req: NextRequest) {
             tasks: tasks.map(t => ({
               ...serializeTaskItem(t),
               hasContent: computeHasContent(t.page?.content),
-              subTaskCount: subTaskCountMap.get(t.pageId ?? '') ?? 0,
-              subTaskCompletedCount: subTaskCompletedMap.get(t.pageId ?? '') ?? 0,
+              subTaskCount: subTaskCounts.get(t.pageId ?? '')?.total ?? 0,
+              subTaskCompletedCount: subTaskCounts.get(t.pageId ?? '')?.completed ?? 0,
             })),
             availableStatuses,
             progress: {

@@ -58,8 +58,13 @@ const isLandingAttempt = (value: unknown): value is LandingAttempt =>
 /**
  * Claim the one forced load for `href`. False when it was already spent within the TTL (the
  * load came back to the same document, so another would loop) or there is nowhere to record it.
+ * `href` is kept in storage, so it carries no fragment, which can hold a step-up grant.
  */
-const claimForcedLoad = (storage: LandingStorage | null, href: string, now: number): boolean => {
+export const claimForcedLoad = (
+  href: string,
+  storage: LandingStorage | null = sessionStorageOrNull(),
+  now: number = Date.now(),
+): boolean => {
   if (!storage) return false;
   try {
     const raw = storage.getItem(LANDING_ATTEMPT_KEY);
@@ -76,11 +81,10 @@ const claimForcedLoad = (storage: LandingStorage | null, href: string, now: numb
 };
 
 /**
- * Leave a sign-in or edge page for a signed-in destination (usually /dashboard…).
+ * Leave a sign-in or edge page for a signed-in destination (usually /d…).
  *
- * On every client this is a full page load, so web's middleware forwards /dashboard to Imago
- * (IMX-1.1, IMX-1.3) as a new document. It is also the only way to reach /imago itself, which
- * has its own root layout and stylesheet, so moving there always needs a new document. The
+ * On every client this is a full page load: Imago has its own root layout and stylesheet, so
+ * moving there always needs a new document (IMX-1.1, IMX-1.3). The
  * shells keep the load in their WebView because `allowNavigation` lists pagespace.ai
  * (apps/ios and apps/android capacitor.config.ts).
  */
@@ -93,7 +97,7 @@ export function landSignedIn(destination: string, options: LandSignedInOptions):
     const href = withoutFragment(new URL(destination, location.href));
     const storage = options.storage === undefined ? sessionStorageOrNull() : options.storage;
     const now = (options.now ?? Date.now)();
-    if (!claimForcedLoad(storage, href, now)) {
+    if (!claimForcedLoad(href, storage, now)) {
       // The forced load already came back here (or can't be guarded): the router makes a
       // same-origin server request, which carries the session, and cannot loop.
       if (history === 'push') options.router.push(destination);

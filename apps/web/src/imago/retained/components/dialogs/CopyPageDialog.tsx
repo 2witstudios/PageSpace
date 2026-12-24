@@ -9,22 +9,22 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/imago/retained/components/ui/dialog";
-import { Button } from "@/imago/retained/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/imago/retained/components/ui/select";
-import { Label } from "@/imago/retained/components/ui/label";
-import { Checkbox } from "@/imago/retained/components/ui/checkbox";
+} from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2, FolderInput, ChevronRight, Copy } from "lucide-react";
 import { toast } from "sonner";
-import { useDriveStore, Drive } from "@/imago/retained/hooks/useDrive";
-import { fetchWithAuth } from "@/imago/retained/lib/auth/auth-fetch";
-import { SelectedPageInfo } from "@/imago/retained/stores/useMultiSelectStore";
-import { cn } from "@/imago/retained/lib/utils";
+import { useDriveStore, Drive } from "@/hooks/useDrive";
+import { fetchWithAuth } from "@/lib/auth/auth-fetch";
+import { SelectedPageInfo } from "@/stores/useMultiSelectStore";
+import { cn } from "@/lib/utils";
 
 interface TreeNode {
   id: string;
@@ -106,18 +106,21 @@ export function CopyPageDialog({
     fetchTree();
   }, [selectedDriveId]);
 
-  // Reset state when dialog opens/closes
+  // Reset when the dialog opens, not when the drive list is read again: that would undo the choice made so far.
   useEffect(() => {
     if (isOpen) {
-      // Set default drive to first available
-      if (availableDrives.length > 0) {
-        setSelectedDriveId(availableDrives[0].id);
-      }
-      setSelectedParentId(null);
+      setSelectedDriveId("");
       setIncludeChildren(true);
-      setExpandedNodes(new Set());
     }
-  }, [isOpen, availableDrives]);
+  }, [isOpen]);
+
+  // Nothing chosen yet, or the chosen drive is gone: the first available
+  useEffect(() => {
+    if (!isOpen || availableDrives.some((d: Drive) => d.id === selectedDriveId)) return;
+    setSelectedDriveId(availableDrives[0]?.id ?? "");
+    setSelectedParentId(null);
+    setExpandedNodes(new Set());
+  }, [isOpen, availableDrives, selectedDriveId]);
 
   const toggleExpanded = useCallback((nodeId: string) => {
     setExpandedNodes((prev) => {

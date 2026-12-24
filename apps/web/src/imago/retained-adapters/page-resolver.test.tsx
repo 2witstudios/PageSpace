@@ -6,8 +6,8 @@ import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { PageResolver } from './page-resolver';
 
 const replace = vi.hoisted(() => vi.fn());
-const pageState = vi.hoisted(() => ({ data: undefined as unknown, error: undefined as unknown, mutate: vi.fn() }));
-vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ replace }) }));
+const pageState = vi.hoisted(() => ({ data: undefined as unknown, error: undefined as unknown, query: '', mutate: vi.fn() }));
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ replace }), useSearchParams: () => new URLSearchParams(pageState.query) }));
 vi.mock('@/imago/ui/files/page-object/page-object', () => ({
   usePage: () => ({ data: pageState.data, error: pageState.error, mutate: pageState.mutate }),
 }));
@@ -19,6 +19,7 @@ describe('PageResolver', () => {
     replace.mockClear();
     pageState.data = undefined;
     pageState.error = undefined;
+    pageState.query = '';
   });
   afterEach(() => unmountAll());
 
@@ -31,6 +32,19 @@ describe('PageResolver', () => {
       should: 'show "Opening page…" and replace to that page in its drive',
       actual: { text: container.textContent, replaced: replace.mock.calls },
       expected: { text: 'Opening page…', replaced: [['/drive-9/files/page-1']] },
+    });
+  });
+
+  test('an agent message’s link', () => {
+    pageState.data = { driveId: 'drive-9', isTrashed: false };
+    pageState.query = 'conversationId=c9&messageId=m9';
+    render();
+
+    assert({
+      given: 'a page link that names a conversation and a message in it',
+      should: 'keep them, so the page opens that conversation',
+      actual: replace.mock.calls,
+      expected: [['/drive-9/files/page-1?conversationId=c9&messageId=m9']],
     });
   });
 

@@ -407,7 +407,7 @@ describe('middleware — unauthenticated /dashboard rewrites instead of redirect
     // reconstructs a candidate under /dashboard or /activate, which always passes, so
     // deleting the check entirely would not fail a single other test here.
     it('omits next= entirely for a page outside SIGNIN_NEXT_ALLOWED_PREFIXES', async () => {
-      const response = await middleware(buildRequest('/settings/plan'));
+      const response = await middleware(buildRequest('/connect/plan'));
 
       expect(response.status).toBe(307);
       expect(location(response).searchParams.get('next')).toBeNull();
@@ -489,17 +489,24 @@ describe('middleware — Electron shell page navigations are never bounced to si
     mockIsOriginValidationBlocking.mockReturnValue(true);
   });
 
-  it.each([['/dashboard'], ['/dashboard/drv_abc/pg_xyz']])(
-    'lets the Electron shell load %s with no session cookie — no redirect, no signin rewrite',
+  it.each([['/d'], ['/d/drv_abc/files/pg_xyz'], ['/account/plan']])(
+    'given %s with no session cookie, should render the page that restores the session, in its place',
     async (pathname) => {
       const response = await middleware(buildRequest(pathname, { 'user-agent': ELECTRON_UA }));
 
-      // Neither bounce mechanism may fire: not the 307 redirect, not the
-      // /dashboard signin rewrite (which renders the signin form in place —
-      // the exact "logged out" the desktop user reports).
       expect(response.status).not.toBe(307);
       expect(response.headers.get('location')).toBeNull();
-      expect(response.headers.get('x-middleware-rewrite')).toBeNull();
+      expect(new URL(response.headers.get('x-middleware-rewrite') ?? '').pathname).toBe('/auth/restore-session');
+    },
+  );
+
+  it.each([['/dashboard', '/d'], ['/dashboard/drv_abc/pg_xyz', '/d/drv_abc/files/pg_xyz']])(
+    'given %s with no session cookie, should go to its new address, never sign-in',
+    async (pathname, address) => {
+      const response = await middleware(buildRequest(pathname, { 'user-agent': ELECTRON_UA }));
+
+      expect(response.status).toBe(308);
+      expect(response.headers.get('location')).toBe(`http://localhost${address}`);
     },
   );
 
@@ -663,10 +670,10 @@ describe('middleware — agent API door exact-match carve-out', () => {
   });
 });
 
-// IMX-1.3: a signed-in classic /dashboard navigation goes to Imago where this deployment
-// serves it. The decision itself is unit-tested in lib/imago/__tests__/dashboard-redirect;
-// these prove the middleware gathers its inputs and applies the answer.
-describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () => {
+// Old addresses go to the new ones. The decision itself is unit-tested in
+// lib/imago/__tests__/page-redirect; these prove the middleware gathers its inputs and applies
+// the answer.
+describe('middleware — old addresses redirect to the root ones (IMX-1.3, IMX-4.1)', () => {
   const BROWSER = {
     'user-agent':
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -676,7 +683,6 @@ describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () 
   beforeEach(() => {
     vi.clearAllMocks();
     mockGetSessionFromCookies.mockReturnValue('ps_sess_valid');
-    vi.stubEnv('IMAGO_ENABLED', 'true');
   });
 
   afterEach(() => {
@@ -685,27 +691,38 @@ describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () 
 
   it('given a page load of a deep link, should redirect to its Imago equivalent with the query kept', async () => {
     const res = await middleware(buildRequest('/dashboard/drive1/page1?conversationId=c1', BROWSER));
-    expect(res.status).toBe(307);
-    expect(res.headers.get('location')).toBe('http://localhost/imago/drive1/files/page1?conversationId=c1');
+    expect(res.status).toBe(308);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('location')).toBe('http://localhost/d/drive1/files/page1?conversationId=c1');
   });
 
-  it('given IMAGO_ENABLED is off, should serve classic', async () => {
-    vi.stubEnv('IMAGO_ENABLED', 'false');
+  it('given the end-to-end tests serve classic, should serve it', async () => {
+    vi.stubEnv('E2E_SERVE_CLASSIC', 'true');
     const res = await middleware(buildRequest('/dashboard', BROWSER));
     expect(res.headers.get('location')).toBeNull();
     expect(mockCreateSecureResponse).toHaveBeenCalled();
   });
 
+  it('given a deep link and nobody signed in, should move first, so sign-in returns to the new address', async () => {
+    mockGetSessionFromCookies.mockReturnValue(null);
+    const moved = await middleware(buildRequest('/imago/drive1/files/page1?tab=chat', BROWSER));
+    expect(moved.headers.get('location')).toBe('http://localhost/d/drive1/files/page1?tab=chat');
+    const signIn = await middleware(buildRequest('/d/drive1/files/page1?tab=chat', BROWSER));
+    const location = new URL(signIn.headers.get('location') ?? '');
+    expect([location.pathname, location.searchParams.get('next')]).toEqual(['/auth/signin', '/d/drive1/files/page1?tab=chat']);
+  });
+
   it('given a leftover classic choice cookie, should redirect all the same (IMX-4.5)', async () => {
     const res = await middleware(buildRequest('/dashboard', { ...BROWSER, cookie: 'ps_ui=classic' }));
-    expect(res.headers.get('location')).toBe('http://localhost/imago');
+    expect(res.headers.get('location')).toBe('http://localhost/d');
   });
 
   it.each([
-    ['/settings/billing?success=1', 'http://localhost/imago/account/billing?success=1'],
-    ['/orgs/org1/settings', 'http://localhost/imago/orgs/org1/settings'],
-    ['/notifications', 'http://localhost/imago/notifications'],
-  ])('given classic\'s %s, should redirect to %s', async (path, location) => {
+    ['/settings/billing?success=1', 'http://localhost/account/billing?success=1'],
+    ['/imago/orgs/org1/settings', 'http://localhost/orgs/org1/settings'],
+    ['/imago/notifications', 'http://localhost/notifications'],
+    ['/', 'http://localhost/d'],
+  ])('given %s, should redirect to %s', async (path, location) => {
     const res = await middleware(buildRequest(path, BROWSER));
     expect(res.headers.get('location')).toBe(location);
   });
@@ -722,7 +739,7 @@ describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () 
     ['the Android app', 'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36'],
   ])('given %s, should redirect to Imago as a browser does (IMX-2.2)', async (_name, userAgent) => {
     const res = await middleware(buildRequest('/dashboard', { ...BROWSER, 'user-agent': userAgent }));
-    expect(res.headers.get('location')).toBe('http://localhost/imago');
+    expect(res.headers.get('location')).toBe('http://localhost/d');
   });
 
   const DESKTOP = {
@@ -733,17 +750,11 @@ describe('middleware — signed-in /dashboard redirects to Imago (IMX-1.3)', () 
 
   it('given the desktop app, should redirect to Imago (IMX-2.1)', async () => {
     const res = await middleware(buildRequest('/dashboard', DESKTOP));
-    expect(res.headers.get('location')).toBe('http://localhost/imago');
-  });
-
-  it('given the desktop app with no session cookie, should let the page load, where ClassicGate restores the cookie and leaves for Imago', async () => {
-    mockGetSessionFromCookies.mockReturnValue(null);
-    const res = await middleware(buildRequest('/dashboard', DESKTOP));
-    expect(res.headers.get('location')).toBeNull();
+    expect(res.headers.get('location')).toBe('http://localhost/d');
   });
 
   it('given an App Router soft navigation (Next strips RSC, Sec-Fetch-Dest is empty), should redirect too (IMX-4.5)', async () => {
     const res = await middleware(buildRequest('/dashboard/drive1/tasks', { ...BROWSER, 'sec-fetch-dest': 'empty', rsc: '1' }));
-    expect(res.headers.get('location')).toBe('http://localhost/imago/drive1/tasks');
+    expect(res.headers.get('location')).toBe('http://localhost/d/drive1/tasks');
   });
 });

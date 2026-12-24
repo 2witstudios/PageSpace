@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   connectVoiceCall,
   type VoiceConnectDeps,
-} from './connect';
-import type { VoiceTarget } from './voice-target';
+} from '@/lib/ai/realtime/connect';
+import type { VoiceTarget } from '@/lib/ai/realtime/voice-target';
 import {
   CALL_OK,
   FakePeerConnection,

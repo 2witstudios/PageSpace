@@ -8,16 +8,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 afterEach(cleanup);
-import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
+import { ApiRequestError } from '@/lib/auth/auth-fetch';
 
 const WEATHER = { id: 'acct_1', kind: 'api_key', name: 'Weather', ownerKind: 'agent_page', providerSlug: null, allowedOrigins: ['https://api.weather.example:443'], acknowledgment: 'dedicated_agent_account', status: 'active', upstreamRevocation: null, lastUsedAt: null, createdAt: 1, revokedAt: null, ready: true, publicKey: null, loginName: null, signedInUntil: null };
 const listed = vi.hoisted(() => ({ accounts: [] as unknown[], legacy: undefined as { pageId: string; accounts: unknown[] } | undefined }));
 const mockPost = vi.hoisted(() => vi.fn(async () => ({})));
-vi.mock('@/imago/retained/hooks/useAgentAccounts', () => ({
+vi.mock('@/hooks/useAgentAccounts', () => ({
   agentAccountsUrl: () => '/api/agents/p/accounts',
   useAgentAccounts: () => ({ configured: true, isLoading: false, error: undefined, mutate: vi.fn(), accounts: listed.accounts, legacy: listed.legacy }),
 }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', async (importOriginal) => ({ ...await importOriginal<typeof import('@/imago/retained/lib/auth/auth-fetch')>(), post: mockPost }));
+vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/auth/auth-fetch')>(), post: mockPost }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { AgentAccountsPanel } from '../AgentAccountsPanel';
@@ -37,7 +37,7 @@ describe('AgentAccountsPanel inside a form', () => {
     vi.mocked(window.confirm).mockReturnValue(true);
     render(<AgentAccountsPanel scope={{ kind: 'user' }} />);
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
-    expect(mockPost).toHaveBeenCalledWith('/api/agent-accounts/oauth/google/start', { reconnectAccountId: 'legacy-google', returnTo: '/imago/account/agent-accounts' });
+    expect(mockPost).toHaveBeenCalledWith('/api/agent-accounts/oauth/google/start', { reconnectAccountId: 'legacy-google', returnTo: '/account/agent-accounts' });
     await waitFor(() => expect((screen.getByRole('button', { name: 'Reconnect' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
     expect(mockPost).toHaveBeenCalledWith('/api/agent-accounts/legacy-google/revoke', {});
