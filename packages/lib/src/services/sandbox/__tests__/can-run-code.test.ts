@@ -1,7 +1,10 @@
-import { describe, it, expect, vi } from 'vitest';
-import { canRunCode, type CanRunCodeDeps } from '../can-run-code';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { canAffordFreeMachine, canRunCode, type CanRunCodeDeps } from '../can-run-code';
 import type { DrivePermissionLevel } from '../../../permissions/permissions';
 import type { PermissionLevel } from '../../../permissions/permissions';
+
+const readSpendableCents = vi.hoisted(() => vi.fn());
+vi.mock('../../../billing/credit-balance', () => ({ readSpendableCents }));
 
 const ownerPerms: DrivePermissionLevel = {
   hasAccess: true,
@@ -399,5 +402,89 @@ describe('canRunCode', () => {
       }),
     });
     expect(result).toEqual({ ok: false, reason: 'error' });
+  });
+});
+
+describe("the Free plan's one machine: the payer's Home env", () => {
+  beforeEach(() => vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
+  const HOME = { envId: 'env-home', driveId: 'home-drive' };
+  const isHomeEnv = vi.fn(async (ref: { envId: string; driveId: string }) => ref.envId === HOME.envId && ref.driveId === HOME.driveId);
+  const run = (where: { envId?: string | null; driveId?: string }, overrides: Partial<CanRunCodeDeps> = {}) => canRunCode({
+    actor: credentialActor('u1', null), ownerId: 'u1', ...where,
+    deps: makeDeps({ getUserSubscriptionTier: async () => 'free', isHomeEnv, ...overrides }),
+  });
+
+  it('given a free payer in their Home env, should allow', async () => {
+    expect(await run(HOME)).toEqual({ ok: true });
+  });
+
+  it.each([
+    ['an ephemeral session in the Home drive', { driveId: HOME.driveId, envId: null }],
+    ['another env in the Home drive', { driveId: HOME.driveId, envId: 'env-other' }],
+    ['the Home env named against a different drive', { driveId: 'd2', envId: HOME.envId }],
+    ['the Home env named with no drive', { envId: HOME.envId }],
+  ])('given a free payer in %s, should deny with tier_ineligible', async (_where, where) => {
+    expect(await run(where)).toEqual({ ok: false, reason: 'tier_ineligible' });
+  });
+
+  it('should still enforce the kill switch and drive access inside Home', async () => {
+    expect(await run(HOME, { isCodeExecutionEnabled: () => false })).toEqual({ ok: false, reason: 'kill_switch_off' });
+    expect(await run(HOME, { getUserDrivePermissions: async () => null })).toEqual({ ok: false, reason: 'no_drive_access' });
+  });
+
+  it.each([undefined, 'false'])('given the operator switch %j, should deny Free in Home without reading the env, and leave Pro running', async (value) => {
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', value);
+    isHomeEnv.mockClear();
+    expect(await run(HOME)).toEqual({ ok: false, reason: 'tier_ineligible' });
+    expect(isHomeEnv).not.toHaveBeenCalled();
+    expect(await run(HOME, { getUserSubscriptionTier: async () => 'pro' })).toEqual({ ok: true });
+  });
+
+  describe('starting or waking the machine', () => {
+    const start = (overrides: Partial<CanRunCodeDeps>) => canRunCode({
+      actor: credentialActor('u1', null), ownerId: 'u1', ...HOME, startsMachine: true,
+      deps: makeDeps({
+        getUserSubscriptionTier: async () => 'free', isHomeEnv,
+        lookupDriveBillingFacts: async () => ({ ownerId: 'payer-1', orgId: null }), ...overrides,
+      }),
+    });
+
+    it("should ask whether the drive's payer has credits, and refuse when they do not", async () => {
+      const hasFreeCredits = vi.fn(async (_userId: string) => false);
+      expect(await start({ hasFreeCredits })).toEqual({ ok: false, reason: 'no_credits' });
+      expect(hasFreeCredits).toHaveBeenCalledWith('payer-1');
+      expect(await start({ hasFreeCredits: async () => true })).toEqual({ ok: true });
+    });
+
+    // The default floor is 25 cents and a machine holds 2.
+    it.each([[0, false], [20, false], [27, false], [28, true], [500, true]])(
+      'given %i spendable cents, should answer %j, as the meter would', async (cents, allowed) => {
+        readSpendableCents.mockResolvedValue(cents);
+        expect(await canAffordFreeMachine('u1')).toBe(allowed);
+        expect(await start({ hasFreeCredits: canAffordFreeMachine })).toEqual(allowed ? { ok: true } : { ok: false, reason: 'no_credits' });
+      });
+
+    it('should refuse when the balance cannot be read', async () => {
+      expect(await start({ hasFreeCredits: undefined })).toEqual({ ok: false, reason: 'no_credits' });
+      expect(await start({ hasFreeCredits: async () => { throw new Error('db down'); } })).toEqual({ ok: false, reason: 'error' });
+    });
+
+    it('should leave paid payers, and calls that start nothing, unasked', async () => {
+      const hasFreeCredits = vi.fn(async (_userId: string) => false);
+      expect(await start({ hasFreeCredits, getUserSubscriptionTier: async () => 'pro' })).toEqual({ ok: true });
+      expect(await run(HOME, { hasFreeCredits })).toEqual({ ok: true });
+      expect(hasFreeCredits).not.toHaveBeenCalled();
+    });
+  });
+
+  it('should fail closed when the env row cannot be read', async () => {
+    expect(await run(HOME, { isHomeEnv: async () => { throw new Error('db down'); } })).toEqual({ ok: false, reason: 'error' });
+  });
+
+  it('given a payer whose plan covers every machine, should not read the env', async () => {
+    isHomeEnv.mockClear();
+    expect(await run(HOME, { getUserSubscriptionTier: async () => 'pro' })).toEqual({ ok: true });
+    expect(isHomeEnv).not.toHaveBeenCalled();
   });
 });

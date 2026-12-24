@@ -12,7 +12,7 @@ const shell = (desktopFrame: boolean | undefined): string => {
   const stage = stageFor('/drive-1');
   const workspace = layoutFor(stage, {
     collapsedSections: [], imagoCollapsed: false, imagoClosed: false,
-    paneSheetOpen: false, phoneDrawerOpen: false, phoneAsking: false, sizes: NO_SIZES,
+    phoneDrawerOpen: false, phoneAsking: false, sizes: NO_SIZES,
   }, { tier: 'desktop', rowWidth: null });
   return renderToString(
     renderShell({

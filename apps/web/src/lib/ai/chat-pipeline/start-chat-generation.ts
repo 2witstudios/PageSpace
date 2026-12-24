@@ -20,7 +20,10 @@ import { createStreamLifecycle, type StreamLifecycleHandle } from '@/lib/ai/core
 import { takeOverConversationStreams } from '@/lib/ai/core/stream-takeover';
 import { startGenerationExclusive } from '@/lib/ai/core/start-generation-exclusive';
 import { messageRepository } from '@/lib/repositories/message-repository';
+import { findStandingReply, type StandingReply } from './repeated-send';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+
+export { findStandingReply, standingReplyResponse } from './repeated-send';
 
 /**
  * Which strategy is starting the generation — the ONLY thing that differs
@@ -37,6 +40,10 @@ export type ChatGenerationScope =
   | { kind: 'global'; userId: string };
 
 export interface StartChatGenerationArgs {
+  /** The user message this request sent. Absent for a Retry or an ask_user answer. */
+  userMessageId?: string;
+  /** The user message this generation answers, new or retried. Recorded with the stream. */
+  answeredMessageId?: string;
   conversationId: string;
   /** The realtime channel the takeover and lifecycle name (page id, or the user's global channel). */
   channelId: string;
@@ -67,10 +74,13 @@ export interface StartChatGenerationArgs {
  * rather than blocking the send — availability wins over serialization, so a
  * rare contention/pool-exhaustion case can still double-generate. See
  * start-generation-exclusive.ts and the PR 4 board page.
+ *
+ * The exception is the SAME message sent again (repeated-send.ts): its reply already stands, so
+ * nothing is taken over or started, and the caller is handed that reply instead of a lifecycle.
  */
 export async function startChatGeneration(
   args: StartChatGenerationArgs,
-): Promise<StreamLifecycleHandle> {
+): Promise<{ lifecycle: StreamLifecycleHandle } | { standingReply: StandingReply }> {
   const log = args.scope.kind === 'page' ? loggers.ai : loggers.api;
   const label =
     args.scope.kind === 'page' ? 'AI Chat API' : 'Global AI messages API';
@@ -78,6 +88,9 @@ export async function startChatGeneration(
   const generation = await startGenerationExclusive({
     conversationId: args.conversationId,
     run: async () => {
+      const standingReply = await findStandingReply(args);
+      if (standingReply) return { standingReply };
+
       await takeOverConversationStreams({
         conversationId: args.conversationId,
         channelId: args.channelId,
@@ -88,6 +101,7 @@ export async function startChatGeneration(
         channelId: args.channelId,
         conversationId: args.conversationId,
         userId: args.userId,
+        answeredMessageId: args.answeredMessageId,
         displayName: args.displayName,
         ...(args.accountType !== undefined ? { accountType: args.accountType } : {}),
         browserSessionId: args.browserSessionId,
@@ -149,7 +163,7 @@ export async function startChatGeneration(
         }
       }
 
-      return streamLifecycle;
+      return { lifecycle: streamLifecycle };
     },
   });
 

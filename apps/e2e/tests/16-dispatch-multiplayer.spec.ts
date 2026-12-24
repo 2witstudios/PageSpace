@@ -1,12 +1,8 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
 import { seedUser, createAgentPage, seedChatConversation, createGlobalConversation } from '../support/db';
 import { resetMock, sessionGet } from '../support/http';
-import {
-  dispatchMessage,
-  openChatPane,
-  openTwoWindows,
-  renderedMessages,
-} from '../fixtures/dispatch.fixture';
+import { gotoChatPage, repliesIn } from '../fixtures/chat.fixture';
+import { dispatchMessage, openChatWindow } from '../fixtures/dispatch.fixture';
 
 /**
  * Dispatch + multiplayer harness specs — Agent-Session Single Source of Truth epic.
@@ -66,7 +62,7 @@ test.afterEach(async () => {
 });
 
 test.describe('dispatch harness smoke (passing — pins the fixtures)', () => {
-  test('a page-chat dispatch persists both sides of the turn (visible after reload)', async ({
+  test('a page-chat dispatch persists both sides of the turn (there when the conversation is opened again)', async ({
     browser,
     baseURL,
     request,
@@ -77,27 +73,18 @@ test.describe('dispatch harness smoke (passing — pins the fixtures)', () => {
       contents: ['seeded question', 'seeded answer'],
     });
 
-    const { context, page } = await openChatPane(browser, user, baseURL!, user.driveId, pageId);
+    const { context, page, chat } = await openChatWindow(browser, user, baseURL!, pageId, conversationId);
     openContexts.push(context);
-
-    // The pane really opened on the seeded conversation — otherwise the reload assertion
-    // below could pass against the wrong transcript.
-    await expect(
-      page.getByTestId('session-chat').getByTestId('chat-message').filter({ hasText: 'seeded question' }),
-    ).toBeVisible();
+    await expect(chat.getByTestId('chat-message').filter({ hasText: 'seeded question' })).toBeVisible();
 
     await dispatchMessage(request, user, conversationId, DISPATCH_TEXT, { agentPageId: pageId });
 
-    // TODAY the open pane stays blank (the Phase 2 gap — asserted as fixme below). What DOES
-    // hold today, and what this smoke pins: after a manual reload the dispatched user turn
-    // and the mock's assistant reply ('pong') are both there. The retry loop absorbs the gap
-    // between the buffered stream ending and the route's onFinish committing the terminal row.
+    // Opened again, not reloaded: a reload of an agent page starts a new conversation. The retry
+    // absorbs the gap between the buffered stream ending and the route's onFinish committing.
     await expect(async () => {
-      await page.reload();
-      await page.getByTestId('session-chat').waitFor({ state: 'visible' });
-      const rendered = await renderedMessages(page);
-      expect(rendered.some((m) => m.role === 'user' && m.text.includes(DISPATCH_TEXT))).toBe(true);
-      expect(rendered.some((m) => m.role === 'assistant' && m.text.includes('pong'))).toBe(true);
+      const again = await gotoChatPage(page, user.driveId, pageId, conversationId);
+      await expect(again.getByTestId('chat-message').filter({ hasText: DISPATCH_TEXT })).toBeVisible();
+      await expect(repliesIn(again).filter({ hasText: 'pong' })).toBeVisible();
     }).toPass({ timeout: 60_000 });
   });
 
@@ -118,7 +105,7 @@ test.describe('dispatch harness smoke (passing — pins the fixtures)', () => {
 
       await dispatchMessage(request, user, conversationId, DISPATCH_TEXT, { surface });
 
-      // API-level readback (the global-assistant pane has no seeded-page helper yet): both
+      // API-level readback (no pane needed): both
       // sides of the turn are on the transcript. Poll: the terminal write lands in onFinish.
       await expect
         .poll(
@@ -160,18 +147,16 @@ test.describe('blank-pane repro (the Phase 2 gate — was fixme, now green)', ()
       contents: ['seeded question', 'seeded answer'],
     });
 
-    const { context, page } = await openChatPane(browser, user, baseURL!, user.driveId, pageId);
+    const { context, chat } = await openChatWindow(browser, user, baseURL!, pageId, conversationId);
     openContexts.push(context);
-    const bubbles = page.getByTestId('session-chat').getByTestId('chat-message');
+    const bubbles = chat.getByTestId('chat-message');
     await expect(bubbles.filter({ hasText: 'seeded question' })).toBeVisible();
 
     await dispatchMessage(request, user, conversationId, DISPATCH_TEXT, { agentPageId: pageId });
 
     // NO reload between dispatch and these assertions — that is the entire point.
     await expect(bubbles.filter({ hasText: DISPATCH_TEXT })).toBeVisible({ timeout: 15_000 });
-    await expect(
-      page.getByTestId('session-chat').locator('[data-testid="chat-message"][data-role="assistant"]').filter({ hasText: 'pong' }),
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(repliesIn(chat).filter({ hasText: 'pong' })).toBeVisible({ timeout: 15_000 });
   });
 
   test('two windows on one conversation both see both sides of a dispatched turn live', async ({
@@ -185,23 +170,20 @@ test.describe('blank-pane repro (the Phase 2 gate — was fixme, now green)', ()
       contents: ['seeded question', 'seeded answer'],
     });
 
-    const { contexts, pages } = await openTwoWindows(browser, user, baseURL!, user.driveId, pageId);
-    openContexts.push(...contexts);
-    for (const p of pages) {
-      await expect(
-        p.getByTestId('session-chat').getByTestId('chat-message').filter({ hasText: 'seeded question' }),
-      ).toBeVisible();
+    const chats = [];
+    for (let window = 0; window < 2; window += 1) {
+      const { context, chat } = await openChatWindow(browser, user, baseURL!, pageId, conversationId);
+      openContexts.push(context);
+      await expect(chat.getByTestId('chat-message').filter({ hasText: 'seeded question' })).toBeVisible();
+      chats.push(chat);
     }
 
     await dispatchMessage(request, user, conversationId, DISPATCH_TEXT, { agentPageId: pageId });
 
     // Both windows, both sides, live — no reload in either window.
-    for (const p of pages) {
-      const bubbles = p.getByTestId('session-chat').getByTestId('chat-message');
-      await expect(bubbles.filter({ hasText: DISPATCH_TEXT })).toBeVisible({ timeout: 15_000 });
-      await expect(
-        p.getByTestId('session-chat').locator('[data-testid="chat-message"][data-role="assistant"]').filter({ hasText: 'pong' }),
-      ).toBeVisible({ timeout: 15_000 });
+    for (const chat of chats) {
+      await expect(chat.getByTestId('chat-message').filter({ hasText: DISPATCH_TEXT })).toBeVisible({ timeout: 15_000 });
+      await expect(repliesIn(chat).filter({ hasText: 'pong' })).toBeVisible({ timeout: 15_000 });
     }
   });
 });

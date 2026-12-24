@@ -184,7 +184,7 @@ describe('authorize + decide, per request', () => {
   });
 
   it('forwards with the sprite URL the gather produced, the raw path+query, and the org token; passes the response through', async () => {
-    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValue({ decision: { kind: 'forward', wake: true }, authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o' }, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never });
+    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValue({ decision: { kind: 'forward', wake: true }, authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o', envId: null }, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never });
     const upstream = new Response('body', { status: 201, headers: { 'x-dev': '1' } });
     vi.mocked(forwardPreviewRequest).mockResolvedValue({ kind: 'response', response: upstream, upstreamStatus: 201 });
     const res = await POST(req('/api/items?x=%2F', { method: 'POST', body: 'b', headers: { cookie: cookie(), 'content-type': 'text/plain' } }), ctx());
@@ -222,7 +222,7 @@ describe('authorize + decide, per request', () => {
     // something they switched off themselves.
     vi.mocked(resolvePreviewTargetForRequest).mockResolvedValue({
       decision: { kind: 'refuse', reason: 'stopped-by-user', status: 409, message: 'switched off' },
-      authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o' }, sandboxId: 's' },
+      authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o', envId: null }, sandboxId: 's' },
     });
     const stopped = await GET(req('/', { headers: { cookie: cookie(), 'sec-fetch-dest': 'iframe' } }), ctx());
     expect(stopped.status).toBe(409);
@@ -230,7 +230,7 @@ describe('authorize + decide, per request', () => {
   });
 
   it('turns forwarder failures into 413/502/504 and logs them as limit/upstream outcomes', async () => {
-    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValue({ decision: { kind: 'forward', wake: false }, authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o' }, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never });
+    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValue({ decision: { kind: 'forward', wake: false }, authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o', envId: null }, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never });
     vi.mocked(forwardPreviewRequest).mockResolvedValueOnce({ kind: 'refused', status: 413, reason: 'request-too-large' });
     expect((await GET(req('/', { headers: { cookie: cookie() } }), ctx())).status).toBe(413);
     vi.mocked(forwardPreviewRequest).mockResolvedValueOnce({ kind: 'upstream-error', status: 504, reason: 'headers timeout' });
@@ -253,7 +253,7 @@ describe('after the middleware rewrite the handler sees the ORIGINAL pathname', 
     return new NextRequest(`https://${HOST}${path}`, { headers: h });
   };
   const forwardable = () => {
-    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValue({ decision: { kind: 'forward', wake: false }, authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o' }, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never });
+    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValue({ decision: { kind: 'forward', wake: false }, authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o', envId: null }, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never });
     vi.mocked(forwardPreviewRequest).mockResolvedValue({ kind: 'response', response: new Response('ok'), upstreamStatus: 200 });
   };
 

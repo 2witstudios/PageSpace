@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { gateSandboxToolCall, type SandboxToolGateDeps } from '../tool-gate';
 import { credentialActor } from '../../../permissions/access-actor';
 
@@ -118,5 +118,30 @@ describe('gateSandboxToolCall', () => {
       }),
     });
     expect(seen).toEqual({ requestOrigin: 'agent', agentPageId: 'agent-page-1' });
+  });
+});
+
+describe('gateSandboxToolCall in the Home env', () => {
+  beforeEach(() => vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
+  it('names the env to the authorizer and tells the quota it is Home', async () => {
+    let seen: unknown;
+    const result = await gateSandboxToolCall({
+      ...input, tier: 'free', homeEnvId: 'env-home',
+      deps: allowDeps({
+        authorize: async ({ envId }) => { seen = envId; return { ok: true }; },
+        checkQuota: async ({ homeEnv }) => (homeEnv ? { allowed: true } : { allowed: false, reason: 'tier_ineligible' }),
+      }),
+    });
+    expect(result).toEqual({ ok: true });
+    expect(seen).toBe('env-home');
+  });
+
+  it('a free payer outside Home is refused, and told where code does run', async () => {
+    const result = await gateSandboxToolCall({ ...input, tier: 'free', deps: { isEnabled: () => true, authorize: async () => ({ ok: true }) , checkQuota: async ({ homeEnv }) => (homeEnv ? { allowed: true } : { allowed: false, reason: 'tier_ineligible' }) } });
+    expect(result).toMatchObject({ ok: false, reason: 'tier_ineligible', error: expect.stringContaining('Home environment') });
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', undefined);
+    expect(await gateSandboxToolCall({ ...input, tier: 'free', deps: allowDeps({ checkQuota: async () => ({ allowed: false, reason: 'tier_ineligible' }) }) }))
+      .toEqual({ ok: false, reason: 'tier_ineligible', error: 'Running code requires a Pro plan or above.' });
   });
 });

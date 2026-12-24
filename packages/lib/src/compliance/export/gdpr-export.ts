@@ -544,8 +544,9 @@ export interface UserAgentWorkspaceNodeExport {
  * must not depend on which side of that rollout the generation ran on.
  *
  * Excludes `channelId`, `browserSessionId`, `streamId`, `rawPartsCount`,
- * `lastHeartbeatAt` and `abortRequestedAt`: multicast routing keys, client
- * session telemetry, replay bookkeeping and liveness plumbing — the same
+ * `lastHeartbeatAt`, `abortRequestedAt` and `answeredMessageId`: multicast
+ * routing keys, client session telemetry, replay bookkeeping, liveness plumbing
+ * and a link between two messages the export already carries — the same
  * category of internal transport detail the log collectors already strip.
  * `displayName` is excluded too: it is the subject's own name, already carried
  * verbatim by `profile`.

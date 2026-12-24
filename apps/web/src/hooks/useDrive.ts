@@ -9,6 +9,8 @@ interface DriveState {
   drives: Drive[];
   currentDriveId: string | null;
   isLoading: boolean;
+  /** The last fetchDrives failed. The list may still hold what an earlier read found. */
+  loadFailed: boolean;
   lastFetched: number;
   /** Whether a screen wants the trashed drives too. While it does, every read asks for them. */
   withTrash: boolean;
@@ -55,6 +57,7 @@ export const useDriveStore = create<DriveState>()(
       drives: [],
       currentDriveId: null,
       isLoading: false,
+      loadFailed: false,
       lastFetched: 0,
       withTrash: false,
       fetchDrives: async (includeTrash = false, forceRefresh = false) => {
@@ -69,14 +72,14 @@ export const useDriveStore = create<DriveState>()(
         const read = ++reads;
         const sameSession = sessionGuard();
         const withTrash = includeTrash || state.withTrash;
-        set({ isLoading: true, withTrash });
+        set({ isLoading: true, loadFailed: false, withTrash });
         try {
           const drives = wanted(await readDrives(withTrash), get().withTrash);
           if (!sameSession()) return;
           set(isNewest(read) ? { drives, isLoading: false, lastFetched: now } : { isLoading: false });
         } catch (error) {
           console.error(error);
-          if (sameSession()) set({ isLoading: false });
+          if (sameSession()) set({ isLoading: false, loadFailed: true });
         }
       },
       refreshDrives: async () => {
@@ -107,7 +110,7 @@ export const useDriveStore = create<DriveState>()(
         lastFetched: Date.now()
       })),
       setCurrentDrive: (driveId: string | null) => set({ currentDriveId: driveId }),
-      reset: () => set({ drives: [], lastFetched: 0, currentDriveId: null, isLoading: false, withTrash: false }),
+      reset: () => set({ drives: [], lastFetched: 0, currentDriveId: null, isLoading: false, loadFailed: false, withTrash: false }),
     }),
     {
       name: 'drive-storage',

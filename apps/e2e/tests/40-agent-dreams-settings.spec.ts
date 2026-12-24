@@ -1,7 +1,7 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
 import { seedUser } from '../support/db';
-import { authedContext } from '../fixtures/chat.fixture';
+import { authedContext, gotoChatPage } from '../fixtures/chat.fixture';
 
 /**
  * SLP-3.1 / SLP-3.4: an agent's Dreams settings on the production build.
@@ -31,9 +31,9 @@ test('the owner turns Dreaming on, it persists, and Dream now reports its outcom
   openContexts.push(context);
   const page = await context.newPage();
 
-  await page.goto(`/dashboard/${owner.driveId}/${agent.id}`);
+  await gotoChatPage(page, owner.driveId, agent.id);
   await page.getByRole('tab', { name: 'Night Owl settings' }).click();
-  await page.getByRole('button', { name: /^Dreams/ }).click();
+  await page.getByRole('navigation', { name: 'Agent settings' }).getByRole('button', { name: /^Dreams/ }).click();
 
   await expect(page.getByText(/tidies its Agent Memory and writes a dream journal/)).toBeVisible();
   await expect(page.getByText(/Dreams use your AI credits/)).toBeVisible();
@@ -41,12 +41,13 @@ test('the owner turns Dreaming on, it persists, and Dream now reports its outcom
   const toggle = page.getByRole('switch', { name: 'Dreaming' });
   await expect(toggle).not.toBeChecked();
   await toggle.click();
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
+  const saved = page.waitForResponse((response) =>
+    response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/pages/${agent.id}/agent-config`);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  expect((await saved).ok()).toBe(true);
 
+  // The address keeps the open section, so a reload comes back to it.
   await page.reload();
-  await page.getByRole('tab', { name: 'Night Owl settings' }).click();
-  await page.getByRole('button', { name: /^Dreams/ }).click();
   await expect(page.getByRole('switch', { name: 'Dreaming' })).toBeChecked();
 
   await expect(page.getByText('No dreams yet.', { exact: false })).toBeVisible();

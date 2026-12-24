@@ -19,7 +19,7 @@ export type ImagoOrbProps = {
   readonly surface?: OrbSurface;
   /** The metal's colour: Imago's silver when omitted; nothing is drawn while an agent's is `pending`. */
   readonly color?: OrbTint;
-  /** A live orb's own mood, for an agent that is not Imago; Imago's mood when omitted. */
+  /** A live orb's own mood, from the chat it is shown in; the mood of Imago's own chat when omitted. */
   readonly mood?: MetalMood;
 };
 

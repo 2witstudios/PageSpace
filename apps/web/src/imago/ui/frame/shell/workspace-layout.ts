@@ -18,14 +18,13 @@ type WorkspaceChoices = {
   readonly collapsedSections: readonly HideableSection[];
   readonly imagoCollapsed: boolean;
   readonly imagoClosed: boolean;
-  readonly paneSheetOpen: boolean;
   readonly phoneDrawerOpen: boolean;
   readonly phoneAsking: boolean;
   readonly sizes: PaneSizes;
 };
 
 const notFoundColumns: Columns = {
-  pane: false, page: true, imago: 'docked', paneSheet: false, showSidebarIn: null,
+  pane: false, page: true, imago: 'docked', showSidebarIn: null,
   askPill: false, collapseImago: true, closeImago: false, closePage: false,
 };
 
@@ -53,9 +52,7 @@ export function layoutFor(
   const { tier, rowWidth } = viewport;
   const phone = tier === 'phone';
   const hideable = isHideableSection(stage.section);
-  const collapsedSections = phone ? []
-    : tier !== 'narrow' || !hideable ? choices.collapsedSections
-      : choices.paneSheetOpen ? [] : [stage.section];
+  const collapsedSections = phone ? [] : choices.collapsedSections;
   const list: PaneLayout = missing
     ? { list: 'closed', listHidden: false, object: true }
     : paneLayout(stage, { collapsedSections });
@@ -73,8 +70,8 @@ export function layoutFor(
       }, tier);
 
   const docked = dockedColumns(choices.sizes, rowWidth, {
-    left: !phone && columns.pane && !columns.paneSheet
-      ? tier === 'overlay' ? TOKEN_WIDTHS.paneOverlay : list.list === 'list' ? TOKEN_WIDTHS.listPane : TOKEN_WIDTHS.treePane
+    left: !phone && columns.pane
+      ? tier !== 'desktop' ? TOKEN_WIDTHS.paneOverlay : list.list === 'list' ? TOKEN_WIDTHS.listPane : TOKEN_WIDTHS.treePane
       : null,
     imago: !phone && columns.imago === 'docked' ? TOKEN_WIDTHS.chatPane : null,
   });
@@ -82,14 +79,12 @@ export function layoutFor(
   const right = docked.imago === null ? zero : `var(--workspace-drag-imago, ${docked.imago.width}px)`;
   const rail = !phone;
   const drawer = phone && choices.phoneDrawerOpen;
-  const sidebarSheet = !phone && columns.paneSheet;
   const chatOverlay = !phone && columns.imago === 'overlay';
   const phoneAsking = phone && !missing && stage.object?.kind === 'page' && choices.phoneAsking;
   const phoneScreen = !phone ? null
     : phoneAsking || (!missing && !list.object && stage.section === 'chat') ? 'chat'
       : list.object || list.list === 'closed' ? 'object' : 'list';
 
-  const listWidth = sidebarSheet ? 'var(--spacing-pane-overlay)' : left;
   const chatWidth = chatOverlay ? 'var(--spacing-chat-overlay)' : right;
   const chatGround = columns.imago === 'ground';
   const slots: Readonly<Record<WorkspaceSlot, SlotLayout>> = phone ? {
@@ -100,11 +95,11 @@ export function layoutFor(
     chat: phoneScreen === 'chat' ? slot(phoneAsking ? 'overlay' : 'screen', zero, zero, drawer) : slot('hidden', full, zero),
     empty: slot('hidden', zero, full),
   } : {
-    list: slot(sidebarSheet ? 'overlay' : columns.pane ? 'inline' : 'hidden', zero, rest(listWidth)),
+    list: slot(columns.pane ? 'inline' : 'hidden', zero, rest(left)),
     object: slot(columns.page ? 'inline' : 'hidden', left, columns.page ? right : rest(left)),
     chat: slot(chatOverlay ? 'overlay' : chatGround || docked.imago !== null ? 'inline' : 'hidden',
       chatGround ? left : rest(chatWidth), zero),
     empty: slot(columns.imago === 'none' ? 'inline' : 'hidden', left, columns.imago === 'none' ? zero : rest(left)),
   };
-  return { list, columns, docked, rail, railWidth: rail ? 'var(--spacing-rail-width)' : zero, drawer, phoneScreen, phoneAsking, sidebarSheet, chatOverlay, slots, focusOnExit };
+  return { list, columns, docked, rail, railWidth: rail ? 'var(--spacing-rail-width)' : zero, drawer, phoneScreen, phoneAsking, chatOverlay, slots, focusOnExit };
 }

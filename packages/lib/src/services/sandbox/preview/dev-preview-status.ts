@@ -54,7 +54,7 @@ import { applyDevServerServicePlan, type AppliedDevServerServicePlan } from './d
 import { probeListeningPorts, type PortProbeFailure, type PortProbeResult } from './port-probe';
 import { unlocked, type DevPreviewLock } from './dev-preview-lock';
 import type { DevPreviewStore } from './dev-preview-store';
-import { authorizePreviewHolder, type PreviewAccessDeps, type PreviewAuthorization } from './preview-access';
+import { authorizePreviewHolder, type PreviewAccessDeps, type PreviewAuthorization, type PreviewWakeSubject } from './preview-access';
 import { buildPreviewOpenPath } from './preview-grant';
 import { PREVIEW_RELAY_SERVICE_NAME, SPRITE_HTTP_PORT } from './preview-relay';
 import { SPRITE_NAME_MAX } from '../sandbox-client/sprites';
@@ -373,7 +373,7 @@ export interface DevPreviewUserActionDeps {
   attach(sandboxId: string): Promise<SandboxHandle | null>;
   readListeners: DevPreviewListenersReader;
   /** The centralized code-execution gate — consulted on every RESUME (see below). */
-  canRunCode(input: { actor: AccessActor; driveId: string | null; ownerId: string }): Promise<CanRunCodeResult>;
+  canRunCode(input: { actor: AccessActor } & PreviewWakeSubject): Promise<CanRunCodeResult>;
   /**
    * Serializes this holder's read → plan → apply against the realtime
    * detector's. Defaults to no serialization (pure unit surfaces); the web
@@ -472,7 +472,7 @@ export async function applyDevPreviewUserAction({
   /** Who is acting — the subject of the wake gate. */
   actor: AccessActor;
   /** Who PAYS for compute in this holder's drive — `PreviewAuthorization.wakeSubject`, the same input a session ensure gives `canRunCode`. */
-  wakeSubject: { driveId: string | null; ownerId: string };
+  wakeSubject: PreviewWakeSubject;
   /**
    * The holder's live sprite name from `PreviewAuthorization`, for a SELECT
    * on a holder with no row yet — the common case, since a server the watch
@@ -610,7 +610,7 @@ export async function probeDevPreviewPorts({
 }: {
   holder: DevPreviewHolderRef;
   actor: AccessActor;
-  wakeSubject: { driveId: string | null; ownerId: string };
+  wakeSubject: PreviewWakeSubject;
   sandboxId: string | null;
   deps: DevPreviewUserActionDeps;
 }): Promise<DevPreviewPortsResult> {
@@ -679,7 +679,7 @@ async function applyDevPreviewSelect({
   holder: DevPreviewHolderRef;
   action: Extract<DevPreviewUserAction, { kind: 'select' }>;
   actor: AccessActor;
-  wakeSubject: { driveId: string | null; ownerId: string };
+  wakeSubject: PreviewWakeSubject;
   sandboxId: string | null;
   deps: DevPreviewUserActionDeps;
   now: Date;

@@ -23,6 +23,7 @@ export { listGlobalAssistantEnvironments } from './assistant-environment-policy'
 import { computeTierForDrive } from '@pagespace/lib/billing/sandbox-eligibility';
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 import {
+  authorizeDriveEnvStart,
   ensureDriveEnvSandbox,
   gateLocalEnvForRequester,
   type DriveEnvPayer,
@@ -651,6 +652,8 @@ export async function rebuildEnv(input: { envId: string; requester: AccessActor 
       host,
       now: () => new Date(),
       admitOrgActive: admitDriveOrgActive,
+      authorizeStart: (row) =>
+        authorizeDriveEnvStart({ row, requester: input.requester, deps: { resolvePayer: resolveDriveEnvPayer, getDriveOrgPolicies: driveOrgPolicies } }),
       ensureSandbox: async (row) =>
         ensureDriveEnvSandbox({
           envId: row.id,

@@ -224,6 +224,7 @@ export const factories = {
       editedAt: message.editedAt ?? null,
       status: message.status ?? 'complete',
       sourceAgentId: message.sourceAgentId ?? null,
+      source: message.source ?? null,
     }).returning()
     return created
   },

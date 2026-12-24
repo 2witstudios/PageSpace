@@ -9,6 +9,7 @@ import {
   resolveEffectiveSandboxTier,
   resolveEffectiveSandboxTierForMode,
   resolveSandboxPayerTier,
+  sandboxTierIneligibleMessage,
   computeTierForDrive,
 } from '../sandbox-eligibility';
 import { TIERS, type SubscriptionTier } from '../subscription-tiers';
@@ -113,6 +114,34 @@ describe('isSandboxAvailable — the gate', () => {
     vi.stubEnv('DEPLOYMENT_MODE', 'onprem');
     expect(isSandboxAvailable('free')).toBe(true);
     expect(isSandboxAvailable('pro')).toBe(true);
+  });
+});
+
+describe('FREE_HOME_COMPUTE_ENABLED, the operator switch for Free Home', () => {
+  const freeHome = () => isSandboxAvailable('free', { homeEnv: true });
+
+  it.each(['true', 'TRUE', ' true '])('given %j, should turn Free Home on', (value) => {
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', value);
+    expect(freeHome()).toBe(true);
+  });
+
+  it.each([undefined, '', ' ', 'false', '0', '1', 'on', 'ture'])('given %j, should refuse Free Home', (value) => {
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', value);
+    expect(freeHome()).toBe(false);
+  });
+
+  it('given the switch off, should not touch paid plans or billing-disabled installations', () => {
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'false');
+    expect(isSandboxAvailable('pro')).toBe(true);
+    expect(isSandboxAvailable('business', { homeEnv: true })).toBe(true);
+    vi.stubEnv('DEPLOYMENT_MODE', 'tenant');
+    expect(freeHome()).toBe(true);
+  });
+
+  it('should name Home in a refusal only while the switch is on, following it without a restart', () => {
+    expect(sandboxTierIneligibleMessage('Needs Pro.')).toBe('Needs Pro.');
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
+    expect(sandboxTierIneligibleMessage('Needs Pro.')).toContain('Home environment');
   });
 });
 

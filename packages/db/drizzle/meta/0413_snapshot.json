@@ -1,5 +1,5 @@
 {
-  "id": "2223912f-888e-4ff9-9433-cf4fdfed361a",
+  "id": "3e30b973-9d49-4315-89ca-7d04178f7b4a",
   "prevId": "bb6e1d38-e91d-4202-b4ac-df6e8f4522cf",
   "version": "7",
   "dialect": "postgresql",
@@ -1058,12 +1058,6 @@
         "onboardingCompletedAt": {
           "name": "onboardingCompletedAt",
           "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "onboardingConversationId": {
-          "name": "onboardingConversationId",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -18714,6 +18708,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "answered_message_id": {
+          "name": "answered_message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "display_name": {
           "name": "display_name",

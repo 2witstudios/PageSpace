@@ -71,6 +71,7 @@ import {
 } from '@pagespace/lib/agent-workspaces/session-contract';
 import { decideAgentSessionRenameAccess } from '@pagespace/lib/agent-workspaces/decide-workspace-access';
 import { canRunCodeForSession } from '@pagespace/lib/services/agent-workspaces/agent-workspace-tenant';
+import { SANDBOX_NO_CREDITS_MESSAGE, sandboxTierIneligibleMessage } from '@pagespace/lib/billing/sandbox-eligibility';
 import { ORG_LAPSED_MESSAGE } from '@pagespace/lib/organizations/status-core';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 
@@ -102,9 +103,10 @@ function provisioningDenied(request: Request, userId: string, workspaceId: strin
   // an access problem they could never resolve.
   // SEAT-9: a lapsed org's sandbox is paused until billing is reactivated — say so, as payment required.
   if (detail === 'org_lapsed') return NextResponse.json({ error: ORG_LAPSED_MESSAGE, code: 'org_lapsed' }, { status: 402 });
+  if (detail === 'no_credits') return NextResponse.json({ error: SANDBOX_NO_CREDITS_MESSAGE, code: 'no_credits' }, { status: 402 });
   const error =
     detail === 'tier_ineligible'
-      ? 'Running the agent sandbox requires a Pro plan or above'
+      ? sandboxTierIneligibleMessage('Running the agent sandbox requires a Pro plan or above')
       : 'You do not have access to this session';
   return NextResponse.json({ error }, { status: 403 });
 }
@@ -138,6 +140,7 @@ export async function GET(request: Request, context: RouteContext) {
     actor: actorFromAuth(auth),
     driveId: row.driveId,
     ownerId: row.ownerId,
+    envId: row.envId,
   });
   // Whether THIS REQUESTER may end this workspace — the same `checkSessionEndAccess`
   // the DELETE below is gated by, resolved here for the same reason

@@ -46,6 +46,8 @@ import type { ConversationId } from '@pagespace/lib/agent-accounts/grant';
 import { createBrowserMeter, type BrowserBilling } from './browser-metering-adapter';
 import { browserSessionFor } from './browser-session-for';
 import { registerLiveBrowserSignOut } from '@/lib/agent-accounts/live-browser-sign-out';
+import { isFreeHomeComputeEnabled } from '@pagespace/lib/billing/sandbox-eligibility';
+import type { SandboxGate } from './sandbox-tools';
 import { productionSandboxGate, resolveSandboxActorContext } from './sandbox-tools-runtime';
 
 const IDLE_SWEEP_INTERVAL_MS = 60_000;
@@ -168,11 +170,22 @@ const login: LoginBrowser = async ({ ctx, context, accountId, origin, usePasswor
 };
 
 /**
+ * The sandbox gate, asked as if the run were outside Home: the browser is its own
+ * billable machine, so the one env a Free plan includes does not cover it.
+ */
+export const productionBrowserGate: SandboxGate = async (ctx, actor) => {
+  const decision = await productionSandboxGate({ ...ctx, homeEnvId: undefined }, actor);
+  return isFreeHomeComputeEnabled() && !decision.ok && decision.reason === 'tier_ineligible'
+    ? { ...decision, error: 'The browser requires a Pro plan or above.' }
+    : decision;
+};
+
+/**
  * Production browser tools, or none. Registered next to the sandbox tools
  * behind the CODE_EXECUTION kill switch, and only when a substrate and key
  * are configured — an unconfigured server shows the model no browser at all.
  */
 export function buildBrowserTools(): Record<string, Tool> {
   if (!isBrowserSubstrateConfigured()) return {};
-  return createBrowserTools({ resolveContext: resolveSandboxActorContext, gate: productionSandboxGate, operate, login });
+  return createBrowserTools({ resolveContext: resolveSandboxActorContext, gate: productionBrowserGate, operate, login });
 }

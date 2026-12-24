@@ -88,7 +88,9 @@ export interface ShellCheckAuthDeps {
   /** SEAT-9 / WAL-8: whether an org is lapsed — an org charge then confers no tier, so no slot (review #2761). */
   isOrgLapsed: (orgId: string) => Promise<boolean>;
   resolveActorEmail: (email: string | null | undefined) => Promise<string>;
-  acquireSlot: (args: { userId: string; tier: SubscriptionTier }) => boolean;
+  /** The session's env when the payer's plan covers only their Home env and this is it (`services/drive-envs/home-env.ts`). */
+  resolveHomeEnvId: (run: { tier: SubscriptionTier; envId: string | null; driveId: string | null }) => Promise<string | undefined>;
+  acquireSlot: (args: { userId: string; tier: SubscriptionTier; homeEnv: boolean }) => boolean;
   releaseSlot: (userId: string) => void;
   /**
    * The SHARED provisioning path — `ensureAgentSessionSandbox` from
@@ -166,7 +168,7 @@ export function buildShellCheckAuth(deps: ShellCheckAuthDeps): ShellCheckAuthFn 
     // must not leak a reserved slot — same ordering the predecessor had).
     const userRow = await deps.getUser(userId);
     // The slot-eligibility tier is the PAYER's, not the requester's (review
-    // #2326): `acquireSlot` refuses free-tier outright (`isSandboxAvailable`)
+    // #2326): `acquireSlot` refuses free-tier outside Home (`isSandboxAvailable`)
     // and caps by tier, and a free-tier collaborator opening a shell in a
     // Pro-owned drive runs on the drive owner's plan. The slot itself is
     // still counted against the REQUESTER (`userId`), keeping per-actor
@@ -175,6 +177,7 @@ export function buildShellCheckAuth(deps: ShellCheckAuthDeps): ShellCheckAuthFn 
     const payerRow = charge.kind === 'org' || charge.userId === userId ? userRow : await deps.getUser(charge.userId);
     const orgLapsed = charge.kind === 'org' ? await deps.isOrgLapsed(charge.orgId) : false;
     const tier = computeChargeTier(charge, (payerRow?.subscriptionTier ?? 'free') as SubscriptionTier, orgLapsed);
+    const homeEnv = (await deps.resolveHomeEnvId({ tier, envId: access.envId, driveId: access.session.driveId })) !== undefined;
     const actorEmail = await deps.resolveActorEmail(userRow?.email);
 
     return {
@@ -204,7 +207,7 @@ export function buildShellCheckAuth(deps: ShellCheckAuthDeps): ShellCheckAuthFn 
       resolveSandbox: async () => {
         // The final gate, enforced at the only point a slot is genuinely
         // needed. Nothing to release on failure — acquireSlot reserved nothing.
-        if (!deps.acquireSlot({ userId, tier })) {
+        if (!deps.acquireSlot({ userId, tier, homeEnv })) {
           deps.logDenied('concurrency_limit', { userId, shellId });
           return { ok: false, reason: 'concurrency_limit' };
         }

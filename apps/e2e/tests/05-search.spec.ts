@@ -1,20 +1,19 @@
 import { test, expect } from '../fixtures/data.fixture';
+import { getSeedState } from '../fixtures/seed-state';
+import { hydrated, imagoPath, pathnameIs } from '../fixtures/imago.fixture';
 
-test('searching for a page title returns that page in results', async ({ page, seedPage }) => {
-  const { title } = await seedPage();
+test('searching for a page by its title finds it, and Enter opens it', async ({ page, seedPage }) => {
+  const { driveId } = getSeedState();
+  const { pageId, title } = await seedPage();
+  await page.goto(imagoPath(driveId, 'files'));
+  await hydrated(page);
 
-  const drivesLoaded = page.waitForResponse('**/api/drives**');
-  await page.goto('/dashboard');
-  await drivesLoaded;
+  await page.keyboard.press('ControlOrMeta+k');
+  const search = page.getByRole('dialog', { name: 'Search' });
+  await search.getByRole('combobox').fill(title);
+  await expect(search.getByRole('option').filter({ hasText: title })).toHaveAttribute('aria-selected', 'true');
 
-  // Focus the inline search input
-  const searchInput = page.locator('input[placeholder*="Search"]');
-  await searchInput.click();
-
-  const searchResponse = page.waitForResponse('**/api/search?**');
-  await searchInput.fill(title);
-  await searchResponse;
-
-  // Use .first() to avoid strict-mode error if title appears in multiple nodes
-  await expect(page.getByText(title).first()).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.waitForURL(pathnameIs(imagoPath(driveId, `files/${pageId}`)));
+  await expect(search).toHaveCount(0);
 });

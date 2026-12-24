@@ -35,6 +35,8 @@ export type AvatarMenuRenderProps = {
   readonly onToggle: (open: boolean) => void;
   /** Void action: a row was followed, so the menu closes. */
   readonly onPick: () => void;
+  /** Void action: Settings is being followed in this tab. */
+  readonly onSettings?: () => void;
   /** The theme switcher, bound to the page's theme by the container. */
   readonly theme: ReactNode;
   /** The text-size control, bound to the page's text size by the container. */
@@ -169,7 +171,7 @@ export function renderAvatarMenu(props: AvatarMenuRenderProps): ReactNode {
           </li>
         )}
         <li>
-          <Link href={SETTINGS_PATH} prefetch={true} className={accountItemClass} onClick={onPick}>
+          <Link href={SETTINGS_PATH} prefetch={true} className={accountItemClass} onClick={onPick} onNavigate={props.onSettings}>
             Settings
           </Link>
         </li>

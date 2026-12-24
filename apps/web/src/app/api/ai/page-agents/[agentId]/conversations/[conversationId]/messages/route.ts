@@ -199,6 +199,7 @@ export async function GET(
         editedAt: messages.editedAt,
         messageType: messages.messageType,
         status: messages.status,
+        source: messages.source,
       })
       .from(messages)
       .innerJoin(conversations, eq(conversations.id, messages.conversationId))

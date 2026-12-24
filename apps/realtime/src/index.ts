@@ -84,6 +84,7 @@ import { resolveDevPreviewHolder } from '@pagespace/lib/services/sandbox/preview
 import { resolveSpritesToken } from '@pagespace/lib/services/sandbox/sandbox-client/sprites';
 import { VOICE_BRIDGE_ROUTES } from '@pagespace/lib/realtime/voice-bridge-contract';
 import { handleRealtimeAttachRequest, defaultAttachHandlerDeps } from './voice/attach-handler';
+import { resolveHomeEnvId } from '@pagespace/lib/services/drive-envs/home-env';
 import { checkAgentSessionAccess } from '@pagespace/lib/services/agent-workspaces/agent-workspace-access';
 import {
   resolveSessionTenantId,
@@ -350,7 +351,8 @@ async function ensureShellSessionSandbox({ workspaceId, actor }: { workspaceId: 
       now: () => new Date(),
     },
   });
-  if (!result.ok) return { ok: false, reason: result.denial ?? result.reason };
+  // Out of credits is the one refusal the person can fix from here, so the pane names it.
+  if (!result.ok) return { ok: false, reason: result.detail === 'no_credits' ? 'no_credits' : result.denial ?? result.reason };
 
   // Opportunistic measurement for a RESUMED session. The create-arm hook above
   // only ever sees an empty disk; this is the moment a shell-only session — one
@@ -458,6 +460,7 @@ const shellCheckAuth = buildShellCheckAuth({
       actor: requester,
       driveId: subject.driveId,
       ownerId: subject.ownerId,
+      envId: row.envId,
     });
     if (!allowedToRunCode) return { allowed: false, reason: 'code_execution_denied' };
     return { allowed: true, session: subject, envId: row.envId };
@@ -491,7 +494,8 @@ const shellCheckAuth = buildShellCheckAuth({
     return userRow;
   },
   resolveActorEmail,
-  acquireSlot: ({ userId, tier }) => acquireCodeExecutionSlot({ userId, tier }),
+  acquireSlot: acquireCodeExecutionSlot,
+  resolveHomeEnvId,
   releaseSlot: (userId) => releaseCodeExecutionSlot({ userId }),
   ensureSessionSandbox: ensureShellSessionSandbox,
   getSprite: async (sandboxId) => (await getRealtimeSpritesSdk()).getSprite(sandboxId),

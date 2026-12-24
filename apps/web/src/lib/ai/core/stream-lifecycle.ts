@@ -24,6 +24,8 @@ export interface StreamLifecycleParams {
   channelId: string;
   conversationId: string;
   userId: string;
+  /** The user message this generation answers, if it answers one. */
+  answeredMessageId?: string;
   displayName: string;
   /** The generating user's `users.accountType`; an agent is marked on the stream-start broadcast. */
   accountType?: string | null;
@@ -190,7 +192,7 @@ const MAX_FOLD_BYTES = 24 * 1024 * 1024;
 export const createStreamLifecycle = async (
   params: StreamLifecycleParams,
 ): Promise<StreamLifecycleHandle> => {
-  const { messageId, channelId, conversationId, userId, displayName, accountType, browserSessionId, isShared, streamId } = params;
+  const { messageId, channelId, conversationId, userId, answeredMessageId, displayName, accountType, browserSessionId, isShared, streamId } = params;
 
   // Lazily started, and it stops itself when this instance owns no more streams. An instance that
   // never generates never polls.
@@ -224,6 +226,7 @@ export const createStreamLifecycle = async (
         channelId,
         conversationId,
         userId,
+        answeredMessageId,
         displayName,
         browserSessionId,
         streamId,
@@ -237,6 +240,8 @@ export const createStreamLifecycle = async (
           channelId,
           conversationId,
           userId,
+          // Undefined leaves it as it was: a turn that names no message continues the same reply.
+          answeredMessageId,
           displayName,
           browserSessionId,
           streamId,

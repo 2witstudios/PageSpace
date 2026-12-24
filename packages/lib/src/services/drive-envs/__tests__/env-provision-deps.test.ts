@@ -25,7 +25,7 @@
  * has its own suite.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 
 // Typed FROM the real export rather than hand-shaped: `authorize` below narrows
 // on this result, so a change to what `canRunCode` answers should break this
@@ -38,7 +38,7 @@ vi.mock('../../sandbox/can-run-code', () => ({
   isCodeExecutionEnabled: () => true,
 }));
 
-import { buildEnvProvisionDeps, ensureDriveEnvSandbox } from '../env-provision-deps';
+import { authorizeDriveEnvStart, buildEnvProvisionDeps, ensureDriveEnvSandbox } from '../env-provision-deps';
 import { DEFAULT_ORG_POLICIES } from '../../../organizations/policies-core';
 import { makeLocalRecord } from './fakes';
 import { deriveDriveEnvSpriteKey } from '../../../drive-envs/env-sprite-key';
@@ -141,6 +141,8 @@ describe('buildEnvProvisionDeps', () => {
     expect(canRunCode).toHaveBeenCalledWith({
       actor: expect.objectContaining({ userId: REQUESTER_ID }),
       driveId: DRIVE_ID,
+      envId: ENV_ID,
+      startsMachine: true,
       ownerId: DRIVE_OWNER_ID,
       requestOrigin: 'user',
     });
@@ -508,5 +510,57 @@ describe('ensureDriveEnvSandbox', () => {
       expect(control.ok, JSON.stringify(control)).toBe(true);
       expect(host.provision).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('the Free plan includes the Home env', () => {
+  beforeEach(() => vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
+  const build = (isHome: boolean) => buildEnvProvisionDeps({
+    row: { ...envRow, isHome },
+    payer: { payerId: DRIVE_OWNER_ID, tier: 'free' },
+    requester: credentialActor(REQUESTER_ID, null),
+    store: noopStore,
+    host: noopHost,
+  });
+
+  it('provisions Home for a free payer and no other env', async () => {
+    expect(await build(true).checkQuota({ alreadyProvisioned: false })).toEqual({ allowed: true });
+    expect(await build(false).checkQuota({ alreadyProvisioned: false })).toMatchObject({ allowed: false });
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', undefined);
+    expect(await build(true).checkQuota({ alreadyProvisioned: false })).toMatchObject({ allowed: false, reason: 'tier_ineligible' });
+  });
+
+  it('names the env to canRunCode, which decides Home off its row', async () => {
+    await build(true).authorize();
+    expect(canRunCode).toHaveBeenCalledWith(expect.objectContaining({ envId: ENV_ID, driveId: DRIVE_ID, startsMachine: true }));
+  });
+});
+
+describe('authorizeDriveEnvStart — asked before a rebuild destroys the old machine', () => {
+  const ask = (over: Partial<Parameters<typeof authorizeDriveEnvStart>[0]['deps']> = {}) => authorizeDriveEnvStart({
+    row: envRow,
+    requester: credentialActor(REQUESTER_ID, null),
+    deps: { resolvePayer: async () => ({ payerId: DRIVE_OWNER_ID, tier: 'pro' }), getDriveOrgPolicies: async () => null, ...over },
+  });
+
+  beforeEach(() => {
+    canRunCode.mockReset().mockResolvedValue({ ok: true });
+    vi.stubEnv('SANDBOX_CONTAINMENT_VERIFIED', 'true');
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('should allow what a provision would allow, asking as a start for the env it is about', async () => {
+    expect(await ask()).toEqual({ ok: true });
+    expect(canRunCode).toHaveBeenCalledWith(expect.objectContaining({ envId: ENV_ID, driveId: DRIVE_ID, ownerId: DRIVE_OWNER_ID, startsMachine: true }));
+  });
+
+  it('should refuse for every reason a provision would', async () => {
+    expect(await ask({ getDriveOrgPolicies: async () => ({ ...DEFAULT_ORG_POLICIES, persistentEnvironments: false }) })).toEqual({ ok: false, reason: 'org_policy' });
+    expect(await ask({ resolvePayer: async () => null })).toEqual({ ok: false, reason: 'drive_not_found' });
+    canRunCode.mockResolvedValueOnce({ ok: false, reason: 'no_credits' });
+    expect(await ask()).toEqual({ ok: false, reason: 'no_credits' });
+    vi.stubEnv('SANDBOX_CONTAINMENT_VERIFIED', '');
+    expect(await ask()).toEqual({ ok: false, reason: 'containment_unverified' });
   });
 });

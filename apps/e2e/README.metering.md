@@ -24,7 +24,7 @@ The cost-extraction/settlement math is covered by unit tests in
 
    ```bash
    DATABASE_URL=postgres://…@localhost:5432/…   # local DB only — seeders refuse non-local hosts
-   DAILY_CAP_PRO_CENTS=0                   # use 25 only for the separate daily-cap run
+   OPENAI_DEFAULT_API_KEY=sk-e2e                # any non-empty value; turns voice on, never called
    OPENROUTER_DEFAULT_API_KEY=sk-e2e            # any non-empty value; enables the openrouter branch + reconcile fetcher
    OPENROUTER_BASE_URL=http://127.0.0.1:4998/api/v1
    WEB_APP_URL=http://localhost:3000
@@ -33,9 +33,9 @@ The cost-extraction/settlement math is covered by unit tests in
    CSRF_SECRET=<shared>
    ```
 
-   Run `14-metering-daily-cap.spec.ts` separately against an app launched with
-   `DAILY_CAP_PRO_CENTS=25`. For the other metering specs, leave that cap unset
-   (or zero). Personal Business seeds are no longer valid.
+   `14-metering-daily-cap.spec.ts` calls a second server, the dev one CI also starts, launched with
+   the same env plus `DAILY_CAP_PRO_CENTS=25` and reachable at `E2E_DEV_URL`. Leave that cap unset on
+   the first server: it would refuse the other specs' calls.
 
    `CRON_SECRET`, `STRIPE_WEBHOOK_SECRET`, and `CSRF_SECRET` must be the **same** values the
    Playwright process sees (both load `.env`), so the test can forge valid signatures/tokens.
@@ -45,7 +45,7 @@ The cost-extraction/settlement math is covered by unit tests in
    ```bash
    bun run --filter '@pagespace/e2e' test:e2e -- tests/09-metering-no-bypass.spec.ts \
      tests/10-metering-billing.spec.ts tests/11-metering-limits.spec.ts tests/12-token-packs.spec.ts \
-     tests/13-metering-reconcile.spec.ts
+     tests/13-metering-reconcile.spec.ts tests/14-metering-daily-cap.spec.ts
    ```
 
 ## How the model is faked
@@ -55,9 +55,3 @@ that returns a deterministic completion carrying `usage.cost` (the value PageSpa
 on). Users are seeded with `currentAiProvider='openrouter'` so their calls route to it via
 the `OPENROUTER_BASE_URL` override added in `provider-factory.ts`. The stub records hits
 (`GET /__calls`, `POST /__reset`) so a test can prove a blocked request never reached it.
-
-Run the daily-cap case against its separately configured server:
-
-```sh
-bun run --filter '@pagespace/e2e' test:e2e -- tests/14-metering-daily-cap.spec.ts
-```

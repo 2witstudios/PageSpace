@@ -23,7 +23,6 @@ describe('columnsFor() — the C-Files-Doc renderVals machine (IMC-1.3)', () => 
         pane: true,
         page: true,
         imago: 'docked',
-        paneSheet: false,
         showSidebarIn: null,
         askPill: false,
         collapseImago: true,
@@ -141,8 +140,8 @@ describe('columnsFor() — the responsive tiers (IMC-11.1)', () => {
     assert({
       given: 'a page open on desktop',
       should: 'dock Imago and keep the pane a column',
-      actual: [columnsFor(page, ui(), 'desktop').imago, columnsFor(page, ui(), 'desktop').paneSheet],
-      expected: ['docked', false],
+      actual: [columnsFor(page, ui(), 'desktop').imago, columnsFor(page, ui(), 'desktop').pane],
+      expected: ['docked', true],
     });
   });
 
@@ -151,8 +150,8 @@ describe('columnsFor() — the responsive tiers (IMC-11.1)', () => {
     assert({
       given: 'a page open at 1024 to 1279',
       should: 'make Imago an overlay with Collapse Imago, keep the pane a column',
-      actual: [columns.imago, columns.collapseImago, columns.pane, columns.paneSheet, columns.askPill],
-      expected: ['overlay', true, true, false, false],
+      actual: [columns.imago, columns.collapseImago, columns.pane, columns.askPill],
+      expected: ['overlay', true, true, false],
     });
   });
 
@@ -191,17 +190,12 @@ describe('columnsFor() — the responsive tiers (IMC-11.1)', () => {
     });
   });
 
-  test('narrow and phone tiers: the pane is a sheet while open, Imago stays an overlay', () => {
+  test('narrow tier: the same columns as the overlay tier', () => {
     assert({
-      given: 'a page at 800px and at 390px, and the pane closed at 800px',
-      should: 'float the pane and Imago, and drop the sheet once closed',
-      actual: [
-        columnsFor(page, ui(), 'narrow').paneSheet,
-        columnsFor(page, ui(), 'narrow').imago,
-        columnsFor(page, ui(), 'phone').paneSheet,
-        columnsFor(page, ui({ paneCollapsed: true }), 'narrow').paneSheet,
-      ],
-      expected: [true, 'overlay', true, false],
+      given: 'a page at 800px, with the pane open and closed',
+      should: 'lay out as at 1024 to 1279',
+      actual: [columnsFor(page, ui(), 'narrow'), columnsFor(page, ui({ paneCollapsed: true }), 'narrow')],
+      expected: [columnsFor(page, ui(), 'overlay'), columnsFor(page, ui({ paneCollapsed: true }), 'overlay')],
     });
   });
 });

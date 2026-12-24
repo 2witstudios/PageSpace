@@ -361,7 +361,8 @@ export type EnsureHomeDriveEnvResult =
  * sandbox they have today, or cost a paying user one of their deliberate envs.
  * The store excludes Home from the ceiling's count for the same reason.
  * Whether the payer may actually RUN code in it is still decided where it
- * always is: at provision, by `canRunCode`'s tier gate.
+ * always is: at provision, by `canRunCode`'s tier gate, which admits a Free
+ * payer to this env and no other (`home-env.ts`).
  *
  * **What is kept.** The org's "persistent environments" switch: an org that
  * turned envs off has said its members' work must not outlive a session, and
@@ -1481,6 +1482,11 @@ export interface RebuildDriveEnvDeps {
    * Required, never defaulted (compute-gate `admitDriveOrgActive`).
    */
   admitOrgActive: (input: { driveId: string }) => Promise<{ allowed: true } | { allowed: false; code: 'org_lapsed'; message: string }>;
+  /**
+   * Would the replacement machine be allowed to start (`authorizeDriveEnvStart`)? Asked before the
+   * teardown, because a refusal after it has already deleted the files. Required, never defaulted.
+   */
+  authorizeStart: (row: DriveEnvRecord) => Promise<{ ok: true } | { ok: false; reason: string }>;
 }
 
 export type RebuildDriveEnvResult =
@@ -1491,6 +1497,8 @@ export type RebuildDriveEnvResult =
   | { ok: false; reason: 'teardown_failed'; detail: string }
   /** SEAT-9: the drive's org is lapsed. Nothing is torn down or provisioned. */
   | { ok: false; reason: 'org_lapsed'; message: string }
+  /** The new machine would be refused, so the old one was left alone. Nothing is torn down or provisioned. */
+  | { ok: false; reason: 'start_refused'; detail: string }
   /** The old Sprite is gone but the new one could not be minted. The env survives, machineless, and the next ensure retries. */
   | { ok: false; reason: 'provision_failed'; detail: string };
 
@@ -1531,6 +1539,8 @@ export async function rebuildDriveEnv({
   // SEAT-9: a lapsed org starts no compute — refused before the old machine is destroyed.
   const active = await deps.admitOrgActive({ driveId: row.driveId });
   if (!active.allowed) return { ok: false, reason: 'org_lapsed', message: active.message };
+  const start = await deps.authorizeStart(row);
+  if (!start.ok) return { ok: false, reason: 'start_refused', detail: start.reason };
 
   if (row.sandboxId !== null && row.spriteTornDownAt === null) {
     const teardown = await teardownEnvSprite({

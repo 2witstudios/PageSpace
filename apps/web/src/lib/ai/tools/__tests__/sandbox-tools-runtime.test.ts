@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // The runtime module wires the real DB-backed resolver deps and the
 // session-anchored `acquireSandbox`. The DB client and the shared
@@ -24,6 +24,7 @@ const {
   mockListGlobalAssistantEnvironments,
   mockFindOwnImagoHomeDriveId,
   mockExcludedDrives,
+  mockEnsureHomeEnvForOwner,
 } = vi.hoisted(() => ({
   mockIsLocalEnvsEnabled: vi.fn(() => true),
   mockResolveDriveEnvPayer: vi.fn(),
@@ -43,12 +44,17 @@ const {
   mockGetConversation: vi.fn(),
   mockFindOwnImagoHomeDriveId: vi.fn(),
   mockExcludedDrives: vi.fn(async () => new Set<string>()),
+  mockEnsureHomeEnvForOwner: vi.fn(),
 }));
 
 vi.mock('@pagespace/lib/agents/imago-reach', () => ({ imagoExcludedDriveIds: mockExcludedDrives }));
 vi.mock('@pagespace/db/db', () => ({ db: {} }));
 // SEAT-9: the org's billing status is read for an org drive's tier; paid here (review #2761).
 vi.mock('@pagespace/lib/organizations/status', () => ({ isOrgLapsedForDrive: vi.fn(async () => false) }));
+vi.mock('@/lib/drive-envs/assistant-environment-default', async (original) => ({
+  ...(await original<typeof import('@/lib/drive-envs/assistant-environment-default')>()),
+  readAssistantEnvironmentDefault: async () => null,
+}));
 vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
   findSessionForConversation: mockFindSessionForConversation,
   provisionSessionSandbox: mockProvisionSessionSandbox,
@@ -59,6 +65,7 @@ vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
   // or fail a tool call.
   measureWarmSessionStorage: mockMeasureWarmSessionStorage,
   ensureGlobalSandboxSession: mockEnsureGlobalSandboxSession,
+  ensureHomeEnvForOwner: mockEnsureHomeEnvForOwner,
   ensureDriveSessionForConversation: mockEnsureDriveSessionForConversation,
 }));
 vi.mock('@/lib/ai/core/imago-agent-context', () => ({
@@ -1610,5 +1617,58 @@ describe('LOCAL_ENVS_ENABLED gates local machines only, at RESOLUTION too', () =
     mockListGlobalAssistantEnvironments.mockResolvedValue([]);
     await productionListReachableEnvironments(agentCtx, U1);
     expect(mockListGlobalAssistantEnvironments).toHaveBeenCalledWith(U1, { requestOrigin: 'agent', agentPageId: 'page-1' });
+  });
+});
+
+describe("a free payer's Home env", () => {
+  const free = { findUser: async () => ({ subscriptionTier: 'free' }), findDrive: async () => ({ ownerId: 'u1', orgId: null }) };
+  const boundTo = (envId: string) => createResolveSandboxActorContext(makeDeps({
+    ...free,
+    findSessionForConversation: async () => ({ driveId: 'home-drive', ownerId: 'u1', envId }),
+    isHomeEnv: async (ref) => ref.envId === 'env-home' && ref.driveId === 'home-drive',
+  }))(baseGlobalContext);
+
+  afterEach(() => vi.unstubAllEnvs());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
+    mockCanRunCode.mockResolvedValue({ ok: true });
+    mockExcludedDrives.mockResolvedValue(new Set());
+  });
+
+  it('is named on the context of a session bound to it, and of no other session', async () => {
+    expect(await boundTo('env-home')).toMatchObject({ tier: 'free', homeEnvId: 'env-home' });
+    expect(await boundTo('env-other')).not.toHaveProperty('homeEnvId');
+  });
+
+  const ctx = {
+    userId: 'u1', tenantId: 'u1', driveId: 'home-drive', conversationId: 'a78aoz3je2ycbofz79zgez9q',
+    actorEmail: 'u1@example.com', tier: 'free' as const, conversationKind: 'global' as const, homeEnvId: 'env-home',
+  };
+
+  it('is not carried over to another env the conversation addresses', async () => {
+    mockFindEnvById.mockResolvedValue({ id: 'env-other', name: 'staging', driveId: 'home-drive', substrate: 'sprite', isHome: false });
+    mockResolveDriveEnvPayer.mockResolvedValue({ payerId: 'u1', tier: 'free' });
+    const other = await productionResolveEnvironmentTarget({ actor: U1, ctx, environmentId: 'env-other' });
+    expect(other).toMatchObject({ ok: true, payer: { homeEnvId: undefined } });
+  });
+
+  it('is named when the env addressed is Home', async () => {
+    mockFindEnvById.mockResolvedValue({ id: 'env-home', name: 'Home', driveId: 'home-drive', substrate: 'sprite', isHome: true });
+    mockResolveDriveEnvPayer.mockResolvedValue({ payerId: 'u1', tier: 'free' });
+    const home = await productionResolveEnvironmentTarget({ actor: U1, ctx, environmentId: 'env-home' });
+    expect(home).toMatchObject({ ok: true, payer: { homeEnvId: 'env-home', gateDriveId: 'home-drive' } });
+  });
+
+  it('is opened for a first call only while the operator switch is on', async () => {
+    const { homeEnvId: _bound, ...unbound } = { ...ctx, driveId: undefined, hasSession: false };
+    mockEnsureHomeEnvForOwner.mockResolvedValue({ ok: true, envId: 'env-home', homeDriveId: 'home-drive' });
+    const first = () => productionResolveEnvironmentTarget({ actor: U1, ctx: unbound, environmentId: ctx.conversationId });
+    expect(await first()).toMatchObject({ ok: true, payer: { homeEnvId: 'env-home' } });
+
+    mockEnsureHomeEnvForOwner.mockClear();
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', undefined);
+    expect(await first()).toMatchObject({ ok: true, payer: { homeEnvId: undefined, driveId: undefined } });
+    expect(mockEnsureHomeEnvForOwner).not.toHaveBeenCalled();
   });
 });

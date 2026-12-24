@@ -27,8 +27,6 @@ export type Columns = {
   readonly pane: boolean;
   readonly page: boolean;
   readonly imago: ImagoPlace;
-  /** The pane floats over the page as a left sheet (below 1024px) instead of docking. */
-  readonly paneSheet: boolean;
   readonly showSidebarIn: SidebarOpener;
   /** "Ask" in the page head: only while Imago is collapsed beside a page. */
   readonly askPill: boolean;
@@ -46,8 +44,8 @@ export type Columns = {
  * pill. With no page open, Imago is the ground and can be closed, which leaves the empty
  * middle; collapsing never applies there, so a collapse made beside a page is ignored.
  *
- * Below 1280px (C-Resp-Tablet-Doc) Imago beside a page is a sheet over it rather than a column,
- * and below 1024px the pane is a left sheet too; the controls are the same.
+ * Below 1280px (C-Resp-Tablet-Doc) Imago beside a page is a sheet over it rather than a column;
+ * the pane stays a column, and the controls are the same.
  */
 export const columnsFor = (stage: Stage, state: ColumnState, tier: ViewportTier = 'desktop'): Columns => {
   const hasPane = stage.list !== 'closed';
@@ -69,7 +67,6 @@ export const columnsFor = (stage: Stage, state: ColumnState, tier: ViewportTier 
     pane,
     page,
     imago,
-    paneSheet: pane && (tier === 'narrow' || tier === 'phone'),
     showSidebarIn,
     askPill: imago === 'collapsed',
     collapseImago: imago === 'docked' || imago === 'overlay',

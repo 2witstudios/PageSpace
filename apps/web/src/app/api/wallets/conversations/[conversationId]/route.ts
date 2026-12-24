@@ -26,7 +26,9 @@ import { WALLET_READ_AUTH, WALLET_WRITE_AUTH, refuseScopedTokenForAccountRead, w
  * The drive is the conversation's own (a drive or page conversation). A GLOBAL conversation has
  * none, so `?driveId=` names the drive the person is choosing for; it only lists options (which
  * the permissions module opens) and is ignored for any other conversation type.
- * Only the caller's own conversation: anyone else's is 404. PUT is session only: an MCP/CLI
+ * GET also answers someone the conversation is shared with: what THEIR next message would spend,
+ *      with `canChoose: false` and never the owner's stored choice.
+ * PUT only for the caller's own conversation. Any other conversation is 404. PUT is session only: an MCP/CLI
  * token is refused by name (`mcp_token_cannot_change_spend_source`, [D-OW-26]) — a source
  * change moves no money itself but redirects every later call's spend.
  */
