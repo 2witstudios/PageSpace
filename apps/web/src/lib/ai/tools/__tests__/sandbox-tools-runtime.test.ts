@@ -51,6 +51,10 @@ vi.mock('@pagespace/lib/agents/imago-reach', () => ({ imagoExcludedDriveIds: moc
 vi.mock('@pagespace/db/db', () => ({ db: {} }));
 // SEAT-9: the org's billing status is read for an org drive's tier; paid here (review #2761).
 vi.mock('@pagespace/lib/organizations/status', () => ({ isOrgLapsedForDrive: vi.fn(async () => false) }));
+vi.mock('@/lib/drive-envs/assistant-environment-default', async (original) => ({
+  ...(await original<typeof import('@/lib/drive-envs/assistant-environment-default')>()),
+  readAssistantEnvironmentDefault: async () => null,
+}));
 vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
   findSessionForConversation: mockFindSessionForConversation,
   provisionSessionSandbox: mockProvisionSessionSandbox,
@@ -1657,7 +1661,7 @@ describe("a free payer's Home env", () => {
   });
 
   it('is opened for a first call only while the operator switch is on', async () => {
-    const { homeEnvId: _bound, ...unbound } = { ...ctx, driveId: undefined };
+    const { homeEnvId: _bound, ...unbound } = { ...ctx, driveId: undefined, hasSession: false };
     mockEnsureHomeEnvForOwner.mockResolvedValue({ ok: true, envId: 'env-home', homeDriveId: 'home-drive' });
     const first = () => productionResolveEnvironmentTarget({ actor: U1, ctx: unbound, environmentId: ctx.conversationId });
     expect(await first()).toMatchObject({ ok: true, payer: { homeEnvId: 'env-home' } });

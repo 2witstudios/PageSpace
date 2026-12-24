@@ -129,8 +129,6 @@ export function isCodeExecutionEnabled(): boolean {
   return process.env.CODE_EXECUTION_ENABLED === 'true';
 }
 
-// The real authz helpers pull in the database; import them lazily so callers
-// that inject fakes (and the unit tests) never load the DB module graph.
 /** Could this Free account open a metered machine window? The credit gate's own rule, hold and reserve floor included. */
 export async function canAffordFreeMachine(userId: string): Promise<boolean> {
   const [{ isBillingEnabled }, { readSpendableCents }, { evaluateGate }, { MACHINE_HOLD_ESTIMATE_CENTS, RESERVE_FLOOR_CENTS }] = await Promise.all([
@@ -148,6 +146,8 @@ export async function canAffordFreeMachine(userId: string): Promise<boolean> {
   }).allowed;
 }
 
+// The real authz helpers pull in the database; import them lazily so callers
+// that inject fakes (and the unit tests) never load the DB module graph.
 const defaultDeps: CanRunCodeDeps = {
   isOrgLapsed: async (orgId) => !(await import('../../organizations/status').then((m) => m.isOrgActive(orgId))),
   getUserDrivePermissions: (actor, driveId) =>

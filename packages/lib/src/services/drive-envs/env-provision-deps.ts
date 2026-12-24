@@ -74,6 +74,12 @@ export type DriveEnvProvisionStore = Pick<
   | 'recordStorageMeasurement'
 >;
 
+const fullEgressEnablement = () =>
+  decideFullEgressEnablement({
+    adminGateEnabled: isCodeExecutionEnabled(),
+    containment: isContainmentVerified() ? { contained: true } : null,
+  });
+
 async function authorizeEnvStart({ row, payer, requester }: {
   row: Pick<DriveEnvRecord, 'id' | 'driveId'>;
   payer: DriveEnvPayer;
@@ -102,7 +108,8 @@ export async function authorizeDriveEnvStart({ row, requester, deps }: {
   if (!environmentsDecision(await deps.getDriveOrgPolicies(row.driveId)).ok) return { ok: false, reason: 'org_policy' };
   const payer = await deps.resolvePayer(row.driveId);
   if (!payer) return { ok: false, reason: 'drive_not_found' };
-  return authorizeEnvStart({ row, payer, requester });
+  const authorized = await authorizeEnvStart({ row, payer, requester });
+  return authorized.ok ? fullEgressEnablement() : authorized;
 }
 
 /**
@@ -154,11 +161,7 @@ export function buildEnvProvisionDeps({
      * no permissions of its own, by design.
      */
     authorize: () => authorizeEnvStart({ row, payer, requester }),
-    checkFullEgressEnablement: async () =>
-      decideFullEgressEnablement({
-        adminGateEnabled: isCodeExecutionEnabled(),
-        containment: isContainmentVerified() ? { contained: true } : null,
-      }),
+    checkFullEgressEnablement: async () => fullEgressEnablement(),
     /**
      * The env ALLOWANCE is metered where the commitment is made — at
      * `createDriveEnv`, on the row. Provisioning an env that already exists adds

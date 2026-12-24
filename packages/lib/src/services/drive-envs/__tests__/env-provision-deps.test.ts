@@ -38,7 +38,7 @@ vi.mock('../../sandbox/can-run-code', () => ({
   isCodeExecutionEnabled: () => true,
 }));
 
-import { buildEnvProvisionDeps, ensureDriveEnvSandbox } from '../env-provision-deps';
+import { authorizeDriveEnvStart, buildEnvProvisionDeps, ensureDriveEnvSandbox } from '../env-provision-deps';
 import { DEFAULT_ORG_POLICIES } from '../../../organizations/policies-core';
 import { makeLocalRecord } from './fakes';
 import { deriveDriveEnvSpriteKey } from '../../../drive-envs/env-sprite-key';
@@ -534,5 +534,33 @@ describe('the Free plan includes the Home env', () => {
   it('names the env to canRunCode, which decides Home off its row', async () => {
     await build(true).authorize();
     expect(canRunCode).toHaveBeenCalledWith(expect.objectContaining({ envId: ENV_ID, driveId: DRIVE_ID, startsMachine: true }));
+  });
+});
+
+describe('authorizeDriveEnvStart — asked before a rebuild destroys the old machine', () => {
+  const ask = (over: Partial<Parameters<typeof authorizeDriveEnvStart>[0]['deps']> = {}) => authorizeDriveEnvStart({
+    row: envRow,
+    requester: credentialActor(REQUESTER_ID, null),
+    deps: { resolvePayer: async () => ({ payerId: DRIVE_OWNER_ID, tier: 'pro' }), getDriveOrgPolicies: async () => null, ...over },
+  });
+
+  beforeEach(() => {
+    canRunCode.mockReset().mockResolvedValue({ ok: true });
+    vi.stubEnv('SANDBOX_CONTAINMENT_VERIFIED', 'true');
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('should allow what a provision would allow, asking as a start for the env it is about', async () => {
+    expect(await ask()).toEqual({ ok: true });
+    expect(canRunCode).toHaveBeenCalledWith(expect.objectContaining({ envId: ENV_ID, driveId: DRIVE_ID, ownerId: DRIVE_OWNER_ID, startsMachine: true }));
+  });
+
+  it('should refuse for every reason a provision would', async () => {
+    expect(await ask({ getDriveOrgPolicies: async () => ({ ...DEFAULT_ORG_POLICIES, persistentEnvironments: false }) })).toEqual({ ok: false, reason: 'org_policy' });
+    expect(await ask({ resolvePayer: async () => null })).toEqual({ ok: false, reason: 'drive_not_found' });
+    canRunCode.mockResolvedValueOnce({ ok: false, reason: 'no_credits' });
+    expect(await ask()).toEqual({ ok: false, reason: 'no_credits' });
+    vi.stubEnv('SANDBOX_CONTAINMENT_VERIFIED', '');
+    expect(await ask()).toEqual({ ok: false, reason: 'containment_unverified' });
   });
 });
