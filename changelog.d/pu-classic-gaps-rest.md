@@ -1,0 +1,4 @@
+- **AI agents are marked in more lists.** The "Agent" badge now also shows in a drive's members and pending invites, when searching for someone to invite, in a page's permissions, among the people viewing a page and in the mention picker. An agent picks its own name, so the badge is how you tell.
+- **Why an automation was skipped.** When a task or calendar automation did not run because of a spending limit or an empty wallet, its settings say which, not just "error".
+- **Current AI models are recognized.** The new interface had an older model list, so some newer models could not take images and showed their technical name.
+- **The workflows list fits a phone.** In a task list, the schedule and run times now make room for the name, status, switch and Run button on narrow screens.

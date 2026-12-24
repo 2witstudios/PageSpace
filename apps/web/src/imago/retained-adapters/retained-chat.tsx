@@ -6,7 +6,7 @@ import type { FileUIPart } from 'ai';
 import { ChatMessagesArea } from '@/imago/retained/components/ai/shared/chat/ChatMessagesArea';
 import { ChatInput } from '@/imago/retained/components/ai/chat/input';
 import { useEffectiveAgentChatModel } from './useEffectiveAgentChatModel';
-import { hasVisionCapability } from '@/imago/retained/lib/ai/core/vision-models';
+import { hasVisionCapability } from '@/lib/ai/core/vision-models';
 import { useChatAttachments } from './chat-attachments';
 import { useRetainedChatDraft } from './chat-draft';
 import AssistantSessionChat from '@/imago/retained/components/agents/chat/AssistantSessionChat';

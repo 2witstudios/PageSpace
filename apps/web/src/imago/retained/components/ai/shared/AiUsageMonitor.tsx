@@ -9,7 +9,7 @@ import { Activity, DollarSign, Database, AlertCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import type { CreditsEventPayload } from '@/imago/retained-adapters/ui-contracts';
-import { getUserFacingModelName } from '@/imago/retained/lib/ai/core/ai-providers-config';
+import { getUserFacingModelName } from '@/lib/ai/core/ai-providers-config';
 
 interface AiUsageMonitorProps {
   conversationId?: string | null | undefined;

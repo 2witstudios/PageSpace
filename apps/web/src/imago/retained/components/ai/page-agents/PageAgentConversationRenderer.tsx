@@ -4,7 +4,7 @@ import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/component
 import { Badge } from '@/components/ui/badge';
 import { StreamingMarkdown } from '@/imago/retained/components/ai/shared';
 import { cn } from '@/lib/utils';
-import { getUserFacingModelName } from '@/imago/retained/lib/ai/core/ai-providers-config';
+import { getUserFacingModelName } from '@/lib/ai/core/ai-providers-config';
 
 type TaskStatus = 'pending' | 'in_progress' | 'completed' | 'error';
 

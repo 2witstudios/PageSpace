@@ -170,6 +170,19 @@ describe('TaskAgentTriggersDialog', () => {
     });
   });
 
+  test('a run skipped for spend says why, in place of the raw error status', async () => {
+    fixtures.triggers = [trigger({ lastFiredAt: '2026-10-05T08:00:00.000Z', lastFireError: 'AI credit gate denied: source_refused (drive_wallet_empty)' })];
+    open();
+    await settle(() => {
+      assert({
+        given: 'a completion trigger whose last run was refused because the drive wallet was empty',
+        should: 'show the skip reason and no "Last run" line',
+        actual: [document.querySelector('[data-testid="automation-skip-note"]')?.textContent?.startsWith('Skipped:'), bodyText().includes('Last run')],
+        expected: [true, false],
+      });
+    });
+  });
+
   test('the due-date switch is disabled when the task has no due date', async () => {
     open({ hasDueDate: false });
     await settle(() => {

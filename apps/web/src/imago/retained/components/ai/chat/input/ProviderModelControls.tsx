@@ -5,7 +5,7 @@ import { Check, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { AI_PROVIDERS } from '@/imago/retained/lib/ai/core/ai-providers-config';
+import { AI_PROVIDERS } from '@/lib/ai/core/ai-providers-config';
 import { useModelSettings } from '@/lib/ai/shared/hooks/useModelSettings';
 import { modelChoiceProvider, type ChatModelChoice } from '@/lib/ai/shared/chat-types';
 import { cn } from '@/lib/utils';

@@ -6874,6 +6874,11 @@
         display: flex;
       }
     }
+    .md\:table-cell {
+      @media (width >= 48rem) {
+        display: table-cell;
+      }
+    }
     .md\:w-24 {
       @media (width >= 48rem) {
         width: calc(var(--spacing) * 24);

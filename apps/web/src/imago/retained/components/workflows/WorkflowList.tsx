@@ -76,10 +76,11 @@ export function WorkflowList({ workflows, spendContext, onRun, onToggle, onEdit,
         <TableHeader>
           <TableRow>
             <TableHead>Name</TableHead>
-            <TableHead >Schedule</TableHead>
+            {/* On a phone the name, status, switch and Run stay in view; times wait for wider screens. */}
+            <TableHead className="hidden md:table-cell">Schedule</TableHead>
             <TableHead>Status</TableHead>
-            <TableHead >Last Run</TableHead>
-            <TableHead >Next Run</TableHead>
+            <TableHead className="hidden md:table-cell">Last Run</TableHead>
+            <TableHead className="hidden md:table-cell">Next Run</TableHead>
             <TableHead className="text-center">Enabled</TableHead>
             <TableHead className="text-right">Actions</TableHead>
           </TableRow>
@@ -114,17 +115,17 @@ export function WorkflowList({ workflows, spendContext, onRun, onToggle, onEdit,
                   )}
                 </div>
               </TableCell>
-              <TableCell className="text-muted-foreground text-sm">
+              <TableCell className="hidden text-muted-foreground text-sm md:table-cell">
                 <div className="flex items-center gap-1.5">
                   <Clock className="h-3.5 w-3.5 flex-shrink-0" />
                   <span className="font-mono">{workflow.cronExpression ?? '-'}</span>
                 </div>
               </TableCell>
               <TableCell>{status}</TableCell>
-              <TableCell className="text-sm text-muted-foreground">
+              <TableCell className="hidden text-sm text-muted-foreground md:table-cell">
                 {formatDate(workflow.lastRun?.startedAt ?? null)}
               </TableCell>
-              <TableCell className="text-sm text-muted-foreground">
+              <TableCell className="hidden text-sm text-muted-foreground md:table-cell">
                 {formatDate(workflow.nextRunAt)}
               </TableCell>
               <TableCell className="text-center">

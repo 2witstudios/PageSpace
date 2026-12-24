@@ -4,6 +4,7 @@ import { GuestBadge, MemberSourceBadge } from './PageLinkGuestsSection';
 import { Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { AgentBadge } from '@/components/shared/AgentBadge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import Link from '@/imago/retained-adapters/link';
 
@@ -20,6 +21,8 @@ interface MemberRowProps {
       id: string;
       email: string;
       name?: string;
+      /** `agent` renders the AgentBadge: the name is self-chosen. */
+      accountType?: 'human' | 'agent';
     };
     profile?: {
       username?: string;
@@ -129,6 +132,7 @@ export function MemberRow({ member, driveId, orgLabels = false, currentUserRole,
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <p className="font-medium truncate">{displayName}</p>
+            <AgentBadge accountType={member.user.accountType} />
             {orgLabels && member.isGuest && member.role !== 'GUEST' && <GuestBadge />}
             {orgLabels && member.source && <MemberSourceBadge source={member.source} />}
             {member.profile?.username && (

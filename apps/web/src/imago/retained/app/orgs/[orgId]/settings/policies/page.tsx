@@ -17,7 +17,7 @@ import { Switch } from '@/components/ui/switch';
 import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { OrgSettingsShell, PausedWhileUnpaid, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
-import { AI_PROVIDERS } from '@/imago/retained/lib/ai/core/ai-providers-config';
+import { AI_PROVIDERS } from '@/lib/ai/core/ai-providers-config';
 import { ApiRequestError, fetchJSON } from '@/lib/auth/auth-fetch';
 import { isOrgKey, orgReadKeys, patchOrgPolicies } from '@/lib/orgs/org-api';
 import { orgErrorCode, orgErrorMessage } from '@/lib/orgs/org-error-copy';
