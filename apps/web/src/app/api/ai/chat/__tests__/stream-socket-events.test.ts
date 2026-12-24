@@ -1492,12 +1492,25 @@ describe('POST /api/ai/chat — lifecycle handoff', () => {
     });
 
     it('given onAbort fires, should call lifecycle.finish(true)', async () => {
+      vi.mocked(createStreamAbortController).mockReturnValueOnce({ streamId: 'stream_123', signal: abortedSignal(), controller: new AbortController() });
+      await POST(makeRequest());
+      await captured.createUIMessageStreamOptions.execute?.({ write: vi.fn() });
+      // Only onAbort's own call counts: the end of execute finishes an aborted run too.
+      mockLifecycleFinish.mockClear();
+
+      captured.streamTextOptions.onAbort?.();
+
+      expect(mockLifecycleFinish).toHaveBeenCalledWith(true);
+    });
+
+    // #3317: the retry shell aborts a stalled closing call itself. Nobody stopped that turn.
+    it('given onAbort fires with no user or credit abort, should not finish the turn as aborted', async () => {
       await POST(makeRequest());
       await captured.createUIMessageStreamOptions.execute?.({ write: vi.fn() });
 
       captured.streamTextOptions.onAbort?.();
 
-      expect(mockLifecycleFinish).toHaveBeenCalledWith(true);
+      expect(mockLifecycleFinish).not.toHaveBeenCalledWith(true);
     });
 
     // Server Stream Durability epic PR 2 — Codex review: onFinish's OWN persist (the "refine

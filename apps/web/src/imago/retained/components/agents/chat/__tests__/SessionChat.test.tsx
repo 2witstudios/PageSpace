@@ -18,6 +18,7 @@ import type { ImageAttachment } from '@/lib/ai/shared/hooks/useImageAttachments'
 import type { AgentInfo } from '@/types/agent';
 import { ReloadForNewPerson } from '@/imago/lib/auth/reload-for-new-person';
 import { useAskUserAnswerContext } from '@/imago/retained/components/ai/shared/chat/ask-user/AskUserAnswerContext';
+import { TurnErrorNotice } from '@/imago/retained/components/messages/TurnErrorNotice';
 
 const chatState = vi.hoisted(() => ({
   current: {} as Record<string, unknown>,
@@ -30,7 +31,11 @@ vi.mock('../useAgentSessionChat', () => ({
 vi.mock('@/imago/retained/components/ai/shared/chat/ChatMessagesArea', () => ({
   ChatMessagesArea: () => {
     const ctx = useAskUserAnswerContext();
-    return <div data-testid="chat-messages-area" data-ask-user-ctx={ctx ? 'present' : 'absent'} />;
+    return (
+      <div data-testid="chat-messages-area" data-ask-user-ctx={ctx ? 'present' : 'absent'}>
+        <TurnErrorNotice messageId="reply-1" data={{ code: 'step-budget' }} />
+      </div>
+    );
   },
 }));
 
@@ -652,5 +657,41 @@ describe('AssistantSessionChat, on who pays', () => {
     const { handleSend, surface } = send(false);
     expect(surface).not.toBeNull();
     await waitFor(() => expect(handleSend).toHaveBeenCalled());
+  });
+});
+
+describe('continuing a turn cut short (#3317)', () => {
+  const thread = [
+    { id: 'ask-1', role: 'user', parts: [{ type: 'text', text: 'go' }] },
+    { id: 'reply-1', role: 'assistant', parts: [{ type: 'data-turn-error', data: { code: 'step-budget' } }] },
+  ];
+  const show = (overrides: Record<string, unknown> = {}, isReadOnly = false) => {
+    const handleSend = vi.fn(async () => true);
+    chatState.current = baseChatState({ messages: thread, handleSend, ...overrides });
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" isReadOnly={isReadOnly} />);
+    return { handleSend, button: screen.queryByRole('button', { name: 'Continue' }) };
+  };
+
+  it('should send "Continue" as the next message and leave the draft alone', () => {
+    const { handleSend, button } = show();
+    fireEvent.change(screen.getByTestId('chat-input'), { target: { value: 'half a thought' } });
+    fireEvent.click(button!);
+    expect(handleSend).toHaveBeenCalledOnce();
+    expect(handleSend).toHaveBeenCalledWith('Continue');
+    expect((screen.getByTestId('chat-input') as HTMLInputElement).value).toBe('half a thought');
+  });
+
+  it.each([
+    ['a reply is streaming', { displayIsStreaming: true }, false],
+    ['another reply is on its way in', { remoteStreams: [{ messageId: 'r', isOwn: false }] }, false],
+    ['the person already sent something', { messages: [...thread, { id: 'ask-2', role: 'user', parts: [] }] }, false],
+    ['the viewer can only read', {}, true],
+  ])('should not offer it when %s', (_when, overrides, isReadOnly) => {
+    expect(show(overrides, isReadOnly).button).toBeNull();
+  });
+
+  it('should not offer it while who pays is not known', () => {
+    spendFailed();
+    expect(show().button).toBeNull();
   });
 });
