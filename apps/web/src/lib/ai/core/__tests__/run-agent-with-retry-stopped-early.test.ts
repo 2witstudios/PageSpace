@@ -6,7 +6,7 @@
  */
 import { describe, it, vi } from 'vitest';
 import { z } from 'zod';
-import { hasToolCall, stepCountIs, streamText, tool, type ToolSet, type UIMessageChunk, type UIMessageStreamWriter } from 'ai';
+import { APICallError, hasToolCall, stepCountIs, streamText, tool, type ToolSet, type UIMessageChunk, type UIMessageStreamWriter } from 'ai';
 import { MockLanguageModelV3, convertArrayToReadableStream } from 'ai/test';
 import { assert } from '@/test/riteway';
 import { TURN_ERROR_PART_TYPE } from '@/lib/ai/shared/turn-error';
@@ -20,7 +20,7 @@ const usage = {
   inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
   outputTokens: { total: 5, text: 5, reasoning: 0 },
 };
-const finish = (unified: 'stop' | 'tool-calls' | 'length' | 'content-filter'): StreamPart => ({
+const finish = (unified: 'stop' | 'tool-calls' | 'length' | 'content-filter' | 'other'): StreamPart => ({
   type: 'finish',
   finishReason: { unified, raw: unified },
   usage,
@@ -40,19 +40,22 @@ const call = (toolName: string, id: string, ...before: StreamPart[]): StreamPart
 const reply = (delta: string): StreamPart[] => [start, ...text(delta), finish('stop')];
 
 const run = async (
-  script: Array<StreamPart[] | Error>,
-  options: { maxSteps?: number; startTimeMs?: number; modelId?: string; onCall?: (index: number) => void; signal?: AbortSignal } = {},
+  script: Array<StreamPart[] | Error | 'hang'>,
+  options: { maxSteps?: number; startTimeMs?: number; modelId?: string; onCall?: (index: number) => void; signal?: AbortSignal; closingStallMs?: number } = {},
 ) => {
   const chunks: UIMessageChunk[] = [];
   const readPage = vi.fn(async () => ({ ok: true }));
   let index = 0;
   const model = new MockLanguageModelV3({
     modelId: options.modelId,
-    doStream: async () => {
+    doStream: async ({ abortSignal: callSignal }) => {
       const next = script[Math.min(index, script.length - 1)];
       options.onCall?.(index);
       index++;
       if (next instanceof Error) throw next;
+      if (next === 'hang') {
+        return new Promise<never>((_, reject) => callSignal?.addEventListener('abort', () => reject(callSignal.reason)));
+      }
       return { stream: convertArrayToReadableStream<StreamPart>(next) };
     },
   });
@@ -72,10 +75,11 @@ const run = async (
       streamText({
         model,
         messages,
-        abortSignal,
+        // As both routes wire them.
+        abortSignal: opts?.abortSignal ?? abortSignal,
         tools,
         stopWhen: [finishWithReply('finish'), hasToolCall('ask_user'), stepCountIs(opts?.maxSteps ?? maxSteps)],
-        maxRetries: 0,
+        maxRetries: opts?.maxRetries ?? 0,
         onError: () => {},
         prepareStep: agentLoopPrepareStep(0, { finishToolName: 'finish', maxSteps, ...opts }),
       }),
@@ -84,6 +88,7 @@ const run = async (
     maxSteps,
     startTimeMs: options.startTimeMs ?? Date.now(),
     backoffMs: () => 0,
+    closingStallMs: options.closingStallMs,
     logger: { info: () => {}, warn: () => {} },
   });
   return {
@@ -93,6 +98,7 @@ const run = async (
     text: chunks.flatMap((c) => (c.type === 'text-delta' ? [c.delta] : [])).join(''),
     markers: chunks.flatMap((c) => (c.type === TURN_ERROR_PART_TYPE ? [(c as { data: unknown }).data] : [])),
     errors: chunks.filter((c) => c.type === 'error').length,
+    aborts: chunks.filter((c) => c.type === 'abort').length,
     tail: chunks.slice(-2).map((c) => c.type),
   };
 };
@@ -231,19 +237,43 @@ describe('runAgentWithRetry — a turn cut short (#3317)', () => {
     });
   });
 
-  it('given a provider that labels tool-calling steps "stop", should still treat the cap as a cut', async () => {
-    const mislabelled = (id: string): StreamPart[] => [
-      start,
-      ...text('Checking. '),
-      { type: 'tool-call', toolCallId: id, toolName: 'read_page', input: '{}' },
-      finish('stop'),
-    ];
-    const turn = await run([mislabelled('c1'), mislabelled('c2'), reply('Read two pages.')], { maxSteps: 2 });
+  it.each(['stop', 'other', 'length', 'content-filter'] as const)(
+    'given a capped turn whose tool-calling step finished as %s, should still treat it as cut short',
+    async (reason) => {
+      const step = (id: string): StreamPart[] => [
+        start,
+        ...text('Checking. '),
+        { type: 'tool-call', toolCallId: id, toolName: 'read_page', input: '{}' },
+        finish(reason),
+      ];
+      const turn = await run([step('c1'), step('c2'), reply('Read two pages.')], { maxSteps: 2 });
+      assert({
+        given: 'a cap reached on a step that called a tool',
+        should: 'summarise and mark it',
+        actual: { text: turn.text, markers: turn.markers },
+        expected: { text: 'Checking. Checking. Read two pages.', markers: [{ code: 'step-budget' }] },
+      });
+    },
+  );
+
+  it('given a provider that goes quiet on the closing call, should give up and leave the marker', async () => {
+    const turn = await run([call('read_page', 'c1'), 'hang'], { maxSteps: 1, closingStallMs: 30 });
     assert({
-      given: 'a cap reached on a step that called a tool but finished as stop',
-      should: 'summarise and mark it',
-      actual: { text: turn.text, markers: turn.markers },
-      expected: { text: 'Checking. Checking. Read two pages.', markers: [{ code: 'step-budget' }] },
+      given: 'a closing call that never answers',
+      should: 'end as a turn cut short, not as one the user aborted',
+      actual: { markers: turn.markers, reason: turn.result.terminalReason, aborts: turn.aborts, tail: turn.tail },
+      expected: { markers: [{ code: 'step-budget' }], reason: 'step-budget', aborts: 0, tail: [TURN_ERROR_PART_TYPE, 'finish'] },
+    });
+  });
+
+  it('given a refusing provider, should retry the closing call only twice, within the same limit', async () => {
+    const outage = new APICallError({ message: 'down', url: 'x', requestBodyValues: {}, statusCode: 503, isRetryable: true, responseHeaders: { 'retry-after-ms': '1' } });
+    const turn = await run([call('read_page', 'c1'), outage], { maxSteps: 1 });
+    assert({
+      given: 'a 503 on every try',
+      should: 'make three tries and leave the marker',
+      actual: { requests: turn.requests.length, markers: turn.markers },
+      expected: { requests: 4, markers: [{ code: 'step-budget' }] },
     });
   });
 

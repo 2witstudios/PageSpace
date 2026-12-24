@@ -27,7 +27,7 @@ import { isStoppedEarlyReason, type StoppedEarlyReason } from '@/lib/ai/shared/t
 /** The parts of an AI SDK `StepResult` these checks read. */
 export interface ReplyStep {
   text: string;
-  toolCalls: ReadonlyArray<{ toolName: string }>;
+  toolCalls: ReadonlyArray<{ toolName: string; providerExecuted?: boolean }>;
 }
 
 /** Whether the step produced text the user will see. */

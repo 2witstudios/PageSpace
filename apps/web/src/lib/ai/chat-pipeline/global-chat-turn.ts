@@ -1401,7 +1401,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             stopWhen: [finishWithReply(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(opts?.maxSteps ?? AGENT_MAX_STEPS)],
             // The user's Stop composed with the mid-stream credit ceiling —
             // the registry signal alone only fires on an explicit user stop.
-            abortSignal: generationAbortSignal,
+            abortSignal: opts?.abortSignal ?? generationAbortSignal,
             onStepFinish: onStepFinishForCredits
               ? async ({ usage }) => { onStepFinishForCredits(usage); }
               : undefined,
@@ -1409,7 +1409,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             // Unparseable execute_tool arguments become
             // readable execute_tool results instead of redacted tool errors (see execute-tool-envelope.ts).
             experimental_repairToolCall: repairDeferredToolCall,
-            maxRetries: 20,
+            maxRetries: opts?.maxRetries ?? 20,
             onError: createStreamErrorHandler(loggers.api, 'Global Assistant Chat API: Stream step error', {
               userId: maskIdentifier(userId),
               conversationId,
@@ -1418,6 +1418,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
               provider: currentProvider,
             }),
             onAbort: () => {
+              // The shell gave up on a stalled closing call: the turn goes on to its marker.
+              if (!generationAbortSignal.aborted) return;
               loggers.api.info('Global Assistant Chat API: Stream aborted by user', {
                 userId: maskIdentifier(userId),
                 conversationId,
