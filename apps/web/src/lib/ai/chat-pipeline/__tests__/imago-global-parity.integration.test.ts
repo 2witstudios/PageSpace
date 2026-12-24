@@ -103,6 +103,7 @@ import { setImagoDriveAccess } from '@pagespace/lib/agents/imago-drive-access';
 import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
 import { markOnboardingComplete, startOnboarding } from '@pagespace/lib/onboarding/onboarding-state';
 import type { IntegrationProviderConfig } from '@pagespace/lib/integrations/types';
+import { environmentChangeTools } from '@/lib/ai/tools/environment-change-tools';
 import { buildAgentMemorySection } from '@/lib/ai/core/agent-memory';
 import { buildLocationTurnPrompt } from '@/lib/ai/core/location-prompt';
 import { CALIBRATED_CHECKPOINT } from '@/lib/ai/skill-router/decider';
@@ -357,6 +358,14 @@ describe('IMG-10.10 — Imago is handed exactly the global assistant\'s tools', 
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it('offers create_environment to both assistants as a tool that cannot run, never read-only and never to a page agent', async () => {
+    for (const turn of [await pageTurn(world.imagoPageId), await globalTurn()]) expect(turn.toolNames).toContain('create_environment');
+    for (const turn of [await pageTurn(world.imagoPageId, { isReadOnly: true }), await globalTurn({ isReadOnly: true }), await pageTurn(world.ordinaryAgentPageId)]) {
+      expect(turn.toolNames).not.toContain('create_environment');
+    }
+    expect('execute' in environmentChangeTools.create_environment).toBe(false);
   });
 
   it('negative control: given an ordinary agent with a narrow allowlist, should NOT match the global assistant — the comparison can fail', async () => {

@@ -29,6 +29,7 @@ import { TASK_TOOL_NAMES } from '@/components/ai/shared/chat/useAggregatedTasks'
 import { PageAgentConversationRenderer } from '@/imago/retained/components/ai/page-agents';
 import { AssistantEnvironmentRecovery } from './AssistantEnvironmentRecovery';
 import { EnvApprovalCard } from '../env-approval/EnvApprovalCard';
+import { EnvironmentChangeCard } from '../environment-change/EnvironmentChangeCard';
 import { AskUserQuestionCard } from '../ask-user/AskUserQuestionCard';
 import { renderToolContent } from './registry';
 import { dispatchToolCall, resolveIntegrationToolLabel } from './tool-call-dispatch';
@@ -94,6 +95,7 @@ export const TOOL_NAME_MAP: Record<string, string> = {
   'ask_agent': 'Ask Agent',
   'ask_user': 'Question',
   'request_env_approval': 'Approval',
+  'create_environment': 'New Environment',
   'list_drives': 'List Drives',
   'list_pages': 'List Pages',
   'read_page': 'Read',
@@ -392,6 +394,8 @@ export const CompactToolCallRenderer: React.FC<CompactToolCallRendererProps> = m
       return <PageAgentConversationRenderer part={dispatch.part} />;
     case 'env_approval':
       return <EnvApprovalCard part={dispatch.part} />;
+    case 'environment_change':
+      return <EnvironmentChangeCard part={dispatch.part} tool={dispatch.tool} />;
     case 'question':
       return <AskUserQuestionCard part={dispatch.part} />;
     case 'page_preview':
