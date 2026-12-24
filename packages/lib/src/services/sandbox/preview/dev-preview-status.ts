@@ -40,6 +40,7 @@ import {
   describeHttpPortSlot,
   classifyDetectedDevServer,
   describeServiceState,
+  isUnclaimedDetection,
   planDevServerService,
   type DevPreviewHolderRef,
   type DevPreviewRow,
@@ -523,6 +524,20 @@ export async function applyDevPreviewUserAction({
 
     const [relay, read] = await Promise.all([handle.services.get(PREVIEW_RELAY_SERVICE_NAME), deps.readListeners(holder)]);
     const listeners = read.listeners;
+    // The port closed while the preview was switched off, so no `port_closed`
+    // is coming. With the stop cleared the row is a bare detection of a port
+    // that has gone: drop it, as the detector would have.
+    if (
+      action.kind === 'resume'
+      && listeners !== null
+      && handle.spriteInstanceId !== null
+      && row.spriteInstanceId === handle.spriteInstanceId
+      && isUnclaimedDetection(row)
+      && !listeners.some((entry) => entry.port === row.targetPort)
+      && await deps.previewStore.forgetDetection({ holder, port: row.targetPort, spriteInstanceId: handle.spriteInstanceId })
+    ) {
+      return { ok: true, applied: null };
+    }
     // `listeners: null` is UNKNOWN, never "nothing is bound". Coercing it to an
     // empty set would let the core read 8080 as free and start a relay that may
     // fail to bind; `listenersKnown` makes the core refuse that instead, and the

@@ -32,7 +32,7 @@
  * is defined but whose row is missing, and vice versa).
  */
 
-import type { SandboxHandle } from '../sandbox-host';
+import type { SandboxHandle, SandboxServiceInfo } from '../sandbox-host';
 import {
   classifyDetectedDevServer,
   isUnclaimedDetection,
@@ -281,12 +281,21 @@ export function createDevPreviewDetector(deps: DevPreviewDetectorDeps): DevPrevi
    * so a user action that lands first wins without it, and a contended lock
    * would have left the stale row behind.
    */
-  async function forgetIfUnclaimed(row: DevPreviewRecord | null): Promise<void> {
+  async function forgetIfUnclaimed(row: DevPreviewRecord | null): Promise<boolean> {
     const spriteInstanceId = handle.spriteInstanceId;
-    if (row === null || spriteInstanceId === null || row.spriteInstanceId !== spriteInstanceId) return;
-    if (!isUnclaimedDetection(row)) return;
+    if (row === null || spriteInstanceId === null || row.spriteInstanceId !== spriteInstanceId) return false;
+    if (!isUnclaimedDetection(row)) return false;
     const forgotten = await store.forgetDetection({ holder, port: row.targetPort, spriteInstanceId });
     if (forgotten) log.info('dev-preview: port gone, detection dropped', { ...context(), port: row.targetPort });
+    return forgotten;
+  }
+
+  /** The dev servers among the ports bound now, best first: known dev ports, then unlisted ones, lowest port first. */
+  function detectCandidates(relay: SandboxServiceInfo | null): Detected[] {
+    return [...listeners.values()]
+      .map((port) => classifyDetectedDevServer({ event: { type: 'port_opened', ...port }, relay }))
+      .filter((c): c is Detected => c.kind === 'dev-server')
+      .sort((a, b) => Number(KNOWN_DEV_SERVER_PORTS.has(b.port)) - Number(KNOWN_DEV_SERVER_PORTS.has(a.port)) || a.port - b.port);
   }
 
   async function handle_(frame: PortsWatchFrame, frameEpoch: number): Promise<void> {
@@ -308,10 +317,7 @@ export function createDevPreviewDetector(deps: DevPreviewDetectorDeps): DevPrevi
       // re-record the vanished port. A list from a connection that has since
       // dropped is not fresh, so it proves nothing is gone.
       if (frameEpoch === epoch && row !== null && !listeners.has(row.targetPort)) await forgetIfUnclaimed(row);
-      const candidates = frame.ports
-        .map((port) => classifyDetectedDevServer({ event: { type: 'port_opened', ...port }, relay }))
-        .filter((c): c is Detected => c.kind === 'dev-server')
-        .sort((a, b) => Number(KNOWN_DEV_SERVER_PORTS.has(b.port)) - Number(KNOWN_DEV_SERVER_PORTS.has(a.port)) || a.port - b.port);
+      const candidates = detectCandidates(relay);
       const current = row === null ? undefined : candidates.find((c) => c.port === row.targetPort);
       const chosen = current ?? candidates[0] ?? null;
       const applied = await reconcile(chosen);
@@ -334,7 +340,14 @@ export function createDevPreviewDetector(deps: DevPreviewDetectorDeps): DevPrevi
         cancelDeferredRetry();
       }
       const row = await store.findByHolder(holder);
-      if (row?.targetPort === frame.port) await forgetIfUnclaimed(row);
+      if (row?.targetPort !== frame.port || !(await forgetIfUnclaimed(row))) return;
+      // A server this one displaced may still be listening, and will not
+      // announce itself again. Only a current snapshot can say so.
+      if (!snapshotKnown) return;
+      const [next] = detectCandidates(await handle.services.get(PREVIEW_RELAY_SERVICE_NAME));
+      if (next === undefined) return;
+      const applied = await reconcile(next);
+      log.info('dev-preview: remaining port planned', { ...context(), port: next.port, applied: applied.action });
       return;
     }
 

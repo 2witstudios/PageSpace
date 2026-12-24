@@ -517,6 +517,16 @@ describe('createDevPreviewDetector — a detection does not outlive its port', (
     expect(h.row()?.targetPort).toBe(9000);
   });
 
+  it('falls back to a server that is still listening when the port that displaced it closes', async () => {
+    const h = harness();
+    await h.detector.onFrame({ type: 'port_list', ports: [] });
+    await h.detector.onFrame(opened(9000));
+    await h.detector.onFrame(opened(9001));
+    expect(h.row()?.targetPort).toBe(9001);
+    await h.detector.onFrame({ type: 'port_closed', port: 9001 });
+    expect(h.row()?.targetPort).toBe(9000);
+  });
+
   it('drops an unshared detection missing from a fresh port list, without re-recording it', async () => {
     const h = harness({ row: record() });
     await h.detector.onFrame({ type: 'port_list', ports: [] });
