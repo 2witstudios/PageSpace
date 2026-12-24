@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement } from 'react';
+import { createElement, type ReactNode } from 'react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
@@ -7,7 +7,9 @@ import { SWRConfig } from 'swr';
 import { click, mount, press, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import { useThreadPanelStore } from '@/stores/useThreadPanelStore';
-import { ThreadPanel, type ThreadPanelProps } from './ThreadPanel';
+import { Sheet, SheetContent, SheetTitle } from '@/imago/retained/components/ui/sheet';
+import { runPersonChange } from '@/lib/auth/session-end';
+import { keepThreadOnEditEscape, ThreadPanel, type ThreadPanelProps } from './ThreadPanel';
 
 const spies = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
@@ -89,14 +91,18 @@ const listing = (overrides: Partial<Listing> = {}): Listing => ({
 
 const parentSlot = createElement('p', null, 'Parent post body');
 
-const renderPanel = (overrides: Partial<ThreadPanelProps> = {}, data: Listing = listing()) => {
+const renderPanel = (
+  overrides: Partial<ThreadPanelProps> = {},
+  data: Listing = listing(),
+  host: (panel: ReactNode) => ReactNode = (panel) => panel,
+) => {
   const onClose = vi.fn();
   const fetcher = vi.fn(async () => data);
   mount(
     createElement(
       SWRConfig,
       { value: { provider: () => new Map(), dedupingInterval: 0 } },
-      createElement(ThreadPanel, {
+      host(createElement(ThreadPanel, {
         source: 'channel',
         contextId: 'page-1',
         parentId: 'root-1',
@@ -113,7 +119,7 @@ const renderPanel = (overrides: Partial<ThreadPanelProps> = {}, data: Listing = 
         onClose,
         fetcher,
         ...overrides,
-      }),
+      })),
     ),
   );
   return { onClose, fetcher };
@@ -480,6 +486,40 @@ describe('ThreadPanel text of a reply being edited', () => {
       });
     });
   }
+
+  test('Escape in the sheet cancels the edit and leaves the thread open', async () => {
+    const onOpenChange = vi.fn();
+    renderPanel({}, mine, (panel) => (
+      <Sheet open onOpenChange={onOpenChange}>
+        <SheetContent aria-describedby={undefined} onEscapeKeyDown={keepThreadOnEditEscape}>
+          <SheetTitle>Thread</SheetTitle>
+          {panel}
+        </SheetContent>
+      </Sheet>
+    ));
+    await flush();
+    clickOn('Edit reply');
+    press(field() as HTMLTextAreaElement, 'Escape');
+    const first = { editing: shown() !== null, asksToClose: onOpenChange.mock.calls.length };
+    press(document.querySelector('[data-testid="composer"]') as HTMLElement, 'Escape');
+    assert({
+      given: 'the thread in the phone sheet, Escape in the edit field and then Escape elsewhere',
+      should: 'cancel only the edit first, then ask to close the thread',
+      actual: [first, onOpenChange.mock.calls],
+      expected: [{ editing: false, asksToClose: 0 }, [[false]]],
+    });
+  });
+
+  test('goes when someone else signs in', async () => {
+    await startEdit('My reply, longer');
+    act(() => runPersonChange());
+    assert({
+      given: 'an edit in progress, and somebody else signing in on this page',
+      should: 'forget it',
+      actual: useThreadPanelStore.getState().replyEdits,
+      expected: {},
+    });
+  });
 
   test('belongs to the person who typed it', async () => {
     await startEdit('My reply, longer');

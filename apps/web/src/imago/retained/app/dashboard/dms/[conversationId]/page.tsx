@@ -35,7 +35,7 @@ import { ThreadOriginBadge } from '@/imago/retained/components/messages/ThreadOr
 import type { QuotedMessageSnapshot } from '@pagespace/lib/services/quote-enrichment';
 import { buildThreadPreview } from '@pagespace/lib/services/preview';
 import { useThreadPanelStore } from '@/stores/useThreadPanelStore';
-import { ThreadPanel } from '@/imago/retained/components/layout/middle-content/page-views/thread/ThreadPanel';
+import { keepThreadOnEditEscape, ThreadPanel } from '@/imago/retained/components/layout/middle-content/page-views/thread/ThreadPanel';
 import { Sheet, SheetContent, SheetTitle } from '@/imago/retained/components/ui/sheet';
 import { useMobile } from '@/hooks/useMobile';
 import { formatDistanceToNow } from 'date-fns';
@@ -871,6 +871,7 @@ export default function InboxDMPage() {
           side="right"
           showCloseButton={false}
           className="w-full sm:max-w-full p-0"
+          onEscapeKeyDown={keepThreadOnEditEscape}
         >
           <SheetTitle className="sr-only">Thread</SheetTitle>
           {threadPanel}

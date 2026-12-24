@@ -211,6 +211,11 @@ const normalizeReply = (raw: RawReply): ThreadReply => ({
   parentId: raw.parentId ?? null,
 });
 
+/** For the sheet around the panel: Escape in a reply's edit field cancels that edit, and leaves the thread open. */
+export const keepThreadOnEditEscape = (event: KeyboardEvent): void => {
+  if (event.target instanceof Element && event.target.closest('[data-reply-edit]')) event.preventDefault();
+};
+
 export function ThreadPanel({
   source,
   contextId,
@@ -855,6 +860,7 @@ export function ThreadPanel({
                   {isEditing ? (
                     <div className="mt-1 flex flex-col gap-2">
                       <textarea
+                        data-reply-edit=""
                         className="w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                         rows={3}
                         value={editContent}

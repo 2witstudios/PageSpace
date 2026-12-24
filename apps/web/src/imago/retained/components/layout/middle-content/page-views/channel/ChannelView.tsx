@@ -38,7 +38,7 @@ import { post, del, patch, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import { refetchNotificationsIfMarkedRead } from '@/imago/retained/stores/useNotificationStore';
 import { useThreadPanelStore } from '@/stores/useThreadPanelStore';
-import { ThreadPanel } from '@/imago/retained/components/layout/middle-content/page-views/thread/ThreadPanel';
+import { keepThreadOnEditEscape, ThreadPanel } from '@/imago/retained/components/layout/middle-content/page-views/thread/ThreadPanel';
 import { Sheet, SheetContent, SheetTitle } from '@/imago/retained/components/ui/sheet';
 import { useMobile } from '@/hooks/useMobile';
 import {
@@ -1056,6 +1056,7 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
           side="right"
           showCloseButton={false}
           className="w-full sm:max-w-full p-0"
+          onEscapeKeyDown={keepThreadOnEditEscape}
         >
           <SheetTitle className="sr-only">Thread</SheetTitle>
           {threadPanel}
