@@ -18,6 +18,7 @@
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import { useRouter } from '@/imago/routing/navigation';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { onPagePersonChange } from '@/lib/auth/session-end';
 import { ApiError } from '@/imago/api/errors';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { useSocketEvent, useSocketId } from '@/imago/realtime/realtime-provider';
@@ -268,6 +269,9 @@ export function DocumentView({ driveId, page }: DocumentViewProps): ReactNode {
     saver.restore(draft.patch, draft.contentRevision, draft.contentMode);
     setDraftRestored(true);
   }, [editor, saver, page.id]);
+
+  // Someone else signed in: what is waiting is not theirs, and a save now would go out as them.
+  useEffect(() => onPagePersonChange(saver.end), [saver]);
 
   // Leaving the tab saves too; closing it with text the server lacks asks first.
   useEffect(() => {

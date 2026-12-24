@@ -20,6 +20,7 @@ vi.mock('sonner', () => ({ toast: mocks.toast }));
 vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock('@/imago/retained/components/layout/left-sidebar/CreateDriveDialog', () => ({ default: () => null }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ del: mocks.del, patch: mocks.patch }));
+vi.mock('./locked-drives', () => ({ LockedDrives: () => <p>Locked drives go here</p> }));
 vi.mock('@/imago/retained/hooks/useFavorites', () => ({
   useFavorites: () => ({
     isFavorite: () => false,
@@ -90,6 +91,12 @@ beforeEach(() => {
 });
 
 afterEach(unmountAll);
+
+test('AccountDrives shows the locked organization drives above the list', () => {
+  const text = mount(<AccountDrives />).textContent ?? '';
+  expect(text).toContain('Locked drives go here');
+  expect(text.indexOf('Locked drives go here')).toBeLessThan(text.indexOf('Studio'));
+});
 
 describe('AccountDrives row actions', () => {
   test('Drive actions opens the drive’s menu, and Move to trash opens the Delete Drive? confirmation', () => {

@@ -10,6 +10,7 @@ import {
 } from '@pagespace/lib/security/distributed-rate-limit';
 import {
   authenticateSessionRequest,
+  checkPasskeyRegisterSession,
   getBearerToken,
   isAuthError,
   isSessionAuthResult,
@@ -77,6 +78,25 @@ export async function POST(req: Request) {
         );
       }
       userId = peeked.userId;
+
+      // Stop a browser signed in as a DIFFERENT user BEFORE burning the
+      // one-time options call, so a refusal stays replayable. No session — or an
+      // expired/invalid one — still proceeds: the browser the desktop app opened
+      // usually has none. A failure of the check itself is retryable, never
+      // silently treated as signed out.
+      try {
+        if ((await checkPasskeyRegisterSession(req, userId)) === 'mismatch') {
+          return NextResponse.json(
+            { error: 'This browser is signed in as a different account', code: 'SESSION_MISMATCH' },
+            { status: 403 }
+          );
+        }
+      } catch {
+        return NextResponse.json(
+          { error: 'Could not check your session, please try again', code: 'SESSION_CHECK_FAILED', retryable: true },
+          { status: 503, headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
 
       const issued = await markPasskeyRegisterOptionsIssued(handoffToken);
       if (!issued) {

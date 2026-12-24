@@ -373,7 +373,7 @@ describe('GET /api/auth/google/callback', () => {
       // The OAuth round-trip is left for the system browser to finish.
       expect(mockGetToken).not.toHaveBeenCalled();
       const body = await response.text();
-      expect(body.toLowerCase()).toContain('open this link in your browser');
+      expect(body.toLowerCase()).toContain('open pagespace in your browser');
     });
   });
 

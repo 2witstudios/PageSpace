@@ -29,13 +29,14 @@ import { BUILTIN_AGENT_KEYS } from '@pagespace/lib/agents/builtin-agents';
 import { provisionImagoAgentsInTransaction } from '@pagespace/lib/agents/provision-imago-agents';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { createTestDb, runMigrations, truncateAll, closePool, type TestDb } from './setup';
-import { exitCodeFor, parseArgs, runBackfill } from '../backfill-imago-agents';
+import { exitCodeFor, migrateOutcome, MissingEncryptionKeyError, parseArgs, runBackfill } from '../backfill-imago-agents';
 
 let db: TestDb;
 const pools: Pool[] = [];
 const AGENT_COUNT = BUILTIN_AGENT_KEYS.length;
 
 beforeAll(async () => {
+  process.env.ENCRYPTION_KEY ||= 'test-encryption-key-32-chars-minimum-required-length';
   db = createTestDb();
   await runMigrations(db);
 });
@@ -354,6 +355,37 @@ describe('backfill-imago-agents (Postgres)', () => {
     }
   });
 
+  it.each([['no', ''], ['a too short', 'short']])(
+    'given %s ENCRYPTION_KEY and work to do, should stop with a clear message before writing',
+    async (_case, key) => {
+      await seedUser('bf_u_nokey');
+      const before = await rowCounts();
+      vi.stubEnv('ENCRYPTION_KEY', key);
+      try {
+        const { result: error } = await quietly(() => runBackfill().catch((caught: unknown) => caught));
+
+        expect(error).toBeInstanceOf(MissingEncryptionKeyError);
+        expect(String(error)).toMatch(/ENCRYPTION_KEY does not reach the migrate service.*No account was changed/);
+        expect(await rowCounts()).toEqual(before);
+        // A dry run writes nothing, so it needs no key.
+        const { result: dry } = await quietly(() => runBackfill({ dryRun: true }));
+        expect(dry.scanned).toBe(1);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it('given no ENCRYPTION_KEY and nothing to do, should finish, so a fresh install passes', async () => {
+    vi.stubEnv('ENCRYPTION_KEY', '');
+    try {
+      const { result: summary } = await quietly(() => runBackfill());
+      expect(summary).toMatchObject({ scanned: 0, failed: 0 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('given one user failing, should finish the others, count the failure and exit non-zero', async () => {
     await seedUser('bf_u_ok_1', { home: true });
     await seedUser('bf_u_bad', { home: true });
@@ -372,8 +404,70 @@ describe('backfill-imago-agents (Postgres)', () => {
     expect(Object.keys(await liveAgentsOf('bf_u_ok_1'))).toHaveLength(AGENT_COUNT);
     expect(Object.keys(await liveAgentsOf('bf_u_ok_2'))).toHaveLength(AGENT_COUNT);
     expect(output).toContain('bf_u_bad');
+    expect(output).toContain('1 account(s) did not get their Imago agent');
     expect(exitCodeFor(summary)).toBe(1);
     expect(exitCodeFor({ failed: 0 })).toBe(0);
+    // Inside migrate the same run lets web start, and says who is left and how to retry.
+    const { exitCode, warning } = migrateOutcome(summary);
+    expect(exitCode).toBe(0);
+    expect(warning).toMatch(/^Imago backfill warning: 1 account\(s\).*: bf_u_bad\. .*run --rm migrate bun scripts\/backfill-imago-agents\.ts$/);
+  });
+
+  it('given the only account left failing on its own, should let web start; failing on the database, should not', async () => {
+    await seedUser('bf_u_last', { home: true });
+    const failWith = (query: ReturnType<typeof sql>) => quietly(() => runBackfill({
+      provisionAgents: async (_userId, client) => {
+        await client.execute(query);
+        return { created: [] };
+      },
+    }));
+
+    const { result: badRow } = await failWith(sql`SELECT ${'not a number'}::int`);
+    expect(badRow).toMatchObject({ scanned: 1, failed: 1, databaseErrors: 0 });
+    expect(migrateOutcome(badRow)).toMatchObject({ exitCode: 0, warning: expect.stringContaining('bf_u_last') });
+
+    const { result: noTable } = await failWith(sql`SELECT * FROM no_such_table`);
+    expect(noTable).toMatchObject({ scanned: 1, failed: 1, databaseErrors: 1 });
+    expect(migrateOutcome(noTable)).toEqual({ exitCode: 1, warning: null });
+  });
+
+  it('given a first upgrade where everyone fails, should stop, by hand and inside migrate', async () => {
+    await seedUser('bf_u_all_1', { home: true });
+    await seedUser('bf_u_all_2', { home: true });
+
+    const { result: summary } = await quietly(() => runBackfill({
+      provisionAgents: async () => { throw new Error('simulated provisioning failure'); },
+    }));
+
+    expect(summary).toMatchObject({ scanned: 2, failed: 2, databaseErrors: 0, someoneHasAgents: false });
+    expect(exitCodeFor(summary)).toBe(1);
+    expect(migrateOutcome(summary)).toEqual({ exitCode: 1, warning: null });
+  });
+
+  it('given two accounts that keep failing beside one that works, should let web start on every restart', async () => {
+    await seedUser('bf_u_works', { home: true });
+    await seedUser('bf_u_stuck_1', { home: true });
+    await seedUser('bf_u_stuck_2', { home: true });
+    const start = () => quietly(() => runBackfill({
+      provisionAgents: async (userId, client) => {
+        if (userId.startsWith('bf_u_stuck')) throw new Error('simulated provisioning failure');
+        const { provisionImagoAgents } = await import('@pagespace/lib/agents/provision-imago-agents');
+        return provisionImagoAgents(userId, client);
+      },
+    }));
+
+    const { result: upgrade } = await start();
+    const { result: restart } = await start();
+
+    expect(upgrade).toMatchObject({ scanned: 3, failed: 2, someoneHasAgents: true });
+    // Only the two are left, so every attempted account fails, and still the others get in.
+    expect(restart).toMatchObject({ scanned: 2, failed: 2, someoneHasAgents: true });
+    for (const summary of [upgrade, restart]) {
+      expect(migrateOutcome(summary)).toMatchObject({
+        exitCode: 0, warning: expect.stringMatching(/2 account\(s\).*bf_u_stuck_1, bf_u_stuck_2/),
+      });
+    }
+    expect(exitCodeFor(restart)).toBe(1);
   });
 
   it('given a driver error whose message echoes a row value, should print the user id and SQLSTATE but not the value', async () => {
@@ -542,3 +636,25 @@ async function waitForLockWaiter(): Promise<void> {
   }
   throw new Error('the backfill never blocked on the sign-in\'s user-row lock');
 }
+
+describe('migrateOutcome', () => {
+  const summary = (overrides: Partial<Parameters<typeof migrateOutcome>[0]>) => ({
+    scanned: 3, failed: 0, failedUserIds: [], databaseErrors: 0, someoneHasAgents: true, ...overrides,
+  });
+
+  it('given no failure, should exit 0 without a warning', () => {
+    expect(migrateOutcome(summary({}))).toEqual({ exitCode: 0, warning: null });
+  });
+
+  it('given a database error among accounts that worked, should exit 1', () => {
+    expect(migrateOutcome(summary({ failed: 1, failedUserIds: ['u1'], databaseErrors: 1 }))).toEqual({ exitCode: 1, warning: null });
+  });
+
+  it('given very many failed accounts, should name the first 20 on one line and count the rest', () => {
+    const failedUserIds = Array.from({ length: 25 }, (_, i) => `u${i + 1}`);
+    const { warning } = migrateOutcome(summary({ scanned: 30, failed: 25, failedUserIds }));
+    expect(warning).toContain('u20 and 5 more.');
+    expect(warning).not.toContain('u21');
+    expect(warning).not.toContain('\n');
+  });
+});

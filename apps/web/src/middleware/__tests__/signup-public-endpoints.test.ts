@@ -55,6 +55,10 @@ describe('middleware — signup/verification endpoints are public (pre-session b
     ['/api/auth/signup-passkey', 'POST'],
     ['/api/auth/passkey/register/options', 'POST'],
     ['/api/auth/passkey/register', 'POST'],
+    // The read-only account lookup the external-browser confirm step calls
+    // before the WebAuthn prompt. The browser has no session by design when the
+    // desktop app opened it, so it must be public like the rest of the flow.
+    ['/api/auth/passkey/register/account', 'POST'],
     ['/api/auth/verify-email', 'GET'],
   ])('lets %s through with no session cookie instead of 401ing before the route runs', async (path, method) => {
     createSecureResponse.mockClear();

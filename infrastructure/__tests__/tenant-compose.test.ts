@@ -138,6 +138,11 @@ describe('Tenant docker-compose configuration', () => {
       expect(compose.services.migrate.environment).toMatchObject({ ENCRYPTION_KEY: '${ENCRYPTION_KEY}' });
     });
 
+    it('given an upgrade, should give existing accounts their Imago agent last, without one account keeping web down', () => {
+      const command = String(compose.services.migrate.command);
+      expect(command).toMatch(/db:provision:admin-users &&[^&]*&&\s+IMAGO_BACKFILL_DURING_MIGRATE=1 bun scripts\/backfill-imago-agents\.ts &&\s+echo/);
+    });
+
     it('given the migrate service, should run db:migrate:admin after db:migrate', () => {
       const command = String(compose.services.migrate.command);
       expect(command).toContain('db:migrate:admin');

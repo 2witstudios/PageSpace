@@ -15,6 +15,25 @@ export interface CliArgs {
   limit: number | undefined;
 }
 
+/**
+ * SQLSTATE classes that mean the database or its schema is the problem, not one row: connection (08),
+ * sign-in (28), missing table or privilege (42), resources (53), shutdown (57P), system (58), internal (XX);
+ * and a read-only database (25006).
+ */
+const DATABASE_PROBLEM = /^(08|28|42|53|58|XX)|^57P|^25006$/;
+const CONNECTION_PROBLEM = /^(ECONN\w+|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH)$/;
+
+/** Whether an error, or anything that caused it, says the database is unusable rather than one row bad. */
+export function isDatabaseProblem(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let current: unknown = error; current instanceof Error && !seen.has(current); current = current.cause) {
+    seen.add(current);
+    const { code } = current as Error & { code?: unknown };
+    if (typeof code === 'string' && (DATABASE_PROBLEM.test(code) || CONNECTION_PROBLEM.test(code))) return true;
+  }
+  return false;
+}
+
 /** `--dry-run`, `--batch-size N`, `--limit N` (also `--flag=N`); anything else throws. */
 export function parseArgs(argv: readonly string[], defaultBatchSize: number): CliArgs {
   const args: CliArgs = { dryRun: false, batchSize: defaultBatchSize, limit: undefined };

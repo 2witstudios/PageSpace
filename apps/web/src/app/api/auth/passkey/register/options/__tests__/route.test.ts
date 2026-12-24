@@ -28,6 +28,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
       debug: vi.fn(),
     },
   },
+  logSecurityEvent: vi.fn(),
 }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({
   auditRequest: vi.fn(),
@@ -40,16 +41,37 @@ vi.mock('@pagespace/lib/security/distributed-rate-limit', () => ({
   },
 }));
 
-vi.mock('@/lib/auth', () => ({
-  authenticateSessionRequest: vi.fn(),
-  isAuthError: vi.fn(),
-  isSessionAuthResult: vi.fn(),
-  getClientIP: vi.fn().mockReturnValue('127.0.0.1'),
-  getBearerToken: vi.fn((req: Request) => {
-    const header = req.headers.get('authorization');
-    return header && header.startsWith('Bearer ') ? header.slice(7) : null;
-  }),
+// Let the REAL '@/lib/auth' barrel load (so the real handoff-branch helper
+// `checkPasskeyRegisterSession` runs), but keep the session-auth entry points
+// the non-handoff path uses as controllable stubs. Mock the db client so the
+// barrel doesn't open a real pool at import.
+vi.mock('@pagespace/db/db', () => ({ db: { query: { users: { findFirst: vi.fn() } } } }));
+vi.mock('@pagespace/db/operators', () => ({ eq: vi.fn(() => 'EQ'), and: vi.fn(() => 'AND'), isNull: vi.fn(() => 'ISNULL') }));
+vi.mock('@pagespace/db/schema/auth', () => ({ users: { id: 'users.id' }, mcpTokens: { id: 'mcpTokens.id' } }));
+
+// Only the session-store lookup is stubbed; `checkPasskeyRegisterSession` reads
+// the cookie and calls this for real.
+const validateSessionWithReason = vi.fn();
+vi.mock('@pagespace/lib/auth/session-service', () => ({
+  sessionService: {
+    validateSessionWithReason: (...a: unknown[]) => validateSessionWithReason(...a),
+  },
 }));
+
+vi.mock('@/lib/auth', async (importActual) => {
+  const actual = await importActual<typeof import('@/lib/auth')>();
+  return {
+    ...actual,
+    authenticateSessionRequest: vi.fn(),
+    isAuthError: vi.fn(),
+    isSessionAuthResult: vi.fn(),
+    getClientIP: vi.fn().mockReturnValue('127.0.0.1'),
+    getBearerToken: vi.fn((req: Request) => {
+      const header = req.headers.get('authorization');
+      return header && header.startsWith('Bearer ') ? header.slice(7) : null;
+    }),
+  };
+});
 
 import { POST } from '../route';
 import { generateRegistrationOptions } from '@pagespace/lib/auth/passkey-service';
@@ -60,6 +82,14 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { checkDistributedRateLimit } from '@pagespace/lib/security/distributed-rate-limit';
 import { authenticateSessionRequest, isAuthError, isSessionAuthResult, getClientIP } from '@/lib/auth';
 import { NextResponse } from 'next/server';
+
+const SESSION = 'ps_sess_cookievalue';
+const withCookie = (body: Record<string, unknown>) =>
+  new Request('http://localhost/api/auth/passkey/register/options', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: `session=${SESSION}` },
+    body: JSON.stringify(body),
+  });
 
 const createRequest = (
   headers: Record<string, string> = {},
@@ -97,6 +127,8 @@ describe('POST /api/auth/passkey/register/options', () => {
     });
     vi.mocked(peekPasskeyRegisterHandoff).mockResolvedValue(null);
     vi.mocked(markPasskeyRegisterOptionsIssued).mockResolvedValue(true);
+    // Default for the real handoff-branch session check: no usable session.
+    validateSessionWithReason.mockResolvedValue({ failureReason: 'not_found' });
   });
 
   describe('successful options generation', () => {
@@ -349,7 +381,14 @@ describe('POST /api/auth/passkey/register/options', () => {
   });
 
   describe('desktop handoff-token branch', () => {
-    it('accepts a valid handoff token without session auth or CSRF', async () => {
+    // The browser the desktop app opened for a handoff usually has no session;
+    // the handoff branch now checks for one only to stop a DIFFERENT signed-in
+    // user, so the realistic default here is "no valid session".
+    beforeEach(() => {
+      vi.mocked(isSessionAuthResult).mockReturnValue(false);
+    });
+
+    it('accepts a valid handoff token without requiring session auth or CSRF', async () => {
       vi.mocked(peekPasskeyRegisterHandoff).mockResolvedValue({
         userId: 'user-handoff',
         createdAt: Date.now(),
@@ -372,9 +411,79 @@ describe('POST /api/auth/passkey/register/options', () => {
       expect(response.status).toBe(200);
       expect(body.options).toEqual({ challenge: 'h-chal' });
       expect(peekPasskeyRegisterHandoff).toHaveBeenCalledWith('good-token');
-      expect(authenticateSessionRequest).not.toHaveBeenCalled();
+      // The branch no longer REQUIRES session auth, but it does look for a
+      // signed-in different user — so with no session it proceeds, and CSRF is
+      // still never demanded.
       expect(validateCSRFToken).not.toHaveBeenCalled();
       expect(generateRegistrationOptions).toHaveBeenCalledWith({ userId: 'user-handoff' });
+    });
+
+    it('refuses a browser whose VALID session is a different user, before the options marker is set', async () => {
+      vi.mocked(peekPasskeyRegisterHandoff).mockResolvedValue({
+        userId: 'user-handoff',
+        createdAt: Date.now(),
+      });
+      // A real session cookie, resolving (through the real helper) to a VALID
+      // session for someone other than the handoff's account.
+      validateSessionWithReason.mockResolvedValue({ claims: { userId: 'someone-else' } });
+
+      const response = await POST(withCookie({ handoffToken: 'good-token' }));
+      expect(response.status).toBe(403);
+      expect((await response.json()).code).toBe('SESSION_MISMATCH');
+      // The refusal must leave the one-time options call unspent, so a correct
+      // retry still works.
+      expect(markPasskeyRegisterOptionsIssued).not.toHaveBeenCalled();
+      expect(generateRegistrationOptions).not.toHaveBeenCalled();
+    });
+
+    it('proceeds when the VALID session is the same user as the handoff', async () => {
+      vi.mocked(peekPasskeyRegisterHandoff).mockResolvedValue({
+        userId: 'user-handoff',
+        createdAt: Date.now(),
+      });
+      validateSessionWithReason.mockResolvedValue({ claims: { userId: 'user-handoff' } });
+      vi.mocked(generateRegistrationOptions).mockResolvedValue({
+        ok: true,
+        // @ts-expect-error - partial mock data
+        data: { options: { challenge: 'same-user' } },
+      });
+
+      const response = await POST(withCookie({ handoffToken: 'good-token' }));
+      expect(response.status).toBe(200);
+      expect(markPasskeyRegisterOptionsIssued).toHaveBeenCalledWith('good-token');
+    });
+
+    it('proceeds for an expired/unknown session cookie (treated as signed out)', async () => {
+      vi.mocked(peekPasskeyRegisterHandoff).mockResolvedValue({
+        userId: 'user-handoff',
+        createdAt: Date.now(),
+      });
+      validateSessionWithReason.mockResolvedValue({ failureReason: 'expired' });
+      vi.mocked(generateRegistrationOptions).mockResolvedValue({
+        ok: true,
+        // @ts-expect-error - partial mock data
+        data: { options: { challenge: 'expired-ok' } },
+      });
+
+      const response = await POST(withCookie({ handoffToken: 'good-token' }));
+      expect(response.status).toBe(200);
+      expect(markPasskeyRegisterOptionsIssued).toHaveBeenCalledWith('good-token');
+    });
+
+    it('returns a retryable 503 when the session store lookup throws, before the options marker is set', async () => {
+      vi.mocked(peekPasskeyRegisterHandoff).mockResolvedValue({
+        userId: 'user-handoff',
+        createdAt: Date.now(),
+      });
+      validateSessionWithReason.mockRejectedValue(new Error('session store down'));
+
+      const response = await POST(withCookie({ handoffToken: 'good-token' }));
+      expect(response.status).toBe(503);
+      const body = await response.json();
+      expect(body.code).toBe('SESSION_CHECK_FAILED');
+      expect(body.retryable).toBe(true);
+      expect(markPasskeyRegisterOptionsIssued).not.toHaveBeenCalled();
+      expect(generateRegistrationOptions).not.toHaveBeenCalled();
     });
 
     it('returns 401 with HANDOFF_INVALID and audits when handoff token is invalid/expired', async () => {

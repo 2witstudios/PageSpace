@@ -1,9 +1,9 @@
 import 'dotenv/config';
-import { describeError, exitCodeFor, parseArgs as parseBackfillArgs, type CliArgs } from './lib/backfill-cli';
+import { describeError, exitCodeFor, isDatabaseProblem, parseArgs as parseBackfillArgs, type CliArgs } from './lib/backfill-cli';
 import { getMigrationDb } from '@pagespace/db/db';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
-import { and, asc, eq, gt, isNull, lt, or, sql } from '@pagespace/db/operators';
+import { and, asc, eq, gt, gte, isNull, lt, or, sql } from '@pagespace/db/operators';
 import { BUILTIN_AGENT_KEYS, RETIRED_BUILTIN_AGENT_KEYS } from '@pagespace/lib/agents/builtin-agents';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
@@ -43,6 +43,16 @@ import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive
  * message text or SQL parameters, which can carry row values. Any failure
  * makes the exit code 1, after the summary.
  *
+ * Self-host and tenant stacks run this at the end of every `migrate` (both
+ * Compose files), on every `up`. It stops before writing anything when there is
+ * work to do and ENCRYPTION_KEY is missing; with nothing to do it needs no key,
+ * so a fresh install passes. The Compose files set IMAGO_BACKFILL_DURING_MIGRATE=1:
+ * then a problem with the run itself still exits 1, which keeps web from
+ * starting, but accounts that fail on their own only print a warning — see
+ * `migrateOutcome`. An environment variable and not a flag, because an older
+ * image's script refuses flags it does not know, and going back to an older
+ * image under these Compose files must still start.
+ *
  * Usage:
  *   bun scripts/backfill-imago-agents.ts --dry-run
  *   bun scripts/backfill-imago-agents.ts [--batch-size 100] [--limit N]
@@ -50,6 +60,24 @@ import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive
 
 const DEFAULT_BATCH_SIZE = 100;
 const AGENT_COUNT = BUILTIN_AGENT_KEYS.length;
+
+/** The shortest key the encryption code accepts (`encryption-utils.ts`). */
+const MIN_ENCRYPTION_KEY_LENGTH = 32;
+
+/**
+ * Without the key, provisioning still succeeds but records people as `unknown@system` in the
+ * hash-chained activity log, which cannot be corrected. The control plane keeps this message
+ * (`SAFE_OUTPUT` in tenant-lifecycle.ts), so it must hold nothing from the database.
+ */
+export class MissingEncryptionKeyError extends Error {
+  constructor() {
+    super(
+      'ENCRYPTION_KEY does not reach the migrate service, or is shorter than ' +
+        `${MIN_ENCRYPTION_KEY_LENGTH} characters: check .env, and that the compose file is from this release. ` +
+        'No account was changed.',
+    );
+  }
+}
 
 type MigrationDb = ReturnType<typeof getMigrationDb>;
 
@@ -104,6 +132,10 @@ export interface BackfillSummary {
   grantsRemoved: number;
   failed: number;
   failedUserIds: string[];
+  /** Of `failed`, those whose error says the database is the problem, not the account. */
+  databaseErrors: number;
+  /** After a real run: whether anyone at all has a working agent (null on a dry run). */
+  someoneHasAgents: boolean | null;
   /** After a real run: users still without a Home drive (null on a dry run). */
   remainingMissingHome: number | null;
   /** After a real run: users still missing an agent or cleanup (null on a dry run). */
@@ -177,6 +209,8 @@ export async function runBackfill({
     grantsRemoved: 0,
     failed: 0,
     failedUserIds: [],
+    databaseErrors: 0,
+    someoneHasAgents: null,
     remainingMissingHome: null,
     remainingMissingAgents: null,
   };
@@ -208,6 +242,9 @@ export async function runBackfill({
       .limit(remaining);
 
     if (batch.length === 0) break;
+    if (!dryRun && (process.env.ENCRYPTION_KEY ?? '').length < MIN_ENCRYPTION_KEY_LENGTH) {
+      throw new MissingEncryptionKeyError();
+    }
     cursor = batch[batch.length - 1].userId;
 
     for (const row of batch) {
@@ -254,6 +291,7 @@ export async function runBackfill({
       } catch (error) {
         summary.failed++;
         summary.failedUserIds.push(row.userId);
+        if (isDatabaseProblem(error)) summary.databaseErrors++;
         console.error(`  user ${row.userId}: FAILED — ${describeError(error)}`);
       }
     }
@@ -272,6 +310,8 @@ export async function runBackfill({
       .where(needsWork);
     summary.remainingMissingHome = Number(counts?.missingHome ?? 0);
     summary.remainingMissingAgents = Number(counts?.missingAgents ?? 0);
+    const working = await db.select({ id: users.id }).from(users).where(gte(liveAgentCount, AGENT_COUNT)).limit(1);
+    summary.someoneHasAgents = working.length > 0;
   }
 
   printSummary(summary);
@@ -299,7 +339,13 @@ function printSummary(summary: BackfillSummary): void {
       `  still missing a Home drive:    ${summary.remainingMissingHome}`,
       `  still missing an agent:        ${summary.remainingMissingAgents}`,
     );
-    if (summary.failed > 0) lines.push(`  failed user ids: ${summary.failedUserIds.join(', ')}`);
+    if (summary.failed > 0) {
+      lines.push(
+        `  failed user ids: ${summary.failedUserIds.join(', ')}`,
+        `\n${summary.failed} account(s) did not get their Imago agent. The others are done. ` +
+          'Fix the cause and run this again: it only does what is still missing.',
+      );
+    }
   }
   console.log(lines.join('\n'));
 }
@@ -311,14 +357,52 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   return parseBackfillArgs(argv, DEFAULT_BATCH_SIZE);
 }
 
+/** Ids named in the warning; the summary above it lists them all. */
+const WARNING_IDS = 20;
+
+/**
+ * How a run inside `migrate` ends. An account that cannot get its agent is stuck whether or not web
+ * starts, so it must not keep everyone else out. The run itself failed when the database was the
+ * problem, or when every one of several accounts failed and nobody has a working agent yet, as in a
+ * broken first upgrade. Once someone has one, the same accounts failing on every restart are only
+ * the ones left over. The warning is one line, because the control
+ * plane finds it in the output by its start and stores it (tenant-lifecycle.ts): ids and counts only.
+ */
+export function migrateOutcome(
+  summary: Pick<BackfillSummary, 'scanned' | 'failed' | 'failedUserIds' | 'databaseErrors' | 'someoneHasAgents'>,
+): { exitCode: number; warning: string | null } {
+  const { scanned, failed, failedUserIds, databaseErrors, someoneHasAgents } = summary;
+  if (failed === 0) return { exitCode: 0, warning: null };
+  const nobodyWorks = scanned > 1 && failed === scanned && !someoneHasAgents;
+  if (databaseErrors > 0 || nobodyWorks) return { exitCode: 1, warning: null };
+  const more = failed > WARNING_IDS ? ` and ${failed - WARNING_IDS} more` : '';
+  return {
+    exitCode: 0,
+    warning:
+      `Imago backfill warning: ${failed} account(s) have no working Imago agent yet: ` +
+      `${failedUserIds.slice(0, WARNING_IDS).join(', ')}${more}. Everyone else can use PageSpace. To retry: ` +
+      'docker compose run --rm migrate bun scripts/backfill-imago-agents.ts',
+  };
+}
+
 // Only run when invoked directly (not when imported by tests). `main` is
 // bun's; @types/node, which scripts/tsconfig.json typechecks against, lacks it.
 if ((import.meta as ImportMeta & { main?: boolean }).main) {
   Promise.resolve()
     .then(() => runBackfill(parseArgs(process.argv.slice(2))))
-    .then((summary) => process.exit(exitCodeFor(summary)))
+    .then((summary) => {
+      if (process.env.IMAGO_BACKFILL_DURING_MIGRATE !== '1') process.exit(exitCodeFor(summary));
+      const { exitCode, warning } = migrateOutcome(summary);
+      if (warning !== null) console.warn(`\n${warning}`);
+      process.exit(exitCode);
+    })
     .catch((error) => {
-      console.error(`Backfill failed: ${describeError(error)}`);
+      const what = describeError(error);
+      const reason =
+        error instanceof MissingEncryptionKeyError
+          ? error.message
+          : isDatabaseProblem(error) ? `the database could not be used (${what})` : what;
+      console.error(`Backfill failed: ${reason}`);
       process.exit(1);
     });
 }

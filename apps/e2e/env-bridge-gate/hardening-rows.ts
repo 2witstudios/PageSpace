@@ -27,8 +27,8 @@
  *   GATE_BASE_URL          the app origin the browser opens (http://localhost:<port>)
  *   GATE_SEED              path to `seed-gate.ts`'s JSON
  *   GATE_EVIDENCE_PREFIX   path prefix for the screenshots the run leaves behind
- *   GATE_CONVERSATION_ID   the owner's conversation in a session bound to env A
- *   GATE_SESSION_ID        that session's id (the agent page opens it from the URL)
+ *   GATE_CONVERSATION_ID   the owner's conversation in a session bound to env A (the turn finds
+ *                          the session from the conversation, so its id is not needed)
  *   GATE_MACHINE           the machine's docker container name
  *   GATE_MACHINE_ROOT      the enrolled root on the machine (default /workspace)
  *
@@ -37,6 +37,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { chromium, type BrowserContext, type Page } from '@playwright/test';
+import { imagoAddress } from '../../../packages/lib/src/imago/imago-routes.ts';
 import { expect as gate, failed, record, required, summarize } from '../../../scripts/env-bridge-exit-gate/report.ts';
 
 interface Seed {
@@ -149,7 +150,6 @@ interface Card {
 
 async function rows(): Promise<number> {
   const conversationId = required('GATE_CONVERSATION_ID');
-  const sessionId = required('GATE_SESSION_ID');
   const { page, close } = await ownerContext();
 
   // The challenge id the card loads, read off the wire rather than the DOM —
@@ -166,7 +166,8 @@ async function rows(): Promise<number> {
     if (request.method() === 'POST') approvalBodies.push(request.postData() ?? '');
   });
 
-  const chat = page.getByTestId('session-chat');
+  // The agent's chat in the middle of the window, never Imago's own in the column beside it.
+  const chat = page.locator('[data-slot="object"]').getByTestId('session-chat');
   const cards = chat.getByTestId('env-approval-card');
 
   async function send(text: string): Promise<void> {
@@ -225,8 +226,8 @@ async function rows(): Promise<number> {
   }
 
   try {
-    // `AgentPageView` takes the session's conversation from a one-time URL intent.
-    await page.goto(`/dashboard/${seed.driveId}/${seed.agentPageId}?conversationId=${encodeURIComponent(conversationId)}&sessionId=${encodeURIComponent(sessionId)}`);
+    // The agent's page takes the conversation to open from the URL, once.
+    await page.goto(imagoAddress(`/${seed.driveId}/files/${seed.agentPageId}?conversationId=${encodeURIComponent(conversationId)}`));
     await chat.waitFor({ state: 'visible', timeout: 60 * SECOND });
     // The cookie banner sits over the composer on a first visit; answer it as a person would.
     const reject = page.getByRole('button', { name: 'Reject optional' });
