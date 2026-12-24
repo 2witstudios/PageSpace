@@ -54,7 +54,6 @@ export const askUserOutputSchema = z.union([
   z.object({ dismissed: z.literal(true), reason: z.string().max(500) }),
 ]);
 
-export type AskUserOutput = z.infer<typeof askUserOutputSchema>;
 export type AskUserAnswer = z.infer<typeof askUserAnswerSchema>;
 
 /**

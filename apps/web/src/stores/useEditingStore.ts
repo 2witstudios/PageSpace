@@ -20,7 +20,7 @@
 import { create } from 'zustand';
 
 /**
- * 'shell' is a live PTY (`components/agents/shell/XtermTerminal.tsx`). It is
+ * 'shell' is a live PTY (`imago/retained/components/agents/shell/XtermTerminal.tsx`). It is
  * NOT in `isAnyEditing()`'s set below — an open shell must defer auth refresh
  * (via `isAnyActive()`, which counts every session regardless of type) but
  * must NOT pause SWR revalidation, or a surface polling `isAnyEditing()`

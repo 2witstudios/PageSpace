@@ -66,17 +66,3 @@ export interface Task {
   statusLabel?: string;
   statusColor?: string;
 }
-
-export interface TaskFilters {
-  status?: TaskStatus;
-  priority?: TaskPriority;
-  startDate?: Date;
-  endDate?: Date;
-}
-
-export interface Pagination {
-  total: number;
-  limit: number;
-  offset: number;
-  hasMore: boolean;
-}

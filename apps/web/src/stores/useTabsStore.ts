@@ -429,8 +429,3 @@ export const useTabsStore = create<TabsState>()(
 );
 
 onPersonChange(() => useTabsStore.setState({ tabs: [], activeTabId: null }));
-
-// Export standalone selectors
-export const selectHasMultipleTabs = (state: TabsState) => state.tabs.length > 1;
-export const selectActiveTab = (state: TabsState) =>
-  state.tabs.find(t => t.id === state.activeTabId) ?? null;

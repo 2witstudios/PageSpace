@@ -2138,7 +2138,6 @@ package's `package.json` `license` field.
 | update-browserslist-db | 1.2.3 | MIT |
 | uri-js | 4.4.1 | BSD-2-Clause |
 | use-callback-ref | 1.3.3 | MIT |
-| use-debounce | 10.0.6 | MIT |
 | use-sidecar | 1.1.3 | MIT |
 | use-stick-to-bottom | 1.1.1 | MIT |
 | use-sync-external-store | 1.5.0 | MIT |

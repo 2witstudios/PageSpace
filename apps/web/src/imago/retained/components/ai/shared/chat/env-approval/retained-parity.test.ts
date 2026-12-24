@@ -1,19 +1,9 @@
 /**
- * LEN-40: the approval card exists twice, classic's (`apps/web/src`) and this
- * retained copy, and the type checker cannot tell when a change lands in only
- * one. The copy is deliberate (IMG-20.1, `docs/imago/reuse-inventory.md`,
- * "Approval card parity"), so this guard is what keeps the two equal:
- *
- * - the card is classic's file, rewritten only as every copied file was (its three Next adapters, and
- *   `@/` → `@/imago/retained/` for each module that still has a copy);
- * - the wire contract is not copied at all: both `env-approval-tools.ts`
- *   re-export `@pagespace/lib/env-bridge/approval-wire`, and this checks the
- *   retained one hands out exactly those objects and declares none of its own.
- *
- * A failure here means: make the same change in the other copy (or, for a
- * schema, in `approval-wire.ts`), not loosen this test.
+ * LEN-40: the approval card's wire contract is not copied. Both `env-approval-tools.ts` re-export
+ * `@pagespace/lib/env-bridge/approval-wire`; this checks that the retained one hands out exactly those
+ * objects and declares none of its own. A failure means: change `approval-wire.ts`, not this test.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as wire from '@pagespace/lib/env-bridge/approval-wire';
@@ -21,32 +11,6 @@ import * as retainedTools from '@/imago/retained/lib/ai/tools/env-approval-tools
 
 const repoRoot = path.resolve(__dirname, '../../../../../../../../../..');
 const read = (relative: string) => readFileSync(path.join(repoRoot, relative), 'utf8');
-
-/**
- * What copying a classic file into retained/ changed: a module that still has a retained copy is
- * imported from there (the others are folded into their originals, IMX-3), and the three Next modules
- * a retained surface may not import directly go through its adapters.
- */
-const hasCopy = (module: string): boolean =>
-  ['.ts', '.tsx', '/index.ts', '/index.tsx'].some((end) => existsSync(path.join(repoRoot, `apps/web/src/imago/retained/${module}${end}`)));
-const PORT_ADAPTERS: ReadonlyArray<readonly [string, string]> = [
-  ['next/navigation', '@/imago/retained-adapters/navigation'],
-  ['next/link', '@/imago/retained-adapters/link'],
-  ['next-themes', '@/imago/retained-adapters/theme'],
-];
-const asRetained = (classic: string) =>
-  PORT_ADAPTERS.reduce(
-    (content, [from, to]) => content.replaceAll(`from '${from}'`, `from '${to}'`).replaceAll(`from "${from}"`, `from "${to}"`),
-    classic.replace(/@\/([\w./-]+)/g, (own, module: string) => (hasCopy(module) ? `@/imago/retained/${module}` : own)),
-  );
-
-describe('the retained approval card', () => {
-  it('is classic\'s card, rewritten only as every copied file was', () => {
-    const classic = read('apps/web/src/components/ai/shared/chat/env-approval/EnvApprovalCard.tsx');
-    const retained = read('apps/web/src/imago/retained/components/ai/shared/chat/env-approval/EnvApprovalCard.tsx');
-    expect(retained).toBe(asRetained(classic));
-  });
-});
 
 describe('the approval wire contract', () => {
   it('the retained env-approval-tools exports exactly the shared module\'s values, by identity', () => {

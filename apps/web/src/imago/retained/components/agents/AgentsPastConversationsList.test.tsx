@@ -457,3 +457,53 @@ describe('AgentsPastConversationsList', () => {
     await waitFor(() => expect(useAgentSurfaceStore.getState().selectedSessionId).toBe('ses-new'));
   });
 });
+
+describe('AgentsPastConversationsList — paging and rows nothing here can open', () => {
+  const pageOf = (label: string, nextCursor: string | null) => ({
+    ok: true,
+    json: async () => ({
+      conversations: [{ ...PAGE_ROW, conversationId: `conv-${label}`, title: label }],
+      pagination: { hasMore: nextCursor !== null, nextCursor, limit: 20 },
+    }),
+  });
+  const cursorOf = (url: string) => new URL(url, 'http://localhost').searchParams.get('cursor');
+
+  test('a failed Older fetch does not strand the viewer: the last loaded page and Newer stay usable', async () => {
+    mockFetchWithAuth.mockImplementation(async (url: string) =>
+      cursorOf(url) ? { ok: false, status: 500, json: async () => ({ error: 'boom' }) } : pageOf('Page 1 chat', 'c1'));
+    renderList();
+    await screen.findByText('Page 1 chat');
+    await userEvent.click(screen.getByRole('button', { name: /Older/ }));
+
+    expect(await screen.findByText(/Couldn't load this page/)).toBeDefined();
+    expect(screen.getByText('Page 1 chat')).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: /Newer/ }));
+    await waitFor(() => expect(screen.queryByText(/Couldn't load this page/)).toBeNull());
+    expect(screen.getByText('Page 1 chat')).toBeDefined();
+  });
+
+  test('Older is disabled while a page is being read: a fast double click cannot skip one', async () => {
+    let answer: (value: unknown) => void = () => {};
+    mockFetchWithAuth.mockImplementation((url: string) =>
+      cursorOf(url) ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(pageOf('Page 1 chat', 'c1')));
+    renderList();
+    await screen.findByText('Page 1 chat');
+    const older = screen.getByRole<HTMLButtonElement>('button', { name: /Older/ });
+    await userEvent.click(older);
+    expect(older.disabled).toBe(true);
+    await userEvent.click(older);
+
+    answer(pageOf('Page 2 chat', null));
+    expect(await screen.findByText('Page 2 chat')).toBeDefined();
+    expect(mockFetchWithAuth.mock.calls.filter(([url]) => cursorOf(String(url)))).toHaveLength(1);
+  });
+
+  test('an API-managed conversation says it cannot be opened, and selects nothing', async () => {
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([{ ...PAGE_ROW, title: 'My API thread', type: 'client', agentPageId: null }]));
+    renderList();
+    await userEvent.click(await screen.findByText('My API thread'));
+    expect(mockToastInfo).toHaveBeenCalledTimes(1);
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
+  });
+});

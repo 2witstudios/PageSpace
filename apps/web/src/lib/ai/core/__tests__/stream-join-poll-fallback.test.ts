@@ -112,6 +112,29 @@ describe('startStreamJoinPollFallback', () => {
     expect(onNotFound).toHaveBeenCalledOnce();
   });
 
+  it('given a missing reply that is not settled yet, should keep polling and ask again', async () => {
+    mockFetchWithAuth.mockResolvedValue(okResponse([]));
+    const onNotFound = vi.fn();
+    const confirmMissing = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    startStreamJoinPollFallback('page-a', 'msg-1', new AbortController().signal, vi.fn(), onNotFound, { confirmMissing });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onNotFound).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(STREAM_JOIN_POLL_INTERVAL_MS);
+    expect(confirmMissing).toHaveBeenCalledTimes(2);
+    expect(onNotFound).toHaveBeenCalledOnce();
+  });
+
+  it('given a denial the caller settles itself, should stop polling and not resume after a refresh', async () => {
+    mockFetchWithAuth.mockResolvedValue(notOkResponse(403));
+    const onDenied = vi.fn(() => true);
+    startStreamJoinPollFallback('page-a', 'msg-1', new AbortController().signal, vi.fn(), vi.fn(), { onDenied });
+    await vi.advanceTimersByTimeAsync(0);
+    window.dispatchEvent(new Event('auth:refreshed'));
+    await vi.advanceTimersByTimeAsync(2 * STREAM_JOIN_POLL_INTERVAL_MS);
+    expect(onDenied).toHaveBeenCalledOnce();
+    expect(mockFetchWithAuth).toHaveBeenCalledOnce();
+  });
+
   // Codex review finding (P2): the row disappearing from active-streams means either the
   // stream finished (dropped out of the status='streaming' filter) or this 404 was never a
   // liveness gap to begin with (e.g. a private conversation this user can't subscribe to —

@@ -3,7 +3,7 @@
  * the rule that a role change moves only between Admin and Member (the Owner role moves only by transfer, ORG-1).
  * A person in no org is given nothing org-shaped to render: no org in their list and the org gate's 404 for every
  * org. That the UI then renders no org surface (picker grouping, org card, crumb, hub links, owner choice; only the
- * create-organization entry) is the web test apps/web/src/components/orgs/__tests__/no-org-ui.test.tsx.
+ * create-organization entry) is the web test apps/web/src/imago/retained/components/orgs/__tests__/no-org-ui.test.tsx.
  *
  * Run with a migrated test database:
  *   DATABASE_URL=postgresql://user:password@localhost:5433/pagespace_test \

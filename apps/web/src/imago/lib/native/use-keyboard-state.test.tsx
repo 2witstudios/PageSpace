@@ -62,6 +62,22 @@ describe('the retained keyboard readers in Imago', () => {
     });
   });
 
+  test('scrollInputIntoView moves an input clear of the open keyboard', () => {
+    const { result } = renderHook(() => useMobileKeyboard());
+    const input = document.createElement('input');
+    input.scrollIntoView = vi.fn();
+    act(() => result.current.scrollInputIntoView(input));
+    const whileClosed = vi.mocked(input.scrollIntoView).mock.calls.length;
+    setKeyboard(320);
+    act(() => result.current.scrollInputIntoView(input));
+    assert({
+      given: 'an input with the keyboard down, then up',
+      should: 'scroll it into view only while the keyboard covers part of the screen',
+      actual: [whileClosed, vi.mocked(input.scrollIntoView).mock.calls],
+      expected: [0, [[{ behavior: 'smooth', block: 'center' }]]],
+    });
+  });
+
   test('no listener stays on visualViewport once nothing reads it', () => {
     const view = render(<Probe />);
     const mounted = viewport.listeners.length > 0;

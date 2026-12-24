@@ -23,17 +23,9 @@ const BYTES = 'Not a page: the address that serves a file’s bytes, which has n
 
 const ALLOWED: readonly (readonly [where: string, why: string])[] = [
   ['apps/web/src/components/', CLASSIC],
-  ['apps/web/src/hooks/useDashboardContext.ts', CLASSIC],
-  ['apps/web/src/hooks/useDriveHomeRedirect.ts', CLASSIC],
-  ['apps/web/src/hooks/useFileDrop.ts', CLASSIC],
-  ['apps/web/src/hooks/usePageNavigation.ts', CLASSIC],
-  ['apps/web/src/hooks/usePageRefresh.ts', CLASSIC],
-  ['apps/web/src/hooks/useTabSync.ts', CLASSIC],
-  ['apps/web/src/lib/dashboard/focus.ts', CLASSIC],
   ['apps/web/src/lib/tabs/tab-navigation.ts', CLASSIC],
   ['apps/web/src/stores/useTabsStore.ts', CLASSIC],
   ['apps/web/src/lib/notifications/resolve-destination.ts', CLASSIC],
-  ['apps/web/src/lib/notifications/resolve-push-destination.ts', CLASSIC],
   ['apps/web/src/lib/orgs/payment-routes.ts', CLASSIC],
   ['apps/web/src/imago/retained/', MAPPED],
   ['apps/web/src/imago/retained-adapters/', MAPPED],
