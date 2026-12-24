@@ -10,8 +10,6 @@ import { cn } from '@/lib/utils';
 /** The server-rendered approval subject (ADR 0004 §3.3) — derived from the canonical request, never model text. */
 export type HttpRequestApprovalSubject = {
   readonly headline?: string;
-  /** The name a person gave the account being used; absent from requests made before it was recorded. */
-  readonly account?: string;
   readonly origin?: string;
   readonly path?: string;
   readonly query?: readonly (readonly [string, string])[];
@@ -49,10 +47,8 @@ type HttpRequestRendererProps = {
 
 /** The approval card: a person approves THIS exact request (its digest) once, from their own session. */
 export function AccountApprovalCard({ approval }: { readonly approval: NonNullable<HttpRequestToolOutput['approval']> }) {
-  const [state, setState] = useState<'idle' | 'sending' | 'approved' | 'failed' | 'closed'>('idle');
+  const [state, setState] = useState<'idle' | 'sending' | 'approved' | 'failed'>('idle');
   const [problem, setProblem] = useState('');
-  /** The approval was sent and no clear answer came back: the server may hold it. */
-  const [unconfirmed, setUnconfirmed] = useState(false);
   const { subject } = approval;
   const fail = (sentence: string) => {
     setProblem(sentence);
@@ -73,27 +69,11 @@ export function AccountApprovalCard({ approval }: { readonly approval: NonNullab
       await post('/api/agent-accounts/approvals', body);
       setState('approved');
     } catch (error) {
-      // 404: the server's one answer for an account that is gone and one this person may not use.
-      if (error instanceof ApiRequestError && error.status === 404) return fail('Not approved: you can’t use this account, or it no longer exists.');
       // Only a refusal (or a server with no account service) says for certain that nothing was recorded; a lost or broken answer does not.
-      if (error instanceof ApiRequestError && (error.message === 'not_configured' || (error.status >= 400 && error.status < 500))) return fail('Could not record the approval. Nothing was approved.');
-      setUnconfirmed(true);
-      fail('Could not confirm the approval. It may have been recorded; approving again does not add a second one.');
+      const refused = error instanceof ApiRequestError && (error.message === 'not_configured' || (error.status >= 400 && error.status < 500));
+      fail(refused ? 'Could not record the approval. Nothing was approved.' : 'Could not confirm the approval. It may have been recorded; approving again does not add a second one.');
     }
   };
-  if (state === 'closed') {
-    return (
-      <div className="flex items-center gap-2 rounded-lg border bg-card p-3 my-2 text-xs text-muted-foreground">
-        <div role="status" className="min-w-0 flex-1 space-y-1">
-          <div>{unconfirmed ? 'Closed. Your approval could not be confirmed; it may have been recorded.' : 'Closed without approving. Nothing was sent, and the agent has not been told.'}</div>
-          <div className={cn('truncate', subject.command !== undefined && 'font-mono')}>{subject.command ?? subject.headline}</div>
-        </div>
-        <Button size="sm" variant="ghost" onClick={() => setState('idle')}>
-          Show again
-        </Button>
-      </div>
-    );
-  }
   return (
     <div className="rounded-lg border border-amber-300/60 bg-amber-50/60 dark:bg-amber-950/20 p-3 my-2 space-y-2">
       <div className="flex items-center gap-2 text-sm font-medium">
@@ -101,7 +81,6 @@ export function AccountApprovalCard({ approval }: { readonly approval: NonNullab
         {subject.login?.saved === true ? 'Reuse your saved sign-in?' : subject.login !== undefined ? 'Approve this sign-in?' : subject.command !== undefined ? 'Approve this command?' : 'Approve this request?'}
       </div>
       {subject.headline && <div className="text-xs">{subject.headline}</div>}
-      {subject.account && <div className="text-xs break-words">Account: {subject.account}</div>}
       {subject.login !== undefined ? (
         <div className="text-xs font-mono break-all">
           {subject.login.username === null ? subject.login.site : `${subject.login.username}@${subject.login.site}`}
@@ -152,9 +131,6 @@ export function AccountApprovalCard({ approval }: { readonly approval: NonNullab
         <div className="flex items-center gap-2">
           <Button size="sm" onClick={approve} disabled={state === 'sending'}>
             Approve once
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setState('closed')} disabled={state === 'sending'}>
-            Close without approving
           </Button>
           {state === 'failed' && <span className="text-xs text-destructive">{problem}</span>}
         </div>

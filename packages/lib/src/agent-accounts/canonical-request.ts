@@ -243,8 +243,6 @@ export type CanonicalizeResult =
  */
 export type ApprovalSubject = {
   readonly headline: string;
-  /** The name a person gave the account being used. From the account's row, not the canonical request: a label, not covered by the digest. */
-  readonly account?: string;
   readonly origin: CanonicalOrigin;
   readonly operation: OperationRef;
   /** `canonical.path`, verbatim. */

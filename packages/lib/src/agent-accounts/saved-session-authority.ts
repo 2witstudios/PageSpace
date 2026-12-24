@@ -391,7 +391,7 @@ export function createSavedSessions(deps: SavedSessionDeps): SavedSessions {
       const savedSubject = (subject: ApprovalSubject): ApprovalSubject => {
         const site = siteOf(subject.origin);
         const username = login.loginName ?? null;
-        return { ...subject, account: login.name, headline: username === null ? `Use the saved sign-in to ${site}` : `Use the saved sign-in to ${site} as ${username}`, login: { site, username, saved: true } };
+        return { ...subject, headline: username === null ? `Use the saved sign-in to ${site}` : `Use the saved sign-in to ${site} as ${username}`, login: { site, username, saved: true } };
       };
       if (!verdict.ok) return verdict.reason === 'approval_required' ? { ...verdict, subject: savedSubject(verdict.subject), sessionAccountId: row.id } : verdict;
       const sealTo = await prepareSeal().catch(() => null);
