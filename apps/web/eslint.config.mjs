@@ -184,16 +184,11 @@ const eslintConfig = [
     // If it fires, do not silence it: a dep you are tempted to omit here is a stop button you
     // are about to break.
     files: [
-      "src/hooks/useChannelStreamSocket.ts",
-      "src/hooks/useAgentChannelMultiplayer.ts",
+      "src/imago/retained/hooks/useChannelStreamSocket.ts",
+      "src/imago/retained/hooks/useAgentChannelMultiplayer.ts",
       "src/hooks/useAppStateRecovery.ts",
-      "src/contexts/GlobalChatContext.tsx",
-      "src/components/layout/middle-content/page-views/dashboard/GlobalAssistantView.tsx",
-      "src/components/layout/middle-content/page-views/dashboard/useGlobalEffectiveStream.ts",
-      "src/components/layout/middle-content/page-views/ai-page/AiChatView.tsx",
-      "src/components/layout/right-sidebar/ai-assistant/SidebarChatTab.tsx",
-      "src/lib/ai/shared/hooks/useChatStop.ts",
-      "src/lib/ai/shared/hooks/useChatTransport.ts",
+      "src/imago/retained/contexts/GlobalChatContext.tsx",
+      "src/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab.tsx",
     ],
     rules: {
       "react-hooks/exhaustive-deps": "error",

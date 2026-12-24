@@ -86,7 +86,7 @@ import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { ensureTestDb } from '@/test/ensure-test-db';
-import { userMessageTurnRequest, regenerateTurnRequest } from '@/lib/ai/shared/chat-turn-request';
+import { userMessageTurnRequest, regenerateTurnRequest } from '@/imago/retained/lib/ai/shared/chat-turn-request';
 import { CHAT_MAX_BODY_BYTES } from '@/lib/ai/chat-pipeline/chat-body-limit';
 import { POST } from '@/app/api/ai/chat/route';
 

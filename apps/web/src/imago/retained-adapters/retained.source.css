@@ -1424,7 +1424,6 @@ body.keyboard-open {
 @source "../../lib/ai/shared/hooks/useChatErrorCause.ts";
 @source "../../lib/ai/shared/hooks/useConversationIdentity.ts";
 @source "../../lib/ai/shared/hooks/useImageAttachments.ts";
-@source "../../lib/ai/shared/hooks/useMCPTools.ts";
 @source "../../lib/ai/shared/hooks/useMessageActions.ts";
 @source "../../lib/ai/shared/hooks/useModelSettings.ts";
 @source "../../lib/ai/shared/hooks/useResumeBootstrap.ts";

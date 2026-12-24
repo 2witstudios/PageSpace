@@ -76,21 +76,11 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     DELETE: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('account-scoped revoke on the caller\u2019s own machine') },
     loadForOwner: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('only the machine owner answers a frozen request on it') },
   },
-  'apps/web/src/components/layout/left-sidebar/AgentsSidebar.tsx': {
-    DriveEnvRow: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('client display: shows the owner-only machine controls; routes re-check') },
-  },
   'apps/web/src/imago/retained/components/settings/EnvironmentEditor.tsx': {
     EnvironmentEditor: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('client display: shows the owner-only machine settings; routes re-check') },
     ownerDisplayName: { ownerCompares: 2, reason: LOCAL_MACHINE_OWNER('display: names the machine owner from the member list') },
   },
   'apps/web/src/imago/retained/components/settings/EnvironmentsManager.tsx': {
-    EnvironmentsManager: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('client display: marks the viewer\u2019s own machines') },
-  },
-  'apps/web/src/components/settings/EnvironmentEditor.tsx': {
-    EnvironmentEditor: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('client display: shows the owner-only machine settings; routes re-check') },
-    ownerDisplayName: { ownerCompares: 2, reason: LOCAL_MACHINE_OWNER('display: names the machine owner from the member list') },
-  },
-  'apps/web/src/components/settings/EnvironmentsManager.tsx': {
     EnvironmentsManager: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('client display: marks the viewer\u2019s own machines') },
   },
   'apps/web/src/app/api/internal/env-bridge/pty/open/route.ts': {
@@ -217,12 +207,6 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     },
   },
   // ── apps/web: client components (the API enforces) ──────────────────────
-  'apps/web/src/components/shared/PageWebhooksDialog.tsx': {
-    PageWebhooksDialogImpl: { ownerCompares: 2, reason: NOT_A_DRIVE('revealed.ownerId is the owner of a revealed webhook secret (client state)') },
-  },
-  'apps/web/src/hooks/usePermissions.ts': {
-    usePermissions: { ownerCompares: 1, reason: "client display flag (isOwner) for UI affordances; every write it gates is enforced by the API" },
-  },
   // ── apps/web: lib and services ───────────────────────────────────────────
   'apps/web/src/lib/agent-workspaces/agent-workspaces-runtime.ts': {
     mayHostOwnImago: { ownerCompares: 1, reason: NOT_A_DRIVE("only the workspace owner may attach their own built-in assistant across drives; actual target access is checked separately") },

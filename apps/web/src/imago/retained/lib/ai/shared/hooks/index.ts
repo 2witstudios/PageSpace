@@ -2,7 +2,6 @@
  * Shared AI hooks - used by both Agent engine and Global Assistant engine
  */
 
-export { useMCPTools } from '@/lib/ai/shared/hooks/useMCPTools';
 export { useConversations } from './useConversations';
 export { useConversationIdentity } from '@/lib/ai/shared/hooks/useConversationIdentity';
 export type { ConversationIdentityResolveResult } from '@/lib/ai/shared/hooks/useConversationIdentity';

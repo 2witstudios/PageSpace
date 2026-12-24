@@ -467,7 +467,7 @@ and below the OS ignores the declaration, and `@capacitor/push-notifications` re
 `requestPermissions()` as granted without asking.
 
 The runtime request and the token round trip live in the shared web layer, in
-`apps/web/src/hooks/usePushNotifications.ts` and `apps/web/src/components/PushNotificationManager.tsx`
+`apps/web/src/imago/lib/native/push/use-push-notifications.ts` and `apps/web/src/imago/lib/native/push/push-registration.tsx`
 — the same code iOS runs. What changed for Android is only the gate: the hook now asks
 `useCapacitor().capabilities.push` (the table in `apps/web/src/lib/capacitor-bridge.ts`) instead of
 comparing the platform to `'ios'`. On registration the FCM token POSTs to

@@ -133,10 +133,10 @@ scheme outright, and binding the exchange is a prerequisite for ever changing th
 Apple's CDN caches the AASA, so after any change: redeploy marketing, curl the live URL, then
 reinstall the app before testing on device.
 
-Push is driven from the web layer (`apps/web/src/hooks/usePushNotifications.ts`), device tokens
+Push is driven from the web layer (`apps/web/src/imago/lib/native/push/use-push-notifications.ts`), device tokens
 POST to `/api/notifications/push-tokens`, and the server sends via
 `packages/lib/src/notifications/push-notifications.ts` (ES256 JWT over HTTP/2 to APNs). The app
-icon badge is projected from the unread count (`useNativeBadgeSync.ts` + `deriveBadgeCount`).
+icon badge is projected from the unread count (`use-native-badge-sync.ts` + `deriveBadgeCount`).
 
 ### Server-side push requirements (production `pagespace-web`)
 

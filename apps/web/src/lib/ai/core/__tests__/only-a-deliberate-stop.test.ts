@@ -197,7 +197,7 @@ describe('only a deliberate stop should stop it', () => {
   });
 
   it('useStopStream routes to that path and nowhere else', () => {
-    const raw = readFileSync(join(WEB_SRC, 'hooks/useStopStream.ts'), 'utf8');
+    const raw = readFileSync(join(WEB_SRC, 'imago/retained/hooks/useStopStream.ts'), 'utf8');
     // Comment-stripped, because the file explains AT LENGTH what `rawStop` was and why it is
     // gone — and an explanation of a deleted mechanism is exactly what we want to keep.
     const source = raw
@@ -221,19 +221,14 @@ describe('only a deliberate stop should stop it', () => {
     ).toBe(false);
   });
 
-  it('the mode-switch stops in useDualModeChat and GlobalAssistantView stay deleted', () => {
-    const dualMode = readFileSync(join(WEB_SRC, 'hooks/useDualModeChat.ts'), 'utf8');
-    const globalView = readFileSync(
-      join(WEB_SRC, 'components/layout/middle-content/page-views/dashboard/GlobalAssistantView.tsx'),
-      'utf8',
-    );
+  it('the mode-switch stop in useDualModeChat stays deleted', () => {
+    const dualMode = readFileSync(join(WEB_SRC, 'imago/retained/hooks/useDualModeChat.ts'), 'utf8');
 
     // Asserted on the STRUCTURE, not on a string: what must not come back is an effect that
-    // reacts to `selectedAgent` by stopping something. Both files discuss these deletions at
+    // reacts to `selectedAgent` by stopping something. The file discusses the deletion at
     // length in prose, which is why the scans above skip comment lines.
     for (const [label, source] of [
       ['useDualModeChat.ts', dualMode],
-      ['GlobalAssistantView.tsx', globalView],
     ] as const) {
       const executable = source
         .split('\n')

@@ -63,35 +63,11 @@ export interface SingleActivity {
 
 export type ActivityDisplayItem = ActivityGroup | SingleActivity;
 
-export interface Drive {
-  id: string;
-  name: string;
-  slug: string;
-}
-
-export interface Actor {
-  id: string;
-  name: string | null;
-  email: string;
-  image: string | null;
-  /** Null for an erased actor (no user row). */
-  accountType?: string | null;
-}
-
 export interface Pagination {
   total: number;
   limit: number;
   offset: number;
   hasMore: boolean;
-}
-
-export interface ActivityFilters {
-  startDate?: Date;
-  endDate?: Date;
-  actorId?: string;
-  operation?: string;
-  resourceType?: string;
-  driveId?: string;
 }
 
 export interface OperationConfig {
