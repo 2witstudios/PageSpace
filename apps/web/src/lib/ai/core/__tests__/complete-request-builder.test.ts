@@ -29,7 +29,7 @@ describe('buildCompleteRequest — showing what is actually sent', () => {
     // reading it would not have seen the exploration rules at all.
     const system = dashboard();
 
-    expect(system).toContain('You are the Global Assistant for PageSpace');
+    expect(system).toContain('You are Imago, the assistant for PageSpace');
     expect(system).toContain('SMART EXPLORATION RULES:');
     expect(system).toContain('CONVERSATION TYPE: GLOBAL');
   });
@@ -109,7 +109,7 @@ describe('buildCompleteRequest — showing what is actually sent', () => {
       },
     }).request.system;
 
-    expect(page).not.toContain('You are the Global Assistant for PageSpace');
+    expect(page).not.toContain('You are Imago, the assistant for PageSpace');
     expect(page).toContain('# PAGESPACE AI');
   });
 

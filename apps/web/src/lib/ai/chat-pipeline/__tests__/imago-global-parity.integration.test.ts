@@ -114,7 +114,7 @@ import { POST as postPageChat } from '@/app/api/ai/chat/route';
 import { POST as postGlobalMessage } from '@/app/api/ai/global/[id]/messages/route';
 
 const MARK = `parity${createId().slice(0, 10)}`;
-const GLOBAL_PERSONA = 'You are the Global Assistant for PageSpace - accessible from both the dashboard and sidebar.';
+const GLOBAL_PERSONA = 'You are Imago, the assistant for PageSpace - accessible from both the dashboard and sidebar.';
 const seededUserIds: string[] = [];
 const seededProviderIds: string[] = [];
 

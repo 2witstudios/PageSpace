@@ -366,7 +366,7 @@ describe('buildVoiceSystemContext — which assistant it assembles', () => {
     const prompt = await promptOf(d, { userId: 'u1' });
 
     expect(prompt).toContain('# THIS IS A VOICE CALL');
-    expect(prompt.indexOf('You are the Global Assistant')).toBeLessThan(
+    expect(prompt.indexOf('You are Imago, the assistant')).toBeLessThan(
       prompt.indexOf('# THIS IS A VOICE CALL'),
     );
   });
@@ -400,7 +400,7 @@ describe('buildVoiceSystemContext — which assistant it assembles', () => {
 
     const prompt = await promptOf(d, { userId: 'u1' });
 
-    expect(prompt).toContain('You are the Global Assistant for PageSpace');
+    expect(prompt).toContain('You are Imago, the assistant for PageSpace');
   });
 
   it('should NOT scan the deployment for agents before the caller can be heard', async () => {
