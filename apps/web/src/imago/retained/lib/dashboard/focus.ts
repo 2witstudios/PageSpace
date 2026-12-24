@@ -1,8 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
-import { useParams, usePathname, useRouter, useSearchParams } from '@/imago/retained-adapters/navigation';
-import { isValidId } from '@pagespace/lib/validators/id-validators';
+import { useParams } from '@/imago/retained-adapters/navigation';
 
 /**
  * The drive focus of a dashboard route.
@@ -87,42 +85,6 @@ export function focusSectionHref(focus: Focus, section: FocusSection | null): st
  */
 export function focusDestinationHref(pathname: string | null | undefined, focus: Focus): string {
   return focusSectionHref(focus, sectionForPathname(pathname));
-}
-
-/** Drive ids are cuid2; anything else is not a drive and must not become a path. */
-export function isDriveIdShape(value: string): boolean {
-  return isValidId(value);
-}
-
-/**
- * Where a pre-focus bookmark `/dashboard/<section>?driveId=…` now lives:
- * the same section under that drive, with every other query parameter
- * carried across. Null when the URL carries no usable drive id.
- */
-export function legacyFocusHref(pathname: string | null | undefined, searchParams: URLSearchParams): string | null {
-  const driveId = searchParams.get('driveId');
-  if (!driveId || !isDriveIdShape(driveId)) return null;
-  const rest = new URLSearchParams(searchParams);
-  rest.delete('driveId');
-  const query = rest.toString();
-  const href = focusSectionHref(driveFocus(driveId), sectionForPathname(pathname));
-  return query ? `${href}?${query}` : href;
-}
-
-/**
- * Sends a pre-focus `?driveId=` bookmark to its drive route. Returns the
- * destination while the redirect is pending, so a page can render nothing
- * (and fetch nothing) on its way out; null when there is nothing to do.
- */
-export function useLegacyFocusRedirect(enabled = true): string | null {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const href = enabled ? legacyFocusHref(pathname, searchParams) : null;
-  useEffect(() => {
-    if (href) router.replace(href);
-  }, [href, router]);
-  return href;
 }
 
 /**

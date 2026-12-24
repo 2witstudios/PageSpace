@@ -1220,7 +1220,6 @@ body.keyboard-open {
 @source "../../components/ai/shared/wakeups/useWakeups.ts";
 @source "../../components/ai/ui/tool.tsx";
 @source "../../components/ai/voice/realtime/VoiceCallBar.tsx";
-@source "../../components/ai/voice/realtime/VoiceCallBarForConversation.tsx";
 @source "../../components/auth/OrgContentWithheldNotice.tsx";
 @source "../../components/auth/auth-v3-styles.ts";
 @source "../../components/auth/passkeyExternal.ts";
@@ -1426,7 +1425,6 @@ body.keyboard-open {
 @source "../../lib/ai/shared/hooks/useImageAttachments.ts";
 @source "../../lib/ai/shared/hooks/useMessageActions.ts";
 @source "../../lib/ai/shared/hooks/useModelSettings.ts";
-@source "../../lib/ai/shared/hooks/useResumeBootstrap.ts";
 @source "../../lib/ai/shared/hooks/useSendHandoff.ts";
 @source "../../lib/ai/shared/hooks/useStreamingRegistration.ts";
 @source "../../lib/ai/shared/parseLegacyErrorMessage.ts";
@@ -1496,7 +1494,6 @@ body.keyboard-open {
 @source "../../lib/commands/command-gating.ts";
 @source "../../lib/commands/command-list-core.ts";
 @source "../../lib/commands/command-picker-core.ts";
-@source "../../lib/commands/command-scope.ts";
 @source "../../lib/commands/picker-keyboard.ts";
 @source "../../lib/consent/cookie-utils.ts";
 @source "../../lib/deployment-mode.ts";

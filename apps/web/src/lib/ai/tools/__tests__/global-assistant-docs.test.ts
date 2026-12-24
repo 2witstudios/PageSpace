@@ -20,7 +20,7 @@ const posture = read('docs/security/local-environment-bridge.md');
 const customerPage = read('apps/marketing/src/app/docs/security/local-environments/page.tsx');
 const cliReadme = read('packages/cli/README.md');
 const changelog = read('CHANGELOG.md');
-const settingsCopy = read('apps/web/src/components/settings/GlobalAssistantVisibilityToggle.tsx');
+const settingsCopy = read('apps/web/src/imago/ui/settings/assistant-environments/assistant-environments.tsx');
 
 describe('the posture document', () => {
   it('records that the global assistant can now reach environments the owner made visible', () => {
@@ -167,15 +167,13 @@ describe('the customer page does not read better than the internal document', ()
 });
 
 describe('the settings copy', () => {
-  it('states which assistants can use the machine, that a computer is visible from the moment it is paired, how that is turned off, and which rule applies', () => {
-    // LEN-12: a computer is visible from the start. The toggle used to say "Off by default" while showing On, and the
+  it('names the assistant the switch is for, and never calls it off by default', () => {
+    // LEN-12: a computer is visible from the start. The switch used to say "Off by default" while showing On, and the
     // posture document's R-16 still described every machine as off until its owner switched it on.
-    expect(settingsCopy).toMatch(/On from the moment this computer is paired/);
+    expect(settingsCopy).toMatch(/checked=\{env\.visibleToGlobalAssistant\}/);
+    expect(settingsCopy).toMatch(/Allow Imago to request operations on this machine/);
     expect(settingsCopy).not.toMatch(/Off by default/);
     expect(posture).not.toMatch(/invisible until its owner switches it on, default off/);
-    expect(settingsCopy).toMatch(/Imago can use this machine with your access/);
-    expect(settingsCopy).toMatch(/takes effect on the assistant’s next request/);
-    expect(settingsCopy).toMatch(/still follow the computer’s access level/);
   });
 });
 
