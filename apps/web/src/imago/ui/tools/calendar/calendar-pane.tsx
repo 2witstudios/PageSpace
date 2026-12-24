@@ -12,9 +12,10 @@ import { renderIcon } from '../../components/icon/icon.render';
 import { renderToolPane, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
 import { calendarEventTypes } from './calendar-event-types';
 import { fetchCalendarJson } from './calendar-fetch';
-import { formatCalendarDate } from './calendar-state';
+import { formatCalendarDate, type CalendarPatch } from './calendar-state';
 import { MiniMonth } from './mini-month';
 import { useCalendarState } from './use-calendar-state';
+import { dispatch, transactions } from '../../store/transactions';
 import { userCalendars, type UserCalendar } from '../user-calendar/user-calendars';
 
 export type GoogleCalendarStatus = {
@@ -75,6 +76,11 @@ function FilterRow({ label, dotClass, on, onToggle, trailing }: {
  */
 export function CalendarPane({ driveId, scope: scopeSwitch = null, allDrives = false, ...chrome }: ToolPaneProps & { readonly allDrives?: boolean }): ReactNode {
   const { state, update } = useCalendarState(driveId, allDrives);
+  // On the calendar's own screen a pick changes only the query, so it folds a floating Imago itself.
+  const pick = (patch: CalendarPatch) => {
+    dispatch(transactions.foldImago, undefined);
+    update(patch);
+  };
   const drives = useDriveStore((store) => store.drives);
   const drive = drives.find((entry) => entry.id === driveId);
   const calendars: readonly UserCalendar[] = allDrives
@@ -95,7 +101,7 @@ export function CalendarPane({ driveId, scope: scopeSwitch = null, allDrives = f
     <button
       type="button"
       className="flex h-ask-pill cursor-pointer items-center gap-1 rounded-round border-0 bg-spine px-3 text-sm font-medium text-spine-on no-underline hover:no-underline"
-      onClick={() => update({ compose: '1' })}
+      onClick={() => pick({ compose: '1' })}
     >
       {renderIcon({ name: 'plus', size: 12 })}
       Event
@@ -126,7 +132,7 @@ export function CalendarPane({ driveId, scope: scopeSwitch = null, allDrives = f
     scope: scopeSwitch,
     children: (
       <>
-        <MiniMonth date={state.date} onSelect={(date) => update({ date: formatCalendarDate(date) })} />
+        <MiniMonth date={state.date} onSelect={(date) => pick({ date: formatCalendarDate(date) })} />
         {/* Show/Hide all sits beside the heading, not in it, so the heading reads "CALENDARS" alone. */}
         <div className={groupHeadRowClass}>
           <h3 className={groupHeadingClass}>CALENDARS</h3>

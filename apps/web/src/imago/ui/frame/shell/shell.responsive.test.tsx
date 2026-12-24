@@ -199,7 +199,8 @@ vi.mock('@/imago/ui/frame/tool-pane/tool-pane', async () => {
   return {
   ToolPane: ({ tool, driveId, variant, leading, trailing }: { tool: string; driveId: string; variant?: string; leading?: ReactNode; trailing?: ReactNode }) =>
     h('div', { 'data-tool-pane': `${tool}:${driveId}`, 'data-variant': variant }, leading, trailing,
-      tool === 'agents' ? ['s1', 's2'].map((id) => h(Link, { key: id, href: `/${driveId}/agents?workspace=${id}`, 'aria-label': id })) : null),
+      tool === 'agents' ? ['s1', 's2'].map((id) => h(Link, { key: id, href: `/${driveId}/agents?workspace=${id}`, 'aria-label': id })) : null,
+      tool === 'workflows' ? ['w1', 'w2'].map((id) => h(Link, { key: id, href: `/${driveId}/workflows/view?id=${id}`, 'aria-label': id })) : null),
   };
 });
 
@@ -393,6 +394,34 @@ describe.each([['narrow', 694], ['overlay', 1100]])('opening something where Ima
       actual: [first, asked, imago(), navigation.search],
       expected: ['collapsed', 'overlay', 'collapsed', 'workspace=s2'],
     });
+  });
+
+  test('a list row that changes only the query uncovers it; a query changed elsewhere does not', () => {
+    setWidth(width);
+    const at = (address: string) => {
+      window.history.replaceState(null, '', address);
+      navigation.search = address.split('?')[1] ?? '';
+      render('/drive-1/workflows/view');
+    };
+    at('/drive-1/workflows/view?id=w1');
+    if (imago() !== 'overlay') askImago();
+    at('/drive-1/workflows/view?id=w1&tab=runs');
+    const redirected = imago();
+    press('w2');
+    window.history.replaceState(null, '', '/');
+    assert({
+      given: 'Imago open over a workflow, its query replaced, then another workflow clicked in the list',
+      should: 'stay open through the replace and fold on the click',
+      actual: [redirected, imago(), navigation.search],
+      expected: ['overlay', 'collapsed', 'id=w2'],
+    });
+  });
+
+  test('a pick made while Imago is docked leaves no fold for later', () => {
+    setWidth(1440);
+    render('/drive-1/messages/channel-1');
+    act(() => dispatch(transactions.foldImago, undefined));
+    assert({ given: 'a list pick in a wide window', should: 'keep Imago docked and forget the fold', actual: [imago(), getUiState().resources.imagoFolded], expected: ['docked', false] });
   });
 
   test('widening docks Imago again, unless the viewer collapsed it', () => {

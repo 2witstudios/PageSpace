@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { renderToolPane, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
 import { uncoverStage } from '@/imago/retained-adapters/open-in-imago-chat';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
@@ -10,6 +10,7 @@ import { ALL_DRIVES } from '@/imago/retained/lib/dashboard/focus';
 import { parseAgentSelection } from '@/lib/agents/agent-selection';
 import { useSearchParams } from '@/imago/routing/navigation';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
+import { dispatch, transactions } from '../../store/transactions';
 
 /**
  * The Console's pane (C-Drive-Agents): classic's Agents sidebar reused as it is. The drive's
@@ -31,6 +32,9 @@ export function ConsolePane({ driveId, scope: scopeSwitch = null, allDrives = fa
     useAgentSurfaceStore.setState({ driveId: scope, consolePath: `/${encodeURIComponent(driveId)}/agents` });
     return () => useAgentSurfaceStore.setState({ consolePath: null });
   }, [scope, driveId]);
+  // Whether the click being handled selected a session. The store also changes from the address and
+  // the pane grid, so only a selection made within a click here folds Imago off the session.
+  const picked = useRef(false);
   // Every row here selects through the agent surface store, the same session included (a page
   // or shell row reselects it), and changes only the query. Each selection closes the phone
   // drawer, as a navigation does, so the pane it opened is not left covered; re-picking the open
@@ -40,6 +44,7 @@ export function ConsolePane({ driveId, scope: scopeSwitch = null, allDrives = fa
       useAgentSurfaceStore.subscribe((state, previous) => {
         if (state.driveId !== previous.driveId || state.consolePath !== previous.consolePath) return;
         uncoverStage();
+        picked.current = state.selectedSessionId !== null;
       }),
     [],
   );
@@ -50,9 +55,15 @@ export function ConsolePane({ driveId, scope: scopeSwitch = null, allDrives = fa
     scope: scopeSwitch,
     children: (
       <RetainedSurface className="bg-transparent">
-        <AgentsSidebar focus={allDrives ? ALL_DRIVES : undefined} />
-        {/* Keyed by scope: a cursor names a position in one scope's ordering. */}
-        {sessionOpen ? null : <AgentsPastConversationsList key={scope ?? 'all'} driveId={scope ?? undefined} />}
+        <div
+          className="contents"
+          onClickCapture={() => { picked.current = false; }}
+          onClick={() => { if (picked.current) dispatch(transactions.foldImago, undefined); }}
+        >
+          <AgentsSidebar focus={allDrives ? ALL_DRIVES : undefined} />
+          {/* Keyed by scope: a cursor names a position in one scope's ordering. */}
+          {sessionOpen ? null : <AgentsPastConversationsList key={scope ?? 'all'} driveId={scope ?? undefined} />}
+        </div>
       </RetainedSurface>
     ),
   });

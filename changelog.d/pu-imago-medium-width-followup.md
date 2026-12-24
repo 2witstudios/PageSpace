@@ -1,0 +1,1 @@
+- **Sidebar picks aren't left under Imago.** Below 1280px, picking a date in the calendar's sidebar, an activity filter or a workflow now folds Imago to its Ask button, as opening a channel does. So does clicking the Console session that is already open.
