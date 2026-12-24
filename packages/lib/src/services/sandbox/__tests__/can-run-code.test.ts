@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { canRunCode, type CanRunCodeDeps } from '../can-run-code';
 import type { DrivePermissionLevel } from '../../../permissions/permissions';
 import type { PermissionLevel } from '../../../permissions/permissions';
@@ -403,6 +403,8 @@ describe('canRunCode', () => {
 });
 
 describe("the Free plan's one machine: the payer's Home env", () => {
+  beforeEach(() => vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
   const HOME = { envId: 'env-home', driveId: 'home-drive' };
   const isHomeEnv = vi.fn(async (ref: { envId: string; driveId: string }) => ref.envId === HOME.envId && ref.driveId === HOME.driveId);
   const run = (where: { envId?: string | null; driveId?: string }, overrides: Partial<CanRunCodeDeps> = {}) => canRunCode({
@@ -428,14 +430,12 @@ describe("the Free plan's one machine: the payer's Home env", () => {
     expect(await run(HOME, { getUserDrivePermissions: async () => null })).toEqual({ ok: false, reason: 'no_drive_access' });
   });
 
-  it('given the operator switch off, should deny Free in Home and leave Pro running', async () => {
-    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'false');
-    try {
-      expect(await run(HOME)).toEqual({ ok: false, reason: 'tier_ineligible' });
-      expect(await run(HOME, { getUserSubscriptionTier: async () => 'pro' })).toEqual({ ok: true });
-    } finally {
-      vi.unstubAllEnvs();
-    }
+  it.each([undefined, 'false'])('given the operator switch %j, should deny Free in Home without reading the env, and leave Pro running', async (value) => {
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', value);
+    isHomeEnv.mockClear();
+    expect(await run(HOME)).toEqual({ ok: false, reason: 'tier_ineligible' });
+    expect(isHomeEnv).not.toHaveBeenCalled();
+    expect(await run(HOME, { getUserSubscriptionTier: async () => 'pro' })).toEqual({ ok: true });
   });
 
   describe('starting or waking the machine', () => {

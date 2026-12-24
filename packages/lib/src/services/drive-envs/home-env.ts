@@ -11,7 +11,7 @@
  * the row answers: nobody asserts "this is Home".
  */
 
-import { isSandboxAvailable } from '../../billing/sandbox-eligibility';
+import { isFreeHomeComputeEnabled, isSandboxAvailable } from '../../billing/sandbox-eligibility';
 import type { SubscriptionTier } from '../../billing/subscription-tiers';
 
 export interface HomeEnvRef {
@@ -48,13 +48,13 @@ export async function isHomeEnvOfDrive({ envId, driveId }: HomeEnvRef): Promise<
 
 /**
  * The Home env id a run's context carries when the payer's plan covers only that
- * machine; undefined when the plan covers every machine (no read is made) or
- * when the run is not in Home.
+ * machine; undefined when the plan covers every machine or Free does not include
+ * Home here (no read is made either way), or when the run is not in Home.
  */
 export async function resolveHomeEnvId(
   run: { tier: SubscriptionTier; envId: string | null | undefined; driveId: string | null | undefined },
   isHomeEnv: (ref: HomeEnvRef) => Promise<boolean> = isHomeEnvOfDrive,
 ): Promise<string | undefined> {
-  if (isSandboxAvailable(run.tier) || !run.envId || !run.driveId) return undefined;
+  if (!isFreeHomeComputeEnabled() || isSandboxAvailable(run.tier) || !run.envId || !run.driveId) return undefined;
   return (await isHomeEnv({ envId: run.envId, driveId: run.driveId })) ? run.envId : undefined;
 }

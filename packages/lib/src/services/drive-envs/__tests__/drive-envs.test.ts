@@ -665,9 +665,21 @@ describe('rebuildDriveEnv', () => {
       },
       now: () => NOW,
       admitOrgActive: async () => ({ allowed: true }),
+      authorizeStart: async () => ({ ok: true }),
       ...over,
     };
   }
+
+  it.each(['no_credits', 'tier_ineligible'])('given a new machine that would be refused (%s), should leave the old machine and its files alone', async (reason) => {
+    const row = makeEnvRecord({ sandboxId: SANDBOX_ID, spriteInstanceId: 'inst-1' });
+    const store = makeDriveEnvStore([row]);
+    const host = makeSpriteHost({ seed: { [SANDBOX_ID]: { instanceId: 'inst-1' } } });
+    const deps = makeRebuildDeps(store, host, { authorizeStart: async () => ({ ok: false, reason }) });
+    expect(await rebuildDriveEnv({ envId: ENV_ID, deps })).toEqual({ ok: false, reason: 'start_refused', detail: reason });
+    expect(host.calls.kill).toEqual([]);
+    expect(host.calls.provision).toEqual([]);
+    expect(store.rows.get(ENV_ID)).toEqual(row);
+  });
 
   it('SEAT-9 (partial) review #2761: a LAPSED org\'s env is not rebuilt — refused org_lapsed BEFORE any teardown or provision', async () => {
     const store = makeDriveEnvStore([makeEnvRecord()]);

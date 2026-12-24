@@ -31,7 +31,7 @@ import {
   type CanRunCodeResult,
 } from './can-run-code';
 import { checkCodeExecutionQuota, type CodeExecutionQuotaDecision } from './quota';
-import { SANDBOX_NO_CREDITS_MESSAGE, SANDBOX_TIER_INELIGIBLE_MESSAGE } from '../../billing/sandbox-eligibility';
+import { SANDBOX_NO_CREDITS_MESSAGE, sandboxTierIneligibleMessage } from '../../billing/sandbox-eligibility';
 import { ORG_LAPSED_MESSAGE } from '../../organizations/status-core';
 import type { AccessActor } from '../../permissions/access-actor';
 
@@ -55,7 +55,7 @@ export type SandboxToolGateResult =
 /** Safe, model-facing messages. Mirrors the runner's denial copy for consistency. */
 const DENIAL_MESSAGES: Record<SandboxToolGateDenialReason, string> = {
   kill_switch_off: 'Code execution is disabled.',
-  tier_ineligible: SANDBOX_TIER_INELIGIBLE_MESSAGE,
+  get tier_ineligible() { return sandboxTierIneligibleMessage('Running code requires a Pro plan or above.'); },
   no_credits: SANDBOX_NO_CREDITS_MESSAGE,
   org_lapsed: ORG_LAPSED_MESSAGE,
   no_drive_access: 'You do not have access to run code in this drive.',

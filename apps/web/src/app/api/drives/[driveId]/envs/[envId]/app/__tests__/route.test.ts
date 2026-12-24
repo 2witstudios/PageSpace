@@ -9,7 +9,7 @@
  * source PageSpace cannot build never pays for a snapshot/tar/upload round
  * trip.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 
 vi.mock('@pagespace/lib/organizations/policy-reader', () => ({ getDrivePolicies: vi.fn() }));
 vi.mock('@pagespace/lib/billing/compute-gate', () => ({ admitDriveComputeCreator: vi.fn(), admitDriveOrgActive: vi.fn() }));
@@ -349,6 +349,8 @@ describe('GET /app — whether this viewer may un-park a parked app', () => {
 });
 
 describe('POST /app on the Free plan', () => {
+  beforeEach(() => vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
   it('refuses a first publish before any build work, because an app is a second machine', async () => {
     vi.mocked(resolveDriveEnvPayer).mockResolvedValue({ payerId: USER_ID, tier: 'free' });
     const response = await POST(postReq(), envParams);

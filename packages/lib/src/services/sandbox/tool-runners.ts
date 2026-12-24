@@ -25,7 +25,7 @@
  */
 
 import { envInt, type EnvSource } from '../../billing/env-parse';
-import { SANDBOX_NO_CREDITS_MESSAGE, SANDBOX_TIER_INELIGIBLE_MESSAGE } from '../../billing/sandbox-eligibility';
+import { SANDBOX_NO_CREDITS_MESSAGE, sandboxTierIneligibleMessage } from '../../billing/sandbox-eligibility';
 import type { SubscriptionTier } from '../subscription-utils';
 import type { CodeExecutionSlotRequest } from './quota';
 import type { SessionEnvironment } from './environment-directory';
@@ -690,7 +690,7 @@ export type EditFileToolResult =
 
 export const DENIAL_MESSAGES: Record<SandboxToolDenialReason, string> = {
   kill_switch_off: 'Code execution is disabled.',
-  tier_ineligible: SANDBOX_TIER_INELIGIBLE_MESSAGE,
+  get tier_ineligible() { return sandboxTierIneligibleMessage('Running code requires a Pro plan or above.'); },
   no_credits: SANDBOX_NO_CREDITS_MESSAGE,
   org_wallet_unavailable: ORG_COMPUTE_REFUSAL_MESSAGES.org_wallet_unavailable,
   org_wallet_paused: ORG_COMPUTE_REFUSAL_MESSAGES.org_wallet_paused,

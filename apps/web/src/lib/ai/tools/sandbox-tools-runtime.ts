@@ -56,7 +56,7 @@ import { gateSandboxToolCall } from '@pagespace/lib/services/sandbox/tool-gate';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
-import { computeTierForDrive, isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
+import { computeTierForDrive, isFreeHomeComputeEnabled, isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
 import { isHomeEnvOfDrive, resolveHomeEnvId, type HomeEnvRef } from '@pagespace/lib/services/drive-envs/home-env';
 import { createSandboxTools, type ListReachableEnvironments, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from './sandbox-tools';
 import { conversationMayReachPersistentEnvironments, ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
@@ -818,7 +818,7 @@ export const productionResolveEnvironmentTarget: ResolveEnvironmentTarget = asyn
     const target = { ...ownSandboxTarget(ctx), ...(usesDefault && { preferredEnvironmentId: null }) };
     // A Free payer has one machine, Home, and this conversation's session does not exist yet: it will be
     // placed there (`resolveOrProvisionSession`), so the gate is asked about that env and not about none.
-    if (usesDefault && !isSandboxAvailable(ctx.tier)) {
+    if (usesDefault && isFreeHomeComputeEnabled() && !isSandboxAvailable(ctx.tier)) {
       const home = await ensureHomeEnvForOwner(actor.userId);
       if (home.ok) {
         return {

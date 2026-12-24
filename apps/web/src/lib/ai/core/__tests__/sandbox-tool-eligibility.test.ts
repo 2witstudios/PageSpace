@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ============================================================================
 // Exposure eligibility delegates to the CENTRALIZED actor-aware capability
@@ -100,8 +100,10 @@ describe('resolveSandboxToolEligibilityForConversation', () => {
 });
 
 describe("a free payer's Home env", () => {
+  afterEach(() => vi.unstubAllEnvs());
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
     mockIsCodeExecutionEnabled.mockReturnValue(true);
     // The plan covers a run only when the session's env is named, i.e. when it is Home.
     mockCanRunCodeForSession.mockImplementation(async ({ envId }: { envId?: string | null }) => envId === 'env-home');
@@ -131,13 +133,9 @@ describe("a free payer's Home env", () => {
     expect(await resolveSandboxToolEligibilityForConversation('conv-3', 'global', ACTOR)).toBe(false);
   });
 
-  it('given the operator switch off, an unbound assistant is offered no compute tools', async () => {
+  it.each([undefined, 'false'])('given the operator switch %j, an unbound assistant is offered no compute tools', async (value) => {
     mockFindSessionForConversation.mockResolvedValue(null);
-    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'false');
-    try {
-      expect(await resolveSandboxToolEligibilityForConversation('conv-3', 'global', ACTOR)).toBe(false);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', value);
+    expect(await resolveSandboxToolEligibilityForConversation('conv-3', 'global', ACTOR)).toBe(false);
   });
 });

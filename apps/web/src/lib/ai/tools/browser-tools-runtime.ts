@@ -46,6 +46,7 @@ import type { ConversationId } from '@pagespace/lib/agent-accounts/grant';
 import { createBrowserMeter, type BrowserBilling } from './browser-metering-adapter';
 import { browserSessionFor } from './browser-session-for';
 import { registerLiveBrowserSignOut } from '@/lib/agent-accounts/live-browser-sign-out';
+import { isFreeHomeComputeEnabled } from '@pagespace/lib/billing/sandbox-eligibility';
 import type { SandboxGate } from './sandbox-tools';
 import { productionSandboxGate, resolveSandboxActorContext } from './sandbox-tools-runtime';
 
@@ -174,7 +175,7 @@ const login: LoginBrowser = async ({ ctx, context, accountId, origin, usePasswor
  */
 export const productionBrowserGate: SandboxGate = async (ctx, actor) => {
   const decision = await productionSandboxGate({ ...ctx, homeEnvId: undefined }, actor);
-  return !decision.ok && decision.reason === 'tier_ineligible'
+  return isFreeHomeComputeEnabled() && !decision.ok && decision.reason === 'tier_ineligible'
     ? { ...decision, error: 'The browser requires a Pro plan or above.' }
     : decision;
 };

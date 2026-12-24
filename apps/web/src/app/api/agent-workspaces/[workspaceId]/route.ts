@@ -71,7 +71,7 @@ import {
 } from '@pagespace/lib/agent-workspaces/session-contract';
 import { decideAgentSessionRenameAccess } from '@pagespace/lib/agent-workspaces/decide-workspace-access';
 import { canRunCodeForSession } from '@pagespace/lib/services/agent-workspaces/agent-workspace-tenant';
-import { SANDBOX_NO_CREDITS_MESSAGE, SANDBOX_TIER_INELIGIBLE_MESSAGE } from '@pagespace/lib/billing/sandbox-eligibility';
+import { SANDBOX_NO_CREDITS_MESSAGE, sandboxTierIneligibleMessage } from '@pagespace/lib/billing/sandbox-eligibility';
 import { ORG_LAPSED_MESSAGE } from '@pagespace/lib/organizations/status-core';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 
@@ -106,7 +106,7 @@ function provisioningDenied(request: Request, userId: string, workspaceId: strin
   if (detail === 'no_credits') return NextResponse.json({ error: SANDBOX_NO_CREDITS_MESSAGE, code: 'no_credits' }, { status: 402 });
   const error =
     detail === 'tier_ineligible'
-      ? SANDBOX_TIER_INELIGIBLE_MESSAGE
+      ? sandboxTierIneligibleMessage('Running the agent sandbox requires a Pro plan or above')
       : 'You do not have access to this session';
   return NextResponse.json({ error }, { status: 403 });
 }

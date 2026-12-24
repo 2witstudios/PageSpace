@@ -25,7 +25,7 @@
  * has its own suite.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 
 // Typed FROM the real export rather than hand-shaped: `authorize` below narrows
 // on this result, so a change to what `canRunCode` answers should break this
@@ -142,6 +142,7 @@ describe('buildEnvProvisionDeps', () => {
       actor: expect.objectContaining({ userId: REQUESTER_ID }),
       driveId: DRIVE_ID,
       envId: ENV_ID,
+      startsMachine: true,
       ownerId: DRIVE_OWNER_ID,
       requestOrigin: 'user',
     });
@@ -513,6 +514,8 @@ describe('ensureDriveEnvSandbox', () => {
 });
 
 describe('the Free plan includes the Home env', () => {
+  beforeEach(() => vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
   const build = (isHome: boolean) => buildEnvProvisionDeps({
     row: { ...envRow, isHome },
     payer: { payerId: DRIVE_OWNER_ID, tier: 'free' },
@@ -524,6 +527,8 @@ describe('the Free plan includes the Home env', () => {
   it('provisions Home for a free payer and no other env', async () => {
     expect(await build(true).checkQuota({ alreadyProvisioned: false })).toEqual({ allowed: true });
     expect(await build(false).checkQuota({ alreadyProvisioned: false })).toMatchObject({ allowed: false });
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', undefined);
+    expect(await build(true).checkQuota({ alreadyProvisioned: false })).toMatchObject({ allowed: false, reason: 'tier_ineligible' });
   });
 
   it('names the env to canRunCode, which decides Home off its row', async () => {

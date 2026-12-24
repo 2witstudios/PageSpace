@@ -25,7 +25,7 @@
  * still eligible, billed to the drive's owner, matching how billing/quota
  * already resolve tier.
  *
- * One machine is included on Free: the payer's own Home env. A caller names the
+ * Free includes one machine, once the operator turns it on: the payer's own Home env. A caller names the
  * env the run is in (`envId`) and this gate reads its row to decide whether it is
  * Home; the caller's word is never enough, and an unnamed env is refused.
  *
@@ -41,7 +41,7 @@
 
 import type { DrivePermissionLevel, PermissionLevel } from '../../permissions/permissions';
 import type { HomeEnvRef } from '../drive-envs/home-env';
-import { resolveSandboxPayerTier, isSandboxAvailable } from '../../billing/sandbox-eligibility';
+import { isFreeHomeComputeEnabled, resolveSandboxPayerTier, isSandboxAvailable } from '../../billing/sandbox-eligibility';
 import type { SubscriptionTier } from '../../billing/subscription-tiers';
 import type { LookupDriveBillingFacts } from '../../billing/sandbox-payer';
 import type { OrgPolicies } from '../../organizations/policies-core';
@@ -105,8 +105,7 @@ export interface CanRunCodeInput {
    *  grants incorrectly). */
   ownerId?: string;
   /**
-   * This call may start or wake the machine, before any metered window holds credits for it. A
-   * Free payer must then have credits. Leave it off to reach files on a machine: someone with
+   * This call may start or wake the machine. A Free payer must then have credits. Leave it off to reach files on a machine: someone with
    * no credits can still open and delete what is theirs.
    */
   startsMachine?: boolean;
@@ -234,6 +233,7 @@ async function authorizeSandboxTierEligibility(
   // WAL-9: an org drive's session runs on the org's tier and bills the org pool; whether the
   // pool can pay is the charge site's hold, not eligibility.
   if (isSandboxAvailable(payerTier)) return { ok: true };
+  if (!isFreeHomeComputeEnabled()) return deny('tier_ineligible');
   const homeEnv = Boolean(envId && driveId && deps.isHomeEnv && (await deps.isHomeEnv({ envId, driveId })));
   if (!homeEnv || !isSandboxAvailable(payerTier, { homeEnv })) return deny('tier_ineligible');
   if (!startsMachine) return { ok: true };

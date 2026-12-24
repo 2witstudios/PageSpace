@@ -48,16 +48,15 @@ export function resolveEffectiveSandboxTier(tier: SubscriptionTier): Subscriptio
 }
 
 /**
- * Operator switch for the Free plan's Home compute, ON by default. Set
- * `FREE_HOME_COMPUTE_ENABLED=false` on web AND realtime to refuse Free payers everywhere, as
- * before Home was included; paid plans and billing-disabled installations are unaffected.
+ * Operator switch for the Free plan's Home compute, OFF by default for a staged rollout. Only
+ * `FREE_HOME_COMPUTE_ENABLED=true`, on web AND realtime, turns it on. While it is off a Free
+ * payer is refused everywhere, in the same words as before Home was included; paid plans and
+ * billing-disabled installations are unaffected either way.
  *
- * Unset or blank is on. Any value but 'true' is off, so a mistyped "off" still stops spend.
  * Read from `process.env` directly because realtime's lean env cannot use `getValidatedEnv()`.
  */
 export function isFreeHomeComputeEnabled(): boolean {
-  const value = process.env.FREE_HOME_COMPUTE_ENABLED?.trim().toLowerCase();
-  return !value || value === 'true';
+  return process.env.FREE_HOME_COMPUTE_ENABLED?.trim().toLowerCase() === 'true';
 }
 
 /**
@@ -66,8 +65,8 @@ export function isFreeHomeComputeEnabled(): boolean {
  * Paid plans may use any machine. A Free payer may use one: their own Home env. `homeEnv`
  * says the run is in it, and a caller may only pass true off the env's row
  * (`services/drive-envs/home-env.ts`), never off a request. Omitted is false, so a call
- * site that has not been told about Home refuses Free as before. The operator can withdraw
- * it (§ {@link isFreeHomeComputeEnabled}).
+ * site that has not been told about Home refuses Free as before. The operator switches it on
+ * (§ {@link isFreeHomeComputeEnabled}).
  *
  * On billing-disabled installations capability follows the deployment, so the stored
  * personal tier is normalized away first (§ {@link resolveEffectiveSandboxTier}).
@@ -76,9 +75,18 @@ export function isSandboxAvailable(tier: SubscriptionTier, { homeEnv = false }: 
   return isSandboxTierEligible(resolveEffectiveSandboxTier(tier)) || (homeEnv && isFreeHomeComputeEnabled());
 }
 
-/** What a `tier_ineligible` refusal says, everywhere it is said. */
+/** What a `tier_ineligible` refusal says once Free includes Home. */
 export const SANDBOX_TIER_INELIGIBLE_MESSAGE =
   "This workspace is on the Free plan, which runs code only in its owner's Home environment. Running it here requires a Pro plan or above.";
+
+/**
+ * The words for a `tier_ineligible` refusal: Home is named only where Free includes it.
+ * `withoutHome` is the surface's own wording for when it does not. Call it when refusing, never
+ * at module load, so it follows the switch.
+ */
+export function sandboxTierIneligibleMessage(withoutHome: string): string {
+  return isFreeHomeComputeEnabled() ? SANDBOX_TIER_INELIGIBLE_MESSAGE : withoutHome;
+}
 
 /** What a `no_credits` refusal says, everywhere it is said. */
 export const SANDBOX_NO_CREDITS_MESSAGE =

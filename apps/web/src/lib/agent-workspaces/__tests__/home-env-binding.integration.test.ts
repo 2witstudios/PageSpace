@@ -381,7 +381,9 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect(await resolve(conversationId)).toMatchObject({ ok: true });
 
     await db.update(users).set({ subscriptionTier: 'free' }).where(eq(users.id, owner.id));
-    // A downgrade keeps Home, the one machine the Free plan includes.
+    expect(await resolve(conversationId)).toMatchObject({ ok: false });
+    // With the operator switch on, a downgrade keeps Home, the one machine the Free plan includes.
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
     expect(await resolve(conversationId)).toMatchObject({ ok: true, payer: { tier: 'free', homeEnvId: home.envId } });
     expect((await findSessionForConversation(conversationId))?.envId).toBe(home.envId);
   });
@@ -757,6 +759,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
   it('given a Free owner, should let code run in their Home env and on no other machine', async () => {
     if (!dbAvailable) return;
     vi.stubEnv('CODE_EXECUTION_ENABLED', 'true');
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
     const owner = await factories.createUser({ subscriptionTier: 'free' });
     const actor = credentialActor(owner.id, null);
     const toolContext = (conversationId: string) => ({ userId: owner.id, accessActor: actor, conversationId, chatSource: { type: 'global' as const } });
@@ -799,9 +802,10 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect(await canRun(null)).toBe(false);
 
     // The operator switch withdraws Home at the same gates, and restores it.
-    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'false');
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', undefined);
     expect(await canRun(home.envId)).toBe(false);
     expect(await gate(first)).not.toBe('allowed');
+    expect(await resolveSandboxToolEligibilityForConversation(first, 'global', actor)).toBe(false);
     vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
     expect(await gate(first)).toBe('allowed');
 

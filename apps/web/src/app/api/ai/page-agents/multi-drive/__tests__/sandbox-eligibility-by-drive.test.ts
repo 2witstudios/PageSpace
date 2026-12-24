@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { computeSandboxEligibilityByDrive, membershipRowsOf, resolveEditableDriveIds } from '../sandbox-eligibility-by-drive';
 import type { DriveRelationship } from '@pagespace/lib/permissions/drive-relationship';
 
@@ -266,6 +266,8 @@ describe('membershipRowsOf (B7c)', () => {
 });
 
 describe("a free owner's HOME drive", () => {
+  beforeEach(() => vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
   const home = { id: 'home-1', ownerId: 'requester-1', orgId: null, kind: 'HOME' };
   const eligibility = (tier: string, codeExecutionEnabled = true) => computeSandboxEligibilityByDrive(
     [home], [{ id: 'requester-1', subscriptionTier: tier }], { ...editorOf(), codeExecutionEnabled }, new Set<string>(),
@@ -277,13 +279,9 @@ describe("a free owner's HOME drive", () => {
     expect(eligibility('free', false)).toBe(false);
   });
 
-  it('given the operator switch off, should offer nothing on Free and leave Pro as it is', () => {
-    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'false');
-    try {
-      expect(eligibility('free')).toBe(false);
-      expect(eligibility('pro')).toBe(true);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+  it.each([undefined, 'false'])('given the operator switch %j, should offer nothing on Free and leave Pro as it is', (value) => {
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', value);
+    expect(eligibility('free')).toBe(false);
+    expect(eligibility('pro')).toBe(true);
   });
 });

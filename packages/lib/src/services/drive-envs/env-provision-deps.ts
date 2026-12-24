@@ -74,6 +74,37 @@ export type DriveEnvProvisionStore = Pick<
   | 'recordStorageMeasurement'
 >;
 
+async function authorizeEnvStart({ row, payer, requester }: {
+  row: Pick<DriveEnvRecord, 'id' | 'driveId'>;
+  payer: DriveEnvPayer;
+  requester: AccessActor;
+}): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const result = await canRunCode({
+    actor: requester,
+    driveId: row.driveId,
+    envId: row.id,
+    ownerId: payer.payerId,
+    startsMachine: true,
+    requestOrigin: 'user',
+  });
+  return result.ok ? { ok: true } : { ok: false, reason: result.reason };
+}
+
+/**
+ * Would {@link ensureDriveEnvSandbox} be allowed to start this cloud env's machine? The same
+ * questions it asks, without touching a machine, for a caller about to destroy the old one.
+ */
+export async function authorizeDriveEnvStart({ row, requester, deps }: {
+  row: Pick<DriveEnvRecord, 'id' | 'driveId'>;
+  requester: AccessActor;
+  deps: Pick<EnsureDriveEnvSandboxDeps, 'resolvePayer' | 'getDriveOrgPolicies'>;
+}): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (!environmentsDecision(await deps.getDriveOrgPolicies(row.driveId)).ok) return { ok: false, reason: 'org_policy' };
+  const payer = await deps.resolvePayer(row.driveId);
+  if (!payer) return { ok: false, reason: 'drive_not_found' };
+  return authorizeEnvStart({ row, payer, requester });
+}
+
 /**
  * Build the env's `SpriteHolderProvisionDeps`.
  *
@@ -122,17 +153,7 @@ export function buildEnvProvisionDeps({
      * is deliberately no separate env-membership concept to check — an env has
      * no permissions of its own, by design.
      */
-    authorize: async () => {
-      const result = await canRunCode({
-        actor: requester,
-        driveId: row.driveId,
-        envId: row.id,
-        ownerId: payer.payerId,
-        startsMachine: true,
-        requestOrigin: 'user',
-      });
-      return result.ok ? { ok: true } : { ok: false, reason: result.reason };
-    },
+    authorize: () => authorizeEnvStart({ row, payer, requester }),
     checkFullEgressEnablement: async () =>
       decideFullEgressEnablement({
         adminGateEnabled: isCodeExecutionEnabled(),
