@@ -11,9 +11,9 @@ import { recentAgeClass, recentClass, recentIconClass, recentLabelClass, recentR
 export type RecentRenderProps = {
   /** Null until the first answer: the group keeps its place. */
   readonly items: readonly RecentItem[] | null;
+  /** The sidebar opened before the first answer: fewer rows keep the room all of them would take. */
+  readonly held?: boolean;
   readonly now: Date;
-  /** Void action, as an item with an address is followed. */
-  readonly onGo?: (href: string) => void;
   /** Void action: shows a chat. */
   readonly onChat: (conversationId: string) => void;
 };
@@ -25,7 +25,7 @@ const renderMark = (item: RecentItem): ReactNode => {
   return <span className={look.hue}>{renderPageIcon({ icon: look.icon, size: 16, agentId: agentIdOf({ id: item.id, type: item.type }) })}</span>;
 };
 
-const renderItem = (item: RecentItem, { now, onGo, onChat }: RecentRenderProps): ReactNode => {
+const renderItem = (item: RecentItem, { now, onChat }: RecentRenderProps): ReactNode => {
   const { href } = item;
   const inner = (
     <>
@@ -37,7 +37,7 @@ const renderItem = (item: RecentItem, { now, onGo, onChat }: RecentRenderProps):
   return href === null ? (
     <button type="button" className={recentRowClass} onClick={() => onChat(item.id)}>{inner}</button>
   ) : (
-    <Link href={href} prefetch={true} className={recentRowClass} onNavigate={() => onGo?.(href)}>{inner}</Link>
+    <Link href={href} prefetch={true} className={recentRowClass}>{inner}</Link>
   );
 };
 
@@ -62,6 +62,9 @@ export function renderRecent(props: RecentRenderProps): ReactNode {
       <ul className={recentRowsClass}>
         {items.map((item) => <li key={item.key}>{renderItem(item, props)}</li>)}
       </ul>
+      {props.held === true
+        ? Array.from({ length: Math.max(0, RECENT_LIMIT - items.length) }, (_, at) => <div key={at} className={recentRowClass} aria-hidden="true" />)
+        : null}
     </section>
   );
 }

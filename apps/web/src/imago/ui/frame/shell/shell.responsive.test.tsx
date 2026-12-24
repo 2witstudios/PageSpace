@@ -26,6 +26,12 @@ vi.mock('@/imago/retained/components/auth/OrgReauthenticationPrompt', () => ({ O
 vi.mock('@/imago/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => null }));
 vi.mock('@/imago/retained-adapters/running-call', () => ({ CallBarElsewhere: () => <p data-call-bar-elsewhere="" /> }));
 
+// Links here carry Imago's own paths (vitest.imago.config.ts), so the way back from an address reads them too.
+vi.mock('@pagespace/lib/imago/imago-routes', async () => {
+  const actual = await vi.importActual<typeof import('@pagespace/lib/imago/imago-routes')>('@pagespace/lib/imago/imago-routes');
+  return { ...actual, imagoPathAt: (pathname: string) => actual.imagoPathAt(pathname) ?? pathname };
+});
+
 vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => navigation.pathname,
   useSearchParams: () => new URLSearchParams(navigation.search),
@@ -1144,6 +1150,38 @@ describe('a tap shows at once, before the route arrives', () => {
       should: 'show the Calendar screen loading without the page under it, then the route',
       actual: [waiting, slot('object').querySelector('[data-route]')?.textContent],
       expected: [['Calendar', null, 'Loading\u2026'], 'route /drive-1/calendar/view'],
+    });
+  });
+
+  test.each([390, 800, 1440])('a row in a list, at %i', async (width) => {
+    setWidth(width);
+    await start(width === 390 ? '/drive-1/messages' : '/drive-1/messages/channel-1');
+    await tap(slot('list').querySelector<HTMLElement>('[aria-label="channel-2"]'));
+    const object = slot('object');
+    const waiting = [navigation.pathname, object.closest('[inert]'), object.querySelector('[data-route]'), object.querySelector('[role="status"]')?.textContent];
+    await act(async () => arrive());
+    assert({
+      given: 'a channel tapped in the Messages list, its route still on the way, then landed',
+      should: 'show the channel\u2019s screen loading at once, then the route',
+      actual: [waiting.slice(1), waiting[0] === '/drive-1/messages/channel-2', slot('object').querySelector('[data-route]')?.textContent],
+      expected: [[null, null, 'Loading\u2026'], false, 'route /drive-1/messages/channel-2'],
+    });
+  });
+
+  test('a link at the drawer\u2019s foot, and the drawer opened again meanwhile', async () => {
+    setWidth(390);
+    await start('/drive-1/files/page-1');
+    const openIt = () => tap([...container.querySelectorAll<HTMLElement>('[data-phone-drawer-opener]')].find((button) => button.closest('[inert]') === null) ?? null);
+    await openIt();
+    await tap([...container.querySelectorAll<HTMLElement>('[role="dialog"] ul[aria-label="Drive settings"] a')].find((link) => link.textContent === 'Members') ?? null);
+    const waiting = [navigation.pathname, getUiState().resources.phoneDrawerOpen, slot('list').getAttribute('data-placement'), container.querySelector('[data-route]')?.closest('[inert]') !== null];
+    await openIt();
+    await act(async () => arrive());
+    assert({
+      given: 'Members tapped over a page, the sidebar opened again, then the route landing',
+      should: 'show Members\u2019 list over the old page at the tap, and keep the sidebar open as the route lands',
+      actual: [waiting, navigation.pathname, getUiState().resources.phoneDrawerOpen],
+      expected: [['/drive-1/files/page-1', false, 'screen', true], '/drive-1/members', true],
     });
   });
 

@@ -75,6 +75,7 @@ import { useClosePageNavigation } from './use-close-page-navigation';
 import { dispatch, transactions } from '../../store/transactions';
 import { renderShell } from './shell.render';
 import { useHydrated } from './use-hydrated';
+import { followedPath } from './followed-path';
 import { useDesktopFrame } from './desktop-frame';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import { CallBarElsewhere } from '@/imago/retained-adapters/running-call';
@@ -412,8 +413,11 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
       drive={drives?.find((entry) => entry.id === scopeDriveOf(stage))}
       list={listFor(drawerList, 'drawer', homeDriveId, { onChatPick })}
       onChatPick={onChatPick}
-      onGo={go}
-      onFollow={() => setAskedAt(null)}
+      address={address}
+      onFollow={(path) => {
+        setAskedAt(null);
+        if (path !== null) go(path);
+      }}
     />
   ) : null;
   const frame = renderShell({
@@ -434,10 +438,12 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     // A row for what is already open, or for the same screen with another query, opens nothing new
     // for the effect above, so its click uncovers it here. Lists whose controls are buttons fold
     // Imago themselves: the address alone cannot tell their picks from a redirect.
-    onRowClickCapture: !workspace.chatOverlay ? undefined : (event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
-      const link = event.target.closest<HTMLAnchorElement>('[data-slot="list"] a[href]');
-      if (link && link.target !== '_blank' && link.origin === window.location.origin && link.pathname === window.location.pathname) dispatch(transactions.foldImago, undefined);
+    // Any other row shows where it goes at once, as a section does.
+    onRowClickCapture: (event) => {
+      const path = event.target instanceof Element && event.target.closest('[data-slot="list"]') !== null ? followedPath(event) : null;
+      if (path === null) return;
+      if (workspace.chatOverlay && path.split('?', 1)[0] === pathname) dispatch(transactions.foldImago, undefined);
+      go(path);
     },
     hydrated,
     desktopFrame,

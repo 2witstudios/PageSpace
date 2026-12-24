@@ -40,7 +40,7 @@ const tree = (driveId: string | null) =>
     PhoneCountsProvider,
     null,
     h('header', null, h(OpenSidebar)),
-    h(PhoneDrawer, { stage: stageFor(navigation.pathname), driveId, drive: driveId === null ? undefined : { name: 'Studio' }, list }),
+    h(PhoneDrawer, { address: `${navigation.pathname}?${navigation.search}`, stage: stageFor(navigation.pathname), driveId, drive: driveId === null ? undefined : { name: 'Studio' }, list }),
   );
 
 const render = (driveId: string | null = 'd1') => mount(tree(driveId));
@@ -202,6 +202,7 @@ describe('PhoneDrawer', () => {
       use({ items: [page('a'), page('b'), page('c')], ready: true });
       shell.draw();
       const first = names(shell.container);
+      const room = section(shell.container)?.querySelectorAll('.h-phone-row').length;
       use({ items: [page('new'), page('c'), page('a')] });
       shell.draw();
       const second = names(shell.container);
@@ -209,8 +210,8 @@ describe('PhoneDrawer', () => {
       assert({
         given: 'the sidebar opened before Recent answered, then an answer, then a newer one without page b',
         should: 'keep room for five rows, then keep the first order, adding nothing and dropping only page b',
-        actual: [loading, first, second],
-        expected: [[5, 'true'], ['Page a', 'Page b', 'Page c'], ['Page a', 'Page c']],
+        actual: [loading, first, room, second],
+        expected: [[5, 'true'], ['Page a', 'Page b', 'Page c'], 5, ['Page a', 'Page c']],
       });
     });
 
@@ -223,7 +224,7 @@ describe('PhoneDrawer', () => {
     test('a chat tapped shows that chat, and every item closes the sidebar', () => {
       use({ items: [chat, page('b')] });
       let picked = 0;
-      const root = mount(h(PhoneCountsProvider, null, h(OpenSidebar), h(PhoneDrawer, { stage: stageFor('/d1/files'), driveId: 'd1', list, onChatPick: () => { picked += 1; } })));
+      const root = mount(h(PhoneCountsProvider, null, h(OpenSidebar), h(PhoneDrawer, { address: `${navigation.pathname}?${navigation.search}`, stage: stageFor('/d1/files'), driveId: 'd1', list, onChatPick: () => { picked += 1; } })));
       open(root);
       press(section(root)?.querySelector('button'));
       const afterChat = [getUiState().resources.chatConversationId, picked, getUiState().resources.phoneDrawerOpen];

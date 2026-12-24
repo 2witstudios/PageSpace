@@ -287,7 +287,10 @@ test.describe('signed in', () => {
         pageColumn(page).getByRole('link', { name: 'Close page' }).click(),
       ]);
       await expect(pageColumn(page).getByRole('link', { name: 'Close page' })).toBeVisible();
-      // This is an ordinary route selection with the same destination as the abandoned close.
+      // Ordinary route selections, the last with the same destination as the abandoned close. The
+      // open page's own section only shows or hides its list, so the way there is by another one.
+      await railLink(page, 'Tasks').click();
+      await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'tasks')));
       await railLink(page, 'Pages').click();
       await page.waitForURL(url => pathnameIs(files)(url) && !url.searchParams.has('_imagoClose'));
       await expect(shell(page)).toHaveAttribute('data-imago', 'none');
@@ -548,9 +551,6 @@ test.describe('signed in', () => {
     const pages: string[] = [];
     for (let at = 0; at < 40; at += 1) pages.push((await factories.createPage(homeDriveId, { title: `Phone trip ${String(at).padStart(2, '0')}`, position: 100 + at })).id);
     const channel = await factories.createPage(homeDriveId, { title: 'phone-trip', type: 'CHANNEL' });
-    const problems: string[] = [];
-    page.on('console', (message) => { if (message.type() === 'error') problems.push(message.text().slice(-2500)); });
-    page.on('pageerror', (error) => problems.push(String(error).slice(0, 600)));
     // Opening a page records the view, and Recent is asked for again.
     const recentHas = (id: string) => page.waitForResponse(async (response) =>
       new URL(response.url()).pathname === '/api/user/recents' && (await response.text().catch(() => '')).includes(id));
@@ -566,7 +566,11 @@ test.describe('signed in', () => {
       await drawer.getByRole('navigation').getByRole('link', { name: section }).click();
       await expect(drawer).toHaveCount(0);
     };
-    const shot = async (name: string) => testInfo.attach(name, { body: await page.screenshot(), contentType: 'image/png' });
+    const shot = async (name: string) => {
+      // Past the sidebar's and the panes' slides.
+      await page.waitForTimeout(600);
+      await testInfo.attach(name, { body: await page.screenshot(), contentType: 'image/png' });
+    };
 
     // One tap to the section's list, one to the channel; Back undoes the last tap.
     await go(/^Messages/);
@@ -630,7 +634,6 @@ test.describe('signed in', () => {
     await hydrated(page);
     await opener.click();
     await expect(drawer).toBeVisible();
-    await testInfo.attach('problems', { body: problems.join('\n---\n'), contentType: 'text/plain' });
   });
 
   for (const width of [800, 1100, 1440]) {

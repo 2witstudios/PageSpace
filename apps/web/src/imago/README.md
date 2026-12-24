@@ -56,7 +56,8 @@ browser addresses. Never point the integration suites at a database you want to 
   `secondaryItems`), the left pane of the section the URL is in, in its `drawer` variant, and the
   account, Notifications and Drive settings at the foot. One rule, as on the desktop rail: the sidebar
   navigates and the middle follows. Every section row and list row is a destination that opens in the
-  middle and closes the drawer; the drawer keeps no section of its own. Chat's row opens
+  middle and closes the drawer; the drawer keeps no section of its own. A followed row shows its destination
+  at once, on every tier, with Loading… until the route lands (`shell/followed-path.ts`). Chat's row opens
   the chat, and the history button beside it the list of chats (`?list=chats`). Over the section's list
   sits Recent (`phone/recent`): the five things used last, whatever their section, from lists the server
   already filters, picked once per opening. `ListBody` keeps each screen's scroll position. From 600px up the

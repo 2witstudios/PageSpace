@@ -1,6 +1,5 @@
 'use client';
 
-import { usePathname, useSearchParams } from '@/imago/routing/navigation';
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useMyOrganizations } from '@/hooks/useMyOrganizations';
 import { useUnreadBadges } from '../../messages/use-messages/use-messages';
@@ -13,6 +12,7 @@ import type { DriveSummary } from '../drives/drives';
 import { useDriveSwitcher } from '../drives/use-drive-switcher';
 import { useNotificationCount } from '../rail/notification-count';
 import type { Stage } from '../stage/stage';
+import { followedPath } from '../shell/followed-path';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import { scopeDriveOf } from '../drives/section-scope';
 import { heldRecent, openRecentKey, pickRecent } from './recent/recent';
@@ -89,16 +89,19 @@ export type PhoneDrawerProps = {
   readonly drive?: Pick<DriveSummary, 'name' | 'avatarUrl' | 'color' | 'orgId'>;
   /** The list under the rows: the shell's left pane for the stage, in the drawer variant. */
   readonly list: ReactNode;
-  /** Void action, as a section row is followed: the shell shows it before its route arrives. */
-  readonly onGo?: (href: string) => void;
-  /** Void action: any row or link in the drawer was tapped, the open page's own included. */
-  readonly onFollow?: () => void;
+  /**
+   * Void action: any row or link in the drawer was tapped, the open page's own included. `path` is
+   * where it goes, for the shell to show before the route arrives; null where it leaves the shell.
+   */
+  readonly onFollow?: (path: string | null) => void;
+  /** The address on the screen, from the tap on: a change closes the drawer. */
+  readonly address: string;
   /** Void action, after a recent chat became the one Imago shows: the shell goes to the chat. */
   readonly onChatPick?: () => void;
 };
 
 /** The open drawer: mounted only while open and while it slides away. */
-function DrawerPanel({ stage, driveId, drive, list, onGo, onFollow, onChatPick, open, recent }: PhoneDrawerProps & { readonly open: boolean; readonly recent: Recent }) {
+function DrawerPanel({ stage, driveId, drive, list, onFollow, onChatPick, open, recent }: PhoneDrawerProps & { readonly open: boolean; readonly recent: Recent }) {
   const counts = useContext(PhoneCountsContext);
   const { orgById } = useMyOrganizations();
   const switcher = useDriveSwitcher();
@@ -108,6 +111,7 @@ function DrawerPanel({ stage, driveId, drive, list, onGo, onFollow, onChatPick, 
   // Recent is picked once per opening, so nothing moves under a finger. The server is asked again
   // meanwhile: an item it no longer lists goes, and a new order waits for the next opening.
   const [held, setHeld] = useState<readonly string[] | null>(null);
+  const [waited] = useState(!recent.ready);
   if (held === null && recent.ready) setHeld(pickRecent(recent.items, openRecentKey(stage, recent.chatId)));
   const { refresh } = recent;
   useEffect(() => {
@@ -147,8 +151,8 @@ function DrawerPanel({ stage, driveId, drive, list, onGo, onFollow, onChatPick, 
     },
     recent: renderRecent({
       items: held === null ? null : heldRecent(recent.items, held),
+      held: waited,
       now: new Date(),
-      onGo,
       onChat: (conversationId) => {
         useRetainedChatSelection.getState().select(null);
         dispatch(transactions.openConversation, conversationId);
@@ -157,7 +161,6 @@ function DrawerPanel({ stage, driveId, drive, list, onGo, onFollow, onChatPick, 
       },
     }),
     list,
-    onGo,
     account: <AvatarMenu active={stage.section === 'account'} drawer />,
     notifications: { href: '/notifications', unread: counts.notifications, current: stage.section === 'notifications' },
     housekeeping: drawerHousekeeping(driveId, stage),
@@ -167,7 +170,7 @@ function DrawerPanel({ stage, driveId, drive, list, onGo, onFollow, onChatPick, 
     // item already in view changes no URL, so the route effect alone would leave it up.
     onClickCapture: (event) => {
       if (event.target instanceof Element && panel.current?.contains(event.target) === true && event.target.closest('a[href]') !== null) {
-        onFollow?.();
+        onFollow?.(followedPath(event));
         close();
       }
     },
@@ -187,17 +190,16 @@ function DrawerPanel({ stage, driveId, drive, list, onGo, onFollow, onChatPick, 
 }
 
 /**
- * The phone's left drawer, bound to the store's open state and the URL: any navigation (a new
- * path, or a Console pick that rewrites the query) closes it.
+ * The phone's left drawer, bound to the store's open state: any navigation (a new path, or a
+ * Console pick that rewrites the query) closes it, once. Opened again while a tapped route is still
+ * on its way, it stays open as the route lands.
  */
 export function PhoneDrawer(props: PhoneDrawerProps) {
   const open = useUiState(selectOpen);
-  const pathname = usePathname();
-  const search = useSearchParams()?.toString() ?? '';
   const recent = useRecent(scopeDriveOf(props.stage));
   useEffect(() => {
     close();
-  }, [pathname, search]);
+  }, [props.address]);
   const [present, setPresent] = useState(open);
   if (open && !present) setPresent(true);
   useEffect(() => {
