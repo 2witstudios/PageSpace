@@ -22,13 +22,17 @@ const close = () => {
   settle();
 };
 
-/** How far an element is lifted: it moves with its lift, as the browser's own measure does. */
-const risen = (element: HTMLElement) => parseFloat(element.style.translate.split(' ')[1] ?? '') || 0;
+/** Its place in the layout, which a lift does not change; jsdom has no offsetParent, so it counts from the screen. */
+const layOut = (element: HTMLElement, top: number, bottom: number) => {
+  Object.defineProperty(element, 'offsetTop', { configurable: true, value: top });
+  Object.defineProperty(element, 'offsetHeight', { configurable: true, value: bottom - top });
+};
 
 /** An element at `top`–`bottom` on the screen; a scroller's content is `content` tall. */
 const place = <T extends HTMLElement>(element: T, top: number, bottom: number, content?: number): T => {
-  element.getBoundingClientRect = () => new DOMRect(0, top + risen(element), 440, bottom - top);
+  element.getBoundingClientRect = () => new DOMRect(0, top, 440, bottom - top);
   Object.defineProperty(element, 'clientHeight', { value: bottom - top });
+  layOut(element, top, bottom);
   if (content !== undefined) {
     element.style.overflowY = 'auto';
     Object.defineProperty(element, 'scrollHeight', { configurable: true, get: () => content + (parseFloat(element.style.paddingBottom) || 0) });
@@ -48,7 +52,10 @@ const chat = (marks: Record<string, string> = { 'data-clears-home-indicator': ''
   const pane = add(frame(), 'div');
   const thread = place(add(pane, 'div'), 100, SCREEN, 3000);
   const composer = add(pane, 'div', marks);
-  composer.getBoundingClientRect = () => new DOMRect(0, 792 + risen(composer), 440, foot.bottom - 792);
+  // It moves with its lift, as the browser's own measure does.
+  composer.getBoundingClientRect = () =>
+    new DOMRect(0, 792 + (parseFloat(composer.style.translate.split(' ')[1] ?? '') || 0), 440, foot.bottom - 792);
+  layOut(composer, 792, foot.bottom);
   composer.style.paddingBottom = `${foot.padding}px`;
   const field = add(composer, 'textarea');
   return { thread, composer, field };
@@ -107,19 +114,27 @@ describe('lifting what is typed in over the iOS app’s keyboard', () => {
     });
   });
 
-  test('padding that slides with the keyboard', () => {
-    const { composer, field } = chat(undefined, { bottom: SCREEN, padding: 12 });
+  test('an event while the composer slides', () => {
+    const { composer, field } = chat();
+    // As WebKit reports it mid-slide: the box still where the slide began, the translate already near its end.
+    const boxAt = (bottom: number) => {
+      composer.getBoundingClientRect = () => new DOMRect(0, bottom - 164, 440, 164);
+    };
     field.focus();
-    fire('keyboardWillShow', 345);
-    vi.advanceTimersByTime(50);
-    const sliding = composer.style.translate;
-    composer.style.paddingBottom = '34px';
+    open();
+    boxAt(SCREEN);
+    window.dispatchEvent(new Event('resize'));
     settle();
+    const rising = composer.style.translate;
+    boxAt(SCREEN - 323);
+    fire('keyboardWillHide');
+    settle();
+    open();
     assert({
-      given: 'a rotation back to portrait, where the composer’s padding is still sliding from 12px to 34px at the first measure',
-      should: 'stand 12px above the keyboard once it has landed, with no further keyboard event',
-      actual: { sliding, landed: composer.style.translate, room: room(composer) },
-      expected: { sliding: '0 -345px', landed: '0 -323px', room: '323px' },
+      given: 'a resize as the composer slides up, then a keyboard shown again as it slides down',
+      should: 'stand 12px above the keyboard both times, not hundreds of px over it or behind it',
+      actual: { rising, shownAgain: composer.style.translate },
+      expected: { rising: '0 -323px', shownAgain: '0 -323px' },
     });
   });
 

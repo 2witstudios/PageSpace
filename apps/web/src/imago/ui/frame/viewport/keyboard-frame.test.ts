@@ -96,6 +96,27 @@ describe('the home-indicator inset with the keyboard up', () => {
     });
   });
 
+  test('what the lift moves', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const css = readFileSync(join(__dirname, '../../../../app/(imago)/theme/v3.css'), 'utf8');
+    const slides = [...css.matchAll(/:root\[data-keyboard-moving\]\s+:is\(([^{]*)\)\s*\{\s*transition-property: ([^;]*);/g)];
+    const last = (mark: string) => slides.filter(([, marks]) => marks.includes(mark)).at(-1)?.[2].split(', ');
+    assert({
+      given: 'a rotation with the app’s keyboard up, which changes the composer’s padding as the lift measures it',
+      should: 'slide the lift but not the padding of a composer or the dock, and keep a composer under the "Open pages" sheet (z-popover, 30)',
+      actual: [
+        ...['data-clears-home-indicator', 'data-keyboard-foot', 'data-phone-toolbar'].map((mark) => [
+          last(mark)?.includes('translate'),
+          last(mark)?.includes('padding-bottom'),
+        ]),
+        last("role='dialog'")?.includes('padding-bottom'),
+        /\[data-keyboard-foot\] \{[^}]*z-index: 25;/.test(css),
+      ],
+      expected: [[true, false], [true, false], [true, false], true, true],
+    });
+  });
+
   test('phone-safe-bottom gives way to the keyboard', async () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');

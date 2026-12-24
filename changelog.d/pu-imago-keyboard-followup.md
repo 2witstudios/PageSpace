@@ -1,1 +1,1 @@
-- **The message box stays on the keyboard after you rotate your iPhone.** In the iOS app it could sit a little too high after turning to landscape and back, and it could show over the "Open pages" sheet.
+- **The message box lands on the keyboard every time in the iOS app.** It could stop too high when something changed while the keyboard was still moving, or after you turned the phone to landscape and back. It also no longer shows over the "Open pages" sheet.
