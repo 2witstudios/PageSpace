@@ -2036,6 +2036,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     const turnSkills = startTurnSkills({
       userId,
       ownModelKey: turnKeySource === 'user_key',
+      agentPageId: page.id,
       contentDriveIds: [page.driveId, ...memberContextDriveIds],
       surface: imagoContext ? 'imago' : 'page',
       conversationId: conversationId!,

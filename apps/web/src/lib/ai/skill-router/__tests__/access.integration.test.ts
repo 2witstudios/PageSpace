@@ -8,7 +8,9 @@ import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
+import { calendarEventDrives, calendarEvents, eventAttendees } from '@pagespace/db/schema/calendar';
 import { drives } from '@pagespace/db/schema/core';
+import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
 import { ensureTestDb } from '@/test/ensure-test-db';
@@ -19,6 +21,16 @@ let personId: string;
 let orgOwnerId: string;
 let orgId: string;
 let orgDriveId: string;
+
+const reaches = (contentDriveIds: string[] = [], agentPageId?: string) =>
+  hasModelRestrictingOrg({ userId: personId, agentPageId, contentDriveIds });
+const orgEvent = async () => {
+  const [event] = await db
+    .insert(calendarEvents)
+    .values({ driveId: orgDriveId, createdById: orgOwnerId, title: 'Planning', startAt: new Date(), endAt: new Date() })
+    .returning();
+  return event.id;
+};
 
 const setPolicies = (policies: Record<string, unknown>) =>
   db.update(organizations).set({ policies }).where(eq(organizations.id, orgId));
@@ -45,17 +57,28 @@ const REACH: [string, () => Promise<unknown>][] = [
   ['they are a guest in one of its drives', () => factories.createDriveMember(orgDriveId, personId)],
   ['one of its pages was shared with them', async () => factories.createPagePermission((await factories.createPage(orgDriveId)).id, personId)],
   ['they own one of its drives', () => db.update(drives).set({ ownerId: personId }).where(eq(drives.id, orgDriveId))],
+  ['they attend an event of one of its drives', async () => db.insert(eventAttendees).values({ eventId: await orgEvent(), userId: personId })],
+  ['an event of one of its drives is shared into a drive of theirs', async () =>
+    db.insert(calendarEventDrives).values({ eventId: await orgEvent(), driveId: (await factories.createDrive(personId)).id })],
 ];
 
 describe('hasModelRestrictingOrg', () => {
   it.each(REACH)('counts a restricting org when %s', async (_label, reach) => {
-    expect(await hasModelRestrictingOrg(personId, [])).toBe(false);
+    expect(await reaches()).toBe(false);
     await reach();
-    expect(await hasModelRestrictingOrg(personId, [])).toBe(true);
+    expect(await reaches()).toBe(true);
+  });
+
+  it('counts the org of a drive the answering agent was added to', async () => {
+    const agent = await factories.createPage((await factories.createDrive(personId)).id, { type: 'AI_CHAT' });
+    expect(await reaches([], agent.id)).toBe(false);
+    await db.insert(driveAgentMembers).values({ driveId: orgDriveId, agentPageId: agent.id });
+    expect(await reaches([], agent.id)).toBe(true);
+    expect(await reaches()).toBe(false);
   });
 
   it('counts the org of a drive this turn carries', async () => {
-    expect(await hasModelRestrictingOrg(personId, [orgDriveId])).toBe(true);
+    expect(await reaches([orgDriveId])).toBe(true);
   });
 
   it.each([
@@ -64,6 +87,6 @@ describe('hasModelRestrictingOrg', () => {
     [{}, false],
   ])('policies %j restrict: %s', async (policies, expected) => {
     await setPolicies(policies);
-    expect(await hasModelRestrictingOrg(personId, [orgDriveId])).toBe(expected);
+    expect(await reaches([orgDriveId])).toBe(expected);
   });
 });

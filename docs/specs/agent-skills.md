@@ -102,7 +102,8 @@ catalog, resolved through `load_skill`'s own checks.
   the log says so.
 - **No call** on-prem, on a turn that runs on the person's own model key, or when
   any org whose content they can reach restricts models or providers: orgs they
-  belong to, and orgs of drives they own, joined or were shared a page from
+  belong to, and orgs of drives they own, joined, were shared a page from or see
+  calendar events of, and of drives the agent was added to
   (`skill-router/access.ts`).
 - **A skill's description is read by the model**, so a drive member who writes
   one can sway the choice, within the reader's permitted skills and two per turn.

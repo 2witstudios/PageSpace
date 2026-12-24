@@ -12,11 +12,12 @@
 
 import { db } from '@pagespace/db/db';
 import { eq, inArray, isNotNull, and, or } from '@pagespace/db/operators';
+import { calendarEventDrives, calendarEvents, eventAttendees } from '@pagespace/db/schema/calendar';
 import { drives, pages } from '@pagespace/db/schema/core';
-import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
-import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
+import { driveAgentMembers, driveMembers, pagePermissions } from '@pagespace/db/schema/members';
+import { orgMembers } from '@pagespace/db/schema/organizations';
 import { isFeatureEnabled } from '@pagespace/lib/feature-flags/feature-flag-repository';
-import { parseOrgPolicies } from '@pagespace/lib/organizations/policies-core';
+import { getOrgPolicies } from '@pagespace/lib/organizations/policy-reader';
 import { isDeciderConfigured } from './decider';
 
 /** Whether the person has the switch on. A failed read means off. */
@@ -31,53 +32,80 @@ export async function isRouterOn(userId: string): Promise<boolean> {
 export interface RouterAccessInput {
   readonly userId: string;
   readonly ownModelKey: boolean;
+  /** The page agent answering, which can read the drives it was added to. */
+  readonly agentPageId?: string;
   /** Drives whose content this turn is known to carry. */
   readonly contentDriveIds: readonly (string | null | undefined)[];
 }
 
 /**
- * Whether any org the person can reach content of restricts models or
- * providers. A conversation can quote any of them, whatever drive is in view,
- * so this reads who they are rather than what this session may open: org and
- * drive membership, drives they own, pages shared with them, and the turn's
- * own drives.
+ * Whether any org the person or their agent can reach content of restricts
+ * models or providers. A conversation can quote any of them, whatever drive is
+ * in view, so this reads who they are rather than what this session may open:
+ * org and drive membership, drives they own, pages shared with them, the
+ * agent's drives, the turn's own, and the home drives of calendar events they
+ * attend or see through one of those drives.
  */
-export async function hasModelRestrictingOrg(userId: string, contentDriveIds: readonly string[]): Promise<boolean> {
-  const memberOrgs = db.select({ id: orgMembers.orgId }).from(orgMembers).where(eq(orgMembers.userId, userId));
-  const joinedDrives = db.select({ id: driveMembers.driveId }).from(driveMembers).where(eq(driveMembers.userId, userId));
-  const sharedDrives = db
+export async function hasModelRestrictingOrg({
+  userId,
+  agentPageId,
+  contentDriveIds,
+}: Omit<RouterAccessInput, 'ownModelKey'>): Promise<boolean> {
+  const turnDrives = contentDriveIds.filter((id): id is string => Boolean(id));
+  const owned = db.select({ id: drives.id }).from(drives).where(eq(drives.ownerId, userId));
+  const joined = db.select({ id: driveMembers.driveId }).from(driveMembers).where(eq(driveMembers.userId, userId));
+  const agents = db
+    .select({ id: driveAgentMembers.driveId })
+    .from(driveAgentMembers)
+    .where(eq(driveAgentMembers.agentPageId, agentPageId ?? ''));
+  const sharedPages = db
     .select({ id: pages.driveId })
     .from(pagePermissions)
     .innerJoin(pages, eq(pages.id, pagePermissions.pageId))
     .where(eq(pagePermissions.userId, userId));
-  const driveOrgs = db
-    .select({ id: drives.orgId })
-    .from(drives)
-    .where(
-      and(
-        isNotNull(drives.orgId),
-        or(
-          eq(drives.ownerId, userId),
-          inArray(drives.id, joinedDrives),
-          inArray(drives.id, sharedDrives),
-          contentDriveIds.length > 0 ? inArray(drives.id, [...contentDriveIds]) : undefined,
+  const attendedEvents = db
+    .select({ id: calendarEvents.driveId })
+    .from(eventAttendees)
+    .innerJoin(calendarEvents, eq(calendarEvents.id, eventAttendees.eventId))
+    .where(eq(eventAttendees.userId, userId));
+  const createdEvents = db
+    .select({ id: calendarEvents.driveId })
+    .from(calendarEvents)
+    .where(eq(calendarEvents.createdById, userId));
+  const isOpenDrive = (column: typeof drives.id | typeof calendarEventDrives.driveId) =>
+    or(inArray(column, owned), inArray(column, joined), inArray(column, agents), inArray(column, turnDrives));
+  const sharedEvents = db
+    .select({ id: calendarEvents.driveId })
+    .from(calendarEventDrives)
+    .innerJoin(calendarEvents, eq(calendarEvents.id, calendarEventDrives.eventId))
+    .where(isOpenDrive(calendarEventDrives.driveId));
+
+  const [memberOrgs, driveOrgs] = await Promise.all([
+    db.select({ id: orgMembers.orgId }).from(orgMembers).where(eq(orgMembers.userId, userId)),
+    db
+      .selectDistinct({ id: drives.orgId })
+      .from(drives)
+      .where(
+        and(
+          isNotNull(drives.orgId),
+          or(
+            isOpenDrive(drives.id),
+            inArray(drives.id, sharedPages),
+            inArray(drives.id, attendedEvents),
+            inArray(drives.id, createdEvents),
+            inArray(drives.id, sharedEvents),
+          ),
         ),
       ),
-    );
-  const orgs = await db
-    .select({ policies: organizations.policies })
-    .from(organizations)
-    .where(or(inArray(organizations.id, memberOrgs), inArray(organizations.id, driveOrgs)));
-  return orgs.some(({ policies }) => {
-    const { providerAllowlist, modelAllowlist } = parseOrgPolicies(policies);
-    return providerAllowlist !== null || modelAllowlist !== null;
-  });
+  ]);
+  const orgIds = new Set([...memberOrgs, ...driveOrgs].flatMap(({ id }) => id ?? []));
+  const policies = await Promise.all([...orgIds].map((id) => getOrgPolicies(id)));
+  return policies.some(({ providerAllowlist, modelAllowlist }) => providerAllowlist !== null || modelAllowlist !== null);
 }
 
 /** Why a person with the switch on is not routed this turn, or null when they are. */
-export async function routerBlockedReason({ userId, ownModelKey, contentDriveIds }: RouterAccessInput): Promise<string | null> {
+export async function routerBlockedReason({ ownModelKey, ...reach }: RouterAccessInput): Promise<string | null> {
   if (!isDeciderConfigured()) return 'not-configured';
   if (ownModelKey) return 'own-model-key';
-  const turnDrives = contentDriveIds.filter((id): id is string => Boolean(id));
-  return (await hasModelRestrictingOrg(userId, turnDrives)) ? 'org-model-policy' : null;
+  return (await hasModelRestrictingOrg(reach)) ? 'org-model-policy' : null;
 }
