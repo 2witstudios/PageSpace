@@ -13,9 +13,11 @@ import { dispatch, transactions } from '../../store/transactions';
 const thread = vi.hoisted(() => ({ entries: [] as { message: unknown; mode: string }[] }));
 vi.mock('@/imago/retained/hooks/useRenderedMessages', () => ({ useRenderedMessages: () => thread.entries }));
 vi.mock('../../metal/agent-orb/agent-orb', () => ({ AgentOrb: ({ agentId }: { agentId: string }) => <i data-agent-orb={agentId} /> }));
+const device = vi.hoisted(() => ({ phone: false }));
+vi.mock('../../frame/viewport/use-viewport-tier', () => ({ usePhone: () => device.phone, useViewportTier: () => (device.phone ? 'phone' : 'desktop') }));
 const { FirstBar, KEEP_GOING } = await import('./first-bar');
 
-beforeEach(() => { setUiState(createInitialState()); thread.entries = []; });
+beforeEach(() => { setUiState(createInitialState()); thread.entries = []; device.phone = false; });
 afterEach(unmountAll);
 
 const reply = (...parts: unknown[]) => ({ message: { id: 'm', role: 'assistant', parts } as unknown as UIMessage, mode: 'confirmed' });
@@ -88,6 +90,21 @@ describe('FirstBar', () => {
     click(button(container, 'Keep going'));
     assert({ given: 'the tour followed to its end, then Keep going', should: 'put the next question in the composer', actual: getUiState().resources.chatDraft, expected: KEEP_GOING });
     assert({ given: 'something in the composer', should: 'not offer to write over it', actual: buttons(container), expected: ['Show me again', 'I’m done here'] });
+  });
+
+  test.each([['a computer', false], ['a phone', true]] as const)('the caret after Keep going, on %s', async (where, phone) => {
+    device.phone = phone;
+    const { container } = await show([made]);
+    act(() => {
+      dispatch(transactions.startTour, {});
+      dispatch(transactions.endTour, true);
+    });
+    document.body.insertAdjacentHTML('beforeend', '<div id="chat" data-slot="chat"><textarea></textarea></div>');
+    const chat = document.querySelector('#chat')!;
+    click(button(container, 'Keep going'));
+    const focused = document.activeElement === chat.querySelector('textarea');
+    chat.remove();
+    assert({ given: `Keep going pressed on ${where}`, should: 'move to the composer, except where that would open the keyboard', actual: focused, expected: !phone });
   });
 
   test('the last lesson', async () => {

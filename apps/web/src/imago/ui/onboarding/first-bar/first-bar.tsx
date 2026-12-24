@@ -1,13 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { useRenderedMessages } from '@/imago/retained/hooks/useRenderedMessages';
 import { Button } from '@/components/ui/button';
+import { focusComposerAtEnd } from '../../chat/chat-pane/focus-composer';
+import { usePhone } from '../../frame/viewport/use-viewport-tier';
 import { AgentOrb } from '../../metal/agent-orb/agent-orb';
 import type { UiState } from '../../store/state';
-import { getUiState, useUiState } from '../../store/store';
+import { useUiState } from '../../store/store';
 import { dispatch, transactions } from '../../store/transactions';
 import { progressOf } from '../first-conversation/first-conversation';
+import { ANCHORS } from '../tour/tour-stops';
 import { useFirstConversation } from '../first-conversation/use-first-conversation';
 
 const barClass = 'mx-2 flex flex-none flex-wrap items-center gap-2 px-1 text-sm text-ink-muted';
@@ -33,13 +37,9 @@ export function FirstBar({ conversationId, agentId, onShown }: {
   /** The first conversation is on screen, its composer with it. */
   readonly onShown?: () => void;
 }): ReactNode {
-  const { state, finish: end } = useFirstConversation();
+  const { state, finish } = useFirstConversation();
+  const phone = usePhone();
   const composerEmpty = useUiState(selectEmpty);
-  // It stays the open conversation once it is no longer anyone's first: a newer chat must not take its place.
-  const finish = useCallback(() => {
-    if (conversationId !== null && getUiState().resources.chatConversationId !== conversationId) dispatch(transactions.openConversation, conversationId);
-    end();
-  }, [conversationId, end]);
   const toured = useUiState(selectToured);
   const rendered = useRenderedMessages(agentId ?? '', conversationId);
   const shown = state.status === 'open' && conversationId !== null && state.conversationId === conversationId;
@@ -58,6 +58,11 @@ export function FirstBar({ conversationId, agentId, onShown }: {
     told.current = true;
     onShown?.();
   }, [shown, onShown]);
+  const keepGoing = () => {
+    // Drawn at once: the button goes with the words in, and the caret belongs after them.
+    flushSync(() => dispatch(transactions.setChatDraft, KEEP_GOING));
+    if (!phone) focusComposerAtEnd(document.querySelector<HTMLElement>(ANCHORS.chat));
+  };
   if (!shown || over) return null;
   if (agent === null || replying) {
     return (
@@ -74,7 +79,7 @@ export function FirstBar({ conversationId, agentId, onShown }: {
       </span>
       <span className={actionsClass}>
       {toured && composerEmpty ? (
-        <Button size="sm" variant="outline" onClick={() => dispatch(transactions.setChatDraft, KEEP_GOING)}>Keep going</Button>
+        <Button size="sm" variant="outline" onClick={keepGoing}>Keep going</Button>
       ) : null}
       <Button
         size="sm"

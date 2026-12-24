@@ -28,6 +28,7 @@ vi.mock('sonner', () => ({ toast: { success: toasts.said, error: toasts.said } }
 const sourceRead = vi.hoisted(() => vi.fn());
 vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({ useConversationSpend: (conversationId: string | null, scope: unknown) => { sourceRead(conversationId, scope); return { spend: { options: [{ source: 'drive_wallet', walletId: 'drive', label: 'Other wallet', remainingCredits: '300' }, { source: 'own_credits', walletId: 'own', label: 'Your credits', remainingCredits: '900' }], resolved: { kind: 'spend', source: 'own_credits', walletId: 'own', fallbackApplied: false, fallbackFrom: null } }, choose: vi.fn(), isPending: false }; }, useDriveSpend: () => ({ spend: null }) }));
 import { useSpendContextStore } from '@/stores/useSpendContextStore';
+import { FIRST_RUN_WAIT } from '@/imago/ui/onboarding/first-conversation/use-first-conversation';
 const { ChatPane } = await import('./chat-pane');
 beforeEach(() => { useSpendContextStore.setState({ entries: [], active: null }); setUiState(createInitialState()); host.props = null; useRetainedChatSelection.getState().select(null); });
 afterEach(unmountAll);
@@ -303,5 +304,53 @@ describe('the first conversation (ONB-2.2, ONB-2.6)', () => {
     show('/d1', [], { ...onboarding({ completed: false, conversationId: 'first' }), [`GET ${chatPaths.conversations('a1', 0)}`]: () => Response.json(conversationsPage([agentConversation('k1')])) });
     await settle();
     expect(shown()).toEqual({ hello: false, conversationId: 'k1', starters: 0, resolving: false });
+  });
+
+  describe('an answer that is slow or never comes', () => {
+    const late = () => {
+      let answer = (_: unknown) => {};
+      const body = new Promise<unknown>((resolve) => { answer = resolve; });
+      return { answer: (first: unknown) => answer({ needsOnboarding: false, firstConversation: first }), route: { 'GET /api/onboarding': async () => Response.json(await body) } };
+    };
+    const waitOut = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, FIRST_RUN_WAIT + 100)); }); };
+
+    it('holds an empty chat back for a moment only', async () => {
+      show('/d1', [], late().route); await settle();
+      expect(shown().resolving).toBe(true);
+      await waitOut();
+      expect(shown()).toEqual({ hello: false, conversationId: null, starters: 0, resolving: false });
+    });
+
+    it('still brings the Hello screen when it comes late to someone who has written nothing', async () => {
+      const { answer, route } = late();
+      show('/d1', [], route); await waitOut();
+      answer({ completed: false, conversationId: null }); await settle();
+      expect(shown().hello).toBe(true);
+    });
+
+    it('leaves the screen alone once they have begun to write in it', async () => {
+      const { answer, route } = late();
+      show('/d1', [], route); await waitOut();
+      act(() => { dispatch(transactions.setChatDraft, 'Plan my'); });
+      answer({ completed: false, conversationId: 'first' }); await settle();
+      expect(shown()).toEqual({ hello: false, conversationId: null, starters: 0, resolving: false });
+      expect(getUiState().resources.chatDraft).toBe('Plan my');
+    });
+
+    it('who invited them holds the chat back for a moment only, too', async () => {
+      show('/d2', [], { ...onboarding({ completed: false, conversationId: null }), 'GET /api/onboarding/invitation?driveId=d2': () => new Promise<Response>(() => {}) });
+      await settle();
+      expect(shown().resolving).toBe(true);
+      await waitOut();
+      expect(shown()).toEqual({ hello: false, conversationId: null, starters: 0, resolving: false });
+    });
+
+    it('a draft that was there before does not count as writing', async () => {
+      const { answer, route } = late();
+      dispatch(transactions.setChatDraft, 'From before');
+      show('/d1', [], route); await waitOut();
+      answer({ completed: false, conversationId: null }); await settle();
+      expect(shown().hello).toBe(true);
+    });
   });
 });
