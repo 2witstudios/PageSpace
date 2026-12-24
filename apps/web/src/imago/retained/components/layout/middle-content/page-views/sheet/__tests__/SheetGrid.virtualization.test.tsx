@@ -269,6 +269,18 @@ describe('long text', () => {
     expect(cellAt('A1').style.height).toBe('40px');
   });
 
+  it('given a larger text size chosen while the sheet is open, should make the row taller', async () => {
+    await show((sheet) => { sheet.formats = { A1: { wrap: true } }; });
+    const before = parseFloat(cellAt('A1').style.height);
+    const root = document.documentElement;
+    root.style.fontSize = '20px';
+    await act(async () => { root.dataset.textSize = 'larger'; });
+    const after = parseFloat(cellAt('A1').style.height);
+    root.style.fontSize = '';
+    delete root.dataset.textSize;
+    expect(after).toBeGreaterThan(before * 1.25);
+  });
+
   it('given unwrapped text beside empty cells, should run on into them', async () => {
     await show(() => undefined);
     expect(cellAt('A1').className).toContain('overflow-visible');

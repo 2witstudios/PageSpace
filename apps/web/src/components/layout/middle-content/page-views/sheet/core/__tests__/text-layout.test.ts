@@ -66,6 +66,46 @@ describe('cellFont', () => {
   });
 });
 
+describe('a larger text size', () => {
+  /** Half the font size per character, so a scaled font measures wider. */
+  const byFont: MeasureText = (text, font) => text.length * Number(/([\d.]+)px/.exec(font)?.[1]) * 0.5;
+  const wrapped = (format: CellFormat) =>
+    evaluationOf(cell('A1', 'words that wrap over a few lines', { format: { wrap: true, ...format } }));
+  const heightAt = (format: CellFormat, textScale?: number) => {
+    const data = sheet();
+    const axis = buildColumnAxis(data);
+    return computeAutoRowHeights(data, wrapped(format), axis, 32, 'f', byFont, 'm', textScale).get(0);
+  };
+
+  it('scales a font without its own size, and leaves a chosen size alone', () => {
+    expect(cellFont(undefined, 'Inter', 'Menlo', false, 1.25)).toBe('normal 400 17.5px Inter');
+    expect(cellFont({ fontSize: 18 }, 'Inter', 'Menlo', false, 1.25)).toBe('normal 400 18px Inter');
+  });
+
+  it('gives wrapped text at 125% more height than at 100%', () => {
+    // 112px column. 100%: 95px a line, 7px a character, 13 characters, 3 lines at 17.5px plus 8.
+    expect(heightAt({}, 1)).toBe(61);
+    // 125%: 91px a line, 8.75px a character, 10 characters, 4 lines at 21.875px plus 8.
+    expect(heightAt({}, 1.25)).toBe(96);
+  });
+
+  it('spills an unwrapped text further', () => {
+    const data = sheet();
+    const context = {
+      evaluation: evaluationOf(cell('A1', 'x'.repeat(28))),
+      columnAxis: buildColumnAxis(data),
+      frozenColumns: 0,
+      fontFamily: 'f',
+      measure: byFont,
+      row: 0,
+      column: 0,
+    };
+    // 28 characters: 196px plus 17 of padding fit two columns (224px); at 125%, 245 plus 21 need a third.
+    expect(spillExtent(context)).toBe(112);
+    expect(spillExtent({ ...context, textScale: 1.25 })).toBe(224);
+  });
+});
+
 describe('rendersAsNumber', () => {
   it('is true for an unaligned number only', () => {
     expect(rendersAsNumber('number', undefined)).toBe(true);

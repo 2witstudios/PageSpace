@@ -1266,6 +1266,7 @@ body.keyboard-open {
 @source "../../components/layout/middle-content/page-views/sheet/core/touch.ts";
 @source "../../components/layout/middle-content/page-views/sheet/hooks/useAnnouncements.ts";
 @source "../../components/layout/middle-content/page-views/sheet/hooks/useExternalSheets.ts";
+@source "../../components/layout/middle-content/page-views/sheet/hooks/useGridViewport.ts";
 @source "../../components/layout/middle-content/page-views/sheet/hooks/useSheetFind.ts";
 @source "../../components/layout/middle-content/page-views/sheet/hooks/useSheetKeyboardShortcuts.ts";
 @source "../../components/layout/middle-content/page-views/sheet/hooks/useSheetTouch.ts";

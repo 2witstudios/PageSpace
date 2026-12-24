@@ -80,7 +80,7 @@ import { SheetFormulaBar } from './components/SheetFormulaBar';
 import { SheetGrid } from '@/components/layout/middle-content/page-views/sheet/components/SheetGrid';
 import { SheetToolbar } from './components/SheetToolbar';
 import { computeAutoRowHeights } from '@/components/layout/middle-content/page-views/sheet/core/text-layout';
-import { clearMeasureCache, measureCellText, resolveFontFamilies } from '@/components/layout/middle-content/page-views/sheet/core/text-measure';
+import { clearMeasureCache, measureCellText, resolveFontFamilies, resolveTextScale } from '@/components/layout/middle-content/page-views/sheet/core/text-measure';
 import { SheetTabBar } from '@/components/layout/middle-content/page-views/sheet/components/SheetTabBar';
 import { SheetConditionalPanel } from '@/components/layout/middle-content/page-views/sheet/components/SheetConditionalPanel';
 import {
@@ -102,7 +102,7 @@ import {
   type GridDensity,
   type SizeOverride,
 } from '@/components/layout/middle-content/page-views/sheet/core/grid-metrics';
-import { useGridViewport } from './hooks/useGridViewport';
+import { useGridViewport } from '@/components/layout/middle-content/page-views/sheet/hooks/useGridViewport';
 import {
   activeFormat,
   applyFormatCommand,
@@ -316,6 +316,17 @@ const SheetViewComponent: React.FC<SheetViewProps> = ({ page, renderTools }) => 
     };
   }, []);
 
+  // The text-size setting (<html data-text-size>) scales rem, which cells are drawn in.
+  const [textScale, setTextScale] = useState(1);
+  useEffect(() => {
+    const root = document.documentElement;
+    const read = () => setTextScale(resolveTextScale(root));
+    read();
+    const observer = new MutationObserver(read);
+    observer.observe(root, { attributes: true, attributeFilter: ['data-text-size'] });
+    return () => observer.disconnect();
+  }, []);
+
   // Rows holding wrapped text grow to fit it, unless the user set a height.
   const autoRowHeights = useMemo(
     () =>
@@ -327,8 +338,9 @@ const SheetViewComponent: React.FC<SheetViewProps> = ({ page, renderTools }) => 
         fontFamilies.sans,
         measureCellText,
         fontFamilies.mono,
+        textScale,
       ),
-    [sheet, evaluation, columnAxis, density, fontFamilies]
+    [sheet, evaluation, columnAxis, density, fontFamilies, textScale]
   );
   const rowAxis = useMemo(
     () => buildRowAxis(sheet, DENSITY_ROW_HEIGHTS[density], rowResize, autoRowHeights),
@@ -1464,6 +1476,7 @@ const SheetViewComponent: React.FC<SheetViewProps> = ({ page, renderTools }) => 
               onAutoFitColumn={handleAutoFitColumn}
                   fontFamilies={fontFamilies}
                   measureText={measureCellText}
+                  textScale={textScale}
                   handlers={cellHandlers}
                 />
               </div>
