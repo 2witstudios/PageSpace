@@ -29,7 +29,7 @@ import {
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
-import { conversations } from '@pagespace/db/schema/conversations';
+import { conversations, MESSAGE_SOURCE_VOICE_UNHEARD } from '@pagespace/db/schema/conversations';
 import { buildPageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { filterToolsForSandboxEnablement } from '@/lib/ai/core/tool-filtering';
 import { getAgentMemoryContext, buildAgentMemorySection } from '@/lib/ai/core/agent-memory';
@@ -300,6 +300,7 @@ export const voiceTranscriptDeps: TranscriptPersistenceDeps = {
       ...args,
       beforeSave: activeConversationGuard(args.conversationId),
     }),
+  hasUnheardNote: (conversationId) => messageRepository.hasMessageFrom(conversationId, MESSAGE_SOURCE_VOICE_UNHEARD),
   newMessageId: () => createId(),
   logger: loggers.ai,
 };

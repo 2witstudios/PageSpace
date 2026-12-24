@@ -11,6 +11,7 @@
  */
 
 import { centsFromMillicents } from '@pagespace/lib/billing/money-model';
+import { CALL_TRANSCRIPTION_MODEL } from '@pagespace/lib/monitoring/voice-pricing';
 import {
   normalizeUsageSource,
   SANDBOX_STORAGE_MODELS,
@@ -253,7 +254,7 @@ export function aggregateUsageBreakdown(
 
   const byModel: UsageModelRow[] = Array.from(modelBuckets.values())
     .map((b) => ({
-      model: b.model,
+      model: b.model === CALL_TRANSCRIPTION_MODEL ? 'Voice call transcription' : b.model,
       provider: b.provider,
       spendCents: millicentsToCents(b.millicents),
       tokens: b.tokens,

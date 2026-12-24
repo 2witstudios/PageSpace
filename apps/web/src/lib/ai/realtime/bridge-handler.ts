@@ -20,6 +20,7 @@ import {
 import { dispatchRealtimeToolCall, type RealtimeToolDispatchDeps } from './tool-dispatch';
 import {
   persistVoiceTranscript,
+  persistVoiceUnheard,
   type TranscriptPersistenceDeps,
 } from './transcript-persistence';
 import { persistVoiceToolActivity } from './tool-activity-persistence';
@@ -146,6 +147,17 @@ export const handleVoiceBridgeRequest = async (
         rev: activity.rev,
       },
     };
+  }
+
+  if (request.kind === 'transcript_missing') {
+    const note = await persistVoiceUnheard(deps.transcriptDeps, {
+      callId: request.callId,
+      userId: request.userId,
+      authentication: request.authentication,
+      conversationId: request.conversationId,
+      refused: request.refused,
+    });
+    return { status: 200, body: { ok: true, kind: 'transcript_missing', saved: note.saved } };
   }
 
   if (request.kind !== 'transcript') {

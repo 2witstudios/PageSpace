@@ -82,6 +82,18 @@ export function estimateVoiceHoldCents(model: string, quantity: VoiceUsageQuanti
   return Math.max(1, Math.ceil(charged));
 }
 
+/** Writes down what the person says on a call. Billed on its own, by the length of the audio, beside the call's tokens. */
+export const CALL_TRANSCRIPTION_MODEL = 'gpt-transcribe';
+
+/** OpenAI's published rate for {@link CALL_TRANSCRIPTION_MODEL}: $0.0045 per minute of audio. */
+export const CALL_TRANSCRIPTION_USD_PER_MINUTE = envFloat('VOICE_TRANSCRIBE_USD_PER_MINUTE', 0.0045);
+
+/** Provider cost (USD, pre-markup) of the seconds of audio a transcription event reported. */
+export function calculateCallTranscriptionCostDollars(seconds: number): number {
+  if (!Number.isFinite(seconds) || seconds <= 0) return 0;
+  return Number(((seconds / 60) * CALL_TRANSCRIPTION_USD_PER_MINUTE).toFixed(6));
+}
+
 /* ------------------------------------------------------------------------- *
  * REALTIME (audio-native) — token-metered, per modality.
  *

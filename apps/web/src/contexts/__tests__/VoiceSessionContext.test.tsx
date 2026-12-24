@@ -10,6 +10,7 @@
 
 import React, { useEffect } from 'react';
 import { act, render } from '@testing-library/react';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   VoiceSessionProvider,
@@ -181,6 +182,23 @@ describe('VoiceSessionProvider — starting a call', () => {
     expect(probe.state.attached).toBe(true);
     expect(probe.state.target).toEqual(GLOBAL_TARGET);
     expect(h.bodies[0]).toMatchObject({ conversationId: 'conv-global' });
+  });
+
+  it('should say once that the call is written down, and not when nothing is saved from it', async () => {
+    vi.useFakeTimers();
+    const told = vi.spyOn(toast, 'info');
+    const h = harness();
+    const { unmount } = render(<App deps={h.deps} />);
+    await startCall();
+    await act(async () => { await vi.advanceTimersByTimeAsync(MAX_DURATION_MS - CHAIN_LEAD_MS); });
+    expect(h.peers).toHaveLength(2);
+    expect(told.mock.calls).toEqual([['This call is written down in the chat.']]);
+    unmount();
+
+    told.mockClear();
+    render(<App deps={harness(() => respondWith({ body: { callId: 'rtc_call_1', answerSdp: 'v=0 answer', attached: false } })).deps} />);
+    await startCall();
+    expect(told).not.toHaveBeenCalled();
   });
 
   it('should carry where the user is standing into the call', async () => {

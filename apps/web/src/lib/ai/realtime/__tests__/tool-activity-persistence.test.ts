@@ -62,6 +62,7 @@ function deps(over: Partial<TranscriptPersistenceDeps> = {}) {
       page.push(await asStored(args as Record<string, unknown>));
       return { saved: true, rev: 7 };
     },
+    hasUnheardNote: vi.fn(async () => false),
     newMessageId: vi.fn(() => 'minted1'),
     logger: { warn: vi.fn() },
     ...over,

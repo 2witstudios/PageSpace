@@ -168,7 +168,7 @@ async function reloaded(conversationId: string): Promise<{ role: string; text: s
   return shown.map(({ role, status, parts }) => ({ role, status, text: parts.map((part) => part.text ?? '').join('') }));
 }
 
-const heard = (transcript: string) => ({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item-1', transcript });
+const heard = (transcript: string, item_id = 'item-1') => ({ type: 'conversation.item.input_audio_transcription.completed', item_id, transcript, usage: { type: 'duration', seconds: 60 } });
 const spoke = (transcript: string) => ({ type: 'response.output_audio_transcript.done', item_id: 'item-2', transcript });
 const speaking = (delta: string) => ({ type: 'response.output_audio_transcript.delta', item_id: 'item-3', delta });
 const holdsAndCharges = async (who: Person) => [
@@ -287,6 +287,67 @@ describe.each(KINDS)('a call in a %s chat', (kind) => {
     const { assistant } = calls[0].attached;
     expect(assistant).toMatchObject({ agentPageId: agentId, agentTitle: 'Release bot' });
     expect([...assistant!.enabledTools!].sort()).toEqual([...tools].sort());
+  });
+});
+
+describe('writing down what the person says', () => {
+  const asksFor = (call: Call) => call.answers.find((sent) => sent.type === 'session.update') as { event_id: string };
+  const refuse = (call: Call) => call.emit({ type: 'error', error: { event_id: asksFor(call).event_id, code: 'invalid_model' } });
+  const spokeLast = (item_id: string) => ({ type: 'input_audio_buffer.committed', item_id });
+  const sources = (conversationId: string) => db.select({ source: messages.source, content: messages.content }).from(messages).where(eq(messages.conversationId, conversationId)).orderBy(messages.createdAt);
+
+  it('should show both sides as they were spoken after a reload, and charge the audio to the call’s wallet beside the replies', async () => {
+    const conversationId = await chat('page');
+    await start(owner, conversationId);
+    calls[0].emit({ type: 'session.updated' });
+    calls[0].emit(spokeLast('item-1'));
+    calls[0].emit(spoke('In your Inbox.'));
+    calls[0].emit({ type: 'response.done', response: { output: [], usage: { input_tokens: 100, output_tokens: 100, output_token_details: { audio_tokens: 100 }, input_token_details: { audio_tokens: 100 } } } });
+    calls[0].emit(heard('Where are my notes?'));
+    calls[0].emit(heard('Where are my notes?'));
+    await calls[0].hangUp();
+
+    expect((await reloaded(conversationId)).map(({ role, text }) => [role, text])).toEqual([['user', 'Where are my notes?'], ['assistant', 'In your Inbox.']]);
+    const charged = await db.select({ id: aiUsageLogs.id, model: aiUsageLogs.model, cost: aiUsageLogs.cost, walletId: aiUsageLogs.walletId, source: aiUsageLogs.source })
+      .from(aiUsageLogs).where(eq(aiUsageLogs.conversationId, conversationId));
+    const [wallet] = await db.select({ id: wallets.id }).from(wallets).where(eq(wallets.userId, owner.id));
+    expect(charged.map(({ model, source, walletId }) => ({ model, source, walletId })).sort((a, b) => a.model.localeCompare(b.model))).toEqual([
+      { model: 'gpt-realtime-2.1', source: 'voice', walletId: wallet.id }, { model: 'gpt-transcribe', source: 'voice', walletId: wallet.id },
+    ]);
+    expect(charged.find(({ model }) => model === 'gpt-transcribe')!.cost).toBeCloseTo(0.0045, 6);
+    const paid = await db.select({ id: creditLedger.id }).from(creditLedger).where(and(inArray(creditLedger.aiUsageLogId, charged.map(({ id }) => id)), eq(creditLedger.entryType, 'usage')));
+    expect(paid).toHaveLength(2);
+  });
+
+  it('given it is refused, should leave the call as it is and say so once in the chat, not for every call', async () => {
+    const conversationId = await chat('page');
+    for (const reply of ['Hello.', 'Hello again.']) {
+      await start(owner, conversationId);
+      const call = calls[calls.length - 1];
+      refuse(call);
+      call.emit(spokeLast('item-1'));
+      call.emit(spoke(reply));
+      await call.hangUp();
+    }
+    expect(await sources(conversationId)).toEqual([
+      { source: 'voice_unheard', content: '' }, { source: 'voice', content: 'Hello.' }, { source: 'voice', content: 'Hello again.' },
+    ]);
+  });
+
+  it('given a failure in two calls, should say so once in each, and never give the line to the next call’s model', async () => {
+    const conversationId = await chat('page');
+    for (let round = 0; round < 2; round += 1) {
+      await start(owner, conversationId);
+      const call = calls[calls.length - 1];
+      call.emit({ type: 'session.updated' });
+      for (const item_id of ['item-1', 'item-4']) {
+        call.emit(spokeLast(item_id));
+        call.emit({ type: 'conversation.item.input_audio_transcription.failed', item_id, error: { code: 'x' } });
+      }
+      await call.hangUp();
+    }
+    expect((await sources(conversationId)).map(({ source }) => source)).toEqual(['voice_unheard', 'voice_unheard']);
+    expect(calls[1].attached.seed).toEqual([]);
   });
 });
 

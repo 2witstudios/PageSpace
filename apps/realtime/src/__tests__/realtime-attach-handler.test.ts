@@ -41,6 +41,7 @@ function fakeMeter(): CallMeter & { stops: MeterStopReason[] } {
   return {
     stops,
     record: vi.fn(),
+    recordTranscription: vi.fn(),
     touch: vi.fn(),
     settle: vi.fn(async () => {}),
     stop: vi.fn(async (reason: MeterStopReason) => {

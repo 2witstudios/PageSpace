@@ -41,6 +41,7 @@ function deps(over: Partial<TranscriptPersistenceDeps> = {}) {
     canAccess: vi.fn(async () => true),
     saveGlobalMessage,
     savePageMessage,
+    hasUnheardNote: async () => false,
     newMessageId: () => 'msg-1',
     logger: { warn: vi.fn() },
     ...over,

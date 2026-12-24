@@ -16,6 +16,7 @@ import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecuti
 import { ImageMessageContent } from './ImageMessageContent';
 import { isSpokenTurn } from './SpokenTurnGlyph';
 import { WakeupTurnCard, isWakeupTurn } from './WakeupTurnCard';
+import { UnheardTurnNote, isUnheardTurn } from './UnheardTurnNote';
 import { SpendFallbackNotice } from '@/imago/retained/components/messages/SpendFallbackNotice';
 import { TurnErrorNotice } from '@/imago/retained/components/messages/TurnErrorNotice';
 import { CommandExecutionIndicator } from '@/imago/retained/components/messages/CommandExecutionIndicator';
@@ -159,6 +160,7 @@ export const MessageRenderer: React.FC<MessageRendererProps> = React.memo(({
   if (isWakeupTurn(message)) {
     return <WakeupTurnCard message={message} />;
   }
+  if (isUnheardTurn(message)) return <UnheardTurnNote messageId={message.id} />;
 
   // ============================================
   // Render standard messages

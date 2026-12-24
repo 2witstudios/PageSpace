@@ -17,6 +17,7 @@ import { TurnErrorNotice } from '@/components/messages/TurnErrorNotice';
 import { ImageMessageContent } from './ImageMessageContent';
 import { SpokenTurnGlyph, isSpokenTurn } from './SpokenTurnGlyph';
 import { WakeupTurnCard, isWakeupTurn } from './WakeupTurnCard';
+import { UnheardTurnNote, isUnheardTurn } from './UnheardTurnNote';
 import { AgentBadge } from '@/components/shared/AgentBadge';
 import styles from './CompactMessageRenderer.module.css';
 
@@ -265,6 +266,7 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
   if (isWakeupTurn(message)) {
     return <WakeupTurnCard message={message} compact />;
   }
+  if (isUnheardTurn(message)) return <UnheardTurnNote messageId={message.id} />;
 
   // ============================================
   // Render standard messages

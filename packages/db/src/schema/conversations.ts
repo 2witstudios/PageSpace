@@ -207,6 +207,12 @@ export const conversations = pgTable('conversations', {
 export const MESSAGE_SOURCE_VOICE = 'voice';
 
 /**
+ * The value of an empty row that marks where something said on a call could not
+ * be written down. It holds no words, so no model is ever given it.
+ */
+export const MESSAGE_SOURCE_VOICE_UNHEARD = 'voice_unheard';
+
+/**
  * The value `messages.source` carries for a turn an agent scheduled for itself
  * (an `agent_wakeups` fire — a timed wakeup or a watch). Written only by the
  * server-side wakeup delivery, never taken from a request body, so a transcript
