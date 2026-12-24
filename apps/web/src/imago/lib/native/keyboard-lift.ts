@@ -123,8 +123,8 @@ const keepsPadding = ({ scroller, padding }: Lifted): boolean => padding !== nul
 /**
  * Keeps what the viewer types in above the iOS app's keyboard without resizing the frame: the
  * composer or the dock is moved up by `translate`, and what scrolls behind it gets the same room at
- * its end. Nothing here renders React or runs per frame; a keyboard event costs one measure and a
- * few style writes. Sizing the frame instead laid out and re-rendered the whole shell on every
+ * its end. Nothing here renders React or runs per frame; a keyboard event costs two measures
+ * and a few style writes. Sizing the frame instead laid out and re-rendered the whole shell on every
  * open, and WebKit's page process died under it (#3233).
  *
  * Only the frame's own content: a dialog or a sheet is outside it and follows the root's visible
@@ -214,7 +214,12 @@ export const followKeyboardLift = (): (() => void) => {
     cancelAnimationFrame(frame);
     clearTimeout(settle);
     frame = requestAnimationFrame(lift);
-    settle = setTimeout(reveal, KEYBOARD_MOVE_MS);
+    // Measured again once it has landed: a composer's padding slides with the keyboard (v3.css), so
+    // after a rotation the first measure still reads the other orientation's.
+    settle = setTimeout(() => {
+      lift();
+      reveal();
+    }, KEYBOARD_MOVE_MS);
   };
   const onFocusIn = () => {
     if (readKeyboardOver().over >= ACCESSORY_BAR_MAX && document.activeElement?.closest(EDITABLE) !== lifted?.field) plan();

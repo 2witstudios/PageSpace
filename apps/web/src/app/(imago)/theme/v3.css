@@ -269,8 +269,9 @@
 }
 :root:is([data-keyboard-over], [data-keyboard-moving]) [data-keyboard-foot] {
   position: relative;
-  /* Over the messages' own action bars (z-10) and the scroll-to-end button (z-20). */
-  z-index: 30;
+  /* Over the messages' own action bars (z-10) and the scroll-to-end button (z-20), under the
+     phone's "Open pages" sheet (z-30). */
+  z-index: 25;
   background-color: var(--background);
 }
 /* A layer fixed over the visible screen: from the visible top down to the on-screen keyboard. Fixed

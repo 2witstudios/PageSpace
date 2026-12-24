@@ -22,9 +22,12 @@ const close = () => {
   settle();
 };
 
+/** How far an element is lifted: it moves with its lift, as the browser's own measure does. */
+const risen = (element: HTMLElement) => parseFloat(element.style.translate.split(' ')[1] ?? '') || 0;
+
 /** An element at `top`–`bottom` on the screen; a scroller's content is `content` tall. */
 const place = <T extends HTMLElement>(element: T, top: number, bottom: number, content?: number): T => {
-  element.getBoundingClientRect = () => new DOMRect(0, top, 440, bottom - top);
+  element.getBoundingClientRect = () => new DOMRect(0, top + risen(element), 440, bottom - top);
   Object.defineProperty(element, 'clientHeight', { value: bottom - top });
   if (content !== undefined) {
     element.style.overflowY = 'auto';
@@ -45,9 +48,7 @@ const chat = (marks: Record<string, string> = { 'data-clears-home-indicator': ''
   const pane = add(frame(), 'div');
   const thread = place(add(pane, 'div'), 100, SCREEN, 3000);
   const composer = add(pane, 'div', marks);
-  // It moves with its lift, as the browser's own measure does.
-  composer.getBoundingClientRect = () =>
-    new DOMRect(0, 792 + (parseFloat(composer.style.translate.split(' ')[1] ?? '') || 0), 440, foot.bottom - 792);
+  composer.getBoundingClientRect = () => new DOMRect(0, 792 + risen(composer), 440, foot.bottom - 792);
   composer.style.paddingBottom = `${foot.padding}px`;
   const field = add(composer, 'textarea');
   return { thread, composer, field };
@@ -103,6 +104,22 @@ describe('lifting what is typed in over the iOS app’s keyboard', () => {
       should: 'lift from where the composer stands without a lift',
       actual: [composer.style.translate, room(composer)],
       expected: ['0 -398px', '398px'],
+    });
+  });
+
+  test('padding that slides with the keyboard', () => {
+    const { composer, field } = chat(undefined, { bottom: SCREEN, padding: 12 });
+    field.focus();
+    fire('keyboardWillShow', 345);
+    vi.advanceTimersByTime(50);
+    const sliding = composer.style.translate;
+    composer.style.paddingBottom = '34px';
+    settle();
+    assert({
+      given: 'a rotation back to portrait, where the composer’s padding is still sliding from 12px to 34px at the first measure',
+      should: 'stand 12px above the keyboard once it has landed, with no further keyboard event',
+      actual: { sliding, landed: composer.style.translate, room: room(composer) },
+      expected: { sliding: '0 -345px', landed: '0 -323px', room: '323px' },
     });
   });
 
