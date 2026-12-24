@@ -13,6 +13,11 @@ import type { DriveSummary } from '../drives/drives';
 import { useDriveSwitcher } from '../drives/use-drive-switcher';
 import { useNotificationCount } from '../rail/notification-count';
 import type { Stage } from '../stage/stage';
+import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
+import { scopeDriveOf } from '../drives/section-scope';
+import { heldRecent, openRecentKey, pickRecent } from './recent/recent';
+import { renderRecent } from './recent/recent.render';
+import { useRecent, type Recent } from './recent/use-recent';
 import {
   drawerCounts,
   drawerHousekeeping,
@@ -88,15 +93,26 @@ export type PhoneDrawerProps = {
   readonly onGo?: (href: string) => void;
   /** Void action: any row or link in the drawer was tapped, the open page's own included. */
   readonly onFollow?: () => void;
+  /** Void action, after a recent chat became the one Imago shows: the shell goes to the chat. */
+  readonly onChatPick?: () => void;
 };
 
 /** The open drawer: mounted only while open and while it slides away. */
-function DrawerPanel({ stage, driveId, drive, list, onGo, onFollow, open }: PhoneDrawerProps & { readonly open: boolean }) {
+function DrawerPanel({ stage, driveId, drive, list, onGo, onFollow, onChatPick, open, recent }: PhoneDrawerProps & { readonly open: boolean; readonly recent: Recent }) {
   const counts = useContext(PhoneCountsContext);
   const { orgById } = useMyOrganizations();
   const switcher = useDriveSwitcher();
   const settingsMenu = useDisclosure();
   const panel = useRef<HTMLDivElement>(null);
+
+  // Recent is picked once per opening, so nothing moves under a finger. The server is asked again
+  // meanwhile: an item it no longer lists goes, and a new order waits for the next opening.
+  const [held, setHeld] = useState<readonly string[] | null>(null);
+  if (held === null && recent.ready) setHeld(pickRecent(recent.items, openRecentKey(stage, recent.chatId)));
+  const { refresh } = recent;
+  useEffect(() => {
+    if (open) refresh();
+  }, [open, refresh]);
 
   // Focus moves into the drawer on open and back to Open sidebar on close: the button that
   // opened it, or the one the screen behind now shows after a navigation closed it.
@@ -129,6 +145,17 @@ function DrawerPanel({ stage, driveId, drive, list, onGo, onFollow, open }: Phon
       close();
       dispatch(transactions.openPalette, undefined);
     },
+    recent: renderRecent({
+      items: held === null ? null : heldRecent(recent.items, held),
+      now: new Date(),
+      onGo,
+      onChat: (conversationId) => {
+        useRetainedChatSelection.getState().select(null);
+        dispatch(transactions.openConversation, conversationId);
+        close();
+        onChatPick?.();
+      },
+    }),
     list,
     onGo,
     account: <AvatarMenu active={stage.section === 'account'} drawer />,
@@ -167,6 +194,7 @@ export function PhoneDrawer(props: PhoneDrawerProps) {
   const open = useUiState(selectOpen);
   const pathname = usePathname();
   const search = useSearchParams()?.toString() ?? '';
+  const recent = useRecent(scopeDriveOf(props.stage));
   useEffect(() => {
     close();
   }, [pathname, search]);
@@ -178,7 +206,7 @@ export function PhoneDrawer(props: PhoneDrawerProps) {
     const timer = window.setTimeout(() => setPresent(false), duration);
     return () => window.clearTimeout(timer);
   }, [open, present]);
-  return open || present ? <DrawerPanel {...props} open={open} /> : null;
+  return open || present ? <DrawerPanel {...props} open={open} recent={recent} /> : null;
 }
 
 /** Open sidebar, bound to the store and to everything the drawer counts (messages, tasks, invites, mentions, notifications). */

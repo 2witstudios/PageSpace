@@ -400,7 +400,9 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   const onScopeChat = stage.section === 'chat' && stage.object === null && stage.chats !== true && stage.driveId === phoneDrive;
   const onChatPick = () => {
     dispatch(transactions.closePhoneDrawer, undefined);
-    if (!onScopeChat && phoneChatHref !== null) router.push(phoneChatHref);
+    if (onScopeChat || phoneChatHref === null) return;
+    go(phoneChatHref);
+    router.push(phoneChatHref);
   };
   const drawerList = drawerListStage(stage, phoneDrive);
   const drawer = phone ? (
@@ -408,7 +410,8 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
       stage={stage}
       driveId={phoneDrive}
       drive={drives?.find((entry) => entry.id === scopeDriveOf(stage))}
-      list={<ListScroll id={listKey(drawerList)}>{listFor(drawerList, 'drawer', homeDriveId, { onChatPick })}</ListScroll>}
+      list={listFor(drawerList, 'drawer', homeDriveId, { onChatPick })}
+      onChatPick={onChatPick}
       onGo={go}
       onFollow={() => setAskedAt(null)}
     />

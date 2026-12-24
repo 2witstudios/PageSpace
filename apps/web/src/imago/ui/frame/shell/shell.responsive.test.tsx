@@ -789,10 +789,22 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
     });
   });
 
-  test('Chat in the drawer lands on the list of chats, and a chat picked there opens', () => {
+  test('Chat in the drawer opens the chat', () => {
     render('/drive-1/files/page-1');
     openDrawer();
-    const row = drawer()?.querySelector<HTMLElement>('nav [aria-label="Chat"]');
+    act(() => drawer()?.querySelector<HTMLElement>('nav [aria-label="Chat"]')?.click());
+    assert({
+      given: 'Chat tapped over a page',
+      should: 'close the drawer on the chat itself, in one tap',
+      actual: [navigation.pathname, navigation.search, drawer(), byLabel('Imago') !== null, byLabel('Chat history')],
+      expected: ['/drive-1', '', null, true, null],
+    });
+  });
+
+  test('Chat history in the drawer lands on the list of chats, and a chat picked there opens', () => {
+    render('/drive-1/files/page-1');
+    openDrawer();
+    const row = drawer()?.querySelector<HTMLElement>('nav [aria-label="Chat history"]');
     act(() => row?.click());
     const listed = [navigation.pathname, navigation.search, byLabel('Chat history') !== null, byLabel('Imago'), opener() !== null, askOf()?.getAttribute('href')];
     press('Open Q3 launch');
@@ -800,7 +812,7 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
     navigation.search = '';
     render('/drive-1');
     assert({
-      given: 'Chat tapped over a page, then a past chat',
+      given: 'Chat history tapped over a page, then a past chat',
       should: 'show the chats full screen with Open sidebar and Ask, then the chat itself',
       actual: [listed, picked, byLabel('Chat history'), byLabel('Imago') !== null],
       expected: [['/drive-1', 'list=chats', true, null, true, '/drive-1'], ['/drive-1'], null, true],

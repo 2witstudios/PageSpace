@@ -46,7 +46,7 @@ export type ChatHistoryRenderProps = {
   readonly onFilter: (value: string) => void;
   /** A row's time beside its title: now, 9:40, Sun, Oct 8. */
   readonly timeOf: (iso: string) => string;
-  /** The list under the phone drawer's section rows: "Recent chats", with no Close sidebar. */
+  /** The list under the phone drawer's section rows, with no Close sidebar. */
   readonly drawer?: boolean;
   /** A row's menu (Rename, Delete; IMX-6.5); a row with no entries draws no ⋯. */
   readonly menuFor?: (conversation: { readonly id: string; readonly title: string }) => ObjectMenuGroups;
@@ -119,14 +119,14 @@ const renderRows = (props: ChatHistoryRenderProps): ReactNode => {
  * they were last active. A row switches the one chat beside every stage
  * rather than navigating, so it is a button and the open chat marks itself
  * current. Like every left pane it collapses with Close sidebar (SPEC v3.2); in the phone drawer,
- * on the Chat row, it is "Recent chats" and the drawer closes instead.
+ * under Recent, the drawer closes instead.
  */
 export function renderChatHistory(props: ChatHistoryRenderProps): ReactNode {
   const drawer = props.drawer === true;
   return (
     <section className={listPaneClass(drawer ? 'drawer' : 'list')} aria-label="Chat history">
       {renderPaneHeader({
-        title: drawer ? 'Recent chats' : 'Chats',
+        title: 'Chats',
         drawer,
         leading: props.leading,
         scope: props.scope,

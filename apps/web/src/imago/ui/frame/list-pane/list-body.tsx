@@ -14,8 +14,8 @@ const VIEWER_INPUT = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
 
 /**
  * A list's scrolling body, which comes back where the viewer left it: after another section, after
- * the page it opened, and in the phone drawer as on the screen. Rows can load after the list shows,
- * so it keeps reaching for its place until it gets there or the viewer scrolls it themselves.
+ * the page it opened. The phone drawer scrolls its list itself, from the top. Rows can load after the
+ * list shows, so it keeps reaching for its place until it gets there or the viewer scrolls it themselves.
  */
 export function ListBody({ className, children }: { readonly className: string; readonly children: ReactNode }) {
   const positions = useScrollPositions();

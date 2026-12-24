@@ -19,8 +19,10 @@ import {
   phoneDrawerListClass,
   phoneDrawerRowClass,
   phoneDrawerRowIconClass,
+  phoneDrawerRowItemClass,
   phoneDrawerRowLabelClass,
   phoneDrawerRowsClass,
+  phoneDrawerSectionListClass,
   phoneDrawerSpineClass,
   phoneDrawerSpineControlClass,
   phoneDrawerSwitchClass,
@@ -49,6 +51,8 @@ export type PhoneDrawerRenderProps = {
   readonly onSearch: () => void;
   /** Void action, as a section row or a Drive settings row is followed: the shell shows it before its route arrives. */
   readonly onGo?: (href: string) => void;
+  /** What the viewer used last, over the list. */
+  readonly recent?: ReactNode;
   /** The list of the section the URL is in: its pane in the drawer variant. */
   readonly list: ReactNode;
   /** The account menu, at the foot. */
@@ -97,6 +101,21 @@ const renderRow = (row: DrawerRow, onGo: PhoneDrawerRenderProps['onGo']): ReactN
     </Link>
   );
 };
+
+/** The list of chats: a full 44px button at the end of the Chat row. */
+const renderHistory = ({ history }: DrawerRow, onGo: PhoneDrawerRenderProps['onGo']): ReactNode =>
+  history === undefined ? null : (
+    <Link
+      href={history.href}
+      prefetch={true}
+      className={phoneDrawerSpineControlClass}
+      aria-label="Chat history"
+      aria-current={history.current ? 'page' : undefined}
+      onNavigate={() => onGo?.(history.href)}
+    >
+      {renderIcon({ name: 'history', size: 19 })}
+    </Link>
+  );
 
 const renderDriveSwitch = (props: PhoneDrawerRenderProps): ReactNode => (
   <button
@@ -184,13 +203,14 @@ export function renderPhoneDrawer(props: PhoneDrawerRenderProps): ReactNode {
           <nav aria-label={DRAWER_NAV_LABEL}>
             <ul className={phoneDrawerRowsClass}>
               {props.rows.map((row) => (
-                <li key={row.id}>{renderRow(row, props.onGo)}</li>
+                <li key={row.id} className={phoneDrawerRowItemClass}>{renderRow(row, props.onGo)}{renderHistory(row, props.onGo)}</li>
               ))}
             </ul>
           </nav>
         </div>
         <div className={phoneDrawerListClass}>
-          {props.list}
+          {props.recent}
+          <div className={phoneDrawerSectionListClass}>{props.list}</div>
         </div>
         {renderFooter(props)}
       </div>

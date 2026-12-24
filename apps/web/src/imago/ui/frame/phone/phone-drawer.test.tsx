@@ -7,6 +7,8 @@ import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
 import { mount, unmountAll } from '../../test-support/dom';
 import { stageFor } from '../stage/stage';
+import type { RecentItem } from './recent/recent';
+import type { Recent } from './recent/use-recent';
 
 const navigation = vi.hoisted(() => ({ pathname: '/d1/files', search: '' }));
 vi.mock('@/imago/routing/navigation', () => ({
@@ -16,6 +18,9 @@ vi.mock('@/imago/routing/navigation', () => ({
 }));
 const counts = vi.hoisted(() => ({ badges: { dms: 2, channels: 3, files: 1, tasks: 0, calendar: 0 } as unknown, notifications: 2 }));
 vi.mock('../../messages/use-messages/use-messages', () => ({ useUnreadBadges: () => ({ badges: counts.badges }) }));
+/** What the phone frame has loaded for Recent; its own suite proves the loading. */
+const recent = vi.hoisted(() => ({ value: { items: [], ready: true, chatId: null, refresh: () => {} } as import('./recent/use-recent').Recent }));
+vi.mock('./recent/use-recent', () => ({ useRecent: () => recent.value }));
 vi.mock('../rail/notification-count', () => ({ useNotificationCount: () => counts.notifications }));
 vi.mock('@/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: () => null }) }));
 vi.mock('@/imago/retained/components/layout/navbar/DriveSwitcherDialog', () => ({
@@ -73,6 +78,7 @@ beforeEach(() => {
   setUiState(createInitialState());
   navigation.pathname = '/d1/files';
   navigation.search = '';
+  recent.value = { items: [], ready: true, chatId: null, refresh: () => {} };
   counts.badges = { dms: 2, channels: 3, files: 1, tasks: 0, calendar: 0 };
   counts.notifications = 2;
   document.addEventListener('click', noNavigation, { capture: true });
@@ -138,7 +144,7 @@ describe('PhoneDrawer', () => {
       expected: [
         true,
         true,
-        ['Chat', 'Pages, 1 unread', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console'],
+        ['Chat', 'Chat history', 'Pages, 1 unread', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console'],
         'Pages, 1 unread',
         true,
         'drawer',
@@ -150,7 +156,7 @@ describe('PhoneDrawer', () => {
 
   test('every section row is a link that closes the drawer', () => {
     const root = render();
-    const taps = ['Chat', 'Pages, 1 unread', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console'].map((label) => {
+    const taps = ['Chat', 'Chat history', 'Pages, 1 unread', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console'].map((label) => {
       open(root);
       const row = byLabel(root, label);
       const href = row?.getAttribute('href');
@@ -161,7 +167,84 @@ describe('PhoneDrawer', () => {
       given: 'each section tapped once, the one the URL is in included',
       should: 'go to the section’s landing route and close the drawer, every time',
       actual: taps,
-      expected: ['/d1?list=chats', '/d1/files', '/d1/messages', '/d1/tasks', '/d1/calendar/view', '/d1/agents'].map((href) => [href, false]),
+      expected: ['/d1', '/d1?list=chats', '/d1/files', '/d1/messages', '/d1/tasks', '/d1/calendar/view', '/d1/agents'].map((href) => [href, false]),
+    });
+  });
+
+  describe('Recent', () => {
+    const at = new Date().toISOString();
+    const page = (id: string): RecentItem => ({ key: `page:${id}`, kind: 'page', id, title: `Page ${id}`, at, href: `/d1/files/${id}`, type: 'DOCUMENT' });
+    const chat: RecentItem = { key: 'chat:c1', kind: 'chat', id: 'c1', title: 'Q3 launch', at, href: null };
+    const section = (root: HTMLElement) => dialog(root)?.querySelector<HTMLElement>('section[aria-label="Recent"]') ?? null;
+    const names = (root: HTMLElement) => [...(section(root)?.querySelectorAll('li') ?? [])].map((row) => row.querySelector('.truncate')?.textContent);
+    const use = (value: Partial<Recent>) => { recent.value = { ...recent.value, ...value }; };
+
+    test('sits over the section list, without the open item', () => {
+      navigation.pathname = '/d1/files/a';
+      use({ items: [page('a'), chat, page('b')] });
+      const root = render();
+      open(root);
+      const order = section(root)?.compareDocumentPosition(dialog(root)?.querySelector('[data-list]') ?? document.body);
+      assert({
+        given: 'page a open, a chat and page b used lately',
+        should: 'list the chat and page b ahead of the section\u2019s list',
+        actual: [names(root), order === Node.DOCUMENT_POSITION_FOLLOWING],
+        expected: [['Q3 launch', 'Page b'], true],
+      });
+    });
+
+    test('holds its place while it loads, then its order until the sidebar closes', () => {
+      use({ items: [], ready: false });
+      const shell = live();
+      open(shell.container);
+      const held = dialog(shell.container)?.querySelector('[data-recent="loading"]');
+      const loading = [held?.querySelectorAll('div').length, held?.getAttribute('aria-hidden')];
+      use({ items: [page('a'), page('b'), page('c')], ready: true });
+      shell.draw();
+      const first = names(shell.container);
+      use({ items: [page('new'), page('c'), page('a')] });
+      shell.draw();
+      const second = names(shell.container);
+      shell.unmount();
+      assert({
+        given: 'the sidebar opened before Recent answered, then an answer, then a newer one without page b',
+        should: 'keep room for five rows, then keep the first order, adding nothing and dropping only page b',
+        actual: [loading, first, second],
+        expected: [[5, 'true'], ['Page a', 'Page b', 'Page c'], ['Page a', 'Page c']],
+      });
+    });
+
+    test('is not there with nothing to show', () => {
+      const root = render();
+      open(root);
+      assert({ given: 'nothing used yet', should: 'draw no Recent', actual: dialog(root)?.querySelector('[data-recent]'), expected: null });
+    });
+
+    test('a chat tapped shows that chat, and every item closes the sidebar', () => {
+      use({ items: [chat, page('b')] });
+      let picked = 0;
+      const root = mount(h(PhoneCountsProvider, null, h(OpenSidebar), h(PhoneDrawer, { stage: stageFor('/d1/files'), driveId: 'd1', list, onChatPick: () => { picked += 1; } })));
+      open(root);
+      press(section(root)?.querySelector('button'));
+      const afterChat = [getUiState().resources.chatConversationId, picked, getUiState().resources.phoneDrawerOpen];
+      open(root);
+      const link = section(root)?.querySelector('a');
+      press(link);
+      assert({
+        given: 'a recent chat tapped, then a recent page',
+        should: 'show the chat and hand over to the shell, then follow the page, closing the sidebar both times',
+        actual: [afterChat, link?.getAttribute('href'), getUiState().resources.phoneDrawerOpen],
+        expected: [['c1', 1, false], '/d1/files/b', false],
+      });
+    });
+
+    test('asks the server again at each opening', () => {
+      const refresh = vi.fn();
+      use({ refresh });
+      const root = render();
+      const before = refresh.mock.calls.length;
+      open(root);
+      assert({ given: 'the sidebar opened', should: 'refresh what the viewer can open, once', actual: [before, refresh.mock.calls.length], expected: [0, 1] });
     });
   });
 

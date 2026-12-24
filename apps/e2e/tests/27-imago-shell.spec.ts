@@ -571,14 +571,18 @@ test.describe('signed in', () => {
     await expect(listPane(page)).toHaveAttribute('data-placement', 'screen');
     await expect(listPane(page).getByRole('button', { name: /^Open sidebar/ })).toBeFocused();
     const body = listPane(page).locator('.scrollbar-thin').first();
-    await expect(body.getByText('Phone trip 39')).toBeAttached();
+    await expect(body.getByText('Phone trip 39').first()).toBeAttached();
     await shot('390 Pages');
     await body.evaluate((node) => { node.scrollTop = 600; });
     await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBe(600);
 
     await go(/^Messages/);
     await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'messages')));
-    await listPane(page).getByRole('link', { name: /phone-trip/ }).click();
+    // Opening it records the view, and Recent is asked for again.
+    const listed = page.waitForResponse(async (response) =>
+      new URL(response.url()).pathname === '/api/user/recents' && (await response.text().catch(() => '')).includes(channel.id));
+    await listPane(page).getByRole('link', { name: /phone-trip/ }).first().click();
+    await listed;
     await page.waitForURL(pathnameIs(imagoPath(homeDriveId, `messages/${channel.id}`)));
 
     // Back undoes the last tap, and the one before it.
@@ -588,8 +592,22 @@ test.describe('signed in', () => {
     await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'files')));
     await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBe(600);
 
-    // Chat lands on the list of chats, not on the open one.
-    await go(/^Chat/);
+    // Recent: a channel used before is two taps away, wherever the viewer is.
+    await opener.click();
+    const recent = drawer.getByRole('region', { name: 'Recent' });
+    await expect(recent.getByRole('listitem')).not.toHaveCount(0);
+    await shot('390 sidebar with Recent');
+    await recent.getByRole('link', { name: /phone-trip/ }).first().click();
+    await page.waitForURL(pathnameIs(imagoPath(homeDriveId, `messages/${channel.id}`)));
+
+    // Chat opens the chat; its history button, a full-size target, opens the list of chats.
+    await go(/^Chat$/);
+    await expect(imagoColumn(page)).toHaveAttribute('data-placement', 'screen');
+    await opener.click();
+    const history = await drawer.getByRole('link', { name: 'Chat history' }).boundingBox();
+    expect(Math.min(history?.width ?? 0, history?.height ?? 0)).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press('Escape');
+    await go(/^Chat history$/);
     await expect(listPane(page).getByRole('region', { name: 'Chat history' })).toBeVisible();
     await expect(imagoColumn(page)).toHaveAttribute('data-placement', 'hidden');
     await shot('390 Chat');

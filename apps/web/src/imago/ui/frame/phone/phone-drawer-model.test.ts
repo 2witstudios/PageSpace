@@ -18,13 +18,23 @@ describe('drawerRows()', () => {
       should: 'list Home, Pages, Messages, Tasks, Calendar and Console in order, each landing in the drive',
       actual: drawerRows('d1', 'files', {}).map((row) => [row.id, row.label, row.icon, row.href, row.selected]),
       expected: [
-        ['chat', 'Chat', 'home', '/d1?list=chats', false],
+        ['chat', 'Chat', 'home', '/d1', false],
         ['files', 'Pages', 'files', '/d1/files', true],
         ['messages', 'Messages', 'messages', '/d1/messages', false],
         ['tasks', 'Tasks', 'tasks', '/d1/tasks', false],
         ['calendar', 'Calendar', 'calendar', '/d1/calendar/view', false],
         ['agents', 'Console', 'console', '/d1/agents', false],
       ],
+    });
+  });
+
+  test('the list of chats, behind the Chat row', () => {
+    const historyOf = (path: string) => drawerRows('d1', 'chat', {}, stageFor(path)).map((row) => row.history).filter((entry) => entry !== undefined);
+    assert({
+      given: 'the chat with every drive in view, then the list of chats itself',
+      should: 'give only Chat a history address, on the same drive choice, current on the list',
+      actual: [historyOf('/d1?scope=all'), historyOf('/d1?list=chats')],
+      expected: [[{ href: '/d1?scope=all&list=chats', current: false }], [{ href: '/d1?list=chats', current: true }]],
     });
   });
 

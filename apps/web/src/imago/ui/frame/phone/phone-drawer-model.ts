@@ -22,6 +22,8 @@ export type DrawerRow = {
   readonly name: string;
   /** The URL is in this section, so its list is the one under the rows. */
   readonly selected: boolean;
+  /** Chat only: the list of chats, behind its own button; the row itself opens the chat. */
+  readonly history?: { readonly href: string; readonly current: boolean };
 };
 
 /** What each section counts, from apps/web's /api/sidebar/badges body; Home and Console count nothing. */
@@ -38,9 +40,6 @@ export const drawerSectionFor = (stage: Stage): DrawerSection | null => {
   return id !== null && isDrawerSection(id) ? id : null;
 };
 
-/** Every section lands on its list, ready to tap; the chat's own address is the chat, so its row asks for the list. */
-const landingHref = (href: string | null, id: DrawerSection): string | null => (href !== null && id === 'chat' ? withChatsList(href) : href);
-
 /**
  * The spine laid sideways: `railItems` then `secondaryItems`, as data, each with its count and
  * whether the URL is in it. A row is a link, like the rail's tile: the middle follows the tap.
@@ -49,15 +48,17 @@ export const drawerRows = (driveId: string | null, selected: DrawerSection | nul
   [...railItems(driveId), ...secondaryItems(driveId)].flatMap((entry): DrawerRow[] => {
     if (!isDrawerSection(entry.id)) return [];
     const count = counts[entry.id] ?? 0;
+    const href = stage === undefined ? entry.href : railHref(entry.href, stage, entry.id);
     return [
       {
         id: entry.id,
         icon: entry.icon,
         label: entry.label,
-        href: landingHref(stage === undefined ? entry.href : railHref(entry.href, stage, entry.id), entry.id),
+        href,
         count,
         name: unreadName(entry.label, count),
         selected: entry.id === selected,
+        ...(entry.id === 'chat' && href !== null ? { history: { href: withChatsList(href), current: stage?.chats === true } } : {}),
       },
     ];
   });

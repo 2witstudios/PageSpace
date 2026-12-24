@@ -28,13 +28,13 @@ const setup = () => {
       <SidebarControlsProvider>
         {id === null ? null : (
           <ListScroll key={id} id={id}>
-            <ListBody className="body">{Array.from({ length: rows }, (_, at) => <p key={at}>row</p>)}</ListBody>
+            <ListBody className="overflow-y-auto">{Array.from({ length: rows }, (_, at) => <p key={at}>row</p>)}</ListBody>
           </ListScroll>
         )}
       </SidebarControlsProvider>,
     );
   });
-  const body = () => container.querySelector<HTMLElement>('.body')!;
+  const body = () => container.querySelector<HTMLElement>('.overflow-y-auto')!;
   const scrollTo = (top: number) => act(async () => { body().scrollTop = top; body().dispatchEvent(new Event('scroll')); });
   const done = () => { act(() => root.unmount()); container.remove(); unclamp(); };
   return { show, body, scrollTo, done };
