@@ -4,6 +4,7 @@ import { messagesPlugin } from '../messages/messages-plugin/messages-plugin';
 import { stagePlugin } from '../frame/stage/stage-plugin';
 import { palettePlugin } from '../palette/palette-plugin';
 import { tasksPlugin } from '../tasks/tasks-plugin';
+import { tourPlugin } from '../onboarding/tour/tour-plugin';
 import { tabsPlugin } from '../frame/tabs/tabs-plugin';
 
 /**
@@ -12,4 +13,4 @@ import { tabsPlugin } from '../frame/tabs/tabs-plugin';
  * compose the shell from this list and refuse a resource key or transaction
  * name two slices share.
  */
-export const uiSlices = [stagePlugin, tabsPlugin, tasksPlugin, filesPlugin, chatPlugin, palettePlugin, messagesPlugin] as const;
+export const uiSlices = [stagePlugin, tabsPlugin, tasksPlugin, filesPlugin, chatPlugin, palettePlugin, messagesPlugin, tourPlugin] as const;

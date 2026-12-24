@@ -78,6 +78,19 @@ export async function holdsAcceptedGuestRow(driveId: string, userId: string): Pr
   return result.length > 0 && isGuestRole(result[0].role);
 }
 
+// Who added this person to the drive: null unless they accepted an invitation to be a MEMBER of it. A guest
+// (only shared a page) and a row made from an org's membership were not added by anyone. `invitedBy` is null
+// when that person's account is gone. It names the inviter and grants nothing.
+export async function acceptedInvitationTo(driveId: string, userId: string): Promise<{ invitedBy: string | null } | null> {
+  const [row] = await db
+    .select({ role: driveMembers.role, source: driveMembers.source, invitedBy: driveMembers.invitedBy })
+    .from(driveMembers)
+    .where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, userId), isNotNull(driveMembers.acceptedAt)))
+    .limit(1);
+  if (!row || row.source !== 'invite' || isGuestRole(row.role)) return null;
+  return { invitedBy: row.invitedBy };
+}
+
 // Returns true only when the custom role exists and belongs to the specified drive.
 export async function customRoleBelongsToDrive(customRoleId: string, driveId: string): Promise<boolean> {
   const result = await db

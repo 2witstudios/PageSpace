@@ -108,6 +108,7 @@ function AgentViewsStrip({
             type="button"
             role="tab"
             aria-selected={view === tab}
+            data-tour={tab === 'settings' ? 'agent-settings' : undefined}
             className={tabClass(view === tab)}
             onClick={() => onSelect(tab)}
           >

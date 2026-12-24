@@ -15,7 +15,7 @@ import { chatPaths } from '../chat-api/chat-api';
 
 // This suite checks the shell/host contract; the retained pipeline and input
 // have their own behavioral suites and real-server browser coverage in 36.
-const host = vi.hoisted(() => ({ props: null as { agentId: string | null; conversationId: string | null; resolving: boolean; name: string; placeholder?: string; aboveComposer?: ReactNode; column?: string } | null }));
+const host = vi.hoisted(() => ({ props: null as { agentId: string | null; conversationId: string | null; resolving: boolean; name: string; placeholder?: string; aboveComposer?: ReactNode; column?: string; firstRun?: unknown; starters?: readonly string[] } | null }));
 vi.mock('@/imago/retained-adapters/retained-chat', () => ({ RetainedChat: (props: NonNullable<typeof host.props>) => { host.props = props; return <div data-retained-host="" />; } }));
 // Imago's Model section reuses classic's selector inside a themed retained surface; both have
 // their own suites. Here the section only has to be there while Imago is picked.
@@ -28,6 +28,7 @@ vi.mock('sonner', () => ({ toast: { success: toasts.said, error: toasts.said } }
 const sourceRead = vi.hoisted(() => vi.fn());
 vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({ useConversationSpend: (conversationId: string | null, scope: unknown) => { sourceRead(conversationId, scope); return { spend: { options: [{ source: 'drive_wallet', walletId: 'drive', label: 'Other wallet', remainingCredits: '300' }, { source: 'own_credits', walletId: 'own', label: 'Your credits', remainingCredits: '900' }], resolved: { kind: 'spend', source: 'own_credits', walletId: 'own', fallbackApplied: false, fallbackFrom: null } }, choose: vi.fn(), isPending: false }; }, useDriveSpend: () => ({ spend: null }) }));
 import { useSpendContextStore } from '@/stores/useSpendContextStore';
+import { FIRST_RUN_WAIT } from '@/imago/ui/onboarding/first-conversation/use-first-conversation';
 const { ChatPane } = await import('./chat-pane');
 beforeEach(() => { useSpendContextStore.setState({ entries: [], active: null }); setUiState(createInitialState()); host.props = null; useRetainedChatSelection.getState().select(null); });
 afterEach(unmountAll);
@@ -266,5 +267,106 @@ describe('model choice in the agent picker', () => {
 
     expect(summary(container)).toBe('Choose agent: Opening agent…');
     expect(container.querySelector('[data-model-selector]')).toBeNull();
+  });
+});
+
+describe('the first conversation (ONB-2.2, ONB-2.6)', () => {
+  const onboarding = (firstConversation: unknown): Record<string, FakeRoute> => ({
+    'GET /api/onboarding': () => Response.json({ needsOnboarding: false, firstConversation }),
+  });
+  const shown = () => ({
+    hello: host.props?.firstRun !== undefined, conversationId: host.props?.conversationId, starters: host.props?.starters?.length ?? 0, resolving: host.props?.resolving,
+  });
+
+  it.each([
+    ['not started: the Hello screen, whatever else is in the history', { completed: false, conversationId: null }, [agentConversation('c1')],
+      { hello: true, conversationId: null, starters: 0, resolving: false }],
+    ['started: back to that conversation, not the latest one', { completed: false, conversationId: 'first' }, [agentConversation('c1')],
+      { hello: false, conversationId: 'first', starters: 0, resolving: false }],
+    ['looked around first, nothing said yet: two things to start with', { completed: true, conversationId: null }, [],
+      { hello: false, conversationId: null, starters: 2, resolving: false }],
+    ['finished: the latest conversation, as for anyone', { completed: true, conversationId: 'first' }, [agentConversation('c1')],
+      { hello: false, conversationId: 'c1', starters: 0, resolving: false }],
+    ['switched off: the chat as it was', null, [agentConversation('c1')],
+      { hello: false, conversationId: 'c1', starters: 0, resolving: false }],
+  ])('%s', async (_, first, conversations, expected) => {
+    show('/d1', conversations, onboarding(first)); await settle();
+    expect(shown()).toEqual(expected);
+  });
+
+  it('a read that fails leaves the chat as it was', async () => {
+    show('/d1', [agentConversation('c1')], { 'GET /api/onboarding': () => new Response('no', { status: 500 }) }); await settle();
+    expect(shown()).toEqual({ hello: false, conversationId: 'c1', starters: 0, resolving: false });
+  });
+
+  it('another agent’s chat is never the first conversation', async () => {
+    dispatch(transactions.selectAgent, { id: 'a1', title: 'Launch Agent' });
+    show('/d1', [], { ...onboarding({ completed: false, conversationId: 'first' }), [`GET ${chatPaths.conversations('a1', 0)}`]: () => Response.json(conversationsPage([agentConversation('k1')])) });
+    await settle();
+    expect(shown()).toEqual({ hello: false, conversationId: 'k1', starters: 0, resolving: false });
+  });
+
+  describe('an answer that is slow or never comes', () => {
+    const late = () => {
+      let answer = (_: unknown) => {};
+      const body = new Promise<unknown>((resolve) => { answer = resolve; });
+      return { answer: (first: unknown) => answer({ needsOnboarding: false, firstConversation: first }), route: { 'GET /api/onboarding': async () => Response.json(await body) } };
+    };
+    const waitOut = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, FIRST_RUN_WAIT + 100)); }); };
+
+    it('holds an empty chat back for a moment only', async () => {
+      show('/d1', [], late().route); await settle();
+      expect(shown().resolving).toBe(true);
+      await waitOut();
+      expect(shown()).toEqual({ hello: false, conversationId: null, starters: 0, resolving: false });
+    });
+
+    it('still brings the Hello screen when it comes late to someone who has written nothing', async () => {
+      const { answer, route } = late();
+      show('/d1', [], route); await waitOut();
+      answer({ completed: false, conversationId: null }); await settle();
+      expect(shown().hello).toBe(true);
+    });
+
+    it('leaves the screen alone once they have begun to write in it', async () => {
+      const { answer, route } = late();
+      show('/d1', [], route); await waitOut();
+      act(() => { dispatch(transactions.setChatDraft, 'Plan my'); });
+      answer({ completed: false, conversationId: 'first' }); await settle();
+      expect(shown()).toEqual({ hello: false, conversationId: null, starters: 0, resolving: false });
+      expect(getUiState().resources.chatDraft).toBe('Plan my');
+    });
+
+    it('who invited them holds the chat back for a moment only, too', async () => {
+      show('/d2', [], { ...onboarding({ completed: false, conversationId: null }), 'GET /api/onboarding/invitation?driveId=d2': () => new Promise<Response>(() => {}) });
+      await settle();
+      expect(shown().resolving).toBe(true);
+      await waitOut();
+      expect(shown()).toEqual({ hello: false, conversationId: null, starters: 0, resolving: false });
+    });
+
+    it('writing before it is known who invited them stays in the empty chat, whatever else is in the history', async () => {
+      show('/d2', [agentConversation('c1')], { ...onboarding({ completed: false, conversationId: null }), 'GET /api/onboarding/invitation?driveId=d2': () => new Promise<Response>(() => {}) });
+      await waitOut();
+      expect(shown().conversationId).toBe(null);
+      act(() => { dispatch(transactions.setChatDraft, 'P'); }); await settle();
+      expect(shown()).toEqual({ hello: false, conversationId: null, starters: 0, resolving: false });
+    });
+
+    it('writing in an earlier conversation meanwhile stays in that one', async () => {
+      const { answer, route } = late();
+      show('/d1', [agentConversation('c1')], route); await waitOut();
+      act(() => { dispatch(transactions.setChatDraft, 'P'); });
+      answer({ completed: false, conversationId: null }); await settle();
+      expect(shown().conversationId).toBe('c1');
+    });
+
+    it('a draft that was there before does not count as writing', async () => {
+      const { answer, route } = late();
+      dispatch(transactions.setChatDraft, 'From before');
+      show('/d1', [], route); await waitOut();
+      answer({ completed: false, conversationId: null }); await settle();
+      expect(shown().hello).toBe(true);
+    });
   });
 });

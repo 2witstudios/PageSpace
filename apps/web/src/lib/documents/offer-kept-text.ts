@@ -14,7 +14,9 @@ export const offerKeptText = (pageId: string, { text, mayWrite }: KeptText): voi
       label: 'Copy my text',
       onClick: () => {
         if (!mayWrite()) return;
-        navigator.clipboard.writeText(plainText(text)).then(
+        // Missing on plain HTTP, which a self-hosted install may use.
+        const copied: Promise<void> = navigator.clipboard?.writeText(plainText(text)) ?? Promise.reject(new Error('No clipboard'));
+        copied.then(
           () => toast.success('Copied.', { id, duration: 4000, action: undefined }),
           () => toast.error('Could not copy your text.', { id: `${id}-failed` }),
         );

@@ -441,12 +441,15 @@ jobs:
 
           docker pull "ghcr.io/2witstudios/pagespace-credential-plane:$RELEASE_IMAGE_TAG"
           docker tag "ghcr.io/2witstudios/pagespace-credential-plane:$RELEASE_IMAGE_TAG" "registry.fly.io/pagespace-credential-plane:$RELEASE_IMAGE_TAG"
-          docker push "registry.fly.io/pagespace-credential-plane:$RELEASE_IMAGE_TAG"
+          scripts/deploy/push-image.sh "registry.fly.io/pagespace-credential-plane:$RELEASE_IMAGE_TAG"
 
           # Same expected "desired start state" error as the other one-shots; verify via state below.
+          # --build-remote-only: use the image just pushed instead of uploading it again
+          # (see scripts/deploy/run-fly-migration.sh).
           # `--` ends flyctl's own flag parsing: without it flyctl reads the command's
           # `--filter` as its own flag and refuses ("unknown flag: --filter").
           flyctl machine run "registry.fly.io/pagespace-credential-plane:$RELEASE_IMAGE_TAG" \
+            --build-remote-only \
             --app pagespace-credential-plane \
             --region iad \
             --restart no \

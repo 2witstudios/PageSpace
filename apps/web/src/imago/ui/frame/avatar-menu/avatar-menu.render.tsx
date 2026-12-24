@@ -56,6 +56,8 @@ export type AvatarMenuRenderProps = {
   readonly canBuyCredits: boolean;
   /** The Stripe channel (useBillingVisibility().showBilling): the Billing row opens a Stripe page. */
   readonly stripeBilling: boolean;
+  /** Void action: starts the tour. Absent for someone the first conversation is off for. */
+  readonly onShowAround?: () => void;
   /** Void action: opens the feedback dialog. */
   readonly onFeedback: () => void;
   /** Present while the email is unverified: the top "Verify Email" row. */
@@ -89,6 +91,7 @@ export function renderAvatarMenu(props: AvatarMenuRenderProps): ReactNode {
     credits,
     canBuyCredits,
     stripeBilling,
+    onShowAround,
     onFeedback,
     verifyEmail,
     detailsRef,
@@ -175,6 +178,20 @@ export function renderAvatarMenu(props: AvatarMenuRenderProps): ReactNode {
             Settings
           </Link>
         </li>
+        {onShowAround === undefined ? null : (
+          <li>
+            <button
+              type="button"
+              className={accountItemClass}
+              onClick={() => {
+                onPick();
+                onShowAround();
+              }}
+            >
+              Show me around
+            </button>
+          </li>
+        )}
         <li>
           <button
             type="button"

@@ -39,7 +39,7 @@ fi
 echo "--- Deploying $FLY_APP from $FULL_GHCR_IMAGE ---"
 docker pull "$FULL_GHCR_IMAGE"
 docker tag "$FULL_GHCR_IMAGE" "$FLY_IMAGE"
-docker push "$FLY_IMAGE"
+"$SCRIPTS_DIR/deploy/push-image.sh" "$FLY_IMAGE"
 flyctl deploy "${config_args[@]+"${config_args[@]}"}" --app "$FLY_APP" --image "$FLY_IMAGE" --wait-timeout "$WAIT_TIMEOUT"
 
 if [ -n "${CUTOVER_DIR:-}" ] && [ -f "$CUTOVER_DIR/$FLY_APP.machines.json" ]; then

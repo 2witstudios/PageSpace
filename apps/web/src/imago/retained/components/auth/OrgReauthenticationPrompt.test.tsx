@@ -71,6 +71,61 @@ describe('org re-authentication prompt (D-OW-45)', () => {
     expect(mocks.reauth).toHaveBeenCalledWith('org_reauthentication_required');
   });
 
+  it('forgets the emailed link once closed, so the next prompt does not mention it', async () => {
+    mocks.reauth.mockResolvedValue({ status: 'awaiting_email' });
+    render(<OrgReauthenticationPrompt />);
+    report('org_reauthentication_required', 'org_a');
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm it’s you' }));
+    await screen.findByText(/We emailed you a confirmation link/);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    report('org_reauthentication_required', 'org_b');
+
+    expect(await screen.findByRole('button', { name: 'Confirm it’s you' })).toBeTruthy();
+    expect(screen.queryByText(/We emailed you a confirmation link/)).toBeNull();
+  });
+
+  it('does not offer the emailed link for an org that needs a passkey', async () => {
+    mocks.reauth.mockResolvedValue({ status: 'awaiting_email' });
+    render(<OrgReauthenticationPrompt />);
+    report('org_reauthentication_required', 'org_a');
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm it’s you' }));
+    await screen.findByText(/We emailed you a confirmation link/);
+
+    report('org_strong_sign_in_required', 'org_b');
+
+    expect(await screen.findByRole('button', { name: 'Use your passkey' })).toBeTruthy();
+    expect(screen.queryByText(/We emailed you a confirmation link/)).toBeNull();
+  });
+
+  it('closes by itself when the emailed link was opened in another tab', async () => {
+    const other = { driveId: 'e', driveName: 'E', orgId: 'org_b', orgName: 'B', code: 'org_strong_sign_in_required' };
+    mocks.locked = [{ driveId: 'd', driveName: 'D', orgId: 'org_a', orgName: 'A', code: 'org_reauthentication_required' }, other];
+    mocks.reauth.mockResolvedValue({ status: 'awaiting_email' });
+    const { rerender } = render(<OrgReauthenticationPrompt />);
+    report('org_reauthentication_required', 'org_a');
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm it’s you' }));
+    await screen.findByText(/We emailed you a confirmation link/);
+    expect(useOrgReauthStore.getState().denials).toHaveLength(1);
+
+    mocks.locked = [other];
+    rerender(<OrgReauthenticationPrompt />);
+
+    await waitFor(() => expect(useOrgReauthStore.getState().denials).toEqual([]));
+    expect(mocks.toastSuccess).toHaveBeenCalledTimes(1);
+    expect(mocks.fetchDrives).toHaveBeenCalledWith(false, true);
+  });
+
+  it('stays open while the locked list never named the org that asked', async () => {
+    mocks.reauth.mockResolvedValue({ status: 'awaiting_email' });
+    render(<OrgReauthenticationPrompt />);
+    report('org_reauthentication_required', 'org_a');
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm it’s you' }));
+
+    expect(await screen.findByText(/We emailed you a confirmation link/)).toBeTruthy();
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+  });
+
   it('SEC-2 (partial) with no passkey under strong sign-in it says how to get one, and keeps the prompt open', async () => {
     mocks.reauth.mockRejectedValue(new Error('no_passkey'));
     render(<OrgReauthenticationPrompt />);

@@ -6,10 +6,12 @@ import { cn } from '../../cn';
  * empty chat's hero, a post's author, the rail's Chat tile, the chat head's tile, a picker row, the
  * glyph it takes in lists, tabs and the Ask buttons, and an agent's face among people's.
  */
-export type OrbSize = 'hero' | 'avatar' | 'rail' | 'tile' | 'row' | 'glyph' | 'face';
+export type OrbSize = 'hero' | 'team' | 'avatar' | 'rail' | 'tile' | 'row' | 'glyph' | 'face';
 
 const sizes: Readonly<Record<OrbSize, string>> = {
   hero: 'size-orb-hero',
+  /** One of several roles standing together (the Hello screen's "Whole team"): they overlap a little. */
+  team: 'size-orb-team -mx-2',
   /** A post's author, beside the people's faces. */
   avatar: 'size-avatar-sm',
   rail: 'size-orb-rail',
