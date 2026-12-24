@@ -361,6 +361,37 @@ describe('the first conversation (ONB-2.2, ONB-2.6)', () => {
       expect(shown().conversationId).toBe('c1');
     });
 
+    const lateList = () => {
+      let arrive = () => {};
+      const ready = new Promise<void>((resolve) => { arrive = resolve; });
+      return {
+        arrive,
+        route: { [`GET ${chatPaths.conversations('p-imago', 0)}`]: async () => { await ready; return Response.json(conversationsPage([agentConversation('c1')])); } },
+      };
+    };
+
+    it('text quoted from a page while the chat list loads goes to the latest conversation', async () => {
+      const list = lateList();
+      show('/d1/files/p1', [], { ...late().route, ...list.route }); await waitOut();
+      act(() => { dispatch(transactions.setChatDraft, '> A quote'); });
+      list.arrive(); await settle();
+      expect(shown()).toEqual({ hello: false, conversationId: 'c1', starters: 0, resolving: false });
+      expect(getUiState().resources.chatDraft).toBe('> A quote');
+    });
+
+    it('writing in the empty chat of someone just invited stays there when their chat list comes later still', async () => {
+      const list = lateList();
+      show('/d2', [], {
+        ...onboarding({ completed: false, conversationId: null }), ...list.route,
+        'GET /api/onboarding/invitation?driveId=d2': () => new Promise<Response>(() => {}),
+      });
+      await waitOut();
+      expect(shown().resolving).toBe(false);
+      act(() => { dispatch(transactions.setChatDraft, 'P'); });
+      list.arrive(); await settle();
+      expect(shown()).toEqual({ hello: false, conversationId: null, starters: 0, resolving: false });
+    });
+
     it('a draft that was there before does not count as writing', async () => {
       const { answer, route } = late();
       dispatch(transactions.setChatDraft, 'From before');

@@ -1,0 +1,1 @@
+- **Ask Imago keeps to your latest chat.** In Imago, if you asked about selected text while your chats were still loading, a new empty chat could open. Your quote now goes into your latest chat.
