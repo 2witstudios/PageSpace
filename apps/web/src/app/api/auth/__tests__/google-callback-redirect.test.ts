@@ -12,7 +12,20 @@ function createSignedState(data: Record<string, unknown>): string {
   const sig = crypto.createHmac('sha256', 'test-oauth-state-secret').update(payload).digest('hex');
   return Buffer.from(JSON.stringify({ data: withTimestamp, sig })).toString('base64');
 }
-const defaultState = createSignedState({ returnUrl: '/d', platform: 'web' });
+
+// A web sign-in sets a session only when it finishes in the browser it started
+// in: the signed state's nonce must match the browser's per-provider nonce
+// cookie. These tests exercise that completed web flow, so they carry a nonce in
+// the state and the matching Google nonce cookie on the request.
+const TEST_LOGIN_NONCE = 'test-login-nonce-value';
+const defaultState = createSignedState({ returnUrl: '/d', platform: 'web', nonce: TEST_LOGIN_NONCE });
+
+// Cookie header for the Google login-nonce ring (plain name: NODE_ENV is not
+// 'production' under test, so no `__Host-` prefix).
+function nonceCookieHeader(nonce: string = TEST_LOGIN_NONCE): string {
+  const ring = encodeURIComponent(JSON.stringify([{ n: nonce, t: Date.now() }]));
+  return `oauth_login_nonce_google=${ring}`;
+}
 
 vi.mock('google-auth-library', () => ({
   OAuth2Client: vi.fn().mockImplementation(() => ({
@@ -178,7 +191,7 @@ describe('/api/auth/google/callback redirect', () => {
   test('given new user, should redirect to Getting Started drive', async () => {
     const request = new Request(
       `http://localhost/api/auth/google/callback?code=valid-code&state=${encodeURIComponent(defaultState)}`,
-      { method: 'GET' }
+      { method: 'GET', headers: { Cookie: nonceCookieHeader() } }
     );
 
     const response = await GET(request);
@@ -214,7 +227,7 @@ describe('/api/auth/google/callback redirect', () => {
 
     const request = new Request(
       `http://localhost/api/auth/google/callback?code=valid-code&state=${encodeURIComponent(defaultState)}`,
-      { method: 'GET' }
+      { method: 'GET', headers: { Cookie: nonceCookieHeader() } }
     );
 
     const response = await GET(request);
@@ -228,7 +241,7 @@ describe('/api/auth/google/callback redirect', () => {
 
     const request = new Request(
       `http://localhost/api/auth/google/callback?code=valid-code&state=${encodeURIComponent(defaultState)}`,
-      { method: 'GET' }
+      { method: 'GET', headers: { Cookie: nonceCookieHeader() } }
     );
 
     const response = await GET(request);

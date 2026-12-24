@@ -1,0 +1,1 @@
+- If a Google or Apple sign-in on the web can't be completed in the browser it started in, the sign-in page now says so and lets you start again.

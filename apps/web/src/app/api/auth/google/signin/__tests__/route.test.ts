@@ -417,123 +417,73 @@ describe('/api/auth/google/signin', () => {
         );
       });
     });
+
+    describe('browser-binding nonce', () => {
+      it('sets the Google login-nonce cookie and embeds a matching nonce in the state', async () => {
+        const request = createPostRequest({ returnUrl: '/d', platform: 'web' });
+        const response = await POST(request);
+        const body = await response.json();
+
+        expect(response.status).toBe(200);
+
+        // A Google-named nonce cookie is set (plain name under test's non-prod env).
+        const setCookies = response.headers.getSetCookie();
+        const nonceCookie = setCookies.find((c) => c.startsWith('oauth_login_nonce_google='));
+        expect(nonceCookie).toBeDefined();
+        expect(nonceCookie).toContain('HttpOnly');
+        expect(nonceCookie).toMatch(/SameSite=Lax/i);
+
+        // The same nonce rides in the signed state, so the callback can bind them.
+        const eq = nonceCookie!.indexOf('=');
+        const semi = nonceCookie!.indexOf(';');
+        const ring = JSON.parse(
+          decodeURIComponent(nonceCookie!.slice(eq + 1, semi)),
+        ) as Array<{ n: string }>;
+        const cookieNonce = ring[0].n;
+
+        const stateParam = new URL(body.url).searchParams.get('state')!;
+        const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
+        expect(decoded.data.nonce).toBe(cookieNonce);
+      });
+
+      it('sets no nonce cookie and embeds no nonce for a desktop sign-in', async () => {
+        // Desktop hands off via an exchange code and sets no web session, so it
+        // carries no nonce.
+        const request = createPostRequest({ returnUrl: '/d', platform: 'desktop', deviceId: 'd1', deviceName: 'Mac' });
+        const response = await POST(request);
+        const body = await response.json();
+
+        expect(response.status).toBe(200);
+        expect(
+          response.headers.getSetCookie().some((c) => c.startsWith('oauth_login_nonce_google=')),
+        ).toBe(false);
+        const stateParam = new URL(body.url).searchParams.get('state')!;
+        const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
+        expect(decoded.data.nonce).toBeUndefined();
+      });
+    });
   });
 
   describe('GET /api/auth/google/signin', () => {
-    describe('environment validation', () => {
-      it('redirects with oauth_config error when GOOGLE_OAUTH_CLIENT_ID is missing', async () => {
-        delete process.env.GOOGLE_OAUTH_CLIENT_ID;
-
-        const request = createGetRequest();
-        const response = await GET(request);
-
-        expect(response.status).toBe(302);
-        const location = response.headers.get('Location')!;
-        expect(location).toContain('/auth/signin?error=oauth_config');
-      });
-
-      it('redirects with oauth_config error when GOOGLE_OAUTH_REDIRECT_URI is missing', async () => {
-        delete process.env.GOOGLE_OAUTH_REDIRECT_URI;
-
-        const request = createGetRequest();
-        const response = await GET(request);
-
-        expect(response.status).toBe(302);
-        const location = response.headers.get('Location')!;
-        expect(location).toContain('/auth/signin?error=oauth_config');
-      });
-
-      it('uses fallback URL when WEB_APP_URL and NEXTAUTH_URL are not set', async () => {
-        delete process.env.GOOGLE_OAUTH_CLIENT_ID;
-        delete process.env.WEB_APP_URL;
-        delete process.env.NEXTAUTH_URL;
-
-        const request = createGetRequest();
-        const response = await GET(request);
-
-        expect(response.status).toBe(302);
-        const location = response.headers.get('Location')!;
-        expect(location).toContain('http://localhost:3000');
-      });
+    // The GET handler no longer initiates OAuth (a bare GET can't set the
+    // browser-binding nonce cookie the POST flow needs); it redirects to the
+    // sign-in page so the flow starts there.
+    it('redirects to the sign-in page', async () => {
+      const response = await GET(createGetRequest());
+      expect([302, 307]).toContain(response.status);
+      expect(response.headers.get('Location')).toBe('https://example.com/auth/signin');
     });
 
-    describe('rate limiting', () => {
-      it('redirects with rate_limit error when rate limited', async () => {
-        vi.mocked(checkDistributedRateLimit).mockResolvedValue({
-          allowed: false,
-          attemptsRemaining: 0,
-          retryAfter: 900,
-        });
-
-        const request = createGetRequest();
-        const response = await GET(request);
-
-        expect(response.status).toBe(302);
-        const location = response.headers.get('Location')!;
-        expect(location).toContain('/auth/signin?error=rate_limit');
-      });
+    it('does not call out to the OAuth provider', async () => {
+      const response = await GET(createGetRequest());
+      expect(response.headers.get('Location')).not.toContain('accounts.google.com');
     });
 
-    describe('OAuth URL redirect', () => {
-      it('redirects to Google OAuth URL', async () => {
-        const request = createGetRequest();
-        const response = await GET(request);
-
-        expect(response.status).toBe(302);
-        const location = response.headers.get('Location')!;
-        expect(location).toContain('https://accounts.google.com/o/oauth2/v2/auth');
-      });
-
-      it('includes correct OAuth parameters in redirect URL', async () => {
-        const request = createGetRequest();
-        const response = await GET(request);
-
-        const location = response.headers.get('Location')!;
-        const url = new URL(location);
-        expect(url.searchParams.get('client_id')).toBe('test-client-id');
-        expect(url.searchParams.get('redirect_uri')).toBe('http://localhost/api/auth/google/callback');
-        expect(url.searchParams.get('response_type')).toBe('code');
-        expect(url.searchParams.get('scope')).toBe('openid email profile');
-      });
-
-      it('does not include state parameter for GET', async () => {
-        const request = createGetRequest();
-        const response = await GET(request);
-
-        const location = response.headers.get('Location')!;
-        const url = new URL(location);
-        expect(url.searchParams.get('state')).toBeNull();
-      });
-    });
-
-    describe('error handling', () => {
-      it('redirects with oauth_error on unexpected exception', async () => {
-        vi.mocked(checkDistributedRateLimit).mockRejectedValueOnce(new Error('Redis error'));
-
-        const request = createGetRequest();
-        const response = await GET(request);
-
-        expect(response.status).toBe(302);
-        const location = response.headers.get('Location')!;
-        expect(location).toContain('/auth/signin?error=oauth_error');
-        expect(loggers.auth.error).toHaveBeenCalledWith(
-          'Google OAuth signin GET error',
-          new Error('Redis error')
-        );
-      });
-
-      it('uses fallback URL when env vars not set on error', async () => {
-        delete process.env.WEB_APP_URL;
-        delete process.env.NEXTAUTH_URL;
-        vi.mocked(checkDistributedRateLimit).mockRejectedValueOnce(new Error('Redis error'));
-
-        const request = createGetRequest();
-        const response = await GET(request);
-
-        expect(response.status).toBe(302);
-        const location = response.headers.get('Location')!;
-        expect(location).toContain('http://localhost:3000');
-      });
+    it('falls back to the request origin when no base URL env vars are set', async () => {
+      delete process.env.WEB_APP_URL;
+      delete process.env.NEXTAUTH_URL;
+      const response = await GET(createGetRequest());
+      expect(response.headers.get('Location')).toBe('http://localhost/auth/signin');
     });
   });
 });

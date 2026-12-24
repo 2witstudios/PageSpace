@@ -22,7 +22,8 @@ import { desktopDeepLink } from '@/lib/auth/desktop-shell';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { getClientIP, isSafeReturnUrl } from '@/lib/auth';
 import { verifyOAuthState } from '@/lib/auth/oauth-state';
-import { appendSessionCookie, createDeviceTokenHandoffCookie } from '@/lib/auth/cookie-config';
+import { appendWebSessionIfNonceValid, hasValidLoginNonce, usesWebSessionNonce } from '@/lib/auth/oauth-login-nonce';
+import { isDesktopShellRequest, openInBrowserResponse } from '@/lib/auth/browser-only-signin';
 import { authRepository } from '@/lib/repositories/auth-repository';
 import { resolveOAuthAccount } from '@/lib/auth/oauth-account-resolver';
 import { buildHandoffBridgeResponse } from '@/app/api/auth/_shared/handoffBridgeResponse';
@@ -44,11 +45,37 @@ const appleUserSchema = z.object({
 }).optional();
 
 /**
+ * The sign-in page a web sign-in that didn't finish in its own browser lands on,
+ * carrying the return path and invite from the state so the retry resumes the
+ * same flow. returnUrl is re-validated here (states can be old or hand-made).
+ */
+function signinRetryUrl(
+  baseUrl: string,
+  state: { returnUrl?: string; inviteToken?: string },
+): URL {
+  const url = new URL('/auth/signin', baseUrl);
+  url.searchParams.set('error', 'apple_login_retry');
+  if (state.returnUrl && isSafeReturnUrl(state.returnUrl)) {
+    url.searchParams.set('next', state.returnUrl);
+  }
+  if (state.inviteToken) url.searchParams.set('invite', state.inviteToken);
+  return url;
+}
+
+/**
  * Apple OAuth callback endpoint.
  * Apple uses response_mode=form_post, so this receives a POST request.
  */
 export async function POST(req: Request) {
   try {
+    // Desktop sign-in completes in the system browser. Apple posts this callback
+    // from the browser via response_mode=form_post, so a desktop-shell webview
+    // could reach it; mirror google/callback and send it to the browser. (Not an
+    // address-navigable surface — included for consistency across the callbacks.)
+    if (isDesktopShellRequest(req)) {
+      return openInBrowserResponse();
+    }
+
     // Parse form data (Apple uses application/x-www-form-urlencoded)
     // Note: Apple sends both 'code' and 'id_token' with response_type=code id_token.
     // The id_token alone authenticates the user; the code is exchanged afterwards,
@@ -96,6 +123,24 @@ export async function POST(req: Request) {
     const platform = verifiedState.platform || 'web';
     const deviceId = verifiedState.deviceId;
     const deviceName = verifiedState.deviceName;
+
+    // A web sign-in sets a session only when it finishes in the browser it
+    // started in (the state's nonce matches the browser's cookie). Check that
+    // here, before the account work, so a sign-in that won't finish does none of
+    // it. Desktop/iOS carry no nonce and are exempt; everything else (web,
+    // android) reaches the web-session branch below and is checked.
+    if (
+      usesWebSessionNonce(platform) &&
+      !hasValidLoginNonce({ req, provider: 'apple', stateNonce: verifiedState.nonce })
+    ) {
+      loggers.auth.warn('Web sign-in did not finish in the browser it started in', { provider: 'apple' });
+      auditRequest(req, {
+        eventType: 'auth.login.failure',
+        riskScore: 0.1,
+        details: { reason: 'login_retry', provider: 'apple' },
+      });
+      return NextResponse.redirect(signinRetryUrl(baseUrl, verifiedState));
+    }
 
     const clientIP = getClientIP(req);
 
@@ -485,9 +530,20 @@ export async function POST(req: Request) {
     redirectUrl.searchParams.set('auth', 'success');
 
     const headers = new Headers();
-    appendSessionCookie(headers, sessionToken);
-    if (webDeviceTokenValue) {
-      headers.append('Set-Cookie', createDeviceTokenHandoffCookie(webDeviceTokenValue));
+    // The one place this branch sets a session, gated on the browser-binding
+    // nonce. A missing/expired cookie sends them back to the sign-in page to
+    // start again — often all it takes, since the cookie is short-lived.
+    const bound = appendWebSessionIfNonceValid({
+      req,
+      headers,
+      provider: 'apple',
+      sessionToken,
+      webDeviceToken: webDeviceTokenValue,
+      stateNonce: verifiedState.nonce,
+    });
+    if (!bound) {
+      loggers.auth.warn('Web sign-in did not finish in the browser it started in', { provider: 'apple' });
+      return NextResponse.redirect(signinRetryUrl(baseUrl, verifiedState));
     }
 
     const webResponse = NextResponse.redirect(redirectUrl, { headers });

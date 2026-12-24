@@ -32,6 +32,11 @@ const oauthStateDataSchema = z.object({
   deviceId: z.string().min(1).max(128).optional(),
   deviceName: z.string().max(255).optional(),
   inviteToken: z.string().min(1).max(INVITE_TOKEN_MAX_LENGTH).optional(),
+  // Browser-binding nonce for browser sign-ins (base64url, 32 bytes -> ~43
+  // chars); the callback matches it against a browser-bound cookie before
+  // setting a web session. Optional so desktop/iOS states (which set no web
+  // session and carry no nonce) and older in-flight states still parse.
+  nonce: z.string().min(1).max(128).optional(),
   timestamp: z.number().finite(),
 });
 

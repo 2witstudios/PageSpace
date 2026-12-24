@@ -8,6 +8,7 @@ import { createSignedState } from '@pagespace/lib/integrations/oauth/oauth-state
 import { getClientIP, isSafeReturnUrl } from '@/lib/auth';
 import { INVITE_TOKEN_MAX_LENGTH } from '@/lib/auth/oauth-state';
 import { DESKTOP_SHELLS } from '@/lib/auth/desktop-shell';
+import { createLoginNonce, appendLoginNonceCookie, usesWebSessionNonce } from '@/lib/auth/oauth-login-nonce';
 import { generatePKCE } from '@pagespace/lib/auth/pkce';
 
 // Length bounds must match verifyOAuthState's oauthStateDataSchema — otherwise
@@ -83,15 +84,22 @@ export async function POST(req: Request) {
       );
     }
 
+    // Only browser sign-ins set a web session, so only they carry the
+    // browser-binding nonce. Desktop/iOS hand off via a one-time exchange code
+    // and get neither the nonce in the state nor the cookie.
+    const platformValue = platform || 'web';
+    const loginNonce = usesWebSessionNonce(platformValue) ? createLoginNonce() : null;
+
     // Create signed state with HMAC-SHA256 + timestamp for tamper protection and expiration.
     const stateParam = createSignedState(
       {
         returnUrl: returnUrl || '/d',
-        platform: platform || 'web',
+        platform: platformValue,
         ...(shell && { shell }),
         ...(deviceId && { deviceId }),
         ...(deviceName && { deviceName }),
         ...(inviteToken && { inviteToken }),
+        ...(loginNonce && { nonce: loginNonce }),
       },
       process.env.OAUTH_STATE_SECRET!
     );
@@ -116,7 +124,12 @@ export async function POST(req: Request) {
 
     const oauthUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 
-    return Response.json({ url: oauthUrl });
+    // Google's callback is a top-level GET redirect, so the nonce cookie is Lax.
+    const headers = new Headers();
+    if (loginNonce) {
+      appendLoginNonceCookie(headers, req, 'google', loginNonce);
+    }
+    return Response.json({ url: oauthUrl }, { headers });
 
   } catch (error) {
     loggers.auth.error('Google OAuth signin error', error as Error);
@@ -125,46 +138,11 @@ export async function POST(req: Request) {
 }
 
 export async function GET(req: Request) {
-  try {
-    // Validate required OAuth environment variables
-    if (!process.env.GOOGLE_OAUTH_CLIENT_ID || !process.env.GOOGLE_OAUTH_REDIRECT_URI) {
-      loggers.auth.error('Missing required OAuth environment variables for GET', {
-        hasClientId: !!process.env.GOOGLE_OAUTH_CLIENT_ID,
-        hasRedirectUri: !!process.env.GOOGLE_OAUTH_REDIRECT_URI,
-      });
-      const baseUrl = process.env.WEB_APP_URL || process.env.NEXTAUTH_URL || 'http://localhost:3000';
-      return Response.redirect(new URL('/auth/signin?error=oauth_config', baseUrl).toString());
-    }
-
-    // Rate limiting by IP address
-    const clientIP = getClientIP(req);
-
-    const ipRateLimit = await checkDistributedRateLimit(
-      `oauth:signin:ip:${clientIP}`,
-      DISTRIBUTED_RATE_LIMITS.LOGIN
-    );
-    if (!ipRateLimit.allowed) {
-      const baseUrl = process.env.WEB_APP_URL || process.env.NEXTAUTH_URL || 'http://localhost:3000';
-      return Response.redirect(new URL('/auth/signin?error=rate_limit', baseUrl).toString());
-    }
-
-    // Generate OAuth URL for direct link access
-    const params = new URLSearchParams({
-      client_id: process.env.GOOGLE_OAUTH_CLIENT_ID!,
-      redirect_uri: process.env.GOOGLE_OAUTH_REDIRECT_URI!,
-      response_type: 'code',
-      scope: 'openid email profile',
-      access_type: 'offline',
-      prompt: 'consent',
-    });
-
-    const oauthUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
-
-    return Response.redirect(oauthUrl);
-
-  } catch (error) {
-    loggers.auth.error('Google OAuth signin GET error', error as Error);
-    const baseUrl = process.env.WEB_APP_URL || process.env.NEXTAUTH_URL || 'http://localhost:3000';
-    return Response.redirect(new URL('/auth/signin?error=oauth_error', baseUrl).toString());
-  }
+  // Web OAuth sign-in is initiated by the POST handler, which sets the
+  // browser-binding nonce cookie the callback needs to confirm the sign-in
+  // finishes in the browser that started it. A bare GET can't carry that, and
+  // nothing in the app links here, so send the browser to the sign-in page to
+  // start the flow there.
+  const baseUrl = process.env.WEB_APP_URL || process.env.NEXTAUTH_URL || new URL(req.url).origin;
+  return Response.redirect(new URL('/auth/signin', baseUrl).toString());
 }
