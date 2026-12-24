@@ -6,7 +6,7 @@
  */
 import { describe, it, vi } from 'vitest';
 import { z } from 'zod';
-import { hasToolCall, stepCountIs, streamText, tool, type UIMessageChunk, type UIMessageStreamWriter } from 'ai';
+import { hasToolCall, stepCountIs, streamText, tool, type ToolSet, type UIMessageChunk, type UIMessageStreamWriter } from 'ai';
 import { MockLanguageModelV3, convertArrayToReadableStream } from 'ai/test';
 import { assert } from '@/test/riteway';
 import { TURN_ERROR_PART_TYPE } from '@/lib/ai/shared/turn-error';
@@ -56,6 +56,12 @@ const run = async (
       return { stream: convertArrayToReadableStream<StreamPart>(next) };
     },
   });
+  const tools: ToolSet = {
+    read_page: tool({ inputSchema: z.object({}), execute: readPage }),
+    // Nothing on the server answers these: the loop halts on them.
+    client_only: tool({ inputSchema: z.object({}) }),
+    ask_user: tool({ inputSchema: z.object({}) }),
+  };
   const maxSteps = options.maxSteps ?? 50;
   const abortSignal = options.signal ?? new AbortController().signal;
   const result = await runAgentWithRetry({
@@ -67,12 +73,7 @@ const run = async (
         model,
         messages,
         abortSignal,
-        tools: {
-          read_page: tool({ inputSchema: z.object({}), execute: readPage }),
-          // Nothing on the server answers these: the loop halts on them.
-          client_only: tool({ inputSchema: z.object({}) }),
-          ask_user: tool({ inputSchema: z.object({}) }),
-        },
+        tools,
         stopWhen: [finishWithReply('finish'), hasToolCall('ask_user'), stepCountIs(opts?.maxSteps ?? maxSteps)],
         maxRetries: 0,
         onError: () => {},
@@ -227,6 +228,32 @@ describe('runAgentWithRetry — a turn cut short (#3317)', () => {
       should: 'not loop again',
       actual: { requests: turn.requests.length, markers: turn.markers },
       expected: { requests: 3, markers: [{ code: 'step-budget' }] },
+    });
+  });
+
+  it('given a provider that labels tool-calling steps "stop", should still treat the cap as a cut', async () => {
+    const mislabelled = (id: string): StreamPart[] => [
+      start,
+      ...text('Checking. '),
+      { type: 'tool-call', toolCallId: id, toolName: 'read_page', input: '{}' },
+      finish('stop'),
+    ];
+    const turn = await run([mislabelled('c1'), mislabelled('c2'), reply('Read two pages.')], { maxSteps: 2 });
+    assert({
+      given: 'a cap reached on a step that called a tool but finished as stop',
+      should: 'summarise and mark it',
+      actual: { text: turn.text, markers: turn.markers },
+      expected: { text: 'Checking. Checking. Read two pages.', markers: [{ code: 'step-budget' }] },
+    });
+  });
+
+  it('given an empty stop and a provider that ignores toolChoice none, should not spend a second step budget', async () => {
+    const turn = await run([call('read_page', 'c1'), [start, finish('stop')], call('read_page', 'c2')]);
+    assert({
+      given: 'tool calls on the final-reply call of a clean loop',
+      should: 'stop after that one step',
+      actual: turn.requests.length,
+      expected: 3,
     });
   });
 

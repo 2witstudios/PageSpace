@@ -519,8 +519,13 @@ export async function runAgentWithRetry(
       inFlightStepEmittedContent,
     } = await runCall(callMessages, callOptions);
 
+    // Some providers label a step that called tools `stop`. The SDK goes by the calls, so a loop
+    // that ended on such a step was halted there, and must not pass for a finished one (#3317).
+    const lastStep: Partial<ReplyStep> | undefined = stepResults.at(-1);
+    const haltedOnToolCalls = finishReason === 'stop' && (lastStep?.toolCalls?.length ?? 0) > 0;
+
     const outcome = classifyAttempt({
-      finishReason,
+      finishReason: haltedOnToolCalls ? 'tool-calls' : finishReason,
       caughtError,
       responseMessages,
       stepCount: stepResults.length,
@@ -655,7 +660,8 @@ export async function runAgentWithRetry(
       ...callOptions,
       toolChoice: 'none',
       // One step: a provider that calls tools regardless must not get another full budget.
-      ...(cutShort ? { stoppedEarly: cutShort, maxSteps: 1 } : {}),
+      maxSteps: 1,
+      ...(cutShort ? { stoppedEarly: cutShort } : {}),
     };
     let replyCall = await runCall(replyMessages, replyOptions);
     // The reply call re-sends the loop's tool results and can itself outgrow the window. If it
