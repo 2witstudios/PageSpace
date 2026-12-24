@@ -89,7 +89,7 @@ describe('CalendarPane (C-Drive-Calendar)', () => {
 
   test('a date or Event picked folds a floating Imago; a filter does not', () => {
     const root = render();
-    const folds = (target: Element | undefined) => {
+    const folds = (target: HTMLElement | undefined) => {
       dispatch(transactions.unfoldImago, undefined);
       click(target!);
       return getUiState().resources.imagoFolded;
