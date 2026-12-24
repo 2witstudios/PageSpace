@@ -1,6 +1,7 @@
 "use client";
 
 import { ExternalLink } from "lucide-react";
+import { MarketingLink } from "@/components/ui/MarketingLink";
 import {
   SettingsGroup,
   SettingsRow,
@@ -109,9 +110,21 @@ function AttributionGroup({ items }: { items: Attribution[] }) {
 export default function OssLicensesPage() {
   return (
     <SettingsScreen
-      title="Open-source licenses"
-      lede="Third-party open-source software used in PageSpace, and the attribution notices their licenses require."
+      title="Legal"
+      lede="PageSpace's own policies, and the open-source software it uses with the notices their licenses require."
     >
+      {/* The native app has no Privacy page, so this is where it lists both (App Review). */}
+      <SettingsSection title="PageSpace policies">
+        <SettingsGroup>
+          <SettingsRow label="Privacy Policy">
+            <MarketingLink href="/privacy" className="text-sm text-accent-deep hover:underline">Read the Privacy Policy</MarketingLink>
+          </SettingsRow>
+          <SettingsRow label="Terms of Service">
+            <MarketingLink href="/terms" className="text-sm text-accent-deep hover:underline">Read the Terms of Service</MarketingLink>
+          </SettingsRow>
+        </SettingsGroup>
+      </SettingsSection>
+
       <SettingsSection
         title="MPL-2.0 attribution"
         description="Required recipient notice under Mozilla Public License 2.0 §3.2 for Covered Software distributed as part of a Larger Work."

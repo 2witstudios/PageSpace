@@ -1,0 +1,1 @@
+- **Privacy Policy and Terms of Service are linked from Legal** in your account settings, including in the mobile apps.
