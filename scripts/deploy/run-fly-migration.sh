@@ -63,9 +63,13 @@ trap capture_migration_diagnostics EXIT
 echo "--- Running migrations on $FLY_APP ($FULL_GHCR_IMAGE) ---"
 docker pull "$FULL_GHCR_IMAGE"
 docker tag "$FULL_GHCR_IMAGE" "$FLY_IMAGE"
-docker push "$FLY_IMAGE"
+"$SCRIPTS_DIR/deploy/push-image.sh" "$FLY_IMAGE"
 
+# --build-remote-only makes flyctl use the image just pushed. Without it flyctl finds
+# the local copy and uploads it again itself, where a refused upload cannot be retried
+# without also repeating the migration run.
 flyctl machine run "$FLY_IMAGE" \
+  --build-remote-only \
   --app "$FLY_APP" \
   --name "$MACHINE_NAME" \
   --region iad \
