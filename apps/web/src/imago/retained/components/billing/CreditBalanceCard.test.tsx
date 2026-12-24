@@ -1,16 +1,15 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SWRConfig } from 'swr';
 import { beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import type { CreditBalance } from '@/imago/retained/hooks/useCreditBalance';
 
-const state = vi.hoisted(() => ({ balance: null as CreditBalance | null, channel: 'stripe' as 'stripe' | 'apple' | 'none' }));
+const state = vi.hoisted(() => ({ balance: null as CreditBalance | null, channel: 'stripe' as 'stripe' | 'apple' | 'none', agent: false }));
 
 vi.mock('@/imago/retained/hooks/useCreditBalance', () => ({
   useCreditBalance: () => ({ balance: state.balance, isLoading: false, isError: false }),
 }));
 vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
-  useBillingVisibility: () => ({ channel: state.channel, showBilling: state.channel === 'stripe', showPurchases: state.channel !== 'none' }),
+  useBillingVisibility: () => ({ channel: state.channel, showBilling: state.channel === 'stripe', showPurchases: state.channel !== 'none' && !state.agent }),
 }));
 vi.mock('@/imago/retained/components/billing/BuyCreditsButton', () => ({ BuyCreditsButton: () => <button type="button">Buy credits</button> }));
 vi.mock('@/imago/retained/components/billing/UpgradeTierButton', () => ({ UpgradeTierButton: ({ isFree }: { isFree: boolean }) => (isFree && state.channel !== 'none' ? <button type="button">Upgrade</button> : null) }));
@@ -29,14 +28,15 @@ const balance = (overrides: Partial<CreditBalance> = {}): CreditBalance => ({
   ...overrides,
 });
 
-const text = (value: CreditBalance, me: unknown = { accountType: 'human' }) => {
+const text = (value: CreditBalance) => {
   state.balance = value;
-  return renderToStaticMarkup(<SWRConfig value={{ fallback: { '/api/auth/me': me } }}><CreditBalanceCard /></SWRConfig>).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  return renderToStaticMarkup(<CreditBalanceCard />).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 };
 
 beforeEach(() => {
   state.balance = null;
   state.channel = 'stripe';
+  state.agent = false;
 });
 
 describe('CreditBalanceCard', () => {
@@ -109,7 +109,8 @@ describe('CreditBalanceCard', () => {
   });
 
   test('an unclaimed agent', () => {
-    const shown = text(balance({ subscriptionTier: 'free', spendable: 0, topup: { remaining: 0 }, billedTo: null }), { accountType: 'agent', agent: { ownerUserId: null } });
+    state.agent = true;
+    const shown = text(balance({ subscriptionTier: 'free', spendable: 0, topup: { remaining: 0 }, billedTo: null }));
 
     assert({
       given: 'an AI agent no human pays for yet',

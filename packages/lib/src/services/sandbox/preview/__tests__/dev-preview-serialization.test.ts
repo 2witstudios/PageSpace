@@ -37,7 +37,7 @@ function sharedStore(initial: DevPreviewRecord | null) {
     selectPort: async () => null,
     findStoppedWithRelay: async () => [],
     markSwept: async () => {},
-    markRelayStopped: async () => {},
+    markRelayStopped: async () => {}, forgetDetection: async () => false,
     findByHolder: async () => {
       log.push('read');
       if (pause !== null) {

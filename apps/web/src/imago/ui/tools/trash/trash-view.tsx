@@ -13,6 +13,7 @@ import { renderEmptyState, renderErrorState, renderLoadingState } from '../../fr
 import { renderButton } from '../../components/button/button.render';
 import { renderIcon } from '../../components/icon/icon.render';
 import { pageTypeIcons } from '../../components/page-type-icon/page-type-icon';
+import { agentIdOf, renderPageIcon } from '../../metal/page-icon';
 import { ApiError } from '@/imago/api/errors';
 import { useTrash } from './use-trash';
 import {
@@ -149,7 +150,7 @@ export function TrashView({ driveId, filter, onFilterChange }: TrashViewProps): 
                     style={{ paddingLeft: `${row.depth * 16}px` }}
                   >
                     <span className={icon.hue} aria-hidden="true">
-                      {renderIcon({ name: icon.icon, size: 16 })}
+                      {renderPageIcon({ icon: icon.icon, size: 16, agentId: agentIdOf(row), orbColor: row.orbColor })}
                     </span>
                     <span className="truncate">{row.title}</span>
                     {meta === null ? null : <span className="shrink-0 text-xs text-ink-faint">{meta}</span>}

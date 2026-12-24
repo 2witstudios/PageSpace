@@ -80,6 +80,7 @@ import { OrgReauthenticationPrompt } from '@/imago/retained/components/auth/OrgR
 import { OrgSurfaceBanner } from '@/imago/retained/components/orgs/OrgSurfaceBanner';
 import { parseAgentSelection } from '@/lib/agents/agent-selection';
 import { SessionToolbar } from '../../tools/agents/session-toolbar';
+import { AgentOrbColorSync } from '../../metal/agent-orb/use-agent-orb-color';
 import { TimezoneSync } from '@/imago/ui/frame/timezone-sync/timezone-sync';
 
 export type ShellProps = {
@@ -426,5 +427,6 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   return <>
     <SidebarControlsProvider><PhoneCountsProvider>{frame}</PhoneCountsProvider></SidebarControlsProvider>
     {phone ? null : <TimezoneSync />}
+    <AgentOrbColorSync />
   </>;
 }

@@ -180,8 +180,6 @@
   --spacing-ask-pill: 30px;
   --spacing-pane-row: 30px;
   --spacing-filter: 32px;
-  --spacing-agent-tile: 22px;
-  --spacing-agent-row-tile: 30px;
   /* Imago's orb: the empty chat's hero, and the glyph it takes in lists and buttons. */
   --spacing-orb-hero: 120px;
   /*
@@ -195,6 +193,7 @@
   --spacing-orb-row: 44px;
   --spacing-orb-row-overhang: 7px;
   --spacing-orb-glyph: 16px;
+  --spacing-orb-face: 150%;
   --spacing-agent-picker: 340px;
   --spacing-spend-strip: 28px;
   /* Imago on the ground centres its thread and composer (C-Files-Doc asd-wide). */

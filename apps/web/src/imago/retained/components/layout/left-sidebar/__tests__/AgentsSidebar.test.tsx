@@ -965,6 +965,48 @@ describe('AgentsSidebar', () => {
     });
   });
 
+  describe('new session on touch', () => {
+    const dragList = () => {
+      const at = [{ clientX: 10, clientY: 10 }];
+      fireEvent.touchMove(screen.getByRole('listbox'), { touches: at, changedTouches: at });
+    };
+
+    test.each([
+      { device: 'touch', coarse: true },
+      { device: 'desktop', coarse: false },
+    ])('$device: each search step focuses its search only with a mouse, and dragging the list only puts the keyboard away', async ({ coarse }) => {
+      mockUseTouchDevice.mockReturnValue(coarse);
+      const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+        (query: string) => ({ matches: coarse && query === '(pointer: coarse)', media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+      );
+      try {
+        const user = userEvent.setup();
+        respondWithSessions([], [{ id: 'env-1', name: 'staging', status: 'running' }]);
+        renderSidebar();
+        await user.click(await screen.findByLabelText('New session'));
+
+        const agents = await screen.findByPlaceholderText('Search agents…');
+        expect(document.activeElement === agents).toBe(!coarse);
+        expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+
+        await user.click(agents);
+        expect(agents).toHaveFocus();
+        dragList();
+        expect(agents).not.toHaveFocus();
+        expect(screen.getByRole('dialog')).toBeDefined();
+
+        // On to the next step from the search: a tap on touch, Enter on a keyboard.
+        await user.click(agents);
+        if (coarse) await user.click(screen.getByText('Researcher'));
+        else await user.keyboard('{Enter}');
+        const environments = await screen.findByPlaceholderText('Search environments…');
+        expect(document.activeElement === environments).toBe(!coarse);
+      } finally {
+        matchMediaSpy.mockRestore();
+      }
+    });
+  });
+
   describe('new session', () => {
     test('the inline "+" opens a searchable agent palette; picking an agent advances to a naming step, and submitting blank still spawns the session AND its first conversation, landing inside it', async () => {
       mockPost.mockResolvedValue({ session: { workspaceId: 'ses-new', sessionId: 'ses-new' }, conversationId: 'conv-new' });

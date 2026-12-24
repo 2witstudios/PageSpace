@@ -17,6 +17,7 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import AssistantSessionChat from '../chat/AssistantSessionChat';
 import SessionChat from '../chat/SessionChat';
+import { AgentThread } from '@/imago/ui/metal/imago-thread';
 import { useResolvedAgent } from '@/components/agents/useResolvedAgent';
 
 export default function PaneChat({
@@ -76,13 +77,16 @@ export default function PaneChat({
     );
   }
 
+  // The pane's agent thinks as its own orb (Imago maintained edit).
   return (
-    <SessionChat
-      presentationGrid={{ workspaceId: sessionId, nodeId: sourceNodeId }}
-      agent={agent}
-      conversationId={conversationId}
-      context={context}
-      isReadOnly={isReadOnly}
-    />
+    <AgentThread value={agent.id}>
+      <SessionChat
+        presentationGrid={{ workspaceId: sessionId, nodeId: sourceNodeId }}
+        agent={agent}
+        conversationId={conversationId}
+        context={context}
+        isReadOnly={isReadOnly}
+      />
+    </AgentThread>
   );
 }

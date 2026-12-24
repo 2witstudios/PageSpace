@@ -1,4 +1,5 @@
-import { eq, and, desc } from 'drizzle-orm'
+import { eq, and, desc, inArray, lt, sql } from 'drizzle-orm'
+import { isAgentReservedEmail } from '@pagespace/lib/auth/agent/reserved-email'
 import { tenants, tenantEvents } from '../schema'
 import { canTransition, type TenantStatus } from '../validation/status-transitions'
 
@@ -7,6 +8,8 @@ type CreateTenantInput = {
   name: string
   ownerEmail: string
   tier: string
+  stripeCustomerId?: string
+  stripeSubscriptionId?: string
 }
 
 type ListTenantsOptions = {
@@ -25,14 +28,23 @@ export interface TenantDb {
   delete: (...args: unknown[]) => any
 }
 
+// On the database's clock, which every control plane shares
+const STALE_PROVISION = and(eq(tenants.status, 'provisioning'), lt(tenants.updatedAt, sql`now() - interval '2 minutes'`))
+
 export function createTenantRepository(db: TenantDb) {
   return {
     async createTenant(input: CreateTenantInput) {
+      // An agent never holds a Stripe customer (ADR 0008 Decision 8), so it cannot own a paid tenant either
+      if (input.stripeCustomerId && isAgentReservedEmail(input.ownerEmail)) {
+        throw new Error('An agent account cannot own a paid tenant')
+      }
       const [tenant] = await db.insert(tenants).values({
         slug: input.slug,
         name: input.name,
         ownerEmail: input.ownerEmail,
         tier: input.tier,
+        stripeCustomerId: input.stripeCustomerId,
+        stripeSubscriptionId: input.stripeSubscriptionId,
       }).returning()
       return tenant
     },
@@ -83,6 +95,25 @@ export function createTenantRepository(db: TenantDb) {
       return updated
     },
 
+    /** Shows that these tenants, if still `provisioning`, are being worked on. */
+    async refreshProvisions(slugs: string[]): Promise<void> {
+      if (slugs.length === 0) return
+      await db.update(tenants).set({ updatedAt: sql`now()` })
+        .where(and(inArray(tenants.slug, slugs), eq(tenants.status, 'provisioning')))
+    },
+
+    /** Tenants that nobody has refreshed for a while. */
+    async findStaleProvisions(): Promise<Array<{ id: string; slug: string; stripeSubscriptionId: string | null }>> {
+      return db.select().from(tenants).where(STALE_PROVISION)
+    },
+
+    /** False, with nothing changed, if the tenant is no longer stale. */
+    async failStaleProvision(id: string): Promise<boolean> {
+      const marked = await db.update(tenants).set({ status: 'failed', updatedAt: sql`now()` })
+        .where(and(eq(tenants.id, id), STALE_PROVISION)).returning({ id: tenants.id })
+      return marked.length > 0
+    },
+
     async updateHealthStatus(id: string, healthStatus: string) {
       const [updated] = await db.update(tenants).set({
         healthStatus,
@@ -98,16 +129,6 @@ export function createTenantRepository(db: TenantDb) {
 
     async recordEvent(tenantId: string, eventType: string, metadata?: unknown) {
       await db.insert(tenantEvents).values({ tenantId, eventType, metadata })
-    },
-
-    async updateTenantStripeIds(id: string, stripeCustomerId: string, stripeSubscriptionId: string) {
-      const [updated] = await db.update(tenants).set({
-        stripeCustomerId,
-        stripeSubscriptionId,
-        updatedAt: new Date(),
-      }).where(eq(tenants.id, id)).returning()
-      if (!updated) throw new Error('Tenant not found')
-      return updated
     },
 
     async getTenantByStripeSubscription(subscriptionId: string) {

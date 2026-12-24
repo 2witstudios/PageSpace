@@ -145,6 +145,7 @@ describe('operations — AGENT_CONFIG_ROLLBACK_FIELDS', () => {
         'userScopedAccess',
         'enabledSkills',
         'pinnedSkills',
+        'orbColor',
       ],
     });
   });

@@ -229,6 +229,36 @@ describe('createDbDevPreviewStore', () => {
     expect((await store.findByHolder(holder))?.relayServiceName).toBe(PREVIEW_RELAY_SERVICE_NAME);
   });
 
+  it('forgetDetection deletes only an unclaimed detection of that port on that instance', async () => {
+    const reset = async (over: Partial<typeof devPreviewServices.$inferInsert> = {}) => {
+      await db.delete(devPreviewServices).where(eq(devPreviewServices.envId, envId));
+      await db.insert(devPreviewServices).values({ envId, spriteInstanceId: 'inst-f', sandboxId: 'sbx', targetPort: 9000, detectedAt: NOW, ...over });
+    };
+    const forget = (over: { port?: number; spriteInstanceId?: string } = {}) =>
+      store.forgetDetection({ holder, port: 9000, spriteInstanceId: 'inst-f', ...over });
+
+    await reset();
+    expect(await forget({ port: 9001 })).toBe(false);
+    expect(await forget({ spriteInstanceId: 'inst-other' })).toBe(false);
+    expect(await forget()).toBe(true);
+    expect(await store.findByHolder(holder)).toBeNull();
+
+    // Consent for a different port does not protect this one.
+    await reset({ approvedPort: 9001, approvedAt: NOW });
+    expect(await forget()).toBe(true);
+
+    for (const claimed of [
+      { approvedPort: 9000, approvedAt: NOW },
+      { selectedByUserAt: NOW },
+      { stoppedByUserAt: NOW },
+      { relayServiceName: PREVIEW_RELAY_SERVICE_NAME },
+    ]) {
+      await reset(claimed);
+      expect(await forget(), JSON.stringify(claimed)).toBe(false);
+      expect(await store.findByHolder(holder)).not.toBeNull();
+    }
+  });
+
   it('answers null for a holder with no row', async () => {
     expect(await store.findByHolder({ kind: 'workspace', id: createId() })).toBeNull();
   });

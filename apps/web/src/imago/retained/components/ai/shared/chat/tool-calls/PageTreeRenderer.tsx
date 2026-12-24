@@ -97,6 +97,7 @@ const TreeNode: React.FC<TreeNodeProps> = memo(function TreeNode({
         {/* Page type icon */}
         <PageTypeIcon
           type={item.type as PageType}
+          pageId={item.pageId}
           className={cn(
             "h-4 w-4 shrink-0",
             isFolder ? "text-primary" : "text-muted-foreground"

@@ -505,4 +505,22 @@ describe('MetalEngine reacting to the page', () => {
       expected: true,
     });
   });
+
+  test('another agent thinking', async () => {
+    const { engine, canvas } = await mount('live');
+    await vi.advanceTimersByTimeAsync(5000);
+    const quiet = await framesOver(1000);
+    engine.setMood(canvas, 'thinking');
+    await vi.advanceTimersByTimeAsync(5000);
+    const thinking = await framesOver(1000);
+    engine.setMood(canvas, 'idle');
+    await vi.advanceTimersByTimeAsync(5000);
+    const after = await framesOver(1000);
+    assert({
+      given: 'a live orb gone quiet, then given a thinking mood of its own, then an idle one',
+      should: 'keep the full rate while its agent thinks and go quiet again after',
+      actual: { quiet: quiet <= 25, thinking: thinking >= 55, after: after <= 25 },
+      expected: { quiet: true, thinking: true, after: true },
+    });
+  });
 });

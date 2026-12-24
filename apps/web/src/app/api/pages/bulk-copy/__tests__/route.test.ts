@@ -589,6 +589,14 @@ describe('POST /api/pages/bulk-copy', () => {
       expect(insertedValues.processingStatus).toBe('pending');
     });
 
+    it('copies the orb color of an agent', async () => {
+      vi.mocked(db.query.pages.findMany).mockResolvedValue([mockSourcePage({ orbColor: 'teal' })] as never);
+
+      await POST(createRequest(validBody));
+
+      expect(txInsertValues.mock.calls[0][0].orbColor).toBe('teal');
+    });
+
     it('sets processingStatus to null for non-FILE type pages', async () => {
       await POST(createRequest(validBody));
 
@@ -893,6 +901,18 @@ describe('POST /api/pages/bulk-copy — content blocklist', () => {
 
     expect(response.status).toBe(200);
     expect((await response.json()).copiedCount).toBe(2);
+  });
+
+  it('copies the orb color of a child agent', async () => {
+    mockTree([mockSourcePage()], [{ id: 'child-1', contentHash: null, filePath: null }]);
+    txQueryPagesFindMany
+      .mockResolvedValueOnce([filePage({ id: 'child-1', type: 'DOCUMENT', contentHash: null, filePath: null, orbColor: 'pink' })])
+      .mockResolvedValue([]);
+
+    const response = await POST(createRequest(validBody));
+
+    expect(response.status).toBe(200);
+    expect(txInsertValues.mock.calls.map(([values]) => values.orbColor)).toContain('pink');
   });
 
   describe('files embedded in document and canvas content', () => {

@@ -7,7 +7,7 @@ import {
 } from './avatar-group-class';
 
 export type AvatarGroupProps = {
-  readonly faces: readonly Pick<AvatarProps, 'name' | 'src' | 'agent'>[];
+  readonly faces: readonly Pick<AvatarProps, 'name' | 'src' | 'agentId'>[];
   /** How many faces before the rest are counted; at least one is always drawn. */
   readonly shown?: number;
   /** Leads the group's accessible name, such as "Assigned to". */

@@ -1,6 +1,16 @@
-import { computeKeysToClear, computePrefixesToClear, ORG_SETUP_STORAGE_PREFIX } from './clear-user-stores-core';
+import { queuedByOf } from '@/lib/ai/shared/queued-by';
+import { computeKeysToClear, computePrefixesToClear, ORG_SETUP_STORAGE_PREFIX, QUEUED_SENDS_STORAGE_PREFIX } from './clear-user-stores-core';
 
-const LAST_USER_KEY = 'ps-last-user-id';
+export const LAST_USER_KEY = 'ps-last-user-id';
+
+/** Who signed in last in this browser, in any tab. Null when unknown. */
+export function lastStoredUserId(): string | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage.getItem(LAST_USER_KEY);
+  } catch {
+    return null;
+  }
+}
 
 type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> & Partial<Pick<Storage, 'key' | 'length'>>;
 
@@ -13,6 +23,27 @@ export function removeKeysWithPrefixes(storage: KeyValueStorage, prefixes: reado
     if (key && prefixes.some((prefix) => key.startsWith(prefix)) && !(kept && key.startsWith(kept))) doomed.push(key);
   }
   for (const key of doomed) storage.removeItem(key);
+}
+
+/** Drop every stored queued message that `userId` did not write. Another browser tab may have queued theirs already. */
+function keepOnlyQueuedSendsOf(storage: KeyValueStorage, userId: string): void {
+  if (typeof storage.key !== 'function' || typeof storage.length !== 'number') return;
+  const keys: string[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (key?.startsWith(QUEUED_SENDS_STORAGE_PREFIX)) keys.push(key);
+  }
+  for (const key of keys) {
+    let own: unknown[] = [];
+    try {
+      const stored: unknown = JSON.parse(storage.getItem(key) ?? '[]');
+      if (Array.isArray(stored)) own = stored.filter((entry) => typeof entry === 'object' && entry !== null && queuedByOf(entry) === userId);
+    } catch {
+      // Unreadable: nobody's.
+    }
+    if (own.length > 0) storage.setItem(key, JSON.stringify(own));
+    else storage.removeItem(key);
+  }
 }
 
 /**
@@ -36,7 +67,9 @@ export function clearStoresIfUserChanged(
   }
   // Another browser tab may have saved a setup plan for the new person already, under their own id.
   removeKeysWithPrefixes(target, computePrefixesToClear(lastUserId, newUserId), `${ORG_SETUP_STORAGE_PREFIX}${newUserId}.`);
+  const changed = Boolean(lastUserId) && lastUserId !== newUserId;
+  if (changed) keepOnlyQueuedSendsOf(target, newUserId);
 
   target.setItem(LAST_USER_KEY, newUserId);
-  return Boolean(lastUserId) && lastUserId !== newUserId;
+  return changed;
 }

@@ -156,6 +156,7 @@ export const ActivityRenderer: React.FC<ActivityRendererProps> = memo(function A
                             {activity.pageType && (
                               <PageTypeIcon
                                 type={activity.pageType as PageType}
+                                pageId={activity.pageId}
                                 className="h-3.5 w-3.5 text-muted-foreground"
                               />
                             )}

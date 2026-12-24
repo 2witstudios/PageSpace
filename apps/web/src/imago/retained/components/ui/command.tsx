@@ -4,6 +4,7 @@ import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
 import { SearchIcon } from "lucide-react"
 
+import { detectCoarsePointer } from "@/lib/pointer-capability"
 import { cn } from "@/lib/utils"
 import {
   Dialog,
@@ -27,6 +28,28 @@ function Command({
       {...props}
     />
   )
+}
+
+/**
+ * On touch, focusing the search raises the on-screen keyboard over the rows the person came to
+ * tap. Focus the dialog itself instead (focus stays inside, for Escape and screen readers); tapping
+ * the search brings the keyboard up. With a mouse and keyboard the search is focused as usual.
+ * A field with `autoFocus` takes focus before this runs, so a search in the dialog must not set
+ * it on touch.
+ */
+function keepKeyboardDownOnTouch(event: Event) {
+  if (!detectCoarsePointer()) return
+  event.preventDefault()
+  if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true })
+}
+
+/**
+ * Dragging the list puts the keyboard away. Touch, not `scroll`: cmdk scrolls the list itself to
+ * keep the highlighted row in view, which must not take the search away from someone typing.
+ */
+function dismissKeyboardFromList(event: React.TouchEvent) {
+  if (!(event.target instanceof Element) || !event.target.closest("[cmdk-list]")) return
+  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
 }
 
 function CommandDialog({
@@ -57,12 +80,13 @@ function CommandDialog({
         className={cn("overflow-hidden p-0", className)}
         showCloseButton={showCloseButton}
         overlayClassName={overlayClassName}
+        onOpenAutoFocus={keepKeyboardDownOnTouch}
       >
         <DialogHeader className="sr-only">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <Command shouldFilter={shouldFilter} className="[&_[cmdk-group-heading]]:text-muted-foreground **:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5">
+        <Command shouldFilter={shouldFilter} onTouchMove={dismissKeyboardFromList} className="[&_[cmdk-group-heading]]:text-muted-foreground **:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5">
           {children}
         </Command>
       </DialogContent>

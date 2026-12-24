@@ -15,7 +15,7 @@ describe('renderAvatarGroup()', () => {
   test('24px ringed faces and a count for the rest', () => {
     const faces = [
       { name: 'Jono Woodall' },
-      { name: 'research-worker', agent: true },
+      { name: 'research-worker', agentId: 'a1' },
       { name: 'Noah Hines' },
       { name: 'Val Suarez' },
     ];
@@ -32,7 +32,7 @@ describe('renderAvatarGroup()', () => {
       expected: [
         `<span class="${avatarGroupClass}" role="img" aria-label="Assigned to Jono Woodall, research-worker, Noah Hines, Val Suarez">`,
         face(renderToString(renderAvatar({ name: 'Jono Woodall', size: 'stack' }))),
-        face(renderToString(renderAvatar({ name: 'research-worker', size: 'stack', agent: true }))),
+        face(renderToString(renderAvatar({ name: 'research-worker', size: 'stack', agentId: 'a1' }))),
         face(renderToString(renderAvatar({ name: 'Noah Hines', size: 'stack' }))),
         `<span class="${avatarGroupRestClass}">+1</span>`,
         '</span>',

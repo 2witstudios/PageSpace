@@ -49,12 +49,12 @@ describe('detailFor()', () => {
   test('size classes', () => {
     assert({
       given: 'a hero, an avatar and a glyph-sized orb',
-      should: 'carry three bulges with full choreography, two with half the folds, and one with mood only',
+      should: 'carry three bulges with full choreography, two with half the folds, and one with mood only, drawn larger in its canvas',
       actual: [detailFor(120), detailFor(30), detailFor(16)],
       expected: [
-        { drops: 4, churnScale: 1, wobbleScale: 1, pulses: true },
-        { drops: 3, churnScale: 0.5, wobbleScale: 1, pulses: true },
-        { drops: 2, churnScale: 0, wobbleScale: 0.5, pulses: false },
+        { drops: 4, churnScale: 1, wobbleScale: 1, pulses: true, zoom: 1 },
+        { drops: 3, churnScale: 0.5, wobbleScale: 1, pulses: true, zoom: 1 },
+        { drops: 2, churnScale: 0, wobbleScale: 0.5, pulses: false, zoom: 1.35 },
       ],
     });
   });

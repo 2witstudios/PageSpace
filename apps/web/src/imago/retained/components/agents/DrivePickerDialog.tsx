@@ -1,6 +1,7 @@
 'use client';
 
-import { Bot, Folder } from 'lucide-react';
+import { Folder } from 'lucide-react';
+import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
 
 import {
   CommandDialog,
@@ -11,6 +12,7 @@ import {
   CommandList,
 } from '@/imago/retained/components/ui/command';
 import { useDriveStore } from '@/hooks/useDrive';
+import { useTouchDevice } from '@/hooks/useTouchDevice';
 
 /**
  * Picks a drive to create something in — the step "New session" and "New
@@ -32,6 +34,8 @@ export default function DrivePickerDialog({
   onPick: (driveId: string, driveName: string) => void;
   onPickGlobalAssistant?: () => void;
 }) {
+  // On touch the search waits for a tap, so the on-screen keyboard does not cover the drives.
+  const isTouch = useTouchDevice();
   const drives = useDriveStore((state) => state.drives).filter((drive) => !drive.isTrashed);
 
   return (
@@ -45,13 +49,13 @@ export default function DrivePickerDialog({
       showCloseButton={false}
       className="max-w-[420px]"
     >
-      <CommandInput placeholder={onPickGlobalAssistant ? 'Search…' : 'Search drives…'} autoFocus />
+      <CommandInput placeholder={onPickGlobalAssistant ? 'Search…' : 'Search drives…'} autoFocus={!isTouch} />
       <CommandList>
         <CommandEmpty>{onPickGlobalAssistant ? 'Nothing found.' : 'No drives found.'}</CommandEmpty>
         {onPickGlobalAssistant && (
           <CommandGroup>
             <CommandItem value="assistant-Global Assistant" onSelect={onPickGlobalAssistant}>
-              <Bot className="size-3.5" aria-hidden="true" />
+              <ImagoOrb size="glyph" className="size-4" />
               <span className="truncate">Global Assistant</span>
             </CommandItem>
           </CommandGroup>

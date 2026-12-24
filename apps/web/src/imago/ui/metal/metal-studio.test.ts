@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { isDarkPage, linearOf, readStudio, studioGains } from './metal-studio';
+import { isDarkPage, linearOf, readMarkColor, readStudio, studioGains, tintStudio } from './metal-studio';
 
 describe('linearOf()', () => {
   test('sRGB bytes', () => {
@@ -47,6 +47,36 @@ describe('readStudio()', () => {
       should: 'read black and use the dark studio, leaving no probe behind',
       actual: [studio.sky, studio.floor, studio.reflect, document.body.children.length],
       expected: [[0, 0, 0], [0, 0, 0], 0.6, 0],
+    });
+  });
+});
+
+describe('tintStudio()', () => {
+  const grey = [0.5, 0.5, 0.5] as const;
+  const studio = { sky: grey, room: grey, warm: grey, flag: grey, rim: grey, key: grey, floor: grey, ...studioGains(false) };
+  const spread = ([r, g, b]: readonly [number, number, number]) => Math.max(r, g, b) - Math.min(r, g, b);
+
+  test('a colour', () => {
+    const red = tintStudio(studio, [0.4, 0.04, 0.04]);
+    assert({
+      given: 'a silver studio and a deep red',
+      should: 'redden the bands most and the softboxes least, keep the brightest channel, light the depths, leave the page alone, and reflect as on a light page in either theme',
+      actual: {
+        order: spread(red.sky) > spread(red.rim) && spread(red.rim) > spread(red.key) && spread(red.key) > 0,
+        peak: Math.round(red.sky[0] * 1000) / 1000,
+        depths: red.room[0] > studio.room[0] && red.flag[0] > studio.flag[0],
+        rest: [red.floor, red.reflect, tintStudio({ ...studio, ...studioGains(true) }, [0.4, 0.04, 0.04]).reflect],
+      },
+      expected: { order: true, peak: 0.5, depths: true, rest: [grey, 0.86, 0.86] },
+    });
+  });
+
+  test('a colour that cannot be read', () => {
+    assert({
+      given: 'black, as jsdom reads any token',
+      should: 'still return finite light',
+      actual: tintStudio(studio, readMarkColor(document, 'red')).sky.every(Number.isFinite),
+      expected: true,
     });
   });
 });

@@ -1,4 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
+import type { AlertOperators } from '../services/operator-alert'
+import { provisionPaidTenant, type PaidProvisioningDeps } from '../services/paid-provisioning'
 import { validateSlug, validateEmail, validateTier } from '../validation/tenant-validation'
 import { UpgradeError } from '../services/tenant-lifecycle'
 import { canTransition, type TenantStatus } from '../validation/status-transitions'
@@ -10,7 +12,7 @@ const VALID_STATUSES: ReadonlySet<string> = new Set<string>([
 type ProvisioningEngine = {
   stackExists(slug: string): Promise<boolean>
   provision(request: { slug: string; name?: string; ownerEmail: string; tier: string }): Promise<unknown>
-}
+} & PaidProvisioningDeps['provisioningEngine']
 
 type Lifecycle = {
   isBusy(slug: string): boolean
@@ -24,12 +26,13 @@ type TenantRouteRepo = {
   getTenantBySlug(slug: string): Promise<Record<string, unknown> | null>
   listTenants(options: { status?: TenantStatus }): Promise<unknown[]>
   getRecentEvents(tenantId: string, limit: number): Promise<unknown[]>
-}
+} & PaidProvisioningDeps['repo']
 
 export type TenantRouteDeps = {
   repo: TenantRouteRepo
   provisioningEngine: ProvisioningEngine
   lifecycle: Lifecycle
+  alertOperators: AlertOperators
 }
 
 function classifyError(error: Error): { status: number; error: string } {
@@ -53,20 +56,25 @@ function handleRouteError(error: unknown, request: FastifyRequest, reply: Fastif
 }
 
 export async function tenantRoutes(app: FastifyInstance, deps: TenantRouteDeps) {
-  const { repo, provisioningEngine, lifecycle } = deps
+  const { repo, provisioningEngine, lifecycle, alertOperators } = deps
 
   // POST /api/tenants — validate input + fire-and-forget provisioning
   app.post('/api/tenants', async (request: FastifyRequest, reply: FastifyReply) => {
     const body = request.body as Record<string, string> | undefined
     if (!body) return reply.status(400).send({ error: 'Request body is required' })
 
-    const { slug, name, ownerEmail, tier } = body
+    const { slug, name, ownerEmail, tier, stripeCustomerId, stripeSubscriptionId } = body
 
     const errors: string[] = []
     if (typeof slug !== 'string' || slug.length === 0) errors.push('slug is required')
     if (typeof name !== 'string' || name.length === 0) errors.push('name is required')
     if (typeof ownerEmail !== 'string' || ownerEmail.length === 0) errors.push('ownerEmail is required')
     if (typeof tier !== 'string' || tier.length === 0) errors.push('tier is required')
+
+    const paid = stripeCustomerId !== undefined || stripeSubscriptionId !== undefined
+    if (paid && !(typeof stripeCustomerId === 'string' && stripeCustomerId && typeof stripeSubscriptionId === 'string' && stripeSubscriptionId)) {
+      errors.push('stripeCustomerId and stripeSubscriptionId go together')
+    }
 
     if (errors.length > 0) {
       return reply.status(400).send({ error: errors.join(', ') })
@@ -80,6 +88,21 @@ export async function tenantRoutes(app: FastifyInstance, deps: TenantRouteDeps) 
 
     const tierResult = validateTier(tier)
     if (!tierResult.valid) return reply.status(400).send({ error: tierResult.error })
+
+    // Before the checks below: they would refuse a payment that is already being provisioned
+    if (paid) {
+      try {
+        const started = await provisionPaidTenant(
+          { repo, provisioningEngine, alertOperators },
+          { slug, name, ownerEmail, tier, stripeCustomerId, stripeSubscriptionId },
+          request.log
+        )
+        return reply.status(started ? 202 : 200).send({ slug, name, ownerEmail, tier, status: started ? 'provisioning' : 'exists' })
+      } catch (error) {
+        const { status, error: message } = classifyError(error as Error)
+        return reply.status(status).send({ error: message })
+      }
+    }
 
     // Fast-path duplicate check
     const existing = await repo.getTenantBySlug(slug)

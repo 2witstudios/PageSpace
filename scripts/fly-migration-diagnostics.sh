@@ -26,8 +26,12 @@ capture_migration_diagnostics() {
     # Logs can contain credentials unknown to this runner (inherited app secrets).
     # Keep only diagnostic vocabulary, never arbitrary message text or config.
     timeout 30 flyctl logs --instance "$MACHINE_ID" --app "${MIGRATION_APP:-pagespace-web}" --no-tail 2>/dev/null |
-      jq -Rr '[scan("(?i)\\b(migration|migrations|migrated|error|failed|failure|success|succeeded|complete|completed|timeout|panic|oom|killed)\\b")] | flatten | select(length > 0) | join(" ")' \
+      jq -Rr '[scan("(?i)\\b(gave up waiting for the migration lock|migration|migrations|migrated|error|failed|failure|success|succeeded|complete|completed|timeout|panic|oom|killed)\\b")] | flatten | select(length > 0) | join(" ")' \
       > "$DIAGNOSTICS_DIR/logs.txt"
+    # Printed by packages/db/src/migration-lock.ts
+    if grep -qi "gave up waiting for the migration lock" "$DIAGNOSTICS_DIR/logs.txt"; then
+      echo "ERROR: gave up waiting for the migration lock: another migration run on this database still holds it" >&2
+    fi
     flyctl machine destroy "$MACHINE_ID" --app "${MIGRATION_APP:-pagespace-web}" --force 2>/dev/null || true
   fi
   exit "$result"
