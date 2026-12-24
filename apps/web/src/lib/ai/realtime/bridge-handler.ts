@@ -163,6 +163,7 @@ export const handleVoiceBridgeRequest = async (
     conversationId: request.conversationId,
     role: request.role,
     text: request.text,
+    ...(request.cutOff ? { cutOff: true } : {}),
   });
 
   // A refused or skipped transcript is still a 200: it is an outcome, not a

@@ -22,6 +22,8 @@ import {
   type SessionState,
 } from '@/lib/ai/realtime/session-state';
 import { toast } from 'sonner';
+import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
+import { composerSwitches, switchesDuringCallNotice, type ComposerSwitches } from '@/lib/ai/realtime/composer-switches';
 import { chainDelayMs } from '@/lib/ai/realtime/chain-schedule';
 import { spendFallbackNoticeText } from '@/lib/ai/shared/spend-fallback-notice';
 import { decideBind, type VoiceTarget } from '@/lib/ai/realtime/voice-target';
@@ -143,6 +145,8 @@ const VoiceSessionControlsContext = createContext<
  */
 type Attempt = {
   readonly target: VoiceTarget;
+  /** The composer's switches as the call started; a chain is the same call to the person on it. */
+  readonly toolSwitches: ComposerSwitches;
   connection: VoiceConnection | null;
   /** Held back until the swap when chaining, so the old call is not cut off. */
   remoteStream: MediaStream | null;
@@ -241,6 +245,14 @@ export function VoiceSessionProvider({
     setRemoteStream(stream);
   }, []);
 
+  /** Says so when the person's switches stop matching the call they are on. */
+  const compareSwitches = useCallback(() => {
+    const active = activeRef.current;
+    const notice = active?.target.agentPageId === undefined ? null : switchesDuringCallNotice(active.toolSwitches, composerSwitches());
+    if (notice) toast.info(notice, { id: 'voice-call-switches' });
+  }, []);
+  useEffect(() => useAssistantSettingsStore.subscribe(compareSwitches), [compareSwitches]);
+
   const beginAttempt = useCallback(
     async (
       nextTarget: VoiceTarget,
@@ -249,6 +261,7 @@ export function VoiceSessionProvider({
       const previous = activeRef.current;
       const attempt: Attempt = {
         target: nextTarget,
+        toolSwitches: (options.chained ? previous?.toolSwitches : undefined) ?? composerSwitches(),
         connection: null,
         remoteStream: null,
       };
@@ -262,6 +275,7 @@ export function VoiceSessionProvider({
           ? {}
           : { locationContext: locationRef.current }),
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        toolSwitches: attempt.toolSwitches,
         // Chaining reuses the microphone already granted — cloned inside
         // `connect`, so stopping the outgoing call cannot take the incoming
         // call's audio with it — and starts silent so both sessions cannot hear
@@ -327,6 +341,7 @@ export function VoiceSessionProvider({
       // outgoing one is stopped, so there is no moment with no session.
       activeRef.current = attempt;
       attempt.connection = result.connection;
+      compareSwitches();
       // NOT an unconditional `true`. A chained call is negotiated silent and
       // opened here, so hardcoding `true` would unmute the user at the duration
       // ceiling — in the middle of a call they had deliberately muted, without
@@ -361,7 +376,7 @@ export function VoiceSessionProvider({
         }, delay);
       }
     },
-    [clearChainTimer, clearSessionState, playRemote, teardown],
+    [clearChainTimer, clearSessionState, compareSwitches, playRemote, teardown],
   );
   beginAttemptRef.current = beginAttempt;
 

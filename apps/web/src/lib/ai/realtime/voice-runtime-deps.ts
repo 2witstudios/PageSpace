@@ -12,7 +12,9 @@
 
 import type { ToolSet } from 'ai';
 import { createId } from '@paralleldrive/cuid2';
+import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
+import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import {
@@ -35,6 +37,9 @@ import { buildActivePlanPrompt, getActivePlan } from '@/lib/ai/core/plan-binding
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
 import { readMessageText } from '@/lib/ai/core/message-utils';
 import { canPrincipalViewPage, type AuthResult } from '@/lib/auth';
+import { findBuiltinAgentOwner } from '@/lib/ai/core/imago-agent-context';
+import { pageChatRefusal } from '@/lib/ai/core/page-chat-access';
+import { selectPageAgentTools, type ComposerToolSwitches } from '@/lib/ai/core/page-agent-tools';
 import { buildRealtimeToolExposure, type ToolAllowlist } from './tools';
 import {
   agentSkillSettings,
@@ -45,6 +50,7 @@ import {
 const NO_SKILLS: AgentSkillSettings = { enabledSkills: [], pinnedSkills: [] };
 import { buildVoiceCallContext, type VoiceSystemContextDeps } from './system-context';
 import type { BindingLoaderDeps, SeedConversation, AgentPage } from './binding-loader';
+import type { VoiceAccessDeps } from './voice-access';
 import type { VoiceSpendDeps } from './voice-spend';
 import type {
   TranscriptPersistenceDeps,
@@ -69,6 +75,7 @@ const narrow = (
         isShared: row.isShared,
         type: row.type,
         contextId: row.contextId,
+        agentPageId: row.agentPageId,
         isActive: row.isActive,
       }
     : undefined;
@@ -167,10 +174,35 @@ export const voiceSystemContextDeps = (auth: AuthResult): VoiceSystemContextDeps
   logger: loggers.ai,
 });
 
-export const voiceBindingDeps = (auth: AuthResult): BindingLoaderDeps => ({
+/**
+ * May the actor hear and speak in the conversation? The conversation's own rule and, for one created through the API,
+ * their access to the agent it runs as: its owner may have lost that since.
+ */
+const canUseVoiceIn = async (actor: AccessActor, conversation: SeedConversation): Promise<boolean> =>
+  (await canAccessConversation(actor, conversation))
+  && (conversation.type !== 'client' || conversation.agentPageId === null || (await canUserViewPage(actor, conversation.agentPageId)));
+
+/** The tools of a message typed to the agent. Someone else's built-in agent has none, whoever runs it. */
+const agentToolNames = async (auth: AuthResult, switches: ComposerToolSwitches, agent: AgentPage, conversationId: string): Promise<string[]> => {
+  const builtinOwner = await findBuiltinAgentOwner(agent.id);
+  if (builtinOwner !== null && builtinOwner !== auth.userId) return [];
+  return Object.keys(await selectPageAgentTools({
+    registry: buildPageSpaceTools(),
+    agent: { pageId: agent.id, enabledTools: agent.enabledTools, sandboxEnabled: agent.sandboxEnabled },
+    switches,
+    conversationId,
+    actor: actorFromAuth(auth),
+    isAdmin: auth.role === 'admin',
+    driveScoped: false,
+    // The tools that show a page on screen answer the client that sent the message; a call has none.
+    presentationHost: null,
+  }));
+};
+
+export const voiceBindingDeps = (auth: AuthResult, switches: ComposerToolSwitches): BindingLoaderDeps => ({
   loadConversation,
   canAccess: (userId, conversation) =>
-    userId === auth.userId ? canAccessConversation(actorFromAuth(auth), conversation) : Promise.resolve(false),
+    userId === auth.userId ? canUseVoiceIn(actorFromAuth(auth), conversation) : Promise.resolve(false),
   // Streaming placeholders stay excluded (the default): an empty mid-flight row
   // is not a turn, and `buildRealtimeSeed` would drop it anyway.
   //
@@ -188,9 +220,18 @@ export const voiceBindingDeps = (auth: AuthResult): BindingLoaderDeps => ({
       content: readMessageText(row.content),
     })),
   loadAgentPage,
+  agentToolNames: (agent, conversationId) => agentToolNames(auth, switches, agent, conversationId),
   buildCallContext: (request) =>
     buildVoiceCallContext(voiceSystemContextDeps(auth), request),
   logger: loggers.ai,
+});
+
+export const voiceAccessDeps = (auth: AuthResult): VoiceAccessDeps => ({
+  loadConversation,
+  canAccess: (userId, conversation) =>
+    userId === auth.userId ? canAccessConversation(actorFromAuth(auth), conversation) : Promise.resolve(false),
+  loadPage: loadAgentPage,
+  chatRefusal: (pageId) => pageChatRefusal(auth, pageId),
 });
 
 /** Where a call spends (SPEND-1): the conversation read and the caller's own page check. */
@@ -228,7 +269,7 @@ export const voiceTranscriptDeps: TranscriptPersistenceDeps = {
     }
   },
   // The bridge hop's actor carries the call's ceremony evidence (see voiceBridgeActor).
-  canAccess: (userId, conversation, authentication) => canAccessConversation(voiceBridgeActor(userId, authentication), conversation),
+  canAccess: (userId, conversation, authentication) => canUseVoiceIn(voiceBridgeActor(userId, authentication), conversation),
   saveGlobalMessage: (args) =>
     messageRepository.saveGlobalMessage({
       ...args,

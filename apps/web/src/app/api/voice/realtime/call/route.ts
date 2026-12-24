@@ -43,7 +43,8 @@ import { orgModelRefusal } from '@/lib/ai/core/provider-factory';
 import { memberDrivesReadableByModel } from '@/lib/ai/core/org-model-policy';
 import { runCallHandshake } from '@/lib/ai/realtime/call-handshake';
 import { loadVoiceBinding } from '@/lib/ai/realtime/binding-loader';
-import { voiceBindingDeps, voiceSpendDeps } from '@/lib/ai/realtime/voice-runtime-deps';
+import { refuseVoice, voiceCallAccess, type VoiceAccessRefusal } from '@/lib/ai/realtime/voice-access';
+import { voiceAccessDeps, voiceBindingDeps, voiceSpendDeps } from '@/lib/ai/realtime/voice-runtime-deps';
 import { resolveVoiceSpend, voiceContextRef } from '@/lib/ai/realtime/voice-spend';
 import { voiceLocationContextSchema } from '@pagespace/lib/realtime/voice-bridge-contract';
 
@@ -54,6 +55,11 @@ const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
  * caller cannot make us relay an arbitrarily large body to OpenAI.
  */
 const MAX_SDP_BYTES = 256 * 1024;
+
+const accessRefused = (userId: string, { code, status, message }: VoiceAccessRefusal) => {
+  loggers.ai.info('Realtime voice call refused: no access', { userId, code });
+  return NextResponse.json({ error: 'Voice call refused', code, message }, { status });
+};
 
 export async function POST(request: Request) {
   try {
@@ -111,9 +117,15 @@ export async function POST(request: Request) {
       typeof conversationIdRaw === 'string' && conversationIdRaw.length > 0
         ? conversationIdRaw
         : undefined;
+    // The composer's switches, read as a typed message's are; absent, they are off.
+    const sent = (body ?? {}) as { isReadOnly?: unknown; webSearchEnabled?: unknown; imageGenEnabled?: unknown };
+    const switches = { readOnly: sent.isReadOnly === true, webSearch: sent.webSearchEnabled === true, imageGen: sent.imageGenEnabled === true };
     const agentPageIdRaw = (body as { agentPageId?: unknown } | undefined)?.agentPageId;
     const agentPageId =
       typeof agentPageIdRaw === 'string' && agentPageIdRaw.length > 0 ? agentPageIdRaw : undefined;
+
+    const access = await voiceCallAccess(voiceAccessDeps(auth), { userId, conversationId, agentPageId });
+    if (!access.ok) return accessRefused(userId, access);
 
     // Where the call spends, decided BEFORE OpenAI is contacted (SPEND-1): the drive of the
     // conversation (a page agent's thread spends in its page's drive, as its typed turns do),
@@ -179,12 +191,16 @@ export async function POST(request: Request) {
     // Read HERE, from the authorized conversation, and never from the request
     // body: the browser names a conversation, and everything else about the
     // binding is derived behind that conversation's own access check. An empty
-    // binding is a normal outcome (a fresh thread, or one this caller may not
-    // read) — never a reason to fail the call.
-    const binding = await loadVoiceBinding(voiceBindingDeps(auth), {
+    // binding is a normal outcome for a fresh or Global Assistant thread.
+    const binding = await loadVoiceBinding(voiceBindingDeps(auth, switches), {
       userId,
       ...(conversationId === undefined ? {} : { conversationId }),
     });
+
+    // A chat with an agent gets that agent, or no call.
+    if (access.agentPageId !== null && binding.assistant?.agentPageId !== access.agentPageId) {
+      return accessRefused(userId, refuseVoice('voice_agent_unavailable'));
+    }
 
     // POL-8 for a Global Assistant call (no drive): its replayed history carries no drive, so any org the person is in
     // may have content in it. As memory discovery reads such conversations, the history reaches the realtime model

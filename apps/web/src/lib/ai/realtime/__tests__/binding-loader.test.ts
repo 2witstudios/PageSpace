@@ -20,6 +20,7 @@ const conversation = (over: Partial<SeedConversation> = {}): SeedConversation =>
   isShared: false,
   type: 'global',
   contextId: null,
+  agentPageId: null,
   isActive: true,
   ...over,
 });
@@ -60,6 +61,7 @@ function deps(over: Partial<BindingLoaderDeps> = {}) {
     canAccess: vi.fn(async () => true),
     loadMessages: vi.fn(async () => history),
     loadAgentPage: vi.fn(async () => agentPage()),
+    agentToolNames: vi.fn(async (agent: AgentPage) => agent.enabledTools ?? ['read_page', 'create_page']),
     buildCallContext: vi.fn(async () => CALL_CONTEXT),
     logger: { warn },
     ...over,
@@ -240,6 +242,24 @@ describe('loadVoiceBinding — the assistant', () => {
   });
 });
 
+describe('loadVoiceBinding — the agent’s tools', () => {
+  it('given an agent, should hand the call the tools a typed message would have, by name, in place of its saved list', async () => {
+    const agentToolNames = vi.fn(async () => ['read_page']);
+    const { deps: d } = deps({ loadConversation: vi.fn(async () => pageConversation()), agentToolNames });
+
+    const { assistant } = await loadVoiceBinding(d, { userId: 'u1', conversationId: 'conv1' });
+
+    expect(agentToolNames).toHaveBeenCalledWith(agentPage(), 'conv1');
+    expect(assistant?.enabledTools).toEqual(['read_page']);
+    expect(d.buildCallContext).toHaveBeenCalledWith(expect.objectContaining({ agent: expect.objectContaining({ enabledTools: ['read_page'] }) }));
+  });
+
+  it('given the tools cannot be told, should name no assistant, and the route starts no call', async () => {
+    const { deps: d } = deps({ loadConversation: vi.fn(async () => pageConversation()), agentToolNames: vi.fn().mockRejectedValue(new Error('db down')) });
+    expect((await loadVoiceBinding(d, { userId: 'u1', conversationId: 'conv1' })).assistant).toBeUndefined();
+  });
+});
+
 describe('loadVoiceBinding — the instructions', () => {
   it('given any call, should carry the assembled system prompt and the spoken override', async () => {
     const { deps: d } = deps();
@@ -316,5 +336,16 @@ describe('loadVoiceBinding — the instructions', () => {
     expect(seed).toEqual([]);
     expect(d.buildCallContext).toHaveBeenCalledWith({ userId: 'u1' });
     expect(instructions).toContain('# THIS IS A VOICE CALL');
+  });
+});
+
+describe('loadVoiceBinding — a conversation created through the API', () => {
+  it('should run as its agent, not as whatever its drive is', async () => {
+    const { deps: d } = deps({ loadConversation: vi.fn(async () => conversation({ type: 'client', contextId: 'drive1', agentPageId: 'agent1' })) });
+
+    const { assistant } = await loadVoiceBinding(d, { userId: 'u1', conversationId: 'conv1' });
+
+    expect(vi.mocked(d.loadAgentPage).mock.calls).toEqual([['agent1']]);
+    expect(assistant).toMatchObject({ agentPageId: 'agent1', agentTitle: 'Release Notes Bot' });
   });
 });

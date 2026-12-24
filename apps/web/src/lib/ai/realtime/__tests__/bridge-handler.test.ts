@@ -19,7 +19,7 @@ const transcriptDeps = (
     userId: 'u1',
     isShared: false,
     type: 'global',
-    contextId: null,
+    contextId: null, agentPageId: null,
     isActive: true,
   })),
   createConversation: vi.fn(async () => undefined),

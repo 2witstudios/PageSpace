@@ -27,6 +27,7 @@
  * exercisable without a database.
  */
 
+import { conversationPageId } from '@pagespace/lib/billing/conversation-session';
 import type { UIMessage } from 'ai';
 import type { ToolCall, ToolResult } from '../core/message-utils';
 import { MESSAGE_SOURCE_VOICE } from '@pagespace/db/schema/conversations';
@@ -38,6 +39,8 @@ export type TranscriptConversation = {
   readonly isShared: boolean;
   readonly type: string;
   readonly contextId: string | null;
+  /** The agent page of a conversation created through the API (`type: 'client'`). */
+  readonly agentPageId: string | null;
   readonly isActive: boolean;
 };
 
@@ -49,6 +52,8 @@ export type TranscriptRequest = {
   readonly conversationId: string;
   readonly role: 'user' | 'assistant';
   readonly text: string;
+  /** The call ended in the middle of it. */
+  readonly cutOff?: boolean;
 };
 
 /**
@@ -87,6 +92,8 @@ type SaveArgs = {
   readonly role: 'user' | 'assistant';
   readonly content: string;
   readonly source: string;
+  /** As a typed reply that was stopped is saved; absent, the turn is complete. */
+  readonly status?: 'interrupted';
   /**
    * The repository has accepted these all along; only this module never sent
    * them, which is why a voice turn could never be anything but one text part.
@@ -126,6 +133,10 @@ export type TranscriptPersistenceDeps = {
   };
 };
 
+/** Only a reply is marked, as in typing: a person's own words are not. */
+const cutOffStatus = ({ cutOff, role }: TranscriptRequest): { status?: 'interrupted' } =>
+  cutOff && role === 'assistant' ? { status: 'interrupted' } : {};
+
 const NOTHING: TranscriptWriteResult = { saved: false, messageId: null, rev: 0 };
 
 /**
@@ -143,10 +154,12 @@ const NOTHING: TranscriptWriteResult = { saved: false, messageId: null, rev: 0 }
  *   - `page` — the assistant row is agent-authored: `userId: null` with
  *     `sourceAgentId` naming the agent page, which is the attribution rule the
  *     `messages` table documents;
- *   - anything else (`drive`, `client`) is refused rather than guessed at. A
- *     `client` thread is an API-managed conversation whose page is claimed
- *     write-once by its first completion; writing a spoken turn into one would
- *     be this module inventing a binding nobody asked for.
+ *   - `client` (created through the API) — the same, on its agent's page, as a
+ *     message typed there is saved;
+ *   - anything else (`drive`, or a `client` thread that has no agent yet) is
+ *     refused rather than guessed at. That agent is claimed write-once by the
+ *     thread's first completion; writing a spoken turn before it would be this
+ *     module inventing a binding nobody asked for.
  */
 export const persistVoiceTranscript = async (
   deps: TranscriptPersistenceDeps,
@@ -204,7 +217,8 @@ export const persistVoiceTranscript = async (
     return writeGlobal(deps, request, existing, content, structured);
   }
 
-  if (existing.type === 'page' && existing.contextId) {
+  const pageId = conversationPageId(existing);
+  if (pageId) {
     const messageId = structured?.messageId ?? deps.newMessageId();
     const result = await deps.savePageMessage({
       messageId,
@@ -212,11 +226,12 @@ export const persistVoiceTranscript = async (
       role: request.role,
       content,
       source: MESSAGE_SOURCE_VOICE,
+      ...cutOffStatus(request),
       ...structuredColumns(structured),
-      pageId: existing.contextId,
+      pageId,
       // The attribution rule: a human author, or NULL for an agent-authored row.
       userId: request.role === 'user' ? request.userId : null,
-      sourceAgentId: request.role === 'assistant' ? existing.contextId : null,
+      sourceAgentId: request.role === 'assistant' ? pageId : null,
     });
     return { saved: result.saved, messageId: result.saved ? messageId : null, rev: result.rev };
   }
@@ -260,6 +275,7 @@ const writeGlobal = async (
     role: request.role,
     content,
     source: MESSAGE_SOURCE_VOICE,
+    ...cutOffStatus(request),
     ...structuredColumns(structured),
     // The conversation's OWNER, not the speaker: they are the same person on
     // every path that reaches here (a global thread is owner-only), and taking

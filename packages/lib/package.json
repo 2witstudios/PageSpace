@@ -208,6 +208,7 @@
     "./billing/credit-copy": "./dist/billing/credit-copy.js",
     "./billing/credit-gate": "./dist/billing/credit-gate.js",
     "./billing/spend-fallback": "./dist/billing/spend-fallback.js",
+    "./billing/conversation-session": "./dist/billing/conversation-session.js",
     "./billing/spend-refusal-copy": "./dist/billing/spend-refusal-copy.js",
     "./billing/spend-surface": "./dist/billing/spend-surface.js",
     "./billing/automation-run-record": "./dist/billing/automation-run-record.js",

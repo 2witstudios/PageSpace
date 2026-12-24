@@ -14,16 +14,18 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { VoiceSessionProvider } from '@/contexts/VoiceSessionContext';
+import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
 import { useSidebarAgentStore } from '@/hooks/page-agents';
 import { usePageAgentDashboardStore } from '@/stores/page-agents';
 import { micFailureMessage } from '@/lib/voice/mic-errors';
 
-const { mockConnect, routeState, globalConversation, toastError, stopSpy, setMicSpy } =
+const { mockConnect, routeState, globalConversation, toastError, toastInfo, stopSpy, setMicSpy } =
   vi.hoisted(() => ({
     mockConnect: vi.fn(),
     routeState: { pathname: '/dashboard/drive-1/page-1', params: {} as Record<string, string> },
     globalConversation: { currentConversationId: null as string | null },
     toastError: vi.fn(),
+    toastInfo: vi.fn(),
     stopSpy: vi.fn(),
     setMicSpy: vi.fn(),
   }));
@@ -53,7 +55,7 @@ vi.mock('@/lib/ai/shared/resolveLocationContext', () => ({
   resolveLocationContext: vi.fn().mockResolvedValue({ label: null, locationContext: null }),
 }));
 
-vi.mock('sonner', () => ({ toast: { error: toastError, success: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { error: toastError, info: toastInfo, success: vi.fn() } }));
 
 import { VoiceNavTrigger } from '../VoiceNavTrigger';
 
@@ -89,6 +91,7 @@ const agent = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useAssistantSettingsStore.setState({ writeMode: true, webSearchEnabled: false, imageGenEnabled: false });
   routeState.pathname = '/dashboard/drive-1/page-1';
   routeState.params = { driveId: 'drive-1', pageId: 'page-1' };
   globalConversation.currentConversationId = null;
@@ -167,6 +170,35 @@ describe('VoiceNavTrigger — binding to the assistant in view', () => {
     expect(button).toBeDisabled();
     fireEvent.click(button);
     expect(mockConnect).not.toHaveBeenCalled();
+  });
+
+  it('should carry the composer’s switches, so a call has the tools a message typed now would have', async () => {
+    useAssistantSettingsStore.setState({ writeMode: false, webSearchEnabled: true, imageGenEnabled: false });
+    useSidebarAgentStore.setState({ selectedAgent: agent, conversationId: 'conv-a' });
+    renderTrigger();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('voice-nav-trigger'));
+    });
+    await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+    expect(mockConnect.mock.calls[0][0].toolSwitches).toEqual({ isReadOnly: true, webSearchEnabled: true, imageGenEnabled: false });
+  });
+
+  it('should say, when a switch is changed during a call with an agent, that it applies from the next one', async () => {
+    useSidebarAgentStore.setState({ selectedAgent: agent, conversationId: 'conv-a' });
+    renderTrigger();
+    act(() => useAssistantSettingsStore.setState({ webSearchEnabled: true }));
+    act(() => useAssistantSettingsStore.setState({ webSearchEnabled: false }));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('voice-nav-trigger'));
+    });
+    await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+    expect(toastInfo).not.toHaveBeenCalled();
+
+    act(() => useAssistantSettingsStore.setState({ webSearchEnabled: true }));
+    expect(toastInfo).toHaveBeenLastCalledWith(expect.stringContaining('from your next call'), { id: 'voice-call-switches' });
+    act(() => useAssistantSettingsStore.setState({ writeMode: false }));
+    expect(toastInfo).toHaveBeenLastCalledWith(expect.stringContaining('end the call'), { id: 'voice-call-switches' });
+    expect(mockConnect).toHaveBeenCalledTimes(1);
   });
 
   it('should carry the resolved location, so the first spoken question has a place', async () => {

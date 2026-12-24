@@ -1,0 +1,2 @@
+- **Voice calls with an agent follow your read-only, web search and image switches.** The agent gets the PageSpace tools a message typed to it would have. The switches are read when a call starts; if you change one during a call, PageSpace tells you it applies from the next call. Calls use the same access rules as typed messages.
+- **A voice call that ends in the middle of a sentence keeps what was said.** The unfinished reply stays in the chat, marked as interrupted.

@@ -282,6 +282,7 @@ vi.mock('@pagespace/lib/billing/credit-consume', () => ({
 
 import { POST } from '../route';
 import { authenticateRequestWithOptions } from '@/lib/auth';
+import * as permissions from '@pagespace/lib/permissions/permissions';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { streamText } from 'ai';
@@ -340,6 +341,19 @@ describe('POST /api/ai/chat - a conversation must belong to the page it is sent 
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockWebAuth(ATTACKER));
     vi.mocked(canConsumeAI).mockResolvedValue({ allowed: true, reason: 'unlimited', holdId: 'hold_1' } as never);
     vi.mocked(conversationRepository.createConversation).mockResolvedValue('exists');
+  });
+
+  it.each([
+    ['view', 'canUserViewPage', 'You do not have permission to view this AI chat'],
+    ['edit', 'canUserEditPage', 'You do not have permission to send messages in this AI chat'],
+  ] as const)('says so when the caller has no %s access to the page, and starts nothing', async (_label, check, error) => {
+    vi.mocked(permissions[check]).mockResolvedValueOnce(false);
+
+    const response = await POST(post(CONVERSATION));
+
+    expect({ status: response.status, body: await response.json() }).toEqual({ status: 403, body: { error } });
+    expect(canConsumeAI).not.toHaveBeenCalled();
+    expect(streamText).not.toHaveBeenCalled();
   });
 
   describe('type=global (the reported defect)', () => {

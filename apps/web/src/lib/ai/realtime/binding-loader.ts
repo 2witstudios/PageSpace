@@ -22,10 +22,13 @@
  * common case — a fresh thread's row is created by its first message), one the
  * caller may not read, or a read that failed. The call still connects, still
  * runs tools, still meters. It simply talks to the default assistant with no
- * history, which is exactly what a brand-new conversation does anyway.
+ * history, which is exactly what a brand-new conversation does anyway. The one
+ * exception is the route's to make: a chat with an agent gets that agent, or no
+ * call.
  */
 
 import type { AgentSkillSettings } from '@pagespace/lib/commands/skill-access';
+import { conversationPageId } from '@pagespace/lib/billing/conversation-session';
 import { buildRealtimeSeed, type SeedEvent, type SeedMessage } from './seed';
 import type { RealtimeTool } from './session';
 import type { VoiceCallContext, VoiceSystemContextRequest } from './system-context';
@@ -37,6 +40,8 @@ export type SeedConversation = {
   readonly isShared: boolean;
   readonly type: string;
   readonly contextId: string | null;
+  /** The agent page of a conversation created through the API (`type: 'client'`). */
+  readonly agentPageId: string | null;
   readonly isActive: boolean;
 };
 
@@ -71,6 +76,11 @@ export type BindingLoaderDeps = {
   readonly canAccess: (userId: string, conversation: SeedConversation) => Promise<boolean>;
   readonly loadMessages: (conversationId: string) => Promise<readonly SeedMessage[]>;
   readonly loadAgentPage: (pageId: string) => Promise<AgentPage | undefined>;
+  /**
+   * The names of the tools a message typed to this agent, by this person in this conversation, would have. They become
+   * the call's allowlist, so what it advertises, finds and runs is that list and no more.
+   */
+  readonly agentToolNames: (agent: AgentPage, conversationId: string) => Promise<string[]>;
   /**
    * Everything the session is opened with, for whatever this call turned out to
    * be bound to: the same system prompt the typed surface builds capped with the
@@ -138,23 +148,23 @@ const unbound = async (
  *
  * A FAILED LOOKUP COSTS THE IDENTITY, NOT THE HISTORY. Caught here rather than
  * left to the outer handler so a transient read does not also throw away a
- * seed that was fetched successfully alongside it. The call then runs as the
- * Global Assistant, acting as the authenticated user — which is what EVERY
- * voice call did before the binding existed, and is bounded by that user's own
- * ACL, never beyond it. Logged, because a page conversation whose agent cannot
- * be read is not an ordinary outcome the way a missing page row is.
+ * seed that was fetched successfully alongside it. The binding then
+ * names no assistant, and the route starts no call (`voice-access.ts`).
+ * Logged, because a page conversation whose agent cannot be read is not an
+ * ordinary outcome the way a missing page row is.
  */
 const resolveAgent = async (
   deps: BindingLoaderDeps,
   conversation: SeedConversation,
 ): Promise<AgentPage | undefined> => {
-  if (conversation.type !== 'page' || !conversation.contextId) return undefined;
+  const pageId = conversationPageId(conversation);
+  if (!pageId) return undefined;
   try {
-    const page = await deps.loadAgentPage(conversation.contextId);
+    const page = await deps.loadAgentPage(pageId);
     return page?.type === 'AI_CHAT' ? page : undefined;
   } catch (error) {
-    deps.logger.warn('Realtime voice binding could not read its agent page; acting as the user', {
-      conversationId: conversation.contextId,
+    deps.logger.warn('Realtime voice binding could not read its agent page', {
+      conversationId: pageId,
       error: error instanceof Error ? error.message : 'unknown',
     });
     return undefined;
@@ -194,6 +204,7 @@ export const loadVoiceBinding = async (
     // A conversation the caller may read but that has no agent behind it is
     // still the Global Assistant's — and it still has a conversation, so the
     // prompt gets its coordinates and its plan pointer.
+    const enabledTools = agent === undefined ? null : await deps.agentToolNames(agent, request.conversationId);
     const contextOf = (): VoiceSystemContextRequest => ({
       userId: request.userId,
       conversationId: request.conversationId as string,
@@ -205,7 +216,7 @@ export const loadVoiceBinding = async (
               pageId: agent.id,
               title: agent.title,
               systemPrompt: agent.systemPrompt,
-              enabledTools: agent.enabledTools,
+              enabledTools,
               sandboxEnabled: agent.sandboxEnabled,
               skills: agent.skills,
             },
@@ -222,7 +233,7 @@ export const loadVoiceBinding = async (
       assistant: {
         agentPageId: agent.id,
         agentTitle: agent.title,
-        enabledTools: agent.enabledTools,
+        enabledTools,
       },
     };
   } catch (error) {

@@ -26,7 +26,9 @@ import {
   extractTranscript,
   extractUsage,
   RESPONSE_CREATE,
+  trackUnfinishedTranscripts,
   type FunctionCall,
+  type UnfinishedTranscripts,
 } from '@pagespace/lib/realtime/voice-events';
 import type {
   RealtimeAttachPayload,
@@ -101,6 +103,7 @@ export const startVoiceCallRuntime = (
   const { callId, userId, conversationId } = session;
 
   let stopping: Promise<void> | undefined;
+  let unfinished: UnfinishedTranscripts = new Map();
 
   for (const item of seed) {
     session.send(item as unknown as Record<string, unknown>);
@@ -285,7 +288,7 @@ export const startVoiceCallRuntime = (
     session.send(RESPONSE_CREATE);
   };
 
-  const persistTranscript = async (role: 'user' | 'assistant', text: string): Promise<void> => {
+  const persistTranscript = async (role: 'user' | 'assistant', text: string, cutOff: boolean): Promise<void> => {
     if (!conversationId) {
       // An unbound call is a real, supported state — it still runs tools and
       // still meters. There is simply no thread to write into.
@@ -299,6 +302,7 @@ export const startVoiceCallRuntime = (
       conversationId,
       role,
       text,
+      ...(cutOff ? { cutOff } : {}),
     });
     if (!response.ok) {
       loggers.realtime.warn('Realtime voice transcript was not persisted', {
@@ -308,6 +312,20 @@ export const startVoiceCallRuntime = (
         error: response.error,
       });
     }
+  };
+
+  const saveTranscript = (role: 'user' | 'assistant', text: string, cutOff = false): Promise<void> =>
+    persistTranscript(role, text, cutOff).catch((error: unknown) => {
+      loggers.realtime.error(
+        'Realtime voice transcript persistence threw',
+        error instanceof Error ? error : new Error(String(error)),
+        { callId, conversationId, role },
+      );
+    });
+
+  /** The turns the call ended in the middle of, as far as they got. Nothing is heard after this, so none is saved twice. */
+  const saveUnfinished = async (): Promise<void> => {
+    for (const { role, text } of unfinished.values()) await saveTranscript(role, text, true);
   };
 
   const unsubscribe = session.subscribe((event) => {
@@ -348,6 +366,7 @@ export const startVoiceCallRuntime = (
       });
     }
 
+    unfinished = trackUnfinishedTranscripts(unfinished, event);
     const transcript = extractTranscript(event);
     if (transcript) {
       // Not awaited: the transcript is the durable record, not part of the live
@@ -359,13 +378,7 @@ export const startVoiceCallRuntime = (
       // rejecting; an unhandled rejection raised inside a socket event handler
       // takes the process down by default, which would drop every OTHER live
       // call in it over one dropped transcript row.
-      void persistTranscript(transcript.role, transcript.text).catch((error: unknown) => {
-        loggers.realtime.error(
-          'Realtime voice transcript persistence threw',
-          error instanceof Error ? error : new Error(String(error)),
-          { callId, conversationId, role: transcript.role },
-        );
-      });
+      void saveTranscript(transcript.role, transcript.text);
     }
   });
 
@@ -373,6 +386,7 @@ export const startVoiceCallRuntime = (
     if (stopping) return stopping;
     stopping = (async () => {
       unsubscribe();
+      const lastWords = saveUnfinished();
       // Metering settles BEFORE the call is torn down: the final window is
       // usually the most expensive part of the call, and a teardown that raced
       // it would drop it.
@@ -406,6 +420,7 @@ export const startVoiceCallRuntime = (
       // ended" — while asking zero times bills nobody for a live call.
       await hangUp(callId, secret);
       session.end(reason);
+      await lastWords;
     })();
     return stopping;
   };
