@@ -68,6 +68,11 @@ const hello = (page: Page) => page.locator('[data-hello]');
 const headline = (page: Page) => page.getByRole('heading', { name: HEADLINE });
 const composer = (page: Page) => page.getByLabel('Message Imago', { exact: true });
 const tour = (page: Page) => page.locator('[role="dialog"][data-tour-stop]');
+/** Whether the tour's outline is drawn around the agent's settings tab, where its job, tools and rules are. */
+const outlinesSettings = async (page: Page) => {
+  const [outline, tab] = await Promise.all([page.locator('[data-tour-outline]').boundingBox(), page.getByRole('tab', { name: /settings$/ }).boundingBox()]);
+  return outline !== null && tab !== null && (['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(outline[side] - tab[side]) < 2);
+};
 const said = (page: Page, role: 'user' | 'assistant') => page.locator(`[data-testid="chat-message"][data-role="${role}"]`);
 const stateOf = async (userId: string) =>
   (await db.select({ completed: users.onboardingCompletedAt, conversation: users.onboardingConversationId }).from(users).where(eq(users.id, userId)))[0]!;
@@ -138,6 +143,7 @@ test('a new person says who they need, sees the agent it makes, and takes the to
     await expect(tour(page).getByRole('heading', { name: title })).toBeVisible({ timeout: TURN_MS });
     await expect(tour(page)).toContainText(`${at + 1} of 4`);
     await expect(page.locator('[data-tour-outline]')).toBeVisible({ timeout: TURN_MS });
+    if (at === 1) await expect.poll(() => outlinesSettings(page), { timeout: TURN_MS }).toBe(true);
     await expect(tour(page)).toBeFocused();
     await shoot(page, info, `tour-${at + 1}-desktop`);
     // From the card, the first Tab is its way on.
@@ -223,6 +229,7 @@ test('on a phone, with reduced motion: the Hello screen holds still, and the tou
     await expect(page).toHaveURL(at === 2 ? new RegExp(`${imagoPath(sam.homeDriveId, 'files')}/[a-z0-9]+$`) : new RegExp(`${imagoPath(sam.homeDriveId, 'files')}$`), { timeout: TURN_MS });
     if (at === 2) await expect(page.getByRole('button', { name: 'Chat', exact: true }).or(page.getByRole('tab', { name: 'Chat', exact: true })).first()).toBeVisible({ timeout: TURN_MS });
     await expect(page.locator('[data-tour-outline]')).toBeVisible({ timeout: TURN_MS });
+    if (at === 2) await expect.poll(() => outlinesSettings(page), { timeout: TURN_MS }).toBe(true);
     await shoot(page, info, `tour-${at}-phone`);
     await tour(page).getByRole('button', { name: at === 4 ? 'Got it' : 'Next' }).click();
   }

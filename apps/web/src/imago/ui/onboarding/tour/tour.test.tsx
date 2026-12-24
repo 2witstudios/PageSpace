@@ -95,6 +95,15 @@ describe('Tour', () => {
       actual: [card(container), getUiState().resources.toured, web.count('POST /api/onboarding')],
       expected: [null, false, 1],
     });
+    assert({ given: `the tour left with ${how}, no conversation chosen since the page loaded`, should: 'keep the first conversation open', actual: getUiState().resources.chatConversationId, expected: 'c1' });
+  });
+
+  test('skipped from a conversation they chose', async () => {
+    screen(...ALL);
+    dispatch(transactions.openConversation, 'c9');
+    const { container } = await show();
+    await go(container, 'Skip');
+    assert({ given: 'another conversation open', should: 'leave it open', actual: getUiState().resources.chatConversationId, expected: 'c9' });
   });
 
   test('a part that is not there', async () => {

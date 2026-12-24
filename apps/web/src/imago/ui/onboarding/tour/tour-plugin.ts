@@ -19,8 +19,12 @@ export const tourPlugin = {
     readonly tourRuns: number;
     /** A tour was followed to its last stop. */
     readonly toured: boolean;
-  } => ({ tour: null, tourRuns: 0, toured: false }),
+    /** The person began to write before the server said whether this is their first run: their screen stays as it is until they load again. */
+    readonly helloPassed: boolean;
+  } => ({ tour: null, tourRuns: 0, toured: false, helloPassed: false }),
   transactions: {
+    passHello: (state: UiState): UiState =>
+      state.resources.helloPassed ? state : { ...state, resources: { ...state.resources, helloPassed: true } },
     startTour: (state: UiState, request: TourRequest): UiState => {
       const run = state.resources.tourRuns + 1;
       return { ...state, resources: { ...state.resources, tour: { ...request, run }, tourRuns: run } };

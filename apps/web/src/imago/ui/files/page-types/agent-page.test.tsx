@@ -2,6 +2,7 @@
 import { createElement as h, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
+import { ANCHORS } from '@/imago/ui/onboarding/tour/tour-stops';
 import { click, mount as mountBare, unmountAll } from '@/imago/ui/test-support/dom';
 import { fakeRealtime } from '@/imago/ui/test-support/fake-realtime';
 import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
@@ -162,6 +163,16 @@ describe('AgentPage', () => {
         newConversation: toolbar?.querySelector('button[aria-label="Start a new conversation"]') !== null,
       },
       expected: { openInAgents: true, newConversation: true },
+    });
+  });
+
+  test('the tab the tour points at', () => {
+    const container = mount(h(AgentPage, props));
+    assert({
+      given: 'the tour’s stop about changing an agent',
+      should: 'find the settings tab, and only that',
+      actual: [...container.querySelectorAll(ANCHORS.agentSettings)].map((found) => tabs(container).indexOf(found as HTMLButtonElement)),
+      expected: [2],
     });
   });
 

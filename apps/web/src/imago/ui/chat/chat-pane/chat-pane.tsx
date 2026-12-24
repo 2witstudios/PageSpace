@@ -10,7 +10,7 @@
 
 import { HeaderSpendSource } from './header-spend-source';
 import { FirstBar } from '@/imago/ui/onboarding/first-bar/first-bar';
-import { useFirstConversation, useHello } from '@/imago/ui/onboarding/first-conversation/use-first-conversation';
+import { selectHelloPassed, useFirstConversation, useFirstRunWait, useHello } from '@/imago/ui/onboarding/first-conversation/use-first-conversation';
 import { Hello, startsTour } from '@/imago/ui/onboarding/hello/hello';
 import { SKIPPED_STARTERS } from '@/imago/ui/onboarding/hello/hello-content';
 import { focusComposerAtEnd } from './focus-composer';
@@ -124,8 +124,9 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
   // In someone's first run, Imago's chat is their first conversation, wherever they come back to it
   // from; before they start one there is none, and the chat home is the Hello screen.
   const first = useFirstConversation();
+  const helloPassed = useUiState(selectHelloPassed);
   const imagoChat = chosenAgent === null && retainedSelection === null;
-  const firstRun = imagoChat && first.state.status === 'open' ? first.state : null;
+  const firstRun = imagoChat && !helloPassed && first.state.status === 'open' ? first.state : null;
   const conversationId = shownConversationId(
     { chatConversationId: chosen, chatNew },
     firstRun !== null ? firstRun.conversationId : conversations?.[0]?.id ?? null,
@@ -147,9 +148,11 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
   const view = useUiState(selectView);
   const { tree } = usePageTree(stage.driveId ?? undefined);
   const folderTitle = (pageId: string) => findNodeAndParent(tree, pageId)?.node.title;
-  const resolving = helloShown
-    ? invitation === undefined
-    : !chatNew && chosen === null && ((conversations === undefined && conversationsError === undefined) || (imagoChat && first.state.status === 'loading'));
+  // Neither the first-run answer nor who invited them holds an empty chat back for long.
+  const asking = imagoChat && (first.state.status === 'loading' || (helloShown && invitation === undefined));
+  const holding = useFirstRunWait(asking);
+  const listing = !chatNew && chosen === null && conversations === undefined && conversationsError === undefined;
+  const resolving = helloShown ? holding : listing || (holding && !chatNew && chosen === null);
   const agentPhase = useChatPhase(retainedSelection?.conversationId ?? conversationId);
   const context = chatContextFor(stage, { drive: driveName, object: objectNameOf(stage, trail) });
   const headerAgent = retainedSelection ? {

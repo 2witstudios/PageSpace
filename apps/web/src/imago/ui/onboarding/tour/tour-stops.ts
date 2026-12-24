@@ -20,6 +20,7 @@ export type TourStop = {
 export const ANCHORS = {
   list: '[data-slot="list"]',
   page: '[data-slot="object"]',
+  agentSettings: '[data-tour="agent-settings"]',
   chat: '[data-slot="chat"]',
   ask: '[data-tour="ask"]',
   rail: '[data-slot="rail"]',
@@ -64,9 +65,10 @@ export const tourStops = ({ phone, driveId, agentId, home }: {
       id: 'agent' as const,
       flag: 'The open page',
       title: 'Open an agent to change it',
-      body: 'Its job, its tools and its rules are all written here in plain words. Talk to it directly, or change how it works.',
+      body: 'Its job, its tools and its rules are in its settings tab, in plain words. Change how it works there, or talk to it in Chat.',
       path: agent,
-      anchors: [ANCHORS.page],
+      // Outlined, not opened: settings are only for people who can edit the agent.
+      anchors: [ANCHORS.agentSettings, ANCHORS.page],
     }]),
     {
       id: 'imago',

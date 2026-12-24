@@ -8,10 +8,10 @@ describe('tourStops()', () => {
   test('on a computer', () => {
     assert({
       given: 'an agent to show',
-      should: 'keep its page open throughout, and point at the list, the page, Imago and the rail',
+      should: 'keep its page open throughout, and point at the list, the agent’s settings tab, Imago and the rail',
       actual: shape({ phone: false, driveId: 'd1', agentId: 'a1', home: true }),
       expected: [
-        ['pages', '/d1/files/a1', ANCHORS.list], ['agent', '/d1/files/a1', ANCHORS.page], ['imago', '/d1/files/a1', ANCHORS.chat], ['places', '/d1/files/a1', ANCHORS.rail],
+        ['pages', '/d1/files/a1', ANCHORS.list], ['agent', '/d1/files/a1', ANCHORS.agentSettings], ['imago', '/d1/files/a1', ANCHORS.chat], ['places', '/d1/files/a1', ANCHORS.rail],
       ],
     });
   });
@@ -19,10 +19,10 @@ describe('tourStops()', () => {
   test('on a phone', () => {
     assert({
       given: 'one screen at a time',
-      should: 'move between the list and the page, and point at Ask and Open sidebar',
+      should: 'move between the list and the page, and point at the settings tab, Ask and Open sidebar',
       actual: shape({ phone: true, driveId: 'd1', agentId: 'a1', home: true }),
       expected: [
-        ['pages', '/d1/files', ANCHORS.list], ['agent', '/d1/files/a1', ANCHORS.page], ['imago', '/d1/files', ANCHORS.ask], ['places', '/d1/files', ANCHORS.openSidebar],
+        ['pages', '/d1/files', ANCHORS.list], ['agent', '/d1/files/a1', ANCHORS.agentSettings], ['imago', '/d1/files', ANCHORS.ask], ['places', '/d1/files', ANCHORS.openSidebar],
       ],
     });
   });

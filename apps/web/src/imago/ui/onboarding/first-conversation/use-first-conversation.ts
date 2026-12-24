@@ -1,13 +1,14 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { ApiError } from '@/imago/api/errors';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import type { Stage } from '../../frame/stage/stage';
 import type { UiState } from '../../store/state';
-import { useUiState } from '../../store/store';
+import { getUiState, useUiState } from '../../store/store';
+import { dispatch, transactions } from '../../store/transactions';
 import { firstConversationFrom, invitationFrom, invitationPath, ONBOARDING, showsHello, type FirstConversation, type Invitation } from './first-conversation';
 
 /** The route's answer in the cache, as `firstConversationFrom` reads it back. */
@@ -45,11 +46,18 @@ export function useFirstConversation() {
     [client, mutate],
   );
 
-  /** Finished or skipped. The screen moves on at once; a failed write only means it returns on a later visit. */
+  const conversationId = state.status === 'open' ? state.conversationId : null;
+  /**
+   * Finished or skipped. The screen moves on at once; a failed write only means it returns on a later
+   * visit. A first conversation that is open only because it was their first is kept open: a newer chat
+   * must not take its place. One they chose themselves, or another agent, is left alone.
+   */
   const finish = useCallback(() => {
+    const { chatConversationId, chatNew, chatAgent } = getUiState().resources;
+    if (conversationId !== null && chatConversationId === null && !chatNew && chatAgent === null) dispatch(transactions.openConversation, conversationId);
     void mutate(cached(true, null), { revalidate: false });
     client.apiFetch(ONBOARDING, { method: 'POST', json: { action: 'finish' } }).catch(() => {});
-  }, [client, mutate]);
+  }, [client, conversationId, mutate]);
 
   return { state, start, finish };
 }
@@ -61,8 +69,35 @@ export function useInvitation(driveId: string | null): Invitation | null | undef
   return data === undefined ? undefined : invitationFrom(data);
 }
 
+const selectDraft = (state: UiState) => state.resources.chatDraft;
+export const selectHelloPassed = (state: UiState) => state.resources.helloPassed;
 const selectOtherAgent = (state: UiState) => state.resources.chatAgent !== null;
 const selectOpened = (state: UiState) => state.resources.chatConversationId !== null;
+
+/** How long an empty chat is held back for the first-run answer before it shows as it would without one. */
+export const FIRST_RUN_WAIT = 1000;
+
+/**
+ * Whether to hold an empty chat back while `asking`: only so long. Once it has been shown without an
+ * answer and the person has begun to write in it, a late answer leaves their screen alone.
+ */
+export function useFirstRunWait(asking: boolean): boolean {
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    setOver(false);
+    if (!asking) return;
+    const timer = window.setTimeout(() => setOver(true), FIRST_RUN_WAIT);
+    return () => window.clearTimeout(timer);
+  }, [asking]);
+  const draft = useUiState(selectDraft);
+  const before = useRef(draft);
+  useEffect(() => {
+    if (before.current === draft) return;
+    before.current = draft;
+    if (asking && over && draft !== '') dispatch(transactions.passHello, undefined);
+  }, [asking, over, draft]);
+  return asking && !over;
+}
 
 /**
  * The Hello screen on this stage, read the same way by the shell (which goes quiet around
@@ -74,7 +109,8 @@ export function useHello(stage: Stage, homeDriveId: string | null) {
   const otherAgent = useUiState(selectOtherAgent);
   const opened = useUiState(selectOpened);
   const selected = useRetainedChatSelection((store) => store.selection !== null);
-  const shown = showsHello({ section: stage.section, state, otherAgent, opened: opened || selected });
+  const passed = useUiState(selectHelloPassed);
+  const shown = !passed && showsHello({ section: stage.section, state, otherAgent, opened: opened || selected });
   const invitation = useInvitation(shown && stage.driveId !== homeDriveId ? stage.driveId : null);
   return { shown, invitation };
 }
