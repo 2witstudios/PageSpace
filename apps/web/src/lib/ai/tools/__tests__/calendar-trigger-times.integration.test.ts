@@ -1,7 +1,7 @@
 /** update_calendar_event against a real Postgres: an agent trigger's waiting runs follow the event (IMX-3.42). */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '@pagespace/db/db';
-import { asc, eq } from '@pagespace/db/operators';
+import { and, asc, eq, isNull } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { calendarEvents } from '@pagespace/db/schema/calendar';
 import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
@@ -10,6 +10,7 @@ import { workflows } from '@pagespace/db/schema/workflows';
 import { factories } from '@pagespace/db/test/factories';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { ensureTestDb } from '@/test/ensure-test-db';
+import { upsertCalendarTriggerWorkflowInTx } from '@/lib/workflows/calendar-trigger-helpers';
 import { calendarWriteTools } from '../calendar-write-tools';
 
 const DAY = 86_400_000;
@@ -20,10 +21,12 @@ const day = (n: number, hours = 0) => new Date(today + n * DAY + hours * HOUR);
 
 let ownerId = '';
 let driveId = '';
+let agentPageId = '';
 beforeAll(async () => {
   await ensureTestDb();
   ownerId = (await factories.createUser()).id;
   driveId = (await factories.createDrive(ownerId)).id;
+  agentPageId = (await factories.createPage(driveId, { type: 'AI_CHAT', title: 'Writer' })).id;
 });
 afterAll(async () => {
   if (ownerId) await db.delete(users).where(eq(users.id, ownerId));
@@ -97,6 +100,57 @@ describe('update_calendar_event and the agent runs waiting on it — real Postgr
 
     await update(eventId, { recurrence: { frequency: 'DAILY', interval: 1, count: 6 } });
     expect((await runTimes(eventId)).slice(-3)).toEqual(at(day(1), day(2), day(3)));
+  });
+
+  describe('once the last run is behind the event', () => {
+    /** Saves the event's agent setup as the event dialog does with every save. */
+    const saveSetup = (eventId: string, triggerAt: Date) => db.transaction((tx) => upsertCalendarTriggerWorkflowInTx(tx, {
+      driveId, scheduledById: ownerId, calendarEventId: eventId, triggerAt, timezone: 'UTC',
+      agentTrigger: { agentPageId, prompt: 'Write it again' }, recurrenceRule: null,
+    }));
+    /** When each run still waiting is due. */
+    const waiting = async (eventId: string) =>
+      (await db.select({ at: calendarTriggers.triggerAt }).from(calendarTriggers)
+        .leftJoin(workflowRuns, eq(workflowRuns.sourceId, calendarTriggers.id))
+        .where(and(eq(calendarTriggers.calendarEventId, eventId), isNull(workflowRuns.id)))).map((row) => row.at.toISOString());
+    const neverRan = async () => {
+      const eventId = await daily({ first: -2, count: 6 });
+      await update(eventId, { recurrence: null });
+      return eventId;
+    };
+    const ranOnce = async () => {
+      const [workflow] = await db.insert(workflows).values({ driveId, createdBy: ownerId, name: 'Once', prompt: 'Write it' }).returning();
+      const [event] = await db.insert(calendarEvents).values({ driveId, createdById: ownerId, title: 'Once', startAt: day(-2), endAt: day(-2, 1) }).returning();
+      const [row] = await db.insert(calendarTriggers).values({
+        workflowId: workflow.id, calendarEventId: event.id, driveId, scheduledById: ownerId, triggerAt: day(-2),
+      }).returning();
+      await db.insert(workflowRuns).values({ workflowId: workflow.id, sourceTable: 'calendarTriggers', sourceId: row.id, status: 'success', startedAt: day(-2) });
+      return event.id;
+    };
+
+    it.each([
+      { event: 'a series that never ran', make: neverRan },
+      { event: 'a one-off that ran', make: ranOnce },
+    ])('given $event, should save its setup, and run again only for a start still to come', async ({ make }) => {
+      const eventId = await make();
+      await saveSetup(eventId, day(-2));
+      expect(await waiting(eventId)).toEqual([]);
+      const [setup] = await db.select({ prompt: workflows.prompt }).from(workflows)
+        .innerJoin(calendarTriggers, eq(calendarTriggers.workflowId, workflows.id)).where(eq(calendarTriggers.calendarEventId, eventId));
+      expect(setup.prompt).toBe('Write it again');
+
+      await saveSetup(eventId, day(2));
+      expect(await waiting(eventId)).toEqual(at(day(2)));
+      // Saved again, it still waits once.
+      await saveSetup(eventId, day(2));
+      expect(await waiting(eventId)).toEqual(at(day(2)));
+    });
+
+    it('given a series that never ran, moved to a day still to come, should run then', async () => {
+      const eventId = await neverRan();
+      await update(eventId, { startAt: day(2).toISOString(), endAt: day(2, 1).toISOString() });
+      expect(await waiting(eventId)).toEqual(at(day(2)));
+    });
   });
 
   it('given only a new title, should leave the runs alone', async () => {

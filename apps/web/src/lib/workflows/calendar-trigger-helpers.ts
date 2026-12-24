@@ -8,6 +8,9 @@ import { validateAgentTrigger, type AgentTriggerPayload } from './agent-trigger-
 
 const TRIGGER_HORIZON_DAYS = 180;
 
+/** The cancelled run that keeps a series' agent setup when it stopped repeating before the agent ran. */
+const ENDED_BEFORE_RUNNING = 'The event stopped repeating after its first day';
+
 type DbOrTx = typeof DbType | Parameters<Parameters<typeof DbType.transaction>[0]>[0];
 
 /** @deprecated Use AgentTriggerPayload from agent-trigger-shared. Kept as an alias for call sites. */
@@ -137,6 +140,24 @@ export async function removeCalendarTrigger(
   await database.delete(workflows).where(inArray(workflows.id, workflowIds));
 }
 
+/** A setup kept by ENDED_BEFORE_RUNNING waits again once its event has a start still to come. */
+async function wakeKeptSetup(
+  tx: Parameters<Parameters<typeof DbType.transaction>[0]>[0],
+  calendarEventId: string,
+  startAt: Date,
+): Promise<void> {
+  if (startAt.getTime() <= Date.now()) return;
+  await tx.delete(workflowRuns).where(and(
+    eq(workflowRuns.sourceTable, 'calendarTriggers'),
+    eq(workflowRuns.status, 'cancelled'),
+    eq(workflowRuns.error, ENDED_BEFORE_RUNNING),
+    inArray(
+      workflowRuns.sourceId,
+      tx.select({ id: calendarTriggers.id }).from(calendarTriggers).where(eq(calendarTriggers.calendarEventId, calendarEventId)),
+    ),
+  ));
+}
+
 export interface UpsertCalendarTriggerWorkflowParams {
   driveId: string;
   scheduledById: string;
@@ -159,7 +180,8 @@ export interface UpsertCalendarTriggerWorkflowParams {
  *     bulkCreateOccurrenceTriggerRows (ON CONFLICT DO NOTHING = idempotent).
  *
  * For one-shot events (recurrenceRule null/absent):
- *   - Updates the existing trigger row's triggerAt, or creates one if absent.
+ *   - Updates the waiting trigger row's triggerAt, or creates one if absent. Once the agent has
+ *     run, only a start still to come gets a new row.
  */
 export async function upsertCalendarTriggerWorkflowInTx(
   tx: Parameters<Parameters<typeof DbType.transaction>[0]>[0],
@@ -247,6 +269,7 @@ export async function upsertCalendarTriggerWorkflowInTx(
   // Query for an *unfired* trigger row separately — `existing` may include
   // already-fired occurrence rows and we must not retarget historical data.
   if (existing.length > 0) {
+    await wakeKeptSetup(tx, params.calendarEventId, params.triggerAt);
     const [pendingTrigger] = await tx
       .select({ id: calendarTriggers.id })
       .from(calendarTriggers)
@@ -279,7 +302,18 @@ export async function upsertCalendarTriggerWorkflowInTx(
       }).where(eq(calendarTriggers.id, pendingTrigger.id));
       return { workflowId, triggerId: pendingTrigger.id };
     }
-    // All trigger rows were already fired — fall through to insert a fresh row.
+    // Every row is done. A start that is over saves the setup and runs nothing again; a new one
+    // gets its own row, under its own date: the event's undated row is already taken.
+    if (params.triggerAt.getTime() <= Date.now()) return { workflowId, triggerId: existing[0].id };
+    const [again] = await tx.insert(calendarTriggers).values({
+      workflowId,
+      calendarEventId: params.calendarEventId,
+      driveId: params.driveId,
+      scheduledById: params.scheduledById,
+      triggerAt: params.triggerAt,
+      occurrenceDate: params.triggerAt,
+    }).onConflictDoNothing().returning({ id: calendarTriggers.id });
+    return { workflowId, triggerId: again?.id ?? existing[0].id };
   }
 
   const [created] = await tx.insert(calendarTriggers).values({
@@ -376,6 +410,7 @@ export async function resyncCalendarTriggerTimings(
       occurrences,
     });
   } else {
+    await wakeKeptSetup(tx, calendarEventId, newBaseAt);
     const waiting = await tx
       .select({
         id: calendarTriggers.id,
@@ -416,7 +451,7 @@ export async function resyncCalendarTriggerTimings(
         }).returning({ id: calendarTriggers.id });
         await tx.insert(workflowRuns).values({
           workflowId: config.workflowId, sourceTable: 'calendarTriggers', sourceId: row.id, triggerAt: newBaseAt,
-          status: 'cancelled', endedAt: new Date(), error: 'The event stopped repeating after its first day',
+          status: 'cancelled', endedAt: new Date(), error: ENDED_BEFORE_RUNNING,
         });
       }
     }
