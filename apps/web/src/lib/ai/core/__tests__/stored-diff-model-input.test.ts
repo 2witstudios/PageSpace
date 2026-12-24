@@ -19,6 +19,7 @@ vi.mock('../compaction/compaction-service', () => ({ runCompaction: vi.fn(async 
 import { createSandboxTools } from '../../tools/sandbox-tools';
 import { buildSideQuestionSnapshot } from '../../btw/side-question';
 import { adaptToolResultPart } from '../../openai-api/adapt-tool-result-part';
+import { serializeMessageRowToMessages } from '../../openai-api/v1-conversations';
 import { dispatchRealtimeToolCall } from '../../realtime/tool-dispatch';
 import { finishModelRequest, prepareHistoryForModel } from '../context-assembly';
 import { extractStructuredContentFromParts } from '../message-utils';
@@ -157,6 +158,13 @@ describe.each(NAMES)('%s: the stored diff', (name) => {
     );
     expect(JSON.parse(outcome.output)).toMatchObject({ success: true });
     expect(outcome.output).not.toContain(OLD);
+  });
+
+  it('is not in the conversation the API returns, which its client sends back as text', async () => {
+    const { stored } = await run(name);
+    const messages = serializeMessageRowToMessages({ id: 'a1', role: 'assistant', content: 'Done', toolCalls: null, toolResults: JSON.stringify(stored.toolResults), createdAt: new Date(), isActive: true } as never);
+    expect(JSON.stringify(messages)).toContain('success');
+    expect(JSON.stringify(messages)).not.toContain(OLD);
   });
 
   it('is not in the API stream, whose client sends results back as history', async () => {

@@ -54,11 +54,18 @@ describe('writeFile', () => {
     ['writeFile', { path: '.env', content: 'KEY=new' }, { created: true }, '1 line added, 0 lines removed.'],
     ['editFile', { path: '.env', oldString: 'KEY=hunter2', newString: 'KEY=new' }, {}, '1 line added, 1 line removed.'],
     ['readFile', { path: '.env' }, { content: 'KEY=hunter2' }, 'not shown here'],
+    ['readFile', { path: 'config.ts' }, { content: `const KEY = 'ghp_${'a1B2'.repeat(10)}';` }, 'not shown here'],
   ])('%s of a secret file shows none of its content', (toolName, input, more, expected) => {
     const card = show(toolName, input, { success: true, path: '.env', ...more });
-    expect(card.text).toContain('.env');
+    expect(card.text).toContain(input.path);
     expect(card.text).toContain(expected);
     expect(card.text).not.toContain('KEY');
+  });
+
+  it('given only the newline at the end changed, says so', () => {
+    const card = show('writeFile', { path: 'a.txt', content: 'x\n' }, { success: true, path: 'a.txt', created: false, diff: computeFileDiff('x', 'x\n') });
+    expect(card.text).toContain('The newline at the end of the file was added.');
+    expect(card.text).toContain('edited');
   });
 
   it('given the file already said that, says nothing changed', () => {
@@ -83,6 +90,12 @@ describe('editFile', () => {
     expect(card.lines('remove')).toEqual(['2-b']);
     expect(card.lines('add')).toEqual(['2+B1', '3+B2']);
     expect(card.lines('unchanged')).toEqual(['1 a', '4 c', '5 d']);
+  });
+
+  it('given a line break added by an edit with no stored diff, draws it', () => {
+    const card = show('editFile', { path: 'a.txt', oldString: 'x', newString: 'x\n' }, { success: true, path: 'a.txt', replacements: 1 });
+    expect(card.lines('add')).toHaveLength(1);
+    expect(card.text).not.toContain('end of the file');
   });
 
   it('given a row stored before diffs were, draws the fragment without line numbers', () => {

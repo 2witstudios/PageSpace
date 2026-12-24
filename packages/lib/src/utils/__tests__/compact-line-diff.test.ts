@@ -142,8 +142,15 @@ describe('computeFileDiff', () => {
     expect(computeFileDiff('', '')).toMatchObject({ removedCount: 0, addedCount: 0, newLineCount: 0 });
   });
 
-  it('given only the last newline changed, still reports a change', () => {
-    expect(computeFileDiff('a', 'a\n').addedCount).toBe(1);
+  it('given a newline at the end of only one side, does not count it as a line, and says so', () => {
+    expect(computeFileDiff('a\nb', 'a\nb\nc\n')).toMatchObject({ added: ['c'], addedCount: 1, removedCount: 0, finalNewline: 'added' });
+    expect(computeFileDiff('a\n', 'a')).toMatchObject({ addedCount: 0, removedCount: 0, finalNewline: 'removed' });
+    expect(computeFileDiff('a\n', 'b\n')).not.toHaveProperty('finalNewline');
+    expect(computeFileDiff('', 'a\n')).not.toHaveProperty('finalNewline');
+  });
+
+  it('given a blank line added at the end, counts it', () => {
+    expect(computeFileDiff('a\n', 'a\n\n')).toMatchObject({ added: [''], addedCount: 1 });
   });
 });
 

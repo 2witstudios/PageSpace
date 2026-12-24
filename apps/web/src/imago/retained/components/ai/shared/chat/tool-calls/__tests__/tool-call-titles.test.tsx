@@ -22,6 +22,14 @@ describe('a compact tool call title', () => {
     expect(title('writeFile', { path: 'x', content: 'a\nb\n' }, { success: true, created: true }).textContent).toContain('+2');
   });
 
+  it('does not call a changed final newline no change', () => {
+    expect(title('writeFile', { path: 'x', content: 'a\n' }, { success: true, created: false, diff: computeFileDiff('a', 'a\n') }).textContent).not.toContain('No change');
+  });
+
+  it('trims a long command', () => {
+    expect(title('bash', { command: 'x'.repeat(90) }, { success: true, exitCode: 0 }).textContent).toContain(`${'x'.repeat(30)}...`);
+  });
+
   it('says when a write changed nothing', () => {
     expect(title('writeFile', { path: 'x', content: 'a' }, { success: true, created: false, diff: computeFileDiff('a', 'a') }).textContent).toContain('No change');
   });
@@ -29,6 +37,7 @@ describe('a compact tool call title', () => {
   it.each([
     ['git_push', { success: true, exitCode: 1, stdout: '', stderr: 'rejected' }, 'Exit code 1'],
     ['writeFile', { success: false, error: 'outside the sandbox' }, 'Failed'],
+    ['bash', { error: 'You cannot use this tool here.' }, 'Failed'],
   ])('%s that did not work is not shown as a success', (toolName, output, words) => {
     const compact = title(toolName, { path: 'x' }, output);
     expect(compact.textContent).toContain(words);

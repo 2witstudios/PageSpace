@@ -1282,6 +1282,12 @@ describe('editSandboxFile', () => {
     expect(slots.released).toBe(1);
   });
 
+  it('given a connected computer, should keep nothing of the file around the edit', async () => {
+    const { deps } = makeDeps({ reconnect: async () => makeSandbox({ readFileToBuffer: async () => Buffer.from('private\nold\n'), capabilities: LOCAL_ENV_SANDBOX_CAPABILITIES }) });
+    const result = await editSandboxFile({ path: 'a.txt', oldString: 'old', newString: 'new', ctx: makeCtx(), deps });
+    expect(result).toEqual({ success: true, path: 'a.txt', replacements: 1 });
+  });
+
   it('given a secret file, should keep counts and no content', async () => {
     const { deps } = makeDeps({ reconnect: async () => makeSandbox({ readFileToBuffer: async () => Buffer.from('KEY=hunter2\n') }) });
     const result = await editSandboxFile({ path: '.env', oldString: 'hunter2', newString: 'x', ctx: makeCtx(), deps });

@@ -35,7 +35,7 @@ import { renderToolContent } from './registry';
 import { computeFileDiff, isLineChangeCounts } from '@pagespace/lib/utils/compact-line-diff';
 import { compactDiffStats, isCompactLineDiff } from './RichDiffRenderer';
 import { reportedFailure } from './tool-failure';
-import { formatToolName } from '@/lib/ai/tools/tool-labels';
+import { describeToolCall, formatToolName } from '@/lib/ai/tools/tool-labels';
 import { dispatchToolCall, resolveIntegrationToolLabel } from './tool-call-dispatch';
 
 export interface ToolPart {
@@ -263,11 +263,7 @@ export function useCompactToolCallDisplay(part: ToolPart, toolName: string, isEx
     if (params.repo && typeof params.repo === 'string') {
       return `${formattedToolName}: ${params.repo}`;
     }
-    for (const subject of [params.path, params.command, params.url]) {
-      if (typeof subject === 'string' && subject !== '') return `${formattedToolName}: ${subject}`;
-    }
-
-    return formattedToolName;
+    return describeToolCall(toolName, { path: params.path, command: params.command, url: params.url }, formattedToolName);
   }, [parsedInput, formattedToolName, toolName]);
 
   // Memoize compact summary
@@ -316,6 +312,7 @@ export function useCompactToolCallDisplay(part: ToolPart, toolName: string, isEx
 
       if (isCompactLineDiff(result.diff)) {
         const { additions, deletions } = compactDiffStats(result.diff);
+        if (result.diff.finalNewline && additions + deletions === 0) return 'Edited';
         return changeSummary(additions, deletions);
       }
 

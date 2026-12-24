@@ -1606,6 +1606,13 @@ const READ_SMALL_FILE =
   `d=$(dirname -- "$1"); [ ! -d "$d" ] || [ -x "$d" ] || exit 1; [ -e "$1" ] || exit ${EXIT_NOT_FOUND}; [ -f "$1" ] || exit 1; ` +
   `size=$(${sizeProbe('$1')}) || exit 1; [ "$size" -le "$2" ] || exit ${EXIT_TOO_LARGE}; base64 < "$1"`;
 
+/**
+ * Whether these are files on a person's own computer. What is around a change
+ * there is theirs, so it is never kept for the others in the conversation.
+ * Only a local environment's handle says it cannot stream.
+ */
+const isConnectedComputer = (sandbox: ExecutableSandbox): boolean => sandbox.capabilities?.stream === false;
+
 /** What a person's card may keep of a change: the diff, or for a file that holds secrets only its counts. */
 function describeChange(path: string, before: string, after: string): Pick<FileChange, 'diff' | 'changes'> {
   return holdsSecrets(path, before, after) ? { changes: countFileChanges(before, after) } : { diff: computeFileDiff(before, after) };
@@ -1620,8 +1627,7 @@ function describeChange(path: string, before: string, after: string): Pick<FileC
  * to approve.
  */
 async function describeOverwrite(sandbox: ExecutableSandbox, resolved: string, content: string): Promise<FileChange> {
-  // Only a local environment's handle says it cannot stream.
-  if (sandbox.capabilities?.stream === false) return {};
+  if (isConnectedComputer(sandbox)) return {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const read = runCopyHelper(sandbox, READ_SMALL_FILE, [resolved, String(MAX_WRITE_BYTES)], OVERWRITE_READ_TIMEOUT_MS, MAX_WRITE_BYTES * 2);
@@ -2639,7 +2645,7 @@ export async function editSandboxFile({
       exitCode: 0,
       durationMs,
     });
-    return { success: true, path, replacements: edit.replacements, ...describeChange(resolved, original, edit.content) };
+    return { success: true, path, replacements: edit.replacements, ...(isConnectedComputer(session.sandbox) ? {} : describeChange(resolved, original, edit.content)) };
   } finally {
     session.release();
   }
