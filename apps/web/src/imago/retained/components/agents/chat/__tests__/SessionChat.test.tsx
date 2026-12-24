@@ -16,6 +16,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import type { FileUIPart } from 'ai';
 import type { ImageAttachment } from '@/lib/ai/shared/hooks/useImageAttachments';
 import type { AgentInfo } from '@/types/agent';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { useAskUserAnswerContext } from '@/imago/retained/components/ai/shared/chat/ask-user/AskUserAnswerContext';
 
 const chatState = vi.hoisted(() => ({
@@ -165,6 +166,8 @@ function baseChatState(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   localStorage.clear();
+  // Drafts are kept per person.
+  useAuthStore.getState().setUser({ id: 'ada', name: 'Ada', email: null });
   assistantModel.pageId = null;
   assistantModel.currentModel = 'claude-sonnet-5';
   // Each test reads only the props its own render handed the messages content.
