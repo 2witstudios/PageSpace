@@ -1500,7 +1500,7 @@ async function sharedPageRefusal(
 ): Promise<WalletServiceError | null> {
   if (!row.isShared || row.type !== 'page' || !row.contextId) return null;
   const code = await explainSignInRefusal(actor, row.contextId);
-  return code === null || code === 'automation_out_of_scope' ? null : signInRequired(code);
+  return code && signInRequired(code);
 }
 
 async function conversationRow(conversationId: string) {
