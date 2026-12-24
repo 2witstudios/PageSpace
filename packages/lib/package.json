@@ -148,6 +148,7 @@
     "./env-bridge/approvals-file": "./dist/env-bridge/approvals-file.js",
     "./env-bridge/decide-approval": "./dist/env-bridge/decide-approval.js",
     "./env-bridge/approval-wire": "./dist/env-bridge/approval-wire.js",
+    "./env-bridge/approved-read": "./dist/env-bridge/approved-read.js",
     "./env-bridge/decide-sign": "./dist/env-bridge/decide-sign.js",
     "./env-bridge/policy-warnings": "./dist/env-bridge/policy-warnings.js",
     "./env-bridge/plan-local-provision": "./dist/env-bridge/plan-local-provision.js",
@@ -350,6 +351,7 @@
     "./services/sandbox/sandbox-storage-attribution": "./dist/services/sandbox/sandbox-storage-attribution.js",
     "./services/sandbox/command-policy": "./dist/services/sandbox/command-policy.js",
     "./services/sandbox/output-limit": "./dist/services/sandbox/output-limit.js",
+    "./services/sandbox/file-content": "./dist/services/sandbox/file-content.js",
     "./services/sandbox/egress": "./dist/services/sandbox/egress.js",
     "./services/sandbox/egress-lockdown": "./dist/services/sandbox/egress-lockdown.js",
     "./services/sandbox/preview/preview-relay": "./dist/services/sandbox/preview/preview-relay.js",
@@ -794,6 +796,7 @@
       "env-bridge/desktop-pairing": ["./dist/env-bridge/desktop-pairing.d.ts"],
       "env-bridge/desktop-pairing-client": ["./dist/env-bridge/desktop-pairing-client.d.ts"],
       "env-bridge/desktop-pairing-screen": ["./dist/env-bridge/desktop-pairing-screen.d.ts"],
+      "env-bridge/approved-read": ["./dist/env-bridge/approved-read.d.ts"],
       "env-bridge/access-level": ["./dist/env-bridge/access-level.d.ts"],
       "env-bridge/access-level-row": ["./dist/env-bridge/access-level-row.d.ts"],
       "env-bridge/agent-exceptions": ["./dist/env-bridge/agent-exceptions.d.ts"],
@@ -1117,6 +1120,9 @@
       ],
       "services/sandbox/egress": [
         "./dist/services/sandbox/egress.d.ts"
+      ],
+      "services/sandbox/file-content": [
+        "./dist/services/sandbox/file-content.d.ts"
       ],
       "services/sandbox/output-limit": [
         "./dist/services/sandbox/output-limit.d.ts"

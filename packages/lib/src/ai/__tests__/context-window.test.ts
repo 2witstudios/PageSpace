@@ -495,6 +495,26 @@ describe('buildModelContext', () => {
     expect(output.read.truncated).toBe(false);
   });
 
+  it('leaves a whole approved image for the turn that resumes on it, and only that turn', () => {
+    // A real PNG padded past the 8,000-character cap with a text chunk.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFElEQVR4nGM8ISfHAAZMEIqBgQEAEy4BCM4gtFgAAAAASUVORK5CYII=', 'base64');
+    const chunk = Buffer.alloc(9_012);
+    chunk.writeUInt32BE(9_000, 0);
+    chunk.write('tEXt', 4, 'latin1');
+    const contentB64 = Buffer.concat([png.subarray(0, 33), chunk, png.subarray(33)]).toString('base64');
+    const output = { challengeId: 'ch_1', outcome: 'allowed', scope: 'once', read: { found: true, contentB64, truncated: false } };
+    const paused = {
+      id: 'a1', role: 'assistant' as const, createdAt: new Date('2024-01-01T00:00:02Z'),
+      parts: [{ type: 'tool-request_env_approval', toolCallId: 'read-1', state: 'output-available', input: { challengeId: 'ch_1' }, output }],
+    };
+    const seen = (messages: Parameters<typeof buildModelContext>[0]['messages']) =>
+      buildModelContext({ messages, compaction: null, model: 'gpt-3.5', provider: 'openai', systemPromptTokens: 0, toolTokens: 0 })
+        .tailMessages.flatMap((message) => message.parts ?? []).find(({ type }) => type === 'tool-request_env_approval')?.output as typeof output;
+
+    expect(seen([makeUser('u1', 'Look.'), paused])).toEqual(output);
+    expect(seen([makeUser('u1', 'Look.'), paused, makeUser('u2', 'Thanks.')]).read.truncated).toBe(true);
+  });
+
   it('keeps the tail unchanged when only an intra-message orphan tool-result fails validation', () => {
     // Orphan tool-results inside a message are repaired upstream by
     // sanitizeMessagesForModel — moving the cut cannot fix them, so the gate
