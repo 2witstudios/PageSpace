@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { canRunCode, type CanRunCodeDeps } from '../can-run-code';
+import { canAffordFreeMachine, canRunCode, type CanRunCodeDeps } from '../can-run-code';
 import type { DrivePermissionLevel } from '../../../permissions/permissions';
 import type { PermissionLevel } from '../../../permissions/permissions';
+
+const readSpendableCents = vi.hoisted(() => vi.fn());
+vi.mock('../../../billing/credit-balance', () => ({ readSpendableCents }));
 
 const ownerPerms: DrivePermissionLevel = {
   hasAccess: true,
@@ -453,6 +456,14 @@ describe("the Free plan's one machine: the payer's Home env", () => {
       expect(hasFreeCredits).toHaveBeenCalledWith('payer-1');
       expect(await start({ hasFreeCredits: async () => true })).toEqual({ ok: true });
     });
+
+    // The default floor is 25 cents and a machine holds 2.
+    it.each([[0, false], [20, false], [27, false], [28, true], [500, true]])(
+      'given %i spendable cents, should answer %j, as the meter would', async (cents, allowed) => {
+        readSpendableCents.mockResolvedValue(cents);
+        expect(await canAffordFreeMachine('u1')).toBe(allowed);
+        expect(await start({ hasFreeCredits: canAffordFreeMachine })).toEqual(allowed ? { ok: true } : { ok: false, reason: 'no_credits' });
+      });
 
     it('should refuse when the balance cannot be read', async () => {
       expect(await start({ hasFreeCredits: undefined })).toEqual({ ok: false, reason: 'no_credits' });
