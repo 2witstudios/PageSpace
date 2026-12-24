@@ -87,10 +87,22 @@ describe('trimAddresses', () => {
 });
 
 describe('time on long text', () => {
-  it.each(['a', '/', 'a1', '/s', ':1', '[title="', 'ps_a_', '%41', 'https://', '%2f', "'a", 'a?b=', 'files/'])('given %s many times over, should finish quickly', (part) => {
+  const quickly = (run: () => void) => {
     const start = performance.now();
-    trimAddresses(part.repeat(100_000));
+    run();
     expect(performance.now() - start).toBeLessThan(1500);
+  };
+
+  it.each(['a', '/', 'a1', 'a.1-', '/s', ':1', '[title="', 'ps_a_', '%41', 'https://', '%2f', "'a", 'a?b=', 'files/'])('given %s many times over, should read each run once', (part) => {
+    const text = part.repeat(1_000_000 / part.length);
+    quickly(() => trimAddresses(text));
+    quickly(() => trimReport({ message: text, items: [{ url: text }] }));
+  });
+
+  it('given a token prefix and a long run of letters, should read the run once', () => {
+    const text = `ps_${'a'.repeat(1_000_000)}`;
+    quickly(() => trimAddresses(text));
+    quickly(() => trimReport({ message: text, items: [{ url: text }] }));
   });
 });
 
