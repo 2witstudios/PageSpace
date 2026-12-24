@@ -89,7 +89,7 @@ describe('the home-indicator inset with the keyboard up', () => {
       given: 'a composer lifted over the app’s keyboard, and use-stick-to-bottom following its thread’s content',
       should: 'mark that content and give it a spacer as tall as the lift, which the library follows as growth',
       actual: [
-        /<StickToBottom\.Content[^<]*data-keyboard-thread="spaced"/.test(read('imago/retained/components/ai/ui/conversation.tsx')),
+        /<StickToBottom\.Content[^<]*data-keyboard-thread="gap-8"/.test(read('imago/retained/components/ai/ui/conversation.tsx')),
         /\[data-keyboard-over\] \[data-keyboard-thread\]::after \{[^}]*height: var\(--keyboard-room, 0px\)/.test(css),
       ],
       expected: [true, true],

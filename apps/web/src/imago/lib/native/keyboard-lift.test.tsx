@@ -28,7 +28,7 @@ const place = <T extends HTMLElement>(element: T, top: number, bottom: number, c
   Object.defineProperty(element, 'clientHeight', { value: bottom - top });
   if (content !== undefined) {
     element.style.overflowY = 'auto';
-    Object.defineProperty(element, 'scrollHeight', { get: () => content + (parseFloat(element.style.paddingBottom) || 0) });
+    Object.defineProperty(element, 'scrollHeight', { configurable: true, get: () => content + (parseFloat(element.style.paddingBottom) || 0) });
   }
   return element;
 };
@@ -213,16 +213,52 @@ describe('lifting what is typed in over the iOS app’s keyboard', () => {
   test('a message edited in its thread', () => {
     const pane = add(frame(), 'div');
     const scroller = place(add(pane, 'div'), 100, 878, 3000);
-    const thread = add(scroller, 'div', { 'data-keyboard-thread': 'spaced' });
+    const thread = add(scroller, 'div', { 'data-keyboard-thread': 'gap-8' });
     const edit = add(thread, 'textarea');
     edit.getBoundingClientRect = () => new DOMRect(0, 700 - scroller.scrollTop, 440, 60);
     edit.focus();
     open();
     assert({
       given: 'a message low in the thread',
-      should: 'give that thread the room, and scroll the message clear',
-      actual: [thread.style.getPropertyValue('--keyboard-room'), scroller.style.paddingBottom, scroller.scrollTop],
-      expected: ['267px', '', 221],
+      should: 'pad the thread’s scroller, not grow the thread, and scroll the message clear',
+      actual: [pane.style.getPropertyValue('--keyboard-room'), scroller.style.paddingBottom, scroller.scrollTop],
+      expected: ['', '267px', 221],
+    });
+  });
+
+  test('a scroller as tall as its content', () => {
+    const page = place(add(frame(), 'div'), 100, SCREEN, 7000);
+    const editorBox = place(add(page, 'div'), 100, 7000, 6900);
+    // It has no height of its own, so padding makes it taller.
+    Object.defineProperty(editorBox, 'offsetHeight', { get: () => 6900 + (parseFloat(editorBox.style.paddingBottom) || 0) });
+    add(editorBox, 'input').focus();
+    open();
+    open(420);
+    open();
+    assert({
+      given: 'an editor’s own scroller that grows with it, inside the page’s, through three keyboard heights',
+      should: 'pad the page by the keyboard each time, and never the editor',
+      actual: [page.style.paddingBottom, editorBox.style.paddingBottom],
+      expected: ['345px', ''],
+    });
+  });
+
+  test('replies at their end', () => {
+    const { thread, composer, field } = chat({ 'data-keyboard-foot': '' }, { bottom: SCREEN, padding: 12 });
+    thread.setAttribute('data-keyboard-thread', 'scroller');
+    Object.defineProperty(thread, 'scrollHeight', { get: () => 3000 + (parseFloat(room(composer) ?? '') || 0) });
+    thread.scrollTop = 3000 - thread.clientHeight;
+    field.focus();
+    open();
+    const atEnd = thread.scrollTop;
+    close();
+    thread.scrollTop = 400;
+    open();
+    assert({
+      given: 'a plain list of replies at its end, then scrolled up',
+      should: 'show the last reply over the keyboard, and leave a reader further up alone',
+      actual: [atEnd, thread.scrollTop],
+      expected: [3345, 400],
     });
   });
 

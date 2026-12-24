@@ -743,7 +743,7 @@ export function ThreadPanel({
       </div>
 
       {/* Body */}
-      <div data-keyboard-thread="" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div data-keyboard-thread="scroller" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="px-4 py-3">{parentSlot}</div>
 
         <div className="flex items-center gap-3 px-4 py-2 text-xs text-muted-foreground">

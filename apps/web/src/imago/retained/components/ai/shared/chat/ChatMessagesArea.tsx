@@ -267,6 +267,7 @@ const ChatMessagesAreaInner = forwardRef<ChatMessagesAreaRef, ChatMessagesAreaPr
       <>
         <ConversationContent
           data-testid="chat-messages-area"
+          data-keyboard-thread="gap-3"
           className={cn(column || 'max-w-4xl mx-auto w-full', 'px-4 gap-3 pt-3 pb-44 sm:pb-34')}
           onTouchStart={touchHandlers.onTouchStart}
           onTouchMove={touchHandlers.onTouchMove}

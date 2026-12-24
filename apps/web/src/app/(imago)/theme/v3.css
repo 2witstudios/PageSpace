@@ -250,8 +250,8 @@
 /* The room a thread keeps at its end while its composer is lifted over the app's keyboard
    (keyboard-lift.ts sets --keyboard-room on the pane they share). A spacer after the last message
    is part of the thread's content, so what follows its end sees it grow and shrink; padding on the
-   scroller would read as the reader scrolling away. A thread that spaces its messages (12px or
-   more) would space the spacer too. The scroll-to-end button rises with it, and the
+   scroller would read as the reader scrolling away. A thread that spaces its messages spaces
+   the spacer too, so it gives that gap back. The scroll-to-end button rises with it, and the
    composer, now over the thread, hides what runs on under it. */
 :root[data-keyboard-over] [data-keyboard-thread]::after {
   flex: none;
@@ -259,13 +259,16 @@
   height: var(--keyboard-room, 0px);
   content: '';
 }
-:root[data-keyboard-over] [data-keyboard-thread='spaced']::after {
+:root[data-keyboard-over] [data-keyboard-thread='gap-3']::after {
   margin-top: -0.75rem;
+}
+:root[data-keyboard-over] [data-keyboard-thread='gap-8']::after {
+  margin-top: -2rem;
 }
 :root[data-keyboard-over] [data-keyboard-thread-end] {
   margin-bottom: var(--keyboard-room, 0px);
 }
-:root[data-keyboard-over] [data-keyboard-foot] {
+:root:is([data-keyboard-over], [data-keyboard-moving]) [data-keyboard-foot] {
   background-color: var(--background);
 }
 /* A layer fixed over the visible screen: from the visible top down to the on-screen keyboard. Fixed

@@ -44,8 +44,9 @@ export const ConversationContent = ({
   ...props
 }: ConversationContentProps) => (
   <StickToBottom.Content
-    // Imago: keeps room for the iOS app's keyboard under its last message (keyboard-lift.ts).
-    data-keyboard-thread="spaced"
+    // Imago: keeps room for the iOS app's keyboard under its last message (keyboard-lift.ts). The
+    // value is the gap between its messages, for v3.css; a caller with another gap names it.
+    data-keyboard-thread="gap-8"
     className={cn("flex flex-col gap-8 p-4", className)}
     {...props}
   />

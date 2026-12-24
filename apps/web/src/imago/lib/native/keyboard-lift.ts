@@ -20,6 +20,10 @@ const COMPOSER_GAP = 12;
  */
 const ROOM = '--keyboard-room';
 const THREAD = '[data-keyboard-thread]';
+/** A thread that is its own plain scroller (replies): nothing else keeps it at its end. */
+const PLAIN_THREAD = '[data-keyboard-thread="scroller"]';
+/** Within this of its end, a thread is at its end. */
+const END_SLACK = 4;
 
 /** The scrollers `field` sits in, the nearest first. */
 const scrollersAround = (field: Element): HTMLElement[] => {
@@ -29,6 +33,21 @@ const scrollersAround = (field: Element): HTMLElement[] => {
   }
   return boxes;
 };
+
+/**
+ * Whether `box` keeps its height whatever it holds. One as tall as its content (a rich text
+ * editor's own) only grows when padded, and what is around it scrolls instead.
+ */
+const keepsItsHeight = (box: HTMLElement): boolean => {
+  const { paddingBottom } = box.style;
+  const height = box.offsetHeight;
+  box.style.paddingBottom = `${(parseFloat(getComputedStyle(box).paddingBottom) || 0) + ACCESSORY_BAR_MAX}px`;
+  const kept = box.offsetHeight === height;
+  box.style.paddingBottom = paddingBottom;
+  return kept;
+};
+
+const isAtEnd = (box: HTMLElement): boolean => box.scrollHeight - box.clientHeight - box.scrollTop <= END_SLACK;
 
 /** Placed on the screen, not in a scroller: a sheet's cell editor, which keeps itself above the keyboard. */
 const isFixed = (field: Element): boolean => {
@@ -56,32 +75,34 @@ const typingRect = (field: Element): DOMRect => {
 type Target = {
   readonly field: Element;
   readonly foot: HTMLElement | null;
-  /** Carries ROOM: the pane a composer shares with its thread, or the thread a message is edited in. */
-  readonly thread: HTMLElement | null;
+  /** Carries ROOM: the pane a composer shares with its thread. */
+  readonly pane: HTMLElement | null;
   /** Padded by the room at its end. */
   readonly scroller: HTMLElement | null;
 };
 
-/** What has to move for `field`, a field in the frame. */
-const targetOf = (field: Element, visibleBottom: number): Target => {
+/** What has to move for `field`, a field in the frame; `padded` is the scroller that has the room now. */
+const targetOf = (field: Element, visibleBottom: number, padded: HTMLElement | null): Target => {
   const body = field.closest('[data-phone-doc-body]');
   const foot = field.closest<HTMLElement>(FOOT) ?? body?.querySelector<HTMLElement>(DOCK) ?? null;
-  if (foot !== null && !foot.matches(DOCK)) return { field, foot, thread: foot.parentElement, scroller: null };
-  const thread = field.closest<HTMLElement>(THREAD);
-  if (thread !== null) return { field, foot, thread, scroller: null };
+  if (foot !== null && !foot.matches(DOCK)) return { field, foot, pane: foot.parentElement, scroller: null };
   // A field in the dock itself belongs to the document above it.
   const typedIn = foot?.contains(field) ? (body?.querySelector(EDITABLE) ?? field) : field;
-  if (isFixed(typedIn)) return { field, foot, thread: null, scroller: null };
-  // The nearest that runs on under the keyboard. An outer one would only squeeze what fills it.
-  const scroller = scrollersAround(typedIn).find((box) => box.getBoundingClientRect().bottom > visibleBottom) ?? null;
-  return { field, foot, thread: null, scroller };
+  if (isFixed(typedIn)) return { field, foot, pane: null, scroller: null };
+  if (padded?.contains(typedIn)) return { field, foot, pane: null, scroller: padded };
+  // The nearest that runs on under the keyboard and scrolls: an outer one would only squeeze what
+  // fills it. A message edited in its thread gets it here too, not as ROOM: the thread did not
+  // grow, and following its end would carry the message off the screen.
+  const scroller =
+    scrollersAround(typedIn).find((box) => box.getBoundingClientRect().bottom > visibleBottom && keepsItsHeight(box)) ?? null;
+  return { field, foot, pane: null, scroller };
 };
 
 /** How far `target` has to rise for its foot, or else its scroller's end, to stand on `visibleBottom`. */
-const roomFor = ({ foot, thread, scroller }: Target, visibleBottom: number): number => {
+const roomFor = ({ foot, scroller }: Target, visibleBottom: number, over: number): number => {
   if (foot === null) {
-    const box = scroller ?? (thread === null ? undefined : scrollersAround(thread)[0]) ?? thread;
-    return box === null ? 0 : Math.max(0, Math.round(box.getBoundingClientRect().bottom - visibleBottom));
+    // Never more than the keyboard covers, however far the scroller runs on.
+    return scroller === null ? 0 : Math.max(0, Math.min(over, Math.round(scroller.getBoundingClientRect().bottom - visibleBottom)));
   }
   const style = getComputedStyle(foot);
   // Its padding for the home indicator goes under the keyboard, which covers the indicator.
@@ -115,14 +136,25 @@ export const followKeyboardLift = (): (() => void) => {
   let frame = 0;
   let settle: ReturnType<typeof setTimeout> | undefined;
 
+  /**
+   * A thread whose scroller loses its padding (a message was edited) may be pulled back to its end,
+   * which use-stick-to-bottom reads as the reader scrolling up, and it stops following. One last
+   * step down tells it otherwise.
+   */
+  const returnToEnd = (scroller: HTMLElement) => {
+    scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - 2;
+    requestAnimationFrame(() => requestAnimationFrame(() => void (scroller.scrollTop = scroller.scrollHeight)));
+  };
+
   /** Puts back what `next` does not move too. */
   const release = (next: Target | null) => {
     if (lifted === null) return;
-    const { foot, thread, scroller, padding } = lifted;
+    const { foot, pane, scroller, padding } = lifted;
     if (foot !== null && foot !== next?.foot) foot.style.translate = '';
-    if (thread !== null && thread !== next?.thread) thread.style.removeProperty(ROOM);
+    if (pane !== null && pane !== next?.pane) pane.style.removeProperty(ROOM);
     if (scroller !== null && padding !== null && scroller !== next?.scroller && keepsPadding(lifted)) {
       scroller.style.paddingBottom = padding.written;
+      if (scroller.querySelector(THREAD) !== null && isAtEnd(scroller)) returnToEnd(scroller);
     }
     lifted = null;
   };
@@ -149,7 +181,7 @@ export const followKeyboardLift = (): (() => void) => {
     if (over < ACCESSORY_BAR_MAX) return null;
     const field = document.activeElement?.closest(EDITABLE) ?? null;
     if (field === null) return null;
-    if (field.closest(FRAME) !== null) return targetOf(field, visibleBottom);
+    if (field.closest(FRAME) !== null) return targetOf(field, visibleBottom, lifted?.scroller ?? null);
     return lifted?.foot?.isConnected ? lifted : null;
   };
 
@@ -158,8 +190,11 @@ export const followKeyboardLift = (): (() => void) => {
     const was = lifted;
     release(next);
     if (next === null) return;
-    const { field, foot, thread, scroller } = next;
-    const room = roomFor(next, readKeyboardOver().visibleBottom);
+    const { field, foot, pane, scroller } = next;
+    const { visibleBottom, over } = readKeyboardOver();
+    const room = roomFor(next, visibleBottom, over);
+    const replies = pane?.querySelector<HTMLElement>(PLAIN_THREAD) ?? null;
+    const staysAtEnd = replies !== null && isAtEnd(replies);
     let padding: Padding | null = null;
     if (scroller !== null) {
       // A scroller already lifted keeps its room until the new one is written: without it, it would jump.
@@ -169,8 +204,9 @@ export const followKeyboardLift = (): (() => void) => {
       scroller.style.paddingBottom = padding.given;
     }
     if (foot !== null) foot.style.translate = `0 ${-room}px`;
-    thread?.style.setProperty(ROOM, `${room}px`);
-    lifted = { field, foot, thread, scroller, padding };
+    pane?.style.setProperty(ROOM, `${room}px`);
+    if (staysAtEnd) replies.scrollTop = replies.scrollHeight;
+    lifted = { field, foot, pane, scroller, padding };
   };
 
   // After the frame React needs: focus has just mounted the dock.
