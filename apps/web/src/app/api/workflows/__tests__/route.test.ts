@@ -209,6 +209,21 @@ describe('GET /api/workflows', () => {
     expect(body.error).toBe('Only drive owners and admins can manage workflows');
   });
 
+  it('should not return the raw error of a failed run', async () => {
+    vi.mocked(isPrincipalDriveOwnerOrAdmin).mockResolvedValue(true);
+    const run = { lastRunStatus: 'error', lastRunStartedAt: new Date(), lastRunEndedAt: null, lastRunDurationMs: null };
+    mockOrderBy.mockResolvedValue([
+      { workflow: { id: 'wf_1' }, ...run, lastRunError: 'step 1 (read_page): Page "Salaries 2027" not found' },
+      { workflow: { id: 'wf_2' }, ...run, lastRunError: 'AI provider error: 401 from https://api.example.test' },
+    ]);
+    const response = await GET(new Request(`https://example.com/api/workflows?driveId=${mockDriveId}`));
+    const body = await response.json();
+    expect(body.map((row: { lastRun: { error: string } }) => row.lastRun.error)).toEqual([
+      "Step 1 of this workflow didn't finish.",
+      "This run didn't finish because something went wrong.",
+    ]);
+  });
+
   it('should return workflow list with denormalized lastRun on success', async () => {
     vi.mocked(isPrincipalDriveOwnerOrAdmin).mockResolvedValue(true);
     const startedAt = new Date('2026-04-01T09:00:00Z');
@@ -218,6 +233,16 @@ describe('GET /api/workflows', () => {
       {
         workflow: { id: 'wf_1', name: 'Daily Report', driveId: mockDriveId },
         lastRunStatus: 'success',
+        lastRunSource: 'manual',
+        lastRunStartedAt: startedAt,
+        lastRunEndedAt: endedAt,
+        lastRunError: null,
+        lastRunDurationMs: 5000,
+      },
+      {
+        workflow: { id: 'wf_3', name: 'On schedule', driveId: mockDriveId },
+        lastRunStatus: 'success',
+        lastRunSource: 'cron',
         lastRunStartedAt: startedAt,
         lastRunEndedAt: endedAt,
         lastRunError: null,
@@ -243,13 +268,14 @@ describe('GET /api/workflows', () => {
 
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body).toHaveLength(2);
+    expect(body).toHaveLength(3);
     expect(body[0]).toEqual({
       id: 'wf_1',
       name: 'Daily Report',
       driveId: mockDriveId,
       lastRun: {
         status: 'success',
+        pressedByHand: true,
         startedAt: startedAt.toISOString(),
         endedAt: endedAt.toISOString(),
         error: null,
@@ -257,7 +283,8 @@ describe('GET /api/workflows', () => {
       },
     });
     // Workflow with no runs surfaces lastRun: null rather than a sentinel row.
-    expect(body[1].lastRun).toBeNull();
+    expect(body[2].lastRun).toBeNull();
+    expect(body[1].lastRun.pressedByHand).toBe(false);
   });
 
   it('should filter out backing workflows (cronExpression IS NOT NULL guard)', async () => {

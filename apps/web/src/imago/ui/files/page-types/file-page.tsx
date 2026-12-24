@@ -3,10 +3,10 @@
 import dynamic from 'next/dynamic';
 import useSWR from 'swr';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
-import { usePageTree } from '@/imago/retained/hooks/usePageTree';
-import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { formatBytes } from '@/imago/retained/lib/utils/utils';
+import { usePageTree } from '@/hooks/usePageTree';
+import { findNodeAndParent } from '@/lib/tree/tree-utils';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { formatBytes } from '@/lib/utils/utils';
 import { DownloadFile, type PageTypeProps } from './shared';
 
 const FileView = dynamic(() => import('@/imago/retained-adapters/file-view'), { ssr: false });

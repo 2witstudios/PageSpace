@@ -52,10 +52,10 @@ beforeEach(() => {
 });
 
 vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => mockUseAuth() }));
-vi.mock('@/imago/retained/hooks/useBreakpoint', () => ({ useBreakpoint: () => mockUseBreakpoint() }));
+vi.mock('@/hooks/useBreakpoint', () => ({ useBreakpoint: () => mockUseBreakpoint() }));
 
 const mockUseTouchDevice = vi.fn(() => false);
-vi.mock('@/imago/retained/hooks/useTouchDevice', () => ({ useTouchDevice: () => mockUseTouchDevice() }));
+vi.mock('@/hooks/useTouchDevice', () => ({ useTouchDevice: () => mockUseTouchDevice() }));
 
 interface PageAgentsResult {
   agentsByDrive: {
@@ -98,11 +98,11 @@ const mockFetchWithAuth = vi.fn();
 const mockPost = vi.fn();
 const mockDel = vi.fn();
 const mockPatch = vi.fn();
-vi.mock('@/imago/retained/lib/auth/auth-fetch', async (importOriginal) => {
+vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => {
   // `ApiRequestError` is re-exported from the REAL module (not hand-rolled)
   // so the component's `instanceof` check on a mocked-`del` rejection stays
   // true to the actual class the real `del()` throws.
-  const actual = await importOriginal<typeof import('@/imago/retained/lib/auth/auth-fetch')>();
+  const actual = await importOriginal<typeof import('@/lib/auth/auth-fetch')>();
   return {
     ...actual,
     fetchWithAuth: (...args: unknown[]) => mockFetchWithAuth(...args),
@@ -123,7 +123,7 @@ vi.mock('sonner', () => ({
 }));
 
 import { within } from '@testing-library/react';
-import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
+import { ApiRequestError } from '@/lib/auth/auth-fetch';
 import { ALL_DRIVES } from '@/imago/retained/lib/dashboard/focus';
 import AgentsSidebar, { resolveListNotice } from '../AgentsSidebar';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
@@ -134,8 +134,8 @@ import {
 import type { PaneTarget, WorkspaceNode } from '@pagespace/lib/agent-workspaces/workspace-node';
 import type { WorkspaceNodeTarget } from '@pagespace/lib/agent-workspaces/workspace-node-wire';
 import { useLayoutStore } from '@/imago/retained/stores/useLayoutStore';
-import { useDriveStore, type Drive } from '@/imago/retained/hooks/useDrive';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { useDriveStore, type Drive } from '@/hooks/useDrive';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { LOCAL_ENV_ENROLLMENT_POLL_MS } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
 
 const driveFixture = (id: string, name: string, overrides: Partial<Drive> = {}): Drive => ({

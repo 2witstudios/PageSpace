@@ -1,4 +1,5 @@
-import { getHumanReadableCron } from '@/imago/retained/lib/workflows/cron-utils';
+import { runRefusedReason } from '@pagespace/lib/billing/automation-run-record';
+import { getHumanReadableCron } from '@/lib/workflows/cron-utils';
 import type { Workflow, WorkflowLastRun } from './types';
 import type { WorkflowStep } from './WorkflowStepsEditor';
 
@@ -7,16 +8,27 @@ export type LastRunTone = 'success' | 'danger' | 'running' | 'neutral';
 
 const LAST_RUN_LABELS: Readonly<Record<WorkflowLastRun['status'], string>> = {
   success: 'Success',
-  error: 'Error',
+  error: 'Failed',
   running: 'Running',
-  cancelled: 'Cancelled',
+  // Only a run that was refused or passed over before it started is stored as cancelled.
+  cancelled: 'Skipped',
 };
 
-/** The badge text for a workflow's latest run; a workflow that never ran says so. */
-export const lastRunLabel = (lastRun: WorkflowLastRun | null): string =>
-  lastRun === null ? 'Never run' : LAST_RUN_LABELS[lastRun.status];
+/** The run was refused before it started because nothing could pay for it (SPEND-6). */
+const wasSkipped = (lastRun: WorkflowLastRun | null): boolean =>
+  runRefusedReason(lastRun?.error) !== null;
+
+/**
+ * The badge text for a workflow's latest run; a workflow that never ran says so, and a run its
+ * wallet could not pay for reads Skipped, whatever status it was stored with (SPEND-6).
+ */
+export const lastRunLabel = (lastRun: WorkflowLastRun | null): string => {
+  if (lastRun === null) return 'Never run';
+  return wasSkipped(lastRun) ? 'Skipped' : LAST_RUN_LABELS[lastRun.status];
+};
 
 export const lastRunTone = (lastRun: WorkflowLastRun | null): LastRunTone => {
+  if (wasSkipped(lastRun)) return 'neutral';
   switch (lastRun?.status) {
     case 'success':
       return 'success';
@@ -45,9 +57,9 @@ export const relativeRunText = (target: Date, now: Date): string => {
   return formatter.format(Math.round(diffMinutes / (60 * 24)), 'day');
 };
 
-/** "Tue, Oct 13, 8:00 AM" for the next run's absolute time. */
-export const nextRunDateText = (nextRunAt: Date): string =>
-  nextRunAt.toLocaleString(undefined, {
+/** "Tue, Oct 13, 8:00 AM" for a run's absolute time. */
+export const runDateText = (runAt: Date): string =>
+  runAt.toLocaleString(undefined, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',

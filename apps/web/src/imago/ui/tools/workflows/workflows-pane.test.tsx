@@ -73,6 +73,19 @@ describe('WorkflowsPane', () => {
     });
   });
 
+  test('a run skipped because its wallet could not pay', () => {
+    list.data = [
+      workflow('wf1', 'Launch digest', { status: 'cancelled', startedAt: '2026-10-12T08:00:00.000Z', endedAt: null, error: 'AI credit gate denied: source_refused (drive_wallet_empty)', durationMs: null }),
+    ];
+    const html = renderToString(<WorkflowsPane driveId="d1" close={close} />);
+    assert({
+      given: 'a workflow whose last run was skipped for an empty wallet',
+      should: 'badge it Skipped, not Cancelled',
+      actual: [html.includes('Skipped'), html.includes('Cancelled')],
+      expected: [true, false],
+    });
+  });
+
   test('the selected row', () => {
     navigation.id = 'wf2';
     list.data = [workflow('wf1', 'Launch digest', null), workflow('wf2', 'Weekly pricing check', null)];

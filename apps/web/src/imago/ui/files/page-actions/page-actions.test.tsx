@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { PageToolsMenu } from '../page-tools/page-tools';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 
 const state = vi.hoisted(() => ({
   client: { apiFetch: vi.fn(), apiStream: vi.fn() },
@@ -364,7 +364,7 @@ describe('PageActionsMenu on a row (IMX-6.3)', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     openMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy page link' }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/imago/d1/files/plan`));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/d/d1/files/plan`));
     await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith('Link copied.'));
   });
 

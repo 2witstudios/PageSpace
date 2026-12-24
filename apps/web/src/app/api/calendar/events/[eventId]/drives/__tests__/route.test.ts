@@ -45,6 +45,7 @@ vi.mock('../../../../../../../lib/auth', () => ({
   isAuthError: vi.fn((result: unknown) =>
     typeof result === 'object' && result !== null && 'error' in result,
   ),
+  getPrincipalDriveIds: vi.fn(async () => ['drive_home']),
   checkMCPDriveScope: vi.fn(() => null),
 }));
 

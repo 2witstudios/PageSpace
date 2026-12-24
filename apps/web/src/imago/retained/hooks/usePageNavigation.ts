@@ -31,7 +31,7 @@ export function usePageNavigation() {
 
     // Electron: fetch the driveId from API using fetchWithAuth (includes bearer token)
     try {
-      const { fetchWithAuth } = await import('@/imago/retained/lib/auth/auth-fetch');
+      const { fetchWithAuth } = await import('@/lib/auth/auth-fetch');
       const response = await fetchWithAuth(`/api/pages/${pageId}`);
 
       if (!response.ok) {

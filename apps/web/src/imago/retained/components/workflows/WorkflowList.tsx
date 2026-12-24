@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import { Play, Pencil, Trash2, Loader2, Clock } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Switch } from '@/imago/retained/components/ui/switch';
+import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import {
   Table,
   TableBody,
@@ -11,15 +11,15 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@/imago/retained/components/ui/table';
+} from '@/components/ui/table';
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from '@/imago/retained/components/ui/tooltip';
+} from '@/components/ui/tooltip';
 import { automationRunState } from '@pagespace/lib/billing/automation-run-record';
 import { AutomationSkippedBadge, AutomationSpendLine, type AutomationSpendContext } from '@/imago/retained/components/wallets/AutomationSpendState';
-import { WorkflowStatusBadge } from './WorkflowStatusBadge';
+import { WorkflowStatusBadge } from '@/components/workflows/WorkflowStatusBadge';
 import type { Workflow } from './types';
 
 /** [D-OW-36] `ownerLeftAt` arrives with the owner-left contract; read defensively until then. */
@@ -91,7 +91,7 @@ export function WorkflowList({ workflows, spendContext, onRun, onToggle, onEdit,
               : { kind: 'normal' as const };
             const creatorName = workflow.createdBy ? spendContext?.creatorNames[workflow.createdBy] ?? null : null;
             const status = runState.kind === 'skipped' && spendContext ? (
-              <AutomationSkippedBadge state={runState} creatorName={creatorName} context={spendContext} />
+              <AutomationSkippedBadge state={runState} creatorName={creatorName} pressedByHand={workflow.lastRun?.pressedByHand} context={spendContext} />
             ) : (
               <Tooltip>
                 <TooltipTrigger>

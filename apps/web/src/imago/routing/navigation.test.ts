@@ -32,10 +32,10 @@ describe('useRouter()', () => {
     router.back();
 
     assert({
-      given: 'paths relative to /imago',
+      given: 'paths relative to /d',
       should: "hand Next's router the browser paths, options kept",
       actual: [next.router.push.mock.calls[0], next.router.replace.mock.calls[0]?.[0], next.router.prefetch.mock.calls[0]?.[0]],
-      expected: [['/imago/d1', { scroll: false }], '/imago', '/imago/d1/files'],
+      expected: [['/d/d1', { scroll: false }], '/d', '/d/d1/files'],
     });
 
     assert({
@@ -54,22 +54,22 @@ describe('usePathname()', () => {
       return usePathname();
     };
     assert({
-      given: 'the index, a screen, a path outside /imago and no router',
+      given: 'the index, a screen, a path outside /d and no router',
       should: 'read relative to /imago, and as it is otherwise',
-      actual: ['/imago', '/imago/d1/files', '/dashboard', null].map(useRead),
+      actual: ['/d', '/d/d1/files', '/dashboard', null].map(useRead),
       expected: ['/', '/d1/files', '/dashboard', null],
     });
   });
 });
 
 describe('redirect()', () => {
-  test('a path relative to /imago', () => {
+  test('a path relative to /d', () => {
     redirect('/d1');
     assert({
       given: 'a server redirect',
-      should: 'send the browser to the path under /imago',
+      should: 'send the browser to the path under /d',
       actual: next.redirect.mock.calls[0]?.[0],
-      expected: '/imago/d1',
+      expected: '/d/d1',
     });
   });
 });

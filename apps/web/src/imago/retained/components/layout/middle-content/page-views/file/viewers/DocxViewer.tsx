@@ -1,13 +1,13 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { TreePage } from '@/imago/retained/hooks/usePageTree';
+import { TreePage } from '@/hooks/usePageTree';
 import { Loader2, FileText, ArrowRight } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { useParams } from '@/imago/retained-adapters/navigation';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import {
   Dialog,
   DialogContent,
@@ -16,9 +16,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/imago/retained/components/ui/dialog';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Label } from '@/imago/retained/components/ui/label';
-import { post } from '@/imago/retained/lib/auth/auth-fetch';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { post } from '@/lib/auth/auth-fetch';
 
 interface DocxViewerProps {
   page: TreePage;

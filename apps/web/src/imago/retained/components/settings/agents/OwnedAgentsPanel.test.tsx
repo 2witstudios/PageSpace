@@ -12,7 +12,7 @@ import { SWRConfig } from 'swr';
 import type { ReactNode } from 'react';
 
 const fetchMock = vi.fn();
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: (...args: unknown[]) => fetchMock(...args),
 }));
 const toastSuccess = vi.hoisted(() => vi.fn());

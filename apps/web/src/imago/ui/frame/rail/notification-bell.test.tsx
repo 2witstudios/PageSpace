@@ -12,8 +12,10 @@ const fetchWithAuth = vi.hoisted(() => vi.fn());
 const patch = vi.hoisted(() => vi.fn());
 const del = vi.hoisted(() => vi.fn());
 const push = vi.hoisted(() => vi.fn());
+const toastError = vi.hoisted(() => vi.fn());
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth, patch, del }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth, patch, del }));
+vi.mock('sonner', () => ({ toast: { error: toastError } }));
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push }) }));
 
 const note = (id: string, type: string, extra: Partial<StoredNotification> = {}): StoredNotification => ({
@@ -48,10 +50,12 @@ beforeEach(() => {
   patch.mockReset().mockResolvedValue({});
   del.mockReset().mockResolvedValue({});
   push.mockReset();
+  toastError.mockReset();
   useNotificationStore.setState({ notifications: [], unreadCount: 0, isLoading: false, hasHydrated: false });
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   unmountAll();
 });
 
@@ -135,20 +139,84 @@ describe('NotificationBell', () => {
     });
   });
 
-  test('hides the wallet-cap and skipped-automation rows', async () => {
-    served = [note('w1', 'WALLET_CAP_ALERT', { title: 'A spending cap is at 80%' }), note('m1', 'MENTION')];
-    const container = mount(<NotificationBell count={2} current={false} />);
-    act(() => {
-      (container.querySelector('[aria-label="Notifications, 2 unread"]') as HTMLElement).click();
-    });
+  /** The open popover, once it lists what the server sent. */
+  const openBell = async (): Promise<HTMLElement> => {
+    const container = mount(<NotificationBell count={served.length} current={false} />);
+    act(() => (container.querySelector('[aria-label^="Notifications"]') as HTMLElement).click());
     await settle(() => {
       if (!document.querySelector('[role=dialog] [aria-label="Today"]')) throw new Error('not open');
     });
+    return document.querySelector('[role=dialog][aria-label=Notifications]') as HTMLElement;
+  };
+  const button = (dialog: HTMLElement, name: string) =>
+    [...dialog.querySelectorAll<HTMLElement>('button')].find((element) => (element.getAttribute('aria-label') ?? element.textContent) === name);
+
+  test('lists every notification the badge counts', async () => {
+    served = [
+      note('w1', 'WALLET_CAP_ALERT', { title: 'A spending cap is at 80%' }),
+      note('s1', 'AUTOMATION_SKIPPED', { title: 'An automation was skipped' }),
+    ];
+    const dialog = await openBell();
     assert({
-      given: 'a wallet cap alert and a mention',
-      should: 'list only the mention until PR #2871 lands',
-      actual: document.querySelector('[role=dialog]')?.textContent?.includes('A spending cap'),
-      expected: false,
+      given: 'only a wallet cap alert and a skipped automation, both unread',
+      should: 'list both and offer Mark all as read, so the badge can be cleared',
+      actual: [dialog.querySelectorAll('article').length, button(dialog, 'Mark all as read') !== undefined],
+      expected: [2, true],
+    });
+  });
+
+  test('dismissing a row', async () => {
+    served = [note('m1', 'MENTION')];
+    const dialog = await openBell();
+    act(() => button(dialog, 'Dismiss notification')?.click());
+    await settle(() => {
+      if (dialog.querySelector('article')) throw new Error('still listed');
+    });
+    assert({ given: 'a row dismissed in the bell', should: 'delete it', actual: del.mock.calls.map(([url]) => url), expected: ['/api/notifications/m1'] });
+  });
+
+  test('dismissing a row that fails', async () => {
+    served = [note('m1', 'MENTION')];
+    del.mockRejectedValueOnce(new Error('offline'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dialog = await openBell();
+    act(() => button(dialog, 'Dismiss notification')?.click());
+    await settle(() => {
+      if (toastError.mock.calls.length === 0) throw new Error('nothing said');
+    });
+    assert({
+      given: 'a row dismissed while the server cannot be reached',
+      should: 'say so and keep the row',
+      actual: [toastError.mock.calls, dialog.querySelectorAll('article').length],
+      expected: [[['Failed to dismiss the notification. Please try again.']], 1],
+    });
+  });
+
+  test('accepting a request that fails', async () => {
+    served = [note('r1', 'CONNECTION_REQUEST', { metadata: { connectionId: 'c1', senderId: 's1' } })];
+    patch.mockRejectedValue(new Error('offline'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dialog = await openBell();
+    act(() => button(dialog, 'Accept')?.click());
+    await settle(() => {
+      if (toastError.mock.calls.length === 0) throw new Error('nothing said');
+    });
+    assert({
+      given: 'Accept pressed while the server cannot be reached',
+      should: 'say so and leave the choice open',
+      actual: [toastError.mock.calls, button(dialog, 'Accept') !== undefined],
+      expected: [[['Failed to accept connection request. Please try again.']], true],
+    });
+  });
+
+  test('a notification from an agent account', async () => {
+    served = [note('m1', 'MENTION', { triggeredByUser: { id: 'a1', name: 'PageSpace Support', email: 'a@example.com', accountType: 'agent' } })];
+    const dialog = await openBell();
+    assert({
+      given: 'a mention by an agent account, which picks its own name',
+      should: 'mark it as an agent',
+      actual: dialog.querySelector('[aria-label="AI agent account"]') !== null,
+      expected: true,
     });
   });
 });

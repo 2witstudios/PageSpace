@@ -1,11 +1,11 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
-import { usePageContent } from '@/imago/retained/hooks/usePageContent';
-import { TaskItem } from './task-list-types';
-import { TASK_TABLE_COLUMN_COUNT } from './table-columns';
-import { depthIndentStyle } from './task-tree-core';
+import { Skeleton } from '@/components/ui/skeleton';
+import { usePageContent } from '@/hooks/usePageContent';
+import { TaskItem } from '@/components/layout/middle-content/page-views/task-list/task-list-types';
+import { TASK_TABLE_COLUMN_COUNT } from '@/components/layout/middle-content/page-views/task-list/table-columns';
+import { depthIndentStyle } from '@/components/layout/middle-content/page-views/task-list/task-tree-core';
 
 const RichEditor = dynamic(() => import('@/imago/retained/components/editors/RichEditor'), { ssr: false });
 

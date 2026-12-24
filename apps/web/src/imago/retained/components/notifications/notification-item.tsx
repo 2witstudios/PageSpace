@@ -4,8 +4,9 @@ import { formatDistanceToNow } from 'date-fns';
 import { X } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
 import { isConnectionRequest } from '@pagespace/lib/notifications/guards';
-import { Button } from '@/imago/retained/components/ui/button';
-import { cn } from '@/imago/retained/lib/utils';
+import { AgentBadge } from '@/components/shared/AgentBadge';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import type { StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';
 import { getNotificationIcon } from './notification-icons';
 
@@ -17,7 +18,7 @@ export type NotificationItemProps = {
   readonly variant: NotificationItemVariant;
   /** Opens the row. Without it the row is static text. */
   readonly onSelect?: () => void;
-  /** Present on the page only: its × removes the row. */
+  /** Its × removes the row. */
   readonly onDismiss?: () => void;
   readonly onAccept?: () => void;
   readonly onDecline?: () => void;
@@ -46,6 +47,7 @@ export function NotificationItem({ notification, variant, onSelect, onDismiss, o
         <>
           <span aria-hidden>·</span>
           <span>by {by}</span>
+          <AgentBadge accountType={notification.triggeredByUser?.accountType} />
         </>
       ) : null}
       {driveName ? (

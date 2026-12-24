@@ -60,7 +60,7 @@ export default function ErrorPage({ error, reset }: ErrorPageProps) {
 
             <Button
               variant="outline"
-              onClick={() => (window.location.href = '/dashboard')}
+              onClick={() => (window.location.href = '/d')}
               className="w-full"
             >
               <Home className="w-4 h-4 mr-2" />

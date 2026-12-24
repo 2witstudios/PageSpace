@@ -12,9 +12,9 @@ import { openExternalUrl } from '@/lib/navigation/app-navigation';
  *
  * Both halves are required and they are not interchangeable:
  *
- * - **Cold start** — the shell launches, loads its start page (`/imago`, which sends a
+ * - **Cold start** — the shell launches, loads its start page (Imago, which sends a
  *   signed-out person here to sign in), and the link is only recoverable from
- *   `App.getLaunchUrl()`. Imago's own DeepLinkHandler does the same when signed in.
+ *   `App.getLaunchUrl()`. Imago's root layout has its own DeepLinkHandler.
  * - **Warm start** — the app is already running. `Bridge.onNewIntent` (Android)
  *   and the iOS equivalent only *notify plugins*; neither calls `loadUrl`. So
  *   without a listener the WebView simply stays where it was and nothing at all

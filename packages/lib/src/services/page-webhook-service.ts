@@ -23,7 +23,7 @@ import { channelMessageRepository } from './channel-message-repository';
 import { checkDistributedRateLimit, DISTRIBUTED_RATE_LIMITS } from '../security/distributed-rate-limit';
 import { createSignedBroadcastHeaders } from '../auth/broadcast-auth';
 import { loggers } from '../logging/logger-config';
-import { validateChannelWebhookPayload, formatWebhookSenderIdentity } from './page-webhook-core';
+import { validateChannelWebhookPayload, formatWebhookSenderIdentity, type WebhookFireCode, type WebhookPayloadError } from './page-webhook-core';
 
 export type PublishWebhookMessageResult =
   | { ok: true }
@@ -58,7 +58,7 @@ async function broadcastToChannel(channelId: string, payload: unknown): Promise<
  * touching lastFiredAt. Best-effort — never throws, a db failure is logged
  * and swallowed so bookkeeping can never fail a delivery.
  */
-export async function markWebhookFired(webhookId: string, error: string | null): Promise<void> {
+export async function markWebhookFired(webhookId: string, error: WebhookFireCode | WebhookPayloadError | null): Promise<void> {
   try {
     await db
       .update(pageWebhooks)

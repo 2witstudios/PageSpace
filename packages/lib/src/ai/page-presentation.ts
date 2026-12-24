@@ -28,7 +28,7 @@ export type PagePreview = {
 };
 
 export const pagePresentationPath = ({ driveId, pageId }: { driveId: string; pageId: string }) =>
-  `/dashboard/${encodeURIComponent(driveId)}/${encodeURIComponent(pageId)}`;
+  `/d/${encodeURIComponent(driveId)}/files/${encodeURIComponent(pageId)}`;
 
 /** The structural event may have seated the pane before its viewer-specific metadata was read. */
 export function shouldRefreshPlacedPaneSnapshot(

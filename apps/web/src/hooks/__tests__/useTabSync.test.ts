@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useTabSync } from '../useTabSync';
 import { useTabsStore } from '@/stores/useTabsStore';
+import { runPersonChange } from '@/lib/auth/session-end';
 import type { ElectronAPI } from '@/types/electron';
 
 // Mock next/navigation
@@ -407,5 +408,15 @@ describe('useTabSync', () => {
         expect(tab.historyIndex).toBe(2);
       });
     });
+  });
+
+  it('given a different person signs in on the same address, should leave only a tab for that address', () => {
+    mockPathname.mockReturnValue('/dashboard/d1/p1');
+    renderHook(() => useTabSync());
+    act(() => { useTabsStore.getState().createTab({ path: '/dashboard/old' }); });
+
+    act(runPersonChange);
+
+    expect(useTabsStore.getState().tabs.map((tab) => tab.path)).toEqual(['/dashboard/d1/p1']);
   });
 });

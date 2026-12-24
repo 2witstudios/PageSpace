@@ -21,12 +21,12 @@ it('opens Imago settings from the Desktop Agents and Terminal entry point', () =
   openComputerSetup('drive');
   expect(openSetup).not.toHaveBeenCalled();
   expect(assign).toHaveBeenCalledTimes(1);
-  expect(assign).toHaveBeenCalledWith('https://pagespace.test/imago/account/local-envs/connect?drive=drive');
+  expect(assign).toHaveBeenCalledWith('https://pagespace.test/account/local-envs/connect?drive=drive');
 });
 
 it('preserves the pairing code and Imago destination through system-browser sign-in', () => {
   const next = new URL(signInLocation('/account/local-envs/connect/ABCD-EFGH'), 'https://pagespace.test').searchParams.get('next');
-  expect(next).toBe('/imago/account/local-envs/connect/ABCD-EFGH');
+  expect(next).toBe('/account/local-envs/connect/ABCD-EFGH');
 });
 
 describe('retained destinations stay inside the persistent shell', () => {
@@ -54,15 +54,15 @@ describe('retained destinations stay inside the persistent shell', () => {
     ['https://other.example/dashboard', 'https://other.example/dashboard'],
   ])('maps %s to %s', (source, destination) => expect(imagoHref(source)).toBe(destination));
   it.each([
-    ['/dashboard', '/imago'],
-    ['/settings/integrations?connected=true#provider', '/imago/account/integrations?connected=true#provider'],
-    ['/dashboard/drive123/settings/integrations', '/imago/drive123/settings/integrations'],
-    ['/imago/drive123/agents?c=c', '/imago/drive123/agents?c=c'],
-    ['/imago?c=c#chat', '/imago?c=c#chat'],
+    ['/dashboard', '/d'],
+    ['/settings/integrations?connected=true#provider', '/account/integrations?connected=true#provider'],
+    ['/dashboard/drive123/settings/integrations', '/d/drive123/settings/integrations'],
+    ['/d/drive123/agents?c=c', '/d/drive123/agents?c=c'],
+    ['/d?c=c#chat', '/d?c=c#chat'],
   ])('returns the native callback path for %s', (source, destination) => expect(imagoBrowserPath(source)).toBe(destination));
   it.each([
     ['/auth', 'https://pagespace.ai/auth'],
-    ['/auth/signin?next=%2Fimago%2Fdrive123%2Ffiles', 'https://pagespace.ai/auth/signin?next=%2Fimago%2Fdrive123%2Ffiles'],
+    ['/auth/signin?next=%2Fd%2Fdrive123%2Ffiles', 'https://pagespace.ai/auth/signin?next=%2Fd%2Fdrive123%2Ffiles'],
     ['/dashboard/drive123/page456', '/drive123/files/page456'],
   ])('routes %s without putting public auth under the basePath', (source, destination) => {
     expect(retainedRouterHref(source, 'https://pagespace.ai')).toBe(destination);
@@ -81,7 +81,7 @@ describe('retained destinations stay inside the persistent shell', () => {
 });
 
 it.each([
-  ['/auth/signin?next=%2Fimago', 'https://pagespace.ai/auth/signin?next=%2Fimago', true],
+  ['/auth/signin?next=%2Fd', 'https://pagespace.ai/auth/signin?next=%2Fd', true],
   ['/dashboard/drive123/page456', '/drive123/files/page456', false],
 ] as const)('uses the correct navigation transport for %s', (href, destination, auth) => {
   const exit = vi.fn(); const route = vi.fn();

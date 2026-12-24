@@ -276,6 +276,19 @@ describe('useAuth', () => {
       expect(mockPush).toHaveBeenCalledWith('/auth/signin');
     });
 
+    it('should forget the open tabs of both interfaces', async () => {
+      mockPost.mockResolvedValue({});
+      localStorage.setItem('tabs-storage', 'x');
+      localStorage.setItem('imago:tabs:d1', 'x');
+      const { result } = renderHook(() => useAuth());
+
+      await act(async () => {
+        await result.current.actions.logout();
+      });
+
+      expect([localStorage.getItem('tabs-storage'), localStorage.getItem('imago:tabs:d1')]).toEqual([null, null]);
+    });
+
     it('given logout API fails, should still clear session and redirect', async () => {
       mockPost.mockRejectedValue(new Error('API error'));
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => { });

@@ -1,4 +1,4 @@
-import { IMAGO_BASE_PATH } from '@/imago/routing/base-path';
+import { IMAGO_HOME_PATH, imagoAddress } from '@pagespace/lib/imago/imago-routes';
 
 // Where getViewer() and the API client send a signed-out viewer, and how they
 // get back. The middleware's own redirect for a request with no session cookie
@@ -8,17 +8,17 @@ import { IMAGO_BASE_PATH } from '@/imago/routing/base-path';
 //
 // Every redirect imago issues becomes reachable from the sign-in page, which
 // returns the user to `next`. So `next` is built only from the request's own
-// pathname (never a query parameter), and anything that is not a plain path
-// under /imago collapses to the bare /imago root instead of being forwarded.
+// pathname (never a query parameter), and anything that is not a plain path of
+// Imago's collapses to its home instead of being forwarded.
 
 /** Classic's session cookie (apps/web/src/lib/auth/cookie-config.ts). */
 export const SESSION_COOKIE = 'session';
 
-/** The sign-in page, outside /imago. */
+/** The sign-in page, which is not one of Imago's own paths. */
 export const SIGN_IN_PATH = '/auth/signin';
 
 /**
- * Request header the middleware sets to the basePath-relative pathname, so a
+ * Request header the middleware sets to Imago's own path for the request, so a
  * server component can rebuild `next` (server components cannot see the URL).
  * Middleware always overwrites it; a request middleware skips may carry a
  * client-supplied value, which imagoReturnPath sanitises like any other.
@@ -37,33 +37,33 @@ const hasUnsafeCharacter = (path: string): boolean =>
   /[\u0000-\u001f\u007f]/.test(path);
 
 /**
- * The imago path to return to after sign-in, from a basePath-relative pathname
- * (what PATHNAME_HEADER holds).
+ * The address to return to after sign-in, from one of Imago's own paths (what
+ * PATHNAME_HEADER holds).
  */
 export function imagoReturnPath(pathname: string | null | undefined): string {
-  if (typeof pathname !== 'string' || !pathname.startsWith('/')) return IMAGO_BASE_PATH;
+  if (typeof pathname !== 'string' || !pathname.startsWith('/')) return IMAGO_HOME_PATH;
 
-  const candidate = `${IMAGO_BASE_PATH}${pathname === '/' ? '' : pathname}`;
-  if (hasUnsafeCharacter(candidate)) return IMAGO_BASE_PATH;
+  const candidate = imagoAddress(pathname);
+  if (hasUnsafeCharacter(candidate)) return IMAGO_HOME_PATH;
 
   let decoded: string;
   try {
     decoded = decodeURIComponent(candidate);
   } catch {
-    return IMAGO_BASE_PATH;
+    return IMAGO_HOME_PATH;
   }
-  if (hasUnsafeCharacter(decoded)) return IMAGO_BASE_PATH;
+  if (hasUnsafeCharacter(decoded)) return IMAGO_HOME_PATH;
 
   // The URL parser resolves dot segments, including encoded ones (%2e%2e). A
-  // path it rewrites was trying to climb out of /imago.
+  // path it rewrites was trying to climb out of Imago.
   const parsed = new URL(candidate, FALLBACK_HOST);
-  if (parsed.origin !== FALLBACK_HOST || parsed.pathname !== candidate) return IMAGO_BASE_PATH;
+  if (parsed.origin !== FALLBACK_HOST || parsed.pathname !== candidate) return IMAGO_HOME_PATH;
 
   return candidate;
 }
 
 /**
- * The sign-in path that returns to the given imago path. Relative, so it stays
+ * The sign-in path that returns to the given path of Imago's. Relative, so it stays
  * on the origin the browser is already on whatever the Host header claims.
  */
 export function signInLocation(pathname: string | null | undefined): string {

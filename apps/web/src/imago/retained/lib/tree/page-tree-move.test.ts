@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import type { TreePage } from '@/imago/retained/hooks/usePageTree';
+import type { TreePage } from '@/hooks/usePageTree';
 import { positionAt, stepMove } from './page-tree-move';
 
 const page = (id: string, position: number, children: TreePage[] = []): TreePage =>

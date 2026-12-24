@@ -3,10 +3,10 @@
 import { useState } from 'react';
 import { useSWRConfig } from 'swr';
 import type { AssistantEnvironmentRecovery as Recovery } from '@pagespace/lib/drive-envs/env-contract';
-import { ApiRequestError, post } from '@/imago/retained/lib/auth/auth-fetch';
-import { Button } from '@/imago/retained/components/ui/button';
-import { claimConflictWorkspaceId } from '@/imago/retained/components/agents/spawn-refusal';
-import { isAgentWorkspacesKey } from '@/imago/retained/components/agents/panes/workspace-conversations';
+import { ApiRequestError, post } from '@/lib/auth/auth-fetch';
+import { Button } from '@/components/ui/button';
+import { claimConflictWorkspaceId } from '@/components/agents/spawn-refusal';
+import { isAgentWorkspacesKey } from '@/components/agents/panes/workspace-conversations';
 import type { EnvironmentRecoveryOperation } from './tool-call-dispatch';
 
 const RETRY_LABELS: Record<EnvironmentRecoveryOperation, string> = {

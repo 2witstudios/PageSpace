@@ -5,10 +5,10 @@ import { toast } from 'sonner';
 import { formatBytes } from '@pagespace/lib/client-safe';
 import { imagoReturnPath } from '@/imago/lib/auth/sign-in-url';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
-import { useMyOrganizations } from '@/imago/retained/hooks/useMyOrganizations';
-import { useAuthStore } from '@/imago/retained/stores/useAuthStore';
-import { post } from '@/imago/retained/lib/auth/auth-fetch';
-import { uploadFileToS3, type UploadedPage } from '@/imago/retained/lib/upload/orchestrator';
+import { useMyOrganizations } from '@/hooks/useMyOrganizations';
+import { useAuthStore } from '@/stores/useAuthStore';
+import { post } from '@/lib/auth/auth-fetch';
+import { uploadFileToS3, type UploadedPage } from '@/lib/upload/orchestrator';
 
 interface FileDropState {
   isDraggingFiles: boolean;

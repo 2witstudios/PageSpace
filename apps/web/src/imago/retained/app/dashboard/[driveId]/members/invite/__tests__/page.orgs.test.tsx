@@ -10,19 +10,19 @@ const mocks = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
 const mockPost = vi.fn();
 const mockFetchWithAuth = vi.fn();
-vi.mock('@/imago/retained/lib/auth/auth-fetch', async (importOriginal) => ({
-  ApiRequestError: (await importOriginal<typeof import('@/imago/retained/lib/auth/auth-fetch')>()).ApiRequestError,
+vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => ({
+  ApiRequestError: (await importOriginal<typeof import('@/lib/auth/auth-fetch')>()).ApiRequestError,
   post: (...a: unknown[]) => mockPost(...a),
   fetchWithAuth: (...a: unknown[]) => mockFetchWithAuth(...a),
 }));
 vi.mock('@/imago/retained/components/members/PermissionsGrid', () => ({ PermissionsGrid: () => <div /> }));
-vi.mock('@/imago/retained/hooks/useDebounce', () => ({ useDebounce: <T,>(v: T) => v }));
+vi.mock('@/hooks/useDebounce', () => ({ useDebounce: <T,>(v: T) => v }));
 const orgLapsed = vi.hoisted(() => ({ current: false }));
-vi.mock('@/imago/retained/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: (id: string | null) => (id ? { id, name: 'Northwind Labs', lapsed: orgLapsed.current } : null) }) }));
+vi.mock('@/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: (id: string | null) => (id ? { id, name: 'Northwind Labs', lapsed: orgLapsed.current } : null) }) }));
 
 import InviteMemberPage from '../page';
-import { ApiRequestError } from '@/imago/retained/lib/auth/auth-fetch';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { ApiRequestError } from '@/lib/auth/auth-fetch';
+import { useDriveStore } from '@/hooks/useDrive';
 
 const okJson = (d: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(d) });
 const serve = (guests: 'on' | 'approve' | 'off' | 'unreadable') =>

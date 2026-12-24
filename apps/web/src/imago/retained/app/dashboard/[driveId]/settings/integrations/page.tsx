@@ -2,10 +2,10 @@
 
 import { useEffect } from 'react';
 import { useParams, useRouter } from '@/imago/retained-adapters/navigation';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Shield } from 'lucide-react';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { DriveIntegrations } from '@/imago/retained/components/settings/DriveIntegrations';
 import { IntegrationAuditLog } from '@/imago/retained/components/settings/IntegrationAuditLog';
 import { SettingsScreen } from '@/imago/ui/settings/settings-screen/settings-screen';
@@ -25,7 +25,7 @@ export default function IntegrationsSettingsPage() {
   const drive = drives.find((d) => d.id === driveId);
   const canManage = drive?.isOwned || drive?.role === 'ADMIN';
 
-  if (isLoading) {
+  if (isLoading && !drive) {
     return (
       <SettingsScreen title="Integrations">
         <Skeleton className="h-8 w-48" />

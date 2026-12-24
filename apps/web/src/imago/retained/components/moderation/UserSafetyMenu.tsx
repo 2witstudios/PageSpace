@@ -3,9 +3,9 @@
 import { useState } from 'react';
 import { MoreVertical, Flag, Ban } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Textarea } from '@/imago/retained/components/ui/textarea';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,8 +28,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/imago/retained/components/ui/alert-dialog';
-import { post } from '@/imago/retained/lib/auth/auth-fetch';
+} from '@/components/ui/alert-dialog';
+import { post } from '@/lib/auth/auth-fetch';
 
 interface UserSafetyMenuProps {
   userId: string;

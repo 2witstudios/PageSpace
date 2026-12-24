@@ -4,10 +4,10 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { SWRConfig } from 'swr';
 import { AssistantPreferences } from './assistant-preferences';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(), patch: vi.fn() }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn(), patch: vi.fn() }));
 
 describe('AssistantPreferences', () => {
   it('shows the shared switches and both model defaults together', async () => {

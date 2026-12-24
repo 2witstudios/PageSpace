@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect } from 'react';
-import { IMAGO_BASE_PATH } from '@/imago/routing/base-path';
 import { useUIStore } from '@/imago/retained/stores/useUIStore';
 import { dispatch, transactions } from '../../store/transactions';
 import { scopeDriveOf } from '../drives/section-scope';
@@ -20,7 +19,7 @@ export function useNewTabClicks(stage: Stage): void {
       if (event.defaultPrevented || !isNewTabClick(event)) return;
       const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null;
       if (!(anchor instanceof HTMLAnchorElement) || (anchor.target !== '' && anchor.target !== '_self') || anchor.hasAttribute('download')) return;
-      const path = imagoPathOf(anchor.href, window.location.origin, IMAGO_BASE_PATH);
+      const path = imagoPathOf(anchor.href, window.location.origin);
       if (path === null) return;
       if (!opensTab(path) || scopeDriveOf(stageFor(path)) !== scopeDriveId) return;
       event.preventDefault();

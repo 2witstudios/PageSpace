@@ -79,7 +79,7 @@ it('recovers the exact settled reply once after a 503 and a temporarily missing 
   await vi.advanceTimersByTimeAsync(STREAM_JOIN_POLL_INTERVAL_MS);
   expect(readReply).toHaveBeenCalledTimes(2);
   expect(ended).toHaveBeenCalledOnce();
-  expect(opened).toHaveBeenCalledWith({ path: '/dashboard/destination/page', activate: false });
+  expect(opened).toHaveBeenCalledWith({ path: '/d/destination/files/page', activate: false });
   completeStreamSession(stream);
   await vi.advanceTimersByTimeAsync(STREAM_JOIN_POLL_INTERVAL_MS);
   expect(readReply).toHaveBeenCalledTimes(2);

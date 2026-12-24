@@ -3,7 +3,7 @@
 import React, { memo } from 'react';
 import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 import { Bot, ExternalLink, MessageSquare } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 
 export interface AgentInfo {
   pageId: string;

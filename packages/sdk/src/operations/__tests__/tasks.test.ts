@@ -434,6 +434,11 @@ describe('classifyTaskCompletionGate — pure gating-error classifier', () => {
     expect(classifyTaskCompletionGate(error)).toEqual({ pending: 2, total: 5 });
   });
 
+  it('recognises the gate when every open sub-task is on a page the caller cannot open', () => {
+    const error = new HttpError('Complete all sub-tasks first (some are on pages you cannot open)', 422, 'tasks.update');
+    expect(classifyTaskCompletionGate(error)).toEqual({ pending: 0, total: 0 });
+  });
+
   it('returns null for a non-422 HttpError', () => {
     const error = new HttpError('Something else', 409, 'tasks.update');
     expect(classifyTaskCompletionGate(error)).toBeNull();

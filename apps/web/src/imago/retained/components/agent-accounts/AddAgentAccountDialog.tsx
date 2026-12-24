@@ -3,15 +3,15 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Label } from '@/imago/retained/components/ui/label';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
-import { RadioGroup, RadioGroupItem } from '@/imago/retained/components/ui/radio-group';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
-import { ApiRequestError, post } from '@/imago/retained/lib/auth/auth-fetch';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
-import { agentAccountsUrl, type AgentAccountScope } from '@/imago/retained/hooks/useAgentAccounts';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ApiRequestError, post } from '@/lib/auth/auth-fetch';
+import { useEditingStore } from '@/stores/useEditingStore';
+import { agentAccountsUrl, type AgentAccountScope } from '@/hooks/useAgentAccounts';
 
 type Placement = 'bearer' | 'authorization' | 'header' | 'query';
 type Mode = 'key' | 'google' | 'ssh' | 'login';

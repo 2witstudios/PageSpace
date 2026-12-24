@@ -2,29 +2,32 @@
 
 import { useAutomationSpendContext } from '@/imago/retained/hooks/useAutomationSpendContext';
 import { AutomationSpendLine, type AutomationSpendContext } from '@/imago/retained/components/wallets/AutomationSpendState';
+import { runRefusedReason } from '@pagespace/lib/billing/automation-run-record';
+import { automationSkipCopy } from '@pagespace/lib/billing/spend-refusal-copy';
 import { useState, type ReactNode } from 'react';
 import Link from '@/imago/routing/link';
 import { useSearchParams } from '@/imago/routing/navigation';
 import { Pencil, Play, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useRouter } from '@/imago/retained-adapters/navigation';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { del, patch, post } from '@/imago/retained/lib/auth/auth-fetch';
-import { DeleteWorkflowDialog } from './DeleteWorkflowDialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
+import { del, patch, post } from '@/lib/auth/auth-fetch';
+import { DeleteWorkflowDialog } from '@/components/workflows/DeleteWorkflowDialog';
 import { WorkflowForm, type WorkflowFormData } from './WorkflowForm';
 import { synthesizeSteps } from './WorkflowStepsEditor';
 import { memberName, useDriveAgents, useDriveMembers, usePageMeta, useWorkflowList } from './workflow-data';
 import {
   hasSchedule,
-  nextRunDateText,
+  lastRunLabel,
   relativeRunText,
+  runDateText,
   scheduleText,
   stepViews,
   type StepView,
 } from './workflow-view-model';
-import type { Workflow } from './types';
+import type { Workflow, WorkflowLastRun } from './types';
 
 const cardClass = 'rounded-lg border border-border p-4';
 const cardLabelClass = 'mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground';
@@ -37,6 +40,29 @@ function PageLink({ pageId }: { pageId: string }) {
     <Link href={`/p/${pageId}`} className="text-primary hover:underline" title={label}>
       {label}
     </Link>
+  );
+}
+
+type LastRunProps = { readonly lastRun: WorkflowLastRun; readonly creatorName: string | null; readonly spendContext?: AutomationSpendContext; readonly now: Date };
+
+/** How the latest run ended and when; a skipped run says why its wallet could not pay (SPEND-6), a failed one its error. */
+function LastRunCard({ lastRun, creatorName, spendContext, now }: LastRunProps) {
+  const startedAt = new Date(lastRun.startedAt);
+  const reason = runRefusedReason(lastRun.error);
+  const detail = reason ? null : lastRun.error;
+  return (
+    <section aria-label="Last run" className={cardClass}>
+      <div className={cardLabelClass}>Last run</div>
+      <div className="font-medium">
+        {reason
+          ? automationSkipCopy({ reason, walletLabel: spendContext?.walletLabel ?? null, creatorName, pressedByHand: lastRun.pressedByHand, orgName: spendContext?.orgName ?? null })
+          : lastRunLabel(lastRun)}
+      </div>
+      {detail ? <p className="mt-1 break-words text-sm text-muted-foreground">{detail}</p> : null}
+      <div className="mt-1 text-xs text-muted-foreground">
+        {runDateText(startedAt)} · {relativeRunText(startedAt, now)}
+      </div>
+    </section>
   );
 }
 
@@ -114,7 +140,7 @@ export function WorkflowDetailView({
             {nextRunAt ? (
               <div className="mt-3 border-t border-border pt-3 text-sm">
                 <span className={cardLabelClass}>Next run</span>
-                <div>{nextRunDateText(nextRunAt)}</div>
+                <div>{runDateText(nextRunAt)}</div>
                 <div className="text-xs text-muted-foreground">{relativeRunText(nextRunAt, now)}</div>
               </div>
             ) : null}
@@ -138,6 +164,7 @@ export function WorkflowDetailView({
             </div>
           ) : null}
         </section>
+        {workflow.lastRun ? <LastRunCard lastRun={workflow.lastRun} creatorName={createdByName} spendContext={spendContext} now={now} /> : null}
       </div>
 
       <section aria-label="Context pages" className="flex flex-col gap-2">

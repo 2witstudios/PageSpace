@@ -32,7 +32,7 @@ const selectCreateError = (state: UiState) => state.resources.fileCreateError;
 const systemNow = (): Date => new Date();
 
 /**
- * A FOLDER page at /imago/[driveId]/files/[pageId], in the object slot: its
+ * A FOLDER page at /d/[driveId]/files/[pageId], in the object slot: its
  * children and the path down to it, read from the drive's tree, the one the
  * tree pane shows, so the browser lists exactly what the drive tree lists
  * and never asks the children route (which checks only the parent). It is

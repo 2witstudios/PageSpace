@@ -5,7 +5,7 @@ import { findElement } from '../../test-support/find-element';
 import { renderAvatarMenu, type AvatarMenuRenderProps } from './avatar-menu.render';
 import type { CreditsCard } from './avatar-menu-model';
 
-const card: CreditsCard = { plan: 'Pro', total: 1240, nextGrant: { amount: 900, on: 'Dec 3' } };
+const card: CreditsCard = { plan: 'Pro', total: 1240, nextGrant: { amount: 900, on: 'Dec 3' }, billedTo: null };
 
 const props = (overrides: Partial<AvatarMenuRenderProps> = {}): AvatarMenuRenderProps => ({
   name: 'Ada Lovelace',
@@ -119,11 +119,21 @@ describe('renderAvatarMenu()', () => {
     });
   });
 
+  test('credits billed to an agent’s owner', () => {
+    const html = markup({ credits: { ...card, billedTo: 'Grace Hopper' } });
+    assert({
+      given: 'a claimed agent, where purchases are allowed',
+      should: 'name who pays, and offer neither Buy credits nor Billing: the wallet is not its own',
+      actual: [html.includes('Billed to Grace Hopper'), html.includes('Buy credits'), html.includes('Billing')],
+      expected: [true, false, false],
+    });
+  });
+
   test('a one-time grant', () => {
     assert({
       given: 'a free balance with no next grant',
       should: 'show the total with no "more on" line',
-      actual: markup({ credits: { plan: 'Free', total: 40, nextGrant: null } }).includes('more on'),
+      actual: markup({ credits: { plan: 'Free', total: 40, nextGrant: null, billedTo: null } }).includes('more on'),
       expected: false,
     });
   });

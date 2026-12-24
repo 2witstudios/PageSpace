@@ -112,6 +112,7 @@ import {
   resyncCalendarTriggerTimings,
 } from '@/lib/workflows/calendar-trigger-helpers';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 
 const USER_ID = 'user_creator';
 const EVENT_ID = 'event_123';
@@ -253,7 +254,7 @@ describe('PATCH /api/calendar/events/[eventId] agentTrigger', () => {
     (db.query.calendarEvents.findFirst as Mock).mockResolvedValue(baseEvent);
 
     (validateCalendarAgentTrigger as Mock).mockRejectedValueOnce(
-      new Error('Agent must be in the same drive as the event'),
+      new AgentTriggerInputError('Agent must be in the same drive as the event'),
     );
 
     const res = await PATCH(makeRequest({
@@ -266,6 +267,18 @@ describe('PATCH /api/calendar/events/[eventId] agentTrigger', () => {
     // The event update tx must not have run — partial-write protection.
     expect(db.transaction).not.toHaveBeenCalled();
     expect(upsertCalendarTriggerWorkflowInTx).not.toHaveBeenCalled();
+  });
+
+  it('answers a failure while validating with 500 and none of its text', async () => {
+    (db.query.calendarEvents.findFirst as Mock).mockReset();
+    (db.query.calendarEvents.findFirst as Mock).mockResolvedValue(baseEvent);
+    (validateCalendarAgentTrigger as Mock).mockRejectedValueOnce(new Error('connect ECONNREFUSED db.internal:5432'));
+
+    const res = await PATCH(makeRequest({ title: 'Renamed', agentTrigger: { agentPageId: 'agent-1', prompt: 'p' } }), ctx());
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Failed to update calendar event' });
+    expect(db.transaction).not.toHaveBeenCalled();
   });
 
   it('allows an agent-trigger upsert on a recurring event and passes recurrenceRule to the helper', async () => {

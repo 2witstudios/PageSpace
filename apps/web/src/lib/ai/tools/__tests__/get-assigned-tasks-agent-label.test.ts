@@ -20,7 +20,7 @@ vi.mock('@pagespace/db/operators', () => ({
 }));
 vi.mock('../actor-permissions', () => ({
   canActorViewPage: vi.fn(async () => true),
-  canActorAccessDrive: vi.fn(async () => true),
+  viewableByActor: () => async (ids: string[]) => new Set(ids),
   canActorEditPage: vi.fn(async () => true),
 }));
 vi.mock('@/lib/tasks/decrypt-task-relations', () => ({
@@ -40,13 +40,15 @@ import type { ToolExecutionContext } from '../../core/types';
 
 const task = (id: string, assignee: { id: string; name: string; accountType: 'human' | 'agent' }) => ({
   id, status: 'pending', priority: 'medium', startDate: null, dueDate: null, completedAt: null, pageId: `p-${id}`,
-  page: { id: `p-${id}`, title: id, isTrashed: false, parentId: null, position: 0 },
+  page: { id: `p-${id}`, title: id, isTrashed: false, parentId: 'list', position: 0 },
   assignee,
 });
 
 describe('get_assigned_tasks — user co-assignee label', () => {
   beforeEach(() => {
     vi.mocked(db.query.pages.findFirst).mockResolvedValue({ id: 'agent-page', title: 'Bot', driveId: 'd1' } as never);
+    vi.mocked(db.query.pages.findMany).mockResolvedValue([{ id: 'list', driveId: 'd1' }] as never);
+    vi.mocked(db.query.taskLists.findMany).mockResolvedValue([]);
     vi.mocked(db.query.taskItems.findMany).mockResolvedValue([
       task('t1', { id: 'a1', name: 'Helper', accountType: 'agent' }),
       task('t2', { id: 'h1', name: '  Ada ', accountType: 'human' }),

@@ -2,13 +2,13 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '@/imago/retained/components/ui/popover';
+} from '@/components/ui/popover';
 import {
   Command,
   CommandEmpty,
@@ -18,10 +18,10 @@ import {
   CommandList,
   CommandSeparator,
 } from '@/imago/retained/components/ui/command';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { User, Check, Bot } from 'lucide-react';
-import { cn } from '@/imago/retained/lib/utils';
-import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
+import { cn } from '@/lib/utils';
+import { AgentBadge } from '@/components/shared/AgentBadge';
 
 interface Assignee {
   id: string;

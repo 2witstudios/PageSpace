@@ -3,14 +3,14 @@
 import { useState } from 'react';
 import { formatDistanceToNow, format } from 'date-fns';
 import { Bot, ChevronDown, ChevronRight, FileEdit, History, MoreVertical, RotateCcw } from 'lucide-react';
-import { Avatar, AvatarFallback, AvatarImage } from '@/imago/retained/components/ui/avatar';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from '@/imago/retained/components/ui/collapsible';
+} from '@/components/ui/collapsible';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,10 +19,10 @@ import {
 } from '@/imago/retained/components/ui/dropdown-menu';
 import { RollbackToPointDialog, type RollbackToPointContext } from './RollbackToPointDialog';
 import { ActivityItem, type RollbackContext } from './ActivityItem';
-import { getInitials } from './utils';
-import { AgentBadge } from '@/imago/retained/components/shared/AgentBadge';
-import type { ActivityGroup, ActivityGroupType } from './types';
-import type { ActivityActionResult } from '@/imago/retained/types/activity-actions';
+import { getInitials } from '@/components/activity/utils';
+import { AgentBadge } from '@/components/shared/AgentBadge';
+import type { ActivityGroup, ActivityGroupType } from '@/components/activity/types';
+import type { ActivityActionResult } from '@/types/activity-actions';
 
 interface ActivityGroupItemProps {
   group: ActivityGroup;

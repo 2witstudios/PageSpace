@@ -1,0 +1,1 @@
+- **Task lists and calendar events follow page permissions.** A task list, its sub-task counts and the task tools cover only tasks you can open, and a position counts only the tasks you see. A calendar event names its linked page or drives only if you can open them.

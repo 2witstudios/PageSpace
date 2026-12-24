@@ -26,7 +26,7 @@ export type MessageRowView = {
   readonly id: string;
   readonly kind: 'channel' | 'dm';
   readonly name: string;
-  /** basePath-relative: Link adds /imago. */
+  /** Imago's own path: Link makes it an address. */
   readonly href: string;
   readonly avatarUrl: string | null;
   /** A DM partner's `users.accountType`: `agent` draws the agent marker (Agent Signup Phase 2c). */

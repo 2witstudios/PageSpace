@@ -41,8 +41,8 @@ describe('tasksPlugin', () => {
   test('expandTask', () => {
     const opened = expandTask(createInitialState(), 'parent');
     assert({
-      given: 'a parent opened before a pending subtask completes',
-      should: 'leave the parent open when the create callback expands it again',
+      given: 'a parent that is already open',
+      should: 'return the same state when it is opened again',
       actual: [opened.resources.expandedTasks, expandTask(opened, 'parent') === opened],
       expected: [['parent'], true],
     });

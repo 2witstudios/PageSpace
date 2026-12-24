@@ -5,19 +5,19 @@
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 import { createId } from '@paralleldrive/cuid2';
-import { getBrowserSessionId } from '@/imago/retained/lib/ai/core/browser-session-id';
+import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';
 import type { UIMessage } from 'ai';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
-import { useOptimisticConversationsStore } from '@/imago/retained/stores/useOptimisticConversationsStore';
+import { useEditingStore } from '@/stores/useEditingStore';
+import { useOptimisticConversationsStore } from '@/stores/useOptimisticConversationsStore';
 import {
   ConversationData,
   RawConversationData,
   parseConversationsData,
-} from '../chat-types';
-import type { OptimisticConversationEntry } from '@/imago/retained/stores/useOptimisticConversationsStore';
+} from '@/lib/ai/shared/chat-types';
+import type { OptimisticConversationEntry } from '@/stores/useOptimisticConversationsStore';
 
 // Stable empty array so the Zustand selector returns a referentially-stable
 // value when no optimistic entries exist (prevents unnecessary re-renders).

@@ -152,7 +152,7 @@ describe('POST /api/auth/signup-passkey', () => {
       expect(response.status).toBe(200);
       expect(body.success).toBe(true);
       expect(body.userId).toBe('new-user-1');
-      expect(body.redirectUrl).toBe('/dashboard/drive-1?welcome=true');
+      expect(body.redirectUrl).toBe('/d/drive-1?welcome=true');
     });
 
     it('sets session cookie and CSRF cookie', async () => {
@@ -275,13 +275,13 @@ describe('POST /api/auth/signup-passkey', () => {
       }));
     });
 
-    it('redirects to /dashboard when drive provisioning returns null', async () => {
+    it('redirects to /d when drive provisioning returns null', async () => {
       vi.mocked(provisionHomeDriveIfNeeded).mockResolvedValueOnce(null as never);
 
       const response = await POST(createRequest());
       const body = await response.json();
 
-      expect(body.redirectUrl).toBe('/dashboard?welcome=true');
+      expect(body.redirectUrl).toBe('/d?welcome=true');
     });
 
     it('does not include Secure flag on CSRF cookie in non-production', async () => {
@@ -316,7 +316,7 @@ describe('POST /api/auth/signup-passkey', () => {
 
       expect(response.status).toBe(200);
       expect(body.success).toBe(true);
-      expect(body.redirectUrl).toBe('/dashboard?welcome=true');
+      expect(body.redirectUrl).toBe('/d?welcome=true');
       expect(loggers.auth.error).toHaveBeenCalledWith('Failed to provision Home drive', new Error('Drive error'), {
         userId: 'new-user-1',
       });
@@ -330,7 +330,7 @@ describe('POST /api/auth/signup-passkey', () => {
 
       expect(response.status).toBe(200);
       expect(body.success).toBe(true);
-      expect(body.redirectUrl).toBe('/dashboard?welcome=true');
+      expect(body.redirectUrl).toBe('/d?welcome=true');
     });
   });
 
@@ -595,7 +595,7 @@ describe('POST /api/auth/signup-passkey', () => {
       const body = await response.json();
 
       expect(consumeAnyInviteIfPresent).not.toHaveBeenCalled();
-      expect(body.redirectUrl).toBe('/dashboard/drive-1?welcome=true');
+      expect(body.redirectUrl).toBe('/d/drive-1?welcome=true');
     });
 
     it('given inviteToken present and acceptance succeeds, redirects to /dashboard/<driveId>?welcome=true (overrides provisioning)', async () => {
@@ -617,7 +617,7 @@ describe('POST /api/auth/signup-passkey', () => {
           email: 'user@example.com',
         }),
       );
-      expect(body.redirectUrl).toBe('/dashboard/drive_invited?welcome=true');
+      expect(body.redirectUrl).toBe('/d/drive_invited?welcome=true');
     });
 
     it('given inviteToken present and acceptance fails (EMAIL_MISMATCH), signup still succeeds with inviteError query param (NON-FATAL)', async () => {

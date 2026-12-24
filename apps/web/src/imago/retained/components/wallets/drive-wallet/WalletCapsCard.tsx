@@ -7,14 +7,14 @@ import { Bell } from 'lucide-react';
 import { parseCreditInput } from '@pagespace/lib/billing/wallet-surface';
 import { DEFAULT_CONSUMER_CAPS } from '@pagespace/lib/billing/wallet-core';
 import { formatCreditCount } from '@pagespace/lib/billing/money-model';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Checkbox } from '@/imago/retained/components/ui/checkbox';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
-import { Input } from '@/imago/retained/components/ui/input';
-import { Label } from '@/imago/retained/components/ui/label';
-import { del, fetchWithAuth, put } from '@/imago/retained/lib/auth/auth-fetch';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
-import { useEditingStore } from '@/imago/retained/stores/useEditingStore';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { del, fetchWithAuth, put } from '@/lib/auth/auth-fetch';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
+import { useEditingStore } from '@/stores/useEditingStore';
 import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 /** `GET /api/drives/[driveId]/wallet/caps` (WAL-7). */

@@ -31,13 +31,13 @@ const outcomeOf = (response: Response) => new URL(response.headers.get('location
 
 describe('handleAgentAccountGoogleCallback', () => {
   it('given a state another browser started, should refuse as expired without calling the authority', async () => {
-    const { state } = createEnrollmentState({ secret: SECRET, userId: 'user_1', owner: { kind: 'user' }, input, returnTo: '/settings/agent-accounts', now: Date.now() });
+    const { state } = createEnrollmentState({ secret: SECRET, userId: 'user_1', owner: { kind: 'user' }, input, returnTo: '/account/agent-accounts', now: Date.now() });
     const responses = [await callback({ state, code: 'c' }), await callback({ state, code: 'c' }, 'someone-elses-nonce')];
     expect({ outcomes: responses.map(outcomeOf), called: mockAuthority.completeOAuthEnrollment.mock.calls.length }).toEqual({ outcomes: ['expired', 'expired'], called: 0 });
   });
 
   it('given the person cancelled on Google, should say so', async () => {
-    const { state, nonce } = createEnrollmentState({ secret: SECRET, userId: 'user_1', owner: { kind: 'user' }, input, returnTo: '/settings/agent-accounts', now: Date.now() });
+    const { state, nonce } = createEnrollmentState({ secret: SECRET, userId: 'user_1', owner: { kind: 'user' }, input, returnTo: '/account/agent-accounts', now: Date.now() });
     expect(outcomeOf(await callback({ state, error: 'access_denied' }, nonce))).toBe('cancelled');
   });
 
@@ -60,14 +60,14 @@ describe('handleAgentAccountGoogleCallback', () => {
 
   it('given Google refusing the code, should return its reason word', async () => {
     mockAuthority.completeOAuthEnrollment.mockResolvedValue({ ok: false, reason: 'provider_refused', detail: 'no_refresh_token' });
-    const { state, nonce } = createEnrollmentState({ secret: SECRET, userId: 'user_1', owner: { kind: 'user' }, input, returnTo: '/settings/agent-accounts', now: Date.now() });
+    const { state, nonce } = createEnrollmentState({ secret: SECRET, userId: 'user_1', owner: { kind: 'user' }, input, returnTo: '/account/agent-accounts', now: Date.now() });
     expect(outcomeOf(await callback({ state, code: 'c' }, nonce))).toBe('no_refresh_token');
   });
 
   it('binds recovery to the original account in signed state and the browser that started it', async () => {
     mockAuthority.completeOAuthEnrollment.mockResolvedValue({ ok: true, account: { id: 'legacy' }, email: 'agent@example.com' });
     const { state, nonce } = createEnrollmentState({
-      secret: SECRET, userId: 'user_1', reconnectAccountId: 'legacy', returnTo: '/settings/agent-accounts', now: Date.now(),
+      secret: SECRET, userId: 'user_1', reconnectAccountId: 'legacy', returnTo: '/account/agent-accounts', now: Date.now(),
     });
     expect(outcomeOf(await callback({ state, code: 'code', reconnectAccountId: 'other' }, 'wrong'))).toBe('expired');
     expect(mockAuthority.completeOAuthEnrollment).not.toHaveBeenCalled();
@@ -86,6 +86,6 @@ describe('handleAgentAccountGoogleCallback', () => {
       return `${url.origin}${url.pathname}`;
     };
     const actual = [await location('/\\evil.com', true), await location('/\t/evil.com', true), await location('/p/page_a', false), await location('/p/page_a', true)];
-    expect(actual).toEqual(['https://pagespace.test/settings/agent-accounts', 'https://pagespace.test/settings/agent-accounts', 'https://pagespace.test/settings/agent-accounts', 'https://pagespace.test/p/page_a']);
+    expect(actual).toEqual(['https://pagespace.test/account/agent-accounts', 'https://pagespace.test/account/agent-accounts', 'https://pagespace.test/account/agent-accounts', 'https://pagespace.test/p/page_a']);
   });
 });

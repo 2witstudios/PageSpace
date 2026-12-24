@@ -7,7 +7,7 @@ import { mount, unmountAll } from '../../test-support/dom';
 import { ChipsRow, chipsRowClass } from './chips-row';
 
 const display = vi.hoisted(() => ({ showTokenCounts: true }));
-vi.mock('@/imago/retained/hooks/useDisplayPreferences', () => ({ useDisplayPreferences: () => ({ preferences: display }) }));
+vi.mock('@/hooks/useDisplayPreferences', () => ({ useDisplayPreferences: () => ({ preferences: display }) }));
 
 const rendered = vi.hoisted(() => ({ messages: [] as UIMessage[] }));
 const calls = vi.hoisted(() => ({
@@ -36,7 +36,7 @@ vi.mock('@/imago/retained/components/ai/shared/AiUsageMonitor', () => ({
     return null;
   },
 }));
-vi.mock('@/imago/retained/components/ai/shared/wakeups/PendingWakeupsChip', () => ({
+vi.mock('@/components/ai/shared/wakeups/PendingWakeupsChip', () => ({
   PendingWakeupsChip: (props: unknown) => {
     calls.wakeups.push(props);
     return null;

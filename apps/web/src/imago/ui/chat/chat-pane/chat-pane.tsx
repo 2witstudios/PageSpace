@@ -30,9 +30,9 @@ import { DmGround } from '@/imago/ui/messages/dm-index/dm-index';
 import { groundFor } from './ground';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import { ProviderModelSelector } from '@/imago/retained/components/ai/chat/input/ProviderModelSelector';
-import { useAssistantSettingsStore } from '@/imago/retained/stores/useAssistantSettingsStore';
-import { usePageTree } from '@/imago/retained/hooks/usePageTree';
-import { findNodeAndParent } from '@/imago/retained/lib/tree/tree-utils';
+import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
+import { usePageTree } from '@/hooks/usePageTree';
+import { findNodeAndParent } from '@/lib/tree/tree-utils';
 import { useUIStore } from '@/imago/retained/stores/useUIStore';
 import { agentFor, agentMenu } from '../chat-agents/chat-agents';
 import { shownConversationId } from '../chat-plugin';
@@ -188,7 +188,7 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
     content: (
       <div className="flex min-h-0 flex-1 flex-col">
         {ground === 'dm' ? <DmGround /> : null}
-        {view === 'history' ? <ImagoHistory agentId={agentId} activeId={retainedSelection ? null : conversationId} /> : null}
+        {view === 'history' ? <ImagoHistory agentId={agentId} activeId={retainedSelection ? null : conversationId} onDelete={chatActions.askDelete} /> : null}
         {thread}
       </div>
     ),

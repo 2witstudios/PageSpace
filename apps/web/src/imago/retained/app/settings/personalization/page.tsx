@@ -1,16 +1,17 @@
 'use client';
 
+import { signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import useSWR from 'swr';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { Button } from '@/imago/retained/components/ui/button';
+import { Switch } from '@/components/ui/switch';
+import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { User, Pencil, BookOpen, Loader2 } from 'lucide-react';
-import { patch, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import type { OrgContentSignInRequired } from '@/imago/retained/lib/auth/org-sign-in-denial';
-import { OrgContentWithheldNotice } from '@/imago/retained/components/auth/OrgContentWithheldNotice';
+import { patch, fetchWithAuth } from '@/lib/auth/auth-fetch';
+import type { OrgContentSignInRequired } from '@/lib/auth/org-sign-in-denial';
+import { OrgContentWithheldNotice } from '@/components/auth/OrgContentWithheldNotice';
 import {
   SettingsGroup,
   SettingsRow,
@@ -76,7 +77,7 @@ export default function PersonalizationSettingsPage() {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/auth/signin');
+      router.push(signinRouteFromHere());
     }
   }, [authLoading, user, router]);
 

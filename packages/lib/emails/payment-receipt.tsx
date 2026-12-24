@@ -11,7 +11,7 @@ export default function PaymentReceiptEmailPreview() {
       totalFormatted="$20.00"
       last4="4242"
       invoiceUrl="https://invoice.stripe.com/i/acct_123/test_456"
-      billingSettingsUrl="https://app.pagespace.com/settings/billing"
+      billingSettingsUrl="https://app.pagespace.com/account/billing"
     />
   );
 }

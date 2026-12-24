@@ -7,18 +7,18 @@ import { toast } from 'sonner';
 import { Settings } from 'lucide-react';
 import { orgDriveSummaryCopy } from '@pagespace/lib/billing/wallet-surface';
 import type { Drive } from '@pagespace/lib/types';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/imago/retained/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/imago/retained/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
-import { Separator } from '@/imago/retained/components/ui/separator';
-import { OrgMark } from '@/imago/retained/components/orgs/OrgMark';
-import { del, fetchWithAuth, patch, put } from '@/imago/retained/lib/auth/auth-fetch';
-import { orgErrorMessage } from '@/imago/retained/lib/orgs/org-error-copy';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Separator } from '@/components/ui/separator';
+import { OrgMark } from '@/components/orgs/OrgMark';
+import { del, fetchWithAuth, patch, put } from '@/lib/auth/auth-fetch';
+import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
 import { useDriveWallet } from '@/imago/retained/hooks/useDriveWallet';
-import { useMyOrganizations, type MyOrganization } from '@/imago/retained/hooks/useMyOrganizations';
-import { cn } from '@/imago/retained/lib/utils';
-import { visibilityChangeAllowed } from '@/imago/retained/lib/orgs/org-lapse';
+import { useMyOrganizations, type MyOrganization } from '@/hooks/useMyOrganizations';
+import { cn } from '@/lib/utils';
+import { visibilityChangeAllowed } from '@/lib/orgs/org-lapse';
 
 type Visibility = 'OPEN' | 'RESTRICTED' | 'PRIVATE';
 

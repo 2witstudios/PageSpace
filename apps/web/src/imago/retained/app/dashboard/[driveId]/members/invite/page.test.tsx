@@ -7,7 +7,7 @@ import InviteMemberPage from './page';
 
 const spies = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), post: vi.fn(), push: vi.fn() }));
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: spies.fetchWithAuth,
   patch: vi.fn(),
   del: vi.fn(),

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db';
-import { eq, ne, and, or, count, isNull, gte, sql } from '@pagespace/db/operators';
+import { eq, ne, and, or, count, isNull, gte, notInArray, sql } from '@pagespace/db/operators';
 import { directMessages, dmConversations } from '@pagespace/db/schema/social';
 import { notifications } from '@pagespace/db/schema/notifications';
 import { pages } from '@pagespace/db/schema/core';
@@ -8,9 +8,11 @@ import { calendarEvents, eventAttendees } from '@pagespace/db/schema/calendar';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { getBatchPagePermissions } from '@pagespace/lib/permissions/permissions';
+import { getClosedNoticeIds } from '@pagespace/lib/notifications/notifications';
 import { getMemberDriveIds } from '@pagespace/lib/permissions/member-drives';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { actorFromAuth } from '@/lib/auth/request-actor';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: false };
@@ -141,6 +143,8 @@ export async function GET(req: Request) {
   const { userId } = auth;
 
   try {
+    // The files and tasks badges count what the notification list shows
+    const closedNoticeIds = await getClosedNoticeIds(userId, { unreadOnly: true, readViewable: viewableByPrincipal(auth) });
     const [dmResult, channelUnreadCount, fileMentionResult, taskResult, calendarResult] =
       await Promise.all([
         // Unread DMs from other participants (top-level messages only)
@@ -187,6 +191,7 @@ export async function GET(req: Request) {
               eq(notifications.userId, userId),
               eq(notifications.isRead, false),
               eq(notifications.type, 'MENTION'),
+              notInArray(notifications.id, closedNoticeIds),
               ne(pages.type, 'CHANNEL')
             )
           ),
@@ -199,7 +204,8 @@ export async function GET(req: Request) {
             and(
               eq(notifications.userId, userId),
               eq(notifications.isRead, false),
-              eq(notifications.type, 'TASK_ASSIGNED')
+              eq(notifications.type, 'TASK_ASSIGNED'),
+              notInArray(notifications.id, closedNoticeIds)
             )
           ),
 

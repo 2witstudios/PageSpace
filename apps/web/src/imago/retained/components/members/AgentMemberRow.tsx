@@ -2,11 +2,11 @@
 
 import { useState } from 'react';
 import { Bot, Trash2 } from 'lucide-react';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Badge } from '@/imago/retained/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/imago/retained/components/ui/select';
-import { getRoleColorClasses } from '@/imago/retained/lib/utils';
-import { patch, del } from '@/imago/retained/lib/auth/auth-fetch';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { getRoleColorClasses } from '@/lib/utils';
+import { patch, del } from '@/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 
 export interface AgentMember {

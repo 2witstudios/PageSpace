@@ -10,6 +10,7 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { authenticateRequestWithOptions, isAuthError, canManagePageWebhooks } from '@/lib/auth';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { publicTrigger } from '@/lib/workflows/run-error-text';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -78,7 +79,7 @@ export async function GET(request: Request, context: { params: Promise<{ pageId:
       limit: TRIGGER_LIST_CEILING,
     });
 
-    return NextResponse.json({ triggers });
+    return NextResponse.json({ triggers: triggers.map(publicTrigger) });
   } catch (error) {
     loggers.api.error('Error listing page webhook triggers', error as Error);
     return NextResponse.json({ error: 'Failed to list triggers' }, { status: 500 });
@@ -138,7 +139,7 @@ export async function POST(request: Request, context: { params: Promise<{ pageId
         eq(webhookTriggers.workflowId, workflowId),
       ),
     });
-    if (alreadyBound) return NextResponse.json({ trigger: alreadyBound }, { status: 200 });
+    if (alreadyBound) return NextResponse.json({ trigger: publicTrigger(alreadyBound) }, { status: 200 });
 
     // Cap genuinely-new bindings so the list endpoint's single bounded page can
     // always return the complete set.
@@ -173,7 +174,7 @@ export async function POST(request: Request, context: { params: Promise<{ pageId
           eq(webhookTriggers.workflowId, workflowId),
         ),
       });
-      return NextResponse.json({ trigger: raced }, { status: 200 });
+      return NextResponse.json({ trigger: raced && publicTrigger(raced) }, { status: 200 });
     }
 
     auditRequest(request, {

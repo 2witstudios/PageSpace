@@ -7,7 +7,7 @@ import { fakeRealtime } from '@/imago/ui/test-support/fake-realtime';
 import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { getUiState } from '@/imago/ui/store/store';
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
-import type { TreePage } from '@/imago/retained/hooks/usePageTree';
+import type { TreePage } from '@/hooks/usePageTree';
 import { useSettingsSubnavStore } from '@/imago/ui/files/settings-subnav/settings-subnav-store';
 import { AgentPage, agentCategoryFrom, agentSettingsItems, agentViewFrom } from './agent-page';
 

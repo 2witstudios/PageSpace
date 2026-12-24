@@ -1,17 +1,18 @@
 'use client';
 
+import { signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import useSWR from 'swr';
-import { Switch } from '@/imago/retained/components/ui/switch';
-import { RadioGroup, RadioGroupItem } from '@/imago/retained/components/ui/radio-group';
-import { Label } from '@/imago/retained/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
-import { patch, fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { patch, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useToastPreferences } from '@/imago/retained/hooks/useToastPreferences';
-import type { ToastNotificationLevel } from '@/imago/retained/lib/notifications/toast-eligible-types';
+import type { ToastNotificationLevel } from '@/lib/notifications/toast-eligible-types';
 import { AgentMessagesSection } from '@/imago/retained/components/settings/AgentMessagesSection';
 import {
   SettingsGroup,
@@ -201,7 +202,7 @@ export default function NotificationsSettingsPage() {
   // Redirect if not authenticated
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/auth/signin');
+      router.push(signinRouteFromHere());
     }
   }, [authLoading, user, router]);
 

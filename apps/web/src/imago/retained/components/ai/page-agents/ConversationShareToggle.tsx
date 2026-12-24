@@ -1,4 +1,4 @@
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 
 interface ConversationShareToggleProps {
   /** The conversation's title, named in the switch's accessible label ("Share <title>"). */

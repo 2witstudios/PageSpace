@@ -4,14 +4,14 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import useSWR from 'swr';
 import { MARK_COLORS, markColorName } from '@pagespace/lib/avatars/avatar-core';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
+import { useDriveStore } from '@/hooks/useDrive';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { DRIVES } from '../../frame/drives/drives';
 import { click, mount, unmountAll } from '../../test-support/dom';
 import { fakeWeb } from '../../test-support/fake-web';
 import { DriveAppearanceSection } from './drive-appearance-section';
 
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn() }));
 
 afterEach(() => {
   unmountAll();

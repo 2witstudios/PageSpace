@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useSocket } from './useSocket';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
-import { useAuthStore } from '@/imago/retained/stores/useAuthStore';
-import { getBrowserSessionId } from '@/imago/retained/lib/ai/core/browser-session-id';
-import { fetchWithAuth } from '@/imago/retained/lib/auth/auth-fetch';
-import { isOwnStream } from '@/imago/retained/lib/ai/streams/isOwnStream';
-import { isOwnTabEcho } from '@/imago/retained/lib/ai/streams/isOwnTabEcho';
+import { useAuthStore } from '@/stores/useAuthStore';
+import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';
+import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { isOwnStream } from '@/lib/ai/streams/isOwnStream';
+import { isOwnTabEcho } from '@/lib/ai/streams/isOwnTabEcho';
 import {
   openStreamSession,
   completeStreamSession,
@@ -13,12 +13,12 @@ import {
   reconcileChannelSessions,
   onStreamSessionEnd,
   type StreamSessionEnd,
-} from '@/imago/retained/lib/ai/streams/streamSessionRegistry';
+} from '@/lib/ai/streams/streamSessionRegistry';
 import {
   shouldRefreshOnReconnect,
   type ConnectionStatus,
-} from '@/imago/retained/lib/ai/streams/shouldRefreshOnReconnect';
-import { isValidPartFrame } from '@/imago/retained/lib/ai/streams/isValidPartFrame';
+} from '@/lib/ai/streams/shouldRefreshOnReconnect';
+import { isValidPartFrame } from '@/lib/ai/streams/isValidPartFrame';
 import type {
   AiStreamStartPayload,
   AiStreamCompletePayload,
@@ -33,7 +33,7 @@ import type {
   AccessRevokedPayload,
 } from '@/imago/retained-adapters/ui-contracts';
 import type { UIMessage } from 'ai';
-import type { UIMessagePart } from '@/imago/retained/lib/ai/core/stream-channel-registry';
+import type { UIMessagePart } from '@/lib/ai/core/stream-channel-registry';
 
 interface ActiveStreamRow {
   messageId: string;

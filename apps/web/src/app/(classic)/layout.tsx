@@ -14,6 +14,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { getDeploymentMode } from "@pagespace/lib/deployment-mode";
 import { getRequestNonce } from "@/lib/request-nonce";
 import { POINTER_CAPABILITY_SCRIPT } from "@/lib/pointer-capability";
+import { REMOVE_SERVICE_WORKER_SCRIPT } from "@/lib/remove-service-worker";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -120,65 +121,7 @@ export default async function RootLayout({
             __html: `__webpack_nonce__ = ${JSON.stringify(nonce)};`,
           }}
         />
-        {/* Register service worker for offline support (skip in Electron — persistent
-            profile + cache-first strategy causes stale chunks after web deploys) */}
-        <script
-          nonce={nonce}
-          dangerouslySetInnerHTML={{
-            __html: `
-              (function() {
-                if (!('serviceWorker' in navigator)) {
-                  return;
-                }
-
-                async function unregisterServiceWorkersForDesktop() {
-                  try {
-                    const registrations = await navigator.serviceWorker.getRegistrations();
-                    await Promise.all(
-                      registrations.map(function(registration) {
-                        return registration.unregister();
-                      })
-                    );
-
-                    if ('caches' in window) {
-                      const cacheNames = await caches.keys();
-                      var pagespaceCaches = cacheNames.filter(function(name) {
-                        return name.startsWith('pagespace-');
-                      });
-                      await Promise.all(
-                        pagespaceCaches.map(function(name) {
-                          return caches.delete(name);
-                        })
-                      );
-                    }
-                  } catch (err) {
-                    console.log('Desktop mode: failed to clean service workers:', err);
-                  }
-                }
-
-                function setupServiceWorker() {
-                  var isDesktop = !!(window.electron && window.electron.isDesktop);
-
-                  if (isDesktop) {
-                    unregisterServiceWorkersForDesktop();
-                    return;
-                  }
-
-                  navigator.serviceWorker.register('/sw.js').catch(function(err) {
-                    console.log('ServiceWorker registration failed:', err);
-                  });
-                }
-
-                if (document.readyState === 'complete') {
-                  setupServiceWorker();
-                  return;
-                }
-
-                window.addEventListener('load', setupServiceWorker, { once: true });
-              })();
-            `,
-          }}
-        />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: REMOVE_SERVICE_WORKER_SCRIPT }} />
         <ThemeProvider
           attribute="class"
           defaultTheme={initialTheme ?? "system"}

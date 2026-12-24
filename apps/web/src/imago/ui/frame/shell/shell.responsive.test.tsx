@@ -392,6 +392,22 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
     });
   });
 
+  test('an invite that failed during sign-in is explained, though a phone has no other app banner', () => {
+    navigation.search = 'inviteError=TOKEN_EXPIRED';
+    render('/drive-1');
+    navigation.search = '';
+    render('/drive-1');
+    const shown = container.querySelector('[data-banner="inviteFailed"]')?.textContent?.includes('expired');
+    const dismiss = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Dismiss');
+    act(() => dismiss?.click());
+    assert({
+      given: 'a reason that has since left the address, then Dismiss',
+      should: 'say the invite expired until it is dismissed',
+      actual: [shown, container.querySelector('[data-banner]')],
+      expected: [true, null],
+    });
+  });
+
   test('the Files tree fills the screen under the phone head: Open sidebar, New page and Ask', () => {
     render('/drive-1/files');
     const head = container.querySelector('section[aria-label="Files"] header');

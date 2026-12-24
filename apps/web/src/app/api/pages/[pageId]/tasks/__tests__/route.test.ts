@@ -16,6 +16,8 @@ vi.mock('@/lib/auth', () => ({
     const { canUserEditPage } = await import('@pagespace/lib/permissions/permissions');
     return canUserEditPage(credentialActor(auth.userId, null), pageId);
   },
+  getPrincipalBatchPagePermissions: async (_auth: unknown, pageIds: string[]) =>
+    new Map(pageIds.map((id) => [id, { canView: true }])),
 }));
 
 vi.mock('@pagespace/lib/permissions/permissions', () => ({

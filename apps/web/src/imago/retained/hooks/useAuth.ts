@@ -2,12 +2,14 @@
 
 import { useEffect, useCallback, useRef, useState } from 'react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
-import { useAuthStore, authStoreHelpers } from '@/imago/retained/stores/useAuthStore';
+import { useAuthStore, authStoreHelpers } from '@/stores/useAuthStore';
 import { useTokenRefresh } from './useTokenRefresh';
-import { purgePendingSetups } from '@/imago/retained/lib/orgs/pending-setup';
-import { useOrgReauthStore } from '@/imago/retained/stores/useOrgReauthStore';
-import { post, clearSessionCache } from '@/imago/retained/lib/auth/auth-fetch';
-import { setAppNavigator } from '@/imago/retained/lib/navigation/app-navigator';
+import { purgePendingSetups } from '@/lib/orgs/pending-setup';
+import { leaveWithoutReturn } from '@/lib/auth/resolve-signin-next';
+import { forgetOpenTabs } from '@/lib/auth/session-end';
+import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
+import { post, clearSessionCache } from '@/lib/auth/auth-fetch';
+import { setAppNavigator } from '@/lib/navigation/app-navigator';
 import { getOrCreateDeviceId, getDeviceName } from '@/imago/retained/lib/analytics';
 import type { SubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 
@@ -69,6 +71,8 @@ export function useAuth(): {
 
   // Logout function
   const logout = useCallback(async () => {
+    // First: from here on the session can end on screen at any moment.
+    leaveWithoutReturn();
     try {
       // SECURITY (M9): send the device context so the server can revoke the
       // long-lived (90-day) device token, not just the session. Otherwise
@@ -78,7 +82,7 @@ export function useAuth(): {
       // device context must never block logout.
       let logoutBody: Record<string, unknown> = {};
       try {
-        const { getPlatformStorage } = await import('@/imago/retained/lib/auth/platform-storage');
+        const { getPlatformStorage } = await import('@/lib/auth/platform-storage');
         const storage = getPlatformStorage();
         const stored = await storage.getStoredSession();
         logoutBody = {
@@ -116,9 +120,9 @@ export function useAuth(): {
       // in a half-logged-out shell.
       if (typeof window !== 'undefined') {
         try {
-          const { hasNativeCapability } = await import('@/imago/retained/lib/capacitor-bridge');
+          const { hasNativeCapability } = await import('@/lib/capacitor-bridge');
           if (hasNativeCapability('secureStore')) {
-            const { getPlatformStorage } = await import('@/imago/retained/lib/auth/platform-storage');
+            const { getPlatformStorage } = await import('@/lib/auth/platform-storage');
             await getPlatformStorage().clearSession();
           }
         } catch (err) {
@@ -143,39 +147,15 @@ export function useAuth(): {
       // Reset to a single /dashboard tab — closeAllTabs() preserves pinned tabs by design,
       // but logout must fully clear session-specific state including pinned tabs.
       try {
-        const { useTabsStore } = await import('@/imago/retained/stores/useTabsStore');
+        const { useTabsStore } = await import('@/stores/useTabsStore');
         useTabsStore.setState({ tabs: [], activeTabId: null });
       } catch {
         // Non-critical — tabs will just show dashboard on next login
       }
 
-      try {
-        const { useDriveStore } = await import('@/imago/retained/hooks/useDrive');
-        useDriveStore.getState().reset();
-      } catch {
-        // Non-critical
-      }
-
-      // Hotkey overrides are per-user. Left in place, the next person to sign
-      // in through this same document gets the previous user's shortcuts —
-      // and, since the reset notice is derived from the cached payload, that
-      // user's notice too.
-      //
-      // The SWR entry has to go with the store: most sign-in paths replace the
-      // document, but native OAuth returns via `router.replace`, and there the
-      // dashboard remounts against a warm cache and feeds the old user's
-      // payload straight back in before the new fetch lands.
-      try {
-        const { useHotkeyStore } = await import('@/imago/retained/stores/useHotkeyStore');
-        useHotkeyStore.getState().reset();
-        const { mutate: globalMutate } = await import('swr');
-        await globalMutate('/api/settings/hotkey-preferences', undefined, { revalidate: false });
-      } catch {
-        // Non-critical
-      }
-
       useOrgReauthStore.getState().dismiss();
       endSession();
+      forgetOpenTabs();
       router.push('/auth/signin');
     }
   }, [endSession, router]);
@@ -253,7 +233,7 @@ export function useAuth(): {
     const registerDevice = async () => {
       try {
         // Skip for Capacitor apps — they handle device tokens via platform-specific mechanisms
-        const { isCapacitorApp } = await import('@/imago/retained/lib/capacitor-bridge');
+        const { isCapacitorApp } = await import('@/lib/capacitor-bridge');
         if (isCapacitorApp()) return;
 
         const deviceId = getOrCreateDeviceId();

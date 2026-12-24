@@ -3,11 +3,11 @@
  * Lightweight, zero-dependency tracking for browser events
  */
 
-import { post } from '../auth/auth-fetch';
+import { post } from '@/lib/auth/auth-fetch';
 import { shouldFireAnalytics } from '@pagespace/lib/consent';
-import { getDeploymentMode } from '../deployment-mode';
+import { getDeploymentMode } from '@/lib/deployment-mode';
 import { getConsentStateFromCookie, CONSENT_CHANGED_EVENT } from '@/imago/retained/stores/useConsentStore';
-import { isCapacitorApp } from '@/imago/retained/lib/capacitor-bridge';
+import { isCapacitorApp } from '@/lib/capacitor-bridge';
 
 /**
  * Single GDPR/ePrivacy gate for all analytics sends: fires only with analytics consent

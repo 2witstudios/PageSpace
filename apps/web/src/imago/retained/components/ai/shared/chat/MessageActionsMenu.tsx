@@ -12,7 +12,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/imago/retained/components/ui/context-menu';
-import { cn } from '@/imago/retained/lib/utils';
+import { cn } from '@/lib/utils';
 import { SpokenTurnGlyph } from './SpokenTurnGlyph';
 import { copyTextFor, messageMenuItems, messageTimeLabel } from './message-actions';
 import { menuTargetClass } from './message-bubble-class';

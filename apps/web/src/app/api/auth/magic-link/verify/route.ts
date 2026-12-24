@@ -478,9 +478,9 @@ async function redeemMagicLink({
     // ORG-3: the org hub once joined; the invite page (which says why) when refused.
     redirectPath = inviteResult.orgLandingPath;
   } else if (inviteResult?.kind === 'connection') {
-    redirectPath = '/dashboard/connections';
+    redirectPath = '/account/connections';
   } else if (inviteResult?.kind === 'page' && invitedDriveId && inviteResult.invitedPageId) {
-    redirectPath = `/dashboard/${invitedDriveId}/pages/${inviteResult.invitedPageId}`;
+    redirectPath = `/d/${invitedDriveId}/files/${inviteResult.invitedPageId}`;
   } else {
     redirectPath = resolvePostLoginRedirectPath({ provisionedDriveId, next: safeNext, invitedDriveId });
   }
@@ -769,7 +769,7 @@ function resolvePostLoginRedirectPath({
   invitedDriveId?: string | null;
 }): string {
   if (invitedDriveId) {
-    return `/dashboard/${invitedDriveId}`;
+    return `/d/${invitedDriveId}`;
   }
 
   if (next) {
@@ -777,8 +777,8 @@ function resolvePostLoginRedirectPath({
   }
 
   if (provisionedDriveId) {
-    return `/dashboard/${provisionedDriveId}`;
+    return `/d/${provisionedDriveId}`;
   }
 
-  return '/dashboard';
+  return '/d';
 }

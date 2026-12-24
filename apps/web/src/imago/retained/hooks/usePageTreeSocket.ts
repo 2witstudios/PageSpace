@@ -1,5 +1,5 @@
 import { useEffect, useCallback, useRef } from 'react';
-import { usePageTree } from './usePageTree';
+import { usePageTree } from '@/hooks/usePageTree';
 import { useSocket } from './useSocket';
 import { PageEventPayload, PresencePageViewersPayload } from '@/imago/retained-adapters/ui-contracts';
 import { usePresenceStore } from '@/imago/retained/stores/usePresenceStore';
@@ -89,14 +89,10 @@ export function usePageTreeSocket(driveId?: string, trashView?: boolean) {
     }
 
     const nodeUpdates: {
-      title?: string;
       parentId?: string | null;
       hasChanges?: boolean;
     } = {};
 
-    if (eventData.title !== undefined) {
-      nodeUpdates.title = eventData.title;
-    }
     if (eventData.parentId !== undefined) {
       nodeUpdates.parentId = eventData.parentId;
     }
@@ -113,7 +109,7 @@ export function usePageTreeSocket(driveId?: string, trashView?: boolean) {
       return;
     }
 
-    console.log(`🚀 SOCKET.IO EVENT: ${eventData.operation} for page "${eventData.title || eventData.pageId}" in drive ${eventData.driveId}`);
+    console.log(`🚀 SOCKET.IO EVENT: ${eventData.operation} for page "${eventData.pageId}" in drive ${eventData.driveId}`);
 
     if (eventData.operation === 'content-updated') {
       handleContentUpdatedEvent(eventData);

@@ -2,10 +2,10 @@
 
 import { useEffect } from 'react';
 import { useParams, useRouter } from '@/imago/retained-adapters/navigation';
-import { Button } from '@/imago/retained/components/ui/button';
-import { Skeleton } from '@/imago/retained/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Shield } from 'lucide-react';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { DriveAISettings } from '@/imago/retained/components/settings/DriveAISettings';
 import { SettingsScreen } from '@/imago/ui/settings/settings-screen/settings-screen';
 
@@ -24,7 +24,7 @@ export default function ContextSettingsPage() {
   const drive = drives.find((d) => d.id === driveId);
   const canManage = drive?.isOwned || drive?.role === 'ADMIN';
 
-  if (isLoading) {
+  if (isLoading && !drive) {
     return (
       <div className="container mx-auto px-4 py-10 sm:px-6 lg:px-10 max-w-2xl">
         <Skeleton className="h-8 w-48 mb-2" />

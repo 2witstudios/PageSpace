@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { create } from 'zustand';
+import { onPersonChange, onSessionEnd } from '@/lib/auth/session-end';
 import { persist } from 'zustand/middleware';
 import { createId } from '@paralleldrive/cuid2';
 import { toast } from 'sonner';
-import { AgentInfo, isValidAgentInfo } from '@/imago/retained/types/agent';
+import { AgentInfo, isValidAgentInfo } from '@/types/agent';
 import {
   createAgentConversation,
   fetchMostRecentAgentConversation,
@@ -172,6 +173,10 @@ export const useSidebarAgentStore = create<SidebarAgentStoreState>()(
     }
   )
 );
+
+const forgetSelectedAgent = () => useSidebarAgentStore.getState().selectAgent(null);
+onSessionEnd(forgetSelectedAgent);
+onPersonChange(forgetSelectedAgent);
 
 // ============================================
 // Hook Interface (for backward compatibility)

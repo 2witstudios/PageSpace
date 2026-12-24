@@ -123,7 +123,7 @@ describe('useOAuthSignIn: native sign-in branches', () => {
     await act(async () => { await result.current.handleGoogleSignIn(); });
 
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(landSignedIn).toHaveBeenCalledWith('/dashboard', expect.anything());
+    expect(landSignedIn).toHaveBeenCalledWith('/d', expect.anything());
   });
 
   it.each([

@@ -1,9 +1,10 @@
 'use client';
 
+import { signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
 import { useEffect } from 'react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
-import { useDriveStore } from '@/imago/retained/hooks/useDrive';
+import { useDriveStore } from '@/hooks/useDrive';
 import { Loader2 } from 'lucide-react';
 import { CommandsSettings } from '@/imago/retained/components/commands/CommandsSettings';
 import { SettingsScreen } from '@/imago/ui/settings/settings-screen/settings-screen';
@@ -25,7 +26,7 @@ export default function CommandsSettingsPage() {
   useEffect(() => {
     if (authLoading) return;
     if (!user) {
-      router.push('/auth/signin');
+      router.push(signinRouteFromHere());
     }
   }, [authLoading, user, router]);
 

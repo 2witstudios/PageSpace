@@ -17,13 +17,13 @@ vi.mock('@/imago/retained/hooks/usePermissions', () => ({
   usePermissions: () => ({ permissions: { canEdit: true, canView: true } }),
   getPermissionErrorMessage: () => 'You cannot send here',
 }));
-vi.mock('@/imago/retained/hooks/useMobile', () => ({ useMobile: () => false }));
+vi.mock('@/hooks/useMobile', () => ({ useMobile: () => false }));
 vi.mock('@/imago/retained/stores/useSocketStore', () => ({
   useSocketStore: (selector: (state: unknown) => unknown) =>
     selector({ socket: null, connectionStatus: 'disconnected', connect: () => {} }),
 }));
 vi.mock('@/imago/retained/stores/useNotificationStore', () => ({ refetchNotificationsIfMarkedRead: () => {} }));
-vi.mock('@/imago/retained/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: async () => Response.json({ messages: fixtures.messages, lastReadAt: fixtures.lastReadAt, hasMore: false }),
   post: async () => ({ success: true, notificationsMarkedRead: 0 }),
   del: async () => ({}),

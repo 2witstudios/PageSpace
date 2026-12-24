@@ -28,7 +28,7 @@ export function createSubscriptionRequiredResponse(): NextResponse {
     {
       error: 'Subscription required',
       message: 'This model is available on paid plans.',
-      upgradeUrl: '/settings/plan',
+      upgradeUrl: '/account/plan',
     },
     { status: 403 }
   );

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import useSWR from 'swr';
 import type { SurfaceChoice, SurfaceDecision } from '@pagespace/lib/billing/spend-surface';
-import { fetchWithAuth, put } from '@/imago/retained/lib/auth/auth-fetch';
+import { fetchWithAuth, put } from '@/lib/auth/auth-fetch';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 
 /** `GET /api/wallets/conversations/[id]` (Spec SPEND-2, SPEND-3): the choice, the options, the gate's preview. */

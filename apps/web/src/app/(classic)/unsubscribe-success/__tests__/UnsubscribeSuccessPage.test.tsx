@@ -20,7 +20,7 @@ vi.mock('next/link', () => ({
 
 import { UnsubscribeSuccessView } from '../UnsubscribeSuccessView';
 
-const UnsubscribeSuccessPage = ({ preferencesHref = '/settings/notifications' }: { preferencesHref?: string }) => (
+const UnsubscribeSuccessPage = ({ preferencesHref = '/account/notifications' }: { preferencesHref?: string }) => (
   <UnsubscribeSuccessView preferencesHref={preferencesHref} />
 );
 
@@ -44,8 +44,8 @@ describe('UnsubscribeSuccessPage', () => {
   it('given Imago is off, should link both actions to the classic settings and dashboard', () => {
     vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', undefined);
     render(<UnsubscribeSuccessPage />);
-    expect(screen.getByRole('link', { name: 'Manage All Preferences' })).toHaveAttribute('href', '/settings/notifications');
-    expect(screen.getByRole('link', { name: 'Return to PageSpace' })).toHaveAttribute('href', '/dashboard');
+    expect(screen.getByRole('link', { name: 'Manage All Preferences' })).toHaveAttribute('href', '/account/notifications');
+    expect(screen.getByRole('link', { name: 'Return to PageSpace' })).toHaveAttribute('href', '/d');
   });
 
   it('given the v3 look and Imago served, should point Manage All Preferences at /imago/account/notifications', () => {

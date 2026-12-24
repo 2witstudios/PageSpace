@@ -56,7 +56,7 @@ export async function sendFormSubmissionNotification(params: {
       react: React.createElement(FormSubmissionNotificationEmail, {
         entries: buildEntries(formTarget.fields, values),
         submittedAt: formatTimestamp(submittedAt),
-        sheetUrl: `${resolveAppUrl()}/dashboard/${formTarget.driveId}/${formTarget.pageId}`,
+        sheetUrl: `${resolveAppUrl()}/d/${formTarget.driveId}/files/${formTarget.pageId}`,
       }),
       skipRateLimit: true,
     });

@@ -1,5 +1,5 @@
-import { isCapacitorApp, isIOS } from '@/imago/retained/lib/capacitor-bridge';
-import { POINTER_CAPABILITY_SCRIPT } from '@/imago/retained/lib/pointer-capability';
+import { isCapacitorApp, isIOS } from '@/lib/capacitor-bridge';
+import { POINTER_CAPABILITY_SCRIPT } from '@/lib/pointer-capability';
 
 /**
  * Whether the page runs in the Capacitor iOS app (apps/ios). The retained code keys iOS-app

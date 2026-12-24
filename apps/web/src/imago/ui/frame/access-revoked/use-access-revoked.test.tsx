@@ -28,14 +28,14 @@ vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ replace: seam
 vi.mock('sonner', () => ({ toast: { error: seams.toast, success: seams.success } }));
 vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => ({ apiFetch: seams.apiFetch }) }));
 vi.mock('@/imago/retained/components/ai/shared/chat/copy-text', () => ({ copyText: seams.copy }));
-vi.mock('@/imago/retained/hooks/useDrive', () => ({
+vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: { getState: () => ({ removeDrive: seams.removeDrive }) },
 }));
 
 const { REJOIN_DELAY_MS, useAccessRevoked } = await import('./use-access-revoked');
 const { trackOpenPages } = await import('./open-pages');
 const { useConversationMessagesStore } = await import('@/imago/retained/stores/useConversationMessagesStore');
-const { useDocumentManagerStore } = await import('@/imago/retained/stores/useDocumentManagerStore');
+const { useDocumentManagerStore } = await import('@/stores/useDocumentManagerStore');
 
 const HOME = { id: 'home-1', name: 'Home', kind: 'HOME' };
 const LAUNCH = { id: 'drive-1', name: 'Launch', kind: 'STANDARD' };

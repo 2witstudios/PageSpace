@@ -22,10 +22,12 @@ vi.mock('@/imago/retained-adapters/retained-chat', () => ({ RetainedChat: (props
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock('@/imago/retained/components/ai/chat/input/ProviderModelSelector', () => ({ ProviderModelSelector: () => <div data-model-selector="" /> }));
 // The drive's tree names an agent's folder in its picker row.
-vi.mock('@/imago/retained/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [{ id: 'f-launch', title: 'Launch', children: [] }] }) }));
+vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [{ id: 'f-launch', title: 'Launch', children: [] }] }) }));
+const toasts = vi.hoisted(() => ({ said: vi.fn() }));
+vi.mock('sonner', () => ({ toast: { success: toasts.said, error: toasts.said } }));
 const sourceRead = vi.hoisted(() => vi.fn());
 vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({ useConversationSpend: (conversationId: string | null, scope: unknown) => { sourceRead(conversationId, scope); return { spend: { options: [{ source: 'drive_wallet', walletId: 'drive', label: 'Other wallet', remainingCredits: '300' }, { source: 'own_credits', walletId: 'own', label: 'Your credits', remainingCredits: '900' }], resolved: { kind: 'spend', source: 'own_credits', walletId: 'own', fallbackApplied: false, fallbackFrom: null } }, choose: vi.fn(), isPending: false }; }, useDriveSpend: () => ({ spend: null }) }));
-import { useSpendContextStore } from '@/imago/retained/stores/useSpendContextStore';
+import { useSpendContextStore } from '@/stores/useSpendContextStore';
 const { ChatPane } = await import('./chat-pane');
 beforeEach(() => { useSpendContextStore.setState({ entries: [], active: null }); setUiState(createInitialState()); host.props = null; useRetainedChatSelection.getState().select(null); });
 afterEach(unmountAll);
@@ -175,6 +177,23 @@ describe('History and New chat in the head', () => {
     expect(host.props?.conversationId).toBe('c1');
   });
 
+  it.each([
+    ['leaves the open chat once it is deleted', 200, null, 'Chat deleted.'],
+    ['keeps the open chat and says so when the delete fails', 500, 'c1', 'Could not delete this chat.'],
+  ])('from History, %s (IMX-4.10)', async (_, status, shown, message) => {
+    const { container } = show('/d1', [agentConversation('c1'), agentConversation('c2')], {
+      'DELETE /api/ai/page-agents/p-imago/conversations/c1': () => Response.json({}, { status }),
+    });
+    await settle();
+    act(() => { dispatch(transactions.toggleChatHistory, undefined); });
+    const remove = container.querySelector<HTMLElement>('[aria-label^="Delete "]');
+    if (remove === null) throw new Error('no Delete in History');
+    click(remove);
+    const confirm = [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')].find((button) => button.textContent === 'Delete');
+    if (confirm === undefined) throw new Error('no confirm');
+    click(confirm); await settle();
+    expect([host.props?.conversationId, toasts.said.mock.lastCall?.[0]]).toEqual([shown, message]);
+  });
   it('puts the open chat\'s ⋯ in the head, and none on a new chat (IMX-6.5)', async () => {
     const { container } = show(); await settle();
     expect(container.querySelector('button[aria-label="Chat actions"]')).not.toBeNull();
