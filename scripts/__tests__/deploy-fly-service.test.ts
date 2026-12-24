@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, chmodSync, readFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync, chmodSync, readFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -47,6 +47,25 @@ describe('deploy-fly-service.sh', () => {
     expect(calls).toContain('docker tag ghcr.io/2witstudios/pagespace-web:sha-abc1234 registry.fly.io/pagespace-web:sha-abc1234');
     expect(calls).toContain('flyctl deploy --app pagespace-web --image registry.fly.io/pagespace-web:sha-abc1234 --wait-timeout 180');
     expect(calls).not.toContain('--config');
+  });
+
+  it('given every push is refused, should fail without deploying', () => {
+    writeFakeExecutable('docker', '[ "$1" != push ]');
+    writeFakeExecutable('sleep', 'exit 0');
+
+    const result = runScript();
+
+    expect(result.status).not.toBe(0);
+    expect(existsSync(callsPath)).toBe(false);
+  });
+
+  it('given flyctl deploy fails, should not deploy again', () => {
+    writeFakeExecutable('flyctl', `echo "flyctl $*" >> "${callsPath}"\nexit 1`);
+
+    const result = runScript();
+
+    expect(result.status).not.toBe(0);
+    expect(readFileSync(callsPath, 'utf-8').match(/^flyctl deploy/gm)).toHaveLength(1);
   });
 
   it('given a CUTOVER_DIR without a snapshot for this app, should deploy without a config override', () => {

@@ -6,8 +6,10 @@
  * plane rolls out before web (web calls the plane's routes).
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
+import { spawnSync } from 'child_process';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, resolve } from 'path';
 import { parse } from 'yaml';
 
 const WORKFLOW_PATH = resolve(__dirname, '../../.github/workflows/docker-images.yml');
@@ -58,6 +60,46 @@ describe('docker-images.yml credential plane steps', () => {
       failsOnBadState: run.includes('failed') && run.includes('destroyed'),
     };
     expect(actual).toEqual({ command: true, app: true, diagnosticsApp: true, failsOnBadState: true });
+  });
+
+  it('given every image push is refused, should fail without starting the migration', () => {
+    const binDir = mkdtempSync(join(tmpdir(), 'credential-plane-fakebin-'));
+    const calls = join(binDir, 'calls.txt');
+    const fake = (name: string, body: string) => {
+      writeFileSync(join(binDir, name), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(binDir, name), 0o755);
+    };
+    fake('docker', `echo "docker $*" >> "${calls}"\n[ "$1" != push ]`);
+    fake('flyctl', `echo "flyctl $*" >> "${calls}"`);
+    fake('sleep', 'exit 0');
+
+    try {
+      // `bash -e` is how GitHub runs a step that names no shell.
+      const result = spawnSync('bash', ['-e', '-c', migrate.run ?? ''], {
+        cwd: resolve(__dirname, '../..'),
+        env: {
+          PATH: `${binDir}:${process.env.PATH}`,
+          RUNNER_TEMP: binDir,
+          RELEASE_IMAGE_TAG: 'sha-abc1234',
+          FLY_API_TOKEN: 'fake-token',
+          PLANE_METADATA_DATABASE_URL_MIGRATE: 'postgres://fake',
+        },
+        encoding: 'utf-8',
+      });
+      const log = existsSync(calls) ? readFileSync(calls, 'utf-8') : '';
+
+      expect({
+        failed: result.status !== 0,
+        pushes: log.match(/^docker push/gm)?.length,
+        started: log.includes('flyctl machine run'),
+      }).toEqual({ failed: true, pushes: 4, started: false });
+    } finally {
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
+
+  it('given the migration step, should run the pushed image from the registry so flyctl does not upload it again', () => {
+    expect(migrate.run).toMatch(/flyctl machine run \S+ \\\n\s+--build-remote-only /);
   });
 
   it('given the deploy order, should migrate after the main and admin migrations and deploy the plane before web', () => {

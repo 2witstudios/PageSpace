@@ -31,7 +31,7 @@ beforeEach(() => {
   machineRunOutput = join(binDir, 'machine-run-output.txt');
   writeFileSync(machineRunOutput, `Machine ID: ${MACHINE_ID}\n`);
 
-  writeFakeExecutable('docker', 'exit 0');
+  writeFakeExecutable('docker', `echo "docker $*" >> "${callsPath}"`);
   // The poll loop sleeps 10s between Machines API reads; the deadline is counted in
   // loop iterations, so a no-op sleep exercises the full 900s budget instantly.
   writeFakeExecutable('sleep', 'exit 0');
@@ -179,6 +179,59 @@ describe('run-fly-migration.sh — machine exit-code handling', { timeout: 120_0
 
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(callsPath, 'utf-8')).toContain(`flyctl machine destroy ${MACHINE_ID} --app pagespace-web --force`);
+  });
+
+  it('given the first two pushes are refused, should push again and still start the migration once', () => {
+    writeFakeExecutable(
+      'docker',
+      `echo "docker $*" >> "${callsPath}"
+[ "$1" = push ] || exit 0
+[ "$(grep -c '^docker push' "${callsPath}")" -ge 3 ]`
+    );
+    writeFileSync(
+      stateResponsePath,
+      JSON.stringify({
+        id: MACHINE_ID,
+        state: 'stopped',
+        events: [{ type: 'exit', timestamp: 1, request: { exit_event: { exited_at: '2026-10-15T18:40:30.498Z', exit_code: 0 } } }],
+      })
+    );
+
+    const result = runScript();
+    const calls = readFileSync(callsPath, 'utf-8').split('\n');
+
+    expect({
+      status: result.status,
+      pushes: calls.filter((call) => call.startsWith('docker push')).length,
+      runs: calls.filter((call) => call.startsWith('flyctl machine run')).length,
+    }).toEqual({ status: 0, pushes: 3, runs: 1 });
+  });
+
+  it('given every push is refused, should fail without starting the migration', () => {
+    writeFakeExecutable('docker', `echo "docker $*" >> "${callsPath}"\n[ "$1" != push ]`);
+
+    const result = runScript();
+
+    expect(result.status).not.toBe(0);
+    expect(readFileSync(callsPath, 'utf-8')).not.toContain('flyctl machine run');
+  });
+
+  it('given flyctl fails to start the machine, should not start it again', () => {
+    writeFileSync(machineRunOutput, 'Error: failed to launch VM\n');
+
+    const result = runScript();
+    const calls = readFileSync(callsPath, 'utf-8').split('\n');
+
+    expect(result.status).not.toBe(0);
+    expect(calls.filter((call) => call.startsWith('flyctl machine run'))).toHaveLength(1);
+  });
+
+  it('given the image is pushed, should run it from the registry so flyctl does not upload it again', () => {
+    writeFileSync(machineRunOutput, 'Error: stop here\n');
+
+    runScript();
+
+    expect(readFileSync(callsPath, 'utf-8')).toMatch(/^flyctl machine run \S+:migrate-sha-abc1234 --build-remote-only /m);
   });
 
   it('given flyctl output without a parsable machine ID, should find the machine by name and destroy it', () => {
