@@ -1,0 +1,1 @@
+- **Long text in sheets fits again.** A row with wrapped text grows to show all of it, unless you set its height yourself. Text that is not wrapped runs on into empty cells beside it instead of being cut off.

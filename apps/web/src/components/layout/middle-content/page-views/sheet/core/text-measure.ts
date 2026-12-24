@@ -90,3 +90,15 @@ export const resolveFontFamilies = (element: HTMLElement | null): { sans: string
   // A custom property can itself hold `var(...)`, which canvas cannot read.
   return { sans, mono: mono && !mono.includes('var(') ? mono : FALLBACK_FONT_FAMILIES.mono };
 };
+
+/** The root font size `rem` is usually worth. */
+const USUAL_ROOT_FONT_SIZE = 16;
+
+/**
+ * How much larger than usual `rem` text is drawn, from the root font size.
+ * Cells are sized in rem, so a text-size setting changes what must be measured.
+ */
+export const resolveTextScale = (root: HTMLElement): number => {
+  const size = parseFloat(getComputedStyle(root).fontSize);
+  return size > 0 ? size / USUAL_ROOT_FONT_SIZE : 1;
+};

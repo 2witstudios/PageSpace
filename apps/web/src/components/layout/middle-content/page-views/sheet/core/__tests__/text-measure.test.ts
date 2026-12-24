@@ -7,6 +7,7 @@ import {
   estimateTextWidth,
   measureCellText,
   resolveFontFamilies,
+  resolveTextScale,
   type MeasureContext,
 } from '../text-measure';
 
@@ -130,5 +131,26 @@ describe('resolveFontFamilies', () => {
   it('falls back when --font-mono is unset', () => {
     withStyle('Inter', '');
     expect(resolveFontFamilies(document.createElement('div')).mono).toBe(FALLBACK_FONT_FAMILIES.mono);
+  });
+});
+
+describe('resolveTextScale', () => {
+  afterEach(() => {
+    document.documentElement.style.fontSize = '';
+  });
+
+  it.each([
+    ['20px', 1.25],
+    ['14px', 0.875],
+    ['16px', 1],
+  ])('given a root font size of %s, is %d', (fontSize, scale) => {
+    document.documentElement.style.fontSize = fontSize;
+    expect(resolveTextScale(document.documentElement)).toBe(scale);
+  });
+
+  it('is 1 when the size cannot be read', () => {
+    const spy = vi.spyOn(window, 'getComputedStyle').mockReturnValue({ fontSize: '' } as CSSStyleDeclaration);
+    expect(resolveTextScale(document.documentElement)).toBe(1);
+    spy.mockRestore();
   });
 });

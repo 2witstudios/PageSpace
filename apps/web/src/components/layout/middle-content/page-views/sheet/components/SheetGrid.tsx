@@ -55,6 +55,8 @@ export interface SheetGridProps {
   /** Concrete families for canvas text measurement (spill extents). */
   fontFamilies: { sans: string; mono: string };
   measureText: MeasureText;
+  /** The root font size over the usual 16px; 1 when left out. */
+  textScale?: number;
   handlers: SheetCellHandlers;
 }
 
@@ -188,6 +190,7 @@ export const SheetGrid: React.FC<SheetGridProps> = ({
   onAutoFitColumn,
   fontFamilies,
   measureText,
+  textScale,
   handlers,
 }) => {
   const frozenRows = frozenCount(sheet.frozenRows, rowAxis.count);
@@ -244,6 +247,7 @@ export const SheetGrid: React.FC<SheetGridProps> = ({
         fontFamily: fontFamilies.sans,
         monoFamily: fontFamilies.mono,
         measure: measureText,
+        textScale,
         isOccupied: (row: number, column: number) =>
           !!editingCell && editingCell.row === row && editingCell.column === column,
       };
@@ -336,6 +340,7 @@ export const SheetGrid: React.FC<SheetGridProps> = ({
       handlers,
       isReadOnly,
       measureText,
+      textScale,
       rowAxis,
       selection,
       sheet,

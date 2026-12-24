@@ -24,6 +24,8 @@ export type MeasureText = (text: string, font: string) => number;
 
 /** `px-2` on both sides plus the cell's 1px right hairline. */
 export const CELL_HORIZONTAL_PADDING = 17;
+/** The same at another text size: `px-2` is rem and scales with it, the hairline does not. */
+const horizontalPadding = (textScale: number): number => (CELL_HORIZONTAL_PADDING - 1) * textScale + 1;
 /** Breathing room above and below a wrapped block. */
 export const CELL_VERTICAL_PADDING = 8;
 /** `text-sm`. */
@@ -50,17 +52,19 @@ export const rendersAsNumber = (
 /**
  * The canvas font a cell is drawn in. An explicit `fontFamily` wins (it is an
  * inline style, which beats the cell's `font-mono` class); otherwise numbers
- * are mono and everything else is sans.
+ * are mono and everything else is sans. `textScale` is the root font size over
+ * the usual 16px: a cell without its own size is drawn in rem and follows it.
  */
 export const cellFont = (
   format: CellFormat | undefined,
   sansFamily: string,
   monoFamily: string = sansFamily,
   isNumber: boolean = false,
+  textScale: number = 1,
 ): string => {
   const style = format?.italic ? 'italic' : 'normal';
   const weight = format?.bold ? 600 : 400;
-  const size = format?.fontSize ?? DEFAULT_CELL_FONT_SIZE;
+  const size = format?.fontSize ?? DEFAULT_CELL_FONT_SIZE * textScale;
   const isMono = format?.fontFamily ? format.fontFamily === 'mono' : isNumber;
   return `${style} ${weight} ${size}px ${isMono ? monoFamily : sansFamily}`;
 };
@@ -161,6 +165,7 @@ export const computeAutoRowHeights = (
   fontFamily: string,
   measure: MeasureText,
   monoFamily?: string,
+  textScale: number = 1,
 ): Map<number, number> => {
   const heights = new Map<number, number>();
 
@@ -172,12 +177,12 @@ export const computeAutoRowHeights = (
     if (row < 0 || row >= sheet.rowCount || column < 0 || column >= sheet.columnCount) continue;
     if (hasStoredRowHeight(sheet, row)) continue;
 
-    const contentWidth = axisSize(columnAxis, column) - CELL_HORIZONTAL_PADDING;
-    const font = cellFont(cell.format, fontFamily, monoFamily, rendersAsNumber(cell.type, cell.format));
+    const contentWidth = axisSize(columnAxis, column) - horizontalPadding(textScale);
+    const font = cellFont(cell.format, fontFamily, monoFamily, rendersAsNumber(cell.type, cell.format), textScale);
     const lines = countWrappedLines(cell.display, contentWidth, font, measure);
     const height = Math.min(
       MAX_ROW_HEIGHT,
-      wrappedCellHeight(lines, cell.format.fontSize ?? DEFAULT_CELL_FONT_SIZE),
+      wrappedCellHeight(lines, cell.format.fontSize ?? DEFAULT_CELL_FONT_SIZE * textScale),
     );
     if (height > baseHeight && height > (heights.get(row) ?? 0)) heights.set(row, height);
   }
@@ -192,6 +197,8 @@ interface SpillContext {
   fontFamily: string;
   monoFamily?: string;
   measure: MeasureText;
+  /** The root font size over the usual 16px; 1 when left out. */
+  textScale?: number;
   /** Extra occupancy the evaluation does not know about, e.g. the cell being edited. */
   isOccupied?: (row: number, column: number) => boolean;
 }
@@ -225,14 +232,14 @@ const canSpill = (cell: SheetEvaluationCell | undefined): cell is SheetEvaluatio
  * spilling past it would only hide text under the scrolling body).
  */
 export const spillExtent = (context: SpillContext & { row: number; column: number }): number => {
-  const { evaluation, columnAxis, frozenColumns, row, column } = context;
+  const { evaluation, columnAxis, frozenColumns, row, column, textScale = 1 } = context;
   const cell = cellAt(evaluation, row, column);
   if (!canSpill(cell)) return 0;
 
   const width = axisSize(columnAxis, column);
   // `canSpill` has already excluded numbers, so this is always the text face.
-  const font = cellFont(cell.format, context.fontFamily, context.monoFamily);
-  const needed = context.measure(cell.display, font) + CELL_HORIZONTAL_PADDING;
+  const font = cellFont(cell.format, context.fontFamily, context.monoFamily, false, textScale);
+  const needed = context.measure(cell.display, font) + horizontalPadding(textScale);
   if (needed <= width) return 0;
 
   const limit = Math.min(
