@@ -84,6 +84,7 @@ const AUDIT_EXEMPT_ROUTES = new Map<string, string>([
   ['auth/csrf', 'Stateless CSRF token generation, no user data'],
   ['auth/login-csrf', 'Stateless login CSRF token, no user data'],
   ['auth/mobile/navigation-session', 'Reissues a browser cookie for the same validated user session without token issuance, sign-in, or account or device mutation'],
+  ['auth/google/one-tap/nonce', 'Issues the Google One Tap browser-binding nonce: sets a cookie and returns its hash. No user session, no account or data access, no credential minted. Same-origin only and IP rate limited; the sign-in it guards is audited at auth/google/one-tap. A row per sign-in-page load would swamp the audit log'],
 
   // --- External webhooks (no user session, verified by external party) ---
   ['stripe/webhook', 'Stripe-initiated webhook, verified by Stripe signature'],
