@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, waitFor } from '@testing-library/react';
+import { render, waitFor, screen } from '@testing-library/react';
 import type { CredentialResponse, IdConfiguration } from '@/types/google-identity';
 
 vi.mock('sonner', () => ({
@@ -48,16 +48,30 @@ const grantThirdPartyConsent = () => {
 interface OneTapMocks {
   fetchSpy: ReturnType<typeof vi.fn>;
   capturedCallback: { current: ((r: CredentialResponse) => void) | null };
+  capturedConfig: { current: IdConfiguration | null };
   hrefSetter: ReturnType<typeof vi.fn>;
 }
 
-const setupOneTapMocks = (): OneTapMocks => {
+const NONCE_URL = '/api/auth/google/one-tap/nonce';
+/** The POST to the one-tap route, not the nonce GET that shares its prefix. */
+const isOneTapPost = (url: unknown): url is string =>
+  typeof url === 'string' && url.includes('/api/auth/google/one-tap') && !url.includes('/nonce');
+
+const setupOneTapMocks = (opts: { nonceStatus?: number } = {}): OneTapMocks => {
+  const { nonceStatus = 200 } = opts;
   const capturedCallback: OneTapMocks['capturedCallback'] = { current: null };
+  const capturedConfig: OneTapMocks['capturedConfig'] = { current: null };
 
   const fetchSpy = vi.fn(async (url: string | URL | Request) => {
     const u = typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url;
     if (u.includes('/api/auth/me')) {
       return new Response(null, { status: 401 });
+    }
+    if (u.includes(NONCE_URL)) {
+      return new Response(nonceStatus === 200 ? JSON.stringify({ nonce: 'test-oidc-nonce' }) : null, {
+        status: nonceStatus,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
     if (u.includes('/api/auth/google/one-tap')) {
       return new Response(JSON.stringify({ success: false, error: 'short-circuit' }), {
@@ -88,6 +102,7 @@ const setupOneTapMocks = (): OneTapMocks => {
     accounts: {
       id: {
         initialize: (config: IdConfiguration) => {
+          capturedConfig.current = config;
           capturedCallback.current = config.callback ?? null;
         },
         prompt: vi.fn(),
@@ -117,7 +132,7 @@ const setupOneTapMocks = (): OneTapMocks => {
     ),
   });
 
-  return { fetchSpy, capturedCallback, hrefSetter };
+  return { fetchSpy, capturedCallback, capturedConfig, hrefSetter };
 };
 
 const teardownOneTapMocks = () => {
@@ -136,17 +151,13 @@ const fireCredentialCallback = async (
   });
   await capturedCallback.current!({ credential: 'mock-jwt', select_by: 'user' });
   await waitFor(() => {
-    const oneTapCall = fetchSpy.mock.calls.find(
-      ([url]) => typeof url === 'string' && url.includes('/api/auth/google/one-tap'),
-    );
+    const oneTapCall = fetchSpy.mock.calls.find(([url]) => isOneTapPost(url));
     expect(oneTapCall).toBeDefined();
   });
 };
 
 const readOneTapBody = (fetchSpy: OneTapMocks['fetchSpy']): Record<string, unknown> => {
-  const oneTapCall = fetchSpy.mock.calls.find(
-    ([url]) => typeof url === 'string' && url.includes('/api/auth/google/one-tap'),
-  );
+  const oneTapCall = fetchSpy.mock.calls.find(([url]) => isOneTapPost(url));
   const init = oneTapCall![1] as RequestInit;
   return JSON.parse(init.body as string) as Record<string, unknown>;
 };
@@ -183,5 +194,27 @@ describe('GoogleOneTap — inviteToken forwarding', () => {
     const body = readOneTapBody(fetchSpy);
     expect(body).not.toHaveProperty('inviteToken');
     expect(body.credential).toBe('mock-jwt');
+  });
+
+  it('fetches the browser-binding nonce and passes it to Google before prompting', async () => {
+    const { fetchSpy, capturedConfig } = setupOneTapMocks();
+    render(<GoogleOneTap />);
+
+    await waitFor(() => {
+      expect(capturedConfig.current).not.toBeNull();
+    });
+
+    expect(fetchSpy.mock.calls.some(([url]) => typeof url === 'string' && url.includes(NONCE_URL))).toBe(true);
+    expect(capturedConfig.current?.nonce).toBe('test-oidc-nonce');
+  });
+
+  it('shows a fallback message (never a dead end) and does not prompt when the nonce cannot be issued', async () => {
+    const { capturedConfig } = setupOneTapMocks({ nonceStatus: 500 });
+    render(<GoogleOneTap />);
+
+    const notice = await screen.findByText(/sign-in options below/i);
+    expect(notice).toBeTruthy();
+    // Never initialized/prompted without a binding nonce.
+    expect(capturedConfig.current).toBeNull();
   });
 });

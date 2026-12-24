@@ -16,8 +16,13 @@ import { randomBytes, createHash } from 'crypto';
 import { secureCompare } from '@pagespace/lib/auth/secure-compare';
 import { appendSessionCookie, createDeviceTokenHandoffCookie } from './cookie-config';
 
-/** The OAuth providers that run the web browser-binding flow. */
-export type OAuthLoginProvider = 'google' | 'apple';
+/**
+ * The browser-binding flows, each with its OWN cookie so they never evict one
+ * another. `google` and `apple` are the redirect sign-ins; `google-one-tap` is
+ * Google One Tap, kept separate so opening the sign-in page (which mints a
+ * `google` nonce) cannot push a One Tap nonce already in flight out of its ring.
+ */
+export type OAuthLoginProvider = 'google' | 'apple' | 'google-one-tap';
 
 /**
  * Whether a sign-in on this platform gets a web session (and so uses the nonce).
@@ -77,6 +82,38 @@ export function createLoginNonce(): string {
  */
 export function deriveOidcNonce(loginNonce: string): string {
   return createHash('sha256').update(loginNonce).digest('base64url');
+}
+
+/**
+ * One Tap binding: the credential Google returns carries an OIDC `nonce` claim
+ * equal to the hash (see {@link deriveOidcNonce}) of a login nonce we issued and
+ * set as the browser's per-provider cookie. Confirm the browser still holds the
+ * matching login nonce — proving the credential came back to the browser that
+ * requested it — then consume it (re-setting the surviving ring, or clearing the
+ * cookie when none remain) and return true. Each login nonce is single-use.
+ *
+ * With no match it appends no header and leaves the ring intact, returning
+ * false, so other in-flight prompts keep their nonces. Unlike the redirect flow
+ * there is no signed state here, so the browser cookie is the only binding.
+ */
+export function consumeOidcNonceIfValid(params: {
+  req: Request;
+  headers: Headers;
+  provider: OAuthLoginProvider;
+  oidcNonce: unknown;
+}): boolean {
+  const { req, headers, provider, oidcNonce } = params;
+  if (typeof oidcNonce !== 'string' || oidcNonce.length === 0) return false;
+  const ring = readRing(req, provider);
+  const matchIndex = ring.findIndex((e) => secureCompare(deriveOidcNonce(e.n), oidcNonce));
+  if (matchIndex === -1) return false;
+
+  const remaining = ring.filter((_, i) => i !== matchIndex);
+  headers.append(
+    'Set-Cookie',
+    remaining.length ? serializeRing(remaining, provider) : clearCookie(provider),
+  );
+  return true;
 }
 
 function readRing(req: Request, provider: OAuthLoginProvider): NonceEntry[] {

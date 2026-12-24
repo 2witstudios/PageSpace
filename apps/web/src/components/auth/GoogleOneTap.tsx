@@ -62,6 +62,11 @@ export function GoogleOneTap({
   const scriptLoadedRef = useRef(false);
   // null = still checking, true = logged in, false = not logged in
   const [sessionChecked, setSessionChecked] = useState<boolean | null>(null);
+  // When One Tap cannot bind to this browser we never leave a dead end: show a
+  // short message and let the user fall back to the normal sign-in options below.
+  // 'unavailable' = the binding nonce could not be issued (e.g. after a deploy);
+  // 'expired' = the prompt was left open past the nonce TTL and the tap was refused.
+  const [bindingFallback, setBindingFallback] = useState<null | 'unavailable' | 'expired'>(null);
 
   // ePrivacy Art 5(3): the Google Identity Services script must not load before consent.
   const hydrateConsent = useConsentStore((s) => s.hydrate);
@@ -145,6 +150,13 @@ export function GoogleOneTap({
           urlWithAuth.searchParams.set('auth', 'success');
           window.location.href = urlWithAuth.toString();
         } else {
+          // A 401 here means the browser-binding nonce had expired (prompt left
+          // open past its TTL, or an old page after a deploy). Surface the
+          // fallback message instead of a bare error toast, so the normal
+          // sign-in options below are an obvious next step.
+          if (res.status === 401) {
+            setBindingFallback('expired');
+          }
           const errorMessage = data.error || 'Google sign-in failed. Please try again.';
           toast.error(errorMessage);
           if (onError) {
@@ -211,7 +223,7 @@ export function GoogleOneTap({
       return;
     }
 
-    const initializeGoogleOneTap = () => {
+    const initializeGoogleOneTap = async () => {
       if (!window.google?.accounts?.id) {
         console.warn('Google Identity Services not loaded');
         return;
@@ -220,12 +232,36 @@ export function GoogleOneTap({
       if (initializedRef.current) return;
       initializedRef.current = true;
 
+      // Fetch the browser-binding nonce before initializing. The One Tap callback
+      // requires the returned credential to carry this nonce (its hash), tying the
+      // credential to this browser. If it can't be obtained, skip the prompt
+      // rather than start a sign-in the server will refuse, and allow a retry.
+      let nonce: string;
+      try {
+        const res = await fetch('/api/auth/google/one-tap/nonce', { credentials: 'include' });
+        if (!res.ok) throw new Error(`nonce request failed: ${res.status}`);
+        const data = (await res.json()) as { nonce?: string };
+        if (!data.nonce) throw new Error('nonce missing from response');
+        nonce = data.nonce;
+      } catch (error) {
+        initializedRef.current = false;
+        setBindingFallback('unavailable');
+        console.warn('Google One Tap: could not obtain sign-in nonce; skipping prompt', error);
+        return;
+      }
+
+      if (!window.google?.accounts?.id) {
+        initializedRef.current = false;
+        return;
+      }
+
       window.google.accounts.id.initialize({
         client_id: clientId,
         callback: handleCredentialResponse,
         auto_select: autoSelect,
         cancel_on_tap_outside: cancelOnTapOutside,
         context,
+        nonce,
         use_fedcm_for_prompt: true,
         itp_support: true,
       });
@@ -245,9 +281,9 @@ export function GoogleOneTap({
       if (existingScript) {
         // Script exists, check if google is available
         if (window.google?.accounts?.id) {
-          initializeGoogleOneTap();
+          void initializeGoogleOneTap();
         } else {
-          existingScript.addEventListener('load', initializeGoogleOneTap);
+          existingScript.addEventListener('load', () => void initializeGoogleOneTap());
         }
         scriptLoadedRef.current = true;
       } else {
@@ -259,7 +295,7 @@ export function GoogleOneTap({
         if (window.__webpack_nonce__) {
           script.nonce = window.__webpack_nonce__;
         }
-        script.onload = initializeGoogleOneTap;
+        script.onload = () => void initializeGoogleOneTap();
         script.onerror = () => {
           console.error('Failed to load Google Identity Services script');
         };
@@ -267,7 +303,7 @@ export function GoogleOneTap({
         scriptLoadedRef.current = true;
       }
     } else if (window.google?.accounts?.id) {
-      initializeGoogleOneTap();
+      void initializeGoogleOneTap();
     }
 
     return () => {
@@ -304,6 +340,23 @@ export function GoogleOneTap({
         >
           Enable Google One Tap
         </Button>
+      </div>
+    );
+  }
+
+  // One Tap could not bind to this browser: show a short message so the user is
+  // never left at a dead end, and falls back to the normal sign-in options below.
+  if (bindingFallback && sessionChecked === false && isOneTapPlatformEligible()) {
+    const message =
+      bindingFallback === 'expired'
+        ? 'Your one-tap sign-in expired. Use the sign-in options below to continue.'
+        : "One-tap sign-in isn't available right now. Use the sign-in options below to continue.";
+    return (
+      <div
+        className="mb-4 rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground"
+        role="status"
+      >
+        <p>{message}</p>
       </div>
     );
   }

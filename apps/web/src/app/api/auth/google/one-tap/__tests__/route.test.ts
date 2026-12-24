@@ -142,7 +142,16 @@ vi.mock('@/lib/auth/native-invite-acceptance', () => ({
   }),
 }));
 
+// Keep the real usesWebSessionNonce; stub only the browser-binding check so the
+// route's wiring (require on web, skip on desktop, reject on failure) is tested
+// here. The check itself is unit-tested against the real cookie ring elsewhere.
+vi.mock('@/lib/auth/oauth-login-nonce', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/auth/oauth-login-nonce')>();
+  return { ...actual, consumeOidcNonceIfValid: vi.fn(() => true) };
+});
+
 import { POST } from '../route';
+import { consumeOidcNonceIfValid } from '@/lib/auth/oauth-login-nonce';
 import {
   consumeAnyInviteIfPresent,
   consumeAllInvitesForEmail,
@@ -263,6 +272,8 @@ describe('POST /api/auth/google/one-tap', () => {
     vi.mocked(authRepository.createUser).mockResolvedValue(mockNewUser as never);
     vi.mocked(authRepository.updateUser).mockResolvedValue(undefined);
 
+    // Web credentials are bound by default; individual tests override this.
+    vi.mocked(consumeOidcNonceIfValid).mockReturnValue(true);
   });
 
   afterEach(() => {
@@ -918,6 +929,59 @@ describe('POST /api/auth/google/one-tap', () => {
 
       expect(body.invitedDriveId).toBeNull();
       expect(body.inviteError).toBeUndefined();
+    });
+  });
+
+  describe('browser binding', () => {
+    it('requires the browser-binding nonce on web, before any account work', async () => {
+      await POST(createOneTapRequest(validOneTapPayload));
+
+      expect(consumeOidcNonceIfValid).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: 'google-one-tap' })
+      );
+      // Account work only ran because the nonce check passed.
+      expect(authRepository.createUser).toHaveBeenCalled();
+    });
+
+    it('rejects a web credential not bound to this browser and does no account work', async () => {
+      vi.mocked(consumeOidcNonceIfValid).mockReturnValue(false);
+
+      const response = await POST(createOneTapRequest(validOneTapPayload));
+      const body = await response.json();
+
+      expect(response.status).toBe(401);
+      expect(body.error).toMatch(/again/i);
+      expect(authRepository.createUser).not.toHaveBeenCalled();
+      expect(sessionService.createSession).not.toHaveBeenCalled();
+    });
+
+    it('rejects a web credential whose ID token carries no nonce claim', async () => {
+      // Missing claim ⇒ the real check would not match; the stub mirrors that.
+      vi.mocked(consumeOidcNonceIfValid).mockReturnValue(false);
+      mockVerifyIdToken.mockResolvedValue({
+        getPayload: () => ({
+          sub: 'google-id-123',
+          email: 'test@example.com',
+          name: 'Test User',
+          email_verified: true,
+        }),
+      });
+
+      const response = await POST(createOneTapRequest(validOneTapPayload));
+
+      expect(response.status).toBe(401);
+      expect(consumeOidcNonceIfValid).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: 'google-one-tap', oidcNonce: undefined })
+      );
+    });
+
+    it('does not require the nonce for desktop One Tap', async () => {
+      const response = await POST(
+        createOneTapRequest({ ...validOneTapPayload, platform: 'desktop', deviceId: 'desktop-device' })
+      );
+
+      expect(response.status).toBe(200);
+      expect(consumeOidcNonceIfValid).not.toHaveBeenCalled();
     });
   });
 

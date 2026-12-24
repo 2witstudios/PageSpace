@@ -1,0 +1,53 @@
+import { NextResponse } from 'next/server';
+import { createLoginNonce, appendLoginNonceCookie, deriveOidcNonce } from '@/lib/auth/oauth-login-nonce';
+import { getClientIP } from '@/lib/auth';
+import { validateOrigin } from '@/lib/auth/origin-validation';
+import {
+  checkDistributedRateLimit,
+  DISTRIBUTED_RATE_LIMITS,
+} from '@pagespace/lib/security/distributed-rate-limit';
+
+/**
+ * Issues the browser-binding nonce for Google One Tap.
+ *
+ * Mints a login nonce, sets it as the One Tap cookie (its own, separate from the
+ * Google redirect sign-in ring), and returns the OIDC nonce (its hash) for the
+ * client to pass to `google.accounts.id.initialize`. Google echoes that hash
+ * into the credential's `nonce` claim, and the One Tap callback requires the
+ * browser to still hold the matching login nonce — tying the credential to the
+ * browser that requested it.
+ *
+ * The redirect sign-in flows carry their login nonce in the signed state; One
+ * Tap has no such round trip, so it fetches the nonce here first. The response
+ * is same-origin only, rate limited, and never cached.
+ */
+export async function GET(req: Request) {
+  // Same-origin only: a foreign Origin is refused (null = no/own Origin, allowed).
+  const originError = validateOrigin(req);
+  if (originError) return originError;
+
+  // Rate limit by IP so the endpoint cannot be used to mint nonces in bulk.
+  const clientIP = getClientIP(req);
+  const rateLimit = await checkDistributedRateLimit(
+    `oauth:onetap:nonce:ip:${clientIP}`,
+    DISTRIBUTED_RATE_LIMITS.LOGIN,
+  );
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many sign-in attempts. Please try again later.' },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(rateLimit.retryAfter || 900),
+          'Cache-Control': 'no-store',
+        },
+      },
+    );
+  }
+
+  const loginNonce = createLoginNonce();
+  const headers = new Headers();
+  appendLoginNonceCookie(headers, req, 'google-one-tap', loginNonce);
+  headers.set('Cache-Control', 'no-store');
+  return NextResponse.json({ nonce: deriveOidcNonce(loginNonce) }, { headers });
+}

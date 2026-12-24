@@ -29,6 +29,7 @@ import {
 } from '@/lib/auth/native-invite-acceptance';
 import { autoJoinVerifiedDomainAfterSignIn } from '@/lib/orgs/domain-auto-join';
 import { ceremonyAuthentication } from '@pagespace/lib/auth/authentication-evidence';
+import { consumeOidcNonceIfValid, usesWebSessionNonce } from '@/lib/auth/oauth-login-nonce';
 
 const oneTapSchema = z.object({
   credential: z.string().min(1, 'Credential is required'),
@@ -129,6 +130,28 @@ export async function POST(req: Request) {
       );
     }
 
+    // One Tap binding (web): the credential must carry the OIDC nonce issued for
+    // this browser by /api/auth/google/one-tap/nonce, and the browser must still
+    // hold the matching login nonce. Require and consume it before any account
+    // work, so a credential that is not tied to this browser does none of it.
+    // Desktop One Tap carries no login nonce and is left as it is.
+    const headers = new Headers();
+    if (
+      usesWebSessionNonce(platform) &&
+      !consumeOidcNonceIfValid({ req, headers, provider: 'google-one-tap', oidcNonce: payload.nonce })
+    ) {
+      loggers.auth.warn('Google One Tap credential not bound to this browser', { platform });
+      auditRequest(req, {
+        eventType: 'auth.login.failure',
+        riskScore: 0.5,
+        details: { reason: 'google_one_tap_nonce_mismatch' },
+      });
+      return NextResponse.json(
+        { error: 'Your sign-in session has expired. Please try again.' },
+        { status: 401, headers }
+      );
+    }
+
     // Create fallback name if Google doesn't provide one
     const userName = name || email.split('@')[0] || 'User';
 
@@ -157,7 +180,7 @@ export async function POST(req: Request) {
       });
       return NextResponse.json(
         { error: 'Unable to sign in with this account. Please use your original sign-in method.' },
-        { status: 403 }
+        { status: 403, headers }
       );
     }
 
@@ -263,7 +286,7 @@ export async function POST(req: Request) {
     const sessionClaims = await sessionService.validateSession(sessionToken);
     if (!sessionClaims) {
       loggers.auth.error('Failed to validate newly created session', { userId: user.id });
-      return NextResponse.json({ error: 'Session creation failed' }, { status: 500 });
+      return NextResponse.json({ error: 'Session creation failed' }, { status: 500, headers });
     }
 
     const csrfToken = generateCSRFToken(sessionClaims.sessionId);
@@ -341,7 +364,6 @@ export async function POST(req: Request) {
       redirectTo = withInviteError(redirectTo, inviteError);
     }
 
-    const headers = new Headers();
     appendSessionCookie(headers, sessionToken);
 
     return NextResponse.json(
