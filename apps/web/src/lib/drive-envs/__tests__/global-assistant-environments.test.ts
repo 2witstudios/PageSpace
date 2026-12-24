@@ -245,3 +245,32 @@ describe('LEN-13 / LEN-14 — per-agent exceptions in the reach decision', () =>
     expect((await listGlobalAssistantEnvironments(ACTOR)).some((row) => row.substrate === 'local')).toBe(true);
   });
 });
+
+describe('assistantIsAskedFirst — would bash wait for a click on this computer (#3318)', () => {
+  const ACTOR = credentialActor('free-tier-user', null);
+  const asked = async (local: Record<string, unknown>, envId = LOCAL_ROW.env.id) => {
+    Object.assign(LOCAL_ROW.local, { agentExceptions: [], accessLevel: null, effectiveAccessLevel: null, ...local });
+    const { assistantIsAskedFirst } = await import('../assistant-environment-policy');
+    return assistantIsAskedFirst(ACTOR, 'conv-1', envId);
+  };
+  beforeEach(() => {
+    process.env.LOCAL_ENVS_ENABLED = 'true';
+    mockGetConversation.mockResolvedValue({ type: 'global', contextId: null });
+  });
+
+  it('is not asked only when Full access is stored, confirmed by the machine, and not lowered for this assistant', async () => {
+    const full = { accessLevel: 'full_access', effectiveAccessLevel: 'full_access' };
+    expect(await asked(full)).toBe(false);
+    expect(await asked({ ...full, agentExceptions: [{ agent: 'page', pageId: 'page-9', level: 'ask_me' }] })).toBe(false);
+    expect(await asked({ ...full, agentExceptions: [{ agent: 'global', level: 'ask_me' }] })).toBe(true);
+    expect(await asked({ accessLevel: 'ask_me', effectiveAccessLevel: 'full_access' })).toBe(true);
+    expect(await asked({ accessLevel: 'full_access', effectiveAccessLevel: 'ask_me' })).toBe(true);
+    expect(await asked({ accessLevel: 'full_access' })).toBe(true);
+    expect(await asked({})).toBe(true);
+  });
+
+  it('is never asked on a cloud environment, and counts as asked where the assistant has no reach', async () => {
+    expect(await asked({}, CLOUD_ENV.id)).toBe(false);
+    expect(await asked({ accessLevel: 'full_access', effectiveAccessLevel: 'full_access', agentExceptions: [{ agent: 'global', level: 'no_access' }] })).toBe(true);
+  });
+});
