@@ -24,7 +24,11 @@ export interface LockedDrive {
   code: OrgSignInDenialCode;
 }
 
-/** One line per org that asked, strongest requirement first. */
+/**
+ * One line per org that asked, with its strongest requirement. Other orgs' locked drives do not count: asking for
+ * their passkey would turn away someone who needs only a fresh sign-in here. A denial that named no org could be any
+ * of them, so then every locked org counts.
+ */
 export function orgRequirements(
   denials: ReadonlyArray<{ code: OrgSignInDenialCode; orgId: string | null }>,
   locked: readonly LockedDrive[],
@@ -34,7 +38,8 @@ export function orgRequirements(
     const prior = byOrg.get(key);
     byOrg.set(key, { code: strongestRequirement(prior ? [prior.code, code] : [code]) ?? code, orgName: prior?.orgName ?? orgName });
   };
-  for (const l of locked) add(l.orgId, l.code, l.orgName);
+  const asked = new Set(denials.map((d) => d.orgId));
+  for (const l of locked) if (asked.has(null) || asked.has(l.orgId)) add(l.orgId, l.code, l.orgName);
   for (const d of denials) if (d.orgId) add(d.orgId, d.code, null);
   // A denial that named no org still has to be explained when nothing else is known.
   for (const d of denials) if (!d.orgId && (byOrg.size === 0 || byOrg.has('unknown'))) add('unknown', d.code, null);
@@ -61,7 +66,7 @@ export function OrgReauthenticationPrompt() {
   const requirement = strongestRequirement(requirements.map((r) => r.code)) ?? 'org_reauthentication_required';
 
   const unlocked = async () => {
-    toast.success('Confirmed. Your organization drives are open again.');
+    toast.success('Confirmed. You can carry on.');
     dismiss();
     setAwaitingEmail(false);
     await Promise.all([mutate(() => true), fetchDrives(false, true), refreshLocked()]);

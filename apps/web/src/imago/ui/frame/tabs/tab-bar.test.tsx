@@ -277,6 +277,22 @@ describe('TabBar hardware-keyboard keys (classic’s, from /account/hotkeys)', (
     });
   });
 
+  test('Alt-T opens a new tab as the New tab button does, but not while typing', async () => {
+    const root = render();
+    await loaded(root);
+    const field = document.createElement('input');
+    document.body.append(field);
+    const typing = press({ key: '†', code: 'KeyT', altKey: true }, field);
+    field.remove();
+    const opened = press({ key: '†', code: 'KeyT', altKey: true });
+    assert({
+      given: 'Alt-T (a † on a Mac) in a text field, then outside one',
+      should: 'leave the field’s key alone, then open a new tab on the drive’s home',
+      actual: [typing, opened, tabs(root).length, navigation.pushed],
+      expected: [false, true, 4, ['/d1']],
+    });
+  });
+
   test('the close key closes the active tab, but not while typing', async () => {
     const root = render();
     await loaded(root);

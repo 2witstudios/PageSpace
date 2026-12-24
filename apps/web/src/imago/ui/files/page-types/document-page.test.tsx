@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import type { Editor } from '@tiptap/react';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount, press, unmountAll } from '../../test-support/dom';
@@ -7,7 +9,8 @@ import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import { useDocumentStore } from '@/stores/useDocumentStore';
 import { useFindStore } from '@/stores/useFindStore';
 import { getEffectiveBinding } from '@/imago/retained/stores/useHotkeyStore';
-import { DocumentTitle, FindStrip, FormattingStrip, editedAtOf, editedLabel, useFindShortcut } from './document-page';
+import { DocumentTitle, FormattingStrip, editedAtOf, editedLabel } from './document-page';
+import { FindStrip, useFindShortcut } from './find-in-page';
 
 vi.mock('@/hooks/useMobile', () => ({ useMobile: () => false }));
 vi.mock('@/hooks/useDisplayPreferences', () => ({
@@ -164,12 +167,35 @@ describe('DocumentTitle (IMC-3.2)', () => {
 });
 
 describe('find in page (IMC-9.10)', () => {
+  test('changing to another page of the same type closes find', () => {
+    const Probe = ({ pageId }: { readonly pageId: string }) => {
+      useFindShortcut(pageId);
+      return null;
+    };
+    const root = document.body.appendChild(document.createElement('div'));
+    const view = createRoot(root);
+    act(() => view.render(<Probe pageId="a" />));
+    act(() => useFindStore.setState({ isOpen: true, query: 'owner' }));
+    act(() => view.render(<Probe pageId="a" />));
+    const samePage = useFindStore.getState().isOpen;
+    act(() => view.render(<Probe pageId="b" />));
+    const { isOpen, query } = useFindStore.getState();
+    act(() => view.unmount());
+    root.remove();
+    assert({
+      given: 'find open, a re-render, then another page',
+      should: 'keep find through the re-render and clear it for the other page',
+      actual: [samePage, isOpen, query],
+      expected: [true, false, ''],
+    });
+  });
+
   beforeEach(() => {
     useFindStore.getState().reset();
   });
 
   const ShortcutProbe = () => {
-    useFindShortcut();
+    useFindShortcut(PAGE_ID);
     return null;
   };
 
@@ -219,7 +245,7 @@ describe('find in page (IMC-9.10)', () => {
 
 describe('find shortcut edge cases and updatedAt parsing (IMC-9.10)', () => {
   const ShortcutProbe = () => {
-    useFindShortcut();
+    useFindShortcut(PAGE_ID);
     return null;
   };
   const pressFind = () => {

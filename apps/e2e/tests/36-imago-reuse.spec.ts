@@ -420,6 +420,19 @@ test('a revoked session refuses a retained editor write and returns to public si
   }
 });
 
+/** Find in Page from the keyboard: the page's own strip opens, counts one match and marks it. */
+const findsOnce = async (page: Page, text: string) => {
+  const object = page.locator('[data-slot="object"]');
+  await page.keyboard.press('ControlOrMeta+f');
+  const strip = object.getByRole('toolbar', { name: 'Find in page', exact: true });
+  await expect(strip.getByRole('textbox', { name: 'Find', exact: true })).toBeFocused();
+  await page.keyboard.type(text);
+  await expect(strip).toContainText('1 of 1');
+  await expect(object.locator('.find-highlight-current')).toContainText(text);
+  await page.keyboard.press('Escape');
+  await expect(strip).toHaveCount(0);
+};
+
 test('retained channel controls send, edit, quote and reply through the existing APIs', async ({ browser, baseURL }) => {
   const channel = await factories.createPage(user.homeDriveId, { type: 'CHANNEL', title: 'Interaction channel' });
   const page = await open(browser, baseURL!, imagoPath(user.homeDriveId, `files/${channel.id}`));
@@ -461,6 +474,7 @@ test('retained channel controls send, edit, quote and reply through the existing
   await page.reload();
   await expect(object.getByText('Edited retained message', { exact: true }).first()).toBeVisible();
   await expect(object.getByText('Quoted retained response', { exact: true })).toBeVisible();
+  await findsOnce(page, 'Quoted retained response');
 });
 
 test('one rich chat input sends and keeps its unsent draft through native object navigation', async ({ browser, baseURL }) => {
@@ -578,6 +592,7 @@ test('code, sheet and canvas edits persist through their original editors', asyn
   await formula.fill('123'); await formula.press('Enter'); await formula.blur();
   await expect.poll(async () => (JSON.parse((await browserGet(page, `/api/pages/${sheet.id}`)).body) as { content: string }).content, { timeout: 15_000 }).toContain('123');
   await page.reload(); await expect(page.getByRole('grid').first()).toContainText('123');
+  await findsOnce(page, '123');
   await page.goto(imagoPath(user.homeDriveId, `files/${canvas.id}`));
   await page.getByRole('tab', { name: 'Code', exact: true }).click();
   await expect(input).toBeEditable();

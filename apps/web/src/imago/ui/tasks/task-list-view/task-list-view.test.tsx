@@ -7,6 +7,7 @@ import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { click, mount, press, typeInto, unmountAll } from '../../test-support/dom';
 import { createInitialState } from '../../store/state';
 import { setUiState } from '../../store/store';
+import { pressFind } from '@/imago/ui/test-support/press-find';
 import { fakeWeb, type FakeRoute } from '@/imago/ui/test-support/fake-web';
 import { statusConfig, taskItem, taskListResponse } from '../task-model/fixtures';
 import type { TaskItemResponse } from '../task-model/task';
@@ -114,6 +115,40 @@ describe('TaskListView', () => {
         group: 'View',
         tree: 'Launch tasks',
       },
+    });
+  });
+
+  test('⌘F opens the filter, the list’s own find', async () => {
+    const { container } = await open();
+    const field = () => container.querySelector<HTMLInputElement>('input[type="search"]');
+    const before = field();
+    const swallowed = pressFind();
+    await settle(() => {
+      if (field() === null || document.activeElement !== field()) throw new Error('not focused');
+    });
+    assert({
+      given: 'a loaded list with its filter folded away, then the find key',
+      should: 'open Filter tasks with the caret in it and keep the browser’s find closed',
+      actual: [before, field()?.getAttribute('aria-label'), swallowed],
+      expected: [null, 'Filter tasks', true],
+    });
+  });
+
+  test('⌘F where there is no list to filter', async () => {
+    const web = fakeWeb({ ...routes(), [L1]: () => Response.json({ error: 'no' }, { status: 404 }) });
+    const container = mount(
+      <ImagoSWRProvider client={web.client}>
+        <TaskListView driveId="d1" pageId="l1" viewerId="u-1" clock={clock} live={false} />
+      </ImagoSWRProvider>,
+    );
+    await settle(() => {
+      if (!container.textContent?.includes('Back to Tasks')) throw new Error('not refused yet');
+    });
+    assert({
+      given: 'a list that was not found, then the find key',
+      should: 'leave the key to the browser’s own find',
+      actual: pressFind(),
+      expected: false,
     });
   });
 

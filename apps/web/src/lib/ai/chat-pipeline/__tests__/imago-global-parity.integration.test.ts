@@ -105,6 +105,9 @@ import { markOnboardingComplete, startOnboarding } from '@pagespace/lib/onboardi
 import type { IntegrationProviderConfig } from '@pagespace/lib/integrations/types';
 import { buildAgentMemorySection } from '@/lib/ai/core/agent-memory';
 import { buildLocationTurnPrompt } from '@/lib/ai/core/location-prompt';
+import { CALIBRATED_CHECKPOINT } from '@/lib/ai/skill-router/decider';
+import { featureFlagUserOverrides } from '@pagespace/db/schema/feature-flags';
+import { commands } from '@pagespace/db/schema/commands';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { POST as postPageChat } from '@/app/api/ai/chat/route';
@@ -447,6 +450,107 @@ describe('IMG-10.10 — Imago is given the global assistant\'s context, plus its
     } finally {
       await db.delete(pages).where(eq(pages.id, memory.id));
     }
+  });
+});
+
+describe('the skill router switch', () => {
+  const realFetch = globalThis.fetch;
+  const routerCalls: string[] = [];
+  let matching = 'spreadsheets';
+  let agentId: string;
+  let searchAgentId: string;
+
+  const setSwitch = async (userId: string, enabled: boolean) => {
+    await db.insert(featureFlagUserOverrides).values({ flagKey: 'skill_router', userId, enabled })
+      .onConflictDoUpdate({ target: [featureFlagUserOverrides.flagKey, featureFlagUserOverrides.userId], set: { enabled } });
+  };
+  /** The one thing that differs between two sends of the same turn: the clock. */
+  const stable = (text: string) => text.replace(/\d{1,2}:\d{2}(:\d{2})?/g, '<time>').replace(/\d{4}-\d{2}-\d{2}T<time>[^\s]*/g, '<iso>');
+
+  beforeAll(async () => {
+    vi.stubEnv('OPENROUTER_DEFAULT_API_KEY', 'test-key');
+    const drive = { type: 'AI_CHAT' as const, systemPrompt: null, enabledTools: null };
+    agentId = (await factories.createPage(world.acme.driveId, { title: 'Upfront Agent', ...drive })).id;
+    searchAgentId = (await factories.createPage(world.acme.driveId, { title: 'Search Agent', toolExposureMode: 'search', ...drive })).id;
+    const entry = await factories.createPage(world.acme.driveId, { title: 'Release steps', type: 'DOCUMENT', content: 'steps' });
+    await db.insert(commands).values({ trigger: 'release-steps', description: 'Use when shipping a release.', userId: world.userId, entryPageId: entry.id, createdById: world.userId });
+    vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
+      if (!String(url instanceof Request ? url.url : url).includes('/alpha/decisions')) return realFetch(url, init);
+      const { questions } = JSON.parse(init!.body as string) as { questions: Record<string, { instructions: string }> };
+      routerCalls.push(init!.body as string);
+      return new Response(JSON.stringify({
+        model: CALIBRATED_CHECKPOINT,
+        answers: Object.fromEntries(Object.entries(questions).map(([id, q]) => [id, { noul: q.instructions.includes(`"${matching}"`) ? 0.95 : 0.1 }])),
+      }));
+    });
+  });
+  afterAll(async () => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    await db.delete(featureFlagUserOverrides).where(eq(featureFlagUserOverrides.userId, world.userId));
+  });
+
+  const SURFACES: [string, () => Promise<Sent>][] = [
+    ['the global assistant', () => globalTurn()],
+    ['Imago', () => pageTurn(world.imagoPageId)],
+    ['a page agent with tool search', () => pageTurn(searchAgentId)],
+    ['a page agent with every tool up front', () => pageTurn(agentId)],
+  ];
+
+  it.each(SURFACES)('off for %s: today\'s prompt with both catalogs, and no router call', async (_label, turn) => {
+    await db.delete(featureFlagUserOverrides).where(eq(featureFlagUserOverrides.userId, world.userId));
+    routerCalls.length = 0;
+    const unset = await turn();
+    await setSwitch(world.userId, false);
+    const off = await turn();
+
+    expect(unset.system).toContain('\n\nSKILLS:\nLoadable instruction packs');
+    expect(unset.system).toContain('• spreadsheets — ');
+    expect(unset.lastUser).toContain('AVAILABLE COMMANDS:');
+    expect(unset.lastUser).toContain('release-steps');
+    expect(unset.lastUser).not.toContain('SKILLS FOR THIS MESSAGE');
+    expect(stable(off.system)).toBe(stable(unset.system));
+    expect(stable(off.lastUser)).toBe(stable(unset.lastUser));
+    expect(off.toolNames).toEqual(unset.toolNames);
+    expect(routerCalls).toEqual([]);
+  });
+
+  // Retried: past 250 ms of real database reads the router steps aside, as it should, and a loaded runner can get there.
+  it.each(SURFACES)('on for %s: one router call, the same system prompt, and the playbook only added', { retry: 2 }, async (_label, turn) => {
+    await setSwitch(world.userId, false);
+    const off = await turn();
+    routerCalls.length = 0;
+    await setSwitch(world.userId, true);
+    const on = await turn();
+    await setSwitch(world.userId, false);
+
+    expect(routerCalls).toHaveLength(1);
+    expect(stable(on.system)).toBe(stable(off.system));
+    expect(on.toolNames).toEqual(off.toolNames);
+    const start = on.lastUser.indexOf('\n\nSKILLS FOR THIS MESSAGE');
+    expect(on.lastUser.slice(start)).toContain('<skill_instructions name="spreadsheets"');
+    // Nothing follows the command catalog in these turns, so what precedes the playbook is today's whole message.
+    expect(stable(on.lastUser.slice(0, start))).toBe(stable(off.lastUser));
+  });
+
+  it('on: a personal skill\'s own page is what gets added', { retry: 2 }, async () => {
+    matching = 'release-steps';
+    try {
+      await setSwitch(world.userId, true);
+      expect((await globalTurn()).lastUser).toContain('<skill_instructions name="release-steps"');
+    } finally {
+      matching = 'spreadsheets';
+      await setSwitch(world.userId, false);
+    }
+  });
+
+  it('on for someone else changes nothing for this person', async () => {
+    const other = await factories.createUser();
+    seededUserIds.push(other.id);
+    await setSwitch(other.id, true);
+    routerCalls.length = 0;
+    expect((await globalTurn()).system).toContain('SKILLS:\nLoadable instruction packs');
+    expect(routerCalls).toEqual([]);
   });
 });
 

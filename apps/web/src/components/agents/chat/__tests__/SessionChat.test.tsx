@@ -7,7 +7,7 @@
  * composer wiring (clear-on-send, restore-draft-on-refusal), the loading/error
  * states, and read-only gating.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { AgentInfo } from '@/types/agent';
 import { useAskUserAnswerContext } from '@/components/ai/shared/chat/ask-user/AskUserAnswerContext';
@@ -38,7 +38,7 @@ function spendFailed() {
   spendHook.current = { ...spendHook.current, spend: null, isPending: false, error: new Error('503') };
 }
 vi.mock('@/hooks/useConversationSpend', () => ({
-  useConversationSpend: () => spendHook.current,
+  useConversationSpend: (conversationId: string | null) => (conversationId ? spendHook.current : { ...spendHook.current, spend: null, isPending: false, error: null }),
 }));
 vi.mock('../useAgentSessionChat', () => ({
   useAgentSessionChat: vi.fn(() => chatState.current),
@@ -95,6 +95,9 @@ const assistantChatState = vi.hoisted(() => ({
   current: {} as Record<string, unknown>,
 }));
 
+// The drive the server counts for a message sent from here.
+const spendDrive = vi.hoisted(() => ({ current: { driveId: null, isResolving: false } as import('@/hooks/useAssistantSpendDrive').AssistantSpendDrive }));
+vi.mock('@/hooks/useAssistantSpendDrive', () => ({ useAssistantSpendDrive: () => spendDrive.current }));
 vi.mock('../useAssistantSessionChat', () => ({
   useAssistantSessionChat: vi.fn(() => assistantChatState.current),
   // The session's own drive when it has one, else whatever the pathname
@@ -331,5 +334,39 @@ describe('AssistantSessionChat — command picker scope', () => {
       'data-command-drive-id',
       'drive-from-pathname'
     );
+  });
+});
+
+describe('AssistantSessionChat, on who pays', () => {
+  const send = (isResolving: boolean, retry?: () => void) => {
+    spendDrive.current = { driveId: null, isResolving, retry };
+    const handleSend = vi.fn(async () => true);
+    assistantChatState.current = baseChatState({ handleSend });
+    const { container } = render(<AssistantSessionChat presentationGrid={{ workspaceId: 'sess-1', nodeId: 'source-pane' }} conversationId="conv-1" driveId={null} context="page" />);
+    fireEvent.change(screen.getByTestId('chat-input'), { target: { value: 'hello' } });
+    fireEvent.click(screen.getByTestId('chat-send'));
+    return { handleSend, surface: container.querySelector('[data-spend-surface="conv-1"]') };
+  };
+  afterEach(() => { spendDrive.current = { driveId: null, isResolving: false }; });
+
+  it('should name no source and hold the message while the drive it would count is not known', () => {
+    const { handleSend, surface } = send(true);
+    expect(surface).toBeNull();
+    expect(handleSend).not.toHaveBeenCalled();
+  });
+
+  it('should say so and offer another try when the drive could not be read', () => {
+    const retry = vi.fn();
+    const { handleSend } = send(true, retry);
+    expect(screen.getByTestId('composer-spend-strip-error')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('composer-spend-retry'));
+    expect(retry).toHaveBeenCalledOnce();
+    expect(handleSend).not.toHaveBeenCalled();
+  });
+
+  it('should name the source and send once it is, with no drive as well', async () => {
+    const { handleSend, surface } = send(false);
+    expect(surface).not.toBeNull();
+    await waitFor(() => expect(handleSend).toHaveBeenCalled());
   });
 });

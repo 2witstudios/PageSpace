@@ -20,6 +20,8 @@ export interface SpendContext {
   driveId: string | null;
   /** A global (assistant) conversation names its drive on the preview request (?driveId=). */
   isGlobal: boolean;
+  /** The drive is not known yet. The surface keeps its place, and no source is shown for it. */
+  isResolving?: boolean;
 }
 
 interface SpendContextEntry extends SpendContext {
@@ -46,7 +48,7 @@ interface SpendContextState {
 
 const activeOf = (entries: SpendContextEntry[]): SpendContext | null => {
   const last = entries[entries.length - 1];
-  return last ? { conversationId: last.conversationId, driveId: last.driveId, isGlobal: last.isGlobal } : null;
+  return last ? { conversationId: last.conversationId, driveId: last.driveId, isGlobal: last.isGlobal, ...(last.isResolving && { isResolving: true }) } : null;
 };
 
 export const useSpendContextStore = create<SpendContextState>((set, get) => ({

@@ -110,6 +110,10 @@ const LEDGER = new Map<string, Entry>([
     reads: 2, decision: 'neutral',
     reason: 'isOrgGuest and listOrgPeople exist to FIND guest and outside-member rows on an org\'s drives, so they must not exclude them: isOrgGuest only withholds verified-domain auto-join (SEC-1) from a guest; listOrgPeople feeds countOrgSignInBlocked (POL-1, D-OW-45), which counts the guests a sign-in policy binds. Neither grants anything.',
   }],
+  ['packages/lib/src/permissions/reachable-orgs.ts', {
+    reads: 1, decision: 'neutral',
+    reason: "listReachableOrgIds names every org whose content a person may hold; a GUEST holds pages of the drive, so their row counts. Its caller only withholds the skill router's model call because of it. It grants nothing.",
+  }],
   ['packages/lib/src/permissions/org-read-models.ts', {
     reads: 2, decision: 'excludes',
     reason: 'Member counts exclude GUEST: memberRowsIn (drive usage, member drive counts) keeps DRIVE_MEMBERSHIP_ROLES only, because a GUEST row holds pages, not the drive (D-OW-24). The org Guests list (listOrgGuests) reads GUEST rows ON PURPOSE: it is the org admin\'s one view of every outsider with access (DRV-8), so a page-link guest is listed by source (isGuestRole: "page link", with its live page count) beside invited guests. It is a display behind the Admin+ route and grants nothing.',

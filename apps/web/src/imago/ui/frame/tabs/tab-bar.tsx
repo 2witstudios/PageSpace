@@ -193,16 +193,22 @@ export type TabBarProps = {
  */
 /**
  * Classic's tab keys on a hardware keyboard (an iPad's too), honouring /account/hotkeys: Ctrl-Tab and
- * Ctrl-Shift-Tab step through the tabs, ⌘1–⌘9 open one, ⌘W closes the active one.
+ * Ctrl-Shift-Tab step through the tabs, ⌘1–⌘9 open one, ⌘W closes the active one, Alt-T
+ * opens a new one.
  */
-function useTabHotkeys(open: OpenTabs): void {
+function useTabHotkeys(open: OpenTabs, onNew: () => void): void {
   const router = useRouter();
-  const latest = useRef(open);
-  latest.current = open;
+  const latest = useRef({ ...open, onNew });
+  latest.current = { ...open, onNew };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const hotkey = tabHotkeyOf(event, isTypingTarget(event.target));
       if (hotkey === null) return;
+      if (hotkey.kind === 'new') {
+        event.preventDefault();
+        latest.current.onNew();
+        return;
+      }
       const { tabs, activeId, select, close } = latest.current;
       const at = tabs.findIndex((tab) => tab.id === activeId);
       if (hotkey.kind === 'close') {
@@ -229,7 +235,12 @@ export function TabBar({ stage, driveKey, homeHref }: TabBarProps) {
   const router = useRouter();
   const open = useOpenTabs(stage, driveKey);
   useNewTabClicks(stage);
-  useTabHotkeys(open);
+  const onNew = () => {
+    if (homeHref === null) return requestNewTab();
+    dispatch(transactions.openNewTab, { path: homeHref, id: createTabId() });
+    router.push(homeHref);
+  };
+  useTabHotkeys(open, onNew);
 
   const active = activeTabOf({ tabs: open.tabs, active: open.activeId });
   const onTab = active !== null && active.path === open.address;
@@ -306,10 +317,6 @@ export function TabBar({ stage, driveKey, homeHref }: TabBarProps) {
       dispatch(transactions.stepForward, undefined);
       router.push(forward.path);
     },
-    onNew: () => {
-      if (homeHref === null) return requestNewTab();
-      dispatch(transactions.openNewTab, { path: homeHref, id: createTabId() });
-      router.push(homeHref);
-    },
+    onNew,
   });
 }

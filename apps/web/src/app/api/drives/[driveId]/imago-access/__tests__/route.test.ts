@@ -15,6 +15,7 @@ vi.mock('@pagespace/lib/agents/imago-drive-access', () => ({
   getImagoDriveAccess: vi.fn(),
   setImagoDriveAccess: vi.fn(),
 }));
+vi.mock('@pagespace/lib/realtime/org-wallet-events', () => ({ emitSpendPreferencesChanged: vi.fn() }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({
   auditRequest: vi.fn(),
 }));
@@ -25,6 +26,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 import { GET, PUT } from '../route';
 import { authenticateRequestWithOptions } from '@/lib/auth';
 import { getImagoDriveAccess, setImagoDriveAccess } from '@pagespace/lib/agents/imago-drive-access';
+import { emitSpendPreferencesChanged } from '@pagespace/lib/realtime/org-wallet-events';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 
 const VIEWER = 'user_viewer';
@@ -114,6 +116,7 @@ describe('PUT /api/drives/[driveId]/imago-access', () => {
 
     expect(response.status).toBe(403);
     expect(setImagoDriveAccess).not.toHaveBeenCalled();
+    expect(emitSpendPreferencesChanged).not.toHaveBeenCalled();
   });
 
   it.each([true, false])('given enabled=%s, should set it for the viewer on the awaited driveId and audit it', async (enabled) => {
@@ -131,6 +134,8 @@ describe('PUT /api/drives/[driveId]/imago-access', () => {
       resourceId: DRIVE,
       details: { imagoAccess: enabled },
     });
+    // Their other windows ask again who pays for a message from this drive.
+    expect(emitSpendPreferencesChanged).toHaveBeenCalledWith({ userId: VIEWER });
   });
 
   it.each([

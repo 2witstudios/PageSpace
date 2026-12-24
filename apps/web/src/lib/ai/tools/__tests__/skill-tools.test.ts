@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ToolExecutionContext } from '../../core/types';
 
-const { mockLoadAvailableCommands, mockIsUserDriveMember, mockResolveBuiltin, mockResolveById, mockLoadAgentSkillSettings } =
+const { mockLoadAvailableCommands, mockIsUserDriveMember, mockResolveBuiltin, mockResolveById, mockLoadAgentSkillSettings, mockPageDenied } =
   vi.hoisted(() => ({
     mockLoadAgentSkillSettings: vi.fn(),
+    mockPageDenied: vi.fn(async () => false),
     mockLoadAvailableCommands: vi.fn(),
     mockIsUserDriveMember: vi.fn(),
     mockResolveBuiltin: vi.fn(),
@@ -28,7 +29,12 @@ vi.mock('../../core/command-resolver', () => ({
   resolveCommandInjectionById: mockResolveById,
 }));
 
-import { skillTools } from '../skill-tools';
+vi.mock('../actor-permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../actor-permissions')>()),
+  pageDeniedForActor: mockPageDenied,
+}));
+
+import { planPermittedSkill, skillTools } from '../skill-tools';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
 type ExecuteFn = (
@@ -306,5 +312,25 @@ describe('load_skill — the agent\'s skill access', () => {
 
     expect(mockLoadAgentSkillSettings).not.toHaveBeenCalled();
     expect(result).toContain('<skill_instructions');
+  });
+});
+
+describe('planPermittedSkill', () => {
+  const personal = {
+    name: 'release', description: 'd', scope: 'user' as const, commandId: 'cmd-7', entryPageId: 'page-7', pinned: false,
+  };
+
+  it('resolves that exact skill by id, without looking its name up again', async () => {
+    mockResolveById.mockResolvedValue(injectPlan('release', 'body'));
+    expect(await planPermittedSkill(personal, baseContext)).toMatchObject({ kind: 'inject' });
+    expect(mockResolveById).toHaveBeenCalledWith('cmd-7', expect.anything(), 'release');
+    expect(mockLoadAvailableCommands).not.toHaveBeenCalled();
+  });
+
+  it('gives nothing when the actor may not read its entry page', async () => {
+    mockPageDenied.mockResolvedValueOnce(true);
+    expect(await planPermittedSkill(personal, baseContext)).toBeNull();
+    expect(mockPageDenied).toHaveBeenCalledWith(baseContext, 'page-7');
+    expect(mockResolveById).not.toHaveBeenCalled();
   });
 });

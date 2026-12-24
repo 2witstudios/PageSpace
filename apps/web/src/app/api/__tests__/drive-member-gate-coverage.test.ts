@@ -140,6 +140,10 @@ const EXEMPT = new Map<string, Exemption>([
     ormReads: 1,
     reason: '[D-OW-33] snapshotDriveAccess reads every row, pending included, on purpose: it compares who reaches a drive before and after a write, and a pending row turning accepted is a loosening it must see. It decides nothing from a row by itself (driveAccessWidens treats a pending row as no access) and grants nothing.',
   }],
+  ['packages/lib/src/permissions/reachable-orgs.ts', {
+    ormReads: 1,
+    reason: 'listReachableOrgIds names every org whose content a person may hold, pending rows included on purpose: its caller refuses to send their text to the skill router when any of those orgs restricts models, so an extra row only withholds. It grants nothing.',
+  }],
   ['packages/lib/src/permissions/org-read-models.ts', {
     ormReads: 1,
     reason: 'The org Guests list (listOrgGuests, DRV-8) is the org admin\'s one view of every outsider with access, so it shows pending invitations on purpose, each drive marked pending. It is a display behind the Admin+ route and grants nothing. The other read (memberRowsIn, behind drive usage and member drive counts) is gated: a pending invitee is not counted as a member.',

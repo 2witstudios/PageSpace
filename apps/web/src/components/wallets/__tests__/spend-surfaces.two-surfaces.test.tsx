@@ -181,6 +181,41 @@ describe('spend controls with two chat surfaces mounted', () => {
     expect(useSpendContextStore.getState().entries.map((e) => e.conversationId)).toEqual(['c-sidebar-2', 'c-page']);
   });
 
+  /** The assistant's chat in the sidebar, whose drive the server has still to name, beside an agent's page chat. */
+  const Beside = ({ isResolving, driveId = 'd-product', withPage = true }: { isResolving: boolean; driveId?: string | null; withPage?: boolean }) => (
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <AiBalanceWidget />
+      <SpendSurfaceProvider conversationId="c-sidebar" driveId={isResolving ? null : driveId} isGlobal isResolving={isResolving}><div data-testid="sidebar-chat"><SpendRefusalCard refusal={{ source: 'drive_wallet', reason: 'source_paused', options: ['own_credits'] }} /></div></SpendSurfaceProvider>
+      {withPage && <SpendSurfaceProvider conversationId="c-page" driveId="d-product" isGlobal={false}><div data-testid="page-chat" /></SpendSurfaceProvider>}
+    </SWRConfig>
+  );
+
+  it('UI-8 (partial) a surface whose drive is looked up again keeps its place: the header stays with the other chat', async () => {
+    const { rerender } = render(<Beside isResolving={false} />);
+    for (const isResolving of [true, false]) {
+      rerender(<Beside isResolving={isResolving} />);
+      expect(useSpendContextStore.getState().active?.conversationId).toBe('c-page');
+    }
+    expect((await screen.findByTestId('spend-source-chip')).getAttribute('aria-label')).toContain('c-page wallet');
+  });
+
+  it('UI-8 (partial) a chat the person clicks into while its drive is not known is the header\'s once it is', async () => {
+    const { rerender } = render(<Beside isResolving />);
+    act(() => { fireEvent.pointerDown(screen.getByTestId('sidebar-chat')); });
+    expect(screen.queryByTestId('spend-source-chip')).toBeNull();
+    rerender(<Beside isResolving={false} />);
+    expect((await screen.findByTestId('spend-source-chip')).getAttribute('aria-label')).toContain('c-sidebar wallet');
+  });
+
+  it('SPEND-2 (partial) while its drive is not known, neither the header nor a control inside names or reads a source', async () => {
+    render(<Beside isResolving withPage={false} />);
+    await act(async () => {});
+    expect(screen.queryByTestId('spend-source-chip')).toBeNull();
+    expect(screen.queryByTestId('personal-credit-chip')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Your credits' })).toBeNull();
+    expect(api.fetchWithAuth).not.toHaveBeenCalled();
+  });
+
   it('SPEND-2 (partial) the sidebar keeps a compact strip after the first message below lg, where its sheet covers the header chip (P3-B)', async () => {
     fresh(
       <SpendSurfaceProvider conversationId="c-sidebar" driveId="d-product" isGlobal={false}>

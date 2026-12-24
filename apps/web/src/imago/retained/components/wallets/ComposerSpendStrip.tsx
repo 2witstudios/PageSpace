@@ -16,8 +16,10 @@ import { SpendSourceOptionsPanel } from './SpendSourcePopover';
  * Renders nothing with one source, or once the conversation has messages.
  * It reads and writes exactly the conversation it is given (its surface's), never the header's.
  */
-export function ComposerSpendStrip({ conversationId, driveId, isGlobal, hasMessages, persistentBelowLg = false, className }: SpendContext & {
+export function ComposerSpendStrip({ conversationId, driveId, isGlobal, isResolving = false, retry, hasMessages, persistentBelowLg = false, className }: SpendContext & {
   hasMessages: boolean;
+  /** The drive's read failed: asks again. While `isResolving`, nothing is read or named. */
+  retry?: () => void;
   /**
    * Keep the strip after the first message below lg. For a surface that covers the header chip
    * there (the right sidebar is a modal sheet below lg), so the source stays switchable from
@@ -26,7 +28,7 @@ export function ComposerSpendStrip({ conversationId, driveId, isGlobal, hasMessa
   persistentBelowLg?: boolean;
   className?: string;
 }) {
-  const { spend, canChoose, isPending, error, choose, refresh } = useConversationSpend(conversationId, { driveId, isGlobal });
+  const { spend, canChoose, isPending, error, choose, refresh } = useConversationSpend(isResolving ? null : conversationId, { driveId, isGlobal });
   const [open, setOpen] = useState(false);
   const stayBelowLg = persistentBelowLg && hasMessages;
   const strip = spend ? composerStripModel({ options: spend.options, resolved: spend.resolved, hasMessages: hasMessages && !stayBelowLg, canChoose }) : null;
@@ -35,21 +37,21 @@ export function ComposerSpendStrip({ conversationId, driveId, isGlobal, hasMessa
   // wallet. Pending names what is being resolved; a failed preview offers the retry. The
   // composer's readiness gate reads the same preview, so sending stays paused meanwhile.
   if (!spend || !strip) {
-    if (!driveId) return null; // single-source context: nothing to disclose
-    if (error) {
+    if (!driveId && !isResolving) return null; // single-source context: nothing to disclose
+    if (error || retry) {
       return (
         <div
           data-testid="composer-spend-strip-error"
           className={cn('flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200', stayBelowLg && 'lg:hidden', className)}
         >
           <span className="min-w-0 flex-1 truncate">Who pays could not be checked — sending is paused until the source is shown.</span>
-          <button type="button" data-testid="composer-spend-retry" onClick={() => void refresh()} className="shrink-0 font-medium text-primary hover:underline">
+          <button type="button" data-testid="composer-spend-retry" onClick={retry ?? (() => void refresh())} className="shrink-0 font-medium text-primary hover:underline">
             Retry check
           </button>
         </div>
       );
     }
-    if (isPending) {
+    if (isPending || isResolving) {
       return (
         <div
           data-testid="composer-spend-strip-pending"
