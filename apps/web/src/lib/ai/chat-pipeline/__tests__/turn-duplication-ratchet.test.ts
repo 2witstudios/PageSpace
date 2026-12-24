@@ -143,8 +143,11 @@ const SPEC = path.join(repoRoot(), 'docs/2.0-architecture/agent-sessions.md');
  * lines are that shared module's import and the one `experimental_repairToolCall` field.
  * 159 → 158 (skill-permissions): the page turn now picks its skill settings per agent, so one
  * previously shared skill-catalog line differs between the turns.
+ *
+ * 158 → 156 (assistant location): the global turn resolves where the person is in `resolveAssistantLocation`, which the
+ * composer's source reads too.
  */
-const RECORDED_IDENTICAL_LINES = 158;
+const RECORDED_IDENTICAL_LINES = 156;
 
 /** Substantive lines: no blanks, no comments, trimmed. */
 const substantiveLines = (file: string): string[] =>

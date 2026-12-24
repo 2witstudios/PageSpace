@@ -5,6 +5,8 @@ import { assert } from 'riteway/vitest';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { click, mount, unmountAll } from '../../test-support/dom';
 import { fakeWeb, type FakeRoute } from '../../test-support/fake-web';
+import useSWR from 'swr';
+import { assistantLocationKey } from '@/hooks/useAssistantSpendDrive';
 import { ImagoAccessSection } from './imago-access-section';
 
 afterEach(unmountAll);
@@ -41,7 +43,23 @@ const settle = async (check: () => void): Promise<void> => {
 
 const switchOf = (root: ParentNode) => root.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Assistant access"]');
 
+/** What an open composer in the drive reads to know who pays. */
+function Composer() {
+  useSWR(assistantLocationKey({ routeType: 'drive', driveId: 'd1' }));
+  return null;
+}
+
 describe('ImagoAccessSection', () => {
+  test('an open composer asks again who pays once the switch is written', async () => {
+    let asked = 0;
+    const web = fakeWeb(server('STANDARD', { 'GET /api/ai/global/location?routeType=drive&driveId=d1': () => { asked += 1; return Response.json({ driveId: 'd1' }); } }));
+    const root = mount(<ImagoSWRProvider client={web.client}><Composer /><ImagoAccessSection driveId="d1" /></ImagoSWRProvider>);
+    await settle(() => { if (switchOf(root) === null || asked !== 1) throw new Error('not ready yet'); });
+    click(switchOf(root) as HTMLButtonElement);
+    await settle(() => { if (asked < 2) throw new Error('not asked again yet'); });
+    assert({ given: 'the switch clicked off with a composer open in the drive', should: 'read again which drive its messages count', actual: asked, expected: 2 });
+  });
+
   test('a standard drive: the switch shows the route answer and a click writes the other value', async () => {
     const web = fakeWeb(server());
     const root = mount(

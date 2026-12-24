@@ -25,7 +25,7 @@ export function AiBalanceWidget() {
   const entries = useSpendContextStore((state) => state.entries);
   const [pinned, setPinned] = useState<SpendContext | null>(null);
   const target = pinned ?? active;
-  const { spend: conversationSpend, isMissingDraft, canChoose, choose } = useConversationSpend(target?.conversationId ?? null, {
+  const { spend: conversationSpend, isMissingDraft, canChoose, choose } = useConversationSpend(target && !target.isResolving ? target.conversationId : null, {
     driveId: target?.driveId ?? null,
     isGlobal: target?.isGlobal ?? false,
   });
@@ -42,6 +42,9 @@ export function AiBalanceWidget() {
   useEffect(() => {
     if (pinned && !pinnedStillMounted) setPinned(null);
   }, [pinned, pinnedStillMounted]);
+
+  // Its drive is not known yet: neither a drive nor the person's own credits can be named.
+  if (target?.isResolving) return null;
 
   if (usePreview) {
     const driveChip = driveSpend ? spendChipModel({ options: driveSpend.options, resolved: driveSpend.resolved }) : null;

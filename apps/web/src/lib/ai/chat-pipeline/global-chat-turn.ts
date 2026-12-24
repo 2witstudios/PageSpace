@@ -14,7 +14,6 @@ import { resolvePresentationHost } from './presentation-host';
  */
 
 import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
-import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { NextResponse } from 'next/server';
 import { streamText, stepCountIs, hasToolCall, UIMessage, createUIMessageStream, type ModelMessage, type ToolSet } from 'ai';
 import type { convertToModelMessages } from 'ai';
@@ -82,7 +81,6 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { maskIdentifier } from '@/lib/logging/mask';
 import type { MCPTool } from '@/types/mcp';
-import type { LocationContext } from '@/lib/ai/shared/chat-types';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { calculateTotalContextSize, getContextWindowSize } from '@pagespace/lib/monitoring/ai-context-calculator';
@@ -95,7 +93,7 @@ import { runAgentWithRetry, AGENT_MAX_STEPS, agentRunSucceeded, createStreamErro
 import { agentRunBillingFields } from '@/lib/ai/core/agent-run-billing';
 import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
 import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
-import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
+import { resolveAssistantLocation } from '@/lib/ai/core/assistant-location';
 import { validateUserMessageFileParts, hasFileParts } from '@/lib/ai/core/validate-image-parts';
 import { userMessageSaveRefusal, userMessageSource } from './user-message-save-refusal';
 import { newUserMessageOf, type TurnIntent } from './turn-request';
@@ -350,23 +348,16 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // page/drive the caller cannot view resolves to null here rather than trusting whatever the
     // client claimed. No contextRef: no location, no drive. The turn itself was validated by
     // the entry, so an invalid request never reaches this DB round-trip.
-    const excludedDriveIds = await imagoExcludedDriveIds(userId);
-    const requestedLocation: LocationContext | null = contextRef
-      ? await resolveRequestContext(auth, contextRef, (denied) => {
-          auditRequest(request, {
-            eventType: 'authz.access.denied',
-            userId,
-            resourceType: denied.routeType === 'drive' ? 'drive' : 'page',
-            resourceId: denied.routeType === 'drive' ? denied.driveId : denied.pageId,
-            details: { reason: 'context_ref_denied', method: 'POST', conversationId },
-            riskScore: 0.3,
-          });
-        })
-      : null;
-
-    const locationContext = requestedLocation?.currentDrive && excludedDriveIds.has(requestedLocation.currentDrive.id)
-      ? null
-      : requestedLocation;
+    const { location: locationContext, requestedLocation, excludedDriveIds } = await resolveAssistantLocation(auth, contextRef, (denied) => {
+      auditRequest(request, {
+        eventType: 'authz.access.denied',
+        userId,
+        resourceType: denied.routeType === 'drive' ? 'drive' : 'page',
+        resourceId: denied.routeType === 'drive' ? denied.driveId : denied.pageId,
+        details: { reason: 'context_ref_denied', method: 'POST', conversationId },
+        riskScore: 0.3,
+      });
+    });
 
     // The NEW user message this turn carries, if any — only a `user_message` turn has one. A
     // regenerate re-answers a message that is already saved; a tool_answer carries none.

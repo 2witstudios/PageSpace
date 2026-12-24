@@ -1,0 +1,1 @@
+- **The composer names the credit source your message will use.** In a Global Assistant chat with a channel open, it now shows the channel's drive, which the message was already charged to. In a drive where you turned Assistant access off, it shows your own credits. Nothing about what is charged changes.
