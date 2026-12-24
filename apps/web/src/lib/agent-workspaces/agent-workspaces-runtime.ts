@@ -1289,6 +1289,19 @@ export async function spawnAutoSession(input: {
   return spawnSession({ actor, driveId, name });
 }
 
+/** The next free label from `base`. A failed read costs at most a duplicate label, never the session. */
+async function autoSessionName(ownerId: string, base: string): Promise<string> {
+  const existingNames = await listSessions({ ownerId })
+    .then((sessions) => sessions.map((session) => session.name))
+    .catch((error) => {
+      loggers.api.warn('Could not read existing session names for the label', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return [] as string[];
+    });
+  return nextUniqueSessionName(base, existingNames);
+}
+
 async function ensureConversationSession(
   conversationId: string,
   actor: AccessActor,
@@ -1298,7 +1311,6 @@ async function ensureConversationSession(
   requireHome = false,
   assistantPlacement: AssistantPlacementOptions = {},
 ): Promise<EnsureGlobalSandboxSessionResult> {
-  const userId = actor.userId;
   // NAME IT. This is the THIRD minting path and by far the most travelled one:
   // it is what a plain `spawn_session` (no `workspace` argument) reaches, and
   // what the first `bash`/file tool call in a global chat reaches. The other
@@ -1316,16 +1328,7 @@ async function ensureConversationSession(
   // uniqueness constraint anywhere — where refusing would cost the whole
   // session. (Same "degrade, don't refuse" rule the spawn tool's tool-surface
   // diagnostic follows.)
-  const fallbackLabel = baseLabel?.trim() || (driveId === null ? 'Imago' : 'Agent');
-  const existingNames = await listSessions({ ownerId: userId })
-    .then((sessions) => sessions.map((session) => session.name))
-    .catch((error) => {
-      loggers.api.warn('ensureConversationSession: could not read existing session names for the label', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return [] as string[];
-    });
-  const name = nextUniqueSessionName(fallbackLabel, existingNames);
+  const name = await autoSessionName(actor.userId, baseLabel?.trim() || (driveId === null ? 'Imago' : 'Agent'));
   // In the env `env` names, failing open to ephemeral — see `spawnAutoSession`.
   const spawned = await spawnAutoSession({ actor, driveId, env, name, requireHome, ...(requireHome && { assistantPlacement }) });
   if (!spawned.ok) {
@@ -1454,6 +1457,87 @@ async function ensureConversationSession(
   await endScratchSession('a lost conversation claim');
   const winner = await findSessionForConversation(conversationId);
   return winner ? { ok: true, session: winner } : { ok: false, reason: 'no_session' };
+}
+
+export type MoveConversationToEnvironmentResult =
+  /** `moved: false`: it already ran there, so nothing was written. */
+  | { ok: true; workspaceId: string; moved: boolean }
+  | { ok: false; reason: 'environment_unavailable' | 'session_limit_reached' | 'move_failed' };
+
+/** How often a move takes the conversation out of a workspace a concurrent call put it in. */
+const MOVE_ATTEMPTS = 3;
+
+/**
+ * Move ONE of the assistant's conversations to another environment, on the
+ * person's Allow (`switch_environment`). Mechanism, not policy: the caller has
+ * decided that the person may, and `spawnAutoSession` re-asks the environment.
+ *
+ * **The conversation moves; no session is re-pointed.** It leaves its workspace
+ * and joins a new one in the target environment. Changing the old session's
+ * `envId` would drag along every other conversation and shell in it (see
+ * `ensureEnvironmentSession`). So the old workspace keeps its shells, files and
+ * other conversations, the saved default is not read or written, and every tool
+ * that resolves the conversation's machine follows without knowing of the move.
+ *
+ * The new session is spawned BEFORE the conversation leaves the old one, so a
+ * refusal leaves the binding as it was. Leaving and joining are two writes (each
+ * locks its own workspace); if the join does not happen the conversation is put
+ * back and the new session is ended. A crash between the two leaves it without
+ * a workspace, the state of any conversation that has not run anything yet.
+ */
+export async function moveConversationToEnvironment(input: {
+  conversationId: string;
+  actor: AccessActor;
+  environmentId: string;
+  /** Who is asking, for the reach decision. */
+  origin: Pick<AssistantPlacementOptions, 'requestOrigin' | 'agentPageId'>;
+}): Promise<MoveConversationToEnvironmentResult> {
+  const { conversationId, actor, environmentId, origin } = input;
+  const before = await findSessionForConversation(conversationId);
+  if (before?.envId === environmentId && before.endedAt === null) {
+    const { resolveAssistantWorkspaceAccess } = await import('@/lib/drive-envs/assistant-environment-policy');
+    if ((await resolveAssistantWorkspaceAccess(actor, before, origin)).ok) return { ok: true, workspaceId: before.id, moved: false };
+  }
+
+  const spawned = await spawnAutoSession({
+    actor, driveId: null, env: null, name: await autoSessionName(actor.userId, 'Imago'), assistantPlacement: { ...origin, environmentId },
+  });
+  if (!spawned.ok) {
+    if (spawned.reason === 'session_limit_reached') return { ok: false, reason: 'session_limit_reached' };
+    return { ok: false, reason: spawned.reason === 'assistant_default_unavailable' ? 'environment_unavailable' : 'move_failed' };
+  }
+
+  const workspaceId = spawned.session.id;
+  let failure: unknown = null;
+  try {
+    for (let attempt = 0; attempt < MOVE_ATTEMPTS; attempt++) {
+      const holder = await findWorkspaceOfConversation(conversationId);
+      if (holder !== null && !(await expelChatMember({ conversationId, workspaceId: holder, actor })).ok) break;
+      const claimed = await claimConversationInSession({ conversationId, actor, workspaceId });
+      if (claimed === 'claimed' || claimed === 'already_in_session') return { ok: true, workspaceId, moved: true };
+      // `not_found` includes losing to a concurrent call that bound it elsewhere; anything else will not change.
+      if (claimed !== 'not_found') break;
+    }
+  } catch (error) {
+    failure = error;
+  }
+
+  // Read before undoing anything: a write that threw may still have committed, and
+  // ending the session it joined would strand the conversation. If this read fails
+  // too it throws, and both the conversation and the new session stay as they are.
+  const holder = await findWorkspaceOfConversation(conversationId);
+  if (holder === workspaceId) return { ok: true, workspaceId, moved: true };
+  // Straight to the write, not through a claim: a claim asks whether the old environment is in reach, which is why it is being left.
+  const putBack = holder === null && before !== null ? await admitConversationNode({ conversationId, workspaceId: before.id, actor }) : null;
+  loggers.api.warn('A conversation could not be moved to another environment', {
+    conversationId, environmentId, putBack, error: failure instanceof Error ? failure.message : failure === null ? null : String(failure),
+  });
+  await endSession(workspaceId).catch((error) => {
+    loggers.api.warn('Failed to end the session of a conversation move that did not happen', {
+      workspaceId, error: error instanceof Error ? error.message : String(error),
+    });
+  });
+  return { ok: false, reason: 'move_failed' };
 }
 
 export interface SessionConversationEntry {

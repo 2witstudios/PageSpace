@@ -431,7 +431,19 @@ export const assistantEnvironmentRecoverySchema = z.discriminatedUnion('kind', [
 
 export type AssistantEnvironmentRecovery = z.infer<typeof assistantEnvironmentRecoverySchema>;
 
+/** An environment this conversation may be moved to, as the assistant is told of it when its own is unavailable. */
+export interface ReachableEnvironment {
+  readonly id: string;
+  readonly label: string;
+  readonly substrate: 'sprite' | 'local';
+}
+
 export interface AssistantDefaultRecoveryMetadata {
   reason: typeof ASSISTANT_DEFAULT_UNAVAILABLE;
   recovery: AssistantEnvironmentRecovery;
 }
+
+/** What a tool's error adds when the conversation's own environment is unavailable. */
+export type UnavailableEnvironmentDetails = Partial<AssistantDefaultRecoveryMetadata> & {
+  reachableEnvironments?: readonly ReachableEnvironment[];
+};

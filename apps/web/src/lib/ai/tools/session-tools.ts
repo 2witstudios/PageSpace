@@ -1,4 +1,4 @@
-import type { AssistantEnvironmentRecovery } from '@pagespace/lib/drive-envs/env-contract';
+import type { AssistantEnvironmentRecovery, ReachableEnvironment } from '@pagespace/lib/drive-envs/env-contract';
 /**
  * The SESSION + SHELL tool families — an agent's whole orchestration surface
  * inside its ONE workspace session (ids address, names label — contract.ts
@@ -695,7 +695,7 @@ export interface SessionToolsDeps {
     freshSandbox?: boolean;
   }) => Promise<
     | { ok: true; workspaceId: string }
-    | { ok: false; reason: string; detail?: string; recovery?: AssistantEnvironmentRecovery }
+    | { ok: false; reason: string; detail?: string; recovery?: AssistantEnvironmentRecovery; reachableEnvironments?: readonly ReachableEnvironment[] }
   >;
   /**
    * Dispatch one turn into a worker's conversation THROUGH THE STANDARD CHAT
@@ -1699,6 +1699,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
             error: created.recovery ? created.detail ?? created.reason : `Could not create the worker session: ${created.detail ?? created.reason}.`,
             reason: created.reason,
             ...(created.recovery && { recovery: created.recovery }),
+            ...(created.reachableEnvironments && { reachableEnvironments: created.reachableEnvironments }),
           };
         }
 

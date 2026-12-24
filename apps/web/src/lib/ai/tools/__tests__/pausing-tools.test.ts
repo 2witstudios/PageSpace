@@ -3,7 +3,7 @@ import { isPausingToolName, isPausingToolPartType, PAUSING_TOOL_NAMES, pausingTo
 
 describe('pausing tools — the set defined once', () => {
   it('is exactly ask_user, request_env_approval and the environment changes', () => {
-    expect([...PAUSING_TOOL_NAMES]).toEqual(['ask_user', 'request_env_approval', 'create_environment']);
+    expect([...PAUSING_TOOL_NAMES]).toEqual(['ask_user', 'request_env_approval', 'create_environment', 'switch_environment']);
     expect(isPausingToolName('ask_user')).toBe(true);
     expect(isPausingToolName('request_env_approval')).toBe(true);
     expect(isPausingToolName('finish')).toBe(false);
@@ -27,5 +27,6 @@ describe('pausing tools — the set defined once', () => {
   it('accepts no client-sent result for an environment change: the server that made it records the outcome', () => {
     expect(isPausingToolPartType('tool-create_environment')).toBe(true);
     expect(pausingToolOutputSchema('tool-create_environment')).toBeNull();
+    expect(pausingToolOutputSchema('tool-switch_environment')).toBeNull();
   });
 });

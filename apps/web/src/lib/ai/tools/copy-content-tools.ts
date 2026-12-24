@@ -1,4 +1,4 @@
-import { ASSISTANT_DEFAULT_UNAVAILABLE, type AssistantEnvironmentRecovery } from '@pagespace/lib/drive-envs/env-contract';
+import { ASSISTANT_DEFAULT_UNAVAILABLE, type AssistantEnvironmentRecovery, type ReachableEnvironment } from '@pagespace/lib/drive-envs/env-contract';
 /**
  * `copy_content` — move bytes the agent ALREADY has, without re-emitting them.
  *
@@ -87,7 +87,7 @@ export interface CopyPageRecord {
 }
 
 /** A binary-arm failure: a sentence for the agent. */
-type DepFailure = { success: false; error: string; reason?: string; recovery?: AssistantEnvironmentRecovery };
+type DepFailure = { success: false; error: string; reason?: string; recovery?: AssistantEnvironmentRecovery; reachableEnvironments?: readonly ReachableEnvironment[] };
 
 export interface CopyContentDeps {
   /** Page reads/writes — all injected, so the factory imports no DB. */
@@ -400,10 +400,11 @@ function refuse(error: string, message: string, extra: Record<string, unknown> =
 }
 
 function refuseSandbox(error: string, failure: DepFailure): Refusal {
+  const reachable = failure.reachableEnvironments && { reachableEnvironments: failure.reachableEnvironments };
   if (failure.reason === ASSISTANT_DEFAULT_UNAVAILABLE && failure.recovery) {
-    return refuse(failure.error, failure.error, { reason: failure.reason, recovery: failure.recovery });
+    return refuse(failure.error, failure.error, { reason: failure.reason, recovery: failure.recovery, ...reachable });
   }
-  return refuse(error, failure.error);
+  return refuse(error, failure.error, reachable);
 }
 
 /**

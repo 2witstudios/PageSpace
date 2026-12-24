@@ -1,4 +1,4 @@
-import { ASSISTANT_DEFAULT_UNAVAILABLE, type AssistantDefaultRecoveryMetadata } from '@pagespace/lib/drive-envs/env-contract';
+import { ASSISTANT_DEFAULT_UNAVAILABLE, type ReachableEnvironment, type UnavailableEnvironmentDetails } from '@pagespace/lib/drive-envs/env-contract';
 /**
  * Agent code-execution tools: `list_environments`, `bash`, `writeFile`,
  * `readFile`, `editFile`.
@@ -141,7 +141,7 @@ export const editFileInputSchema = z
 /** Resolves the actor context for a turn, or an error to surface to the model. */
 export type ResolveSandboxContext = (
   context: ToolExecutionContext | undefined,
-) => Promise<SandboxActorContext | ({ error: string } & Partial<AssistantDefaultRecoveryMetadata>)>;
+) => Promise<SandboxActorContext | ({ error: string } & UnavailableEnvironmentDetails)>;
 
 /**
  * The call-time authz/quota gate, bound to the resolved actor context. Denies
@@ -175,7 +175,7 @@ export type ResolveEnvironmentTarget = (input: {
   /** Who drives the call; reaching a cloud env is asked of their credential. */
   actor: AccessActor;
   environmentId: string;
-}) => Promise<{ ok: true; target: SandboxEnvironmentTarget; payer: SandboxPayerCoordinates } | { ok: false; error: string; reason?: typeof ASSISTANT_DEFAULT_UNAVAILABLE }>;
+}) => Promise<{ ok: true; target: SandboxEnvironmentTarget; payer: SandboxPayerCoordinates } | { ok: false; error: string; reason?: typeof ASSISTANT_DEFAULT_UNAVAILABLE; reachableEnvironments?: readonly ReachableEnvironment[] }>;
 
 /**
  * WHO PAYS for this call, resolved from the TARGET rather than from the
@@ -310,7 +310,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
     options: unknown,
   ): Promise<
     | { ok: true; ctx: SandboxActorContext; actor: AccessActor }
-    | { ok: false; error: { success: false; error: string; retryAfter?: number } & Partial<AssistantDefaultRecoveryMetadata> }
+    | { ok: false; error: { success: false; error: string; retryAfter?: number } & UnavailableEnvironmentDetails }
   > => {
     const rawContext = readContext(options);
     const ctx = await resolveContext(rawContext);
@@ -326,7 +326,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
     options: unknown,
   ): Promise<
     | { ok: true; ctx: SandboxActorContext; actor: AccessActor }
-    | { ok: false; error: { success: false; error: string; retryAfter?: number } & Partial<AssistantDefaultRecoveryMetadata> }
+    | { ok: false; error: { success: false; error: string; retryAfter?: number } & UnavailableEnvironmentDetails }
   > => {
     const actor = await resolveActor(options);
     if (!actor.ok) return actor;
@@ -340,7 +340,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
     options: unknown,
   ): Promise<
     | { ok: true; ctx: SandboxActorContext; actor: AccessActor }
-    | { ok: false; error: { success: false; error: string; retryAfter?: number } & Partial<AssistantDefaultRecoveryMetadata> }
+    | { ok: false; error: { success: false; error: string; retryAfter?: number } & UnavailableEnvironmentDetails }
   > => {
     const actor = await resolveActor(options);
     if (!actor.ok) return actor;
@@ -357,6 +357,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
           reason: resolved.reason,
           recovery: { kind: 'conversation', conversationId: actor.ctx.conversationId },
         }),
+        ...(resolved.reachableEnvironments && { reachableEnvironments: resolved.reachableEnvironments }),
       },
     };
     // The gate runs on the TARGET's payer coordinates, not the conversation's.

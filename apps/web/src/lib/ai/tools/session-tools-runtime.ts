@@ -36,6 +36,7 @@ import { MACHINE_FUNDING_MESSAGES, isMachineFundingRefusal } from '@pagespace/li
 import { authorizeGridSource } from '../chat-pipeline/presentation-host';
 import { filterToolsForPresentation, hasGridSource } from '../core/presentation-policy';
 import { resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
+import { SWITCH_ENVIRONMENT_HINT, listSwitchableEnvironments } from '@/lib/drive-envs/assistant-environment-default';
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
 import { authorizeAssistantWorkspace } from '@/lib/ai/core/assistant-workspace-access';
@@ -862,9 +863,12 @@ async function resolveWorkerPlacement(input: {
     const resolved = await resolveCallerSessionForWorker(callerConversationId, actor);
     if (!resolved.ok) {
       if (resolved.reason === 'assistant_default_unavailable') {
+        const reachableEnvironments = await listSwitchableEnvironments(actor, { conversationId: callerConversationId }).catch(() => []);
         return {
-          ok: false, reason: ASSISTANT_DEFAULT_UNAVAILABLE, detail: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE,
+          ok: false, reason: ASSISTANT_DEFAULT_UNAVAILABLE,
+          detail: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE + (reachableEnvironments.length > 0 ? SWITCH_ENVIRONMENT_HINT : ''),
           recovery: { kind: 'conversation', conversationId: callerConversationId },
+          reachableEnvironments,
         };
       }
       if (resolved.reason === 'session_limit_reached') {

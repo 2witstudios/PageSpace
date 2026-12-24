@@ -1,6 +1,6 @@
 import { getDriveEnvStore } from '@/lib/drive-envs/drive-envs-runtime';
 import { ASSISTANT_DEFAULT_UNAVAILABLE, ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE } from '@pagespace/lib/drive-envs/env-contract';
-import { readAssistantEnvironmentDefault, resolveEligibleAssistantDefault } from '@/lib/drive-envs/assistant-environment-default';
+import { SWITCH_ENVIRONMENT_HINT, listSwitchableEnvironments, readAssistantEnvironmentDefault, resolveEligibleAssistantDefault } from '@/lib/drive-envs/assistant-environment-default';
 /**
  * Production wiring for the agent code-execution tools.
  *
@@ -806,7 +806,27 @@ function ownSandboxLabel(ctx: { sessionEnvironment?: SessionEnvironment }): stri
   return ctx.sessionEnvironment ? sessionEnvironmentLabel(ctx.sessionEnvironment) : OWN_SANDBOX_LABEL;
 }
 
-export const productionResolveEnvironmentTarget: ResolveEnvironmentTarget = async ({ ctx, actor, environmentId }) => {
+/**
+ * When the conversation's OWN environment cannot be used, the refusal lists the
+ * ones it could be moved to, so the assistant can propose one instead of
+ * stalling. An explicit id that is refused gets no list: which of the reasons
+ * applied is not said, and `list_environments` already answers it.
+ */
+export const productionResolveEnvironmentTarget: ResolveEnvironmentTarget = async (input) => {
+  const resolved = await resolveTarget(input);
+  const { ctx, actor, environmentId } = input;
+  if (resolved.ok || actor.userId !== ctx.userId || environmentId !== ctx.conversationId ||
+    !conversationMayReachPersistentEnvironments(ctx.conversationKind ?? 'page')) return resolved;
+  // Best effort: a failed listing must not replace the refusal it decorates.
+  const reachableEnvironments = await listSwitchableEnvironments(actor, ctx).catch(() => []);
+  return {
+    ...resolved,
+    ...(reachableEnvironments.length > 0 && { error: resolved.error + SWITCH_ENVIRONMENT_HINT }),
+    reachableEnvironments,
+  };
+};
+
+const resolveTarget: ResolveEnvironmentTarget = async ({ ctx, actor, environmentId }) => {
   if (actor.userId !== ctx.userId) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
   const assistant = conversationMayReachPersistentEnvironments(ctx.conversationKind ?? 'page');
   const own = environmentId === ctx.conversationId;
@@ -877,6 +897,7 @@ export async function resolveOwnSandboxContext(
       reason: resolved.reason,
       recovery: { kind: 'conversation', conversationId: ctx.conversationId },
     }),
+    ...(resolved.reachableEnvironments && { reachableEnvironments: resolved.reachableEnvironments }),
   };
   const { driveId, ownerId, tenantId, tier, homeEnvId } = resolved.payer;
   return { ...ctx, driveId, ownerId, tenantId, tier, homeEnvId, environment: resolved.target };
