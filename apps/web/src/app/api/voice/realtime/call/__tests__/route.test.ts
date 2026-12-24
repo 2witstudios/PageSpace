@@ -45,9 +45,16 @@ vi.mock('@pagespace/lib/auth/broadcast-auth', () => ({
 }));
 vi.mock('@/lib/ai/realtime/call-handshake', () => ({ runCallHandshake: mockRunCallHandshake }));
 vi.mock('@/lib/ai/realtime/binding-loader', () => ({ loadVoiceBinding: mockLoadVoiceBinding }));
+const { mockCallAccess, mockBindingDeps } = vi.hoisted(() => ({ mockCallAccess: vi.fn(), mockBindingDeps: vi.fn() }));
 // A FACTORY, not a value: the binding deps take the caller's auth principal,
 // because the active-plan lookup behind them needs a principal-aware page check.
-vi.mock('@/lib/ai/realtime/voice-runtime-deps', () => ({ voiceBindingDeps: () => ({}), voiceSpendDeps: () => ({}) }));
+vi.mock('@/lib/ai/realtime/voice-runtime-deps', () => ({ voiceAccessDeps: () => ({}), voiceBindingDeps: mockBindingDeps, voiceSpendDeps: () => ({}) }));
+const { mockCreateConversation } = vi.hoisted(() => ({ mockCreateConversation: vi.fn() }));
+vi.mock('@/lib/repositories/conversation-repository', () => ({ conversationRepository: { createConversation: mockCreateConversation } }));
+vi.mock('@/lib/ai/realtime/voice-access', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/realtime/voice-access')>()),
+  voiceCallAccess: mockCallAccess,
+}));
 const { mockResolveVoiceSpend } = vi.hoisted(() => ({ mockResolveVoiceSpend: vi.fn() }));
 vi.mock('@/lib/ai/realtime/voice-spend', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/ai/realtime/voice-spend')>()),
@@ -88,6 +95,8 @@ describe('POST /api/voice/realtime/call', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockResolveVoiceSpend.mockResolvedValue({ kind: 'personal' });
+    mockCallAccess.mockResolvedValue({ ok: true, agentPageId: null });
+    mockBindingDeps.mockReturnValue({});
     mockOrgModelRefusal.mockResolvedValue(null);
     mockMemberDrivesReadable.mockResolvedValue({ driveIds: [], allReadable: true });
     vi.unstubAllEnvs();
@@ -121,6 +130,20 @@ describe('POST /api/voice/realtime/call', () => {
     expect(res.status).toBe(401);
     expect(mockRunCallHandshake).not.toHaveBeenCalled();
     expect(mockGetManagedKey).not.toHaveBeenCalled();
+  });
+
+  it('given a chat with an agent that has no row yet, should create it for that agent before binding, and not when the plan refuses the call', async () => {
+    mockCallAccess.mockResolvedValue({ ok: true, agentPageId: 'agent1', isNewChat: true });
+    mockLoadVoiceBinding.mockImplementation(async () => {
+      expect(mockCreateConversation).toHaveBeenCalledWith('fresh', 'u1', 'agent1');
+      return { seed: [], instructions: 'Hi.', tools: TOOLS, assistant: { agentPageId: 'agent1', agentTitle: 'A', enabledTools: [] } };
+    });
+    expect((await POST(callRequest({ sdp: 'v=0 offer', conversationId: 'fresh', agentPageId: 'agent1' }))).status).toBe(200);
+
+    mockCreateConversation.mockClear();
+    mockGetUserSettings.mockResolvedValue({ subscriptionTier: 'free' });
+    expect((await POST(callRequest({ sdp: 'v=0 offer', conversationId: 'fresh', agentPageId: 'agent1' }))).status).toBe(403);
+    expect(mockCreateConversation).not.toHaveBeenCalled();
   });
 
   it('given a free-tier user while billing is enabled, should 403 with the upgrade message', async () => {
@@ -365,6 +388,21 @@ describe('POST /api/voice/realtime/call', () => {
       agentTitle: 'Release Notes Bot',
       enabledTools: ['read_page'],
     };
+
+    it('should not start, or ask the provider, when the chat’s agent could not be loaded', async () => {
+      mockCallAccess.mockResolvedValue({ ok: true, agentPageId: 'agent1' });
+      const res = await POST(callRequest({ sdp: 'v=0 offer', conversationId: 'conv1' }));
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ code: 'voice_agent_unavailable' });
+      expect(mockRunCallHandshake).not.toHaveBeenCalled();
+    });
+
+    it('should read the composer’s switches as a typed message’s are, and none sent as all off', async () => {
+      await POST(callRequest({ sdp: 'v=0 offer', isReadOnly: true, webSearchEnabled: 'yes' }));
+      expect(mockBindingDeps).toHaveBeenLastCalledWith(expect.anything(), { readOnly: true, webSearch: false, imageGen: false });
+      await POST(callRequest({ sdp: 'v=0 offer', webSearchEnabled: true, imageGenEnabled: true }));
+      expect(mockBindingDeps).toHaveBeenLastCalledWith(expect.anything(), { readOnly: false, webSearch: true, imageGen: true });
+    });
 
     it("should advertise the binding's own tools rather than building a second set", async () => {
       // The tools and the instructions come from ONE exposure, computed where

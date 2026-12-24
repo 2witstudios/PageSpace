@@ -45,7 +45,10 @@ import { createId } from '@paralleldrive/cuid2';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { ensureGlobalSandboxSession } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
-import { BROWSER_TOOL_NAME_SET } from '@/lib/ai/core/tool-filtering';
+import type { AuthResult } from '@/lib/auth';
+import { conversationRepository } from '@/lib/repositories/conversation-repository';
+import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
+import { BROWSER_TOOL_NAME_SET, SANDBOX_COMPUTE_TOOL_NAMES } from '@/lib/ai/core/tool-filtering';
 import { buildSessionToolsDeps } from '@/lib/ai/tools/session-tools-runtime';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -183,7 +186,7 @@ describe('describeAgentToolSurface against a real agent row (issue #2460)', () =
     // the header describes, arriving by a different door.
     const dispatchDeps = async (assistant: { agentPageId: string; enabledTools: string[] }) => {
       const { voiceToolDispatchDeps } = await import('@/lib/ai/realtime/voice-runtime-deps');
-      return voiceToolDispatchDeps(assistant);
+      return voiceToolDispatchDeps(assistant, 'someone');
     };
 
     /**
@@ -246,6 +249,48 @@ describe('describeAgentToolSurface against a real agent row (issue #2460)', () =
       });
 
       expect(await searchable(deps.tools, 'select:spawn_shell')).toEqual([]);
+    });
+  });
+
+  describe('a call with the person’s own Imago, and compute', () => {
+    const imagoCall = async (subscriptionTier: 'free' | 'pro') => {
+      const owner = await factories.createUser({ subscriptionTier });
+      const home = await factories.createDrive(owner.id, { kind: 'HOME', name: 'Home', slug: 'home' });
+      const agentPageId = (await provisionImagoAgents(owner.id)).agents.imago;
+      const conversationId = createId();
+      await conversationRepository.createConversation(conversationId, owner.id, agentPageId);
+      const { voiceBindingDeps } = await import('@/lib/ai/realtime/voice-runtime-deps');
+      const auth = { userId: owner.id, role: 'user', tokenType: 'session', sessionId: 's1', authentication: null } as unknown as AuthResult;
+      const binding = voiceBindingDeps(auth, { readOnly: false, webSearch: false, imageGen: false });
+      const agent = await binding.loadAgentPage(agentPageId);
+      return { owner, home, agentPageId, conversationId, names: await binding.agentToolNames(agent!, conversationId) };
+    };
+
+    it('should offer the sandbox only where the plan includes it', async () => {
+      if (!dbAvailable) return;
+      vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'false');
+      expect((await imagoCall('pro')).names).toEqual(expect.arrayContaining(['read_page', 'bash', 'spawn_shell']));
+      const { names } = await imagoCall('free');
+      expect(names).toContain('read_page');
+      expect(names.filter((name) => SANDBOX_COMPUTE_TOOL_NAMES.has(name))).toEqual([]);
+    });
+
+    it('should run it on the plan and wallet a typed message uses', async () => {
+      if (!dbAvailable) return;
+      const { owner, home, agentPageId, conversationId } = await imagoCall('pro');
+      const [{ buildVoiceToolContext }, { resolveSandboxActorContext }] = await Promise.all([import('@/lib/ai/realtime/tool-dispatch'), import('../sandbox-tools-runtime')]);
+      const typed = { userId: owner.id, accessActor: credentialActor(owner.id, null), conversationId, chatSource: { type: 'page' as const, agentPageId, agentTitle: 'Imago' }, isOwnerImagoTurn: true };
+      const inCall = buildVoiceToolContext({
+        name: 'bash', argumentsJson: '{}', callId: 'c1', userId: owner.id, conversationId, assistant: { agentPageId, agentTitle: 'Imago', enabledTools: ['bash'] },
+      }, 'gpt-realtime-2.1');
+      const payer = async (context: Parameters<typeof resolveSandboxActorContext>[0]) => {
+        const resolved = await resolveSandboxActorContext(context);
+        if ('error' in resolved) throw new Error(resolved.error);
+        const { tenantId, ownerId, driveId, tier, hasSession, conversationKind } = resolved;
+        return { tenantId, ownerId, driveId, tier, hasSession, conversationKind };
+      };
+      expect(await payer(inCall)).toEqual(await payer(typed));
+      expect(await payer(inCall)).toMatchObject({ ownerId: owner.id, driveId: home.id, tier: 'pro' });
     });
   });
 

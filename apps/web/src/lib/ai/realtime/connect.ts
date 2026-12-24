@@ -109,6 +109,8 @@ export type VoiceConnectDeps = {
   /** Where the user is standing, for the tools. A default, never an authorization. */
   readonly locationContext?: VoiceLocationContext;
   readonly timezone?: string;
+  /** The composer's switches: a call to an agent has the tools a message typed now would have. */
+  readonly toolSwitches?: { readonly isReadOnly: boolean; readonly webSearchEnabled: boolean; readonly imageGenEnabled: boolean };
   /**
    * An already-granted microphone to reuse. Its tracks are CLONED, never
    * adopted: a chained call must keep working after the call it replaced stops
@@ -378,6 +380,7 @@ export const connectVoiceCall = async (
         // Names the page of a fresh page-agent thread (no row until its first message),
         // so the server can resolve the drive the call spends in (SPEND-1).
         ...(deps.target.agentPageId === undefined ? {} : { agentPageId: deps.target.agentPageId }),
+        ...deps.toolSwitches,
         ...(deps.timezone === undefined ? {} : { timezone: deps.timezone }),
         ...(deps.locationContext === undefined
           ? {}

@@ -22,7 +22,7 @@ const conversation = (over: Record<string, unknown> = {}) => ({
   userId: 'u1',
   isShared: false,
   type: 'global',
-  contextId: null,
+  contextId: null, agentPageId: null,
   isActive: true,
   ...over,
 });

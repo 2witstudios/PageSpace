@@ -7,6 +7,7 @@ const row = (over: Partial<SeedConversation> = {}): SeedConversation => ({
   isShared: false,
   type: 'page',
   contextId: 'agent1',
+  agentPageId: null,
   isActive: true,
   ...over,
 });

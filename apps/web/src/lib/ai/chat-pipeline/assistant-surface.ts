@@ -110,7 +110,6 @@ export interface AssistantToolSelection {
   userCommandCatalog: UserCommandCatalog;
 }
 
-/** The Global Assistant's tools for a caller and their toggles. */
 /**
  * The drive whose saved tools a Global Assistant / Imago turn may load: none outside a scoped
  * token's drives. On the person's own
@@ -129,7 +128,11 @@ async function savedToolDriveFor(
   return (await drivePolicyOrgId(driveId)) === null ? driveId : null;
 }
 
-export async function selectAssistantTools(input: AssistantToolSelectionInput): Promise<AssistantToolSelection> {
+type AssistantRegistryInput = Pick<AssistantToolSelectionInput,
+  'actor' | 'readOnly' | 'webSearch' | 'imageGen' | 'isAdmin' | 'sandboxTierEligible' | 'driveScoped' | 'imagoPageId' | 'allowedDriveIds' | 'presentationHost'>;
+
+/** PageSpace's own tools for the Global Assistant or the owner's Imago, before anyone's saved tools join them: for a turn and a call. */
+export async function filterAssistantTools(input: AssistantRegistryInput): Promise<ToolSet> {
   // The COMPUTE tools (bash/files, git+gh, PTY shells — not the free
   // chat-session family) are stripped for a tier-ineligible payer BEFORE
   // anything reads this set — including integration resolution, whose
@@ -149,16 +152,20 @@ export async function selectAssistantTools(input: AssistantToolSelectionInput): 
     ),
     shouldExposeImageGen({ imageGenEnabled: input.imageGen, isAdmin: input.isAdmin, hasToolDef: true }),
   ) as ToolSet;
-  const withLogins = 'browser_login' in filtered ? (filterToolsForLoginAccounts(filtered, await hasUsableLoginAccount({
+  return 'browser_login' in filtered ? (filterToolsForLoginAccounts(filtered, await hasUsableLoginAccount({
     actor: input.actor,
     owner: input.imagoPageId ? { kind: 'imago', agentPageId: input.imagoPageId } : { kind: 'user' },
     ...(input.allowedDriveIds && { allowedDriveIds: input.allowedDriveIds }),
   })) as ToolSet) : filtered;
+}
+
+/** The Global Assistant's tools for a caller and their toggles. */
+export async function selectAssistantTools(input: AssistantToolSelectionInput): Promise<AssistantToolSelection> {
   // The user's saved callable tools (tool__<name>) and those of the drive in
   // view, only where bash can already run: they execute through these same
   // writeFile/bash tools, so every gate above still decides.
   const allTools = await addCallableToolsForTurn({
-    tools: withLogins,
+    tools: await filterAssistantTools(input),
     allowlist: null,
     actor: input.actor,
     driveId: await savedToolDriveFor(input.commandDriveId, input.modelKeySource, input.allowedDriveIds),

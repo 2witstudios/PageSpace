@@ -32,6 +32,8 @@
  * be reachable by any co-member from any page they can see.
  */
 
+import { conversationPageId } from '@pagespace/lib/billing/conversation-session';
+
 export interface PageConversationFacts {
   userId: string;
   type: string;
@@ -65,11 +67,7 @@ export function authorizePageConversation(
   const ownsIt = conversation.userId === userId;
   const isSharedConversation = conversation.isShared === true;
   const belongsToThisPage =
-    conversation.type === 'page'
-      ? conversation.contextId === pageId || (conversation.contextId === null && ownsIt)
-      : conversation.type === 'client'
-        ? conversation.agentPageId === pageId
-        : false;
+    conversationPageId(conversation) === pageId || (conversation.type === 'page' && conversation.contextId === null && ownsIt);
 
   const detail = { ownsIt, isSharedConversation, belongsToThisPage, conversationType: conversation.type };
 

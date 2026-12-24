@@ -704,6 +704,48 @@ describe('startVoiceCallRuntime — transcripts', () => {
     expect(bridge.requests[0]).toMatchObject({ kind: 'transcript', role: 'assistant' });
   });
 
+  it('given a call that ends mid-sentence, should save what was said so far, once, marked as cut off', async () => {
+    const session = fakeSession();
+    const bridge = fakeBridge(() => ({ ok: true, kind: 'transcript', saved: true, messageId: 'm1', rev: 2 }));
+    const runtime = startVoiceCallRuntime({ session, bridge: bridge.client, meter: fakeMeter(), secret: 'ek_1', seed: [], hangUp: async () => true });
+    const assistant = (kind: 'delta' | 'done', item_id: string, text: string) =>
+      session.emit({ type: `response.output_audio_transcript.${kind}`, item_id, [kind === 'delta' ? 'delta' : 'transcript']: text });
+
+    assistant('delta', 'a', 'Hello.');
+    assistant('done', 'a', 'Hello.');
+    session.emit({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'u', delta: 'And the pl' });
+    assistant('delta', 'b', 'First ');
+    assistant('delta', 'b', 'we');
+    await Promise.all([runtime.stop('call_ended'), runtime.stop('duration_cap')]);
+    expect(session.unsubscribed()).toBe(true);
+
+    expect(bridge.ofKind('transcript').map((sent) => sent.kind === 'transcript' && [sent.role, sent.text, sent.cutOff])).toEqual([
+      ['assistant', 'Hello.', undefined], ['user', 'And the pl', true], ['assistant', 'First we', true],
+    ]);
+  });
+
+  it('given a turn still being saved as the call ends, should save the next one after it, and stop once both are', async () => {
+    const session = fakeSession();
+    const sent: string[] = [];
+    let answer = () => {};
+    const send = vi.fn(async (request: { kind: string; text?: string }) => {
+      sent.push(request.text ?? request.kind);
+      if (request.text === 'What next?') await new Promise<void>((resolve) => { answer = resolve; });
+      return { ok: true, kind: 'transcript', saved: true, messageId: 'm1', rev: 2 };
+    });
+    const runtime = startVoiceCallRuntime({ session, bridge: { send } as unknown as ReturnType<typeof fakeBridge>['client'], meter: fakeMeter(), secret: 'ek_1', seed: [], hangUp: async () => true });
+
+    session.emit({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'u', transcript: 'What next?' });
+    session.emit({ type: 'response.output_audio_transcript.delta', item_id: 'a', delta: 'First' });
+    let stopped = false;
+    const stopping = runtime.stop('call_ended').then(() => { stopped = true; });
+    await flush();
+    expect([sent, stopped]).toEqual([['What next?'], false]);
+    answer();
+    await stopping;
+    expect(sent).toEqual(['What next?', 'First']);
+  });
+
   it('given an UNBOUND call, should skip persistence without failing the call', async () => {
     // Binding state must never gate a call: it still runs tools and still meters.
     const session = fakeSession({ conversationId: undefined });

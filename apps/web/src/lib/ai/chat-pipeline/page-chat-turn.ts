@@ -1,5 +1,4 @@
 import { resolvePresentationHost } from './presentation-host';
-import { filterToolsForPresentation } from '../core/presentation-policy';
 /**
  * The PAGE-AGENT chat turn — one of the two strategies behind the single
  * chat pipeline (`handle-chat-turn.ts`).
@@ -17,7 +16,6 @@ import { filterToolsForPresentation } from '../core/presentation-policy';
  * strategy, is enumerated in `handle-chat-turn.ts`'s divergence table.
  */
 
-import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
 import { isAgentAccount } from '@pagespace/lib/auth/agent/display-name';
 import { NextResponse } from 'next/server';
 import {
@@ -32,6 +30,7 @@ import {
 import { resolveProviderModel } from '@/lib/ai/core/ai-providers-config';
 import { readAgentDispatchDepth } from '@/lib/ai/core/agent-dispatch-depth';
 import { authorizePageConversation } from '@/lib/ai/core/authorize-page-conversation';
+import { PAGE_CHAT_REFUSALS, pageChatRefusal } from '@/lib/ai/core/page-chat-access';
 import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
@@ -64,7 +63,7 @@ import { findStandingReply, standingReplyResponse, startChatGeneration } from '.
 import { takeOverConversationStreams } from '@/lib/ai/core/stream-takeover';
 import { startGenerationExclusive } from '@/lib/ai/core/start-generation-exclusive';
 import { resolveMessageId } from '@/lib/ai/streams/resolveMessageId';
-import { isMCPAuthResult, isServiceAuthResult, authSessionIdOf, checkMCPPageScope, getAllowedDriveIds, isDriveScopedPrincipal, canPrincipalViewPage, canPrincipalEditPage, type AuthResult } from '@/lib/auth';
+import { isMCPAuthResult, isServiceAuthResult, authSessionIdOf, checkMCPPageScope, getAllowedDriveIds, isDriveScopedPrincipal, canPrincipalViewPage, type AuthResult } from '@/lib/auth';
 import { actorFromAuth } from '../../auth/request-actor';
 
 /**
@@ -111,17 +110,8 @@ import {
 } from '@/lib/ai/core/imago-agent-context';
 import { buildAssistantContext, selectAssistantTools, type AssistantContext } from '@/lib/ai/chat-pipeline/assistant-surface';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
-import {
-  filterToolsForReadOnly,
-  filterToolsForMcpScope,
-  filterToolsForAgentAllowlist,
-  filterToolsForSandboxEnablement,
-  filterToolsForSandboxTier,
-  filterToolsForAgentAccounts,
-  filterToolsForLoginAccounts,
-} from '@/lib/ai/core/tool-filtering';
 import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
-import { shouldExposeImageGen } from '@/lib/ai/core/image-gen-access';
+import { selectPageAgentTools } from '@/lib/ai/core/page-agent-tools';
 import { DEFAULT_IMAGE_MODEL } from '@/lib/ai/core/model-capabilities';
 import { getPageTreeContext } from '@/lib/ai/core/page-tree-context';
 import { getModelCapabilities } from '@/lib/ai/core/model-capabilities';
@@ -538,37 +528,11 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       userId: maskedUserId,
       chatId: maskedChatId,
     });
-    const canView = await canPrincipalViewPage(authResult, chatId);
-    turnTimer.mark('view_permission_checked');
-    permissionLogger.debug('Page AI view permission evaluated', {
-      userId: maskedUserId,
-      chatId: maskedChatId,
-      allowed: canView,
-    });
-    if (!canView) {
-      loggers.ai.warn('AI Chat API: User lacks view permission', { userId: maskedUserId, chatId: maskedChatId });
-      permissionLogger.warn('Page AI view permission denied', {
-        userId: maskedUserId,
-        chatId: maskedChatId,
-      });
-      auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat', resourceId: chatId, details: { reason: 'no_view_permission', method: 'POST' }, riskScore: 0.5 });
-      return NextResponse.json({ error: 'You do not have permission to view this AI chat' }, { status: 403 });
-    }
-
-    const canEdit = await canPrincipalEditPage(authResult, chatId);
-    permissionLogger.debug('Page AI edit permission evaluated', {
-      userId: maskedUserId,
-      chatId: maskedChatId,
-      allowed: canEdit,
-    });
-    if (!canEdit) {
-      loggers.ai.warn('AI Chat API: User lacks edit permission', { userId: maskedUserId, chatId: maskedChatId });
-      permissionLogger.warn('Page AI edit permission denied', {
-        userId: maskedUserId,
-        chatId: maskedChatId,
-      });
-      auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat', resourceId: chatId, details: { reason: 'no_edit_permission', method: 'POST' }, riskScore: 0.5 });
-      return NextResponse.json({ error: 'You do not have permission to send messages in this AI chat' }, { status: 403 });
+    const chatRefusal = await pageChatRefusal(authResult, chatId, () => turnTimer.mark('view_permission_checked'));
+    if (chatRefusal) {
+      permissionLogger.warn('Page AI permission denied', { userId: maskedUserId, chatId: maskedChatId, reason: chatRefusal });
+      auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat', resourceId: chatId, details: { reason: chatRefusal, method: 'POST' }, riskScore: 0.5 });
+      return NextResponse.json({ error: PAGE_CHAT_REFUSALS[chatRefusal] }, { status: 403 });
     }
 
     permissionLogger.info('Page AI permissions granted', {
@@ -1469,104 +1433,26 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       toolDiscoveryPrompt = '';
       imagoNonCoreToolNames = selection.nonCoreToolNames;
     } else {
-      // Step 1: Apply isReadOnly filter, and hide account-level-only tools
-      // (e.g. create_drive) from drive-scoped MCP tokens' tool list. The session
-      // + shell families ride `pageSpaceTools` itself (registered behind the
-      // CODE_EXECUTION kill-switch alongside bash/git — see buildPageSpaceTools),
-      // so no per-request registration happens here anymore: a conversation IS a
-      // session, there is no binding to compose by.
-      const baseTools = filterToolsForReadOnly(
-        // Drive-scoped in the general sense, not "is an MCP result": a dispatched
-        // worker runs under service auth carrying an inherited ceiling and must
-        // get the same narrowed tool set the token that spawned it would.
-        filterToolsForMcpScope(filterToolsForPresentation(pageSpaceTools, presentationHost), isDriveScopedPrincipal(authResult)),
-        readOnlyMode
-      );
-
-      // Step 2: Extract web_search + generate_image so they can be handled as
-      // runtime-toggle overrides independently of the per-agent allowlist.
-      const {
-        web_search: webSearchToolDef,
-        generate_image: imageGenToolDef,
-        ...baseToolsWithoutOverrides
-      } = baseTools as Record<string, ToolSet[string]>;
-
-      // Step 3: Apply per-agent PageSpace tool allowlist.
-      // null/undefined = unconfigured page — no restriction (backwards compat).
-      // []            = zero tools selected — block all PageSpace tools.
-      // ['tool1', …]  = only those tools.
-      filteredTools = filterToolsForAgentAccounts(
-        filterToolsForAgentAllowlist(baseToolsWithoutOverrides, agentEnabledTools),
-      ) as ToolSet;
-
-      // Step 3b: the per-agent sandbox switch AND the payer's tier eligibility.
-      // An agent with sandboxEnabled off never sees the sandbox families
-      // (bash/files, git+gh, sessions/shells) — independent of the allowlist,
-      // which cannot re-grant them. A free-tier payer doesn't either: showing
-      // tools that would hard-fail with tier_ineligible the moment they're
-      // called is a UX bug, not a security concern (the env kill-switch and
-      // per-call canRunCode remain the real security boundaries underneath;
-      // this is agent configuration + UX, not authz). Short-circuited on
-      // sandboxEnabled first — most agents never touch the sandbox at all, so
-      // this skips the payer-tier DB round trip for the common case.
+      // Steps 1-4: the agent's tools, by the ONE selection a voice call to it runs too. The session + shell families
+      // ride `pageSpaceTools` itself (registered behind the CODE_EXECUTION kill-switch alongside bash/git), and a
+      // dispatched worker's inherited drive ceiling narrows them exactly as the token that spawned it would.
+      // spawn_session/send_session stay for every credential: dispatch signs its own hop (`session-tools-runtime.ts`)
+      // and `mcpAllowedDriveIds` below carries the ceiling.
       sandboxEnabled = Boolean(page.sandboxEnabled);
-      // Bound-session first (review #2326): a page conversation hosted in a
-      // driveless Global session is paid for by the SESSION's owner, not the
-      // agent's drive owner — gate exposure on the payer provisioning will use.
-      // An UNBOUND page conversation is not eligible at all (codex round 14):
-      // the acquire path never lazily mints page conversations a session.
-      const sandboxTierEligible = sandboxEnabled
-        ? await resolveSandboxToolEligibilityForConversation(conversationId, 'page', turnActor)
-        : false;
-      turnTimer.mark('sandbox_eligibility');
-      filteredTools = filterToolsForSandboxEnablement(filteredTools, sandboxEnabled) as ToolSet;
-      // The tier gate strips only the COMPUTE tools — a free payer keeps the
-      // chat-only session family (sessions/chat are free on every plan).
-      filteredTools = filterToolsForSandboxTier(filteredTools, sandboxTierEligible) as ToolSet;
-      // browser_login only for an agent that has a website login this person can use (slice 4).
-      if ('browser_login' in filteredTools) {
-        const loginAvailable = await hasUsableLoginAccount({ actor: turnActor, owner: { kind: 'agent_page', agentPageId: page.id } });
-        filteredTools = filterToolsForLoginAccounts(filteredTools, loginAvailable) as ToolSet;
-      }
-      // Step 3c: the caller's saved callable tools (tool__<name>). Added only
-      // where bash can already run — they execute through this turn's own
-      // writeFile/bash, so every sandbox gate above still decides — and a
-      // configured allowlist must name them, as execute_tool will demand.
-      filteredTools = await addCallableToolsForTurn({
-        tools: filteredTools,
-        allowlist: agentEnabledTools,
+      filteredTools = await selectPageAgentTools({
+        registry: pageSpaceTools,
+        agent: { pageId: page.id, enabledTools: agentEnabledTools, sandboxEnabled },
+        switches: { readOnly: readOnlyMode, webSearch: webSearchMode, imageGen: imageGenEnabled === true },
+        conversationId,
         actor: turnActor,
-        driveId: page.driveId ?? null,
+        isAdmin: isAdminUser,
+        driveScoped: isDriveScopedPrincipal(authResult),
+        presentationHost,
+        // The caller's saved callable tools (tool__<name>), only where bash can already run; a configured allowlist
+        // must name them, as execute_tool will demand.
+        addSavedTools: (tools) => addCallableToolsForTurn({ tools, allowlist: agentEnabledTools, actor: turnActor, driveId: page.driveId ?? null }),
+        onStep: (step) => turnTimer.mark(step),
       });
-      turnTimer.mark('callable_tools_loaded');
-      // spawn_session/send_session used to be stripped for MCP-authenticated
-      // requests, because dispatch worked by forwarding the caller's browser
-      // session cookie and an MCP request has none — so advertising them could
-      // only ever produce a refusal (codex round 9). Dispatch signs its own hop
-      // now (`session-tools-runtime.ts`), so a credential the caller does not have
-      // is no longer a precondition, and an SDK/CLI/MCP turn can drive a worker
-      // like any other. The ceiling that DID matter rides the dispatch instead:
-      // `mcpAllowedDriveIds` below flows into the signed payload and back out as
-      // service auth's `allowedDriveIds`.
-
-      // Step 4: webSearchEnabled is a runtime input toggle that overrides the allowlist.
-      // If the user toggled web search on in the composer, they get web_search regardless of enabledTools.
-      if (webSearchMode && webSearchToolDef) {
-        filteredTools = { ...filteredTools, web_search: webSearchToolDef };
-      }
-
-      // Step 4b: image generation is an ADMIN-ONLY runtime toggle (same override pattern as
-      // web_search). Only exposed when the composer toggle is on AND the user is an app admin.
-      if (
-        shouldExposeImageGen({
-          imageGenEnabled: imageGenEnabled === true,
-          isAdmin: isAdminUser,
-          hasToolDef: !!imageGenToolDef,
-        }) &&
-        imageGenToolDef
-      ) {
-        filteredTools = { ...filteredTools, generate_image: imageGenToolDef };
-      }
 
       // Step 5: Tool exposure mode. 'upfront' (default) sends every allowed tool
       // schema directly. 'search' mirrors the Global Assistant — only core tools go

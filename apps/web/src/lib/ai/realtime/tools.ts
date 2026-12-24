@@ -88,12 +88,13 @@ export function toRealtimeTool(name: string, tool: Tool): RealtimeTool {
 }
 
 /**
- * A voice call has no composer toggles, so nothing is rescued from deferral.
+ * In a voice call nothing is rescued from deferral.
  *
  * The always-upfront set exists to keep `web_search` / `generate_image` directly
  * callable on the text routes, where they are added independently of an agent's
- * saved allowlist and would then fail execute_tool's re-check. Nothing adds
- * them to a call, so they defer like any other non-core tool.
+ * saved allowlist and would then fail execute_tool's re-check. A call's
+ * allowlist already holds the ones the person's switches give it, so they defer
+ * like any other non-core tool.
  */
 const NO_COMPOSER_OVERRIDES: ReadonlySet<string> = new Set();
 

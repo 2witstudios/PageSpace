@@ -281,6 +281,8 @@ export type RealtimeToolDispatchDeps = {
   readonly tools: ToolSet;
   /** A bound agent's skill access, for load_skill. Absent = the Global Assistant (full). */
   readonly skillAccess?: ToolExecutionContext['skillAccess'];
+  /** The call is with the caller's own Imago: its accounts and skills are the ones it has in typing. */
+  readonly isOwnerImago?: boolean;
   readonly logger: {
     readonly warn: (message: string, meta?: Record<string, unknown>) => void;
     readonly error: (message: string, error: Error, meta?: Record<string, unknown>) => void;
@@ -437,6 +439,7 @@ export const dispatchRealtimeToolCall = async (
   const context: ToolExecutionContext = {
     ...buildVoiceToolContext(request, model),
     ...(deps.skillAccess ? { skillAccess: deps.skillAccess } : {}),
+    ...(deps.isOwnerImago ? { isOwnerImagoTurn: true } : {}),
   };
 
   try {

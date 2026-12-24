@@ -346,6 +346,8 @@ export const voiceTranscriptSchema = z.object({
   conversationId: z.string().min(1),
   role: z.enum(['user', 'assistant']),
   text: z.string().min(1),
+  /** The call ended in the middle of it: kept as far as it got, and marked as a stopped reply is. */
+  cutOff: z.boolean().optional(),
 });
 
 /**

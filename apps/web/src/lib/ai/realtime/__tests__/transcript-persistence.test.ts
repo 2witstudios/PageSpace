@@ -16,6 +16,7 @@ const conversation = (over: Partial<TranscriptConversation> = {}): TranscriptCon
   isShared: false,
   type: 'global',
   contextId: null,
+  agentPageId: null,
   isActive: true,
   ...over,
 });
@@ -186,7 +187,21 @@ describe('persistVoiceTranscript — refusals', () => {
     expect(saveGlobalMessage).not.toHaveBeenCalled();
   });
 
-  it('given a drive or client thread, should refuse rather than invent a binding', async () => {
+  it('given a thread created through the API, should save the words on its agent as a page chat does', async () => {
+    for (const role of ['user', 'assistant'] as const) {
+      const { deps: d, savePageMessage } = deps({
+        loadConversation: vi.fn(async () => conversation({ type: 'client', contextId: 'drive1', agentPageId: 'agent1' })),
+      });
+
+      expect((await persistVoiceTranscript(d, request({ role }))).saved).toBe(true);
+
+      expect(savePageMessage).toHaveBeenCalledWith(expect.objectContaining({
+        pageId: 'agent1', userId: role === 'user' ? 'u1' : null, sourceAgentId: role === 'assistant' ? 'agent1' : null,
+      }));
+    }
+  });
+
+  it('given a drive thread, or an API thread with no agent, should refuse rather than invent a binding', async () => {
     for (const type of ['drive', 'client']) {
       const { deps: d, saveGlobalMessage, savePageMessage } = deps({
         loadConversation: vi.fn(async () => conversation({ type })),
