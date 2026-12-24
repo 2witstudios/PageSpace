@@ -3,6 +3,7 @@
 import { useCallback } from 'react';
 import { usePathname, useRouter } from '@/imago/routing/navigation';
 import { withAllDrives } from '../drives/section-scope';
+import { dispatch, transactions } from '../../store/transactions';
 import { stageFor, toolViewSegment, type DriveTool } from '../stage/stage';
 
 /** The tools whose screen is an address of its own; the Console opens a session by its query instead (consoleStage). */
@@ -20,7 +21,8 @@ export type ToolScreen = {
   readonly onScreen: boolean;
   /**
    * Opens the screen with this query: from the pane alone it pushes the screen (so Back
-   * returns to the pane), and on the screen it replaces the query in place.
+   * returns to the pane), and on the screen it replaces the query in place. Either way Imago
+   * folds off it where it floats. For the viewer's picks only.
    */
   readonly open: (search: string) => void;
 };
@@ -33,6 +35,7 @@ export function useToolScreen(driveId: string, tool: ScreenTool, allDrives = fal
   const onScreen = here.section === tool && here.driveId === driveId && here.object !== null;
   const open = useCallback(
     (search: string) => {
+      dispatch(transactions.foldImago, undefined);
       if (onScreen) router.replace(withAllDrives(`${pathname}${search}`, allDrives), { scroll: false });
       else router.push(withAllDrives(toolScreenHref(driveId, tool, search), allDrives), { scroll: false });
     },

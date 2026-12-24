@@ -2,6 +2,8 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '../../test-support/dom';
+import { getUiState } from '../../store/store';
+import { dispatch, transactions } from '../../store/transactions';
 import { toolScreenHref, useToolScreen } from './tool-screen';
 
 const nav = vi.hoisted(() => ({ pathname: '/d1/calendar', push: vi.fn(), replace: vi.fn() }));
@@ -54,6 +56,13 @@ describe('useToolScreen()', () => {
       actual: [button.dataset.onScreen, nav.push.mock.calls[0]?.[0], nav.replace.mock.calls.length],
       expected: ['false', '/d1/calendar/view?date=2026-10-20', 0],
     });
+  });
+
+  test('a pick folds a floating Imago', () => {
+    nav.pathname = '/d1/calendar/view';
+    dispatch(transactions.unfoldImago, undefined);
+    click(mount(<Opener />).querySelector('button')!);
+    assert({ given: 'the screen open and another query picked', should: 'fold Imago', actual: getUiState().resources.imagoFolded, expected: true });
   });
 
   test('on the screen', () => {

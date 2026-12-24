@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '../../test-support/dom';
 import { useCalendarFilterStore } from '@/imago/retained/stores/useCalendarFilterStore';
+import { getUiState } from '../../store/store';
+import { dispatch, transactions } from '../../store/transactions';
 import { CalendarPane, syncedLabel } from './calendar-pane';
 
 const googleStatus = {
@@ -82,6 +84,26 @@ describe('CalendarPane (C-Drive-Calendar)', () => {
       should: 'leave the Google row out, with no sign of the connection',
       actual: text.includes('Google'),
       expected: false,
+    });
+  });
+
+  test('a date or Event picked folds a floating Imago; a filter does not', () => {
+    const root = render();
+    const folds = (target: HTMLElement | undefined) => {
+      dispatch(transactions.unfoldImago, undefined);
+      click(target!);
+      return getUiState().resources.imagoFolded;
+    };
+    const buttons = Array.from(root.querySelectorAll('button'));
+    assert({
+      given: 'a day in the mini month, Event and the Tasks filter clicked',
+      should: 'fold Imago for the two that change the calendar’s address',
+      actual: [
+        folds(buttons.find((button) => button.textContent === '20')),
+        folds(buttons.find((button) => button.textContent === 'Event')),
+        folds(buttons.find((button) => button.textContent === 'Tasks')),
+      ],
+      expected: [true, true, false],
     });
   });
 
