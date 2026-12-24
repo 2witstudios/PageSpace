@@ -131,6 +131,23 @@ export function isCodeExecutionEnabled(): boolean {
 
 // The real authz helpers pull in the database; import them lazily so callers
 // that inject fakes (and the unit tests) never load the DB module graph.
+/** Could this Free account open a metered machine window? The credit gate's own rule, hold and reserve floor included. */
+export async function canAffordFreeMachine(userId: string): Promise<boolean> {
+  const [{ isBillingEnabled }, { readSpendableCents }, { evaluateGate }, { MACHINE_HOLD_ESTIMATE_CENTS, RESERVE_FLOOR_CENTS }] = await Promise.all([
+    import('../../deployment-mode'),
+    import('../../billing/credit-balance'),
+    import('../../billing/credit-core'),
+    import('../../billing/credit-pricing'),
+  ]);
+  if (!isBillingEnabled()) return true;
+  return evaluateGate({
+    billingEnabled: true,
+    balance: { monthlyCents: await readSpendableCents(userId, 'free'), topupCents: 0 },
+    estCostCents: MACHINE_HOLD_ESTIMATE_CENTS,
+    reserveFloorCents: RESERVE_FLOOR_CENTS,
+  }).allowed;
+}
+
 const defaultDeps: CanRunCodeDeps = {
   isOrgLapsed: async (orgId) => !(await import('../../organizations/status').then((m) => m.isOrgActive(orgId))),
   getUserDrivePermissions: (actor, driveId) =>
@@ -158,11 +175,7 @@ const defaultDeps: CanRunCodeDeps = {
     ),
   isCodeExecutionEnabled,
   isHomeEnv: (ref) => import('../drive-envs/home-env').then((m) => m.isHomeEnvOfDrive(ref)),
-  hasFreeCredits: async (userId) => {
-    const { isBillingEnabled } = await import('../../deployment-mode');
-    if (!isBillingEnabled()) return true;
-    return (await import('../../billing/credit-balance').then((m) => m.readSpendableCents(userId, 'free'))) > 0;
-  },
+  hasFreeCredits: canAffordFreeMachine,
   getDriveOrgPolicies: (driveId) =>
     import('../../organizations/policy-reader').then(async (m) => (await m.getDrivePolicies(driveId))?.policies ?? null),
 };
