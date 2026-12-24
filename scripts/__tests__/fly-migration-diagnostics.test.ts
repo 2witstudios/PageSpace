@@ -15,6 +15,7 @@ describe('migration diagnostics', () => {
         flyctl() {
           if [ "$1" = logs ]; then
             echo 'migration failed postgres://owner:unknown-secret@db/database token=secret-value'
+            echo 'Error: Gave up waiting for the migration lock "pagespace-migrations" after 600 s: secret-value'
             echo logs >> "$ORDER"
           else
             echo cleanup >> "$ORDER"
@@ -31,6 +32,8 @@ describe('migration diagnostics', () => {
       expect(events).not.toMatch(/config|unknown-secret|PASSWORD/);
       const logs = readFileSync(join(dir, 'safe/logs.txt'), 'utf8');
       expect(logs).toContain('migration failed');
+      expect(logs).toContain('Gave up waiting for the migration lock');
+      expect(result.stderr).toContain('gave up waiting for the migration lock: another migration run');
       expect(logs).not.toMatch(/postgres|owner|secret|token/);
       expect(readdirSync(join(dir, 'safe')).sort()).toEqual(['events.json', 'logs.txt']);
     } finally {

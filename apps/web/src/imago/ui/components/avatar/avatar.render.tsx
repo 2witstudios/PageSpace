@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { AvatarPhoto } from './avatar-photo';
 import type { Presence } from '../../types/presence/presence';
-import { renderIcon } from '../icon/icon.render';
+import { AgentOrb } from '../../metal/agent-orb/agent-orb';
 import { renderPresenceDot } from '../presence-dot/presence-dot.render';
 import {
   avatarClass,
@@ -15,8 +15,8 @@ export type AvatarProps = {
   readonly src?: string | undefined;
   readonly presence?: Presence;
   readonly size?: AvatarSize;
-  /** An AI agent: drawn with the agent glyph on the accent tint. */
-  readonly agent?: boolean;
+  /** An AI agent's page: drawn as its orb. */
+  readonly agentId?: string | undefined;
 };
 
 /* A stacked face is too small for two letters once its neighbour overlaps
@@ -35,12 +35,12 @@ export function renderAvatar({
   src,
   presence,
   size = 'md',
-  agent = false,
+  agentId,
 }: AvatarProps): ReactNode {
-  if (agent)
+  if (agentId !== undefined)
     return (
       <span className={avatarClass(size, 'agent')} data-agent="true">
-        {renderIcon({ name: 'bot', size: 12 })}
+        <AgentOrb agentId={agentId} size="face" />
         <span className="sr-only">{name}</span>
       </span>
     );

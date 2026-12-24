@@ -211,6 +211,7 @@ export async function POST(request: Request) {
           visibleToGlobalAssistant: page.visibleToGlobalAssistant,
           includePageTree: page.includePageTree,
           pageTreeScope: page.pageTreeScope,
+          orbColor: page.orbColor,
           // File-specific fields
           fileSize: page.fileSize,
           mimeType: page.mimeType,
@@ -553,6 +554,7 @@ async function copyChildrenRecursively(
       visibleToGlobalAssistant: child.visibleToGlobalAssistant,
       includePageTree: child.includePageTree,
       pageTreeScope: child.pageTreeScope,
+      orbColor: child.orbColor,
       // File-specific fields
       fileSize: child.fileSize,
       mimeType: child.mimeType,

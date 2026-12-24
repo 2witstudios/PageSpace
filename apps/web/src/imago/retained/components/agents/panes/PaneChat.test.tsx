@@ -4,11 +4,13 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 
+import { useThreadAgentId } from '@/imago/ui/metal/imago-thread';
+
 const resolved = vi.hoisted(() => ({
   current: { agent: null as { id: string } | null, isLoading: false, error: undefined as Error | undefined, retry: () => {} },
 }));
 vi.mock('@/components/agents/useResolvedAgent', () => ({ useResolvedAgent: () => resolved.current }));
-vi.mock('../chat/SessionChat', () => ({ default: () => <div data-chat="" /> }));
+vi.mock('../chat/SessionChat', () => ({ default: function SessionChat() { return <div data-chat={useThreadAgentId() ?? 'none'} />; } }));
 vi.mock('../chat/AssistantSessionChat', () => ({ default: () => <div data-assistant="" /> }));
 
 const { default: PaneChat } = await import('./PaneChat');
@@ -41,9 +43,9 @@ describe('PaneChat', () => {
     resolved.current = { agent: { id: 'agent-1' }, isLoading: false, error: undefined, retry: () => {} };
     assert({
       given: 'a loading agent, then a resolved one',
-      should: 'show no failure while loading, then the chat',
-      actual: [loading, pane().querySelector('[data-chat]') !== null],
-      expected: [null, true],
+      should: 'show no failure while loading, then the chat, as a thread with that agent',
+      actual: [loading, pane().querySelector<HTMLElement>('[data-chat]')?.dataset['chat']],
+      expected: [null, 'agent-1'],
     });
   });
 });

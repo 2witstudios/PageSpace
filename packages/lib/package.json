@@ -136,6 +136,11 @@
       "import": "./dist/agents/builtin-agents.js",
       "require": "./dist/agents/builtin-agents.js"
     },
+    "./agents/orb-color": {
+      "types": "./dist/agents/orb-color.d.ts",
+      "import": "./dist/agents/orb-color.js",
+      "require": "./dist/agents/orb-color.js"
+    },
     "./agents/imago-reach": {
       "types": "./dist/agents/imago-reach.d.ts",
       "import": "./dist/agents/imago-reach.js",
@@ -810,6 +815,11 @@
       "types": "./dist/memory/memory-pages.d.ts",
       "import": "./dist/memory/memory-pages.js",
       "require": "./dist/memory/memory-pages.js"
+    },
+    "./observability/operator-alert": {
+      "types": "./dist/observability/operator-alert.d.ts",
+      "import": "./dist/observability/operator-alert.js",
+      "require": "./dist/observability/operator-alert.js"
     },
     "./observability/sentry-env": {
       "types": "./dist/observability/sentry-env.d.ts",
@@ -4320,6 +4330,9 @@
       ],
       "config/env-validation": [
         "./dist/config/env-validation.d.ts"
+      ],
+      "observability/operator-alert": [
+        "./dist/observability/operator-alert.d.ts"
       ],
       "observability/sentry-env": [
         "./dist/observability/sentry-env.d.ts"

@@ -3,6 +3,7 @@
 import React, { memo } from 'react';
 import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 import { Bot, ExternalLink, MessageSquare } from 'lucide-react';
+import { AgentOrb } from '@/imago/ui/metal/agent-orb/agent-orb';
 import { cn } from '@/lib/utils';
 
 export interface AgentInfo {
@@ -79,9 +80,7 @@ export const AgentListRenderer: React.FC<AgentListRendererProps> = memo(function
             >
               <div className="flex items-center gap-3">
                 {/* Agent icon */}
-                <div className="flex items-center justify-center w-8 h-8 rounded-md bg-primary/10 shrink-0">
-                  <Bot className="h-4 w-4 text-primary" />
-                </div>
+                <AgentOrb agentId={agent.pageId} size="glyph" className="h-8 w-8 shrink-0" />
 
                 {/* Agent info */}
                 <div className="flex-1 min-w-0">

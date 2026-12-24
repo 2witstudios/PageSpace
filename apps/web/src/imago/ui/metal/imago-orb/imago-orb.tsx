@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { getMetalEngine, type OrbMode } from '../metal-engine';
 import { renderImagoOrb } from './imago-orb.render';
-import type { OrbSize, OrbSurface } from './imago-orb-class';
+import type { MetalMood } from '../metal-mood';
+import type { OrbSize, OrbSurface, OrbTint } from './imago-orb-class';
 
 export type ImagoOrbProps = {
   readonly size: OrbSize;
@@ -16,22 +17,29 @@ export type ImagoOrbProps = {
   readonly className?: string;
   /** A surface darker than the page (the spine): lit as on a dark page, so its rim reads bright. */
   readonly surface?: OrbSurface;
+  /** The metal's colour: Imago's silver when omitted; nothing is drawn while an agent's is `pending`. */
+  readonly color?: OrbTint;
+  /** A live orb's own mood, for an agent that is not Imago; Imago's mood when omitted. */
+  readonly mood?: MetalMood;
 };
 
-/** Imago, drawn as its liquid-metal orb wherever it shows up. */
-export function ImagoOrb({ size, live = false, label, className, surface }: ImagoOrbProps): ReactNode {
+/** Imago, drawn as its liquid-metal orb wherever it shows up. Any other agent is an AgentOrb. */
+export function ImagoOrb({ size, live = false, label, className, surface, color = 'silver', mood }: ImagoOrbProps): ReactNode {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [fallback, setFallback] = useState(false);
   const mode: OrbMode = live ? 'live' : 'still';
   useEffect(() => {
     const element = canvas.current;
     const engine = getMetalEngine();
-    if (element === null) return;
+    if (element === null || color === 'pending') return;
     if (engine === null) {
       setFallback(true);
       return;
     }
     return engine.register(element, mode, setFallback);
-  }, [mode]);
-  return renderImagoOrb({ size, fallback, label, className, surface, canvasRef: canvas });
+  }, [mode, color]);
+  useEffect(() => {
+    if (canvas.current !== null) getMetalEngine()?.setMood(canvas.current, mood ?? null);
+  }, [mode, color, mood]);
+  return renderImagoOrb({ size, fallback, label, className, surface, color, canvasRef: canvas });
 }

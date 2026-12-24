@@ -76,7 +76,7 @@ function PlanPageContent() {
   const searchParams = useSearchParams();
   const { resolvedTheme } = useTheme();
   // The iOS app with StoreKit sells through In-App Purchase only: never Stripe, never a web price.
-  const { channel } = useBillingVisibility();
+  const { channel, showPurchases } = useBillingVisibility();
   const isAppleChannel = channel === 'apple';
   const [subscriptionData, setSubscriptionData] = useState<SubscriptionData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -467,7 +467,7 @@ function PlanPageContent() {
         </Button>
       );
     }
-    if (currentTier === 'free') {
+    if (currentTier === 'free' && showPurchases) {
       return (
         <Button className="w-full" onClick={() => handlePlanSelect('pro')} disabled={checkoutLoading}>
           Upgrade to Pro
@@ -503,7 +503,7 @@ function PlanPageContent() {
   );
 
   return (
-    <SettingsScreen title="Plan" lede={lede} actions={managedInAppStore || isAppleChannel ? undefined : promoField}>
+    <SettingsScreen title="Plan" lede={lede} actions={managedInAppStore || isAppleChannel || !showPurchases ? undefined : promoField}>
         {pending && (
           <Alert>
             <AlertDescription>Check your current plan below. A plan change appears after payment is confirmed.</AlertDescription>

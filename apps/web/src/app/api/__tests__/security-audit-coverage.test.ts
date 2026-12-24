@@ -342,6 +342,7 @@ describe('Security Audit Route Coverage', () => {
     'ai/page-agents/consult',
     'ai/page-agents/create',
     'ai/page-agents/multi-drive',
+    'ai/page-agents/orb-colors',
     'ai/page-agents/[agentId]/config',
     'ai/page-agents/[agentId]/conversations',
     'ai/page-agents/[agentId]/conversations/[conversationId]',

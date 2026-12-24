@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The detection affordance: one quiet line — "Dev server detected on :5173 —
+ * The detection affordance: one quiet line — "Dev server was detected on :5173 —
  * Preview" — that appears in a session's or environment's chrome when the
  * detection pipeline has recorded a dev server there. It AUTO-OPENS NOTHING:
  * the pipeline records, this line offers, the user decides.

@@ -61,7 +61,7 @@ export function BuyCreditsButton({
 }: BuyCreditsButtonProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const { showBilling, channel } = useBillingVisibility();
+  const { showBilling, showPurchases, channel } = useBillingVisibility();
   const { balance } = useCreditBalance();
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -104,6 +104,9 @@ export function BuyCreditsButton({
   };
 
   const isLoading = loadingKey !== null;
+
+  // An AI agent account buys nothing, in either store.
+  if (!showPurchases) return null;
 
   // The iOS app with StoreKit sells the App Store credit packs instead (no custom
   // amount, no Stripe). Self-routing here keeps every call site compliant,

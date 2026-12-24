@@ -7,7 +7,6 @@ import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { chatNoticeClass, chatPaneClass } from './chat-pane/chat-pane-class';
 import {
-  agentTileClass,
   pickerFooterClass,
   pickerGroupLabelClass,
   pickerHeadClass,
@@ -59,7 +58,6 @@ const moduleClasses = [
   chatPaneClass('dense'),
   chatNoticeClass,
   pickerTriggerClass,
-  ...([true, false] as const).flatMap((imago) => (['head', 'row'] as const).map((size) => agentTileClass(imago, size))),
   pickerPopoverClass,
   pickerHeadClass,
   pickerGroupLabelClass,

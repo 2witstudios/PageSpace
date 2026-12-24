@@ -2,6 +2,7 @@
 
 import React, { memo } from 'react';
 import { Bot, Cpu, Wrench, FileText, CheckCircle, ExternalLink } from 'lucide-react';
+import { AgentOrb } from '@/imago/ui/metal/agent-orb/agent-orb';
 import { cn } from '@/lib/utils';
 import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 
@@ -60,7 +61,7 @@ export const AgentConfigRenderer: React.FC<AgentConfigRendererProps> = memo(func
           pageId ? 'hover:bg-muted/50 transition-colors cursor-pointer group' : 'cursor-default'
         )}
       >
-        <Bot className="h-4 w-4 text-muted-foreground shrink-0" />
+        {pageId ? <AgentOrb agentId={pageId} size="glyph" className="h-4 w-4 shrink-0" /> : <Bot className="h-4 w-4 text-muted-foreground shrink-0" />}
         <span className="text-sm font-medium truncate" title={title}>
           {title}
         </span>

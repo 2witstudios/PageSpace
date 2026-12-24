@@ -96,7 +96,11 @@ function fakeStore(initial: DevPreviewRecord | null, calls: string[] = []): DevP
     },
     findStoppedWithRelay: async () => [],
     markSwept: async () => {},
-    markRelayStopped: async () => {},
+    markRelayStopped: async () => {}, forgetDetection: async ({ port }) => {
+      calls.push(`forget:${port}`);
+      current = null;
+      return true;
+    },
     approvePort: async (_holder, { port, spriteInstanceId, at }) => {
       calls.push(`approvePort:${port}`);
       // The real store filters the UPDATE on the row's current target AND its
@@ -381,6 +385,21 @@ describe('applyDevPreviewUserAction — intent first, then ONE reconcile through
     assert({ given: 'no ports/watch snapshot', should: 'refuse rather than read unknown as "8080 is free"', actual: await applyDevPreviewUserAction({ holder: ENV, action: { kind: 'resume' }, ...ACTOR, deps }), expected: { ok: false, reason: 'slot-unknown' } });
     assert({ given: 'the refusal', should: 'still have cleared the stop — the user\'s ON stands', actual: store.current()?.stoppedByUserAt, expected: null });
     assert({ given: 'the refusal', should: 'touch no service', actual: trackedCalls.some((c) => c.startsWith('start:') || c.startsWith('create:')), expected: false });
+  });
+
+  it.each([
+    ['is gone from a known snapshot', [], null],
+    ['is still listening', [{ port: 9000 }], 9000],
+    ['cannot be checked, with no snapshot', null, 9000],
+  ])('RESUME of an unshared detection whose port %s', async (_name, listeners, kept) => {
+    const { deps, store } = actionDeps({
+      store: fakeStore(row(9000, { relayServiceName: null, stoppedByUserAt: NOW })),
+      attach: async () => fakeHandle({ relay: null }),
+      readListeners: async () => ({ detection: 'watching', listeners }),
+    });
+    const result = await applyDevPreviewUserAction({ holder: ENV, action: { kind: 'resume' }, ...ACTOR, deps });
+    expect(result.ok).toBe(true);
+    expect(store.current()?.targetPort ?? null).toBe(kept);
   });
 
   it('a DIRECT (8080) resume needs no snapshot — there is no relay to place', async () => {

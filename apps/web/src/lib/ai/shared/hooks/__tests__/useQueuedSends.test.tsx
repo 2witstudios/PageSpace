@@ -6,6 +6,8 @@ import { completeStreamSession, openStreamSession, resetStreamSessionRegistry } 
 import { usePendingStreamsStore } from '@/stores/usePendingStreamsStore';
 import { useConversationMessagesStore } from '@/stores/useConversationMessagesStore';
 import { persistQueuedSends } from '@/stores/conversationMessages/queuedSendsPersistence';
+import { withQueuedBy } from '@/lib/ai/shared/queued-by';
+import { useAuthStore } from '@/stores/useAuthStore';
 import type { ChatSessionStatus } from '../useChatSession';
 
 /**
@@ -70,6 +72,7 @@ describe('useQueuedSends', () => {
     window.localStorage.clear();
     clearLiveStreams();
     useConversationMessagesStore.setState({ queuedSendsByConversationId: {} });
+    useAuthStore.setState({ user: { id: 'u1', name: 'Ada', email: null } });
   });
 
   afterEach(() => {
@@ -138,10 +141,10 @@ describe('useQueuedSends', () => {
   });
 
   it('restore on mount preserves the persisted ids (idempotent re-dispatch)', async () => {
-    persistQueuedSends(CONV, [
+    persistQueuedSends(CONV, ([
       { id: 'persisted-1', role: 'user', parts: [{ type: 'text', text: 'first' }] },
       { id: 'persisted-2', role: 'user', parts: [{ type: 'text', text: 'second' }] },
-    ] as UIMessage[]);
+    ] as UIMessage[]).map((message) => withQueuedBy(message, 'u1')));
 
     const { hook, dispatch } = mount();
 
@@ -161,9 +164,9 @@ describe('useQueuedSends', () => {
   });
 
   it('a restored queue dispatches at mount without any later end event', () => {
-    persistQueuedSends(CONV, [
+    persistQueuedSends(CONV, ([
       { id: 'persisted-1', role: 'user', parts: [{ type: 'text', text: 'owed a drain' }] },
-    ] as UIMessage[]);
+    ] as UIMessage[]).map((message) => withQueuedBy(message, 'u1')));
 
     const { hook, dispatch } = mount();
 
@@ -173,9 +176,9 @@ describe('useQueuedSends', () => {
   });
 
   it('mount reconciliation still waits behind a live stream', () => {
-    persistQueuedSends(CONV, [
+    persistQueuedSends(CONV, ([
       { id: 'persisted-1', role: 'user', parts: [{ type: 'text', text: 'waiting' }] },
-    ] as UIMessage[]);
+    ] as UIMessage[]).map((message) => withQueuedBy(message, 'u1')));
     addLiveStream('still-live', CONV);
 
     const { dispatch } = mount();
@@ -187,9 +190,9 @@ describe('useQueuedSends', () => {
   });
 
   it('mount reconciliation still waits out a manual send TTFB window', () => {
-    persistQueuedSends(CONV, [
+    persistQueuedSends(CONV, ([
       { id: 'persisted-1', role: 'user', parts: [{ type: 'text', text: 'waiting' }] },
-    ] as UIMessage[]);
+    ] as UIMessage[]).map((message) => withQueuedBy(message, 'u1')));
 
     const { dispatch, setStatus } = mount({ status: 'submitted' });
     expect(dispatch).not.toHaveBeenCalled();

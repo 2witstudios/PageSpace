@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Bot, Trash2 } from 'lucide-react';
+import { AgentOrb } from '@/imago/ui/metal/agent-orb/agent-orb';
+import { Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -113,9 +114,7 @@ export function AgentMemberRow({
   return (
     <div className="p-4 flex items-center justify-between hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
       <div className="flex items-center space-x-4">
-        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
-          <Bot className="h-5 w-5 text-muted-foreground" />
-        </div>
+        <AgentOrb agentId={agent.agentPageId} size="glyph" className="h-10 w-10" />
         <div>
           <div className="flex items-center space-x-2">
             <p className="font-medium">{displayName}</p>

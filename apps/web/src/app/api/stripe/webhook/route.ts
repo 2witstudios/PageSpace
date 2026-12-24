@@ -11,6 +11,7 @@ import { deriveTierFromSubscriptions } from '@pagespace/lib/billing/subscription
 import { combineTiers } from '@pagespace/lib/billing/apple/apple-core';
 import { appleEntitledTier } from '@pagespace/lib/billing/apple/apple-entitlement';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { alertOperators } from '@/lib/observability/operator-alert';
 import { resolveWebhookMetadataTierForControlPlane } from './control-plane-tier';
 import { maskEmail } from '@pagespace/lib/audit/mask-email';
 import { decryptUserRow, userEmailMatch } from '@pagespace/lib/auth/user-repository';
@@ -679,13 +680,17 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
     const slug = session.metadata?.slug;
     if (slug) {
       const controlPlaneUrl = process.env.CONTROL_PLANE_URL;
+      const stripeSubscriptionId = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
+      const payment = { slug, stripeCustomerId: customerId, stripeSubscriptionId };
       if (!controlPlaneUrl) {
-        loggers.api.warn('CONTROL_PLANE_URL not set, skipping tenant provisioning', { slug });
+        loggers.api.error('Paid tenant not provisioned: CONTROL_PLANE_URL not set', undefined, { slug });
+        alertOperators('A customer paid, but web has no control plane to provision their tenant', payment);
       } else {
+        const tier = resolveWebhookMetadataTierForControlPlane(session.metadata?.tier);
+        const ownerEmail = session.customer_details?.email || '';
+        let response: Response;
         try {
-          const tier = resolveWebhookMetadataTierForControlPlane(session.metadata?.tier);
-          const ownerEmail = session.customer_details?.email || '';
-          const response = await fetch(`${controlPlaneUrl}/api/tenants`, {
+          response = await fetch(`${controlPlaneUrl}/api/tenants`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -696,24 +701,28 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
               name: slug,
               ownerEmail,
               tier,
+              // Lets the control plane trace the tenant to its payment, and see that this is the same
+              // checkout its own Stripe webhook may already have handled.
+              stripeCustomerId: customerId,
+              stripeSubscriptionId,
             }),
+            // It answers once the tenant is recorded, after asking Docker for at most 30 s
+            signal: AbortSignal.timeout(60_000),
           });
-          if (!response.ok) {
-            loggers.api.warn('Control-plane provisioning returned non-2xx', {
-              slug,
-              tier,
-              status: response.status,
-            });
-          } else {
-            loggers.api.info('Control-plane provisioning triggered', {
-              slug,
-              tier,
-              status: response.status,
-            });
-          }
         } catch (error) {
-          loggers.api.error('Failed to trigger control-plane provisioning', error instanceof Error ? error : undefined, { slug });
+          alertOperators('A customer paid, but web could not reach the control plane', payment);
+          // Throwing makes Stripe send the event again. That is safe: the control plane recognises the
+          // same payment.
+          throw error;
         }
+        if (response.ok) {
+          loggers.api.info('Control-plane provisioning triggered', { slug, tier, status: response.status });
+          return;
+        }
+        loggers.api.error('Paid tenant not provisioned: control plane refused', undefined, { slug, tier, status: response.status });
+        alertOperators('A customer paid, but the control plane refused their tenant', payment);
+        // A 4xx would be the same next time; the control plane may recover from a 5xx
+        if (response.status >= 500) throw new Error(`Control plane answered ${response.status}`);
       }
     }
   }

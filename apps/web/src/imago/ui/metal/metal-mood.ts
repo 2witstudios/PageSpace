@@ -58,11 +58,13 @@ export type OrbDetail = {
   readonly churnScale: number;
   readonly wobbleScale: number;
   readonly pulses: boolean;
+  /** How much larger the orb is drawn in its canvas: a glyph fills it, as an icon fills its box. */
+  readonly zoom: number;
 };
 
 export const detailFor = (cssPixels: number): OrbDetail =>
   cssPixels >= 80
-    ? { drops: 4, churnScale: 1, wobbleScale: 1, pulses: true }
+    ? { drops: 4, churnScale: 1, wobbleScale: 1, pulses: true, zoom: 1 }
     : cssPixels >= 24
-      ? { drops: 3, churnScale: 0.5, wobbleScale: 1, pulses: true }
-      : { drops: 2, churnScale: 0, wobbleScale: 0.5, pulses: false };
+      ? { drops: 3, churnScale: 0.5, wobbleScale: 1, pulses: true, zoom: 1 }
+      : { drops: 2, churnScale: 0, wobbleScale: 0.5, pulses: false, zoom: 1.35 };
