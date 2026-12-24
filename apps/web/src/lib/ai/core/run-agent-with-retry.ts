@@ -12,9 +12,9 @@ import { classifyAttempt, isContentChunk } from './agent-finish-classifier';
 import { contextOverflowLimitTokens, isContextOverflowError } from './context-overflow-error';
 import { overflowRecoveryBudget, trimModelMessagesToBudget } from './context-overflow-trim';
 import { withoutEmptyAssistantMessages } from './empty-assistant-messages';
-import { needsFinalReply, stepHasReplyText, type ReplyStep } from './final-reply';
+import { needsFinalReply, stepHasReplyText, stoppedEarly, withEveryToolCallAnswered, type ReplyStep } from './final-reply';
 import { pipeUIMessageStreamStrippingStart } from './stream-pipe-utils';
-import { TURN_ERROR_PART_TYPE, turnErrorMessage, type TurnErrorData } from '@/lib/ai/shared/turn-error';
+import { TURN_ERROR_PART_TYPE, turnErrorMessage, type StoppedEarlyReason, type TurnErrorData } from '@/lib/ai/shared/turn-error';
 
 /**
  * Hard cap on agent tool-loop steps per attempt. This single value carries a
@@ -45,6 +45,8 @@ export interface AgentCallOptions {
    * `stepCountIs(...)` in place of AGENT_MAX_STEPS when set.
    */
   maxSteps?: number;
+  /** The closing call of a turn cut short (#3317): the model is told why it must wrap up. */
+  stoppedEarly?: StoppedEarlyReason;
 }
 
 /**
@@ -156,8 +158,8 @@ export interface RunAgentWithRetryResult {
   finalOutcome: 'clean' | 'terminal' | 'exhausted';
   terminalReason?: string;
   /**
-   * Set when a clean loop ended without a reply to the user and the shell ran one
-   * extra text-only call to get one. `replied` is whether that call wrote text.
+   * Set when the loop ended without a reply to the user, cleanly or cut short, and the shell
+   * ran one extra text-only call to get one. `replied` is whether that call wrote text.
    */
   finalReplyCall?: { replied: boolean };
   /** Set only when an abort landed while a step was still streaming. */
@@ -310,9 +312,9 @@ export async function runAgentWithRetry(
   let terminalReason: string | undefined;
   let abortedStep: AbortedStepEstimate | undefined;
   let finalReplyCall: RunAgentWithRetryResult['finalReplyCall'];
-  // What the clean attempt produced, for the final-reply check after the loop.
-  let cleanSteps: ReadonlyArray<ReplyStep> = [];
-  let cleanResponseMessages: ModelMessage[] = [];
+  // What the attempt that ended the loop produced, for the final-reply check after it.
+  let endedSteps: ReadonlyArray<ReplyStep> = [];
+  let endedResponseMessages: ModelMessage[] = [];
   // What each call runs on. Both change only after a context overflow: the messages become the
   // cut context (continuing from any finished steps), and the options carry its budget.
   let callMessages = baseMessages;
@@ -530,10 +532,10 @@ export async function runAgentWithRetry(
       inFlightStepEmittedContent,
     });
 
+    endedSteps = stepResults;
+    endedResponseMessages = responseMessages;
     if (outcome.kind === 'clean') {
       finalOutcome = 'clean';
-      cleanSteps = stepResults;
-      cleanResponseMessages = responseMessages;
       break;
     }
     if (outcome.kind === 'terminal') {
@@ -630,22 +632,31 @@ export async function runAgentWithRetry(
     }
   }
 
-  // The loop ended cleanly but its last step wrote nothing the user can read — an
-  // empty `stop` after tool results, or a provider that ignored the forced reply step
-  // after a silent finish (see final-reply.ts). Ask once more, text only, continuing
-  // from where the loop stopped so the reply lands in the same message — on the cut
+  // The loop left the user without a reply. Either it ended cleanly but its last step wrote
+  // nothing they can read — an empty `stop` after tool results, or a provider that ignored the
+  // forced reply step after a silent finish (see final-reply.ts) — or it was cut short, at the
+  // step cap or on tool calls it could not carry on from (#3317). Ask once more, text only,
+  // continuing from where the loop stopped so the reply lands in the same message — on the cut
   // context, with its budget, when the run recovered from an overflow.
-  if (
-    finalOutcome === 'clean' &&
-    !abortSignal.aborted &&
-    needsFinalReply(cleanSteps) &&
-    Date.now() - startTimeMs < maxDurationMs
-  ) {
+  //
+  // Not held to `maxDurationMs`: that clock decides whether to start working again, and the
+  // long turns it would exclude are the very ones that reach the step cap.
+  const cutShort = finalOutcome === 'terminal' ? stoppedEarly(terminalReason, endedSteps) : undefined;
+  if (!abortSignal.aborted && (cutShort || (finalOutcome === 'clean' && needsFinalReply(endedSteps)))) {
     logger.info('runAgentWithRetry: loop ended without a reply, requesting a text-only final reply', {
-      steps: cleanSteps.length,
+      steps: endedSteps.length,
+      ...(cutShort ? { stoppedEarly: cutShort } : {}),
     });
-    const replyMessages = [...callMessages, ...withoutEmptyAssistantMessages(cleanResponseMessages)];
-    const replyOptions: AgentCallOptions = { ...callOptions, toolChoice: 'none' };
+    const replyMessages = withEveryToolCallAnswered([
+      ...callMessages,
+      ...withoutEmptyAssistantMessages(endedResponseMessages),
+    ]);
+    const replyOptions: AgentCallOptions = {
+      ...callOptions,
+      toolChoice: 'none',
+      // One step: a provider that calls tools regardless must not get another full budget.
+      ...(cutShort ? { stoppedEarly: cutShort, maxSteps: 1 } : {}),
+    };
     let replyCall = await runCall(replyMessages, replyOptions);
     // The reply call re-sends the loop's tool results and can itself outgrow the window. If it
     // was refused before writing anything, it gets the turn's one recovery like any other call.
@@ -660,6 +671,16 @@ export async function runAgentWithRetry(
     if (abortSignal.aborted) {
       finalOutcome = 'terminal';
       terminalReason = 'aborted';
+    } else if (cutShort) {
+      // Whatever became of the summary, the stop itself is what the person needs to know and
+      // can act on: the reason stands, and its marker is written below.
+      if (!replied) {
+        logger.warn('runAgentWithRetry: turn cut short and its closing call wrote nothing', {
+          stoppedEarly: cutShort,
+          finishReason: replyCall.finishReason,
+          error: replyCall.caughtError instanceof Error ? replyCall.caughtError.message : undefined,
+        });
+      }
     } else if (replyCall.caughtError !== undefined || replyCall.finishReason === 'error') {
       // The loop's own work is already on the wire, so this is the after-content case:
       // no retry, and the error surfaces below instead of a finish with no reply.
@@ -691,7 +712,8 @@ export async function runAgentWithRetry(
     // Persist the turn error in the message itself (so reloads and other tabs see why the
     // turn stopped instead of a silent string of tool calls) AND emit the stream error
     // frame for live toast feedback. NOT for deliberate content-bearing stops (length /
-    // content-filter / step-budget / awaiting-user-input) nor user aborts.
+    // content-filter / awaiting-user-input) nor user aborts; a turn cut short gets its own
+    // marker below, without an error frame.
     const data: TurnErrorData = { code: 'provider-error' };
     safeWrite({ type: TURN_ERROR_PART_TYPE, data });
     safeWrite({ type: 'error', errorText: turnErrorMessage(data) });
@@ -699,6 +721,10 @@ export async function runAgentWithRetry(
     // Even the forced text-only reply call wrote nothing — persist a visible notice so
     // the user is never left staring at an unexplained silent end after tool calls.
     const data: TurnErrorData = { code: 'empty-response' };
+    safeWrite({ type: TURN_ERROR_PART_TYPE, data });
+  } else if (cutShort && terminalReason === cutShort) {
+    // After the summary: the client renders why the turn stopped, and offers to continue it.
+    const data: TurnErrorData = { code: cutShort };
     safeWrite({ type: TURN_ERROR_PART_TYPE, data });
   }
 

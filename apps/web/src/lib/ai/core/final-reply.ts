@@ -12,10 +12,17 @@
  *     answer in text, and the loop then ends on its own (no tool calls to continue on).
  *   - `needsFinalReply` is the post-loop check the retry shell uses for the case a
  *     stop condition cannot see: a model that ends with an empty `stop`.
+ *   - `stoppedEarly` is its counterpart for a loop that never got to finish (#3317): cut
+ *     off at the step cap, or halted on tool calls it could not carry on from. The shell
+ *     asks for a closing summary there too, telling the model why (`closingNote`), and
+ *     `stepBudgetNote` warns it as the cap comes near.
  *
  * Pure and structural (no SDK runtime import) so every loop — streamText and
  * generateText alike — shares one definition and it can be unit-tested directly.
  */
+
+import type { ModelMessage, ToolResultPart } from 'ai';
+import { isStoppedEarlyReason, type StoppedEarlyReason } from '@/lib/ai/shared/turn-error';
 
 /** The parts of an AI SDK `StepResult` these checks read. */
 export interface ReplyStep {
@@ -80,4 +87,83 @@ export function forceReplyStep(
 export function needsFinalReply(steps: ReadonlyArray<ReplyStep>): boolean {
   const last = steps.at(-1);
   return last !== undefined && !stepHasReplyText(last);
+}
+
+/**
+ * Why a terminal loop was cut short, or undefined when it was not. Text beside a tool call is
+ * narration, so such a step still needs a closing reply; a last step of text alone is the reply
+ * itself, whatever finish reason the provider put on it.
+ */
+export function stoppedEarly(
+  terminalReason: string | undefined,
+  steps: ReadonlyArray<ReplyStep>,
+): StoppedEarlyReason | undefined {
+  if (!isStoppedEarlyReason(terminalReason)) return undefined;
+  const last = steps.at(-1);
+  return last && last.toolCalls.length === 0 && stepHasReplyText(last) ? undefined : terminalReason;
+}
+
+/** What the closing call is told, so its text is a handover rather than another "let me check…". */
+export function closingNote(reason: StoppedEarlyReason): string {
+  const why =
+    reason === 'step-budget'
+      ? 'You have reached the step limit for this turn'
+      : 'This turn stopped because a tool call could not be completed';
+  return `[System notice, not from the user] ${why}, so no more tools can run now. Write the user a short closing message: what is done so far, what is not done, and the next steps. Do not claim anything the tool results do not show. The user can ask you to continue.`;
+}
+
+/** How many steps from the cap the agent starts being told how many it has left. */
+const STEP_BUDGET_NOTE_WITHIN = 20;
+
+/** The remaining step budget (this step included), or undefined while the cap is far off. */
+export function stepBudgetNote(stepsTaken: number, maxSteps: number): string | undefined {
+  const left = maxSteps - stepsTaken;
+  if (left > STEP_BUDGET_NOTE_WITHIN || left < 1) return undefined;
+  return `[System notice, not from the user] ${left} ${left === 1 ? 'step' : 'steps'} left in this turn, this one included. Leave work you cannot finish at a safe point, and keep the last step for your reply to the user.`;
+}
+
+/**
+ * Whether the model's API or chat template refuses a user message straight after a tool result
+ * ("Unexpected role 'user' after role 'tool'"), as Mistral's do.
+ */
+const refusesUserAfterTool = (modelId: string | undefined): boolean =>
+  /mistral|mixtral|ministral|magistral|devstral|codestral/i.test(modelId ?? '');
+
+/**
+ * The messages with a notice for this one request at their end. It goes last, after the cache
+ * breakpoint, because it changes from step to step: anywhere earlier it would break the cached
+ * prefix of every later step.
+ */
+export function withTrailingNote(messages: ModelMessage[], note: string, modelId?: string): ModelMessage[] {
+  const bridge: ModelMessage[] =
+    messages.at(-1)?.role === 'tool' && refusesUserAfterTool(modelId)
+      ? [{ role: 'assistant', content: 'Tool results received.' }]
+      : [];
+  return [...messages, ...bridge, { role: 'user', content: note }];
+}
+
+/**
+ * Gives every tool call without a result an error result. A loop halted by a call nothing
+ * answered leaves one behind, and a request that carries it is refused before it is sent.
+ */
+export function withEveryToolCallAnswered(messages: ModelMessage[]): ModelMessage[] {
+  const answered = new Set<string>();
+  for (const { content } of messages) {
+    if (typeof content === 'string') continue;
+    for (const part of content) if (part.type === 'tool-result') answered.add(part.toolCallId);
+  }
+  return messages.flatMap((message): ModelMessage[] => {
+    if (message.role !== 'assistant' || typeof message.content === 'string') return [message];
+    const missing = message.content.flatMap((part): ToolResultPart[] =>
+      part.type === 'tool-call' && !part.providerExecuted && !answered.has(part.toolCallId)
+        ? [{
+            type: 'tool-result',
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            output: { type: 'error-text', value: 'This call was not completed: the turn stopped first.' },
+          }]
+        : [],
+    );
+    return missing.length === 0 ? [message] : [message, { role: 'tool', content: missing }];
+  });
 }

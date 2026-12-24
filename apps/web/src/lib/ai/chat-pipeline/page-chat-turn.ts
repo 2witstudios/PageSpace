@@ -2248,7 +2248,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               // (the summary is always at position 0; its first tail neighbour at
               // position 1 remains stable as new messages are appended to the END of
               // the accumulating array). See agentLoopPrepareStep.
-              prepareStep: agentLoopPrepareStep(stableBoundaryIndex, { finishToolName: FINISH_TOOL_NAME, ...opts }),
+              prepareStep: agentLoopPrepareStep(stableBoundaryIndex, { finishToolName: FINISH_TOOL_NAME, maxSteps: AGENT_MAX_STEPS, ...opts }),
             })
           },
           });

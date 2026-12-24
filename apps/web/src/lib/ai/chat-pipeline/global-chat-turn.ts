@@ -1429,7 +1429,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
             },
             // Cap this turn's own oversized tool payloads, then re-mark breakpoints.
             // stableBoundaryIndex is fixed for this request. See agentLoopPrepareStep.
-            prepareStep: agentLoopPrepareStep(stableBoundaryIndex, { finishToolName: FINISH_TOOL_NAME, ...opts }),
+            prepareStep: agentLoopPrepareStep(stableBoundaryIndex, { finishToolName: FINISH_TOOL_NAME, maxSteps: AGENT_MAX_STEPS, ...opts }),
             })
           },
         });

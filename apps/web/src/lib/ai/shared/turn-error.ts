@@ -22,7 +22,17 @@ export type TurnErrorData =
       compacting: boolean;
     }
   | { code: 'provider-error' }
-  | { code: 'empty-response' };
+  | { code: 'empty-response' }
+  | { code: StoppedEarlyReason };
+
+/**
+ * The turn was cut short rather than failed (#3317): it used its last step, or it halted on tool
+ * calls the loop could not carry on from. What it did stands, so the person can just continue it.
+ */
+export type StoppedEarlyReason = 'step-budget' | 'tool-calls-no-finish';
+
+export const isStoppedEarlyReason = (reason: unknown): reason is StoppedEarlyReason =>
+  reason === 'step-budget' || reason === 'tool-calls-no-finish';
 
 /** The copy for a turn error, chosen from its facts. */
 export function turnErrorMessage(data: TurnErrorData): string {
@@ -35,6 +45,10 @@ export function turnErrorMessage(data: TurnErrorData): string {
       return 'The assistant could not complete its response. Please try again.';
     case 'empty-response':
       return 'The model stopped without writing a reply. Please try again.';
+    case 'step-budget':
+      return 'Stopped at step limit';
+    case 'tool-calls-no-finish':
+      return 'Stopped before finishing';
   }
 }
 
@@ -45,7 +59,7 @@ export function parseTurnError(data: unknown): TurnErrorData | null {
   if (code === 'context-overflow') {
     return { code, compacting: compacting === true };
   }
-  if (code === 'provider-error' || code === 'empty-response') {
+  if (code === 'provider-error' || code === 'empty-response' || isStoppedEarlyReason(code)) {
     return { code };
   }
   return null;
