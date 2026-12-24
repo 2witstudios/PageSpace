@@ -23,7 +23,7 @@ import '@/imago/retained/test/setup';
  *   just admins; the default auth mock below is a plain non-admin user on
  *   purpose, so every test in this file doubles as proof of that.
  */
-import { describe, test, expect, beforeEach, vi } from 'vitest';
+import { describe, test, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SWRConfig, useSWRConfig } from 'swr';
@@ -2737,6 +2737,82 @@ describe('AgentsSidebar', () => {
       expect(await screen.findByText('staging')).toBeDefined();
       expect(screen.queryByText('Could not load environments')).toBeNull();
       expect(screen.queryByText('Unavailable environment')).toBeNull();
+    });
+
+    describe('a hosted app on an environment', () => {
+      const APP = {
+        id: 'app-1',
+        status: 'running',
+        subdomain: 'staging-app',
+        url: 'https://staging-app.example',
+        tier: 'metered',
+        flyAppName: 'app-1',
+        lastError: null,
+        viewerCanUnpark: false,
+        createdAt: '2026-08-01T00:00:00.000Z',
+      };
+
+      const respondWithApp = (app: typeof APP | null, hosting = true) => {
+        vi.stubGlobal('fetch', vi.fn(async () => Response.json({ enabled: hosting })));
+        respondWithSessions([], [{ id: 'env-1', name: 'staging', status: 'running' }]);
+        const others = mockFetchWithAuth.getMockImplementation()!;
+        mockFetchWithAuth.mockImplementation(async (url: string, init?: { method?: string }) => {
+          if (url === '/api/drives/drive-1/envs/env-1/app') return Response.json({ app });
+          if (url === '/api/drives/drive-1/envs/env-1/app/dunning') return Response.json({ subscription: null, purchasable: true });
+          return others(url, init);
+        });
+      };
+
+      afterEach(() => vi.unstubAllGlobals());
+
+      test('the owner can publish, and buy the always-on plan once it runs', async () => {
+        const user = userEvent.setup();
+        respondWithApp(null);
+        const { unmount } = renderSidebar();
+        await user.click(await screen.findByRole('button', { name: /Published app/ }));
+        await user.click(await screen.findByRole('button', { name: 'Publish' }));
+        expect(mockPost).toHaveBeenCalledWith('/api/drives/drive-1/envs/env-1/app');
+        unmount();
+
+        respondWithApp(APP);
+        renderSidebar();
+        await user.click(await screen.findByRole('button', { name: /Published app/ }));
+        expect((await screen.findByRole('link', { name: 'staging-app' })).getAttribute('href')).toBe(APP.url);
+        expect(await screen.findByRole('button', { name: 'Buy always-on' })).toBeDefined();
+      });
+
+      test('an admin manages the app but is not offered the owner\'s purchase', async () => {
+        const user = userEvent.setup();
+        useDriveStore.setState({ drives: [driveFixture('drive-1', 'Alpha', { isOwned: false, role: 'ADMIN' })] });
+        respondWithApp(APP);
+        renderSidebar();
+        await user.click(await screen.findByRole('button', { name: /Published app/ }));
+
+        expect(await screen.findByRole('button', { name: 'Stop' })).toBeDefined();
+        expect(screen.queryByRole('button', { name: 'Buy always-on' })).toBeNull();
+        expect(mockFetchWithAuth.mock.calls.some(([url]) => String(url).endsWith('/dunning'))).toBe(false);
+      });
+
+      test('a member sees the live address and no controls', async () => {
+        const user = userEvent.setup();
+        useDriveStore.setState({ drives: [driveFixture('drive-1', 'Alpha', { isOwned: false, role: 'MEMBER' })] });
+        respondWithApp(APP);
+        renderSidebar();
+        await user.click(await screen.findByRole('button', { name: /Published app/ }));
+
+        expect(await screen.findByRole('link', { name: 'staging-app' })).toBeDefined();
+        expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Unpublish' })).toBeNull();
+      });
+
+      test('nothing is drawn where hosting is switched off', async () => {
+        respondWithApp(APP, false);
+        renderSidebar();
+        await screen.findByTestId('sidebar-env-env-1');
+        await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/app-hosting/capability'));
+
+        expect(screen.queryByRole('button', { name: /Published app/ })).toBeNull();
+      });
     });
 
     test('an orphan group never prints the raw env id — an id is not a name a user could recognise', async () => {

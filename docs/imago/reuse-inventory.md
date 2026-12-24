@@ -61,6 +61,11 @@ classes in the scoped stylesheet.
 - Copied document/code/canvas and agent settings fail closed until edit permission
   is resolved. Original API authority checks continue to apply to every write.
 
+- `DriveEnvAppPane` and `useAppLogs` were copied for IMX-4.3 so a hosted app can be
+  managed from Imago's environment rows. They differ from the originals only in
+  imports (Imago's realtime connection, billing visibility and Stripe config) and
+  rem text sizes. The originals go with classic.
+
 ## Approval card parity (LEN-40)
 
 The local-environment approval card (`components/ai/shared/chat/env-approval/EnvApprovalCard.tsx`)
