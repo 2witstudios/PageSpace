@@ -89,6 +89,7 @@ vi.mock('@/lib/agent-workspaces/sandbox-host-registry', () => ({
   resolveSandboxHostForSandboxId: mockResolveSandboxHostForSandboxId,
 }));
 vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({
+  gateLocalEnvBind: async () => ({ ok: true }),
   getDriveEnvStore: async () => ({ findById: mockFindEnvById, findLocalByEnvId: mockFindLocalByEnvId }),
   listGlobalAssistantEnvironments: mockListGlobalAssistantEnvironments,
   resolveDriveEnvPayer: mockResolveDriveEnvPayer,
