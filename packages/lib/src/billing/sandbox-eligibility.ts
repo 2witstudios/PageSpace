@@ -90,7 +90,7 @@ export function sandboxTierIneligibleMessage(withoutHome: string): string {
 
 /** What a `no_credits` refusal says, everywhere it is said. */
 export const SANDBOX_NO_CREDITS_MESSAGE =
-  "This account is out of credits, so its Home environment can't start. Its files are kept. Add credits to run code again.";
+  "The account that pays for this machine is out of credits, so it can't start. Its files are kept. Add credits to run code again.";
 
 export interface ResolveSandboxPayerTierInput {
   /** The session's own drive; null for a user-scoped global-assistant session. */

@@ -26,7 +26,7 @@ import {
 } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { SANDBOX_NO_CREDITS_MESSAGE } from '@pagespace/lib/billing/sandbox-eligibility';
+import { SANDBOX_NO_CREDITS_MESSAGE, sandboxTierIneligibleMessage } from '@pagespace/lib/billing/sandbox-eligibility';
 import { rebuildEnv, resolveEnvInDrive } from '@/lib/drive-envs/drive-envs-runtime';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -71,6 +71,12 @@ export async function POST(request: Request, context: { params: Promise<{ driveI
       }
       if (result.reason === 'start_refused' && result.detail === 'no_credits') {
         return NextResponse.json({ error: SANDBOX_NO_CREDITS_MESSAGE, code: 'no_credits' }, { status: 402 });
+      }
+      if (result.reason === 'start_refused' && result.detail === 'tier_ineligible') {
+        return NextResponse.json({ error: sandboxTierIneligibleMessage('Rebuilding an environment requires a Pro plan or above'), code: 'tier_ineligible' }, { status: 403 });
+      }
+      if (result.reason === 'start_refused' && result.detail === 'org_policy') {
+        return NextResponse.json({ error: "This organization doesn't allow environments to run.", code: 'org_policy' }, { status: 403 });
       }
       // The remaining failures leave the env intact and retryable — a refused start
       // or teardown still on its old machine, the provision one machineless

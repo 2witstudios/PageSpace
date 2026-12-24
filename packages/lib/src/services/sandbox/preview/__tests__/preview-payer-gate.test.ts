@@ -67,8 +67,8 @@ describe('canPayerRunCode', () => {
     // Who is asking is not this check's question: reading it would be a bug.
     getUserDrivePermissions: async () => { throw new Error('must not be asked'); },
     getAgentAccessLevel: async () => { throw new Error('must not be asked'); },
-    getDriveOrgPolicies: async () => { throw new Error('must not be asked'); },
-    hasFreeCredits: async () => { throw new Error('must not be asked'); },
+    getDriveOrgPolicies: async () => null,
+    canFundMachine: async () => { throw new Error('must not be asked'); },
     lookupDriveBillingFacts: async () => ({ ownerId: 'payer', orgId: null }),
     getUserSubscriptionTier: async () => 'pro',
     isCodeExecutionEnabled: () => true,

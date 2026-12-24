@@ -24,14 +24,14 @@
  *     never a probe (the never-probe-to-render rule): `stale` (the row names
  *     a VM that no longer exists) is refused, never routed, never woken;
  *  4. for a live preview on a `running` sprite, the PAYER check
- *     (`preview-payer-gate.ts`): the payer's plan must still cover running
- *     code. It is not about the viewer, so view-only members keep viewing. A
+ *     (`preview-payer-gate.ts`): the payer's plan and the organization's
+ *     policy must still cover running code. It is not about the viewer, so view-only members keep viewing. A
  *     check that ERRORED does not end a running preview;
  *  5. the WAKE gate — only reached for a live preview on a sprite that is not
  *     currently `running`. A request to a paused sprite IS a wake, and a wake
  *     is a billable act on the holder's payer, so it is authorized on the
  *     same posture as a session ensure: the centralized `canRunCode` check
- *     (kill switch, payer tier, drive edit access). The caller consults it
+ *     (kill switch, payer tier, drive edit access, credits). The caller consults it
  *     lazily — this decision says `needs-wake-gate` and is re-asked with the
  *     answer — so the gate's DB reads happen only when a wake is actually on
  *     the table. `'unknown'` power state is treated as a possible wake (fail
@@ -46,7 +46,8 @@
 import type { CanRunCodeResult } from '../can-run-code';
 import type { SandboxPowerState } from '../sandbox-host';
 import type { DevPreviewServiceState } from './dev-preview-core';
-import { endsRunningPreview } from './preview-payer-gate';
+import { closedPreviewMessage, endsRunningPreview } from './preview-payer-gate';
+import { SANDBOX_NO_CREDITS_MESSAGE } from '../../../billing/sandbox-eligibility';
 
 export type PreviewAuthz = { allowed: true } | { allowed: false; reason: string };
 
@@ -175,7 +176,7 @@ export function decidePreviewForward(input: PreviewForwardInput): PreviewForward
         kind: 'refuse',
         reason: 'payer-ineligible',
         status: 403,
-        message: 'Running code is not available here on the current plan, so this preview is closed.',
+        message: closedPreviewMessage(input.payerAuthorization.reason),
         detail: input.payerAuthorization.reason,
       };
     }
@@ -190,7 +191,8 @@ export function decidePreviewForward(input: PreviewForwardInput): PreviewForward
       kind: 'refuse',
       reason: 'wake-denied',
       status: 403,
-      message: 'This sandbox is asleep, and you are not permitted to wake it.',
+      // Only someone who may run code here is ever refused for credits, so naming them tells nobody else.
+      message: input.wakeAuthorization.reason === 'no_credits' ? SANDBOX_NO_CREDITS_MESSAGE : 'This sandbox is asleep, and you are not permitted to wake it.',
       detail: input.wakeAuthorization.reason,
     };
   }

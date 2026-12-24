@@ -112,13 +112,32 @@ describe('forwardPreviewRequest', () => {
       res.on('close', () => clearInterval(beat));
     });
     let allowed = true;
-    const outcome = await forwardPreviewRequest({ request: new Request('https://x/hmr'), pathAndQuery: '/hmr', spriteUrl: SPRITE, token: 't', appOrigin: null, fetchImpl, mayContinue: async () => allowed, recheckEveryMs: 20 });
+    let cuts = 0;
+    const outcome = await forwardPreviewRequest({ request: new Request('https://x/hmr'), pathAndQuery: '/hmr', spriteUrl: SPRITE, token: 't', appOrigin: null, fetchImpl, mayContinue: async () => allowed, onCut: () => { cuts += 1; }, recheckEveryMs: 20 });
     if (outcome.kind !== 'response') throw new Error('expected a response');
     const reader = outcome.response.body!.getReader();
     const until = Date.now() + 100;
     while (Date.now() < until) expect((await reader.read()).done).toBe(false);
+    expect(cuts).toBe(0);
     allowed = false;
     await expect((async () => { while (!(await reader.read()).done); })()).rejects.toThrow();
+    expect(cuts).toBe(1);
+  });
+
+  it('stops asking after the reader cancels, once the idle limit passes', async () => {
+    const { fetchImpl } = await upstream((_req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('data: first\n\n'); });
+    let asked = 0;
+    const limits = Object.freeze({ ...PREVIEW_PROXY_LIMITS, streamIdleTimeoutMs: 120 });
+    const outcome = await forwardPreviewRequest({ request: new Request('https://x/hmr'), pathAndQuery: '/hmr', spriteUrl: SPRITE, token: 't', appOrigin: null, fetchImpl, limits, mayContinue: async () => { asked += 1; return true; }, recheckEveryMs: 20 });
+    if (outcome.kind !== 'response') throw new Error('expected a response');
+    const reader = outcome.response.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const settled = asked;
+    expect(settled).toBeGreaterThan(0);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(asked).toBe(settled);
   });
 
   it('stops asking when the response has ended', async () => {

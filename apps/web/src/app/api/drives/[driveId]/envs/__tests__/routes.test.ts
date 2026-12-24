@@ -832,6 +832,13 @@ describe('POST /envs/[envId]/rebuild — the only sprite-replacing verb', () => 
     expect(await response.json()).toMatchObject({ code: 'no_credits' });
   });
 
+  it.each([['tier_ineligible', /Pro plan/], ['org_policy', /organization/]])('given a start refused with %s, should answer 403 and name the reason', async (detail, words) => {
+    vi.mocked(rebuildEnv).mockResolvedValue({ ok: false, reason: 'start_refused', detail } as never);
+    const response = await rebuildEnvRoute(rebuildReq(), envParams);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ code: detail, error: expect.stringMatching(words) });
+  });
+
   it('given the teardown failed, should answer 503 and say so', async () => {
     vi.mocked(rebuildEnv).mockResolvedValue({ ok: false, reason: 'teardown_failed', detail: 'boom' } as never);
     const response = await rebuildEnvRoute(rebuildReq(), envParams);
