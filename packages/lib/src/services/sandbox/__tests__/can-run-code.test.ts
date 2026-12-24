@@ -532,3 +532,33 @@ describe("the Free plan's one machine: the payer's Home env", () => {
     expect(isHomeEnv).not.toHaveBeenCalled();
   });
 });
+
+describe('a call that runs on no machine (an API-only GitHub tool)', () => {
+  beforeEach(() => vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
+  const call = (overrides: Partial<CanRunCodeDeps> = {}, input: Partial<Parameters<typeof canRunCode>[0]> = {}) => canRunCode({
+    actor: credentialActor('u1', null), ownerId: 'u1', driveId: 'd1', machineless: true, ...input,
+    deps: makeDeps({ getUserSubscriptionTier: async () => 'free', ...overrides }),
+  });
+
+  it('given a Free payer whose plan includes Home, should allow without naming an env', async () => {
+    const isHomeEnv = vi.fn(async () => false);
+    expect(await call({ isHomeEnv })).toEqual({ ok: true });
+    expect(isHomeEnv).not.toHaveBeenCalled();
+  });
+
+  it('given a Free payer whose plan includes no machine, should still deny on the plan', async () => {
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', undefined);
+    expect(await call()).toEqual({ ok: false, reason: 'tier_ineligible' });
+  });
+
+  it.each([
+    ['the kill switch off', { isCodeExecutionEnabled: () => false }, {}, 'kill_switch_off'],
+    ['no access to the drive', { getUserDrivePermissions: async () => null }, {}, 'no_drive_access'],
+    ['a viewer', { getUserDrivePermissions: async () => viewerPerms }, {}, 'insufficient_role'],
+    ['a view-only agent', { getAgentAccessLevel: async () => agentViewOnlyPerms }, { requestOrigin: 'agent', agentPageId: 'agent-1' }, 'no_agent_access'],
+    ['a lapsed organization', { lookupDriveBillingFacts: async () => ({ ownerId: 'lead-1', orgId: 'org-1' }), isOrgLapsed: async () => true }, {}, 'org_lapsed'],
+  ] as const)('given %s, should deny exactly as a run would', async (_who, deps, input, reason) => {
+    expect(await call(deps, input)).toEqual({ ok: false, reason });
+  });
+});
