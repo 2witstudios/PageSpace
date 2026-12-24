@@ -14,6 +14,7 @@ import { createTaskAssignedNotification } from '@pagespace/lib/notifications/not
 import { loggers } from '@pagespace/lib/logging/logger-config';
 
 import { syncTaskDueDateTrigger, cancelTaskDueDateTrigger, fireCompletionTrigger, disableTaskTriggers, createTaskTriggerWorkflow, type TaskTriggerWorkflowResult } from '@/lib/workflows/task-trigger-helpers';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { checkSubTasksComplete, SUBTASKS_INCOMPLETE_STATUS } from '@/lib/tasks/completion-guard';
 import { reorderTaskPeers } from '@/lib/ai/tools/task-helpers';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
@@ -299,6 +300,7 @@ export async function PATCH(
 
   // Update task and sync title to linked page if needed
   let updatedTask;
+  let agentTriggerResult: TaskTriggerWorkflowResult | undefined;
   let deferredTrigger: DeferredWorkflowTrigger | undefined;
   try {
     [updatedTask] = await db.transaction(async (tx) => {
@@ -398,10 +400,27 @@ export async function PATCH(
         }
       }
 
+      // In the same transaction as the task, so a trigger that is refused saves nothing.
+      if (normalizedAgentTrigger && taskListPage?.driveId) {
+        agentTriggerResult = await createTaskTriggerWorkflow({
+          database: tx,
+          driveId: taskListPage.driveId,
+          userId,
+          taskId,
+          taskMetadata: task.metadata as Record<string, unknown> | null,
+          agentTrigger: normalizedAgentTrigger,
+          dueDate: task.dueDate,
+          timezone: resolvedTimezone,
+        });
+      }
+
       return [task];
     });
     deferredTrigger?.();
   } catch (error) {
+    if (error instanceof AgentTriggerInputError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     if (error instanceof PageRevisionMismatchError) {
       return NextResponse.json(
         {
@@ -419,21 +438,6 @@ export async function PATCH(
   // tool. The write lands on pages.position — the single ordering rail (#2143).
   if (position !== undefined) {
     await reorderTaskPeers(pageId, taskId, position, { userId }, viewableByPrincipal(auth));
-  }
-
-  // Create the agent trigger workflow after the transaction commits, mirroring update_task.
-  let agentTriggerResult: TaskTriggerWorkflowResult | undefined;
-  if (normalizedAgentTrigger && taskListPage?.driveId) {
-    agentTriggerResult = await createTaskTriggerWorkflow({
-      database: db,
-      driveId: taskListPage.driveId,
-      userId,
-      taskId,
-      taskMetadata: updatedTask.metadata as Record<string, unknown> | null,
-      agentTrigger: normalizedAgentTrigger,
-      dueDate: updatedTask.dueDate,
-      timezone: resolvedTimezone,
-    });
   }
 
   // Task trigger cascades (after transaction commits)

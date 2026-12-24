@@ -9,7 +9,7 @@
  * source PageSpace cannot build never pays for a snapshot/tar/upload round
  * trip.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 
 vi.mock('@pagespace/lib/organizations/policy-reader', () => ({ getDrivePolicies: vi.fn() }));
 vi.mock('@pagespace/lib/billing/compute-gate', () => ({ admitDriveComputeCreator: vi.fn(), admitDriveOrgActive: vi.fn() }));
@@ -27,6 +27,7 @@ vi.mock('@/lib/auth', () => ({
 }));
 vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({
   resolveEnvInDrive: vi.fn(),
+  resolveDriveEnvPayer: vi.fn(),
 }));
 vi.mock('@pagespace/lib/services/app-hosting/provisioner', () => ({
   createPublishedApp: vi.fn(),
@@ -75,7 +76,7 @@ import { admitDriveComputeCreator, admitDriveOrgActive } from '@pagespace/lib/bi
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
 import { DEFAULT_ORG_POLICIES } from '@pagespace/lib/organizations/policies-core';
 import { authenticateRequestWithOptions, isPrincipalDriveMember, isPrincipalDriveOwnerOrAdmin } from '@/lib/auth';
-import { resolveEnvInDrive } from '@/lib/drive-envs/drive-envs-runtime';
+import { resolveDriveEnvPayer, resolveEnvInDrive } from '@/lib/drive-envs/drive-envs-runtime';
 import { createPublishedApp } from '@pagespace/lib/services/app-hosting/provisioner';
 import { findPublishedAppByEnvId } from '@/lib/app-hosting/published-app-dto';
 import { ensureBuildableSource } from '@/lib/app-hosting/publish-source-check';
@@ -102,6 +103,7 @@ beforeEach(() => {
   vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: USER_ID } as never);
   vi.mocked(isPrincipalDriveOwnerOrAdmin).mockResolvedValue(true);
   vi.mocked(resolveEnvInDrive).mockResolvedValue(envRow as never);
+  vi.mocked(resolveDriveEnvPayer).mockResolvedValue({ payerId: USER_ID, tier: 'pro' });
   vi.mocked(findPublishedAppByEnvId).mockResolvedValue(null);
   vi.mocked(admitDriveComputeCreator).mockResolvedValue({ allowed: true });
   vi.mocked(admitDriveOrgActive).mockResolvedValue({ allowed: true });
@@ -344,4 +346,22 @@ describe('GET /app — whether this viewer may un-park a parked app', () => {
     expect(await response.json()).toEqual({ app: { id: PUBLISHED_APP_ID, viewerCanUnpark: false } });
     expect(canUnparkPublishedApp).not.toHaveBeenCalled();
   });
+});
+
+describe('POST /app on the Free plan', () => {
+  beforeEach(() => vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
+  it('refuses a first publish before any build work, because an app is a second machine', async () => {
+    vi.mocked(resolveDriveEnvPayer).mockResolvedValue({ payerId: USER_ID, tier: 'free' });
+    const response = await POST(postReq(), envParams);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ reason: 'tier_ineligible' });
+    expect(ensureBuildableSource).not.toHaveBeenCalled();
+    expect(createPublishedApp).not.toHaveBeenCalled();
+  });
+});
+
+it('POST /app on the Free plan with the Home switch unset does not consult the plan', async () => {
+  await POST(postReq(), envParams);
+  expect(resolveDriveEnvPayer).not.toHaveBeenCalled();
 });

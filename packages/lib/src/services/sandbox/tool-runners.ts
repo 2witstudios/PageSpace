@@ -25,7 +25,9 @@
  */
 
 import { envInt, type EnvSource } from '../../billing/env-parse';
+import { SANDBOX_NO_CREDITS_MESSAGE, sandboxTierIneligibleMessage } from '../../billing/sandbox-eligibility';
 import type { SubscriptionTier } from '../subscription-utils';
+import type { CodeExecutionSlotRequest } from './quota';
 import type { SessionEnvironment } from './environment-directory';
 import {
   SANDBOX_TIMEOUT_MS,
@@ -132,6 +134,12 @@ export interface SandboxActorContext {
    */
   tier: SubscriptionTier;
   /**
+   * The payer's Home env, when the run is in it: the one machine a Free payer may
+   * use (`services/drive-envs/home-env.ts`). Set from the env's row, never from
+   * input. Whoever re-targets a context must set it for the NEW target.
+   */
+  homeEnvId?: string;
+  /**
    * Stable id for the CURRENT agent turn (one streamText run) — the same value
    * for every tool call within that run, a fresh value for the next one.
    * Threads into the pre-batch checkpoint's throttle (`deps.checkpoint`, Sprites
@@ -170,7 +178,7 @@ export interface SandboxActorContext {
 
 export interface SandboxQuotaDeps {
   /** Reserve an in-process concurrency slot; false when the tier ceiling is hit. */
-  acquireSlot: (args: { userId: string; tier: SubscriptionTier }) => boolean;
+  acquireSlot: (args: CodeExecutionSlotRequest) => boolean;
   releaseSlot: (args: { userId: string }) => void;
 }
 
@@ -465,7 +473,7 @@ export function safeLogWarn(
 // error-level line for every free-tier user hitting their own plan ceiling is
 // noise that trains the on-call to ignore this logger.
 const AUTHZ_DENY_REASONS = new Set([
-  'no_drive_access', 'insufficient_role', 'no_agent_access', 'org_policy', 'tier_ineligible', 'org_wallet_unavailable', 'org_wallet_paused', 'org_wallet_empty', 'org_lapsed', 'org_member_cap_reached', 'kill_switch_off', 'no_machine',
+  'no_drive_access', 'insufficient_role', 'no_agent_access', 'org_policy', 'tier_ineligible', 'no_credits', 'org_wallet_unavailable', 'org_wallet_paused', 'org_wallet_empty', 'org_lapsed', 'org_member_cap_reached', 'kill_switch_off', 'no_machine',
   'session_runtime_exceeded', 'session_limit_reached',
   // A legacy conversation that predates sessions has no working context to run
   // in — an expected refusal (not an infra fault), so it belongs here rather
@@ -489,6 +497,8 @@ export interface SandboxReconnectPrincipal {
 export type SandboxToolDenialReason =
   | 'kill_switch_off'
   | 'tier_ineligible'
+  /** A Free payer out of credits: their Home machine is not started. */
+  | 'no_credits'
   /** WAL-9: the drive's org pays, and its pool wallet is missing, paused, or cannot cover the run. Nothing started. */
   | 'org_wallet_unavailable'
   | 'org_wallet_paused'
@@ -680,7 +690,8 @@ export type EditFileToolResult =
 
 export const DENIAL_MESSAGES: Record<SandboxToolDenialReason, string> = {
   kill_switch_off: 'Code execution is disabled.',
-  tier_ineligible: 'Running code requires a Pro plan or above.',
+  get tier_ineligible() { return sandboxTierIneligibleMessage('Running code requires a Pro plan or above.'); },
+  no_credits: SANDBOX_NO_CREDITS_MESSAGE,
   org_wallet_unavailable: ORG_COMPUTE_REFUSAL_MESSAGES.org_wallet_unavailable,
   org_wallet_paused: ORG_COMPUTE_REFUSAL_MESSAGES.org_wallet_paused,
   org_wallet_empty: ORG_COMPUTE_REFUSAL_MESSAGES.org_wallet_empty,
@@ -1108,7 +1119,7 @@ export async function openSession(
   | { ok: true; sandbox: ExecutableSandbox; workspaceId: string; release: () => void; pageId?: string }
   | { ok: false; reason: SandboxToolDenialReason }
 > {
-  if (!deps.quota.acquireSlot({ userId: ctx.userId, tier: ctx.tier })) {
+  if (!deps.quota.acquireSlot({ userId: ctx.userId, tier: ctx.tier, homeEnv: ctx.homeEnvId !== undefined })) {
     safeLogWarn(deps.logger, 'Sandbox access denied', { reason: 'concurrency_limit', conversationId: ctx.conversationId, turnId: ctx.turnId });
     return { ok: false, reason: 'concurrency_limit' };
   }

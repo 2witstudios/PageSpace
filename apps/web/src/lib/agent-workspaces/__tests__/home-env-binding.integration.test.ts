@@ -53,6 +53,8 @@ import {
   releaseAutoProvisionedConversations,
   spawnSession,
 } from '../agent-workspaces-runtime';
+import { productionBrowserGate } from '@/lib/ai/tools/browser-tools-runtime';
+import { canRunCodeForSession } from '@pagespace/lib/services/agent-workspaces/agent-workspace-tenant';
 import { buildSessionToolsDeps, resolveCallerSessionForWorker } from '@/lib/ai/tools/session-tools-runtime';
 import { createSessionTools } from '@/lib/ai/tools/session-tools';
 
@@ -380,6 +382,9 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
 
     await db.update(users).set({ subscriptionTier: 'free' }).where(eq(users.id, owner.id));
     expect(await resolve(conversationId)).toMatchObject({ ok: false });
+    // With the operator switch on, a downgrade keeps Home, the one machine the Free plan includes.
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
+    expect(await resolve(conversationId)).toMatchObject({ ok: true, payer: { tier: 'free', homeEnvId: home.envId } });
     expect((await findSessionForConversation(conversationId))?.envId).toBe(home.envId);
   });
 
@@ -749,5 +754,67 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     if (!home.ok) throw new Error('expected Home');
     expect(ensured.session).toMatchObject({ envId: home.envId });
     expect(ensured.session.id).not.toBe(legacy.session.id);
+  });
+
+  it('given a Free owner, should let code run in their Home env and on no other machine', async () => {
+    if (!dbAvailable) return;
+    vi.stubEnv('CODE_EXECUTION_ENABLED', 'true');
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
+    const owner = await factories.createUser({ subscriptionTier: 'free' });
+    const actor = credentialActor(owner.id, null);
+    const toolContext = (conversationId: string) => ({ userId: owner.id, accessActor: actor, conversationId, chatSource: { type: 'global' as const } });
+    /** What an addressed sandbox call decides: resolve the caller, resolve the target, gate on the target's payer. */
+    const gate = async (conversationId: string, environmentId = conversationId) => {
+      const ctx = await resolveSandboxActorContext(toolContext(conversationId));
+      if ('error' in ctx) throw new Error(ctx.error);
+      const resolved = await productionResolveEnvironmentTarget({ ctx, actor, environmentId });
+      if (!resolved.ok) return 'unreachable';
+      const { gateDriveId, ...payer } = resolved.payer;
+      const decision = await productionSandboxGate({ ...ctx, homeEnvId: undefined, ...payer, driveId: gateDriveId, environment: resolved.target }, actor);
+      return decision.ok ? 'allowed' : decision.reason;
+    };
+
+    // First call of a brand-new conversation: no session, no Home env yet.
+    const first = await globalConversation(owner.id);
+    expect(await resolveSandboxToolEligibilityForConversation(first, 'global', actor)).toBe('home');
+    expect(await gate(first)).toBe('allowed');
+
+    const ensured = await ensureGlobalSandboxSession(first, actor);
+    const home = await ensureHomeEnvForOwner(owner.id);
+    if (!ensured.ok || !home.ok) throw new Error('expected a session in Home');
+    expect(ensured.session.envId).toBe(home.envId);
+    expect(await gate(first)).toBe('allowed');
+    expect(await resolveSandboxToolEligibilityForConversation(first, 'global', actor)).toBe('home');
+
+    // The browser shares this context but is its own paid machine.
+    const bound = await resolveSandboxActorContext(toolContext(first));
+    if ('error' in bound) throw new Error(bound.error);
+    expect(await productionBrowserGate(bound, actor)).toMatchObject({ ok: false, reason: 'tier_ineligible' });
+
+    // Another env in the very same Home drive, and an ephemeral session there.
+    const [other] = await db.insert(driveEnvs).values({
+      driveId: home.homeDriveId, createdBy: owner.id, costOwnerId: owner.id, name: 'Second',
+    }).returning();
+    expect(await gate(first, other.id)).toBe('unreachable');
+    const canRun = (envId: string | null, driveId = home.homeDriveId) => canRunCodeForSession({ actor, driveId, ownerId: owner.id, envId });
+    expect(await canRun(home.envId)).toBe(true);
+    expect(await canRun(other.id)).toBe(false);
+    expect(await canRun(null)).toBe(false);
+
+    // The operator switch withdraws Home at the same gates, and restores it.
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', undefined);
+    expect(await canRun(home.envId)).toBe(false);
+    expect(await gate(first)).not.toBe('allowed');
+    expect(await resolveSandboxToolEligibilityForConversation(first, 'global', actor)).toBe(false);
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
+    expect(await gate(first)).toBe('allowed');
+
+    // Someone else's Home, and this Home named against another drive.
+    const stranger = await factories.createUser({ subscriptionTier: 'free' });
+    const strangerHome = await ensureHomeEnvForOwner(stranger.id);
+    if (!strangerHome.ok) throw new Error('expected Home');
+    expect(await canRun(strangerHome.envId, strangerHome.homeDriveId)).toBe(false);
+    const team = await factories.createDrive(owner.id);
+    expect(await canRun(home.envId, team.id)).toBe(false);
   });
 });

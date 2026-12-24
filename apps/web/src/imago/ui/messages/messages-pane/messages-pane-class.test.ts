@@ -27,7 +27,7 @@ const compile = async (classes: readonly string[]): Promise<string> => {
 const selectorOf = (cls: string): string => `.${cls.replace(/[:/.]/g, (char) => `\\${char}`)}`;
 
 const base =
-  'flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-sm no-underline transition-colors duration-120 ease-standard hover:no-underline phone:h-phone-row';
+  'flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-sm no-underline transition-colors duration-120 ease-standard hover:no-underline phone:h-phone-row';
 
 describe('messageRowClass()', () => {
   test('a quiet row', () => {

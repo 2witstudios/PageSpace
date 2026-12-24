@@ -20,7 +20,24 @@
 import { canRunCodeForSession } from '@pagespace/lib/services/agent-workspaces/agent-workspace-tenant';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { resolveUserAssistantIdentity } from './user-assistant-identity';
+import { isFreeHomeComputeEnabled } from '@pagespace/lib/billing/sandbox-eligibility';
+import { isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
+import type { SandboxToolEligibility } from './tool-filtering';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+
+/**
+ * What a session's payer covers: every compute tool, only the ones that run in
+ * their Home env (`'home'`, a Free payer in it), or none. The plan is asked
+ * first without naming the env, so a paid payer costs no second check.
+ */
+async function eligibilityForSession(
+  session: { driveId: string | null; ownerId: string; envId: string | null },
+  actor: AccessActor,
+): Promise<SandboxToolEligibility> {
+  const { driveId, ownerId, envId } = session;
+  if (await canRunCodeForSession({ actor, driveId, ownerId })) return true;
+  return envId !== null && (await canRunCodeForSession({ actor, driveId, ownerId, envId })) ? 'home' : false;
+}
 
 /** `driveId`: the agent page's own drive (null for the global assistant). */
 export async function resolveSandboxToolEligibility(
@@ -35,23 +52,26 @@ export async function resolveSandboxToolEligibilityForConversation(
   conversationId: string | undefined,
   surface: 'page' | 'global' | { imagoHomeDriveId: string },
   actor: AccessActor,
-): Promise<boolean> {
+): Promise<SandboxToolEligibility> {
   const { findSessionForConversation } = await import('@/lib/agent-workspaces/agent-workspaces-runtime');
   const session = conversationId ? await findSessionForConversation(conversationId) : null;
   const assistant = surface !== 'page' ? await resolveUserAssistantIdentity(actor, conversationId) : null;
-  if (!assistant) return session
-    ? canRunCodeForSession({ actor, driveId: session.driveId, ownerId: session.ownerId })
-    : false;
+  if (!assistant) return session ? eligibilityForSession(session, actor) : false;
 
   const { listGlobalAssistantEnvironments } = await import('@/lib/drive-envs/drive-envs-runtime');
   const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
   if (session?.envId) {
     // The conversation names the asking agent (LEN-13): reach is decided for that one, as the signing step decides it.
-    if (await resolveAssistantEnvironment(actor, session.envId, { conversationId })) return true;
+    const bound = await resolveAssistantEnvironment(actor, session.envId, { conversationId });
+    if (bound) return bound.homeEnvId ? 'home' : true;
   } else {
     const driveId = session ? session.driveId : assistant.kind === 'imago' ? assistant.homeDriveId : null;
     const excluded = driveId && (await imagoExcludedDriveIds(actor.userId, [driveId])).has(driveId);
     if (!excluded && await canRunCodeForSession({ actor, driveId, ownerId: session?.ownerId ?? actor.userId })) return true;
+    // Nothing is bound yet: the first sandbox call creates or opens the person's own Home env, which every plan includes unless the operator turned Free's off.
+    if (!excluded && !session && isCodeExecutionEnabled() && isFreeHomeComputeEnabled()) return 'home';
   }
-  return (await listGlobalAssistantEnvironments(actor, { conversationId })).length > 0;
+  const environments = await listGlobalAssistantEnvironments(actor, { conversationId });
+  if (environments.length === 0) return false;
+  return environments.every((env) => env.homeEnvId !== undefined) ? 'home' : true;
 }

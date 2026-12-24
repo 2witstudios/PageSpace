@@ -26,6 +26,7 @@ import {
 } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { SANDBOX_NO_CREDITS_MESSAGE } from '@pagespace/lib/billing/sandbox-eligibility';
 import { rebuildEnv, resolveEnvInDrive } from '@/lib/drive-envs/drive-envs-runtime';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -68,9 +69,12 @@ export async function POST(request: Request, context: { params: Promise<{ driveI
       if (result.reason === 'substrate_unsupported') {
         return NextResponse.json({ error: 'Local environments have no machine to rebuild', reason: result.reason }, { status: 409 });
       }
-      // Both remaining failures leave the env intact and retryable — the
-      // teardown one still on its old machine, the provision one machineless
-      // until the next ensure — so both are 503 rather than a 4xx the client
+      if (result.reason === 'start_refused' && result.detail === 'no_credits') {
+        return NextResponse.json({ error: SANDBOX_NO_CREDITS_MESSAGE, code: 'no_credits' }, { status: 402 });
+      }
+      // The remaining failures leave the env intact and retryable — a refused start
+      // or teardown still on its old machine, the provision one machineless
+      // until the next ensure — so all are 503 rather than a 4xx the client
       // could read as "stop asking".
       loggers.api.error(
         `Drive environment rebuild failed (${result.reason})`,

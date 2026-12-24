@@ -32,9 +32,9 @@ export function ConsolePane({ driveId, scope: scopeSwitch = null, allDrives = fa
     return () => useAgentSurfaceStore.setState({ consolePath: null });
   }, [scope, driveId]);
   // Every row here selects through the agent surface store, the same session included (a page
-  // or shell row reselects it), and changes only the query. Each selection closes the narrow
-  // pane sheet and the phone drawer, as a navigation does, so the pane it opened is not left
-  // covered; re-picking the open session changes no URL, so no route effect would.
+  // or shell row reselects it), and changes only the query. Each selection closes the phone
+  // drawer, as a navigation does, so the pane it opened is not left covered; re-picking the open
+  // session changes no URL, so no route effect would.
   useEffect(
     () =>
       useAgentSurfaceStore.subscribe((state, previous) => {

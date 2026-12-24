@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ============================================================================
 // Exposure eligibility delegates to the CENTRALIZED actor-aware capability
@@ -8,7 +8,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // coordinate plumbing — the capability's own legs are tested where it lives.
 // ============================================================================
 
-const { mockCanRunCodeForSession, mockFindSessionForConversation } = vi.hoisted(() => ({
+const { mockCanRunCodeForSession, mockFindSessionForConversation, mockIsCodeExecutionEnabled, mockResolveAssistantEnvironment } = vi.hoisted(() => ({
+  mockIsCodeExecutionEnabled: vi.fn(() => true),
+  mockResolveAssistantEnvironment: vi.fn(),
   mockCanRunCodeForSession: vi.fn(),
   mockFindSessionForConversation: vi.fn(),
 }));
@@ -23,6 +25,8 @@ vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
 vi.mock('../user-assistant-identity', () => ({
   resolveUserAssistantIdentity: async (_actor: unknown, conversationId?: string) => conversationId === 'conv-3' ? { kind: 'classic' } : null,
 }));
+vi.mock('@pagespace/lib/services/sandbox/can-run-code', () => ({ isCodeExecutionEnabled: mockIsCodeExecutionEnabled }));
+vi.mock('@/lib/drive-envs/assistant-environment-policy', () => ({ resolveAssistantEnvironment: mockResolveAssistantEnvironment }));
 vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ listGlobalAssistantEnvironments: async () => [] }));
 
 import {
@@ -57,7 +61,7 @@ describe('resolveSandboxToolEligibilityForConversation', () => {
   });
 
   it('a BOUND conversation authorizes the requester against the session coordinates, whatever the surface', async () => {
-    mockFindSessionForConversation.mockResolvedValue({ id: 'ses-1', driveId: 'session-drive', ownerId: 'session-owner' });
+    mockFindSessionForConversation.mockResolvedValue({ id: 'ses-1', driveId: 'session-drive', ownerId: 'session-owner', envId: null });
     mockCanRunCodeForSession.mockResolvedValue(true);
     const result = await resolveSandboxToolEligibilityForConversation('conv-1', 'page', ACTOR);
     expect(result).toBe(true);
@@ -92,5 +96,46 @@ describe('resolveSandboxToolEligibilityForConversation', () => {
     expect(result).toBe(false);
     expect(mockFindSessionForConversation).not.toHaveBeenCalled();
     expect(mockCanRunCodeForSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("a free payer's Home env", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
+    mockIsCodeExecutionEnabled.mockReturnValue(true);
+    // The plan covers a run only when the session's env is named, i.e. when it is Home.
+    mockCanRunCodeForSession.mockImplementation(async ({ envId }: { envId?: string | null }) => envId === 'env-home');
+  });
+
+  const page = (envId: string | null) => {
+    mockFindSessionForConversation.mockResolvedValue({ id: 'ses-1', driveId: 'd', ownerId: 'actor-1', envId });
+    return resolveSandboxToolEligibilityForConversation('conv-1', 'page', ACTOR);
+  };
+
+  it("a page agent's session is 'home' in Home and ineligible anywhere else", async () => {
+    expect(await page('env-home')).toBe('home');
+    expect(await page('env-other')).toBe(false);
+    expect(await page(null)).toBe(false);
+  });
+
+  it("an assistant bound to Home is 'home'", async () => {
+    mockFindSessionForConversation.mockResolvedValue({ id: 'ses-1', driveId: 'd', ownerId: 'actor-1', envId: 'env-home' });
+    mockResolveAssistantEnvironment.mockResolvedValue({ id: 'env-home', homeEnvId: 'env-home' });
+    expect(await resolveSandboxToolEligibilityForConversation('conv-3', 'global', ACTOR)).toBe('home');
+  });
+
+  it("an unbound assistant is 'home', because its first call opens Home, unless code execution is off", async () => {
+    mockFindSessionForConversation.mockResolvedValue(null);
+    expect(await resolveSandboxToolEligibilityForConversation('conv-3', 'global', ACTOR)).toBe('home');
+    mockIsCodeExecutionEnabled.mockReturnValue(false);
+    expect(await resolveSandboxToolEligibilityForConversation('conv-3', 'global', ACTOR)).toBe(false);
+  });
+
+  it.each([undefined, 'false'])('given the operator switch %j, an unbound assistant is offered no compute tools', async (value) => {
+    mockFindSessionForConversation.mockResolvedValue(null);
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', value);
+    expect(await resolveSandboxToolEligibilityForConversation('conv-3', 'global', ACTOR)).toBe(false);
   });
 });

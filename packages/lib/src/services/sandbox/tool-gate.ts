@@ -31,12 +31,14 @@ import {
   type CanRunCodeResult,
 } from './can-run-code';
 import { checkCodeExecutionQuota, type CodeExecutionQuotaDecision } from './quota';
+import { SANDBOX_NO_CREDITS_MESSAGE, sandboxTierIneligibleMessage } from '../../billing/sandbox-eligibility';
 import { ORG_LAPSED_MESSAGE } from '../../organizations/status-core';
 import type { AccessActor } from '../../permissions/access-actor';
 
 export type SandboxToolGateDenialReason =
   | 'kill_switch_off'
   | 'tier_ineligible'
+  | 'no_credits'
   /** SEAT-9: the paying org is lapsed. */
   | 'org_lapsed'
   | 'no_drive_access'
@@ -53,7 +55,8 @@ export type SandboxToolGateResult =
 /** Safe, model-facing messages. Mirrors the runner's denial copy for consistency. */
 const DENIAL_MESSAGES: Record<SandboxToolGateDenialReason, string> = {
   kill_switch_off: 'Code execution is disabled.',
-  tier_ineligible: 'Running code requires a Pro plan or above.',
+  get tier_ineligible() { return sandboxTierIneligibleMessage('Running code requires a Pro plan or above.'); },
+  no_credits: SANDBOX_NO_CREDITS_MESSAGE,
   org_lapsed: ORG_LAPSED_MESSAGE,
   no_drive_access: 'You do not have access to run code in this drive.',
   insufficient_role: 'Running code requires edit access to this drive.',
@@ -85,6 +88,7 @@ export interface SandboxToolGateDeps {
     driveId?: string;
     tenantId?: string;
     tier: SubscriptionTier;
+    homeEnv?: boolean;
   }) => Promise<CodeExecutionQuotaDecision>;
 }
 
@@ -105,6 +109,8 @@ export interface SandboxToolGateInput {
   requestOrigin?: 'user' | 'agent';
   agentPageId?: string;
   tier: SubscriptionTier;
+  /** The Home env this run is in (`SandboxActorContext.homeEnvId`); `canRunCode` re-reads its row. */
+  homeEnvId?: string;
   deps?: SandboxToolGateDeps;
 }
 
@@ -116,6 +122,7 @@ export async function gateSandboxToolCall({
   requestOrigin,
   agentPageId,
   tier,
+  homeEnvId,
   deps = defaultDeps,
 }: SandboxToolGateInput): Promise<SandboxToolGateResult> {
   try {
@@ -123,14 +130,14 @@ export async function gateSandboxToolCall({
     // before any DB round-trip in authz or quota.
     if (!deps.isEnabled()) return deny('kill_switch_off');
 
-    const authorization = await deps.authorize({ actor, driveId, ownerId, requestOrigin, agentPageId });
+    const authorization = await deps.authorize({ actor, driveId, envId: homeEnvId, ownerId, requestOrigin, agentPageId });
     if (!authorization.ok) {
       // canRunCode's reasons are a subset of the gate's; map the kill-switch
       // value through to the gate reason and pass the authz reasons straight.
       return deny(authorization.reason);
     }
 
-    const quota = await deps.checkQuota({ userId: actor.userId, driveId, tenantId, tier });
+    const quota = await deps.checkQuota({ userId: actor.userId, driveId, tenantId, tier, homeEnv: homeEnvId !== undefined });
     if (!quota.allowed) return deny(quota.reason);
 
     return { ok: true };

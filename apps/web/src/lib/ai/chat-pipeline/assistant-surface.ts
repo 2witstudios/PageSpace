@@ -37,6 +37,7 @@ import {
   filterToolsForReadOnly,
   filterToolsForSandboxTier,
   filterToolsForWebSearch,
+  type SandboxToolEligibility,
 } from '@/lib/ai/core/tool-filtering';
 import { shouldExposeImageGen } from '@/lib/ai/core/image-gen-access';
 import { splitToolsForExposure, excludeAlwaysUpfront, ALWAYS_UPFRONT_TOOLS } from '@/lib/ai/tools/tool-exposure';
@@ -71,7 +72,7 @@ export interface AssistantToolSelectionInput {
   imageGen: boolean;
   isAdmin: boolean;
   /** The payer's sandbox eligibility for this conversation (`resolveSandboxToolEligibilityForConversation`). */
-  sandboxTierEligible: boolean;
+  sandboxTierEligible: SandboxToolEligibility;
   /**
    * Whether the caller is confined to a drive set (`isDriveScopedPrincipal` —
    * a drive-scoped MCP token, or a dispatched worker carrying its ceiling).

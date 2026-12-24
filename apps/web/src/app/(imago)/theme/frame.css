@@ -155,7 +155,6 @@
 /* Transparency is decoration: when the viewer asks for less of it, the glass
    falls back to a solid surface. */
 @custom-variant reduced-transparency (@media (prefers-reduced-transparency: reduce));
-@custom-variant pane-overlay (&:where([data-pane-overlay] *));
 
 /* No iOS link preview or callout on a long press, where a press-and-hold means something else
    (a spine tile shows its label while held). */

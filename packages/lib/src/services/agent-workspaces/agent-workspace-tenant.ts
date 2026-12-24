@@ -84,11 +84,14 @@ export async function canRunCodeForSession({
   actor,
   driveId,
   ownerId,
+  envId,
 }: {
   actor: AccessActor;
   driveId: string | null;
   ownerId: string;
+  /** The env the session is bound to. Leave it out and a Free payer's Home session reads as ineligible. */
+  envId?: string | null;
 }): Promise<boolean> {
-  const result = await canRunCode({ actor, driveId: driveId ?? undefined, ownerId, requestOrigin: 'user' });
+  const result = await canRunCode({ actor, driveId: driveId ?? undefined, envId, ownerId, requestOrigin: 'user' });
   return result.ok;
 }

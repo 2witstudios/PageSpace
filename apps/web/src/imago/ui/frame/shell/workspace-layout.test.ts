@@ -5,7 +5,7 @@ import { layoutFor } from './workspace-layout';
 
 const defaults = {
   collapsedSections: [], imagoCollapsed: false, imagoClosed: false,
-  paneSheetOpen: false, phoneDrawerOpen: false, phoneAsking: false, sizes: NO_SIZES,
+  phoneDrawerOpen: false, phoneAsking: false, sizes: NO_SIZES,
 } as const;
 
 describe('layoutFor', () => {
@@ -21,9 +21,9 @@ describe('layoutFor', () => {
     const overlay = layoutFor(stage, defaults, { tier: 'overlay', rowWidth: 1028 });
     expect(overlay.slots.chat.placement).toBe('overlay');
     expect(overlay.slots.object.right).toBe('0px');
-    const narrow = layoutFor(stage, { ...defaults, paneSheetOpen: true }, { tier: 'narrow', rowWidth: 728 });
-    expect(narrow.slots.list.placement).toBe('overlay');
-    expect(narrow.slots.object.left).toBe('0px');
+    const narrow = layoutFor(stage, defaults, { tier: 'narrow', rowWidth: 622 });
+    expect(narrow.slots.list.placement).toBe('inline');
+    expect(narrow.slots.object.left).toBe('var(--workspace-drag-left, 222px)');
     const phone = layoutFor(stage, defaults, { tier: 'phone', rowWidth: 390 });
     expect(phone).toMatchObject({ phoneScreen: 'object', rail: false });
     expect(phone.slots.chat.interactive).toBe(false);

@@ -75,7 +75,7 @@ beforeEach(() => {
   vi.mocked(resolveEnvInDrive).mockResolvedValue({ id: 'env1', driveId: 'd1', substrate: 'sprite' } as never);
   vi.mocked(findSessionRecord).mockResolvedValue({ id: 'ws1', envId: null, ownerId: 'u1', driveId: 'd1' } as never);
   vi.mocked(readDevPreviewStatusForUser).mockResolvedValue({ ok: true, status: STATUS as never });
-  vi.mocked(authorizePreviewHolderForUser).mockResolvedValue({ allowed: true, driveId: 'd1', wakeSubject: { driveId: 'd1', ownerId: 'o' }, sandboxId: 'sbx' });
+  vi.mocked(authorizePreviewHolderForUser).mockResolvedValue({ allowed: true, driveId: 'd1', wakeSubject: { driveId: 'd1', ownerId: 'o', envId: null }, sandboxId: 'sbx' });
   vi.mocked(applyDevPreviewUserActionForHolder).mockResolvedValue({ ok: true, applied: { action: 'stop-relay', relayServiceName: 'pagespace-preview-relay' } });
 });
 
@@ -137,7 +137,7 @@ describe('POST /api/agent-workspaces/[workspaceId]/preview/actions', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, applied: { action: 'stop-relay', relayServiceName: 'pagespace-preview-relay' } });
     expect(authorizePreviewHolderForUser).toHaveBeenCalledWith({ holder: { kind: 'workspace', id: 'ws1' }, actor: expect.objectContaining({ userId: 'u1' }) });
-    expect(applyDevPreviewUserActionForHolder).toHaveBeenCalledWith({ holder: { kind: 'workspace', id: 'ws1' }, action: { kind: 'stop' }, actor: expect.objectContaining({ userId: 'u1' }), wakeSubject: { driveId: 'd1', ownerId: 'o' }, sandboxId: 'sbx' });
+    expect(applyDevPreviewUserActionForHolder).toHaveBeenCalledWith({ holder: { kind: 'workspace', id: 'ws1' }, action: { kind: 'stop' }, actor: expect.objectContaining({ userId: 'u1' }), wakeSubject: { driveId: 'd1', ownerId: 'o', envId: null }, sandboxId: 'sbx' });
     expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'data.write', resourceType: 'dev_preview', details: expect.objectContaining({ action: 'stop', applied: 'stop-relay' }) }));
   });
 
@@ -160,7 +160,7 @@ describe('POST /api/agent-workspaces/[workspaceId]/preview/actions', () => {
 
     vi.mocked(isPrincipalDriveOwnerOrAdmin).mockResolvedValueOnce(true);
     expect((await sessionAction(post({ action: 'resume' }), wsCtx)).status).toBe(200);
-    expect(applyDevPreviewUserActionForHolder).toHaveBeenCalledWith({ holder: { kind: 'env', id: 'env1' }, action: { kind: 'resume' }, actor: expect.objectContaining({ userId: 'u1' }), wakeSubject: { driveId: 'd1', ownerId: 'o' }, sandboxId: 'sbx' });
+    expect(applyDevPreviewUserActionForHolder).toHaveBeenCalledWith({ holder: { kind: 'env', id: 'env1' }, action: { kind: 'resume' }, actor: expect.objectContaining({ userId: 'u1' }), wakeSubject: { driveId: 'd1', ownerId: 'o', envId: null }, sandboxId: 'sbx' });
   });
 
   it('a DEFERRED relay is a success, not a toast: the intent landed and only the start waits', async () => {
@@ -181,7 +181,7 @@ describe('POST /api/agent-workspaces/[workspaceId]/preview/actions', () => {
   it('APPROVE carries the port through, and a port that moved answers 409 rather than sharing the wrong thing', async () => {
     const res = await sessionAction(post({ action: 'approve', port: 9000, spriteInstanceId: 'inst-1' }), wsCtx);
     expect(res.status).toBe(200);
-    expect(applyDevPreviewUserActionForHolder).toHaveBeenCalledWith({ holder: { kind: 'workspace', id: 'ws1' }, action: { kind: 'approve', port: 9000, spriteInstanceId: 'inst-1' }, actor: expect.objectContaining({ userId: 'u1' }), wakeSubject: { driveId: 'd1', ownerId: 'o' }, sandboxId: 'sbx' });
+    expect(applyDevPreviewUserActionForHolder).toHaveBeenCalledWith({ holder: { kind: 'workspace', id: 'ws1' }, action: { kind: 'approve', port: 9000, spriteInstanceId: 'inst-1' }, actor: expect.objectContaining({ userId: 'u1' }), wakeSubject: { driveId: 'd1', ownerId: 'o', envId: null }, sandboxId: 'sbx' });
     expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'data.write', details: expect.objectContaining({ action: 'approve', port: 9000 }) }));
 
     // A body with no port is not an approve at all — 400 before anything runs.
@@ -271,7 +271,7 @@ describe('POST /api/drives/[driveId]/envs/[envId]/preview/actions', () => {
     const res = await envAction(post({ action: 'resume' }), envCtx);
     expect(res.status).toBe(200);
     expect(authorizePreviewHolderForUser).toHaveBeenCalledWith({ holder: { kind: 'env', id: 'env1' }, actor: expect.objectContaining({ userId: 'u1' }) });
-    expect(applyDevPreviewUserActionForHolder).toHaveBeenCalledWith({ holder: { kind: 'env', id: 'env1' }, action: { kind: 'resume' }, actor: expect.objectContaining({ userId: 'u1' }), wakeSubject: { driveId: 'd1', ownerId: 'o' }, sandboxId: 'sbx' });
+    expect(applyDevPreviewUserActionForHolder).toHaveBeenCalledWith({ holder: { kind: 'env', id: 'env1' }, action: { kind: 'resume' }, actor: expect.objectContaining({ userId: 'u1' }), wakeSubject: { driveId: 'd1', ownerId: 'o', envId: null }, sandboxId: 'sbx' });
     expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'data.write', resourceId: 'env:env1', details: expect.objectContaining({ action: 'resume' }) }));
   });
 

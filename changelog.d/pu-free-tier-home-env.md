@@ -1,0 +1,1 @@
+- **Rebuilding an environment no longer deletes its files when the new machine can't start.** If your plan or organization doesn't allow the new machine, the rebuild stops before anything is removed.

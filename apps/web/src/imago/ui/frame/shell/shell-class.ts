@@ -1,4 +1,7 @@
-/** The light scrim behind a sheet; pressing it dismisses the sheet. */
+/**
+ * The light scrim behind Imago's sheet; pressing it dismisses the sheet. It covers the page alone:
+ * the shell starts it where the sidebar ends, so a row there still opens in one click.
+ */
 export const scrimClass = 'absolute inset-0 z-rail cursor-default border-0 bg-fill p-0';
 
 /**

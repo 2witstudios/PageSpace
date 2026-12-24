@@ -56,7 +56,8 @@ import { gateSandboxToolCall } from '@pagespace/lib/services/sandbox/tool-gate';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
-import { computeTierForDrive } from '@pagespace/lib/billing/sandbox-eligibility';
+import { computeTierForDrive, isFreeHomeComputeEnabled, isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
+import { isHomeEnvOfDrive, resolveHomeEnvId, type HomeEnvRef } from '@pagespace/lib/services/drive-envs/home-env';
 import { createSandboxTools, type ListReachableEnvironments, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from './sandbox-tools';
 import { conversationMayReachPersistentEnvironments, ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
 import { OWN_SANDBOX_LABEL, sessionEnvironmentLabel, type SessionEnvironment } from '@pagespace/lib/services/sandbox/environment-directory';
@@ -71,6 +72,7 @@ import {
   ensureDriveSessionForConversation,
   type AgentSessionRecord,
   type EnsureGlobalSandboxSessionFailureReason,
+  ensureHomeEnvForOwner,
 } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { toolActor } from './tool-actor';
 import { productionAccountRelayResolver } from '@/lib/agent-accounts/account-relay-runtime';
@@ -586,6 +588,8 @@ export interface ResolveSandboxActorContextDeps {
    * failing) leaves the own sandbox described generically, never refused.
    */
   findSessionEnvironment?: (envId: string) => Promise<SessionEnvironment | null>;
+  /** Is a bound session's env the payer's Home env? Asked only when their plan covers nothing else. Absent: no. */
+  isHomeEnv?: (ref: HomeEnvRef) => Promise<boolean>;
 }
 
 const defaultResolveDeps: ResolveSandboxActorContextDeps = {
@@ -607,6 +611,7 @@ const defaultResolveDeps: ResolveSandboxActorContextDeps = {
     const { findSessionEnvironmentFacts } = await import('@/lib/drive-envs/drive-envs-runtime');
     return findSessionEnvironmentFacts(envId);
   },
+  isHomeEnv: isHomeEnvOfDrive,
 };
 
 /**
@@ -703,6 +708,9 @@ export function createResolveSandboxActorContext(
     // after the drive fetch because the payer's id IS the drive's owner.
     const payerId = drive?.ownerId ?? sessionOwnerId ?? userId;
     const payerRow = await deps.findUser(payerId);
+    // WAL-9: an org drive's compute runs on the org's tier, not the lead's own plan.
+    const tier = computeTierForDrive(drive, toPersonalSubscriptionTier(payerRow?.subscriptionTier), await isOrgLapsedForDrive(drive));
+    const homeEnvId = await resolveHomeEnvId({ tier, envId: session?.envId, driveId }, deps.isHomeEnv ?? (async () => false));
 
     const base = {
       userId,
@@ -716,8 +724,8 @@ export function createResolveSandboxActorContext(
       actorDisplayName: actorInfo.actorDisplayName,
       aiProvider: context?.aiProvider,
       aiModel: context?.aiModel,
-      // WAL-9: an org drive's compute runs on the org's tier, not the lead's own plan.
-      tier: computeTierForDrive(drive, toPersonalSubscriptionTier(payerRow?.subscriptionTier), await isOrgLapsedForDrive(drive)),
+      tier,
+      ...(homeEnvId ? { homeEnvId } : {}),
       turnId,
       ...(sessionEnvironment ? { sessionEnvironment } : {}),
       ...(context?.creditSpend?.automationRef ? { automationRef: context.creditSpend.automationRef } : {}),
@@ -807,10 +815,23 @@ export const productionResolveEnvironmentTarget: ResolveEnvironmentTarget = asyn
     if (assistant && ctx.driveId && (await imagoExcludedDriveIds(actor.userId, [ctx.driveId])).has(ctx.driveId)) {
       return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
     }
+    const target = { ...ownSandboxTarget(ctx), ...(usesDefault && { preferredEnvironmentId: null }) };
+    // A Free payer has one machine, Home, and this conversation's session does not exist yet: it will be
+    // placed there (`resolveOrProvisionSession`), so the gate is asked about that env and not about none.
+    if (usesDefault && isFreeHomeComputeEnabled() && !isSandboxAvailable(ctx.tier)) {
+      const home = await ensureHomeEnvForOwner(actor.userId);
+      if (home.ok) {
+        return {
+          ok: true,
+          target,
+          payer: { driveId: home.homeDriveId, ownerId: actor.userId, tenantId: actor.userId, tier: ctx.tier, homeEnvId: home.envId, gateDriveId: home.homeDriveId },
+        };
+      }
+    }
     return {
       ok: true,
-      target: { ...ownSandboxTarget(ctx), ...(usesDefault && { preferredEnvironmentId: null }) },
-      payer: { driveId: ctx.driveId, ownerId: ctx.ownerId ?? ctx.userId, tenantId: ctx.tenantId, tier: ctx.tier, gateDriveId: ctx.driveId },
+      target,
+      payer: { driveId: ctx.driveId, ownerId: ctx.ownerId ?? ctx.userId, tenantId: ctx.tenantId, tier: ctx.tier, homeEnvId: ctx.homeEnvId, gateDriveId: ctx.driveId },
     };
   }
 
@@ -835,6 +856,7 @@ export const productionResolveEnvironmentTarget: ResolveEnvironmentTarget = asyn
       ownerId: env.payer.payerId,
       tenantId: env.payer.payerId,
       tier: env.payer.tier,
+      homeEnvId: env.homeEnvId,
       gateDriveId: env.substrate === 'local' ? undefined : env.driveId,
     },
   };
@@ -853,15 +875,15 @@ export async function resolveOwnSandboxContext(
       recovery: { kind: 'conversation', conversationId: ctx.conversationId },
     }),
   };
-  const { driveId, ownerId, tenantId, tier } = resolved.payer;
-  return { ...ctx, driveId, ownerId, tenantId, tier, environment: resolved.target };
+  const { driveId, ownerId, tenantId, tier, homeEnvId } = resolved.payer;
+  return { ...ctx, driveId, ownerId, tenantId, tier, homeEnvId, environment: resolved.target };
 }
 
 /** Discovery uses the same eligibility rules as an operation. */
 export const productionSandboxDiscoveryGate: SandboxGate = async (ctx, actor) => {
   const own = await productionResolveEnvironmentTarget({ ctx, actor, environmentId: ctx.conversationId });
   const direct = own.ok
-    ? await productionSandboxGate({ ...ctx, ...own.payer, driveId: own.payer.gateDriveId }, actor)
+    ? await productionSandboxGate({ ...ctx, homeEnvId: undefined, ...own.payer, driveId: own.payer.gateDriveId }, actor)
     : { ok: false as const, reason: 'no_drive_access' as const, error: ENV_UNREACHABLE_MESSAGE };
   if (direct.ok || direct.reason === 'kill_switch_off') return direct;
   const environments = await productionListReachableEnvironments(ctx, actor);
@@ -881,6 +903,7 @@ export const productionSandboxGate: SandboxGate = async (ctx, actor) => {
     requestOrigin: ctx.requestOrigin,
     agentPageId: ctx.agentPageId,
     tier: ctx.tier,
+    homeEnvId: ctx.homeEnvId,
   });
   if (!decision.ok) {
     loggers.ai.warn('Sandbox access denied', {

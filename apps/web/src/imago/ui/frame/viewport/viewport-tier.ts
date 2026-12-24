@@ -4,8 +4,8 @@
  * - `desktop` (1280 and up): the frame as it is, Imago docked at 360px.
  * - `overlay` (1024 to 1279): the pane stays docked at 236px; Imago never docks and opens as a
  *   340px sheet over the page.
- * - `narrow` (600 to 1023): the pane becomes a left sheet opened by Show sidebar; Imago stays an
- *   overlay.
+ * - `narrow` (600 to 1023): the same, with the pane shrunk to leave the middle room. A rail item
+ *   always shows its section's list, and its own tile hides it again.
  * - `phone` (under 600): one column to the bottom edge; the spine and the section's list live in a
  *   left drawer that each screen's head opens.
  */
@@ -20,7 +20,7 @@ export const OVERLAY_MAX = 1280;
 export const tierFor = (width: number): ViewportTier =>
   width < PHONE_MAX ? 'phone' : width < NARROW_MAX ? 'narrow' : width < OVERLAY_MAX ? 'overlay' : 'desktop';
 
-/** Whether Imago and the pane float over the page instead of docking beside it. */
+/** Whether Imago floats over the page instead of docking beside it. */
 export const floatsOver = (tier: ViewportTier): boolean => tier !== 'desktop';
 
 /** The three boundaries as media queries, so a tier changes only when a boundary is crossed. */

@@ -77,9 +77,9 @@ describe('expandSection()', () => {
 
     assert({
       given: 'a section expanded that was never collapsed',
-      should: 'leave the collapsed list as it is and only open the narrow pane sheet',
-      actual: [expandSection(state, 'files').resources.collapsedSections === state.resources.collapsedSections, expandSection(state, 'files').resources.paneSheetOpen],
-      expected: [true, true],
+      should: 'return the same snapshot',
+      actual: expandSection(state, 'files') === state,
+      expected: true,
     });
   });
 });
@@ -169,11 +169,11 @@ describe('stagePlugin slice', () => {
   test('its own resources and transactions', () => {
     assert({
       given: 'the stage slice',
-      should: 'start with no pane hidden, the narrow sheet and phone drawer shut and Imago open, and own the pane, drawer and Imago transactions',
+      should: 'start with no pane hidden, the phone drawer shut and Imago open, and own the pane, drawer and Imago transactions',
       actual: [stagePlugin.resources(), Object.keys(stagePlugin.transactions).sort()],
       expected: [
-        { collapsedSections: [], imagoCollapsed: false, imagoClosed: false, paneSheetOpen: false, phoneDrawerOpen: false },
-        ['closeImago', 'closePaneSheet', 'closePhoneDrawer', 'collapseImago', 'collapseSection', 'expandImago', 'expandSection', 'openImago', 'openImagoGround', 'openPhoneDrawer'],
+        { collapsedSections: [], imagoCollapsed: false, imagoFolded: false, imagoClosed: false, phoneDrawerOpen: false },
+        ['closeImago', 'closePhoneDrawer', 'collapseImago', 'collapseSection', 'expandImago', 'expandSection', 'foldImago', 'openImago', 'openImagoGround', 'openPhoneDrawer', 'unfoldImago'],
       ],
     });
   });
@@ -245,6 +245,17 @@ describe('Imago column transactions (IMC-1.3)', () => {
       should: 'return the same state',
       actual: expandImago(start) === start,
       expected: true,
+    });
+  });
+
+  test('an automatic fold is not the viewer’s choice', () => {
+    const { foldImago, unfoldImago } = stagePlugin.transactions;
+    const folded = foldImago(start);
+    assert({
+      given: 'Imago folded by the shell, then unfolded, expanded or asked for',
+      should: 'leave the collapse choice alone, and clear the fold each time',
+      actual: [folded, unfoldImago(folded), expandImago(folded), openImago(folded)].map(({ resources }) => [resources.imagoFolded, resources.imagoCollapsed]),
+      expected: [[true, false], [false, false], [false, false], [false, false]],
     });
   });
 

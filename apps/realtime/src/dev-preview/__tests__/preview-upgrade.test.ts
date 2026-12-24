@@ -39,7 +39,7 @@ function fakeSocket() {
 
 const forward: PreviewTarget = {
   decision: { kind: 'forward', wake: true },
-  authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o' }, sandboxId: 's' },
+  authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o', envId: null }, sandboxId: 's' },
   spriteUrl: 'https://ps-x-org.sprites.app',
   handle: {} as PreviewTarget extends { handle: infer H } ? H : never,
 };

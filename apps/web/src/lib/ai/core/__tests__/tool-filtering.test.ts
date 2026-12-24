@@ -620,6 +620,11 @@ describe('filterToolsForSandboxTier', () => {
   it('given an eligible payer, returns the set untouched', () => {
     expect(filterToolsForSandboxTier(sample, true)).toEqual(sample);
   });
+
+  it('given a free payer in their Home env, removes only the browser, which is a separate machine', () => {
+    const withBrowser = { ...sample, ...Object.fromEntries(BROWSER_TOOL_NAMES.map((name) => [name, {}])) };
+    expect(filterToolsForSandboxTier(withBrowser, 'home')).toEqual(sample);
+  });
 });
 
 describe('SANDBOX_COMPUTE_TOOL_NAMES', () => {

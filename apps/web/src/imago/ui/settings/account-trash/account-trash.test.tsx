@@ -178,6 +178,39 @@ describe('AccountTrash', () => {
     });
   });
 
+  const EMPTY = 'No trashed drives.';
+
+  test('the trash before its list has been read', async () => {
+    let answer: (response: Response) => void = () => {};
+    fake.fetchWithAuth.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    const container = mount(<AccountTrash viewerId="me" />);
+    const reading = container.textContent ?? '';
+    answer(Response.json([live]));
+    await settle();
+    assert({
+      given: 'a slow read that finds nothing trashed',
+      should: 'say it is loading, and only then that there is nothing',
+      actual: { loading: reading.includes('Loading trashed drives'), empty: reading.includes(EMPTY), after: container.textContent?.includes(EMPTY) },
+      expected: { loading: true, empty: false, after: true },
+    });
+  });
+
+  test('a list that could not be read', async () => {
+    fake.fetchWithAuth.mockRejectedValueOnce(new Error('offline'));
+    const container = mount(<AccountTrash viewerId="me" />);
+    await settle();
+    const failed = { alert: container.querySelector('[role="alert"]')?.textContent, empty: container.textContent?.includes(EMPTY) };
+    answers();
+    act(() => button(container, 'Try again').click());
+    await settle();
+    assert({
+      given: 'a failed read, then Try again',
+      should: 'say it failed instead of that nothing is there, then list the drive',
+      actual: { ...failed, listed: container.textContent?.includes('Old Client Work') },
+      expected: { alert: 'Trashed drives could not be loaded.', empty: false, listed: true },
+    });
+  });
+
   test('leaving the trash', async () => {
     answers();
     mount(<AccountTrash viewerId="me" />);
