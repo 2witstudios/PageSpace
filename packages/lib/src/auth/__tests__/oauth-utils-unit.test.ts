@@ -110,6 +110,23 @@ describe('oauth-utils', () => {
       expect(result.userInfo?.provider).toBe(OAuthProvider.GOOGLE);
     });
 
+    it('exposes the verified token azp and aud for observability', async () => {
+      const mockPayload = {
+        sub: 'google-123',
+        email: 'user@gmail.com',
+        email_verified: true,
+        aud: 'google-client-id',
+        azp: 'ios-client-id',
+      };
+      const mockVerify = vi.fn().mockResolvedValue({ getPayload: () => mockPayload });
+      vi.mocked(OAuth2Client).mockImplementation(() => ({ verifyIdToken: mockVerify }) as never);
+
+      const result = await verifyGoogleIdToken('valid-token');
+      expect(result.success).toBe(true);
+      expect(result.audience).toBe('google-client-id');
+      expect(result.authorizedParty).toBe('ios-client-id');
+    });
+
     it('should handle verification errors', async () => {
       const mockVerify = vi.fn().mockRejectedValue(new Error('Invalid token'));
       vi.mocked(OAuth2Client).mockImplementation(() => ({ verifyIdToken: mockVerify }) as never);

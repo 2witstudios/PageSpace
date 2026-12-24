@@ -288,6 +288,42 @@ describe('POST /api/auth/google/native', () => {
     process.env.GOOGLE_OAUTH_IOS_CLIENT_ID = originalEnv.GOOGLE_OAUTH_IOS_CLIENT_ID;
   });
 
+  describe('azp observability', () => {
+    it('logs the azp category and platform (web azp at the native endpoint logs "web"), without behaviour change', async () => {
+      mockVerifyIdToken.mockResolvedValue({
+        getPayload: () => ({
+          sub: 'google-id-123',
+          email: 'test@example.com',
+          name: 'Test User',
+          email_verified: true,
+          // A credential requested by the WEB client, arriving at the native endpoint.
+          azp: 'test-web-client-id',
+        }),
+      });
+
+      const response = await POST(createNativeRequest(validNativePayload));
+
+      // Behaviour unchanged: still a normal successful sign-in.
+      expect(response.status).toBe(200);
+      expect(loggers.auth.info).toHaveBeenCalledWith('oauth.google.native.azp', {
+        endpoint: 'google-native',
+        platform: 'ios',
+        azpCategory: 'web',
+      });
+    });
+
+    it('logs azpCategory "missing" when the token carries no azp', async () => {
+      // Default mock payload has no azp.
+      const response = await POST(createNativeRequest(validNativePayload));
+      expect(response.status).toBe(200);
+      expect(loggers.auth.info).toHaveBeenCalledWith('oauth.google.native.azp', {
+        endpoint: 'google-native',
+        platform: 'ios',
+        azpCategory: 'missing',
+      });
+    });
+  });
+
   describe('successful authentication', () => {
     it('given valid idToken for new user, should create user and return tokens', async () => {
       const request = createNativeRequest(validNativePayload);

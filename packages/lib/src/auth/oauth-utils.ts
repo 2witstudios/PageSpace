@@ -75,6 +75,8 @@ export async function verifyGoogleIdToken(idToken: string): Promise<OAuthVerific
     return {
       success: true,
       userInfo,
+      audience: typeof payload.aud === 'string' ? payload.aud : undefined,
+      authorizedParty: typeof payload.azp === 'string' ? payload.azp : undefined,
     };
   } catch (error) {
     // SECURITY: Never log token values - only log error type
