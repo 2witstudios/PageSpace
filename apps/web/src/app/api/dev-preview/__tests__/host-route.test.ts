@@ -198,8 +198,11 @@ describe('authorize + decide, per request', () => {
     vi.mocked(resolvePreviewTargetForRequest).mockResolvedValueOnce({ decision: { kind: 'forward', wake: false }, authorization: { allowed: true, driveId: 'd', wakeSubject, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never });
     vi.mocked(forwardPreviewRequest).mockResolvedValueOnce({ kind: 'response', response: new Response('x'), upstreamStatus: 200 });
     await GET(req('/hmr', { headers: { cookie: cookie() } }), ctx());
-    await vi.mocked(forwardPreviewRequest).mock.calls[0]![0].mayContinue?.();
+    const forwarded = vi.mocked(forwardPreviewRequest).mock.calls[0]![0];
+    await forwarded.mayContinue?.();
     expect(previewMayContinue).toHaveBeenCalledWith(wakeSubject);
+    forwarded.onCut?.();
+    expect(loggers.security.info).toHaveBeenLastCalledWith('dev-preview.access', expect.objectContaining({ outcome: 'refused', reason: 'payer-ineligible', userId: 'u1' }));
   });
 
   it('forwards with the sprite URL the gather produced, the raw path+query, and the org token; passes the response through', async () => {

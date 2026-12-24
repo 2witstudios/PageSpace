@@ -351,6 +351,8 @@ function PortsSection({
   // audience sentence is written for. The picker is short-lived.
   const { preview, error: statusError, mutate: retryStatus } = useDevPreviewStatus(statusPath, { enabled: enabled === true && canRunSandbox, polling: false });
   const canManage = preview?.canManage === true;
+  const closedMessage = preview?.closedMessage ?? null;
+  const canScan = canManage && closedMessage === null;
   const [scan, setScan] = useState<PortsScan>({ state: 'idle' });
   const [picking, setPicking] = useState<number | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
@@ -358,14 +360,14 @@ function PortsSection({
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!canManage || (attempt === 0 && !probeOnOpen)) return;
+    if (!canScan || (attempt === 0 && !probeOnOpen)) return;
     let cancelled = false;
     setScan({ state: 'scanning' });
     post<PortsListing>(devPreviewPortsPath(statusPath), {})
       .then((listing) => { if (!cancelled) setScan({ state: 'listed', listing }); })
       .catch((error: unknown) => { if (!cancelled) setScan({ state: 'failed', message: messageOf(error, 'The sandbox could not be asked which ports are listening.') }); });
     return () => { cancelled = true; };
-  }, [canManage, statusPath, attempt, probeOnOpen]);
+  }, [canScan, statusPath, attempt, probeOnOpen]);
 
   const pick = useCallback(
     async (port: number, spriteInstanceId: string) => {
@@ -401,6 +403,8 @@ function PortsSection({
         )
       ) : !canManage ? (
         <p className="text-xs text-muted-foreground" data-testid="ports-cannot-manage">{CANNOT_MANAGE_PORTS}.</p>
+      ) : closedMessage !== null ? (
+        <p className="text-xs text-muted-foreground" data-testid="ports-closed">{closedMessage}</p>
       ) : scan.state === 'idle' ? (
         <ShellPickButton label="Scan ports" disabled={false} onClick={() => setAttempt((n) => n + 1)} testId="ports-scan" />
       ) : scan.state === 'scanning' ? (

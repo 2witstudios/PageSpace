@@ -224,6 +224,7 @@ export function PortsPane({ workspaceId }: { workspaceId: string }) {
   // until the status has loaded at all, because a pick is the consent
   // gesture and the audience it consents to is not on screen until then.
   const canManage = preview?.canManage === true;
+  const closedMessage = preview?.closedMessage ?? null;
   // `openPath` is null until the holder has something to open; narrow at the
   // use site so the frame cannot be built from a null.
   const openPath = typeof preview?.openPath === 'string' ? preview.openPath : null;
@@ -253,9 +254,9 @@ export function PortsPane({ workspaceId }: { workspaceId: string }) {
           size="sm"
           className="h-7 gap-1.5 px-2"
           onClick={toggleList}
-          disabled={scan.state === 'scanning' || !canManage}
+          disabled={scan.state === 'scanning' || !canManage || closedMessage !== null}
           aria-pressed={scan.state !== 'idle'}
-          title={preview === undefined ? 'Loading preview status…' : canManage ? 'Ask the sandbox which ports are listening' : CANNOT_MANAGE_PORTS}
+          title={preview === undefined ? 'Loading preview status…' : !canManage ? CANNOT_MANAGE_PORTS : closedMessage ?? 'Ask the sandbox which ports are listening'}
           data-testid="ports-scan"
         >
           {scan.state === 'scanning' ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <ScanSearch className="size-3.5" aria-hidden="true" />}

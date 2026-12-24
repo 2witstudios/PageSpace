@@ -294,6 +294,27 @@ describe('gatherDevPreviewStatus — authorize, attach, fold; never a probe', ()
     assert({ given: 'a check that errored', should: 'stay live', actual: await read('error'), expected: ['live', true, false, false] });
   });
 
+  it('a payer check that closes previews takes back the offer to restart or share one', async () => {
+    const read = async (record: DevPreviewRecord, relay: SandboxServiceInfo | null) => {
+      const deps = statusDeps({
+        previewStore: fakeStore(record, []),
+        attach: async () => fakeHandle({ relay, calls: [] }),
+      });
+      const ask = async (closed: boolean) => {
+        const result = await gatherDevPreviewStatus({ authorizeAs: ENV, holder: ENV, actor: credentialActor('u1', null), deps: { ...deps, canPayerRunCode: async () => (closed ? { ok: false, reason: 'org_policy' } : { ok: true }) } });
+        if (!result.ok) throw new Error('expected ok');
+        const { state, closedMessage, canResume, canApprove } = result.status;
+        return { status: state.status, canResume, canApprove, closed: closedMessage !== null, saysWhy: state.message === closedMessage };
+      };
+      return [await ask(false), await ask(true)];
+    };
+    const open = { canResume: false, canApprove: false, closed: false, saysWhy: false };
+    const shut = { canResume: false, canApprove: false, closed: true, saysWhy: true };
+    assert({ given: 'a relay pointed at another port', should: 'offer Restart only while previews are open', actual: await read(row(5173), relayService(3000)), expected: [{ ...open, status: 'down', canResume: true }, { ...shut, status: 'down' }] });
+    assert({ given: 'a preview switched off', should: 'offer Resume only while previews are open, and say why', actual: await read(row(5173, { stoppedByUserAt: new Date() }), relayService(5173)), expected: [{ ...open, status: 'stopped', canResume: true }, { ...shut, status: 'stopped' }] });
+    assert({ given: 'a port waiting to be shared', should: 'offer to share it only while previews are open, and say why', actual: await read(row(9000, { relayServiceName: null }), null), expected: [{ ...open, status: 'needs-approval', canApprove: true }, { ...shut, status: 'needs-approval' }] });
+  });
+
   it('a LEGACY sprite (name over the budget, so its URL cannot resolve) reads as down/unrepairable BEFORE the frame is opened — from the name alone, no control-plane read', async () => {
     const legacy = statusDeps({ attach: async () => ({ ...fakeHandle({ relay: relayService(5173) }), sandboxId: `pgs-env-${'a'.repeat(55)}` }) });
     const r1 = await gatherDevPreviewStatus({ authorizeAs: ENV, holder: ENV, actor: credentialActor('u1', null), deps: legacy });

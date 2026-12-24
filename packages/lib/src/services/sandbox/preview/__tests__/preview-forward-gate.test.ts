@@ -2,7 +2,7 @@ import { describe, it } from 'vitest';
 import { assert } from '../../__tests__/riteway';
 import { decidePreviewForward, type PreviewForwardInput } from '../preview-forward-gate';
 import type { DevPreviewServiceState } from '../dev-preview-core';
-import { SANDBOX_NO_CREDITS_MESSAGE } from '../../../../billing/sandbox-eligibility';
+import { MACHINE_FUNDING_MESSAGES } from '../../../../billing/machine-funding';
 
 const LIVE: DevPreviewServiceState = { status: 'live', targetPort: 5173, via: 'relay', message: 'Relaying.' };
 
@@ -127,12 +127,17 @@ describe('decidePreviewForward — the payer check on a running sprite', () => {
       actual: message({ payerAuthorization: { ok: false, reason: 'org_policy' } }),
       expected: "This organization doesn't allow cloud sandboxes, so this preview is closed.",
     });
-    assert({
-      given: 'a paused sprite whose payer is out of credits',
-      should: 'say so',
-      actual: message({ power: 'paused', wakeAuthorization: { ok: false, reason: 'no_credits' } }),
-      expected: SANDBOX_NO_CREDITS_MESSAGE,
-    });
+  });
+
+  it('answers 402 and names it when nothing can pay for the wake', () => {
+    for (const reason of ['no_credits', 'org_wallet_paused'] as const) {
+      assert({
+        given: `a paused sprite and a wake refused with ${reason}`,
+        should: 'refuse 402 with its own message',
+        actual: decidePreviewForward(input({ power: 'paused', wakeAuthorization: { ok: false, reason } })),
+        expected: { kind: 'refuse', reason: 'wake-denied', status: 402, message: MACHINE_FUNDING_MESSAGES[reason], detail: reason },
+      });
+    }
   });
 
   it('keeps a running preview when the check errored, but never wakes on it', () => {

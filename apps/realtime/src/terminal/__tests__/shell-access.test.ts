@@ -3,7 +3,7 @@ import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { assert } from './riteway';
 import type { SpriteInstanceLike } from '@pagespace/lib/services/sandbox/sandbox-client/sprites';
 import type { ShellDTO } from '@pagespace/lib/agent-workspaces/shells-contract';
-import { buildShellCheckAuth, localShellRefusal, type ShellCheckAuthDeps } from '../shell-access';
+import { buildShellCheckAuth, localShellRefusal, shellSandboxFailureReason, type ShellCheckAuthDeps } from '../shell-access';
 
 // A minimal, identity-carrying stand-in for a real Sprite instance — the access
 // layer only ever passes it through, never calls it.
@@ -758,5 +758,19 @@ describe('localShellRefusal', () => {
       actual: ['bind_policy', 'revoked', 'code_exec_denied', 'flag_disabled', 'no_server_ops', 'not_connected', 'substrate_unsupported'].map(localShellRefusal),
       expected: ['local_owner_only', 'local_revoked', 'code_execution_denied', 'local_not_allowed', 'local_not_allowed', 'local_refused', 'local_refused'],
     });
+  });
+});
+
+describe('shellSandboxFailureReason', () => {
+  it('names a funding refusal, and otherwise the denial, then the reason', () => {
+    const cases = [
+      { failure: { reason: 'denied', denial: 'not_authorized', detail: 'no_credits' }, expected: 'no_credits' },
+      { failure: { reason: 'denied', denial: 'not_authorized', detail: 'org_wallet_paused' }, expected: 'org_wallet_paused' },
+      { failure: { reason: 'denied', denial: 'not_authorized', detail: 'tier_ineligible' }, expected: 'not_authorized' },
+      { failure: { reason: 'provision_failed', detail: 'boom' }, expected: 'provision_failed' },
+    ];
+    for (const { failure, expected } of cases) {
+      assert({ given: JSON.stringify(failure), should: `answer ${expected}`, actual: shellSandboxFailureReason(failure), expected });
+    }
   });
 });

@@ -24,17 +24,23 @@ import {
 } from '@pagespace/lib/services/sandbox/quota';
 import { writeCodeExecutionAudit } from '@pagespace/lib/services/sandbox/audit';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
-import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
+import type { SubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 import { db } from '@pagespace/db/db';
-import { eq } from '@pagespace/db/operators';
-import { users } from '@pagespace/db/schema/auth';
 import { canRunCodeForSession } from '@pagespace/lib/services/agent-workspaces/agent-workspace-tenant';
 import { resolveHomeEnvId } from '@pagespace/lib/services/drive-envs/home-env';
 import { findSessionRecord, getSandboxHost, resolveSessionLiveSandboxId } from './agent-workspaces-runtime';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { resolveSessionPayer } from './session-payer';
+
+/** Where a session runs, and whose it is: what decides who pays for it. */
+export interface SessionPlace {
+  driveId: string | null;
+  envId: string | null;
+  ownerId: string;
+}
 
 export type ResolveSessionSandboxHandleResult =
-  | { ok: true; handle: SandboxHandle; /** Where the session runs. */ session: { driveId: string | null; envId: string | null } }
+  | { ok: true; handle: SandboxHandle; /** Where the session runs, and whose it is. */ session: SessionPlace }
   /**
    * `not_started` = the session never acquired a sandbox (or it was ended);
    * `vanished` = it recorded one the platform no longer has;
@@ -112,7 +118,7 @@ export async function resolveSessionSandboxHandle(
   const host = await getSandboxHost();
   const handle = await host.attach({ sandboxId }).catch(() => null);
   if (!handle) return { ok: false, reason: 'vanished' };
-  return { ok: true, handle, session: { driveId: session.driveId, envId: session.envId } };
+  return { ok: true, handle, session: { driveId: session.driveId, envId: session.envId, ownerId: session.ownerId } };
 }
 
 export interface SessionActorContext {
@@ -120,28 +126,27 @@ export interface SessionActorContext {
   tenantId: string;
   actorEmail: string;
   actorDisplayName?: string;
-  tier: ReturnType<typeof toPersonalSubscriptionTier>;
-  /** `SandboxActorContext.homeEnvId`: the read is in the person's own Home env. */
+  /** The PAYER's plan, as for a command run in the same session; never the reader's own. */
+  tier: SubscriptionTier;
+  /** `SandboxActorContext.homeEnvId`: the read is in the payer's Home env. */
   homeEnvId?: string;
 }
 
-/** The acting user's identity/tier facts for a git read run's actor context. `session`: where the read runs. */
+/** Who is reading, and the payer's plan the read runs on, for a git read run's actor context. */
 export async function resolveSessionActorContext(
   userId: string,
-  session: { driveId: string | null; envId: string | null },
+  session: SessionPlace,
 ): Promise<SessionActorContext> {
-  const [user, actorInfo] = await Promise.all([
-    db.query.users.findFirst({ where: eq(users.id, userId), columns: { subscriptionTier: true } }),
-    getActorInfo(userId),
-  ]);
-  const tier = toPersonalSubscriptionTier(user?.subscriptionTier);
+  const [payer, actorInfo] = await Promise.all([resolveSessionPayer(session), getActorInfo(userId)]);
+  // A drive deleted while it was being read has no payer: the plan that allows least.
+  const tier = payer?.tier ?? 'free';
   return {
     userId,
     tenantId: userId,
     actorEmail: actorInfo.actorEmail,
     actorDisplayName: actorInfo.actorDisplayName,
     tier,
-    homeEnvId: await resolveHomeEnvId({ tier, ...session }),
+    homeEnvId: await resolveHomeEnvId({ tier, driveId: session.driveId, envId: session.envId }),
   };
 }
 

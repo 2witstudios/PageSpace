@@ -825,8 +825,8 @@ describe('POST /envs/[envId]/rebuild — the only sprite-replacing verb', () => 
     expect(await response.json()).toEqual({ error: 'lapsed', code: 'org_lapsed' });
   });
 
-  it('given an account out of credits, should answer 402 no_credits', async () => {
-    vi.mocked(rebuildEnv).mockResolvedValue({ ok: false, reason: 'start_refused', detail: 'no_credits' } as never);
+  it.each(['start_refused', 'provision_failed'])('given an account out of credits (%s), should answer 402 no_credits', async (reason) => {
+    vi.mocked(rebuildEnv).mockResolvedValue({ ok: false, reason, detail: 'no_credits' } as never);
     const response = await rebuildEnvRoute(rebuildReq(), envParams);
     expect(response.status).toBe(402);
     expect(await response.json()).toMatchObject({ code: 'no_credits' });
