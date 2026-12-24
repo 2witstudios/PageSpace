@@ -43,8 +43,18 @@ export function CookiesDocument({ embed }: { embed: boolean }) {
               With your consent, we use a first-party, self-hosted usage tracker — not a third-party
               analytics SDK — to understand how the product is used (e.g. feature usage, page views).
               Events are sent directly to our own backend, not to an external analytics vendor.
-              Analytics is off by default, only fires once you opt in via the cookie banner, and is
+              Analytics is off by default, only runs once you opt in via the cookie banner, and is
               disabled entirely on self-hosted (on-premises) deployments.
+            </p>
+            <p className="mb-4">
+              The same choice covers session replay in the browser. If you allow analytics, our
+              error-monitoring provider Sentry records how pages change and are used in a sample of
+              visits and in visits that hit an error. Text, form fields and labels are masked and images
+              and other media are blocked before a recording leaves your browser. The addresses of
+              pages, links and requests are included. While it runs, Sentry keeps the recording&#39;s
+              identifier in your browser&#39;s session storage (<code>sentryReplaySession</code>).
+              Nothing is recorded before you allow it, and withdrawing stops it. The iPhone and
+              Android apps never record.
             </p>
             <p className="mb-4">
               The tracker sends a small, fixed set of events to our own <code>/api/track</code>
@@ -72,7 +82,8 @@ export function CookiesDocument({ embed }: { embed: boolean }) {
               <code>ps_consent</code>, <code>login_csrf</code>, and <code>theme</code> (cookies);
               and <code>deviceToken</code> (a per-device sign-in credential used to refresh your
               session) and <code>browser_device_id</code> (above) in local storage — both strictly
-              necessary. <code>ps_consent</code> and <code>theme</code> each expire after 1 year.
+              necessary. If you allow analytics, <code>sentryReplaySession</code> (above) is kept in
+              session storage. <code>ps_consent</code> and <code>theme</code> each expire after 1 year.
             </p>
           </section>
 

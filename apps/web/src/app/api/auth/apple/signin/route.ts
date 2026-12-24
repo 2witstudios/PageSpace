@@ -86,11 +86,22 @@ export async function POST(req: Request) {
       );
     }
 
-    // Only browser sign-ins set a web session, so only they carry the
-    // browser-binding nonce. Desktop/iOS hand off via a one-time exchange code
-    // and get neither the nonce in the state nor the cookie.
     const platformValue = platform || 'web';
-    const loginNonce = usesWebSessionNonce(platformValue) ? createLoginNonce() : null;
+
+    // Sign in with Apple finishes on the web callback, which completes browser
+    // sign-ins only. Refuse native-app platforms here with a clear message
+    // rather than sending the person through Apple first and failing at the end.
+    if (!usesWebSessionNonce(platformValue)) {
+      loggers.auth.warn('Apple sign-in refused for a non-browser platform', { platform: platformValue });
+      return Response.json(
+        { error: 'Sign in with Apple is not available in this app.' },
+        { status: 400 }
+      );
+    }
+
+    // Every platform that reaches here is a browser sign-in (native ones were
+    // refused above), so it carries the browser-binding nonce.
+    const loginNonce = createLoginNonce();
 
     // Sign state with HMAC-SHA256 + auto-attached timestamp via the shared
     // helper (matches Google signin); verifyOAuthState requires timestamp to

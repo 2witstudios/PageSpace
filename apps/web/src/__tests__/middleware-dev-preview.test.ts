@@ -30,6 +30,7 @@ vi.mock('@/middleware/security-headers', () => ({
 vi.mock('@/lib/auth/origin-validation', () => ({
   validateOriginForMiddleware: vi.fn(),
   isOriginValidationBlocking: vi.fn(),
+  isAppleFormPostCallback: vi.fn(() => false),
 }));
 vi.mock('@/lib/auth/cookie-config', () => ({ getSessionFromCookies: vi.fn(() => undefined) }));
 

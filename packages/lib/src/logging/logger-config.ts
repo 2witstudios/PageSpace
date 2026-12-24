@@ -199,7 +199,7 @@ export function logSecurityEvent(
   event: 'rate_limit' | 'invalid_token' | 'unauthorized' | 'suspicious_activity' |
          'login_csrf_missing' | 'login_csrf_mismatch' | 'login_csrf_invalid' |
          'signup_csrf_missing' | 'signup_csrf_mismatch' | 'signup_csrf_invalid' |
-         'origin_validation_failed' | 'origin_validation_warning' |
+         'origin_validation_failed' | 'origin_validation_warning' | 'origin_validation_allowlisted' |
          'account_locked_login_attempt' | 'admin_role_version_mismatch' |
          'magic_link_csrf_missing' | 'magic_link_csrf_mismatch' | 'magic_link_csrf_invalid' |
          'magic_link_rate_limit_ip' | 'magic_link_rate_limit_email' | 'magic_link_suspended_user' |

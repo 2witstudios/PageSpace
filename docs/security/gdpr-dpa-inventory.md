@@ -24,7 +24,7 @@ standard service terms accepted when the account was opened — no separate sign
 | Let's Encrypt (ISRG) | TLS certs | Domain names — no personal data | https://letsencrypt.org/repository/ | Subscriber Agreement |
 | Stripe, Inc. | Billing | Name, email, payment method, billing address, plan metadata | https://stripe.com/legal/dpa | Stripe Services Agreement |
 | Resend, Inc. | Transactional + opted-in product email | Email, name, email content, delivery/unsubscribe status | https://resend.com/legal/dpa | Resend ToS |
-| Functional Software, Inc. (Sentry) | Error reporting | Stack traces, request metadata, user ID; `SENTRY_SEND_DEFAULT_PII` is unset (false) in prod | https://sentry.io/legal/dpa/ | Sentry ToS |
+| Functional Software, Inc. (Sentry) | Error reporting; session replay in the browser, only with analytics consent | Stack traces, request metadata, user ID; masked recordings of pages with their addresses; `SENTRY_SEND_DEFAULT_PII` is unset (false) in prod | https://sentry.io/legal/dpa/ | Sentry ToS |
 | Apple Inc. (APNs) | iOS push | Device push token, payload | https://developer.apple.com/support/terms/ | Apple Developer Program License Agreement |
 | Google LLC (FCM) | Android push | Device registration token, payload | https://firebase.google.com/terms/data-processing-terms | Firebase ToS |
 | Anthropic, PBC | AI inference | Prompts + selected context | https://www.anthropic.com/legal/data-processing-addendum | Commercial Terms |

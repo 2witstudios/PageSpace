@@ -100,3 +100,26 @@ describe('consent-core: third-party script gate', () => {
     expect(shouldLoadThirdPartyScript(withCustomConsent(defaultConsentState(), { preferences: true }, NOW))).toBe(true);
   });
 });
+
+describe('a yes from before the consent text mentioned session replay', () => {
+  const stored = (over: object) =>
+    JSON.stringify({ version: CONSENT_VERSION, decidedAt: '2026-01-01T00:00:00.000Z', categories: { necessary: true, analytics: true, preferences: true }, ...over });
+
+  it('is asked again, with analytics off until then and the preferences kept', () => {
+    const state = parseConsentCookie(stored({}));
+    expect(shouldShowConsentBanner(state)).toBe(true);
+    expect(shouldFireAnalytics(state, 'cloud')).toBe(false);
+    expect(state.categories.preferences).toBe(true);
+  });
+
+  it('does not reopen the question for someone who said no', () => {
+    const state = parseConsentCookie(stored({ categories: { necessary: true, analytics: false, preferences: true } }));
+    expect(shouldShowConsentBanner(state)).toBe(false);
+  });
+
+  it('counts once given to the new text', () => {
+    const state = parseConsentCookie(serializeConsentState(acceptAll(defaultConsentState(), '2026-12-24T00:00:00.000Z')));
+    expect(shouldShowConsentBanner(state)).toBe(false);
+    expect(shouldFireAnalytics(state, 'cloud')).toBe(true);
+  });
+});

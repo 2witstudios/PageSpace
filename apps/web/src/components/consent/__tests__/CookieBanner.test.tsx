@@ -59,4 +59,19 @@ describe('cookie banner (ConsentProvider)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(useConsentStore.getState().reopenRequested).toBe(false);
   });
+
+  it('says that analytics includes session replay, in the text and beside the choice', async () => {
+    render(<ConsentProvider />);
+    expect(await screen.findByText(/Analytics includes session replay/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
+    expect(screen.getByRole('checkbox', { name: /Analytics.*session replay/ })).not.toBeChecked();
+  });
+
+  it('asks again, unticked, when the stored yes is from before the text said so', async () => {
+    const old = { version: 1, decidedAt: '2026-01-01T00:00:00.000Z', categories: { necessary: true, analytics: true, preferences: true } };
+    document.cookie = `ps_consent=${encodeURIComponent(JSON.stringify(old))}; path=/`;
+    render(<ConsentProvider />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Customize' }));
+    expect(screen.getByRole('checkbox', { name: /Analytics/ })).not.toBeChecked();
+  });
 });

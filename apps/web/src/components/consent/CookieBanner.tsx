@@ -57,8 +57,9 @@ export function CookieBanner() {
         <div className={imago ? V3.copy : 'text-sm text-muted-foreground'}>
           <p>
             We use strictly necessary cookies to run PageSpace, plus optional cookies for analytics
-            and preferences. Necessary cookies are always on. You can accept all, reject the
-            optional ones, or choose which to allow. See our{' '}
+            and preferences. Analytics includes session replay: a recording of how you use the pages,
+            with text hidden and media blocked. Necessary cookies are always on. You can accept all,
+            reject the optional ones, or choose which to allow. See our{' '}
             <MarketingLink href="/privacy" className="underline hover:text-foreground">
               Privacy Policy
             </MarketingLink>{' '}
@@ -86,7 +87,9 @@ export function CookieBanner() {
                 className={imago ? '' : 'mt-0.5'}
               />
               <Label htmlFor="consent-analytics" className={imago ? V3.label : 'text-xs font-normal leading-snug'}>
-                Analytics — helps us understand product usage
+                Analytics — helps us understand product usage and fix errors, and includes session
+                replay: some visits, and visits with an error, are recorded with text hidden and media
+                blocked
               </Label>
             </div>
             <div className={imago ? V3.row : 'flex items-start gap-2'}>

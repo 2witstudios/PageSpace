@@ -22,6 +22,7 @@ import { logSecurityEvent } from '@/lib/logging/edge-logger';
 import {
   validateOriginForMiddleware,
   isOriginValidationBlocking,
+  isAppleFormPostCallback,
 } from '@/lib/auth/origin-validation';
 import {
   MCP_TOKEN_PREFIX,
@@ -259,7 +260,18 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       const originResult = validateOriginForMiddleware(req);
 
       if (!originResult.valid && !originResult.skipped) {
-        if (isOriginValidationBlocking()) {
+        if (isAppleFormPostCallback(req, pathname)) {
+          // Sign in with Apple's response_mode=form_post return: the one allowed
+          // cross-origin POST (see isAppleFormPostCallback). Let it reach the
+          // callback, which still enforces signed state + nonce + ID token.
+          logSecurityEvent('origin_validation_allowlisted', {
+            pathname,
+            origin: originResult.origin,
+            reason: 'apple_form_post_callback',
+            action: 'allowed',
+            ip,
+          });
+        } else if (isOriginValidationBlocking()) {
           logSecurityEvent('origin_validation_failed', {
             pathname,
             origin: originResult.origin,
@@ -273,14 +285,15 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
             isProduction,
             isSecureRequest(req)
           );
+        } else {
+          logSecurityEvent('origin_validation_warning', {
+            pathname,
+            origin: originResult.origin,
+            reason: originResult.reason,
+            action: 'allowed',
+            ip,
+          });
         }
-        logSecurityEvent('origin_validation_warning', {
-          pathname,
-          origin: originResult.origin,
-          reason: originResult.reason,
-          action: 'allowed',
-          ip,
-        });
       }
     }
 

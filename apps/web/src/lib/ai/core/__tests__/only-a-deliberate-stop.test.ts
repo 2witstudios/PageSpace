@@ -71,7 +71,7 @@ const PROSE_ONLY: ReadonlySet<string> = new Set([
 /**
  * `.stop()` is not exclusively a chat verb, and this tripwire must not become the reason
  * somebody cannot stop a microphone. These are the non-chat stop receivers in this codebase:
- * speech recognition, media tracks, and the realtime voice connection. Matched on the RECEIVER,
+ * speech recognition, media tracks, the realtime voice connection, and the session recorder. Matched on the RECEIVER,
  * not on the file, so a chat stop smuggled into a voice module still fails.
  */
 const NON_CHAT_STOP_RECEIVERS = [
@@ -81,6 +81,8 @@ const NON_CHAT_STOP_RECEIVERS = [
   /\bconnection\??\.stop\(/,
   // The voice session's own controls handle, as its tests drive it.
   /\bcontrols\??\.stop\(/,
+  // Sentry's session recorder, which stops when the person withdraws analytics.
+  /\breplay\??\.stop\(/,
 ];
 
 /** Named local-stop handles from the design this replaces. Any survivor is a regression. */

@@ -1,0 +1,1 @@
+- **Session replay in the browser now starts only if you allow it.** The cookie banner and Privacy settings say that analytics includes it. If you allowed analytics before they did, you are asked again.

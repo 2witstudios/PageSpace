@@ -1,7 +1,5 @@
 import { z } from 'zod/v4';
 import { sessionService } from '@pagespace/lib/auth/session-service';
-import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
-import { createExchangeCode } from '@pagespace/lib/auth/exchange-codes';
 import { SESSION_DURATION_MS } from '@pagespace/lib/auth/constants';
 import { verifyAppleIdToken } from '@pagespace/lib/auth/oauth-utils';
 import { captureAppleRefreshToken } from '@pagespace/lib/auth/apple/capture-apple-refresh-token';
@@ -13,7 +11,6 @@ import {
 import { createId } from '@paralleldrive/cuid2';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
-import { validateOrCreateDeviceToken } from '@pagespace/lib/auth/device-auth-utils';
 import { maskEmail } from '@pagespace/lib/audit/mask-email';
 import { revokeSessionsForLogin, createWebDeviceToken } from '@/lib/auth';
 import { trackAuthEvent } from '@pagespace/lib/monitoring/activity-tracker';
@@ -26,7 +23,6 @@ import { appendWebSessionIfNonceValid, hasValidLoginNonce, usesWebSessionNonce }
 import { isDesktopShellRequest, openInBrowserResponse } from '@/lib/auth/browser-only-signin';
 import { authRepository } from '@/lib/repositories/auth-repository';
 import { resolveOAuthAccount } from '@/lib/auth/oauth-account-resolver';
-import { buildHandoffBridgeResponse } from '@/app/api/auth/_shared/handoffBridgeResponse';
 import {
   consumeAllInvitesForEmail,
   consumeAnyInviteIfPresent,
@@ -113,7 +109,7 @@ export async function POST(req: Request) {
           `${desktopDeepLink(verifiedState?.shell, 'auth-error')}?error=${errorType}`,
         );
       }
-      return NextResponse.redirect(new URL(`/auth/signin?error=${encodeURIComponent(errorType)}`, baseUrl));
+      return NextResponse.redirect(new URL(`/auth/signin?error=${encodeURIComponent(errorType)}`, baseUrl), { status: 303 });
     }
 
     // Past this point: id_token present + HMAC-verified state
@@ -124,11 +120,29 @@ export async function POST(req: Request) {
     const deviceId = verifiedState.deviceId;
     const deviceName = verifiedState.deviceName;
 
+    // This callback finishes sign-ins that return to the browser. Returns that
+    // hand off to a native app carry no browser-binding nonce and are not
+    // completed here; refuse them before any account work and bounce them back
+    // to the app with an error, rather than carry them further.
+    if (!usesWebSessionNonce(platform)) {
+      loggers.auth.warn('Apple callback received a non-browser return (not completed here)', { platform });
+      auditRequest(req, {
+        eventType: 'auth.login.failure',
+        riskScore: 0.1,
+        details: { reason: 'apple_oauth_rejected' },
+      });
+      const errorTarget =
+        platform === 'desktop'
+          ? `${desktopDeepLink(verifiedState.shell, 'auth-error')}?error=oauth_error`
+          : 'pagespace://auth-error?error=oauth_error';
+      return NextResponse.redirect(errorTarget, { status: 303 });
+    }
+
     // A web sign-in sets a session only when it finishes in the browser it
     // started in (the state's nonce matches the browser's cookie). Check that
     // here, before the account work, so a sign-in that won't finish does none of
-    // it. Desktop/iOS carry no nonce and are exempt; everything else (web,
-    // android) reaches the web-session branch below and is checked.
+    // it. Non-browser returns were already refused above, so everything that
+    // reaches here (web, android) carries a nonce and is checked.
     if (
       usesWebSessionNonce(platform) &&
       !hasValidLoginNonce({ req, provider: 'apple', stateNonce: verifiedState.nonce })
@@ -139,7 +153,7 @@ export async function POST(req: Request) {
         riskScore: 0.1,
         details: { reason: 'login_retry', provider: 'apple' },
       });
-      return NextResponse.redirect(signinRetryUrl(baseUrl, verifiedState));
+      return NextResponse.redirect(signinRetryUrl(baseUrl, verifiedState), { status: 303 });
     }
 
     const clientIP = getClientIP(req);
@@ -150,7 +164,7 @@ export async function POST(req: Request) {
       DISTRIBUTED_RATE_LIMITS.LOGIN
     );
     if (!ipRateLimit.allowed) {
-      return NextResponse.redirect(new URL('/auth/signin?error=rate_limit', baseUrl));
+      return NextResponse.redirect(new URL('/auth/signin?error=rate_limit', baseUrl), { status: 303 });
     }
 
     // Verify the ID token with Apple
@@ -160,14 +174,14 @@ export async function POST(req: Request) {
       loggers.auth.error('Apple ID token verification failed', {
         error: verificationResult.error,
       });
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl));
+      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
     }
 
     const { providerId: appleId, email, emailVerified } = verificationResult.userInfo;
 
     if (!email) {
       loggers.auth.error('Missing required email from Apple');
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl));
+      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
     }
 
     // Parse user info (Apple only sends this on first authorization)
@@ -215,12 +229,7 @@ export async function POST(req: Request) {
         userId: emailMatch?.id,
         details: { reason: 'apple_oauth_unverified_email_link_blocked' },
       });
-      if (platform === 'desktop') {
-        return NextResponse.redirect(
-          `${desktopDeepLink(verifiedState.shell, 'auth-error')}?error=oauth_error`,
-        );
-      }
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl));
+      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
     }
 
     // Find or create user
@@ -264,11 +273,9 @@ export async function POST(req: Request) {
     await autoJoinVerifiedDomainAfterSignIn(user.id);
 
     // Provision the Home drive (idempotent)
-    let isNewlyProvisioned = false;
     try {
       const provisionedDrive = await provisionHomeDriveIfNeeded(user.id);
       if (provisionedDrive.created) {
-        isNewlyProvisioned = true;
         if (!returnUrl.startsWith('/s/')) {
           returnUrl = `/d/${provisionedDrive.driveId}`;
         }
@@ -299,10 +306,8 @@ export async function POST(req: Request) {
     const sessionClaims = await sessionService.validateSession(sessionToken);
     if (!sessionClaims) {
       loggers.auth.error('Failed to validate newly created session', { userId: user.id });
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl));
+      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
     }
-
-    const csrfToken = generateCSRFToken(sessionClaims.sessionId);
 
     // TN3194: keep a revocable refresh token so account deletion can revoke the
     // Apple authorization. Called only once each platform's response is built,
@@ -366,136 +371,6 @@ export async function POST(req: Request) {
       now: new Date(),
     });
 
-    // DESKTOP PLATFORM: Redirect with tokens encoded via exchange code
-    if (platform === 'desktop') {
-      if (!deviceId) {
-        loggers.auth.error('Desktop OAuth callback missing deviceId', {
-          userId: user.id,
-          email: maskEmail(user.email),
-        });
-          return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl));
-      }
-
-      const { deviceToken: deviceTokenValue } = await validateOrCreateDeviceToken({
-        authentication,
-        providedDeviceToken: undefined,
-        userId: user.id,
-        deviceId: deviceId,
-        platform: 'desktop',
-        tokenVersion: user.tokenVersion,
-        deviceName: deviceName || req.headers.get('user-agent') || 'Desktop App',
-        userAgent: req.headers.get('user-agent') || undefined,
-        ipAddress: clientIP !== 'unknown' ? clientIP : undefined,
-      });
-
-      const exchangeCode = await createExchangeCode({
-        sessionToken,
-        csrfToken,
-        deviceToken: deviceTokenValue,
-        provider: 'apple',
-        userId: user.id,
-        createdAt: Date.now(),
-      });
-
-      const deepLinkUrl = new URL(desktopDeepLink(verifiedState.shell, 'auth-exchange'));
-      deepLinkUrl.searchParams.set('code', exchangeCode);
-      deepLinkUrl.searchParams.set('provider', 'apple');
-      if (isNewlyProvisioned) {
-        deepLinkUrl.searchParams.set('isNewUser', 'true');
-      }
-      if (oauthInviteResult.invitedDriveId) {
-        deepLinkUrl.searchParams.set('invitedDriveId', oauthInviteResult.invitedDriveId);
-      }
-
-      loggers.auth.info('Desktop Apple OAuth deep link bridge', {
-        userId: user.id,
-        provider: 'apple',
-        hasNewUserFlag: isNewlyProvisioned,
-        invitedDriveId: oauthInviteResult.invitedDriveId ?? null,
-      });
-
-      const desktopResponse = buildHandoffBridgeResponse(deepLinkUrl.toString(), "You're signed in");
-      captureAppleTokenInBackground();
-      return desktopResponse;
-    }
-
-    // iOS PLATFORM: Same as desktop - use secure exchange code flow
-    // Deliberately iOS only, though the state schema now accepts 'android'.
-    //
-    // Android's web OAuth does NOT stay in the Capacitor WebView:
-    // `apps/android/capacitor.config.ts` allowlists only `pagespace.ai`, so a
-    // provider host is handed to `Bridge.launchIntent()` and opens externally —
-    // where a successful sign-in drops the session cookie in the wrong jar and
-    // the app stays logged out. This deep link is exactly the fix for that, and
-    // Phase C shipped the Android intent filter in anticipation of it.
-    //
-    // Two things must land before it may be emitted for Android, and the first is
-    // a security precondition, not a plumbing one:
-    //
-    //  1. The handoff must be bound to the app that started the flow. Custom
-    //     schemes are NOT exclusive on Android — any installed app may also
-    //     register `pagespace://` and be offered in the chooser or set as the
-    //     default handler — so an unbound one-time exchange code sent over this
-    //     scheme is a code another app can claim. `apps/android/README.md`
-    //     ("Deep links: what ships, and what is deliberately deferred") states
-    //     this as a precondition in as many words.
-    //  2. Something has to consume it. Nothing listens for the `@capacitor/app`
-    //     `appUrlOpen` event on EITHER platform, so a captured code is silently
-    //     dropped today (same file, "Prerequisite 2 — link routing in the web
-    //     app").
-    //
-    // Widening the state enum removes the blocker Phase C named. Emitting the
-    // link before (1) would trade a wrong-cookie-jar failure for a credential
-    // that can be intercepted — strictly worse — and before (2) it would not
-    // work at all.
-    if (platform === 'ios') {
-      const iosDeviceId = deviceId || createId();
-
-      const { deviceToken: deviceTokenValue } = await validateOrCreateDeviceToken({
-        authentication,
-        providedDeviceToken: undefined,
-        userId: user.id,
-        deviceId: iosDeviceId,
-        platform: 'ios',
-        tokenVersion: user.tokenVersion,
-        deviceName: deviceName || req.headers.get('user-agent') || 'iOS App',
-        userAgent: req.headers.get('user-agent') || undefined,
-        ipAddress: clientIP !== 'unknown' ? clientIP : undefined,
-      });
-
-      const exchangeCode = await createExchangeCode({
-        sessionToken,
-        csrfToken,
-        deviceToken: deviceTokenValue,
-        provider: 'apple',
-        userId: user.id,
-        createdAt: Date.now(),
-      });
-
-      // iOS is a separate Capacitor app that registers `pagespace://`
-      // itself; the desktop shell variant does not apply here.
-      const deepLinkUrl = new URL('pagespace://auth-exchange');
-      deepLinkUrl.searchParams.set('code', exchangeCode);
-      deepLinkUrl.searchParams.set('provider', 'apple');
-      if (isNewlyProvisioned) {
-        deepLinkUrl.searchParams.set('isNewUser', 'true');
-      }
-      if (oauthInviteResult.invitedDriveId) {
-        deepLinkUrl.searchParams.set('invitedDriveId', oauthInviteResult.invitedDriveId);
-      }
-
-      loggers.auth.info('iOS Apple OAuth deep link redirect', {
-        userId: user.id,
-        provider: 'apple',
-        hasNewUserFlag: isNewlyProvisioned,
-        invitedDriveId: oauthInviteResult.invitedDriveId ?? null,
-      });
-
-      const iosResponse = NextResponse.redirect(deepLinkUrl.toString());
-      captureAppleTokenInBackground();
-      return iosResponse;
-    }
-
     let webDeviceTokenValue: string | undefined;
     if (deviceId) {
       try {
@@ -543,10 +418,10 @@ export async function POST(req: Request) {
     });
     if (!bound) {
       loggers.auth.warn('Web sign-in did not finish in the browser it started in', { provider: 'apple' });
-      return NextResponse.redirect(signinRetryUrl(baseUrl, verifiedState));
+      return NextResponse.redirect(signinRetryUrl(baseUrl, verifiedState), { status: 303 });
     }
 
-    const webResponse = NextResponse.redirect(redirectUrl, { headers });
+    const webResponse = NextResponse.redirect(redirectUrl, { headers, status: 303 });
     captureAppleTokenInBackground();
     return webResponse;
 
@@ -558,6 +433,6 @@ export async function POST(req: Request) {
       details: { reason: 'apple_oauth_error' },
     });
     const errorRedirectBase = process.env.NEXTAUTH_URL || process.env.WEB_APP_URL || req.url;
-    return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', errorRedirectBase));
+    return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', errorRedirectBase), { status: 303 });
   }
 }
