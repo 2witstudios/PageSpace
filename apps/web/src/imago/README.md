@@ -56,7 +56,9 @@ browser addresses. Never point the integration suites at a database you want to 
   `secondaryItems`), the left pane of the section the URL is in, in its `drawer` variant, and the
   account, Notifications and Drive settings at the foot. One rule, as on the desktop rail: the sidebar
   navigates and the middle follows. Every section row and list row is a destination that opens in the
-  middle and closes the drawer; the drawer keeps no section of its own. Every screen but a chat ends its head with Ask.
+  middle and closes the drawer; the drawer keeps no section of its own. Chat's row opens
+  the list of chats (`?list=chats`), and `ListBody` keeps each list's scroll position. From 600px up the
+  rail's tile for the section you are in shows or hides its list and leaves the open page alone. Every screen but a chat ends its head with Ask.
   A document's Formatting toolbar stays hidden until the editor has focus, then docks over the
   on-screen keyboard (`lib/native/keyboard-viewport.ts`: the keyboard plugin's events in the iOS app,
   `visualViewport` elsewhere). In a browser the frame is sized to what the keyboard leaves; in the iOS
