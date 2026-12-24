@@ -4,7 +4,7 @@
  * Epic "Agent-Session Single Source of Truth", Phase 4 / D6, PR 12. The plan
  * asks for the full chat matrix to be EXERCISED, not asserted by inspection.
  * The parts a browser can drive — page chat, global chat, worker dispatch —
- * are covered live by `apps/e2e/tests/15-chat-fixture-smoke.spec.ts` and
+ * are covered live by `apps/e2e/tests/31-imago-chat.spec.ts` and
  * `16-dispatch-multiplayer.spec.ts`. The parts it cannot are covered here, by
  * calling the shipped code against a real database:
  *
