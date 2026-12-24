@@ -22,76 +22,93 @@
  * clears it in the same call, so a remount, a re-render, or a second consumer
  * can never re-send it. Sending a user's first request twice would be
  * duplicated work they pay for.
+ *
+ * It carries who asked, and only they can claim it: the assistant sends it without a
+ * click, as whoever is signed in by then.
  */
 
 import { create } from 'zustand';
+import { currentPersonId, mayKeepFor } from '@/lib/auth/current-person';
+import { onPersonChange } from '@/lib/auth/session-end';
 
 const STORAGE_KEY = 'pagespace:onboarding:pendingRequest';
 
-/** sessionStorage throws in some privacy modes; never let that break onboarding. */
-function readStored(): string | null {
+export interface PendingRequest {
+  readonly text: string;
+  readonly userId: string;
+}
+
+/**
+ * sessionStorage throws in some privacy modes; never let that break onboarding. A request stored before requests named
+ * who asked is plain text: nothing tells whose it is, so it counts as none.
+ */
+function readStored(): PendingRequest | null {
   try {
-    return window.sessionStorage.getItem(STORAGE_KEY);
+    const stored: unknown = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? 'null');
+    if (typeof stored !== 'object' || stored === null || !('text' in stored) || !('userId' in stored)) return null;
+    const { text, userId } = stored;
+    return typeof text === 'string' && typeof userId === 'string' ? { text, userId } : null;
   } catch {
     return null;
   }
 }
 
-function writeStored(value: string | null): void {
+function writeStored(value: PendingRequest | null): void {
   try {
     if (value === null) window.sessionStorage.removeItem(STORAGE_KEY);
-    else window.sessionStorage.setItem(STORAGE_KEY, value);
+    else window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value));
   } catch {
     // Ignored — the in-memory value still works for this page view.
   }
 }
 
 interface OnboardingHandoffState {
-  pendingRequest: string | null;
-  /** Queue the first request for the assistant to pick up. */
+  pendingRequest: PendingRequest | null;
+  /** Queue the signed-in person's first request for the assistant to pick up. */
   setPendingRequest: (request: string) => void;
-  /** Take the pending request, clearing it. Returns null if there is none. */
-  claim: () => string | null;
-  /** Put a claimed request back after a failed send, so it is not lost. */
-  restore: (request: string) => void;
+  /** Take the pending request, clearing it. Null if there is none, or if someone else asked; without a person it waits. */
+  claim: () => PendingRequest | null;
+  /** Put a claimed request back after a failed send, so it is not lost. Not once this page shows someone else. */
+  restore: (request: PendingRequest) => void;
   /** Drop any pending request without sending it. */
   clear: () => void;
   /** Re-read sessionStorage into the store (after a reload). */
   hydrate: () => void;
 }
 
-export const useOnboardingHandoffStore = create<OnboardingHandoffState>((set, get) => ({
-  pendingRequest: null,
+export const useOnboardingHandoffStore = create<OnboardingHandoffState>((set, get) => {
+  const keep = (pendingRequest: PendingRequest | null) => {
+    writeStored(pendingRequest);
+    set({ pendingRequest });
+  };
+  return {
+    pendingRequest: null,
 
-  setPendingRequest: (request: string) => {
-    const trimmed = request.trim();
-    if (!trimmed) return;
-    writeStored(trimmed);
-    set({ pendingRequest: trimmed });
-  },
+    setPendingRequest: (request) => {
+      const text = request.trim();
+      const userId = currentPersonId();
+      if (text && userId) keep({ text, userId });
+    },
 
-  claim: () => {
-    const pending = get().pendingRequest ?? readStored();
-    if (pending === null) return null;
-    writeStored(null);
-    set({ pendingRequest: null });
-    return pending;
-  },
+    claim: () => {
+      const person = currentPersonId();
+      const pending = get().pendingRequest ?? readStored();
+      if (person === null || pending === null) return null;
+      keep(null);
+      return pending.userId === person ? pending : null;
+    },
 
-  restore: (request: string) => {
-    const trimmed = request.trim();
-    if (!trimmed) return;
-    writeStored(trimmed);
-    set({ pendingRequest: trimmed });
-  },
+    restore: (request) => {
+      if (mayKeepFor(request.userId)) keep(request);
+    },
 
-  clear: () => {
-    writeStored(null);
-    set({ pendingRequest: null });
-  },
+    clear: () => keep(null),
 
-  hydrate: () => {
-    const stored = readStored();
-    if (stored !== null && get().pendingRequest === null) set({ pendingRequest: stored });
-  },
-}));
+    hydrate: () => {
+      const stored = readStored();
+      if (stored !== null && get().pendingRequest === null) set({ pendingRequest: stored });
+    },
+  };
+});
+
+onPersonChange(() => useOnboardingHandoffStore.getState().clear());

@@ -6,7 +6,7 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import Stripe from 'stripe'
 import { createTenantRepository, type TenantDb } from './repositories/tenant-repository'
-import { createProvisioningEngine, createTenantLifecycle, createShellExecutor, createAdminSeeder, createTenantAccess } from './services'
+import { createProvisioningEngine, createTenantLifecycle, createShellExecutor, createAdminSeeder, createTenantAccess, alertOperators, sweepInterruptedProvisions } from './services'
 import { mkdir, writeFile } from 'node:fs/promises'
 
 // control-plane's first-ever crash visibility of any kind — until now it had
@@ -28,6 +28,9 @@ async function reportFatalAndExit(message: string, error?: unknown): Promise<nev
   await Sentry.flush(2000)
   process.exit(1)
 }
+
+// Well under the 2 minutes after which a tenant that is not refreshed counts as cut off
+const SWEEP_INTERVAL_MS = 10_000
 
 async function start(PORT: number, DATABASE_URL: string) {
   const sql = postgres(DATABASE_URL)
@@ -86,6 +89,11 @@ async function start(PORT: number, DATABASE_URL: string) {
 
   await app.listen({ port: PORT, host: '0.0.0.0' })
   console.log(`Control plane listening on port ${PORT}`)
+
+  for (;;) {
+    await sweepInterruptedProvisions({ repo, provisioningEngine, alertOperators })
+    await new Promise((resolve) => setTimeout(resolve, SWEEP_INTERVAL_MS))
+  }
 }
 
 async function main() {

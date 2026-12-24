@@ -21,6 +21,9 @@ const { mockStripeWebhooksConstructEvent, mockListLineItems, StripeError, mockGe
   };
 });
 
+const mockAlertOperators = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/observability/operator-alert', () => ({ alertOperators: mockAlertOperators }));
+
 vi.mock('@/lib/stripe/price-config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/stripe/price-config')>();
   return {
@@ -292,6 +295,7 @@ const mockCheckoutSession = (overrides: Partial<{
   id: overrides.id ?? 'cs_123',
   mode: (overrides.mode ?? 'subscription') as Stripe.Checkout.Session.Mode,
   customer: overrides.customer ?? 'cus_123',
+  subscription: 'sub_123',
   customer_details: {
     email: overrides.customerEmail ?? 'test@example.com',
     name: null,
@@ -1503,7 +1507,10 @@ describe('POST /api/stripe/webhook', () => {
   describe('Control-Plane Provisioning Bridge', () => {
     const originalFetch = global.fetch;
 
+    const payment = { slug: 'acme', stripeCustomerId: 'cus_new123', stripeSubscriptionId: 'sub_123' };
+
     beforeEach(() => {
+      mockAlertOperators.mockReset();
       global.fetch = vi.fn().mockResolvedValue({
         ok: true,
         status: 202,
@@ -1551,6 +1558,8 @@ describe('POST /api/stripe/webhook', () => {
             name: 'acme',
             ownerEmail: 'admin@acme.com',
             tier: 'business',
+            stripeCustomerId: 'cus_new123',
+            stripeSubscriptionId: 'sub_123',
           }),
         }),
       );
@@ -1583,6 +1592,8 @@ describe('POST /api/stripe/webhook', () => {
             name: 'acme',
             ownerEmail: 'admin@acme.com',
             tier: 'business',
+            stripeCustomerId: 'cus_new123',
+            stripeSubscriptionId: 'sub_123',
           }),
         }),
       );
@@ -1615,6 +1626,8 @@ describe('POST /api/stripe/webhook', () => {
             name: 'acme',
             ownerEmail: 'admin@acme.com',
             tier: 'enterprise',
+            stripeCustomerId: 'cus_new123',
+            stripeSubscriptionId: 'sub_123',
           }),
         }),
       );
@@ -1641,7 +1654,7 @@ describe('POST /api/stripe/webhook', () => {
       expect(global.fetch).not.toHaveBeenCalled();
     });
 
-    it('should skip provisioning when CONTROL_PLANE_URL is not set', async () => {
+    it('should alert the operators when CONTROL_PLANE_URL is not set', async () => {
       delete process.env.CONTROL_PLANE_URL;
 
       const session = mockCheckoutSession({
@@ -1663,9 +1676,10 @@ describe('POST /api/stripe/webhook', () => {
 
       expect(response.status).toBe(200);
       expect(global.fetch).not.toHaveBeenCalled();
+      expect(mockAlertOperators).toHaveBeenCalledWith(expect.stringContaining('no control plane'), payment);
     });
 
-    it('should not throw when control-plane call fails', async () => {
+    it('should alert and have Stripe send the event again when the control-plane call fails', async () => {
       (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValue(
         new Error('Connection refused')
       );
@@ -1687,8 +1701,28 @@ describe('POST /api/stripe/webhook', () => {
 
       const response = await POST(request);
 
-      // Must still return 200 — fire-and-forget
-      expect(response.status).toBe(200);
+      expect(response.status).toBe(500);
+      expect(mockAlertOperators).toHaveBeenCalledWith(expect.stringContaining('could not reach'), payment);
+    });
+
+    it.each([[202, 200, 0], [200, 200, 0], [409, 200, 1], [500, 500, 1]])('given the control plane answers %i, should answer Stripe %i and alert %i time(s)', async (status, answer, alerts) => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: status < 300, status });
+      const event = mockStripeEvent('checkout.session.completed', mockCheckoutSession({
+        mode: 'subscription',
+        customer: 'cus_new123',
+        customerEmail: 'admin@acme.com',
+        metadata: { slug: 'acme', tier: 'business' },
+      }));
+      mockStripeWebhooksConstructEvent.mockReturnValue(event);
+
+      const response = await POST(new Request('https://example.com/api/stripe/webhook', {
+        method: 'POST',
+        body: JSON.stringify(event),
+        headers: { 'stripe-signature': 'valid_signature' },
+      }) as unknown as import('next/server').NextRequest);
+
+      expect(response.status).toBe(answer);
+      expect(mockAlertOperators).toHaveBeenCalledTimes(alerts);
     });
 
     it('should default tier to pro when metadata.tier is absent', async () => {
@@ -1717,12 +1751,14 @@ describe('POST /api/stripe/webhook', () => {
             name: 'acme',
             ownerEmail: 'admin@acme.com',
             tier: 'pro',
+            stripeCustomerId: 'cus_new123',
+            stripeSubscriptionId: 'sub_123',
           }),
         }),
       );
     });
 
-    it('should still return 200 when control-plane returns non-2xx', async () => {
+    it('should still return 200 when the control plane refuses with a 4xx, which a retry would not change', async () => {
       (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
         ok: false,
         status: 409,

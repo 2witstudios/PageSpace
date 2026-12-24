@@ -124,7 +124,7 @@ describe('ProvisioningEngine', () => {
       await engine.provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'business' })
 
       const composeCall = (deps.executor.exec as ReturnType<typeof vi.fn>).mock.calls.find(
-        (call: unknown[]) => (call[0] as string).startsWith('docker compose')
+        (call: unknown[]) => (call[0] as string).startsWith('exec docker compose')
       )
       expect(composeCall).toBeDefined()
       expect(composeCall![0]).toContain('-p ps-acme')
@@ -295,7 +295,7 @@ describe('ProvisioningEngine', () => {
 
     test('given the working tenant cannot be recorded, should not delete its stack', async () => {
       const deps = makeDeps()
-      ;(deps.repo.recordEvent as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('db blip'))
+      ;(deps.repo.updateTenantStatus as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('db blip'))
       const engine = createProvisioningEngine(deps)
 
       await expect(
@@ -328,6 +328,92 @@ describe('ProvisioningEngine', () => {
       const events = (deps.repo.recordEvent as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[1])
       expect(events.includes('provisioning_cleanup_failed')).toBe(recorded)
       log.mockRestore()
+    })
+
+    test('given a provision, should know its own slug from before the record until it ends', async () => {
+      const deps = makeDeps()
+      const engine = createProvisioningEngine(deps)
+      const request = { slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'pro' }
+      const tenant = await deps.repo.createTenant({ ...request, name: 'acme' })
+      ;(deps.repo.createTenant as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+        expect(engine.provisioningSlugs()).toEqual(['acme'])
+        return tenant
+      })
+
+      const { finished } = await engine.start(request)
+      expect(engine.provisioningSlugs()).toEqual(['acme'])
+      await expect(engine.start(request)).rejects.toThrow('conflict')
+      await finished
+      expect(engine.provisioningSlugs()).toEqual([])
+
+      ;(deps.repo.createTenant as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('db down'))
+      await expect(engine.start(request)).rejects.toThrow('db down')
+      expect(engine.provisioningSlugs()).toEqual([])
+    })
+
+    test('given the same slug again before the first is recorded, should refuse it only once it is', async () => {
+      const deps = makeDeps()
+      const engine = createProvisioningEngine(deps)
+      const request = { slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'pro' }
+      const events: string[] = []
+      const tenant = await deps.repo.createTenant({ ...request, name: 'acme' })
+      ;(deps.repo.createTenant as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        events.push('recorded')
+        return tenant
+      })
+
+      await Promise.all([
+        engine.start(request).then(({ finished }) => finished),
+        engine.start(request).catch(() => events.push('refused')),
+      ])
+
+      expect(events).toEqual(['recorded', 'refused'])
+    })
+
+    test('given Docker stalls while starting the tenant, should have a limit on every command and fail', async () => {
+      const deps = makeDeps()
+      ;(deps.executor.exec as ReturnType<typeof vi.fn>).mockImplementation(async (cmd: string, options) => {
+        // Without a limit the real command would never return
+        expect(options.timeout, cmd).toBeGreaterThan(0)
+        if (cmd.includes('up -d')) return { stdout: '', stderr: 'timed out after 1800000 ms', exitCode: 1 }
+        return cmd.startsWith('docker ps') ? NO_STACK : { stdout: REALISTIC_ENV, stderr: '', exitCode: 0 }
+      })
+
+      await expect(
+        createProvisioningEngine(deps).provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'pro' })
+      ).rejects.toThrow('timed out')
+
+      expect(deps.repo.updateTenantStatus).toHaveBeenLastCalledWith(expect.anything(), 'failed')
+    })
+
+    test('given a tenant that is up but whose history cannot be written, should not count as failed', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const deps = makeDeps()
+      ;(deps.repo.recordEvent as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('db blip'))
+
+      await expect(
+        createProvisioningEngine(deps).provision({ slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'pro' })
+      ).resolves.toBeTruthy()
+
+      expect(deps.repo.updateTenantStatus).toHaveBeenLastCalledWith(expect.anything(), 'active')
+      log.mockRestore()
+    })
+
+    test('given start(), should record the payment and resolve before the provision ends', async () => {
+      const deps = makeDeps()
+      ;(deps.pollHealth as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}))
+
+      const { tenantId } = await createProvisioningEngine(deps).start({
+        slug: 'acme', ownerEmail: 'owner@acme.com', tier: 'pro',
+        stripeCustomerId: 'cus_1', stripeSubscriptionId: 'sub_1',
+      })
+
+      expect(tenantId).toBeTruthy()
+      expect(deps.repo.createTenant).toHaveBeenCalledWith(
+        expect.objectContaining({ stripeCustomerId: 'cus_1', stripeSubscriptionId: 'sub_1' })
+      )
+      expect(deps.repo.updateTenantStatus).not.toHaveBeenCalled()
     })
 
     test('given a failed provision, should mark it failed only after the cleanup, so it cannot be deleted meanwhile', async () => {

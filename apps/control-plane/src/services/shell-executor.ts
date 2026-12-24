@@ -1,4 +1,4 @@
-import { exec as cpExec, execFile as cpExecFile } from 'child_process'
+import { exec as cpExec, execFile as cpExecFile, type ExecFileException } from 'child_process'
 
 export type ExecResult = {
   stdout: string
@@ -28,6 +28,27 @@ export interface ShellExecutor {
 // Node kills the command at its limit, 1 MiB by default, which a long migration could pass
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
 
+/**
+ * Node's own reason for ending or never starting a command. The command had no chance to print one,
+ * so callers, who report `stderr`, would otherwise have nothing to report.
+ */
+function describeFailure(error: ExecFileException | null, timeout?: number): string {
+  if (!error) return ''
+  // A number is the command's own exit code. A string is Node's: it could not start (ENOENT, EACCES)
+  // or printed too much. Only the message's first line is Node's; it never holds the arguments then.
+  if (typeof error.code === 'string') return `did not complete: ${error.message.split('\n')[0]}`
+  if (error.killed && error.code == null) return `timed out after ${timeout} ms`
+  return ''
+}
+
+function toResult(error: ExecFileException | null, stdout: string, stderr: string, timeout?: number): ExecResult {
+  return {
+    stdout,
+    stderr: [stderr, describeFailure(error, timeout)].filter(Boolean).join('\n'),
+    exitCode: error ? (typeof error.code === 'number' ? error.code : 1) : 0,
+  }
+}
+
 export function createShellExecutor(): ShellExecutor {
   const history: HistoryEntry[] = []
 
@@ -41,13 +62,11 @@ export function createShellExecutor(): ShellExecutor {
           maxBuffer: MAX_OUTPUT_BYTES,
           env: options.env ? { ...process.env, ...options.env } : undefined,
         }, (error, stdout, stderr) => {
-          const exitCode = error ? (error.code ?? 1) : 0
-          const entry: HistoryEntry = { command, exitCode }
+          const result = toResult(error, stdout, stderr, options.timeout)
+          const entry: HistoryEntry = { command, exitCode: result.exitCode }
           if (Object.keys(options).length > 0) entry.options = options
           history.push(entry)
-          // Killed at its time limit, a command leaves no exit code and often no output to say why
-          const timedOut = error?.killed === true && error.code == null
-          resolve({ stdout, stderr: timedOut ? `${stderr}timed out after ${options.timeout} ms` : stderr, exitCode })
+          resolve(result)
         })
       })
     },
@@ -59,11 +78,11 @@ export function createShellExecutor(): ShellExecutor {
           maxBuffer: MAX_OUTPUT_BYTES,
           env: options.env ? { ...process.env, ...options.env } : undefined,
         }, (error, stdout, stderr) => {
-          const exitCode = error ? (error.code as number ?? 1) : 0
-          const entry: HistoryEntry = { command: program, args, exitCode }
+          const result = toResult(error, stdout, stderr, options.timeout)
+          const entry: HistoryEntry = { command: program, args, exitCode: result.exitCode }
           if (Object.keys(options).length > 0) entry.options = options
           history.push(entry)
-          resolve({ stdout, stderr, exitCode })
+          resolve(result)
         })
       })
     },

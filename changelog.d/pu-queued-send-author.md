@@ -1,0 +1,1 @@
+- **Queued messages stay with the person who wrote them.** On a shared browser, messages you queued are removed when someone else signs in, and are still there when you come back after your session expired.

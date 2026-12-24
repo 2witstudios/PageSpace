@@ -1,0 +1,2 @@
+- **Detected ports no longer linger in the agents sidebar.** When a port nobody has shared or picked closes, its line goes away, and it is detected again if the server comes back.
+  - The line now says a port "was detected" instead of claiming a dev server is running, and unusual ports are no longer called dev servers.

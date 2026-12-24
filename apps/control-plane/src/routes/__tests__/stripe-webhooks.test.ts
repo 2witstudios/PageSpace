@@ -16,12 +16,12 @@ function makeMocks() {
       updateHealthStatus: vi.fn(),
       deleteTenant: vi.fn(),
       recordEvent: vi.fn(),
-      updateTenantStripeIds: vi.fn(),
       getRecentEvents: vi.fn().mockResolvedValue([]),
     },
     provisioningEngine: {
       stackExists: vi.fn().mockResolvedValue(false),
       provision: vi.fn().mockResolvedValue({ tenantId: 'new-id' }),
+      start: vi.fn().mockResolvedValue({ tenantId: 'new-id', finished: Promise.resolve() }),
     },
     lifecycle: {
       isBusy: vi.fn().mockReturnValue(false),
@@ -35,6 +35,7 @@ function makeMocks() {
         constructEvent: vi.fn(),
       },
     },
+    alertOperators: vi.fn(),
   }
 }
 
@@ -52,9 +53,10 @@ function makeCheckoutEvent(metadata: Record<string, string> = {}) {
     type: 'checkout.session.completed',
     data: {
       object: {
+        mode: 'subscription',
         customer: 'cus_abc123',
         subscription: 'sub_abc123',
-        customer_email: 'owner@acme.com',
+        customer_email: 'owner@acme.com' as string | null,
         metadata: {
           slug: 'acme-corp',
           tier: 'pro',
@@ -187,88 +189,129 @@ describe('stripe webhook route', () => {
   // checkout.session.completed
   // ──────────────────────────────────────────────
   describe('checkout.session.completed', () => {
-    it('given valid metadata, should await provisioning and return 200', async () => {
-      const mocks = makeMocks()
-      const event = makeCheckoutEvent()
+    const payment = {
+      slug: 'acme-corp',
+      stripeCustomerId: 'cus_abc123',
+      stripeSubscriptionId: 'sub_abc123',
+    }
+
+    function deliver(mocks: ReturnType<typeof makeMocks>, event = makeCheckoutEvent()) {
       mocks.stripe.webhooks.constructEvent.mockReturnValue(event)
-
-      const { app } = buildApp(mocks)
-
-      const response = await app.inject({
+      return buildApp(mocks).app.inject({
         method: 'POST',
         url: '/api/webhooks/stripe',
         headers: { 'stripe-signature': 'valid_sig', 'content-type': 'application/json' },
         payload: '{}',
       })
+    }
+
+    it('given a paid checkout, should record the payment with the tenant and answer before the provision ends', async () => {
+      const mocks = makeMocks()
+      mocks.provisioningEngine.start.mockResolvedValue({ tenantId: 'new-id', finished: new Promise(() => {}) })
+
+      const response = await deliver(mocks)
 
       expect(response.statusCode).toBe(200)
-      expect(mocks.provisioningEngine.provision).toHaveBeenCalledWith(
-        expect.objectContaining({
-          slug: 'acme-corp',
-          ownerEmail: 'owner@acme.com',
-          tier: 'pro',
-        })
-      )
+      expect(mocks.provisioningEngine.start).toHaveBeenCalledWith({
+        ...payment,
+        name: 'acme-corp',
+        ownerEmail: 'owner@acme.com',
+        tier: 'pro',
+      })
+      expect(mocks.alertOperators).not.toHaveBeenCalled()
     })
 
-    it('given valid checkout, should persist Stripe customer and subscription IDs', async () => {
+    it('given the provision fails after the answer, should alert the operators without personal data', async () => {
       const mocks = makeMocks()
-      const event = makeCheckoutEvent()
-      mocks.stripe.webhooks.constructEvent.mockReturnValue(event)
-      mocks.provisioningEngine.provision.mockResolvedValue({ tenantId: 'tenant-new' })
-
-      const { app } = buildApp(mocks)
-
-      await app.inject({
-        method: 'POST',
-        url: '/api/webhooks/stripe',
-        headers: { 'stripe-signature': 'valid_sig', 'content-type': 'application/json' },
-        payload: '{}',
+      let fail: (error: Error) => void = () => {}
+      mocks.provisioningEngine.start.mockResolvedValue({
+        tenantId: 'new-id',
+        finished: new Promise((_, reject) => { fail = reject }),
       })
 
-      expect(mocks.repo.updateTenantStripeIds).toHaveBeenCalledWith(
-        'tenant-new',
-        'cus_abc123',
-        'sub_abc123',
-      )
+      const response = await deliver(mocks)
+      expect(response.statusCode).toBe(200)
+      expect(mocks.alertOperators).not.toHaveBeenCalled()
+
+      fail(new Error('compose failed for owner@acme.com'))
+      await vi.waitFor(() => expect(mocks.alertOperators).toHaveBeenCalledTimes(1))
+      expect(mocks.alertOperators).toHaveBeenCalledWith(expect.stringContaining('provisioning their tenant failed'), {
+        ...payment,
+        tenantId: 'new-id',
+      })
+      expect(JSON.stringify(mocks.alertOperators.mock.calls)).not.toContain('owner@acme.com')
     })
 
-    it('given provisioning failure, should return 500 so Stripe retries', async () => {
+    it('given the database is down, should still alert and return 500 so Stripe sends it again', async () => {
       const mocks = makeMocks()
-      const event = makeCheckoutEvent()
-      mocks.stripe.webhooks.constructEvent.mockReturnValue(event)
-      mocks.provisioningEngine.provision.mockRejectedValue(new Error('Docker failed'))
+      mocks.repo.getTenantByStripeSubscription.mockRejectedValue(new Error('db down'))
 
-      const { app } = buildApp(mocks)
-
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/webhooks/stripe',
-        headers: { 'stripe-signature': 'valid_sig', 'content-type': 'application/json' },
-        payload: '{}',
-      })
+      const response = await deliver(mocks)
 
       expect(response.statusCode).toBe(500)
-      expect(mocks.repo.updateTenantStripeIds).not.toHaveBeenCalled()
+      expect(mocks.alertOperators).toHaveBeenCalledWith(expect.stringContaining('could not be created'), payment)
     })
 
-    it('given missing slug in metadata, should return 200 but not provision', async () => {
+    it('given the tenant cannot be recorded, should alert and return 500 so Stripe sends it again', async () => {
       const mocks = makeMocks()
-      const event = makeCheckoutEvent({ slug: '' })
-      event.data.object.metadata.slug = ''
-      mocks.stripe.webhooks.constructEvent.mockReturnValue(event)
+      mocks.provisioningEngine.start.mockRejectedValue(new Error('db down'))
 
-      const { app } = buildApp(mocks)
+      const response = await deliver(mocks)
 
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/webhooks/stripe',
-        headers: { 'stripe-signature': 'valid_sig', 'content-type': 'application/json' },
-        payload: '{}',
-      })
+      expect(response.statusCode).toBe(500)
+      expect(mocks.alertOperators).toHaveBeenCalledWith(expect.stringContaining('could not be created'), payment)
+    })
+
+    it.each(['provisioning', 'active', 'failed'])(
+      'given the event again while its tenant is %s, should return 200 and not provision or alert',
+      async (status) => {
+        const mocks = makeMocks()
+        mocks.repo.getTenantByStripeSubscription.mockResolvedValue(makeTenant({ status }))
+
+        const response = await deliver(mocks)
+
+        expect(response.statusCode).toBe(200)
+        expect(mocks.provisioningEngine.start).not.toHaveBeenCalled()
+        expect(mocks.alertOperators).not.toHaveBeenCalled()
+      }
+    )
+
+    it('given the event twice at once, should return 200 for the one that lost, without an alert', async () => {
+      const mocks = makeMocks()
+      mocks.repo.getTenantByStripeSubscription.mockResolvedValueOnce(null).mockResolvedValueOnce(makeTenant())
+      mocks.provisioningEngine.start.mockRejectedValue(new Error('duplicate key'))
+
+      const response = await deliver(mocks)
 
       expect(response.statusCode).toBe(200)
-      expect(mocks.provisioningEngine.provision).not.toHaveBeenCalled()
+      expect(mocks.alertOperators).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['a credit pack', { mode: 'payment' }],
+      ['a subscription without a slug', { metadata: {} }],
+      ['a checkout without metadata', { metadata: null }],
+    ])('given %s sold through the same Stripe account, should return 200 without provisioning or an alert', async (_, session) => {
+      const mocks = makeMocks()
+      const event = makeCheckoutEvent()
+      Object.assign(event.data.object, session)
+
+      const response = await deliver(mocks, event)
+
+      expect(response.statusCode).toBe(200)
+      expect(mocks.provisioningEngine.start).not.toHaveBeenCalled()
+      expect(mocks.alertOperators).not.toHaveBeenCalled()
+    })
+
+    it('given a paid checkout without an email, should alert and return 200', async () => {
+      const mocks = makeMocks()
+      const event = makeCheckoutEvent()
+      event.data.object.customer_email = null
+
+      const response = await deliver(mocks, event)
+
+      expect(response.statusCode).toBe(200)
+      expect(mocks.alertOperators).toHaveBeenCalledWith(expect.stringContaining('no email'), payment)
     })
   })
 
@@ -294,6 +337,22 @@ describe('stripe webhook route', () => {
       expect(response.statusCode).toBe(200)
       expect(mocks.repo.getTenantByStripeSubscription).toHaveBeenCalledWith('sub_abc123')
       expect(mocks.lifecycle.suspend).toHaveBeenCalledWith('acme-corp')
+    })
+
+    it('given the paid tenant failed to provision, should return 200 without calling suspend', async () => {
+      const mocks = makeMocks()
+      mocks.stripe.webhooks.constructEvent.mockReturnValue(makeSubscriptionDeletedEvent())
+      mocks.repo.getTenantByStripeSubscription.mockResolvedValue(makeTenant({ status: 'failed' }))
+
+      const response = await buildApp(mocks).app.inject({
+        method: 'POST',
+        url: '/api/webhooks/stripe',
+        headers: { 'stripe-signature': 'valid_sig', 'content-type': 'application/json' },
+        payload: '{}',
+      })
+
+      expect(response.statusCode).toBe(200)
+      expect(mocks.lifecycle.suspend).not.toHaveBeenCalled()
     })
 
     it('given no tenant found, should return 200 without suspending', async () => {
