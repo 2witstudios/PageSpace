@@ -1,0 +1,1 @@
+- **Unlocking an organization's drives is smoother.** Drives you confirm by emailed link return to Account → Drives without a reload, Unlock asks only for what that organization requires, and the page says so when it can't check for locked drives.

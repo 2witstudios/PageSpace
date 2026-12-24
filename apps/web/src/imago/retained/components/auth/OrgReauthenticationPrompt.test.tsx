@@ -88,4 +88,19 @@ describe('orgRequirements', () => {
       [{ driveId: 'd', driveName: 'D', orgId: 'org_a', orgName: 'A', code: 'org_reauthentication_required' }],
     )).toEqual([{ key: 'org_a', code: 'org_strong_sign_in_required', orgName: 'A' }]);
   });
+
+  const locked = [
+    { driveId: 'd', driveName: 'D', orgId: 'org_a', orgName: 'A', code: 'org_reauthentication_required' as const },
+    { driveId: 'e', driveName: 'E', orgId: 'org_b', orgName: 'B', code: 'org_strong_sign_in_required' as const },
+  ];
+
+  it('leaves out an org that was not asked about', () => {
+    expect(orgRequirements([{ code: 'org_reauthentication_required', orgId: 'org_a' }], locked))
+      .toEqual([{ key: 'org_a', code: 'org_reauthentication_required', orgName: 'A' }]);
+  });
+
+  it('counts every locked org when a denial named none', () => {
+    expect(orgRequirements([{ code: 'org_reauthentication_required', orgId: null }], locked).map((r) => r.key))
+      .toEqual(['org_a', 'org_b']);
+  });
 });
