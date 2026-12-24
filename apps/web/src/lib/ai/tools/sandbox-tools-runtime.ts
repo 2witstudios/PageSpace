@@ -59,7 +59,7 @@ import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-
 import { isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 import { computeTierForDrive, isFreeHomeComputeEnabled, isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
 import { isHomeEnvOfDrive, resolveHomeEnvId, type HomeEnvRef } from '@pagespace/lib/services/drive-envs/home-env';
-import { createSandboxTools, type EnvironmentRefusal, type ListReachableEnvironments, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from './sandbox-tools';
+import { PAUSED_COMPUTER_MESSAGE, createSandboxTools, type EnvironmentRefusal, type ListReachableEnvironments, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from './sandbox-tools';
 import { conversationMayReachPersistentEnvironments, ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
 import { OWN_SANDBOX_LABEL, sessionEnvironmentLabel, type SessionEnvironment } from '@pagespace/lib/services/sandbox/environment-directory';
 import type { SandboxActorContext, SandboxEnvironmentTarget } from '@pagespace/lib/services/sandbox/tool-runners';
@@ -842,9 +842,13 @@ async function refuseUnavailableComputer(
   if (!envId || target.substrate !== 'local') return null;
   const gate = await gateLocalEnvBind({ requester: actor, envId });
   let reason = gate.ok ? null : localRefusalToToolDenial(gate.refusal);
+  let error = reason && DENIAL_MESSAGES[reason];
   // Paused is asked at signing, not at bind.
-  if (gate.ok && (await (await getDriveEnvStore()).findLocalByEnvId(envId))?.pausedAt) reason = 'local_server_denied';
-  return reason && { ok: false, error: DENIAL_MESSAGES[reason], unavailable: { reason, environment: { id: target.id, label: target.label } } };
+  if (gate.ok && (await (await getDriveEnvStore()).findLocalByEnvId(envId))?.pausedAt) {
+    reason = 'local_server_denied';
+    error = PAUSED_COMPUTER_MESSAGE;
+  }
+  return reason && error ? { ok: false, error, unavailable: { reason, environment: { id: target.id, label: target.label } } } : null;
 }
 
 const resolveTarget: ResolveEnvironmentTarget = async ({ ctx, actor, environmentId }) => {

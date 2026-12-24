@@ -220,9 +220,9 @@ describe('when the conversation\'s own environment is unavailable', { timeout: 3
   });
 
   it.each([
-    ['offline', 'local_not_connected', async () => { bridge.connected = false; }],
-    ['paused', 'local_server_denied', async () => { await pause(laptop, true); }],
-  ])('given it is bound to a computer that is %s, every tool should say so and list the others', async (_label, reason, breakIt) => {
+    ['offline', 'local_not_connected', /no connected machine/, async () => { bridge.connected = false; }],
+    ['paused', 'local_server_denied', /computer is paused.*owner has to resume it/, async () => { await pause(laptop, true); }],
+  ])('given it is bound to a computer that is %s, every tool should say so and list the others', async (_label, reason, says, breakIt) => {
     const conversationId = await conversation('imago');
     const workspaceId = await bind(laptop, [conversationId]);
     await breakIt();
@@ -235,6 +235,7 @@ describe('when the conversation\'s own environment is unavailable', { timeout: 3
       const refused = await call(tools, name, input, context);
       expect(refused, name).toMatchObject({ success: false, reason, environment: { label: 'laptop' } });
       expect(JSON.stringify(refused)).toContain('switch_environment');
+      expect(JSON.stringify(refused), name).toMatch(says);
       expect(refused).not.toHaveProperty('recovery');
       expectList(refused.reachableEnvironments);
     }
@@ -242,6 +243,7 @@ describe('when the conversation\'s own environment is unavailable', { timeout: 3
     const before = await shells();
     const shell = await call(buildSessionTools(), 'spawn_shell', {}, context);
     expect(shell).toMatchObject({ success: false, error: expect.stringContaining('switch_environment') });
+    expect(shell.error).toMatch(says);
     expectList(shell.reachableEnvironments);
     // Naming that computer opens no dead shell either.
     expect(await call(buildSessionTools(), 'spawn_shell', { environmentId: laptop.id }, context)).toMatchObject({ success: false });

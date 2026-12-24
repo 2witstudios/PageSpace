@@ -118,6 +118,7 @@ import {
 } from './session-tools';
 import { createShellIo, realtimeShellIoTransport } from './shell-io';
 import { productionResolveEnvironmentTarget, productionSandboxGate, resolveSandboxActorContext } from './sandbox-tools-runtime';
+import { PAUSED_COMPUTER_MESSAGE } from './sandbox-tools';
 import { toolActor } from './tool-actor';
 import type { ToolExecutionContext } from '../core/types';
 import { conversationMayReachPersistentEnvironments, ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
@@ -1184,7 +1185,7 @@ const ensureEnvironmentWorkspace: SessionToolsDeps['ensureEnvironmentWorkspace']
     row = ensured.session;
   }
   if (!row) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
-  if (await isOnPausedComputer(row)) return { ok: false, error: DENIAL_MESSAGES.local_server_denied, reason: 'local_server_denied' };
+  if (await isOnPausedComputer(row)) return { ok: false, error: PAUSED_COMPUTER_MESSAGE, reason: 'local_server_denied' };
   const provisioned = await provisionSessionSandbox(row, actor);
   if (!provisioned.ok) return { ok: false, error: provisionFailureMessage(provisioned, 'this environment') };
   return { ok: true, workspaceId: row.id, isCallerWorkspace };
@@ -1614,7 +1615,7 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
       }
       if (await isOnPausedComputer(row)) {
         const { hint, ...reachable } = await whereElse(actor, conversationId);
-        return { ok: false, error: DENIAL_MESSAGES.local_server_denied + hint, ...reachable };
+        return { ok: false, error: PAUSED_COMPUTER_MESSAGE + hint, ...reachable };
       }
       const provisioned = await provisionSessionSandbox(row, actor);
       if (!provisioned.ok) {

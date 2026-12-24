@@ -166,6 +166,12 @@ describe('sandbox-environment', () => {
     expect(body()).toMatch(/files and running shells[^.]*stay/i);
   });
 
+  it('does not promise that every listed machine works, or a tool the agent may not hold', () => {
+    expect(body()).toMatch(/`list_environments`[^\n]*paused or offline/);
+    expect(body()).toMatch(/`create_environment`, if you have the tool/);
+    expect(body()).toMatch(/if you have the tool: `switch_environment\(/);
+  });
+
   it('teaches environmentId on every tool that takes it, checked against the schemas', () => {
     for (const tool of ['bash', 'readFile', 'writeFile', 'editFile', 'spawn_shell', 'git_clone', 'gh_pr_create', 'gh_pr_checkout']) {
       expect(toolParameterNames(tool), tool).toContain('environmentId');
