@@ -3,6 +3,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { type Editor } from '@tiptap/react';
+import type { FocusFrom } from '@/components/editors/use-editor-focus';
 import { useDocument } from '@/hooks/useDocument';
 import DocumentConflictGate from '@/components/layout/middle-content/page-views/document/DocumentConflictGate';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
@@ -18,6 +19,7 @@ interface TaskListDescriptionContentProps {
   initialContent?: string | null;
   className?: string;
   onEditorChange?: (editor: Editor | null) => void;
+  focusFrom?: FocusFrom;
 }
 
 export function TaskListDescriptionContent({
@@ -26,6 +28,7 @@ export function TaskListDescriptionContent({
   initialContent,
   className,
   onEditorChange,
+  focusFrom,
 }: TaskListDescriptionContentProps) {
   const {
     document: docState,
@@ -116,6 +119,7 @@ export function TaskListDescriptionContent({
         readOnly={!canEdit || !docState}
         contentMode="html"
         onEditorChange={onEditorChange}
+        focusFrom={focusFrom}
       />
     </div>
   );
