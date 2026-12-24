@@ -2,6 +2,7 @@
 import '@/imago/retained/test/setup';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemberRow } from '@/imago/retained/components/members/MemberRow';
 
 const buildMember = (acceptedAt: string | null, role = 'MEMBER') => ({
@@ -36,15 +37,23 @@ const renderRow = (
 describe('MemberRow', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('does not render a Remove button for OWNER role member', () => {
-    renderRow('2026-05-02T00:00:00Z', { role: 'OWNER' });
-    expect(screen.queryByRole('button', { name: /remove member/i })).not.toBeInTheDocument();
+  it('links to the member’s settings and offers Remove to the OWNER on a regular row', async () => {
+    const onRemove = vi.fn();
+    renderRow('2026-05-02T00:00:00Z', { onRemove });
+    expect(screen.queryByText('Pending')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Open / })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Remove / }));
+    expect(onRemove).toHaveBeenCalledOnce();
   });
 
-  it('hides Member Settings + Remove for non-managers', () => {
+  it('does not render a Remove button for OWNER role member', () => {
+    renderRow('2026-05-02T00:00:00Z', { role: 'OWNER' });
+    expect(screen.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
+  });
+
+  it('hides Remove for non-managers', () => {
     renderRow('2026-05-02T00:00:00Z', { currentUserRole: 'MEMBER' });
-    expect(screen.queryByRole('button', { name: /member settings/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /remove member/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
   });
 
   // Pending invites no longer share this component — they live in

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@/imago/retained/test/setup';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { UIMessage } from 'ai';
 import { CompactMessageRenderer } from '@/imago/retained/components/ai/shared/chat/CompactMessageRenderer';
 import type { ConversationMessage } from '@/imago/retained/components/ai/shared/chat/message-types';
@@ -129,6 +129,25 @@ describe('CompactMessageRenderer — interrupted affordance', () => {
     );
 
     expect(screen.getByTitle('Retry this message')).toBeInTheDocument();
+  });
+
+  // CompactTextBlock's footer (MessageActionButtons) only renders at all when BOTH onEdit and
+  // onDelete are supplied (not onRetry alone) — supply them so TextBlock's own retry button
+  // actually appears, or the "exactly one" assertion would trivially pass on zero.
+  it('given an interrupted message WITH real text content and a retry handler, offers Retry exactly once, in the message menu', () => {
+    render(
+      <CompactMessageRenderer
+        message={assistantMessage({ status: 'interrupted' })}
+        onEdit={async () => {}}
+        onDelete={async () => {}}
+        onRetry={() => {}}
+        isLastAssistantMessage
+      />,
+    );
+
+    expect(screen.queryByTitle('Retry this message')).not.toBeInTheDocument();
+    fireEvent.contextMenu(screen.getByText('Partial reply before the process died'));
+    expect(screen.getAllByTestId('message-retry')).toHaveLength(1);
   });
 
   it('given a USER message with status "interrupted" (should never happen, but must never mislabel), shows no badge', () => {

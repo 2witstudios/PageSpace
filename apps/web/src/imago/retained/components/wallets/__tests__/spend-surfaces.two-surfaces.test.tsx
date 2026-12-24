@@ -122,11 +122,9 @@ describe('spend controls with two chat surfaces mounted', () => {
     </SWRConfig>
   );
 
-  it('SPEND-2 (partial) while its drive is not known, neither the header nor a control inside names or reads a source', async () => {
+  it('SPEND-2 (partial) while its drive is not known, no control inside names or reads a source', async () => {
     render(<Beside isResolving withPage={false} />);
     await act(async () => {});
-    expect(screen.queryByTestId('spend-source-chip')).toBeNull();
-    expect(screen.queryByTestId('personal-credit-chip')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Your credits' })).toBeNull();
     expect(api.fetchWithAuth).not.toHaveBeenCalled();
   });

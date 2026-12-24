@@ -71,6 +71,19 @@ beforeEach(() => vi.clearAllMocks());
 
 describe('AgentDreamsPanel', () => {
 
+  it('shows the last dream\'s status, time, journal link and follow-ups', async () => {
+    serve(response());
+    renderPanel();
+
+    expect(await screen.findByText('Dreamt')).toBeInTheDocument();
+    expect(screen.getByText(/3 hours ago · Nightly/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Read the journal for 2026-12-01/ })).toHaveAttribute('href', '/drive-1/files/journal-1');
+    expect(screen.getByText('Check whether the agenda was written')).toBeInTheDocument();
+    expect(screen.getByText(/in Dream check-ins/)).toBeInTheDocument();
+    expect(screen.getByText(/2 of 3 left in any 24 hours/)).toBeInTheDocument();
+    expect(fetchWithAuth).toHaveBeenCalledWith('/api/pages/agent-1/dreams');
+  });
+
   it('Dream now runs a dream and refreshes', async () => {
     serve(response({ lastDream: null, recent: [] }));
     post.mockResolvedValue({ outcome: { status: 'succeeded' } });

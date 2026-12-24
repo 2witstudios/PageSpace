@@ -78,12 +78,6 @@ vi.mock('@/hooks/useActiveStream', () => ({
   getActiveStreamById: () => undefined,
 }));
 
-const route = vi.hoisted(() => ({ pathname: '/dashboard/agents' }));
-vi.mock('@/imago/retained-adapters/navigation', async (original) => ({
-  ...(await original<object>()),
-  usePathname: () => route.pathname,
-}));
-
 vi.mock('@/imago/retained/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', name: 'Test User', email: 'test@example.com' } }),
 }));
@@ -98,6 +92,7 @@ vi.mock('@/imago/retained/contexts/GlobalChatContext', () => ({
   useGlobalChatConversation: () => ({ rejoinGlobalStream: vi.fn() }),
 }));
 
+import { usePathname } from '@/imago/routing/navigation';
 import { useDriveStore, type Drive } from '@/hooks/useDrive';
 import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
@@ -138,7 +133,7 @@ beforeEach(() => {
   chat.capturedConfigs.length = 0;
   chat.state.messages = [];
   chat.state.status = 'ready';
-  route.pathname = '/dashboard/agents';
+  vi.mocked(usePathname).mockReturnValue('/drive-2/agents');
   activeStream.remoteStreams = [];
   useConversationMessagesStore.setState({ byConversationId: {} });
   usePendingStreamsStore.setState({ streams: new Map() });
@@ -152,7 +147,7 @@ describe('useAssistantSessionChat — contextRef', () => {
     conversationMessagesActions.seedConversation(conversationId);
     // The global console route — buildContextRef alone would resolve this to
     // routeType 'other' (agents isn't a route it recognizes at all).
-    route.pathname = '/dashboard/agents';
+    vi.mocked(usePathname).mockReturnValue('/drive-2/agents');
 
     const { result } = renderHook(() => useAssistantSessionChat({ conversationId, driveId: 'drive-1' }));
     await act(async () => {
@@ -172,7 +167,7 @@ describe('useAssistantSessionChat — contextRef', () => {
       drives: [driveFixture('drive-1', 'Engineering'), driveFixture('drive-2', 'Design')],
     });
     // Main view is showing a page in drive-2; this pane's session is drive-1's.
-    route.pathname = '/dashboard/drive-2/some-page';
+    vi.mocked(usePathname).mockReturnValue('/drive-2/files/some-page');
 
     const { result } = renderHook(() => useAssistantSessionChat({ conversationId, driveId: 'drive-1' }));
     await act(async () => {
@@ -182,6 +177,24 @@ describe('useAssistantSessionChat — contextRef', () => {
     await waitFor(() => expect(chat.instance.sendMessage).toHaveBeenCalledTimes(1));
     expect(sentBody()).toEqual(
       expect.objectContaining({ contextRef: { routeType: 'drive', driveId: 'drive-1' } }),
+    );
+  });
+
+  it('falls back to the pathname-derived context for a DRIVELESS global-assistant session', async () => {
+    const { conversationId } = ids('driveless');
+    conversationMessagesActions.seedConversation(conversationId);
+    vi.mocked(usePathname).mockReturnValue('/drive-1/files/page-1');
+
+    const { result } = renderHook(() => useAssistantSessionChat({ conversationId, driveId: null }));
+    await act(async () => {
+      await result.current.handleSend('hello');
+    });
+
+    await waitFor(() => expect(chat.instance.sendMessage).toHaveBeenCalledTimes(1));
+    expect(sentBody()).toEqual(
+      expect.objectContaining({
+        contextRef: { routeType: 'page', pageId: 'page-1', driveId: 'drive-1' },
+      }),
     );
   });
 });
@@ -256,5 +269,4 @@ describe('useAssistantSessionChat — ask_user answering', () => {
     expect(result.current.askUserAnswering.answerableToolCallIds.has('tc-1')).toBe(false);
   });
 });
-
 

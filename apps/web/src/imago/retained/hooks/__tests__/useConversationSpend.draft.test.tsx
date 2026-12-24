@@ -59,6 +59,22 @@ describe('a fresh global draft source before sending', () => {
     expect(put).not.toHaveBeenCalled();
   });
 
+  it.each([404, 500])('Given a drive preview failure (%s), should show Retry and recheck the drive', async (status) => {
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      new Response('{}', { status: url.includes('/drives/') ? status : 404 }),
+    );
+    render(<ComposerSpendStrip conversationId="draft" driveId="product" isGlobal hasMessages={false} persistentBelowLg />, { wrapper });
+
+    expect(await screen.findByTestId('composer-spend-strip-error')).toHaveTextContent('Who pays could not be checked');
+    expect(screen.queryByTestId('composer-spend-strip-pending')).not.toBeInTheDocument();
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url.includes('/drives/') ? new Response(JSON.stringify(preview)) : new Response('{}', { status: 404 }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Retry check' }));
+    expect(await screen.findByTestId('composer-spend-strip')).toHaveTextContent('Product wallet');
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it('Given a fresh drive draft, should show the composer source and permit a deliberate alternate before its first message', async () => {
     render(<ComposerSpendStrip conversationId="draft" driveId="product" isGlobal hasMessages={false} />, { wrapper });
     expect(await screen.findByTestId('composer-spend-strip')).toHaveTextContent('Product wallet');

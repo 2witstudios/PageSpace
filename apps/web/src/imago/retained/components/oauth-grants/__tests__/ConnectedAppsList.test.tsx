@@ -95,6 +95,31 @@ describe('ConnectedAppsList', () => {
     expect(refetch).toHaveBeenCalled();
   });
 
+  it('falls back to a magic link when the user has no passkey, and remembers which grant is pending', async () => {
+    vi.mocked(startAuthentication).mockRejectedValue(new Error('no_passkey'));
+    mocks.post.mockImplementation((url: string) => {
+      if (url === '/api/auth/step-up/webauthn/options') {
+        return Promise.resolve({ options: { challenge: 'srv-challenge' }, challengeId: 'chal-1' });
+      }
+      if (url === '/api/auth/step-up/magic-link/request') {
+        return Promise.resolve({ ok: true });
+      }
+      throw new Error(`unexpected post to ${url}`);
+    });
+
+    render(<ConnectedAppsList />);
+    await userEvent.click(screen.getByRole('button', { name: /^revoke /i }));
+    await userEvent.click(screen.getByRole('button', { name: /revoke access/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/check email/i)).toBeInTheDocument();
+    });
+    expect(sessionStorage.getItem('pagespace:pendingOAuthGrantRevokeId')).toBe('grant-1');
+    expect(mocks.del).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /revoke access/i })).not.toBeInTheDocument();
+  });
+
   it('resets the button instead of getting stuck when the magic-link fallback request itself fails', async () => {
     vi.mocked(startAuthentication).mockRejectedValue(new Error('no_passkey'));
     mocks.post.mockImplementation((url: string) => {

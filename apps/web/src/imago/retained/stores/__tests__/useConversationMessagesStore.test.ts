@@ -276,4 +276,21 @@ describe('useConversationMessagesStore', () => {
     applyConfirmedMessage('c1', { id: 'm1', role: 'assistant', parts: [{ type: 'text', text: 'confirmed' }] });
     expect(getEntry('c1').messages[0]).toMatchObject({ id: 'm1', parts: [{ type: 'text', text: 'confirmed' }] });
   });
+
+  it('given promoteOptimisticSends, should move the sends that settled into messages', () => {
+    const { addOptimisticSend, promoteOptimisticSends, getEntry } = useConversationMessagesStore.getState();
+    addOptimisticSend('c1', msg('opt1'));
+    promoteOptimisticSends('c1');
+    expect(getEntry('c1').messages.map((m) => m.id)).toEqual(['opt1']);
+    expect(getEntry('c1').optimisticSends).toEqual([]);
+  });
+
+  it('given requeueQueuedSend after a shift, should put the message back first', () => {
+    const { enqueueQueuedSend, shiftQueuedSend, requeueQueuedSend } = useConversationMessagesStore.getState();
+    enqueueQueuedSend('c-queue', msg('q1'));
+    enqueueQueuedSend('c-queue', msg('q2'));
+    const head = shiftQueuedSend('c-queue');
+    requeueQueuedSend('c-queue', head!);
+    expect(useConversationMessagesStore.getState().queuedSendsByConversationId['c-queue'].map((m) => m.id)).toEqual(['q1', 'q2']);
+  });
 });

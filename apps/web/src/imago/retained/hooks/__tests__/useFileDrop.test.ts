@@ -412,10 +412,34 @@ describe('useFileDrop', () => {
 
 describe('quotaDenial', () => {
 
+  it('given a 413 on a personal quota, should surface the reason and point at the storage page', async () => {
+    const { quotaDenial } = await import('@/imago/retained/hooks/useFileDrop');
+    expect(quotaDenial({ status: 413, body: { allowed: false, reason: 'Insufficient storage: need 2 GB, have 1 GB available', requiredBytes: 2, quota: { userId: 'u1', availableBytes: 1 } } }, { viewerId: 'u1', adminOrgIds: new Set<string>(), canBuy: true }))
+      .toEqual({ reason: 'Insufficient storage: need 2 GB, have 1 GB available', manageHref: '/account/storage', contact: null });
+  });
+
+  it('given a 413 on an org quota, should point at the org billing page', async () => {
+    const { quotaDenial } = await import('@/imago/retained/hooks/useFileDrop');
+    expect(quotaDenial({ status: 413, body: { reason: 'Insufficient storage', requiredBytes: 2, quota: { orgId: 'org 1', availableBytes: 1 } } }, { viewerId: 'u1', adminOrgIds: new Set(['org 1']), canBuy: true })?.manageHref)
+      .toBe('/orgs/org%201/settings/billing');
+  });
+
+  it('given a file over the per-file limit, should show the reason without offering storage', async () => {
+    const { quotaDenial } = await import('@/imago/retained/hooks/useFileDrop');
+    expect(quotaDenial({ status: 413, body: { reason: 'File exceeds pro tier limit of 250MB', requiredBytes: 300, quota: { userId: 'u1', availableBytes: 1000, tier: 'pro' } } }, { viewerId: 'u1', adminOrgIds: new Set<string>(), canBuy: true }))
+      .toEqual({ reason: 'File exceeds pro tier limit of 250MB', manageHref: null, contact: null });
+  });
+
   it('given a file over the per-file limit that is also larger than the space left, should still not offer storage', async () => {
     const { quotaDenial } = await import('@/imago/retained/hooks/useFileDrop');
     expect(quotaDenial({ status: 413, body: { reason: 'File exceeds pro tier limit of 250MB', requiredBytes: 300, quota: { userId: 'u1', availableBytes: 100, tier: 'pro' } } }, { viewerId: 'u1', adminOrgIds: new Set(), canBuy: true })?.manageHref)
       .toBeNull();
+  });
+
+  it('given the Free file-count cap, should point at the storage page to upgrade', async () => {
+    const { quotaDenial } = await import('@/imago/retained/hooks/useFileDrop');
+    expect(quotaDenial({ status: 413, body: { reason: 'File count limit reached (100 files max for free tier)', requiredBytes: 1, quota: { userId: 'u1', availableBytes: 1000, tier: 'free' } } }, { viewerId: 'u1', adminOrgIds: new Set<string>(), canBuy: true })?.manageHref)
+      .toBe('/account/storage');
   });
 
   it('given any other error, should not treat it as a quota denial', async () => {

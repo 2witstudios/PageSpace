@@ -276,7 +276,6 @@ beforeEach(() => {
   mockDel.mockResolvedValue(undefined);
 });
 
-
 /** Seat a workspace's tree the way the listing does — there is no client seed. */
 const WS = 'ses-1';
 const rootNode: WorkspaceNode = { nodeType: 'root', id: WS, parentId: null, position: 0, axis: 'row' };
@@ -321,6 +320,31 @@ describe('AgentPanes — the grid it renders', () => {
       expect.stringContaining('/nodes'),
       expect.objectContaining({ method: 'POST' }),
     );
+  });
+
+  /**
+   * THE EMPTY GRID. Closing the last pane destroys it and leaves the workspace
+   * alive — a state the two-level model could not represent, which is why
+   * browser code used to end the session instead.
+   */
+  it('opens a workspace whose grid holds nothing on one unbound pane, not on nothing', async () => {
+    seat([rootNode], []);
+    renderPanes({ initialConversation: null });
+    await waitFor(() => expect(screen.queryByTestId('empty-grid')).toBeNull());
+    expect(await screen.findByLabelText('Close pane')).toBeDefined();
+  });
+
+  it('shows a viewer who may only read the empty frame', async () => {
+    seat([rootNode], []);
+    renderPanes({ initialConversation: null, isReadOnly: true });
+    expect(await screen.findByTestId('empty-grid')).toBeDefined();
+  });
+
+  it('opens a workspace that has never been written on one unbound pane', async () => {
+    seat([], []);
+    renderPanes({ initialConversation: null });
+    await waitFor(() => expect(screen.queryByTestId('empty-grid')).toBeNull());
+    expect(await screen.findByLabelText('Close pane')).toBeDefined();
   });
 
   it('titles a pane from targets[], not from anything the node carries', async () => {
@@ -679,6 +703,28 @@ describe('AgentPanes — closing the LAST pane', () => {
     // same dead network would fail.
     await waitFor(() => expect(listingNow).toHaveLength(1));
     expect(listingNow[0]).toMatchObject({ workspaceId: 'ses-1' });
+  });
+
+  it('a member who may NOT end the workspace keeps the ordinary close', async () => {
+    // `DELETE /api/agent-workspaces/{id}` is gated by `checkSessionEndAccess`,
+    // which is stricter than the access that let them reach the pane. Offering
+    // a confirm they would obey and then be refused for is worse than the empty
+    // grid they had before.
+    mockCanEndSession = false;
+    mockSessionConversations([{ conversationId: 'conv-1', agentPageId: 'agent-1' }]);
+    seat([rootNode, chatNode('n1', WS, 0, 'conv-1')]);
+    const user = userEvent.setup();
+    renderPanes();
+
+    await screen.findByTestId('pane-chat');
+    // Wait for the session record to land, or the flag reads as its (false)
+    // default for a reason that has nothing to do with permission.
+    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalledWith(SESSION_RECORD_URL));
+    await user.click(screen.getByLabelText('Close pane'));
+
+    await waitFor(() => expect(nodeById('n1')).toBeUndefined());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(mockDel).not.toHaveBeenCalledWith('/api/agent-workspaces/ses-1');
   });
 });
 
@@ -1427,6 +1473,25 @@ describe('AgentPanes — the pane bar', () => {
     await screen.findByTestId('pane-chat');
     expect(await screen.findByRole('tab', { name: /history/i })).toBeDefined();
     expect(screen.queryByRole('tab', { name: /settings/i })).toBeNull();
+  });
+
+  it('a PAGE-hosted pane bar cross-links to the console for its OWN conversation', async () => {
+    // The AI_CHAT page has no header any more, so this link lives here. It is
+    // per-pane, not page-wide: a split showing two different threads gives two
+    // different links, which one page-level link could never do.
+    mockSessionConversations([{ conversationId: 'conv-1', agentPageId: 'agent-1' }]);
+    seat([rootNode, chatNode('n1', WS, 0, 'conv-1')]);
+    // `hostConversationId` is what the AI_CHAT page always passes, so this is
+    // the HOST pane — the one configuration that actually ships. Without it the
+    // pane renders an AISelector instead of the host label, and the shipping
+    // shape would go untested.
+    renderPanes({ chatContext: 'page', hostConversationId: 'conv-1' });
+
+    await screen.findByTestId('pane-chat');
+    expect(await screen.findByLabelText('Open in Agents')).toHaveAttribute(
+      'href',
+      '/drive-1/agents?workspace=ses-1&c=conv-1&agent=agent-1',
+    );
   });
 
   it('the console does not cross-link to itself', async () => {

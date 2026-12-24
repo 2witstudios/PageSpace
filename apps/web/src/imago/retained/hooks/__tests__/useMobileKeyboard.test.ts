@@ -69,6 +69,7 @@ describe('useMobileKeyboard', () => {
 
       expect(result.current.height).toBe(0);
     });
+
   });
 
   describe('dismiss', () => {
@@ -152,6 +153,7 @@ describe('useMobileKeyboard', () => {
 
       expect(element.scrollIntoView).not.toHaveBeenCalled();
     });
+
   });
 });
 
@@ -227,4 +229,5 @@ describe('isKeyboardOpen (standalone function)', () => {
   it('given no keyboard-open class, should return false', () => {
     expect(isKeyboardOpen()).toBe(false);
   });
+
 });

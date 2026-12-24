@@ -58,6 +58,14 @@ describe('Account › Organizations', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
+  it('UI-6 (partial): from a page served with COEP, Create loads Organizations fresh so the Payment Element can mount', async () => {
+    mocks.paymentHere = false;
+    render(<AccountOrganizationsSection />);
+    await userEvent.click(screen.getByRole('button', { name: /Create organization/ }));
+    expect(mocks.assign).toHaveBeenCalledWith('/account/organizations?createOrg=1');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('arriving with ?createOrg=1 opens the dialog', () => {
     window.location.search = '?createOrg=1';
     render(<AccountOrganizationsSection />);

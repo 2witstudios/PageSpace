@@ -8,22 +8,12 @@ import '@/imago/retained/test/setup';
  */
 
 import React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Drive } from '@pagespace/lib/types';
 
 const push = vi.fn();
-let pathname = '/dashboard';
-// The route is what makes a drive "current" in the picker; the store's
-// currentDriveId is only a sidebar-synced mirror of it.
-let params: { driveId?: string } = { driveId: 'k3xq9w2p7m' };
-vi.mock('@/imago/retained-adapters/navigation', () => ({
-  useRouter: () => ({ push }),
-  useParams: () => params,
-  usePathname: () => pathname,
-}));
-
 const fetchWithAuth = vi.fn((..._args: unknown[]) => Promise.resolve(new Response(null, { status: 200 })));
 vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
@@ -40,6 +30,7 @@ vi.mock('@/imago/retained/components/layout/left-sidebar/CreateDriveDialog', () 
 }));
 
 import DriveSwitcherDialog from '@/imago/retained/components/layout/navbar/DriveSwitcherDialog';
+import { usePathname, useRouter } from '@/imago/routing/navigation';
 import { useDriveStore } from '@/hooks/useDrive';
 import { useFavorites } from '@/imago/retained/hooks/useFavorites';
 
@@ -61,6 +52,10 @@ const drives: Drive[] = [
   buildDrive({ id: 'q4f9l3mx8a', name: 'Old Stuff', isTrashed: true }),
 ];
 
+// The route is what makes a drive "current" in the picker; the store's
+// currentDriveId is only a mirror of it.
+const at = (pathname: string) => vi.mocked(usePathname).mockReturnValue(pathname);
+
 const renderPicker = (onOpenChange = vi.fn()) => {
   render(<DriveSwitcherDialog open onOpenChange={onOpenChange} />);
   return { onOpenChange };
@@ -77,8 +72,8 @@ const group = (heading: string | RegExp) => {
 describe('DriveSwitcherDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    pathname = '/dashboard/k3xq9w2p7m';
-    params = { driveId: 'k3xq9w2p7m' };
+    vi.mocked(useRouter).mockReturnValue({ push } as unknown as ReturnType<typeof useRouter>);
+    at('/k3xq9w2p7m');
     useDriveStore.setState({ drives, currentDriveId: 'k3xq9w2p7m', isLoading: false, lastFetched: 0 });
     useFavorites.setState({
       driveIds: new Set(['k3xq9w2p7m']),
@@ -102,6 +97,17 @@ describe('DriveSwitcherDialog', () => {
       expect(screen.queryByText('Old Stuff')).not.toBeInTheDocument();
     });
 
+    it('given a current drive, should mark it rather than describe it', () => {
+      renderPicker();
+
+      const row = group('Favorites').getByText('Coffee Co.').closest('[cmdk-item]') as HTMLElement;
+      expect(row.getAttribute('data-current')).toBe('true');
+      // The state lives in the option's accessible name, because nothing inside
+      // a cmdk row is a separate control to assistive tech.
+      expect(row).toHaveAttribute('aria-label', 'Coffee Co., current drive, favorite');
+      expect(screen.queryByText('current')).not.toBeInTheDocument();
+    });
+
     it('given the actions bar, should offer Create drive above the list, outside it', () => {
       renderPicker();
 
@@ -109,9 +115,16 @@ describe('DriveSwitcherDialog', () => {
       expect(create.closest('[cmdk-list]')).toBeNull();
     });
 
+    it('given the list, should offer All drives as its first row, unmarked while a drive is current', () => {
+      renderPicker();
+
+      const rows = screen.getAllByRole('option');
+      expect(rows[0]).toHaveAttribute('aria-label', 'All drives');
+      expect(rows[0].getAttribute('data-current')).toBeNull();
+    });
+
     it('given a route with no drive, should mark All drives as current even if the store still remembers one', () => {
-      pathname = '/dashboard/tasks';
-      params = {};
+      at('/');
       renderPicker();
 
       // The store still says Coffee Co.; the route wins, so no row is current.
@@ -140,6 +153,19 @@ describe('DriveSwitcherDialog', () => {
       } finally {
         media.mockRestore();
       }
+    });
+
+    it('given focused search, should dismiss it when touching the list without closing or clearing the query', async () => {
+      const { onOpenChange } = renderPicker();
+      const search = screen.getByPlaceholderText('Search drives…');
+      await userEvent.type(search, 'engineering');
+      fireEvent.touchMove(screen.getByRole('listbox'), {
+        touches: [{ clientX: 100, clientY: 200 }],
+        changedTouches: [{ clientX: 100, clientY: 200 }],
+      });
+      expect(search).not.toHaveFocus();
+      expect(search).toHaveValue('engineering');
+      expect(onOpenChange).not.toHaveBeenCalledWith(false);
     });
 
     it('given a desktop keyboard, should focus search on opening', () => {
@@ -189,6 +215,17 @@ describe('DriveSwitcherDialog', () => {
 
   describe('choosing', () => {
 
+    it('given a drive is picked, should navigate to it, record the visit, and close', async () => {
+      const { onOpenChange } = renderPicker();
+
+      await userEvent.click(group('Recent').getByText('Engineering'));
+
+      expect(push).toHaveBeenCalledWith('/v8n1t6zr4c');
+      expect(fetchWithAuth).toHaveBeenCalledWith('/api/drives/v8n1t6zr4c/access', { method: 'POST' });
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(useDriveStore.getState().currentDriveId).toBe('v8n1t6zr4c');
+    });
+
     it('given a star is tapped, should toggle the favorite and NOT switch drive', async () => {
       const { onOpenChange } = renderPicker();
       const addFavorite = useFavorites.getState().addFavorite;
@@ -228,6 +265,55 @@ describe('DriveSwitcherDialog', () => {
       expect(onOpenChange).not.toHaveBeenCalledWith(false);
     });
 
+    it('given All drives from a drive section, should keep the section, clear the current drive, and close', async () => {
+      at('/k3xq9w2p7m/tasks');
+      const { onOpenChange } = renderPicker();
+
+      await userEvent.click(screen.getByRole('option', { name: 'All drives' }));
+
+      expect(push).toHaveBeenCalledWith('/k3xq9w2p7m/tasks?scope=all');
+      expect(useDriveStore.getState().currentDriveId).toBeNull();
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+
+    it('given All drives from a page inside a drive, should keep to its files', async () => {
+      at('/k3xq9w2p7m/files/page_1');
+      renderPicker();
+
+      await userEvent.click(screen.getByRole('option', { name: 'All drives' }));
+
+      expect(push).toHaveBeenCalledWith('/k3xq9w2p7m/files?scope=all');
+    });
+
+    it('given any query, Enter should pick the typed drive, with All drives moved below the results', async () => {
+      renderPicker();
+
+      const input = screen.getByPlaceholderText('Search drives…');
+      // A one-letter query matches "all drives" too; the row must still not be first.
+      await userEvent.type(input, 'e');
+      let rows = screen.getAllByRole('option');
+      expect(rows[0].getAttribute('aria-label')).not.toMatch(/^All drives/);
+      expect(rows[rows.length - 1]).toHaveAttribute('aria-label', 'All drives');
+
+      await userEvent.clear(input);
+      await userEvent.type(input, 'mark');
+      rows = screen.getAllByRole('option');
+      expect(rows[0].getAttribute('aria-label')).toMatch(/^Marketing/);
+      await userEvent.keyboard('{Enter}');
+
+      expect(push).toHaveBeenCalledWith('/h2s7d0yb5j');
+      expect(push).not.toHaveBeenCalledWith('/k3xq9w2p7m/files?scope=all');
+    });
+
+    it('given no query on a drive section, Enter should take the highlighted All drives row and keep the section', async () => {
+      at('/k3xq9w2p7m/tasks');
+      renderPicker();
+
+      await userEvent.keyboard('{Enter}');
+
+      expect(push).toHaveBeenCalledWith('/k3xq9w2p7m/tasks?scope=all');
+    });
+
     it('given a query nothing matches, Enter should do nothing rather than leave the drive', async () => {
       const { onOpenChange } = renderPicker();
 
@@ -240,8 +326,7 @@ describe('DriveSwitcherDialog', () => {
     });
 
     it('given the focus you are already in, should close without navigating', async () => {
-      pathname = '/dashboard/dms/thread_1';
-      params = {};
+      at('/dm/thread_1');
       const { onOpenChange } = renderPicker();
 
       await userEvent.click(screen.getByRole('option', { name: 'All drives, current' }));

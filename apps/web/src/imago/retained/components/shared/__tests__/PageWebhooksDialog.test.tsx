@@ -217,6 +217,43 @@ describe('PageWebhooksDialog', () => {
     });
   });
 
+  test('toggling or deleting another row does not unlock secret-producing actions mid-rotation', async () => {
+    const second = { ...remoteWebhook(), id: 'wh-2', name: 'Alerts', webhookToken: 'tok_second_999999' };
+    vi.mocked(fetchWithAuth).mockImplementation(async () =>
+      listResponse(200, { webhooks: [remoteWebhook(), second] }),
+    );
+    let resolveRotation: (value: unknown) => void = () => {};
+    vi.mocked(post).mockImplementation(
+      () => new Promise<never>((resolve) => { resolveRotation = resolve as (value: unknown) => void; }),
+    );
+    const { del } = await import('@/lib/auth/auth-fetch');
+    vi.mocked(del).mockResolvedValue(undefined);
+
+    renderDialog();
+    await waitFor(() => screen.getByText('Alerts'));
+
+    const rotateButtons = screen.getAllByRole('button', { name: /Rotate secret/ });
+    await userEvent.click(rotateButtons[0]);
+    await confirmRotation();
+
+    // Delete the OTHER row while the rotation is still pending — its finally
+    // must not unlock the mint gate.
+    await userEvent.click(screen.getAllByRole('button', { name: /^Delete / })[1]);
+    await new Promise((r) => { setTimeout(r, 0); });
+
+    assert({
+      given: 'a delete on another row settling while a rotation is still in flight',
+      should: 'keep every secret-producing action locked until the rotation settles',
+      actual: {
+        otherRotateDisabled: (screen.getAllByRole('button', { name: /Rotate secret/ })[1] as HTMLButtonElement).disabled,
+        createDisabled: (screen.getByRole('button', { name: /Create webhook/ }) as HTMLButtonElement).disabled,
+      },
+      expected: { otherRotateDisabled: true, createDisabled: true },
+    });
+
+    resolveRotation({ webhook: remoteWebhook(), webhookSecret: 'whsec_settled_late' });
+  });
+
   test('two secrets parked while unmounted are both delivered, one reveal at a time', async () => {
     const secondHook = { ...remoteWebhook(), id: 'wh-2', name: 'Alerts', webhookToken: 'tok_second_999999' };
     vi.mocked(fetchWithAuth).mockImplementation(async () =>

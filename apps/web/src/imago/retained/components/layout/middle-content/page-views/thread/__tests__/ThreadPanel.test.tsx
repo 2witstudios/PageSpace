@@ -535,6 +535,17 @@ describe('ThreadPanel', () => {
     });
   });
 
+
+  it('given a failed POST, should put the text back in the field', async () => {
+    const user = userEvent.setup();
+    postSpy.mockImplementationOnce(async () => { throw new Error('offline'); });
+    renderPanel({ fetcher: vi.fn(async () => ({ messages: [], hasMore: false, nextCursor: null })) });
+    await waitFor(() => expect(screen.getByTestId('chat-textarea')).toBeInTheDocument());
+    await user.type(screen.getByTestId('chat-textarea'), 'failed reply{enter}');
+    await waitFor(() => expect(screen.queryAllByTestId('thread-reply')).toHaveLength(0));
+    expect(screen.getByTestId('chat-textarea')).toHaveValue('failed reply');
+  });
+
   it('given a DM thread send, should accept POST responses wrapped as { message }', async () => {
     const user = userEvent.setup();
     postSpy.mockImplementationOnce(async () => ({
@@ -661,6 +672,71 @@ describe('ThreadPanel', () => {
       should: 'render the header toggle in the Following state',
       actual: 'true',
       expected: 'true',
+    });
+  });
+
+
+  it('given the user clicks the follow toggle, should POST to the follow endpoint and flip the label optimistically', async () => {
+    const user = userEvent.setup();
+    const { fetchWithAuth } = await import('@/lib/auth/auth-fetch');
+    vi.mocked(fetchWithAuth).mockResolvedValue(new Response('{}', { status: 200 }));
+    renderPanel({
+      fetcher: vi.fn(async () => ({
+        messages: [],
+        hasMore: false,
+        nextCursor: null,
+        isFollowing: false,
+      })),
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('thread-follow-toggle').textContent).toBe('Follow');
+    });
+
+    await user.click(screen.getByTestId('thread-follow-toggle'));
+
+    await waitFor(() => {
+      expect(vi.mocked(fetchWithAuth)).toHaveBeenCalledWith(
+        '/api/channels/page-1/messages/p1/follow',
+        expect.objectContaining({ method: 'POST' }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('thread-follow-toggle').textContent).toContain('Following');
+    });
+  });
+
+
+  it('given a follow POST that fails, should revert the label to its prior state', async () => {
+    const user = userEvent.setup();
+    const { fetchWithAuth } = await import('@/lib/auth/auth-fetch');
+    vi.mocked(fetchWithAuth).mockResolvedValue(new Response('nope', { status: 500 }));
+    renderPanel({
+      fetcher: vi.fn(async () => ({
+        messages: [],
+        hasMore: false,
+        nextCursor: null,
+        isFollowing: false,
+      })),
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('thread-follow-toggle').textContent).toBe('Follow');
+    });
+
+    await user.click(screen.getByTestId('thread-follow-toggle'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('thread-follow-toggle').textContent).toBe('Follow');
+    });
+    expect({
+      given: 'a follow POST that returns 500',
+      should: 'revert the label back to the pre-click state',
+      actual: screen.getByTestId('thread-follow-toggle').textContent === 'Follow',
+      expected: true,
+    }).toEqual({
+      given: 'a follow POST that returns 500',
+      should: 'revert the label back to the pre-click state',
+      actual: true,
+      expected: true,
     });
   });
 });

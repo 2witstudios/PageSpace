@@ -49,4 +49,11 @@ describe.each(renderers)('%s — agent author marker (Agent Signup Phase 2c)', (
 
     expect(screen.queryByLabelText('AI agent account')).not.toBeInTheDocument();
   });
+
+  it('given no stored author (a live turn), names nobody and shows no badge', () => {
+    render(<Renderer message={userMessage()} />);
+
+    expect(screen.getByText('Unknown')).toBeInTheDocument();
+    expect(screen.queryByLabelText('AI agent account')).not.toBeInTheDocument();
+  });
 });

@@ -72,6 +72,12 @@ describe.each(renderers)('%s — a delivered scheduled wakeup', (_name, Renderer
     expect(screen.getByText('Ada updated "Roadmap" (2 times)')).toBeInTheDocument();
     expect(screen.getByText('Summarise for me')).toBeInTheDocument();
   });
+
+  it('given a typed message that merely carries a data-wakeup part, should render it as the human\'s (the server-set source decides)', () => {
+    render(<Renderer message={wakeupMessage({ source: null })} />);
+    expect(screen.queryByTestId('wakeup-turn')).not.toBeInTheDocument();
+    expect(screen.getByText('Unknown')).toBeInTheDocument();
+  });
 });
 
 describe('WAKEUP_MESSAGE_SOURCE — drift guard', () => {

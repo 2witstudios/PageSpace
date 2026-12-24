@@ -42,4 +42,14 @@ describe('PendingInvitesSection', () => {
     );
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('says there are none when the invites array is empty', () => {
+    render(<PendingInvitesSection invites={[]} currentUserRole="OWNER" />);
+    expect(screen.getByText('No pending invites.')).toBeInTheDocument();
+  });
+
+  it('shows the count in the section heading', () => {
+    render(<PendingInvitesSection invites={sample} currentUserRole="OWNER" />);
+    expect(screen.getByRole('heading', { name: /^Pending invites\s*2$/ })).toBeInTheDocument();
+  });
 });

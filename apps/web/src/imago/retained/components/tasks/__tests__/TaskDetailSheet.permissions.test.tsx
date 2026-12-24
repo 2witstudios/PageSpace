@@ -76,6 +76,16 @@ beforeEach(() => {
 
 describe('while the permission answer is still in flight', () => {
 
+  it('keeps the completion checkbox disabled', () => {
+    renderSheet();
+    assert({
+      given: 'permissions still loading',
+      should: 'disable the control until the answer arrives',
+      actual: screen.getByRole('checkbox').hasAttribute('disabled'),
+      expected: true,
+    });
+  });
+
   it('keeps the description editor read-only', async () => {
     renderSheet();
     const editor = await screen.findByTestId('description-editor');

@@ -173,7 +173,6 @@ const chatNode = (
 const seatTree = (workspaceId: string, nodes: WorkspaceNode[], targets: WorkspaceNodeTarget[] = []) =>
   useAgentWorkspaceStore.getState().hydrateFromServer(workspaceId, { rev: 1, nodes, targets });
 
-
 describe('AgentsSurface', () => {
   test('hydrates the selection from a deep link on mount', () => {
     window.history.replaceState({}, '', '/dashboard/agents?workspace=ses-1&c=conv-1&agent=agent-1');
@@ -239,6 +238,11 @@ describe('AgentsSurface', () => {
     expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
   });
 
+  test('shows no grid when nothing is open', () => {
+    render(<AgentsSurface />);
+    expect(screen.queryByTestId('agent-panes')).toBeNull();
+  });
+
   test('a session with no conversation still mounts the grid, with nothing to seed', () => {
     // A session can be page- or terminal-only now: the sidebar's page rows
     // select a session WITHOUT naming a conversation (there is none to
@@ -267,15 +271,49 @@ describe('AgentsSurface', () => {
 
 describe('the way out of a session', () => {
 
-  it('is not rendered when nothing is selected — there is nowhere to go back to', () => {
+  it('clearing the selection (the Console’s All conversations) drops the grid, without ending the session', async () => {
+    // Clearing the selection does NOTHING else: no DELETE, no forgotten grid.
+    mockFetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.includes('/api/agent-workspaces/conversations')) {
+        return { ok: true, json: async () => EMPTY_CONVERSATIONS };
+      }
+      return { ok: true, json: async () => ({ session: { driveId: null, name: 'My Session' } }) };
+    });
+    seatTree('ses-back', [rootOf('ses-back'), chatNode('n1', 'ses-back', 0, 'conv-1')]);
+    window.history.replaceState({}, '', '/dashboard/agents?workspace=ses-back&c=conv-1&agent=agent-1');
+
     render(<AgentsSurface />);
-    expect(screen.queryByRole('button', { name: /All conversations/ })).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('agent-panes')).toBeInTheDocument());
+
+    act(() => useAgentSurfaceStore.getState().selectSession(null));
+
+    expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
+    expect(screen.queryByTestId('agent-panes')).toBeNull();
+    // The session is still there — this is a change of view, not of the world.
+    expect(useAgentWorkspaceStore.getState().workspaces['ses-back']).toBeDefined();
+    expect(
+      mockFetchWithAuth.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'DELETE'),
+    ).toBe(false);
+    // And the URL it mirrors to no longer names the session, so a refresh
+    // lands on the list too.
+    expect(new URLSearchParams(window.location.search).has('workspace')).toBe(false);
   });
 });
 
 describe('GC when the server says the session is gone (issue #2263, finding 6)', () => {
   beforeEach(() => {
     __resetWorkspaceQueuesForTests();
+  });
+
+  it('forgets the persisted grid and clears the selection', async () => {
+    mockFetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({ session: null }) });
+    seatTree('ses-gone', [rootOf('ses-gone'), chatNode('n1', 'ses-gone', 0, 'conv-1')]);
+    window.history.replaceState({}, '', '/dashboard/agents?workspace=ses-gone&c=conv-1&agent=agent-1');
+
+    render(<AgentsSurface />);
+
+    await waitFor(() => expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull());
+    expect(useAgentWorkspaceStore.getState().workspaces['ses-gone']).toBeUndefined();
   });
 
   it('a session the server confirms exists is left untouched', async () => {

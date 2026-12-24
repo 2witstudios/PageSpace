@@ -227,6 +227,65 @@ describe('MCPSettingsView — edit token drive scopes', () => {
     );
   });
 
+  it('on success closes the dialog, toasts, and updates the row without a refetch', async () => {
+    patchMock.mockResolvedValueOnce({ id: 'token-1', name: 'Token A', driveScopes: [] });
+    await renderView();
+    fetchWithAuthMock.mockClear();
+
+    await userEvent.click(within(getCardFor('Token A')).getByRole('button', { name: /edit scopes/i }));
+    const dialog = await screen.findByRole('dialog', { name: /edit token drive scopes/i });
+    await userEvent.click(within(dialog).getByLabelText('Drive Two'));
+    await userEvent.click(within(dialog).getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/scopes updated/i)));
+    expect(screen.queryByRole('dialog', { name: /edit token drive scopes/i })).not.toBeInTheDocument();
+    expect(within(getCardFor('Token A')).getByText('2 drives')).toBeInTheDocument();
+
+    // No refetch of the token list happened — the row updated locally, not from a refetch.
+    const refetchCalls = fetchWithAuthMock.mock.calls.filter(([url]) => String(url).startsWith('/api/auth/mcp-tokens'));
+    expect(refetchCalls).toHaveLength(0);
+  });
+
+  it('shows an Admin badge in the row summary once a drive scope is granted Admin', async () => {
+    patchMock.mockResolvedValueOnce({ id: 'token-1', name: 'Token A', driveScopes: [] });
+    await renderView();
+
+    await userEvent.click(within(getCardFor('Token A')).getByRole('button', { name: /edit scopes/i }));
+    await screen.findByRole('dialog', { name: /edit token drive scopes/i });
+    await selectRoleOption('drive one', /^admin$/i);
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => expect(within(getCardFor('Token A')).getByText('Drive One · Admin')).toBeInTheDocument());
+  });
+
+  it('labels an explicit Member scope distinctly from inherit in the row summary', async () => {
+    patchMock.mockResolvedValueOnce({ id: 'token-1', name: 'Token A', driveScopes: [] });
+    await renderView();
+
+    await userEvent.click(within(getCardFor('Token A')).getByRole('button', { name: /edit scopes/i }));
+    await screen.findByRole('dialog', { name: /edit token drive scopes/i });
+    await selectRoleOption('drive one', /^member$/i);
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    // Distinguishes an explicit Member downgrade from the default "inherit my access"
+    // (role: null), which reads "Inherit".
+    await waitFor(() => expect(within(getCardFor('Token A')).getByText('Drive One · Member')).toBeInTheDocument());
+  });
+
+  it('on rejection keeps the dialog open, toasts an error, and leaves token state unchanged', async () => {
+    patchMock.mockRejectedValueOnce(new Error('Some drives are not accessible'));
+    await renderView();
+
+    await userEvent.click(within(getCardFor('Token A')).getByRole('button', { name: /edit scopes/i }));
+    const dialog = await screen.findByRole('dialog', { name: /edit token drive scopes/i });
+    await userEvent.click(within(dialog).getByLabelText('Drive Two'));
+    await userEvent.click(within(dialog).getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Some drives are not accessible'));
+    expect(screen.getByRole('dialog', { name: /edit token drive scopes/i })).toBeInTheDocument();
+    expect(within(getCardFor('Token A')).getByText('Drive One · Inherit')).toBeInTheDocument();
+  });
+
   it('warns before silently converting an unscoped (all-drives) token to zero access', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await renderView([unscopedToken()]);

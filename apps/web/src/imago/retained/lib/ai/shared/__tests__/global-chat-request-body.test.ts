@@ -36,6 +36,11 @@ describe('buildGlobalChatRequestBody', () => {
     expect(second.conversationId).toBe('conv-b');
   });
 
+  it('never sends the removed client-computed locationContext (the server refuses it)', () => {
+    const body = buildGlobalChatRequestBody(baseParams);
+    expect(JSON.parse(JSON.stringify(body))).not.toHaveProperty('locationContext');
+  });
+
   it('given no contextRef, should default to undefined', () => {
     const body = buildGlobalChatRequestBody(baseParams);
     expect(body.contextRef).toBeUndefined();
