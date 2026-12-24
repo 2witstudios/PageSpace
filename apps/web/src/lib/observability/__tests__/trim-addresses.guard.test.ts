@@ -47,6 +47,11 @@ describe('addresses in reports', () => {
     expect(trimAddress(address), 'add this route to TOKEN_ROUTES in trim-addresses.ts, or its part to NOT_TOKENS with a reason').toBe(route);
   });
 
+  it('should leave every other route as it is', () => {
+    const others = [...new Set([...folderRoutes, ...codeRoutes])].filter((route) => !withToken.includes(route));
+    expect(others.filter((route) => trimAddress(route) !== route)).toEqual([]);
+  });
+
   it.each(TOKEN_ROUTES)('given %s on the list, should still be a route', (listed) => {
     expect(withToken.some((route) => `${route}/`.includes(`${listed}/`))).toBe(true);
   });

@@ -28,7 +28,8 @@ beforeAll(async () => {
     <p>PrivateText</p>
     <input value="PrivateField" placeholder="PrivatePlaceholder">
     <button id="menu" aria-label="Actions for PrivateLabel" title="PrivateTooltip" aria-expanded="false" data-unheard-of="PrivateData">x</button>
-    <a id="page" href="https://example.com/d/kept?note=PrivateQuery#PrivateHash">x</a>
+    <a id="page" href="/d/kept?note=PrivateQuery#PrivateHash">x</a>
+    <a href="https://other.example.com/PrivateSite">x</a>
     <a href="mailto:PrivateMail@example.com">x</a>
     <div style="color:red">x</div>`;
   const gate = createReplayGate({ allowed: () => true, create: () => replay });
@@ -68,7 +69,8 @@ describe('what leaves the browser', () => {
     const recording = of('replay_recording');
     expect(recording).toContain('"tagName":"button"');
     expect(recording).toContain('"aria-expanded":"false"');
-    expect(recording).toContain('https://example.com/d/kept');
+    expect(recording).toContain('/d/kept');
+    expect(recording).toContain('https://other.example.com"');
     expect(recording).toContain('"ui.click"');
     expect(recording).toContain('color:red');
   });

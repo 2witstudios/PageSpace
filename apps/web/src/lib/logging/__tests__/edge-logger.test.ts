@@ -133,9 +133,9 @@ describe('edge-logger', () => {
     });
 
     it('redacts nested sensitive keys', () => {
-      createEdgeLogger('auth').warn('probe', { headers: { cookie: 'sid=1', host: 'x' } });
+      createEdgeLogger('auth').warn('probe', { upstream: { cookie: 'sid=1', host: 'x' } });
       const entry = parseOnlyCall(warnSpy);
-      expect(entry.metadata).toEqual({ headers: { cookie: '[REDACTED]', host: 'x' } });
+      expect(entry.metadata).toEqual({ upstream: { cookie: '[REDACTED]', host: 'x' } });
     });
 
     it('survives circular metadata instead of throwing into the caller', () => {

@@ -20,6 +20,9 @@ describe('trimAddress', () => {
     ['/%73/abc123', '/%73/[token]'],
     ['/S/abc123', '/S/[token]'],
     ['/s', '/s'],
+    ['/api/auth/magic-link/send', '/api/auth/magic-link/send'],
+    ['/a?tab=chat=free%20text', '/a'],
+    ['https://n:a@b@example.com/x', 'https://example.com/x'],
     ['/imago/account/local-envs/connect/ABCD-EFGH', '/imago/account/local-envs/connect/[code]'],
     ['/d/drive1/s/notes', '/d/drive1/s/notes'],
     ['localhost:3000/s/abc123', 'localhost:3000/s/[token]'],
@@ -60,6 +63,16 @@ describe('trimAddresses', () => {
     ['Visit "https://example.com/invite/abc#x" now', 'Visit "https://example.com/invite/[token]" now'],
     ['Failed (see /invite/abc123).', 'Failed (see /invite/[token]).'],
     ['GET localhost:3000/s/abc123: 404', 'GET localhost:3000/s/[token]: 404'],
+    ["/a?note=it's%20mine", '/a'],
+    ["/a/it's?note=mine", "/a/it's"],
+    ["Could not load '/a?note=abc'.", "Could not load '/a'."],
+    ['next=%2Finvite%2Fabc123&x', 'next=/invite/[token]&x'],
+    ['next=https%3A%2F%2Fexample.com%2Fa%3Fnote%3Dabc', 'next=https://example.com/a'],
+    ['next=%2Fd%2Fdrive1', 'next=%2Fd%2Fdrive1'],
+    ['%22ps_kind_abcdefghijklmnop1234%22', '%22[hidden]%22'],
+    ['example.com?note=abc', 'example.com'],
+    ['fixed owner/repo#123 now', 'fixed owner/repo#123 now'],
+    [`read files/${'a1'.repeat(32)}/original`, `read files/${'a1'.repeat(32)}/original`],
     ['?note=abc&tab=chat', '?tab=chat'],
     ['#note=abc', ''],
     ['value ps_kind_abcdefghijklmnop1234 here', 'value [hidden] here'],
@@ -74,7 +87,7 @@ describe('trimAddresses', () => {
 });
 
 describe('time on long text', () => {
-  it.each(['a', '/', 'a1', '/s', ':1', '[title="', 'ps_a_', '%41', 'https://'])('given %s many times over, should finish quickly', (part) => {
+  it.each(['a', '/', 'a1', '/s', ':1', '[title="', 'ps_a_', '%41', 'https://', '%2f', "'a", 'a?b=', 'files/'])('given %s many times over, should finish quickly', (part) => {
     const start = performance.now();
     trimAddresses(part.repeat(100_000));
     expect(performance.now() - start).toBeLessThan(1500);
@@ -86,6 +99,15 @@ describe('trimReport', () => {
     const report = { request: { url: '/s/abc?x=1', headers: { Referer: 'https://example.com/invite/abc' } }, spans: [{ data: { 'http.url': '/a?x=1' } }], count: 3, none: null };
     expect(trimReport(report)).toEqual({ request: { url: '/s/[token]', headers: { Referer: 'https://example.com/invite/[token]' } }, spans: [{ data: { 'http.url': '/a' } }], count: 3, none: null });
     expect(report.request.url).toBe('/s/abc?x=1');
+  });
+
+  it('should keep only the request headers on the list, wherever a report holds them', () => {
+    const report = { headers: { 'User-Agent': 'x', 'some-state': '%22abc%22' }, data: { 'http.request.header.some_state': 'abc', 'http.request.header.user_agent': 'x' } };
+    expect(trimReport(report)).toEqual({ headers: { 'User-Agent': 'x' }, data: { 'http.request.header.user_agent': 'x' } });
+  });
+
+  it('given a field that holds one address, should read it as one, and should shorten a field name too', () => {
+    expect(trimReport({ url: '/a?note=two "words" here', '/s/abc': 1 })).toEqual({ url: '/a', '/s/[token]': 1 });
   });
 
   it('given a query or fragment held on its own, should keep only what the list allows', () => {

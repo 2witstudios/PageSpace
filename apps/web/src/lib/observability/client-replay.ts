@@ -157,7 +157,7 @@ const KEPT_ATTRIBUTES: ReadonlySet<string> = new Set([
   'data-state', 'data-side', 'data-align', 'data-orientation', 'data-slot', 'data-theme', 'data-variant', 'data-size',
 ]);
 /** Switches and sizes say nothing about content, whatever the attribute. */
-const PLAIN_ATTRIBUTE = /^(?:true|false|-?\d{0,6}(?:\.\d+)?(?:px|%)?)$/;
+const PLAIN_ATTRIBUTE = /^(?:true|false|-?\d{0,5}(?:\.\d+)?(?:px|%)?)$/;
 
 /** A style is text, or for a change to one, a value (or a value and its priority) per property. */
 function withoutPictures(style: unknown): unknown {
@@ -167,9 +167,20 @@ function withoutPictures(style: unknown): unknown {
   return Object.fromEntries(Object.entries(style).map(([property, value]) => [property, withoutPictures(value)]));
 }
 
+/** A link someone wrote can say what it is about. For another site, only which site. */
+function ownPathsOnly(address: string): string {
+  try {
+    const { origin } = new URL(address, window.location.href);
+    return origin === window.location.origin ? address : origin;
+  } catch {
+    return '***';
+  }
+}
+
 function maskAttributes(attributes: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(attributes).map(([name, value]) => {
     if (name === 'style') return [name, withoutPictures(value)];
+    if (typeof value === 'string' && (name === 'href' || name === 'src' || name === 'rr_src')) return [name, ownPathsOnly(value)];
     if (typeof value !== 'string' || KEPT_ATTRIBUTES.has(name) || name.startsWith('rr_') || PLAIN_ATTRIBUTE.test(value)) return [name, value];
     return [name, '***'];
   }));

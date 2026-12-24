@@ -1,7 +1,7 @@
 import Fastify from 'fastify'
 import * as Sentry from '@sentry/node'
 import { healthRoute, tenantRoutes, stripeWebhookRoute, billingRoutes } from './routes'
-import { trimAddress, trimAddresses, trimReport } from '@pagespace/lib/observability/trim-addresses'
+import { trimReport } from '@pagespace/lib/observability/trim-addresses'
 import { apiKeyAuth } from './middleware/api-key-auth'
 import type { TenantRouteDeps } from './routes/tenants'
 import type { StripeWebhookDeps } from './routes/stripe-webhooks'
@@ -38,19 +38,9 @@ export type AppDeps = {
   alertOperators?: AlertOperators
 }
 
-/** Fastify's own log lines, with every address shortened the way error reports do it. */
+/** Every log line, on its way out, with the addresses in it shortened the way error reports do it. */
 const SHORT_ADDRESSES = {
-  serializers: {
-    req: (request: { method: string; url: string; host?: string; ip: string }) =>
-      ({ method: request.method, url: trimAddress(request.url), host: request.host, remoteAddress: request.ip }),
-    err: (error: Error & { code?: string; statusCode?: number }) =>
-      trimReport({ type: error.name, message: error.message, stack: error.stack ?? '', code: error.code, statusCode: error.statusCode }),
-  },
-  hooks: {
-    logMethod(this: unknown, args: unknown[], method: (...args: unknown[]) => void) {
-      method.apply(this, args.map((arg) => (typeof arg === 'string' ? trimAddresses(arg) : arg)))
-    },
-  },
+  stream: { write: (line: string): void => { process.stdout.write(`${JSON.stringify(trimReport(JSON.parse(line)))}\n`) } },
 }
 
 export function createApp({

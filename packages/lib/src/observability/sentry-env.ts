@@ -7,6 +7,14 @@ export interface SentryEnv {
   sendDefaultPii?: boolean;
 }
 
+/** What someone sent with a request, or is signed in with, is no part of a report about it. */
+function withoutBody(payload: unknown): unknown {
+  if (typeof payload !== 'object' || payload === null || !('request' in payload)) return payload;
+  const { request } = payload;
+  if (typeof request !== 'object' || request === null) return payload;
+  return { ...payload, request: { ...request, data: undefined, cookies: undefined } };
+}
+
 type Envelope = [headers: { trace?: unknown }, items: [header: unknown, payload: unknown][]];
 
 /**
@@ -20,7 +28,7 @@ export const trimAddressesIntegration = {
     (client as { on(hook: 'beforeEnvelope', callback: (envelope: Envelope) => void): unknown }).on('beforeEnvelope', (envelope) => {
       const [headers, items] = envelope;
       if (headers.trace !== undefined) headers.trace = trimReport(headers.trace);
-      for (const item of items) item[1] = trimReport(item[1]);
+      for (const item of items) item[1] = trimReport(withoutBody(item[1]));
     });
   },
 };

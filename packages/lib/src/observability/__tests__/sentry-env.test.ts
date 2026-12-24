@@ -54,7 +54,7 @@ describe('trimAddressesIntegration', () => {
     trimAddressesIntegration.setup({ on: (_hook: string, callback: (envelope: never) => void) => { beforeEnvelope = callback; } });
     const envelope = [
       { dsn: 'https://key@reports.example.com/1', trace: { transaction: '/s/abc' } },
-      [[{ type: 'event' }, { request: { url: 'https://example.com/a?x=1' } }], [{ type: 'log' }, { items: [{ body: 'GET /invite/abc' }] }]],
+      [[{ type: 'event' }, { request: { url: 'https://example.com/a?x=1', data: 'what was sent', cookies: { a: 'b' } } }], [{ type: 'log' }, { items: [{ body: 'GET /invite/abc' }] }]],
     ];
     beforeEnvelope(envelope as never);
     expect(envelope).toEqual([
