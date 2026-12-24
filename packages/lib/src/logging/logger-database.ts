@@ -9,6 +9,7 @@ import type { LogEntry, LogContext } from './logger';
 import type { LogInput, HttpMethod } from './logger-types';
 import { createId } from '@paralleldrive/cuid2';
 import { isOnPrem } from '../deployment-mode';
+import { trimReport } from '../observability/trim-addresses';
 import { isClickHouseEnabled } from '../observability/clickhouse-client';
 import {
   insertApiMetric,
@@ -142,7 +143,7 @@ export async function writeLogsToDatabase(entries: LogEntry[]): Promise<void> {
 /**
  * Write API metrics to database
  */
-export async function writeApiMetrics(metrics: {
+export async function writeApiMetrics(given: {
   endpoint: string;
   method: string;
   statusCode: number;
@@ -159,6 +160,7 @@ export async function writeApiMetrics(metrics: {
   cacheKey?: string;
   timestamp?: Date;
 }): Promise<void> {
+  const metrics = { ...given, ...trimReport({ endpoint: given.endpoint, ...(given.error && { error: given.error }) }) };
   if (isClickHouseEnabled()) {
     insertApiMetric(metrics);
     return;
@@ -289,7 +291,7 @@ export async function writeAiUsage(usage: {
 /**
  * Write user activity to database
  */
-export async function writeUserActivity(activity: {
+export async function writeUserActivity(given: {
   userId: string;
   action: string;
   resource?: string;
@@ -301,6 +303,7 @@ export async function writeUserActivity(activity: {
   userAgent?: string;
   metadata?: LogInput;
 }): Promise<void> {
+  const activity = { ...given, ...trimReport({ ...(given.metadata && { metadata: given.metadata }) }) };
   if (isClickHouseEnabled()) {
     insertUserActivity(activity);
     return;
@@ -329,7 +332,7 @@ export async function writeUserActivity(activity: {
 /**
  * Write error to database
  */
-export async function writeError(error: {
+export async function writeError(given: {
   name: string;
   message: string;
   stack?: string;
@@ -345,6 +348,15 @@ export async function writeError(error: {
   userAgent?: string;
   metadata?: LogInput;
 }): Promise<void> {
+  const error = {
+    ...given,
+    ...trimReport({
+      message: given.message,
+      ...(given.stack && { stack: given.stack }),
+      ...(given.endpoint && { endpoint: given.endpoint }),
+      ...(given.metadata && { metadata: given.metadata }),
+    }),
+  };
   if (isClickHouseEnabled()) {
     insertError(error);
     return;

@@ -22,10 +22,12 @@
  * substring/exact lists) so a metadata field like `token` or `email` never
  * reaches the log stream verbatim from either runtime.
  *
- * MUST stay edge-safe: imports nothing, no Node built-ins, no process.on, no
- * timers, no dynamic imports, no @pagespace/* imports. `process.env` reads
+ * MUST stay edge-safe: imports only the shared address trimmer (string
+ * functions, itself without imports), no Node built-ins, no process.on, no
+ * timers, no dynamic imports, no other @pagespace/* imports. `process.env` reads
  * are supported in the Edge runtime and are the only ambient state touched.
  */
+import { trimReport } from '@pagespace/lib/observability/trim-addresses';
 
 /**
  * Security event names — keep in sync with logSecurityEvent's parameter union
@@ -159,9 +161,9 @@ function emit(
   // non-serializable values (BigInt), so fall back to a metadata-free line.
   let line: string;
   try {
-    line = JSON.stringify(entry);
+    line = JSON.stringify(trimReport(entry));
   } catch {
-    line = JSON.stringify({ ...entry, metadata: { serialization: 'failed' } });
+    line = JSON.stringify(trimReport({ ...entry, metadata: { serialization: 'failed' } }));
   }
 
   if (level === 'error') {

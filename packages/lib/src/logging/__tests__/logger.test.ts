@@ -28,6 +28,7 @@ vi.mock('../siem-error-hook', () => ({
 
 // Import after mocks are set up
 import { LogLevel, logger, type LogContext } from '../logger';
+import { CO_STREAM_LOG_MESSAGE } from '../../audit/co-stream';
 
 /** `new Error(message, { cause })` without the ES2022 lib this package does not target. */
 const withCause = (message: string, cause: unknown): Error => Object.assign(new Error(message), { cause });
@@ -1135,5 +1136,26 @@ describe('Logger SIEM error hook integration', () => {
     anyLogger.config.level = LogLevel.SILENT;
     logger.error('muted error');
     expect(mockFireSiemErrorHook).not.toHaveBeenCalled();
+  });
+});
+
+describe('addresses in log lines', () => {
+  const anyLogger = logger as AnyLogger;
+  const details = { url: 'https://example.com/s/abc123?note=abc' };
+
+  it('should be shortened in the message, the context, the details and the error', () => {
+    const error = withCause('No answer from /invite/abc123', new Error('GET /api/share/abc123 failed'));
+    logger.setContext({ endpoint: '/invite/abc123' });
+    const entry = anyLogger.createLogEntry(LogLevel.ERROR, 'GET /s/abc123 failed', details, error);
+    logger.clearContext();
+    expect(entry.message).toBe('GET /s/[token] failed');
+    expect(entry.context.endpoint).toBe('/invite/[token]');
+    expect(entry.metadata).toEqual({ url: 'https://example.com/s/[token]' });
+    expect(entry.error.message).toBe('No answer from /invite/[token]');
+    expect(JSON.stringify(entry)).not.toContain('abc123');
+  });
+
+  it.each(['[Audit] data.read', CO_STREAM_LOG_MESSAGE])('given %s, the copy of the audit log, should be written as given', (message) => {
+    expect(anyLogger.createLogEntry(LogLevel.INFO, message, details).metadata).toEqual(details);
   });
 });

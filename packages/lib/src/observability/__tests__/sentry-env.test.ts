@@ -58,8 +58,8 @@ describe('trimAddressesIntegration', () => {
     ];
     beforeEnvelope(envelope as never);
     expect(envelope).toEqual([
-      { dsn: 'https://key@reports.example.com/1', trace: { transaction: '/s/[hidden]' } },
-      [[{ type: 'event' }, { request: { url: 'https://example.com/a' } }], [{ type: 'log' }, { items: [{ body: 'GET /invite/[hidden]' }] }]],
+      { dsn: 'https://key@reports.example.com/1', trace: { transaction: '/s/[token]' } },
+      [[{ type: 'event' }, { request: { url: 'https://example.com/a' } }], [{ type: 'log' }, { items: [{ body: 'GET /invite/[token]' }] }]],
     ]);
   });
 });

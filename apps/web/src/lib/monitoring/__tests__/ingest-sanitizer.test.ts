@@ -34,7 +34,7 @@ describe('redactUrlQueryParams', () => {
 
 describe('sanitizeEndpoint', () => {
   it('shortens the path the way error reports do', () => {
-    expect(sanitizeEndpoint('/api/share/abc123/accept')).toBe('/api/share/[hidden]/accept');
+    expect(sanitizeEndpoint('/api/share/abc123/accept')).toBe('/api/share/[token]/accept');
     expect(sanitizeEndpoint('/api/pages/xyz')).toBe('/api/pages/xyz');
   });
 
@@ -146,6 +146,16 @@ describe('sanitizeIngestPayload', () => {
     };
     const result = sanitizeIngestPayload(payload);
     expect(result.duration).toBe(0);
+  });
+
+  it('shortens every address the way error reports do', () => {
+    const result = sanitizeIngestPayload({
+      type: 'api-request', method: 'GET', endpoint: '/s/abc123', statusCode: 500, duration: 1,
+      message: 'GET /s/abc123 500', error: 'at /s/abc123', errorStack: 'Error: at /s/abc123', metadata: { referer: '/s/abc123?note=abc' },
+    });
+    expect(result).toMatchObject({
+      endpoint: '/s/[token]', message: 'GET /s/[token] 500', error: 'at /s/[token]', errorStack: 'Error: at /s/[token]', metadata: { referer: '/s/[token]' },
+    });
   });
 
   it('clamps excessively large duration', () => {

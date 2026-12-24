@@ -10,27 +10,56 @@ describe('trimAddress', () => {
     ['/d/drive1#part?tab=chat', '/d/drive1'],
     ['/d/drive1?tab=' + 'x'.repeat(40), '/d/drive1'],
     ['/d/drive1?tab=a%20b&page=2', '/d/drive1?page=2'],
-    ['/invite/abc123', '/invite/[hidden]'],
-    ['https://example.com/s/abc123/more?x=1', 'https://example.com/s/[hidden]/more'],
-    ['/api/share/abc123/accept', '/api/share/[hidden]/accept'],
-    ['/account/local-envs/connect/ABCD-EFGH', '/account/local-envs/connect/[hidden]'],
+    ['/invite/abc123', '/invite/[token]'],
+    ['https://example.com/s/abc123/more?x=1', 'https://example.com/s/[token]/more'],
+    ['/api/share/abc123/accept', '/api/share/[token]/accept'],
+    ['/account/local-envs/connect/ABCD-EFGH', '/account/local-envs/connect/[code]'],
     ['https://name:word@example.com/a', 'https://example.com/a'],
+    ['/s/abc123.', '/s/[token]'],
+    ['//s//abc123', '//s//[token]'],
+    ['/%73/abc123', '/%73/[token]'],
+    ['/S/abc123', '/S/[token]'],
+    ['/s', '/s'],
+    ['/imago/account/local-envs/connect/ABCD-EFGH', '/imago/account/local-envs/connect/[code]'],
+    ['/d/drive1/s/notes', '/d/drive1/s/notes'],
+    ['localhost:3000/s/abc123', 'localhost:3000/s/[token]'],
     ['/any/ps_kind_abcdefghijklmnop1234', '/any/[hidden]'],
   ])('given %s, should give %s', (address, expected) => {
     expect(trimAddress(address)).toBe(expected);
   });
 
+  it.each([
+    '/d/tz4a98xxat96iws9zmbrgj3a/k3m9q2v7x1c5b8n4p6w0r2t9',
+    '/api/jobs/3f2b8c1e-9d4a-4e6f-8b7c-1a2b3c4d5e6f',
+    '/a-long-name-for-a-page-with-many-words-in-it',
+    `/files/${'a1'.repeat(32)}/original`,
+    '/_next/static/chunks/4bd1b696c80f35ca1f2d3e4a5b6c7d8e9f.js',
+  ])('given %s, which is no secret, should keep it', (address) => {
+    expect(trimAddress(address)).toBe(address);
+  });
+
+  it.each([
+    ['/unknown/Zk3v9QmT1xWb7RfY2nLp', '/unknown/[hidden]'],
+    [`/unknown/${'a1'.repeat(32)}/more`, '/unknown/[hidden]/more'],
+    ['/unknown/before.Zk3v9QmT1xWb7RfY2nLp', '/unknown/before.[hidden]'],
+    ['/unknown/Zk3v9QmT1%78Wb7RfY2nLp', '/unknown/[hidden]'],
+  ])('given no known route in %s, should hide the long random part', (address, expected) => {
+    expect(trimAddress(address)).toBe(expected);
+  });
+
   it('given a route pattern, should keep the name of the part', () => {
     expect(trimAddress('/s/[token]')).toBe('/s/[token]');
-    expect(trimAddress('/s/:token')).toBe('/s/:token');
+    expect(trimAddress('/s/:token')).toBe('/s/[token]');
   });
 });
 
 describe('trimAddresses', () => {
   it.each([
-    ['GET /api/share/abc123?x=1 failed', 'GET /api/share/[hidden] failed'],
+    ['GET /api/share/abc123?x=1 failed', 'GET /api/share/[token] failed'],
     ['at run (https://example.com/_next/a.js?v=1:10:5)', 'at run (https://example.com/_next/a.js:10:5)'],
-    ['Visit "https://example.com/invite/abc#x" now', 'Visit "https://example.com/invite/[hidden]" now'],
+    ['Visit "https://example.com/invite/abc#x" now', 'Visit "https://example.com/invite/[token]" now'],
+    ['Failed (see /invite/abc123).', 'Failed (see /invite/[token]).'],
+    ['GET localhost:3000/s/abc123: 404', 'GET localhost:3000/s/[token]: 404'],
     ['?note=abc&tab=chat', '?tab=chat'],
     ['#note=abc', ''],
     ['value ps_kind_abcdefghijklmnop1234 here', 'value [hidden] here'],
@@ -44,10 +73,18 @@ describe('trimAddresses', () => {
   });
 });
 
+describe('time on long text', () => {
+  it.each(['a', '/', 'a1', '/s', ':1', '[title="', 'ps_a_', '%41', 'https://'])('given %s many times over, should finish quickly', (part) => {
+    const start = performance.now();
+    trimAddresses(part.repeat(100_000));
+    expect(performance.now() - start).toBeLessThan(1500);
+  });
+});
+
 describe('trimReport', () => {
   it('should reach every depth and leave the original alone', () => {
     const report = { request: { url: '/s/abc?x=1', headers: { Referer: 'https://example.com/invite/abc' } }, spans: [{ data: { 'http.url': '/a?x=1' } }], count: 3, none: null };
-    expect(trimReport(report)).toEqual({ request: { url: '/s/[hidden]', headers: { Referer: 'https://example.com/invite/[hidden]' } }, spans: [{ data: { 'http.url': '/a' } }], count: 3, none: null });
+    expect(trimReport(report)).toEqual({ request: { url: '/s/[token]', headers: { Referer: 'https://example.com/invite/[token]' } }, spans: [{ data: { 'http.url': '/a' } }], count: 3, none: null });
     expect(report.request.url).toBe('/s/abc?x=1');
   });
 
