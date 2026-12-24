@@ -39,6 +39,7 @@ vi.mock('@/middleware/security-headers', () => ({
 vi.mock('@/lib/auth/origin-validation', () => ({
   validateOriginForMiddleware: vi.fn(() => ({ valid: true, skipped: true })),
   isOriginValidationBlocking: vi.fn(() => false),
+  isAppleFormPostCallback: vi.fn(() => false),
 }));
 // No session cookie: this is the exact scenario the CLI login flow hits —
 // discovery is always the first, unauthenticated request.

@@ -11,9 +11,9 @@ export interface SigninNotice {
 export function signinErrorNotice(error: string): SigninNotice {
   switch (error) {
     case 'access_denied':
-      return { tone: 'danger', text: 'Google sign-in was cancelled. Please try again if you want to continue.' };
+      return { tone: 'danger', text: 'Sign-in was cancelled. Please try again if you want to continue.' };
     case 'oauth_error':
-      return { tone: 'danger', text: 'Google sign-in failed. Please try again.' };
+      return { tone: 'danger', text: 'Sign-in failed. Please try again.' };
     case 'rate_limit':
       return { tone: 'danger', text: 'Too many login attempts. Please try again later.' };
     case 'login_retry':

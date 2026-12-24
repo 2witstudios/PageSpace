@@ -331,3 +331,32 @@ export function validateOriginForMiddleware(request: Request): MiddlewareOriginV
 export function isOriginValidationBlocking(): boolean {
   return getOriginValidationMode() === 'block';
 }
+
+/**
+ * The single legitimate cross-origin POST the middleware lets past the Origin
+ * gate: Sign in with Apple returns via response_mode=form_post, a top-level
+ * cross-site form POST made from Apple's own page straight to the exact
+ * callback path, so the browser sends `Origin: https://appleid.apple.com`.
+ * That request is required by the protocol and can never be same-origin, so the
+ * generic Origin check (which only knows our own origins) rejects it.
+ *
+ * This matches on method + exact path + exact origin, and nothing else: every
+ * other method, path and origin stays subject to the normal check. The callback
+ * itself still enforces the signed OAuth state, the browser-binding nonce and
+ * Apple's ID token, so relaxing the defense-in-depth Origin layer here grants no
+ * access on its own.
+ *
+ * Apple is deliberately NOT added to the allowed-origins list
+ * (ADDITIONAL_ALLOWED_ORIGINS): that list is matched on every cookie-bearing API
+ * route, so adding Apple there would accept its origin far beyond this one path.
+ */
+const APPLE_FORM_POST_ORIGIN = 'https://appleid.apple.com';
+const APPLE_CALLBACK_PATH = '/api/auth/apple/callback';
+
+export function isAppleFormPostCallback(request: Request, pathname: string): boolean {
+  return (
+    request.method === 'POST' &&
+    pathname === APPLE_CALLBACK_PATH &&
+    getOriginFromRequest(request) === APPLE_FORM_POST_ORIGIN
+  );
+}

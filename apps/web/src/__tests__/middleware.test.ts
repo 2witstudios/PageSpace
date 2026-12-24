@@ -66,6 +66,7 @@ vi.mock('@/lib/logging/edge-logger', () => ({
 vi.mock('@/lib/auth/origin-validation', () => ({
   validateOriginForMiddleware: mockValidateOriginForMiddleware,
   isOriginValidationBlocking: mockIsOriginValidationBlocking,
+  isAppleFormPostCallback: () => false,
 }));
 
 vi.mock('@/lib/auth/cookie-config', () => ({

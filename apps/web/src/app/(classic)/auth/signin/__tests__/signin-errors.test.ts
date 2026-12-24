@@ -18,6 +18,18 @@ describe('signinErrorNotice', () => {
     );
   });
 
+  it('names no provider for a cancelled OAuth sign-in (shared by Google and Apple)', () => {
+    const notice = signinErrorNotice('access_denied');
+    expect(notice.text).toBe('Sign-in was cancelled. Please try again if you want to continue.');
+    expect(notice.text).not.toMatch(/Google|Apple/);
+  });
+
+  it('names no provider for a failed OAuth sign-in (shared by Google and Apple)', () => {
+    const notice = signinErrorNotice('oauth_error');
+    expect(notice.text).toBe('Sign-in failed. Please try again.');
+    expect(notice.text).not.toMatch(/Google|Apple/);
+  });
+
   it('falls back to a generic message for an unknown error code', () => {
     expect(signinErrorNotice('something_else').text).toBe('An error occurred during sign-in.');
   });
