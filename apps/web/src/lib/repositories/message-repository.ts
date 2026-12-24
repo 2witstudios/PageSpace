@@ -47,7 +47,8 @@
 import { ContentBlockedError } from '@pagespace/lib/content-safety/policy';
 import type { UIMessage } from 'ai';
 import { db } from '@pagespace/db/db';
-import { eq, and, ne, lt, gte, asc, desc, sql } from '@pagespace/db/operators';
+import { eq, and, ne, not, lt, gte, asc, desc, sql } from '@pagespace/db/operators';
+import { aiStreamSessions } from '@pagespace/db/schema/ai-streams';
 import { users } from '@pagespace/db/schema/auth';
 import { userProfiles } from '@pagespace/db/schema/members';
 import { authorDisplayName, messageAuthorsById } from './message-authors';
@@ -1428,6 +1429,56 @@ export const messageRepository = {
     const target = await resolveRegenerateTarget(db, args);
     if (target.outcome !== 'ok') return [];
     return target.later.filter((row) => row.role === 'assistant' && row.status === 'streaming').map((row) => row.id);
+  },
+
+  /**
+   * The active replies to one user message, oldest first: the assistant rows between it and the
+   * next user message. Empty when the message is not stored in this conversation. `stream` is the
+   * liveness of a reply that is still being written, null when no stream is recorded for it.
+   */
+  async repliesTo(args: { conversationId: string; userMessageId: string }): Promise<{
+    id: string;
+    status: 'streaming' | 'complete' | 'interrupted';
+    createdAt: Date;
+    isEmpty: boolean;
+    stream: { startedAt: Date; lastHeartbeatAt: Date } | null;
+  }[]> {
+    const [userMessage] = await db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(
+        eq(messages.id, args.userMessageId),
+        eq(messages.conversationId, args.conversationId),
+        eq(messages.isActive, true),
+        eq(messages.role, 'user'),
+      ))
+      .limit(1);
+    if (!userMessage) return [];
+
+    const inConversation = and(eq(messages.conversationId, args.conversationId), eq(messages.isActive, true), rowsAfterMessage(userMessage.id));
+    const [next] = await db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(inConversation, eq(messages.role, 'user')))
+      .orderBy(asc(messages.createdAt), asc(messages.id))
+      .limit(1);
+    const rows = await db
+      .select({
+        id: messages.id,
+        status: messages.status,
+        createdAt: messages.createdAt,
+        isEmpty: sql<boolean>`(${messages.content} = '' AND ${messages.toolCalls} IS NULL)`,
+        startedAt: aiStreamSessions.startedAt,
+        lastHeartbeatAt: aiStreamSessions.lastHeartbeatAt,
+      })
+      .from(messages)
+      .leftJoin(aiStreamSessions, eq(aiStreamSessions.messageId, messages.id))
+      .where(and(inConversation, eq(messages.role, 'assistant'), next ? not(rowsAfterMessage(next.id)) : undefined))
+      .orderBy(asc(messages.createdAt), asc(messages.id));
+    return rows.map(({ startedAt, lastHeartbeatAt, ...row }) => ({
+      ...row,
+      stream: startedAt && lastHeartbeatAt ? { startedAt, lastHeartbeatAt } : null,
+    }));
   },
 
   /**

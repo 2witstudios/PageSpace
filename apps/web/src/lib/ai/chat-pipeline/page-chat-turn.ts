@@ -61,7 +61,7 @@ import { writeTurnPreamble } from './turn-preamble';
 import { broadcastChatUserMessage } from '@/lib/websocket';
 import { type StreamLifecycleHandle } from '@/lib/ai/core/stream-lifecycle';
 import { pumpAndRespond, type TurnTimer } from '@/lib/ai/chat-pipeline/pump-and-respond';
-import { startChatGeneration } from './start-chat-generation';
+import { findStandingReply, standingReplyResponse, startChatGeneration } from './start-chat-generation';
 import { takeOverConversationStreams } from '@/lib/ai/core/stream-takeover';
 import { startGenerationExclusive } from '@/lib/ai/core/start-generation-exclusive';
 import { resolveMessageId } from '@/lib/ai/streams/resolveMessageId';
@@ -798,6 +798,11 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       conversationId,
       isNewConversation: !requestConversationId
     });
+
+    // The same message sent again (IMX-3.65): the conversation is authorized above, so name the
+    // reply it already has before the gate reserves anything.
+    const answeredReply = await findStandingReply({ conversationId, userMessageId: requestConversationId ? userMessage?.id : undefined });
+    if (answeredReply) return standingReplyResponse({ request, reply: answeredReply, channelId: chatId, conversationId });
 
     // REGENERATE (CHAT-3) re-answers a message that is already saved in THIS conversation,
     // which was just authorized above. Read here — before the credit gate, which a solo
@@ -2109,7 +2114,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // (`start-chat-generation.ts`), which is where the takeover/lock/placeholder
     // reasoning now lives. The only page-specific inputs are the channel (the
     // agent page) and the placeholder's page scope.
-    lifecycle = await startChatGeneration({
+    const started = await startChatGeneration({
+      userMessageId: userMessage?.id,
       conversationId: conversationId!,
       channelId: chatId!,
       messageId: serverAssistantMessageId!,
@@ -2121,6 +2127,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       isShared: isConversationShared,
       scope: { kind: 'page', pageId: chatId! },
     });
+    // Another request with this message got here first.
+    if ('standingReply' in started) {
+      removeStream({ streamId });
+      return standingReplyResponse({ request, reply: started.standingReply, channelId: chatId!, conversationId: conversationId! });
+    }
+    lifecycle = started.lifecycle;
     turnTimer.mark('generation_started');
     turnTimer.annotate({
       conversationId,

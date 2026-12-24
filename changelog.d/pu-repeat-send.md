@@ -1,0 +1,1 @@
+- **A message sent twice is answered once.** If the same message reaches a chat twice, for example from two browser tabs, you get one reply and one charge. Retry still gives you a new reply.

@@ -48,7 +48,7 @@ import { broadcastChatUserMessage } from '@/lib/websocket';
 import { broadcastGlobalConversationAdded } from '@/lib/websocket/socket-utils';
 import { type StreamLifecycleHandle } from '@/lib/ai/core/stream-lifecycle';
 import { pumpAndRespond, type TurnTimer } from '@/lib/ai/chat-pipeline/pump-and-respond';
-import { startChatGeneration } from './start-chat-generation';
+import { findStandingReply, standingReplyResponse, startChatGeneration } from './start-chat-generation';
 import { takeOverConversationStreams } from '@/lib/ai/core/stream-takeover';
 import { startGenerationExclusive } from '@/lib/ai/core/start-generation-exclusive';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
@@ -371,6 +371,14 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // The NEW user message this turn carries, if any — only a `user_message` turn has one. A
     // regenerate re-answers a message that is already saved; a tool_answer carries none.
     const userMessage = newUserMessageOf(intent);
+
+    // The same message sent again (IMX-3.65): name the reply it already has, before the gate
+    // reserves anything. The conversation is resolved only after the gate, so its owner is
+    // checked here; anyone else goes on to the 404 below.
+    const repeatedReply = await findStandingReply({ conversationId, userMessageId: userMessage?.id });
+    if (repeatedReply && (await globalConversationRepository.getConversationById(userId, conversationId))?.type === 'global') {
+      return standingReplyResponse({ request, reply: repeatedReply, channelId: globalChannelId(userId), conversationId });
+    }
 
     // REGENERATE (CHAT-3) re-answers a message already saved in this conversation. Read here,
     // before the credit gate a solo /help skips, so the turn knows what it is answering —
@@ -1252,7 +1260,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // happily starts a second generation on the same conversation — two agents,
     // two assistant rows, two bills. The takeover/lock/placeholder reasoning now
     // lives in that one module rather than in two copies.
-    lifecycle = await startChatGeneration({
+    const generation = await startChatGeneration({
+      userMessageId: userMessage?.id,
       conversationId,
       channelId,
       messageId: serverAssistantMessageId,
@@ -1263,6 +1272,12 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       isShared: conversation.isShared === true,
       scope: { kind: 'global', userId },
     });
+    if ('standingReply' in generation) {
+      // Another request with this message got here first.
+      removeStream({ streamId });
+      return standingReplyResponse({ request, reply: generation.standingReply, channelId, conversationId });
+    }
+    ({ lifecycle } = generation);
     turnTimer.mark('generation_started');
     turnTimer.annotate({ conversationId, messageId: serverAssistantMessageId, provider: currentProvider, model: currentModel });
 
