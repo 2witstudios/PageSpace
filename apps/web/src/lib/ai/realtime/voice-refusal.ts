@@ -8,9 +8,15 @@ import type { VoiceSpend } from './voice-spend';
 
 type UnplacedReason = Extract<VoiceSpend, { kind: 'refused' }>['reason'];
 
+/** A chat whose agent this person can't open, or that no longer has one. */
+export const AGENT_UNAVAILABLE_REFUSAL = {
+  status: 403,
+  message: "This chat's agent can't be opened with your access, so voice can't be used here. Nothing was charged.",
+} as const;
+
 const UNPLACED: Record<UnplacedReason, { status: number; message: string | null }> = {
   voice_conversation_forbidden: { status: 403, message: 'You do not have access to this conversation.' },
-  voice_agent_unavailable: { status: 403, message: "This chat's agent can't be opened with your access, so voice can't be used here. Nothing was charged." },
+  voice_agent_unavailable: AGENT_UNAVAILABLE_REFUSAL,
   voice_spend_unresolved: { status: 409, message: null },
 };
 

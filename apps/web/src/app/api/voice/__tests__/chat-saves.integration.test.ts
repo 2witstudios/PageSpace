@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * A CALL IN A CHAT WITH AN AGENT RUNS AS THAT AGENT AND LEAVES ITS WORDS IN THE CHAT (IMX-3.71), and only someone who
- * may write there can start one.
+ * A CALL IN A CHAT WITH AN AGENT RUNS AS THAT AGENT AND LEAVES ITS WORDS IN THE CHAT (IMX-3.71), whether it was
+ * opened in the app or created through the API; and only someone who may write there can start one.
  *
  * Real: the session, Postgres, the call route, the handshake and its signed handoff, the realtime server's attach
  * handler, meter and call runtime, the signed bridge back, and the message list a reload reads. Replaced: OpenAI, and
@@ -144,8 +144,7 @@ afterAll(async () => {
 });
 
 type Kind = 'client' | 'page';
-/** A call in a chat created through the API is still refused where its source is decided; this list gains it when that is. */
-const KINDS: Kind[] = ['page'];
+const KINDS: Kind[] = ['client', 'page'];
 const chat = async (kind: Kind, who: Person = owner, over: Partial<typeof conversations.$inferInsert> = {}): Promise<string> =>
   (await db.insert(conversations).values({
     userId: who.id, type: kind, contextId: kind === 'client' ? driveId : agentId, agentPageId: kind === 'client' ? agentId : null, updatedAt: new Date(), ...over,
@@ -229,13 +228,15 @@ describe.each(KINDS)('a call in a %s chat', (kind) => {
   it.each([
     ['its agent was deleted', async (agent: string) => { await db.delete(pages).where(eq(pages.id, agent)); }],
     ['their access was removed', async () => { await db.delete(driveMembers).where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, editor.id))); }],
-  ])('should not start when, after the chat was opened, %s', async (_label, change) => {
+  ])('should not start when, after the chat was opened, %s', async (label, change) => {
     await db.insert(driveMembers).values({ driveId, userId: editor.id, role: 'ADMIN', source: 'invite', acceptedAt: new Date() }).onConflictDoNothing();
     const agent = (await factories.createPage(driveId, { type: 'AI_CHAT', title: 'Short-lived' })).id;
     const conversationId = await chat(kind, editor, kind === 'client' ? { agentPageId: agent } : { contextId: agent });
     await change(agent);
+    // Deleting an agent also takes it off its API chats, so there is no page left to be refused.
+    const code = kind === 'client' && label === 'its agent was deleted' ? 'voice_agent_unavailable' : 'no_view_permission';
     const response = await start(editor, conversationId);
-    expect({ status: response.status, body: await response.json() }).toMatchObject({ status: 403, body: { code: 'no_view_permission' } });
+    expect({ status: response.status, body: await response.json() }).toMatchObject({ status: 403, body: { code } });
     expect(asked).toEqual([]);
     expect(await holdsAndCharges(editor)).toEqual([]);
   });
@@ -260,6 +261,7 @@ describe.each(KINDS)('a call in a %s chat', (kind) => {
     const agent = (await factories.createPage(driveId, { type: 'AI_CHAT', title: 'Editor bot', enabledTools: null, sandboxEnabled: false })).id;
     await db.insert(driveAgentMembers).values({ driveId, agentPageId: agent, role: 'ADMIN', addedBy: owner.id });
     await start(owner, await chat(kind, owner, kind === 'client' ? { agentPageId: agent } : { contextId: agent }), { isReadOnly });
+    await db.update(drives).set({ name: 'Before' }).where(eq(drives.id, driveId));
     // A tool that is not one of the core ones is only ever reached through execute_tool.
     const ask = (name: string, args: object) => ({ type: 'function_call', call_id: name, name, arguments: JSON.stringify(args) });
     calls[0].emit({ type: 'response.done', response: { output: [

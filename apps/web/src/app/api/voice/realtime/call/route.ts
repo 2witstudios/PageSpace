@@ -206,7 +206,7 @@ export async function POST(request: Request) {
 
     // A chat with an agent gets that agent, or no call.
     if (access.agentPageId !== null && binding.assistant?.agentPageId !== access.agentPageId) {
-      return accessRefused(userId, refuseVoice('voice_agent_unavailable'));
+      return accessRefused(userId, refuseVoice('voice_agent_not_loaded'));
     }
 
     // POL-8 for a Global Assistant call (no drive): its replayed history carries no drive, so any org the person is in

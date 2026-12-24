@@ -91,10 +91,13 @@ beforeAll(async () => {
 
 let meters: CallMeter[] = [];
 let asked: string[] = [];
+/** Why the meter itself ended a call. */
+let limits: string[] = [];
 
 beforeEach(async () => {
   meters = [];
   asked = [];
+  limits = [];
   // A seat is small: what one case spent from it must not refuse the next.
   await db.delete(creditLedger).where(eq(creditLedger.userId, owner.id));
   await db.delete(aiUsageLogs).where(eq(aiUsageLogs.userId, owner.id));
@@ -107,7 +110,7 @@ beforeEach(async () => {
     if (url === `${REALTIME_URL}${VOICE_BRIDGE_ROUTES.attach}`) {
       const answer = await handleRealtimeAttachRequest({
         registry: new RealtimeCallRegistry(),
-        startMeter: startCallMeter,
+        startMeter: (options) => startCallMeter({ ...options, onLimit: (reason, message) => { limits.push(reason); options.onLimit(reason, message); } }),
         attach: async ({ callId, userId, conversationId }) => ({ callId, userId, conversationId, subscribe: () => () => {}, send: () => {}, end: () => {}, ended: false }),
         startRuntime: ({ meter }) => { meters.push(meter); return { stop: async (reason) => meter.stop(reason) }; },
         bridge: { send: async () => ({ ok: false, error: 'not used' }) },
@@ -177,7 +180,7 @@ const VOICE: Voice[] = ['a call', 'read-aloud'];
 const SPOKEN = { input_tokens: 2_000, output_tokens: 2_000, input_token_details: { audio_tokens: 2_000 }, output_token_details: { audio_tokens: 2_000 } };
 
 /** Start it, let it run and end it; `during` happens in the middle of a call. `claims` is whatever else a client says. */
-async function speak(voice: Voice, conversationId: string, { claims = {}, during }: { claims?: object; during?: () => Promise<unknown> } = {}) {
+async function speak(voice: Voice, conversationId: string, { claims = {}, during, windows = 3 }: { claims?: object; during?: () => Promise<unknown>; windows?: number } = {}) {
   const before = new Set((await usage()).map((row) => row.id));
   const response = voice === 'a call'
     ? await postCall(request('/api/voice/realtime/call', { sdp: 'v=0 offer', conversationId, ...claims }))
@@ -197,7 +200,7 @@ async function speak(voice: Voice, conversationId: string, { claims = {}, during
   const charged = async () => (await usage()).filter((row) => !before.has(row.id)).map((row) => row.walletId);
   await vi.waitFor(async () => {
     expect(await holds()).toEqual([]);
-    if (response.ok) expect((await charged()).length).toBe(voice === 'a call' ? 3 : 1);
+    if (response.ok) expect((await charged()).length).toBe(voice === 'a call' ? windows : 1);
   }, { timeout: 20_000 });
   return { status: response.status, body, reserved, charged: await charged() };
 }
@@ -258,7 +261,7 @@ describe.each(VOICE)('%s in a chat created through the API', (voice) => {
   ] as const)('should be refused once they can no longer open the agent, having picked %s', async (_label, picked) => {
     const conversationId = await chat(picked(), { agent: friendAgentId });
     await db.delete(driveMembers).where(and(eq(driveMembers.driveId, friendDriveId), eq(driveMembers.userId, owner.id)));
-    expect(await speak(voice, conversationId)).toMatchObject({ status: 403, body: { code: 'voice_agent_unavailable' }, ...nothing(voice) });
+    expect(await speak(voice, conversationId)).toMatchObject({ status: 403, body: { code: voice === 'a call' ? 'no_view_permission' : 'voice_agent_unavailable' }, ...nothing(voice) });
     expect(asked).toEqual([]);
   });
 
@@ -287,6 +290,21 @@ describe.each(['client', 'page'] as const)('the source of a call in a %s chat', 
     const conversationId = await chat(poolId, { kind });
     const during = () => db.update(conversations).set({ chosenWalletId: owner.walletId }).where(eq(conversations.id, conversationId));
     expect(await speak('a call', conversationId, { during })).toMatchObject(paidBy('a call', poolId));
+  });
+
+  it('should be refused, and never moved, when the picked one is empty and the drive’s owner set no rule', async () => {
+    await db.update(wallets).set({ spentCents: ALLOWANCE }).where(eq(wallets.id, friendWalletId));
+    expect(await speak('a call', await chat(friendWalletId, { kind, agent: friendAgentId }))).toMatchObject({
+      status: 402, body: { refusalReason: 'source_empty' }, ...nothing('a call'),
+    });
+  });
+
+  it('should end the call, and never move it, when the source runs dry during it, whatever rule the drive has', async () => {
+    await db.update(wallets).set({ fallbackRule: 'own_credits' }).where(eq(wallets.id, friendWalletId));
+    const during = () => db.update(wallets).set({ spentCents: ALLOWANCE }).where(eq(wallets.id, friendWalletId));
+    const call = await speak('a call', await chat(friendWalletId, { kind, agent: friendAgentId }), { during, windows: 2 });
+    expect(call).toMatchObject({ status: 200, reserved: [friendWalletId], charged: [friendWalletId, friendWalletId], body: { spendFallback: null } });
+    expect(limits).toEqual(['credit_exhausted']);
   });
 
   it('should start on the source the drive’s own rule names when the picked one is empty, and say so', async () => {

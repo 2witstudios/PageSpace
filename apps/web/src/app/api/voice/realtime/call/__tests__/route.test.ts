@@ -393,7 +393,7 @@ describe('POST /api/voice/realtime/call', () => {
       mockCallAccess.mockResolvedValue({ ok: true, agentPageId: 'agent1' });
       const res = await POST(callRequest({ sdp: 'v=0 offer', conversationId: 'conv1' }));
       expect(res.status).toBe(503);
-      expect(await res.json()).toMatchObject({ code: 'voice_agent_unavailable' });
+      expect(await res.json()).toMatchObject({ code: 'voice_agent_not_loaded' });
       expect(mockRunCallHandshake).not.toHaveBeenCalled();
     });
 
