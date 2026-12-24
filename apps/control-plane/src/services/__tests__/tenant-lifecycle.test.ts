@@ -357,6 +357,40 @@ describe('TenantLifecycle', () => {
       expect(seen).toHaveLength(5)
     })
 
+    const WARNING = 'Imago backfill warning: 1 account(s) have no working Imago agent yet: u1. Everyone else can use PageSpace.'
+    const WARNED = { stdout: 'person@example.com\nMigrations complete\n', stderr: `Container started\n${WARNING}\n`, exitCode: 0 }
+
+    test('given some accounts did not get their agent, should finish the upgrade and record the warning only', async () => {
+      const { deps, seen, upgrade } = runUpgrade((action) => (action === MIGRATE ? WARNED : OK))
+
+      await upgrade
+
+      expect(seen).toEqual([...READY, MIGRATE, ...RECREATE])
+      expect(deps.repo.recordEvent).toHaveBeenCalledWith('tenant-123', 'upgraded', {
+        slug: 'acme', imageTag: 'v1.2.3', warning: WARNING,
+      })
+    })
+
+    test('given no account failed, should record no warning', async () => {
+      const { deps, upgrade } = runUpgrade(() => OK)
+
+      await upgrade
+
+      expect(deps.repo.recordEvent).toHaveBeenCalledWith('tenant-123', 'upgraded', { slug: 'acme', imageTag: 'v1.2.3' })
+    })
+
+    test('given a warning and then a service that cannot be recreated, should keep the warning with the failure', async () => {
+      const { deps, upgrade } = runUpgrade((action) => {
+        if (action === MIGRATE) return WARNED
+        return action === RECREATE[1] ? { stdout: '', stderr: 'boom', exitCode: 1 } : OK
+      })
+
+      await expect(upgrade).rejects.toThrow('boom')
+      expect(deps.repo.recordEvent).toHaveBeenCalledWith(
+        'tenant-123', 'upgrade_failed', expect.objectContaining({ step: 'recreate-web', warning: WARNING })
+      )
+    })
+
     test('given the backfill inside migrate cannot run, should say why and recreate nothing', async () => {
       const reason = 'ENCRYPTION_KEY does not reach the migrate service, or is shorter than 32 characters'
       const { seen, upgrade } = runUpgrade((action) =>

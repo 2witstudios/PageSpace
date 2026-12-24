@@ -108,7 +108,7 @@ services:
         echo 'Provisioning admin login users...' &&
         bun run db:provision:admin-users &&
         echo 'Giving existing accounts their Imago agent...' &&
-        bun scripts/backfill-imago-agents.ts &&
+        IMAGO_BACKFILL_DURING_MIGRATE=1 bun scripts/backfill-imago-agents.ts &&
         echo 'Migrations complete, starting services...'
       "
     healthcheck:

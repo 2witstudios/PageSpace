@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { describeError, exitCodeFor, parseArgs as parseBackfillArgs, type CliArgs } from './lib/backfill-cli';
+import { describeError, exitCodeFor, isDatabaseProblem, parseArgs as parseBackfillArgs, type CliArgs } from './lib/backfill-cli';
 import { getMigrationDb } from '@pagespace/db/db';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
@@ -44,9 +44,14 @@ import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive
  * makes the exit code 1, after the summary.
  *
  * Self-host and tenant stacks run this at the end of every `migrate` (both
- * Compose files), so a failure keeps an upgrade from starting the new version.
- * It stops before writing anything when there is work to do and ENCRYPTION_KEY
- * is missing; with nothing to do it needs no key, so a fresh install passes.
+ * Compose files), on every `up`. It stops before writing anything when there is
+ * work to do and ENCRYPTION_KEY is missing; with nothing to do it needs no key,
+ * so a fresh install passes. The Compose files set IMAGO_BACKFILL_DURING_MIGRATE=1:
+ * then a problem with the run itself still exits 1, which keeps web from
+ * starting, but accounts that fail on their own only print a warning — see
+ * `migrateOutcome`. An environment variable and not a flag, because an older
+ * image's script refuses flags it does not know, and going back to an older
+ * image under these Compose files must still start.
  *
  * Usage:
  *   bun scripts/backfill-imago-agents.ts --dry-run
@@ -127,6 +132,8 @@ export interface BackfillSummary {
   grantsRemoved: number;
   failed: number;
   failedUserIds: string[];
+  /** Of `failed`, those whose error says the database is the problem, not the account. */
+  databaseErrors: number;
   /** After a real run: users still without a Home drive (null on a dry run). */
   remainingMissingHome: number | null;
   /** After a real run: users still missing an agent or cleanup (null on a dry run). */
@@ -200,6 +207,7 @@ export async function runBackfill({
     grantsRemoved: 0,
     failed: 0,
     failedUserIds: [],
+    databaseErrors: 0,
     remainingMissingHome: null,
     remainingMissingAgents: null,
   };
@@ -280,6 +288,7 @@ export async function runBackfill({
       } catch (error) {
         summary.failed++;
         summary.failedUserIds.push(row.userId);
+        if (isDatabaseProblem(error)) summary.databaseErrors++;
         console.error(`  user ${row.userId}: FAILED — ${describeError(error)}`);
       }
     }
@@ -343,14 +352,48 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   return parseBackfillArgs(argv, DEFAULT_BATCH_SIZE);
 }
 
+/** Ids named in the warning; the summary above it lists them all. */
+const WARNING_IDS = 20;
+
+/**
+ * How a run inside `migrate` ends. An account that cannot get its agent is stuck whether or not web
+ * starts, so it must not keep everyone else out. The run itself failed when the database was the
+ * problem, or when every one of several accounts failed. The warning is one line, because the control
+ * plane finds it in the output by its start and stores it (tenant-lifecycle.ts): ids and counts only.
+ */
+export function migrateOutcome(
+  summary: Pick<BackfillSummary, 'scanned' | 'failed' | 'failedUserIds' | 'databaseErrors'>,
+): { exitCode: number; warning: string | null } {
+  const { scanned, failed, failedUserIds, databaseErrors } = summary;
+  if (failed === 0) return { exitCode: 0, warning: null };
+  if (databaseErrors > 0 || (scanned > 1 && failed === scanned)) return { exitCode: 1, warning: null };
+  const more = failed > WARNING_IDS ? ` and ${failed - WARNING_IDS} more` : '';
+  return {
+    exitCode: 0,
+    warning:
+      `Imago backfill warning: ${failed} account(s) have no working Imago agent yet: ` +
+      `${failedUserIds.slice(0, WARNING_IDS).join(', ')}${more}. Everyone else can use PageSpace. To retry: ` +
+      'docker compose run --rm migrate bun scripts/backfill-imago-agents.ts',
+  };
+}
+
 // Only run when invoked directly (not when imported by tests). `main` is
 // bun's; @types/node, which scripts/tsconfig.json typechecks against, lacks it.
 if ((import.meta as ImportMeta & { main?: boolean }).main) {
   Promise.resolve()
     .then(() => runBackfill(parseArgs(process.argv.slice(2))))
-    .then((summary) => process.exit(exitCodeFor(summary)))
+    .then((summary) => {
+      if (process.env.IMAGO_BACKFILL_DURING_MIGRATE !== '1') process.exit(exitCodeFor(summary));
+      const { exitCode, warning } = migrateOutcome(summary);
+      if (warning !== null) console.warn(`\n${warning}`);
+      process.exit(exitCode);
+    })
     .catch((error) => {
-      const reason = error instanceof MissingEncryptionKeyError ? error.message : describeError(error);
+      const what = describeError(error);
+      const reason =
+        error instanceof MissingEncryptionKeyError
+          ? error.message
+          : isDatabaseProblem(error) ? `the database could not be used (${what})` : what;
       console.error(`Backfill failed: ${reason}`);
       process.exit(1);
     });

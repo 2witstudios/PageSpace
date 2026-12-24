@@ -29,7 +29,7 @@ import { BUILTIN_AGENT_KEYS } from '@pagespace/lib/agents/builtin-agents';
 import { provisionImagoAgentsInTransaction } from '@pagespace/lib/agents/provision-imago-agents';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { createTestDb, runMigrations, truncateAll, closePool, type TestDb } from './setup';
-import { exitCodeFor, MissingEncryptionKeyError, parseArgs, runBackfill } from '../backfill-imago-agents';
+import { exitCodeFor, migrateOutcome, MissingEncryptionKeyError, parseArgs, runBackfill } from '../backfill-imago-agents';
 
 let db: TestDb;
 const pools: Pool[] = [];
@@ -407,6 +407,41 @@ describe('backfill-imago-agents (Postgres)', () => {
     expect(output).toContain('1 account(s) did not get their Imago agent');
     expect(exitCodeFor(summary)).toBe(1);
     expect(exitCodeFor({ failed: 0 })).toBe(0);
+    // Inside migrate the same run lets web start, and says who is left and how to retry.
+    const { exitCode, warning } = migrateOutcome(summary);
+    expect(exitCode).toBe(0);
+    expect(warning).toMatch(/^Imago backfill warning: 1 account\(s\).*: bf_u_bad\. .*run --rm migrate bun scripts\/backfill-imago-agents\.ts$/);
+  });
+
+  it('given the only account left failing on its own, should let web start; failing on the database, should not', async () => {
+    await seedUser('bf_u_last', { home: true });
+    const failWith = (query: ReturnType<typeof sql>) => quietly(() => runBackfill({
+      provisionAgents: async (_userId, client) => {
+        await client.execute(query);
+        return { created: [] };
+      },
+    }));
+
+    const { result: badRow } = await failWith(sql`SELECT ${'not a number'}::int`);
+    expect(badRow).toMatchObject({ scanned: 1, failed: 1, databaseErrors: 0 });
+    expect(migrateOutcome(badRow)).toMatchObject({ exitCode: 0, warning: expect.stringContaining('bf_u_last') });
+
+    const { result: noTable } = await failWith(sql`SELECT * FROM no_such_table`);
+    expect(noTable).toMatchObject({ scanned: 1, failed: 1, databaseErrors: 1 });
+    expect(migrateOutcome(noTable)).toEqual({ exitCode: 1, warning: null });
+  });
+
+  it('given every one of several accounts failing, should stop, by hand and inside migrate', async () => {
+    await seedUser('bf_u_all_1', { home: true });
+    await seedUser('bf_u_all_2', { home: true });
+
+    const { result: summary } = await quietly(() => runBackfill({
+      provisionAgents: async () => { throw new Error('simulated provisioning failure'); },
+    }));
+
+    expect(summary).toMatchObject({ scanned: 2, failed: 2, databaseErrors: 0 });
+    expect(exitCodeFor(summary)).toBe(1);
+    expect(migrateOutcome(summary)).toEqual({ exitCode: 1, warning: null });
   });
 
   it('given a driver error whose message echoes a row value, should print the user id and SQLSTATE but not the value', async () => {
@@ -575,3 +610,25 @@ async function waitForLockWaiter(): Promise<void> {
   }
   throw new Error('the backfill never blocked on the sign-in\'s user-row lock');
 }
+
+describe('migrateOutcome', () => {
+  const summary = (overrides: Partial<Parameters<typeof migrateOutcome>[0]>) => ({
+    scanned: 3, failed: 0, failedUserIds: [], databaseErrors: 0, ...overrides,
+  });
+
+  it('given no failure, should exit 0 without a warning', () => {
+    expect(migrateOutcome(summary({}))).toEqual({ exitCode: 0, warning: null });
+  });
+
+  it('given a database error among accounts that worked, should exit 1', () => {
+    expect(migrateOutcome(summary({ failed: 1, failedUserIds: ['u1'], databaseErrors: 1 }))).toEqual({ exitCode: 1, warning: null });
+  });
+
+  it('given very many failed accounts, should name the first 20 on one line and count the rest', () => {
+    const failedUserIds = Array.from({ length: 25 }, (_, i) => `u${i + 1}`);
+    const { warning } = migrateOutcome(summary({ scanned: 30, failed: 25, failedUserIds }));
+    expect(warning).toContain('u20 and 5 more.');
+    expect(warning).not.toContain('u21');
+    expect(warning).not.toContain('\n');
+  });
+});

@@ -53,6 +53,12 @@ const SAFE_OUTPUT = [
   /^did not complete: .*$/gm, // the shell executor's own, when the command could not start
 ]
 
+/**
+ * What the Imago backfill says when migrate succeeded but some accounts still have no agent
+ * (`migrateOutcome` in scripts/backfill-imago-agents.ts): user ids and counts only.
+ */
+const BACKFILL_WARNING = /^Imago backfill warning: .*$/m
+
 function describeMigrateOutput(output: string): string {
   const parts = SAFE_OUTPUT.flatMap((pattern) => (output.match(pattern) ?? []).slice(-5))
   if (MISSING_HOME_DRIVES.test(output)) parts.push('0411 found sessions whose owner has no Home drive')
@@ -109,7 +115,8 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
     return { exitCode, output: `${stderr}\n${stdout}`.trim() }
   }
 
-  async function migrateDatabase(slug: string, options: ExecOptions): Promise<void> {
+  /** Resolves with the backfill's warning, or null when every account has its agent. */
+  async function migrateDatabase(slug: string, options: ExecOptions): Promise<string | null> {
     let step = 'upgrade-migrate'
     let result = await runInMigrate(slug, RUN_MIGRATE, options)
 
@@ -125,6 +132,7 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
     if (result.exitCode !== 0) {
       throw new Error(`${step} failed (exit ${result.exitCode}): ${describeMigrateOutput(result.output)}`)
     }
+    return result.output.match(BACKFILL_WARNING)?.[0].trim() ?? null
   }
 
   /** One operation at a time per tenant, so a retried request cannot run beside the one it repeats. */
@@ -183,6 +191,7 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
       }
       const options = { cwd: basePath, env: { IMAGE_TAG: imageTag } }
       let step = 'pull'
+      let warning: string | null = null
 
       try {
         // migrate too: `run` uses a cached image if the tag already exists on this host
@@ -198,7 +207,8 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
         }
 
         step = 'migrate'
-        await migrateDatabase(slug, options)
+        warning = await migrateDatabase(slug, options)
+        if (warning) console.warn(`Upgrade of tenant "${slug}": ${warning}`)
 
         for (const service of ['processor', 'web', 'realtime', 'cron']) {
           step = `recreate-${service}`
@@ -207,14 +217,16 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
       } catch (error) {
         const failure = new UpgradeError(step, error as Error, !step.startsWith('recreate-'))
         try {
-          await repo.recordEvent(tenant.id, 'upgrade_failed', { slug, imageTag, step, error: failure.message })
+          await repo.recordEvent(tenant.id, 'upgrade_failed', {
+            slug, imageTag, step, error: failure.message, ...(warning && { warning }),
+          })
         } catch (recordError) {
           console.error(`Could not record the failed upgrade of tenant "${slug}":`, recordError)
         }
         throw failure
       }
 
-      await repo.recordEvent(tenant.id, 'upgraded', { slug, imageTag })
+      await repo.recordEvent(tenant.id, 'upgraded', { slug, imageTag, ...(warning && { warning }) })
     },
 
     async destroy(slug: string) {

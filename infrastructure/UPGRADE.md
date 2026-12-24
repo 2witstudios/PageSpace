@@ -45,8 +45,10 @@ migrations, then recreate the processor, web, realtime and cron.
   and migrates again by itself; see
   [Every agent session has a drive](#2026-12--every-agent-session-has-a-drive-imx-50-migration-0411).
 - **Every existing account gets its Imago agent,** at the end of the migrations and before web starts.
-  If one account fails, or `ENCRYPTION_KEY` does not reach the script, the upgrade stops there and says why.
-  Running it again is safe; see
+  The upgrade stops there and says why if `ENCRYPTION_KEY` does not reach the script, the database is the
+  problem, or every one of several accounts fails. If only some accounts fail, or the only one left does, it
+  finishes with an `Imago backfill warning` naming them; the control plane keeps that warning in its `upgraded`
+  event (`GET /api/tenants/<slug>`). Running it again is safe; see
   [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
 - The control plane upgrades only an `active` tenant. Resume a suspended one first.
 - Neither runs the other manual steps below. Do those first, starting with the
@@ -166,8 +168,8 @@ agents shipped need the agent backfill in step 3, which `migrate` now runs.
      Unset, it uses `NEXT_PUBLIC_APP_URL`, then `http://localhost:3000`.
   2. Build the new images (the sign-in look is baked in) and
      migrate: `docker compose build && docker compose run --rm migrate`
-  3. The migration ends by giving every existing account its Imago agent, and the new version does
-     not start if that fails. To check that nobody is left, or to run only that part:
+  3. The migration ends by giving every existing account its Imago agent. Look for an
+     `Imago backfill warning` in its output. To check that nobody is left, or to run only that part:
 
      ```bash
      docker compose run --rm migrate bun scripts/backfill-imago-agents.ts --dry-run
@@ -944,12 +946,23 @@ the agents (its migrations, `0333_user_builtin_agents` and
 
 **Self-host and tenant stacks run it for you,** at the end of the `migrate`
 service, so on every upgrade and every `docker compose up`. Once every account
-has its agent it finds nothing to do and changes nothing. If it fails,
-`migrate` fails and Compose does not start the new web: read
-`docker compose logs migrate`, fix the cause and run the same command again. To
-bring web up in the meantime, start it without its dependencies:
-`docker compose up -d --no-deps web`. The rest of this section is for running it
-by hand.
+has its agent it finds nothing to do and changes nothing.
+
+- **Some accounts fail, or the only one left does:** web starts, and
+  `docker compose logs migrate` ends with `Imago backfill warning`, the ids and
+  the command to retry. Those people have no working Imago until it succeeds;
+  everyone else is unaffected. Every later `up` tries them again.
+- **The run itself fails:** `ENCRYPTION_KEY` is missing or too short while there
+  is work to do, the database is the problem, or every one of several accounts
+  fails. That last one includes a restart where two or more failing accounts are
+  all that is left. Then `migrate` fails and Compose does not start web. Read
+  `docker compose logs migrate`, fix the cause and run the same command again. To
+  bring web up in the meantime, start it without its dependencies:
+  `docker compose up -d --no-deps web`.
+
+On a tenant stack, add its usual `-p`, `-f` and `--env-file` options to these
+commands. The rest of this section is for running it by hand, where any failed
+account makes the exit code 1.
 
 **Where to run it.** On the migrate image or any host with the repository,
 with the production environment's **`DATABASE_URL` and `ENCRYPTION_KEY`**
