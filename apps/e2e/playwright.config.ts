@@ -1,7 +1,7 @@
 import path from 'path';
 import { defineConfig, devices } from '@playwright/test';
+import { CLASSIC_ORIGIN, CLASSIC_SPECS, IMAGO_ORIGIN } from './support/origins';
 
-const baseURL = process.env.E2E_BASE_URL ?? process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000';
 const stripePort = process.env.STRIPE_TEST_API_PORT;
 const mockPort = Number(process.env.E2E_MOCK_OPENROUTER_PORT ?? 4998);
 // Playwright hands `storageState` straight to readFile WITHOUT resolving it against the config
@@ -19,12 +19,12 @@ export default defineConfig({
   workers: 1,
   // The 'json' reporter is read back by scripts/check-spec-coverage.ts (via the
   // spec-coverage CI job) to derive requirement-ID coverage from what actually PASSED, rather
-  // than from a static read of test source — see that script's module comment for why.
+  // than from a static read of test source — see that script's module comment for why. CI runs the
+  // specs in shards and that job reads every shard's file together, so each has its own name.
   reporter: process.env.CI
-    ? [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'test-results/playwright-results.json' }]]
+    ? [['list'], ['html', { open: 'never' }], ['json', { outputFile: `test-results/playwright-results-${process.env.E2E_SHARD ?? 'all'}.json` }]]
     : 'list',
   use: {
-    baseURL,
     trace: 'on-first-retry',
   },
   // The metering specs need the web app to be running with its AI provider pointed at
@@ -52,9 +52,20 @@ export default defineConfig({
   globalTeardown: './global-teardown.ts',
   projects: [
     {
-      name: 'chromium',
+      name: 'classic',
+      testMatch: CLASSIC_SPECS,
       use: {
         ...devices['Desktop Chrome'],
+        baseURL: CLASSIC_ORIGIN,
+        storageState: storageStatePath,
+      },
+    },
+    {
+      name: 'imago',
+      testIgnore: CLASSIC_SPECS,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: IMAGO_ORIGIN,
         storageState: storageStatePath,
       },
     },

@@ -48,11 +48,12 @@ export type ClassifiedReportUrl = {
   url: string;
 };
 
-// Paths a published site never serves: the app's own routes at the root, and raw storage keys ANYWHERE in the
+// Refused before any lookup: the app's own routes at the root, and raw storage keys ANYWHERE in the
 // path (the target resolver matches storage-key shapes anywhere). `api` or `dashboard` deeper in a path is an
 // ordinary page name (`/docs/api`); a crafted `/x/api/avatar/<id>/` is stopped by the intake instead, which only
 // accepts a target that belongs to the site's own drive, and a user or avatar never does.
 const APP_PATH = /^\/+(?:dashboard|api)(?:\/|$)/i;
+// `/d/…` and `/imago/…` are not refused: a site can publish pages there, and those must stay reportable.
 const STORAGE_KEY_PATH = /(?:^|\/)(?:files|chat-attachments)\/[0-9a-f]{64}(?:\/|$)/i;
 // `cache/<hash>` is only ours under the root `/assets/cache/`.
 const BARE_CACHE_PATH = /(?:^|\/)cache\/[0-9a-f]{64}(?:\/|$)/i;

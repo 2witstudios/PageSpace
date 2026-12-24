@@ -1,3 +1,4 @@
+import { desktopExchangePath } from '@/lib/auth/desktop-exchange';
 import { NextResponse } from 'next/server';
 import { z } from 'zod/v4';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -157,15 +158,18 @@ export async function GET(req: Request) {
     // supplementary handoff. If the link opens outside the desktop device, the
     // exchange code is ignored and the cookie session still works.
     if (result.handoff.kind === 'desktop') {
-      // Redirect to the dashboard with exchange code — the dashboard page
-      // will detect this and trigger pagespace://auth-exchange client-side.
-      const desktopRedirectUrl = new URL(result.redirectPath, baseUrl);
-      desktopRedirectUrl.searchParams.set('auth', 'success');
-      desktopRedirectUrl.searchParams.set('desktopExchange', result.handoff.exchangeCode);
+      // Redirect to the edge page that triggers pagespace://auth-exchange client-side,
+      // carrying the page this browser would open if the person carries on here.
+      const next = new URL(result.redirectPath, baseUrl);
+      next.searchParams.set('auth', 'success');
       if (result.isNewUser) {
-        desktopRedirectUrl.searchParams.set('welcome', 'true');
+        next.searchParams.set('welcome', 'true');
       }
-      applyRedirectParams(desktopRedirectUrl, result.redirectParams);
+      applyRedirectParams(next, result.redirectParams);
+      const desktopRedirectUrl = new URL(
+        desktopExchangePath(result.handoff.exchangeCode, `${next.pathname}${next.search}`),
+        baseUrl,
+      );
 
       recordLoginSuccess({ req, result, clientIP, platform: 'desktop' });
       loggers.auth.info('Magic link login successful (desktop)', { userId: result.userId, ip: clientIP });
@@ -474,9 +478,9 @@ async function redeemMagicLink({
     // ORG-3: the org hub once joined; the invite page (which says why) when refused.
     redirectPath = inviteResult.orgLandingPath;
   } else if (inviteResult?.kind === 'connection') {
-    redirectPath = '/dashboard/connections';
+    redirectPath = '/account/connections';
   } else if (inviteResult?.kind === 'page' && invitedDriveId && inviteResult.invitedPageId) {
-    redirectPath = `/dashboard/${invitedDriveId}/pages/${inviteResult.invitedPageId}`;
+    redirectPath = `/d/${invitedDriveId}/files/${inviteResult.invitedPageId}`;
   } else {
     redirectPath = resolvePostLoginRedirectPath({ provisionedDriveId, next: safeNext, invitedDriveId });
   }
@@ -765,7 +769,7 @@ function resolvePostLoginRedirectPath({
   invitedDriveId?: string | null;
 }): string {
   if (invitedDriveId) {
-    return `/dashboard/${invitedDriveId}`;
+    return `/d/${invitedDriveId}`;
   }
 
   if (next) {
@@ -773,8 +777,8 @@ function resolvePostLoginRedirectPath({
   }
 
   if (provisionedDriveId) {
-    return `/dashboard/${provisionedDriveId}`;
+    return `/d/${provisionedDriveId}`;
   }
 
-  return '/dashboard';
+  return '/d';
 }

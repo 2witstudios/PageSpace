@@ -3,62 +3,32 @@ import { proxyTargets, targetFor } from '../e2e-proxy-routes';
 
 /**
  * The e2e proxy is the production edge in miniature: one origin, split by path. A wrong rule
- * does not fail loudly — imago's sign-in round trip would land on web's 404, or the socket
- * would silently miss realtime — so the split itself is pinned here.
+ * does not fail loudly — the socket would silently miss realtime — so the split is pinned here.
  */
 
-const WEB = new URL('http://127.0.0.1:3100');
-const REALTIME = new URL('http://127.0.0.1:3001');
-const IMAGO = new URL('http://127.0.0.1:3106');
-
-const withImago = { web: WEB, realtime: REALTIME, imago: IMAGO };
-const withoutImago = { web: WEB, realtime: REALTIME, imago: null };
+const targets = { web: new URL('http://127.0.0.1:3100'), realtime: new URL('http://127.0.0.1:3001') };
 
 describe('targetFor', () => {
-  it('sends the bare imago root to imago', () => {
-    expect(targetFor('/imago', withImago)).toBe(IMAGO);
-  });
-
-  it('sends imago pages, assets and API under the basePath to imago', () => {
-    expect(targetFor('/imago/drive-1/files', withImago)).toBe(IMAGO);
-    expect(targetFor('/imago/_next/static/chunks/main.js', withImago)).toBe(IMAGO);
-    expect(targetFor('/imago/api/health', withImago)).toBe(IMAGO);
-    expect(targetFor('/imago?x=1', withImago)).toBe(IMAGO);
-  });
-
-  it('leaves a path that only starts with the letters of imago on web', () => {
-    expect(targetFor('/imagonary', withImago)).toBe(WEB);
-    expect(targetFor('/dashboard/imago', withImago)).toBe(WEB);
-  });
-
-  it('keeps sign-in and the API on web, as the production edge does', () => {
-    expect(targetFor('/auth/signin?next=%2Fimago', withImago)).toBe(WEB);
-    expect(targetFor('/api/auth/magic-link/verify?token=t', withImago)).toBe(WEB);
-    expect(targetFor('/', withImago)).toBe(WEB);
-    expect(targetFor(undefined, withImago)).toBe(WEB);
+  it('sends Imago, sign-in, the API and everything else to web, which serves them all', () => {
+    for (const url of ['/', undefined, '/d', '/d/drive-1/files?x=1', '/auth/signin?next=%2Fd', '/api/auth/csrf']) {
+      expect(targetFor(url, targets)).toBe(targets.web);
+    }
   });
 
   it('sends socket.io to realtime', () => {
-    expect(targetFor('/socket.io/?EIO=4&transport=polling', withImago)).toBe(REALTIME);
-  });
-
-  it('sends imago paths to web when no imago target is configured', () => {
-    expect(targetFor('/imago/drive-1', withoutImago)).toBe(WEB);
+    expect(targetFor('/socket.io/?EIO=4&transport=polling', targets)).toBe(targets.realtime);
   });
 });
 
 describe('proxyTargets', () => {
-  it('reads the three targets from the environment', () => {
-    expect(
-      proxyTargets({
-        E2E_WEB_TARGET: 'http://127.0.0.1:3100',
-        E2E_REALTIME_TARGET: 'http://127.0.0.1:3001',
-        E2E_IMAGO_TARGET: 'http://127.0.0.1:3106',
-      }),
-    ).toEqual(withImago);
+  it('reads the targets from the environment', () => {
+    expect(proxyTargets({ E2E_WEB_TARGET: 'http://127.0.0.1:4100', E2E_REALTIME_TARGET: 'http://127.0.0.1:4001' })).toEqual({
+      web: new URL('http://127.0.0.1:4100'),
+      realtime: new URL('http://127.0.0.1:4001'),
+    });
   });
 
-  it('defaults web and realtime and leaves imago off when unset', () => {
-    expect(proxyTargets({})).toEqual(withoutImago);
+  it("defaults to the ports CI's e2e job uses", () => {
+    expect(proxyTargets({})).toEqual(targets);
   });
 });

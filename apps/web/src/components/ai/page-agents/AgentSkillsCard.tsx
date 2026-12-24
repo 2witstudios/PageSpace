@@ -24,8 +24,11 @@ export interface AgentSkillsCardProps {
   /** null = every skill the agent's tools support. */
   enabledSkills: readonly string[] | null;
   pinnedSkills: readonly string[];
-  /** The agent's tool selection; [] = not limited (unrestricted). */
-  enabledTools: readonly string[];
+  /** The skills and pins last saved: one the viewer cannot see keeps its row, and its pin button, until the next save. */
+  savedSkills: readonly string[];
+  savedPins: readonly string[];
+  /** The agent's tool selection; null = every tool, [] = none. */
+  enabledTools: readonly string[] | null;
   onEnabledSkillsChange: (next: string[] | null) => void;
   onPinnedSkillsChange: (next: string[]) => void;
 }
@@ -39,9 +42,9 @@ const SCOPE_LABEL: Record<CommandScope, string> = {
 /** Whether the agent's tools support a skill. Pure. */
 export function skillSupportedByTools(
   skill: Pick<SelectableSkillOption, 'requiredTools'>,
-  enabledTools: readonly string[]
+  enabledTools: readonly string[] | null
 ): boolean {
-  if (!skill.requiredTools || enabledTools.length === 0) return true;
+  if (!skill.requiredTools || enabledTools === null) return true;
   return skill.requiredTools.some((tool) => enabledTools.includes(tool));
 }
 
@@ -71,10 +74,23 @@ export function toggleSkill(
   };
 }
 
+/** Names, last saved or in the form, with no skill to show: deleted, renamed, or another editor's personal skill. Pure. */
+export function unavailableSkills(
+  availableSkills: readonly Pick<SelectableSkillOption, 'name'>[],
+  enabledSkills: readonly string[] | null,
+  pinnedSkills: readonly string[],
+  savedSkills: readonly string[] = []
+): string[] {
+  const available = new Set(availableSkills.map((skill) => skill.name));
+  return [...new Set([...savedSkills, ...pinnedSkills, ...(enabledSkills ?? [])])].filter((name) => !available.has(name));
+}
+
 export function AgentSkillsCard({
   availableSkills,
   enabledSkills,
   pinnedSkills,
+  savedSkills,
+  savedPins,
   enabledTools,
   onEnabledSkillsChange,
   onPinnedSkillsChange,
@@ -83,6 +99,7 @@ export function AgentSkillsCard({
   const limited = enabledSkills !== null;
   const isAllowed = (name: string) => enabledSkills === null || enabledSkills.includes(name);
   const pinsFull = pinnedSkills.length >= MAX_PINNED_SKILLS;
+  const unavailable = unavailableSkills(availableSkills, enabledSkills, pinnedSkills, [...savedPins, ...savedSkills]);
 
   const setLimited = (next: boolean) => {
     if (!next) {
@@ -91,9 +108,10 @@ export function AgentSkillsCard({
     }
     // Start from what the agent can use today, so limiting changes nothing
     // until the owner unticks something.
-    onEnabledSkillsChange(
-      availableSkills.filter((skill) => skillSupportedByTools(skill, enabledTools)).map((skill) => skill.name)
-    );
+    onEnabledSkillsChange([
+      ...availableSkills.filter((skill) => skillSupportedByTools(skill, enabledTools)).map((skill) => skill.name),
+      ...unavailableSkills(availableSkills, null, pinnedSkills),
+    ]);
   };
 
   const setSkill = (name: string, checked: boolean) => {
@@ -135,7 +153,7 @@ export function AgentSkillsCard({
           Pinned skills load into every turn: at most {MAX_PINNED_SKILLS}, and only as much as fits a small share of
           the model&apos;s context.
         </p>
-        {availableSkills.length === 0 ? (
+        {availableSkills.length === 0 && unavailable.length === 0 ? (
           <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">No skills are available.</p>
         ) : (
           <ScrollArea className="h-64">
@@ -187,6 +205,43 @@ export function AgentSkillsCard({
                   </div>
                 );
               })}
+              {unavailable.map((name) => (
+                <div key={`${id}-unavailable-${name}`} className="flex items-start gap-3 rounded-lg p-2 hover:bg-muted/50">
+                  {limited && (
+                    <Checkbox
+                      checked={isAllowed(name)}
+                      onCheckedChange={(checked) => setSkill(name, checked === true)}
+                      className="mt-1"
+                      aria-label={`Allow ${name}`}
+                    />
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium">{name}</span>
+                      <Badge variant="secondary" className="text-[10px]">
+                        Not available to you
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      It may have been removed, or be someone else&apos;s personal skill.
+                    </p>
+                  </div>
+                  {(pinnedSkills.includes(name) || savedPins.includes(name)) && (
+                    <Button
+                      type="button"
+                      variant={pinnedSkills.includes(name) ? 'secondary' : 'ghost'}
+                      size="sm"
+                      disabled={!pinnedSkills.includes(name) && (pinsFull || !isAllowed(name))}
+                      onClick={() => onPinnedSkillsChange(togglePin(pinnedSkills, name))}
+                      aria-pressed={pinnedSkills.includes(name)}
+                      aria-label={pinnedSkills.includes(name) ? `Unpin ${name}` : `Pin ${name}`}
+                      title={pinnedSkills.includes(name) ? 'Unpin' : 'Pin: load every turn'}
+                    >
+                      {pinnedSkills.includes(name) ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+                    </Button>
+                  )}
+                </div>
+              ))}
             </div>
           </ScrollArea>
         )}

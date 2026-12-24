@@ -142,12 +142,18 @@ vi.mock('@pagespace/lib/utils/hash-utils', () => ({
     hashWithPrefix: vi.fn(() => 'content-ref'),
 }));
 
+vi.mock('@pagespace/lib/notifications/notifications', () => ({
+  createMentionNotification: vi.fn().mockResolvedValue(null),
+}));
+
 vi.mock('@/services/api/page-mention-service', () => ({
   syncMentions: vi.fn().mockResolvedValue(undefined),
 }));
 
 import { db } from '@pagespace/db/db';
 import { canUserRollback, isRollbackableOperation } from '@pagespace/lib/permissions/rollback-permissions';
+import { createMentionNotification } from '@pagespace/lib/notifications/notifications';
+import { syncMentions } from '@/services/api/page-mention-service';
 import { logRollbackActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { ORG_LAPSED_MESSAGE } from '@pagespace/lib/organizations/status-core';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -634,6 +640,38 @@ describe('rollback-service', () => {
         { members: false, grants: false, agents: false, tokens: false, pages: [mockPageId] },
         expect.any(Function),
       );
+    });
+
+    it('sends mentions the undo brings back only once the caller has committed', async () => {
+      const mockActivity = createMockActivity({
+        previousValues: { content: 'Hey' },
+        newValues: { content: '<p>New content</p>' },
+        updatedFields: ['content'],
+      });
+      let selectCallCount = 0;
+      mockDb.select.mockImplementation(() => ({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockImplementation(() => {
+              selectCallCount++;
+              if (selectCallCount === 1 || selectCallCount === 4) return Promise.resolve([mockActivity]);
+              if (selectCallCount === 2) return Promise.resolve([{ title: 'Title', content: '<p>New content</p>', parentId: null, position: 0 }]);
+              return Promise.resolve([{ id: mockDriveId, isTrashed: false }]);
+            }),
+          }),
+        }),
+      }));
+      mockDb.update.mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: mockPageId }]) }) }) });
+      mockIsRollbackableOperation.mockReturnValue(true);
+      mockCanUserRollback.mockResolvedValue({ canRollback: true });
+      vi.mocked(syncMentions).mockResolvedValueOnce({ sourcePageId: mockPageId, mentionedByUserId: mockUserId, newlyMentionedUserIds: ['mentioned'] });
+
+      const result = await executeRollback(mockActivityId, credentialActor(mockUserId, null), 'page');
+
+      expect(result.success).toBe(true);
+      expect(createMentionNotification).not.toHaveBeenCalled();
+      result.deferredWorkflowTrigger?.();
+      expect(vi.mocked(createMentionNotification).mock.calls).toEqual([['mentioned', mockPageId, mockUserId]]);
     });
 
     it('SEAT-9 (partial) [D-OW-33] review P1-2: a page undo the lapse guard refuses (e.g. making a private page public while lapsed) fails with the lapse copy and writes nothing', async () => {

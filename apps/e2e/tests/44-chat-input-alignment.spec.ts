@@ -2,6 +2,7 @@ import { expect, test, type Locator, type TestInfo } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { authedContext } from '../fixtures/chat.fixture';
+import { CLASSIC_ORIGIN } from '../support/origins';
 import { deleteUsers, freshBrowser, hydrated, imagoPath, imagoUser, signIn } from '../fixtures/imago.fixture';
 import { seedUser } from '../support/db';
 
@@ -133,7 +134,7 @@ for (const surface of surfaces) {
       const userId = 'homeDriveId' in user ? user.id : user.userId;
       const context = 'homeDriveId' in user
         ? (await freshBrowser(browser, baseURL!)).context
-        : await authedContext(browser, user.sessionToken, baseURL!, { hasTouch: width === 390 });
+        : await authedContext(browser, user.sessionToken, CLASSIC_ORIGIN, { hasTouch: width === 390 });
 
       try {
         // The Classic fixture shortcuts sign-in, where Home provisions the personal /plan command.
@@ -222,13 +223,19 @@ for (const surface of surfaces) {
         const long = ` ${'wrapped words in the composer '.repeat(55)}${'x'.repeat(160)} final W`;
         await page.keyboard.insertText(long);
         await expect(input).toHaveValue(`/plan hello${long}`);
-        await expect.poll(async () => (await geometry(input)).overlayTop).toBeGreaterThan(0);
-        const overflowing = await geometry(input);
-        expect(overflowing.scrollbar).toBe(17);
-        expect(overflowing.overlayWidth).toBe(overflowing.inputBoxWidth - overflowing.scrollbar);
-        expect(overflowing.overlayHeight).toBe(overflowing.inputBoxHeight - overflowing.horizontalScrollbar);
-        expect(overflowing.overlayScrollHeight).toBe(overflowing.inputScrollHeight);
-        expect(overflowing.overlayTop).toBe(overflowing.inputTop);
+        // The overlay takes its scroll position with the text, but its size from a ResizeObserver,
+        // which can run after that. Wait for all of it to settle, not for the scroll position only.
+        await expect.poll(async () => {
+          const g = await geometry(input);
+          return {
+            scrolled: g.overlayTop > 0,
+            scrollbar: g.scrollbar,
+            width: g.overlayWidth - (g.inputBoxWidth - g.scrollbar),
+            height: g.overlayHeight - (g.inputBoxHeight - g.horizontalScrollbar),
+            scrollHeight: g.overlayScrollHeight - g.inputScrollHeight,
+            top: g.overlayTop - g.inputTop,
+          };
+        }).toEqual({ scrolled: true, scrollbar: 17, width: 0, height: 0, scrollHeight: 0, top: 0 });
         const lastIndex = '/plan hello'.length + long.length - 1;
         await expectGlyph(input, lastIndex, 1);
 

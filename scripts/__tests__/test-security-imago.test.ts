@@ -15,7 +15,6 @@ const script = readFileSync(join(ROOT, 'scripts/test-security.sh'), 'utf-8');
 const WORKSPACE_DIRS: Record<string, string> = {
   web: 'apps/web',
   '@pagespace/lib': 'packages/lib',
-  '@pagespace/imago': 'apps/imago',
   realtime: 'apps/realtime',
 };
 
@@ -25,13 +24,12 @@ const registrations = [...script.matchAll(/^(run_\w+) "[^"]+" "([^"]+)" "([^"]+)
 );
 
 const REQUIRED: Array<{ runner: string; filter: string; path: string }> = [
-  { runner: 'run_test_suite', filter: '@pagespace/imago', path: 'src/middleware.test.ts' },
-  { runner: 'run_test_suite', filter: '@pagespace/imago', path: 'src/middleware/security-headers.test.ts' },
-  { runner: 'run_test_suite', filter: '@pagespace/imago', path: 'src/lib/auth/sign-in-url.test.ts' },
-  { runner: 'run_test_suite', filter: '@pagespace/imago', path: 'src/lib/auth/get-viewer.test.ts' },
-  { runner: 'run_integration_test_suite', filter: '@pagespace/imago', path: 'src/lib/auth/get-viewer.integration.test.ts' },
-  { runner: 'run_test_suite', filter: '@pagespace/imago', path: 'src/api/client.test.ts' },
-  { runner: 'run_test_suite', filter: '@pagespace/imago', path: 'src/realtime/socket-token.test.ts' },
+  { runner: 'run_test_suite', filter: 'web', path: 'src/imago/middleware.test.ts' },
+  { runner: 'run_test_suite', filter: 'web', path: 'src/imago/lib/auth/sign-in-url.test.ts' },
+  { runner: 'run_test_suite', filter: 'web', path: 'src/imago/lib/auth/get-viewer.test.ts' },
+  { runner: 'run_integration_test_suite', filter: 'web', path: 'src/imago/lib/auth/get-viewer.integration.test.ts' },
+  { runner: 'run_test_suite', filter: 'web', path: 'src/imago/api/client.test.ts' },
+  { runner: 'run_test_suite', filter: 'web', path: 'src/imago/realtime/socket-token.test.ts' },
   { runner: 'run_test_suite', filter: 'web', path: 'src/lib/auth/__tests__/resolve-signin-next.test.ts' },
   { runner: 'run_test_suite', filter: 'web', path: 'src/lib/ai/core/__tests__/imago-agent-context.integration.test.ts' },
   { runner: 'run_db_test_suite', filter: '@pagespace/lib', path: 'src/agents/__tests__/imago-drive-access.integration.test.ts' },
@@ -56,9 +54,9 @@ describe('scripts/test-security.sh imago and realtime suites', () => {
     expect(existsSync(join(ROOT, WORKSPACE_DIRS[filter], path))).toBe(true);
   });
 
-  it('given the imago integration runner, should call that workspace\'s test:integration script', () => {
-    expect(script).toMatch(/run_integration_test_suite\(\) \{[\s\S]*?bun run --filter "\$filter" test:integration -- "\$path"/);
-    const pkg = JSON.parse(readFileSync(join(ROOT, 'apps/imago/package.json'), 'utf-8')) as { scripts: Record<string, string> };
-    expect(pkg.scripts['test:integration']).toBeDefined();
+  it('given the imago integration runner, should call web\'s test:imago:integration script', () => {
+    expect(script).toMatch(/run_integration_test_suite\(\) \{[\s\S]*?bun run --filter "\$filter" test:imago:integration -- "\$path"/);
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'apps/web/package.json'), 'utf-8')) as { scripts: Record<string, string> };
+    expect(pkg.scripts['test:imago:integration']).toBeDefined();
   });
 });

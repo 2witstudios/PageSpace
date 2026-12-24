@@ -33,7 +33,7 @@ type ConnectionVisibility = typeof visibilityValues[number];
 export async function GET(request: Request) {
   if (isOnPrem()) return Response.json({ error: 'Not available' }, { status: 404 });
   const baseUrl = process.env.WEB_APP_URL || process.env.NEXTAUTH_URL || 'http://localhost:3000';
-  const defaultReturn = '/settings/integrations';
+  const defaultReturn = '/account/integrations';
 
   try {
     if (!process.env.OAUTH_STATE_SECRET) {

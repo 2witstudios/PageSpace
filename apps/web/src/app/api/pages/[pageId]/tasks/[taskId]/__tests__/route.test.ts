@@ -20,7 +20,7 @@ vi.mock('@/lib/auth', () => ({
 vi.mock('@pagespace/lib/permissions/permissions', () => ({
   explainSignInRefusal: vi.fn().mockResolvedValue(null),
   canUserEditPage: vi.fn(),
-  canUserViewPage: vi.fn().mockResolvedValue(false),
+  canUserViewPage: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('@pagespace/lib/logging/logger-config', () => {
   const mkLogger = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child: vi.fn() });
@@ -290,6 +290,7 @@ function setupRelationsLookup(task: Record<string, unknown> | null = {
 describe('PATCH /api/pages/[pageId]/tasks/[taskId]', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(canUserViewPage).mockResolvedValue(true);
     vi.mocked(checkMCPPageScope).mockResolvedValue(null as never);
     vi.mocked(db.query.taskStatusConfigs.findMany).mockResolvedValue([] as never);
     vi.mocked(db.query.taskAssignees.findMany).mockResolvedValue([] as never);
@@ -1214,7 +1215,7 @@ describe('PATCH /api/pages/[pageId]/tasks/[taskId]', () => {
       .mockResolvedValueOnce({ ...baseTask, description: null } as never)
       .mockResolvedValueOnce({ ...baseTask, description: newDesc, assignee: null, assigneeAgent: null, user: null, assignees: [] } as never);
     vi.mocked(db.query.pages.findFirst).mockResolvedValue({ driveId: 'drive-1' } as never);
-    vi.mocked(canUserViewPage).mockResolvedValue(false);
+    vi.mocked(canUserViewPage).mockImplementation(async (actor) => actor.userId === mockUserId);
     setupTransaction({ ...baseTask, description: newDesc });
 
     const response = await PATCH(createPatchRequest({ description: newDesc }), context);
@@ -1277,7 +1278,7 @@ describe('PATCH /api/pages/[pageId]/tasks/[taskId]', () => {
 
     const response = await PATCH(createPatchRequest({ position: 99 }), context);
     expect(response.status).toBe(200);
-    expect(reorderTaskPeers).toHaveBeenCalledWith(mockPageId, mockTaskId, 99, { userId: mockUserId });
+    expect(reorderTaskPeers).toHaveBeenCalledWith(mockPageId, mockTaskId, 99, { userId: mockUserId }, expect.any(Function));
   });
 
   it('creates an agent trigger workflow when agentTrigger is provided', async () => {
@@ -1427,6 +1428,7 @@ describe('PATCH /api/pages/[pageId]/tasks/[taskId]', () => {
 describe('DELETE /api/pages/[pageId]/tasks/[taskId]', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(canUserViewPage).mockResolvedValue(true);
     vi.mocked(checkMCPPageScope).mockResolvedValue(null as never);
     vi.mocked(db.query.pages.findFirst).mockResolvedValue({ driveId: 'drive-1' } as never);
   });
@@ -1691,6 +1693,7 @@ describe('DELETE /api/pages/[pageId]/tasks/[taskId]', () => {
 describe('PATCH /api/pages/[pageId]/tasks/[taskId] — startDate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(canUserViewPage).mockResolvedValue(true);
     // Drop any queued Once values a previous test left unconsumed.
     vi.mocked(db.query.taskItems.findFirst).mockReset();
     capturedUpdates.length = 0;
@@ -1729,15 +1732,15 @@ describe('PATCH /api/pages/[pageId]/tasks/[taskId] — startDate', () => {
     }));
   });
 
-  it('includes startDate in the task_updated broadcast payload', async () => {
-    const start = new Date('2026-03-01T00:00:00Z');
-    setupExisting(baseTask, { ...baseTask, startDate: start });
+  it('broadcasts only the task id and its stamp, since the room can hold people who cannot open it', async () => {
+    const updatedAt = new Date('2026-03-01T00:00:00Z');
+    setupExisting(baseTask, { ...baseTask, updatedAt });
 
     await PATCH(createPatchRequest({ startDate: '2026-03-01T00:00:00Z' }), context);
 
     expect(broadcastTaskEvent).toHaveBeenCalledWith(expect.objectContaining({
       type: 'task_updated',
-      data: expect.objectContaining({ startDate: start }),
+      data: { id: mockTaskId, updatedAt },
     }));
   });
 

@@ -63,8 +63,10 @@ describe('no code path sends an approval TO the machine (GA wave 2 invariant, se
     path.join(WEB, 'app', 'api', 'drives', '[driveId]', 'envs', '[envId]', 'approvals', 'route.ts'),
     path.join(WEB, 'app', 'api', 'drives', '[driveId]', 'envs', '[envId]', 'approvals', '[approvalId]', 'route.ts'),
     path.join(WEB, 'app', 'api', 'env-bridge', 'machines', 'route.ts'),
-    path.join(WEB, 'app', 'settings', 'local-envs', 'page.tsx'),
+    path.join(WEB, 'app', '(classic)', 'settings', 'local-envs', 'page.tsx'),
     path.join(WEB, 'components', 'settings', 'EnvApprovalsList.tsx'),
+    // Imago's list and revoke, in one module.
+    path.join(WEB, 'imago', 'ui', 'settings', 'assistant-environments', 'assistant-environments.tsx'),
     path.join(WEB, 'hooks', 'drive-envs', 'useEnvApprovals.ts'),
     path.join(LIB, 'services', 'drive-envs', 'approval-mirror-store.ts'),
   ];

@@ -12,6 +12,7 @@ import { checkDriveAccess } from '@pagespace/lib/services/drive-member-service';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { ZOOM_TRIGGER_EVENT_TYPES } from '@/lib/integrations/zoom/webhook-event-types';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { publicTrigger } from '@/lib/workflows/run-error-text';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
     });
 
     auditRequest(request, { eventType: 'data.read', userId, resourceType: 'zoom_webhook_trigger', resourceId: 'self' });
-    return NextResponse.json({ triggers });
+    return NextResponse.json({ triggers: triggers.map(publicTrigger) });
   } catch (error) {
     loggers.api.error('Error listing Zoom webhook triggers', error as Error);
     return NextResponse.json({ error: 'Failed to list triggers' }, { status: 500 });
@@ -103,7 +104,7 @@ export async function POST(request: Request) {
           eq(webhookTriggers.eventType, eventType),
         ),
       });
-      return NextResponse.json({ trigger: existing }, { status: 200 });
+      return NextResponse.json({ trigger: existing && publicTrigger(existing) }, { status: 200 });
     }
 
     loggers.api.info('Zoom webhook trigger created', { userId, workflowId, eventType });

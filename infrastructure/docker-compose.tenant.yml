@@ -89,6 +89,8 @@ services:
       ADMIN_READER_PASSWORD: ${ADMIN_READER_PASSWORD:?ADMIN_APP/PROCESSOR/READER_PASSWORD missing from .env - see infrastructure/UPGRADE.md (Phase 2 admin login users)}
       ADMIN_ERASER_PASSWORD: ${ADMIN_ERASER_PASSWORD:?ADMIN_ERASER_PASSWORD missing from .env - see infrastructure/UPGRADE.md (Phase 2 GDPR eraser login user)}
       BILLING_CUTOVER_OFFLINE: ${BILLING_CUTOVER_OFFLINE:-false}
+      # For backfills run on this image: without it they log people as unknown@system.
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
     command: >
       sh -c "
         echo 'Starting database migrations...' &&
@@ -134,6 +136,8 @@ services:
       - file_storage:/data/files
       - cache_storage:/data/cache
     environment:
+      # Required: this service will not start for a tenant without it.
+      SENTRY_DSN: ${SENTRY_DSN:-}
       DATABASE_URL: postgresql://${POSTGRES_USER:-pagespace}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-pagespace}
       ADMIN_DATABASE_URL: postgresql://admin_processor_user:${ADMIN_PROCESSOR_PASSWORD:?ADMIN_APP/PROCESSOR/READER_PASSWORD missing from .env - see infrastructure/UPGRADE.md (Phase 2 admin login users)}@postgres-admin:5432/${ADMIN_POSTGRES_DB:-pagespace_admin}
       # Fresh installs set true in .env (generator/template); upgrades leave it
@@ -196,6 +200,8 @@ services:
     volumes:
       - file_storage:/app/storage
     environment:
+      # Required: this service will not start for a tenant without it.
+      SENTRY_DSN: ${SENTRY_DSN:-}
       DEPLOYMENT_MODE: tenant
       NEXT_PUBLIC_DEPLOYMENT_MODE: tenant
       DATABASE_URL: postgresql://${POSTGRES_USER:-pagespace}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-pagespace}
@@ -203,6 +209,8 @@ services:
       ADMIN_ERASER_DATABASE_URL: postgresql://admin_gdpr_eraser_user:${ADMIN_ERASER_PASSWORD:?ADMIN_ERASER_PASSWORD missing from .env - see infrastructure/UPGRADE.md (Phase 2 GDPR eraser login user)}@postgres-admin:5432/${ADMIN_POSTGRES_DB:-pagespace_admin}
       FILE_STORAGE_PATH: /app/storage
       PROCESSOR_URL: http://processor:3003
+      # Web posts live updates and access-removed disconnects here; unset, it sends none.
+      INTERNAL_REALTIME_URL: http://realtime:3001
       CRON_SECRET: ${CRON_SECRET}
       # One reverse proxy (Traefik) sits in front of web and appends the peer it
       # saw to X-Forwarded-For. Off Fly the app ignores X-Forwarded-For unless
@@ -261,6 +269,8 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
+      # Required: this service will not start for a tenant without it.
+      SENTRY_DSN: ${SENTRY_DSN:-}
       # Realtime runs the terminal, and the terminal takes the SAME sandbox
       # gates the web tier does (`acquireCodeExecutionSlot` in
       # terminal/shell-access.ts). Those gates resolve the payer's effective

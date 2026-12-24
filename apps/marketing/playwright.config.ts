@@ -16,7 +16,8 @@ export default defineConfig({
     baseURL: CAPTURE_URL,
     trace: "on-first-retry",
   },
-  webServer: {
+  // The orb is drawn by the app's engine alone, so its capture needs no site.
+  webServer: process.env.NO_SERVER ? undefined : {
     // CAPTURE=1 turns off Next's dev indicator, which otherwise renders into
     // the exported screenshots. See next.config.ts.
     // The hero backdrops are prebuilt files; encode them first or a fresh checkout

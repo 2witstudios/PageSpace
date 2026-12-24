@@ -37,7 +37,7 @@ export async function GET(req: Request) {
       !process.env.OAUTH_STATE_SECRET
     ) {
       loggers.auth.error('Missing required OAuth environment variables for Calendar callback');
-      return NextResponse.redirect(new URL('/settings?error=oauth_config', baseUrl));
+      return NextResponse.redirect(new URL('/account?error=oauth_config', baseUrl));
     }
 
     const { searchParams } = new URL(req.url);
@@ -50,7 +50,7 @@ export async function GET(req: Request) {
       loggers.auth.warn('Google Calendar OAuth error', { error });
       const errorParam = error === 'access_denied' ? 'access_denied' : 'oauth_error';
       return NextResponse.redirect(
-        new URL(`/settings/integrations/google-calendar?error=${errorParam}`, baseUrl)
+        new URL(`/account/integrations/google-calendar?error=${errorParam}`, baseUrl)
       );
     }
 
@@ -58,7 +58,7 @@ export async function GET(req: Request) {
     if (!code || !state) {
       loggers.auth.warn('Missing code or state in Calendar OAuth callback');
       return NextResponse.redirect(
-        new URL('/settings/integrations/google-calendar?error=invalid_request', baseUrl)
+        new URL('/account/integrations/google-calendar?error=invalid_request', baseUrl)
       );
     }
 
@@ -80,7 +80,7 @@ export async function GET(req: Request) {
       if (!secureCompare(String(stateWithSignature.sig), expectedSignature)) {
         loggers.auth.warn('Google Calendar OAuth state signature mismatch');
         return NextResponse.redirect(
-          new URL('/settings/integrations/google-calendar?error=invalid_state', baseUrl)
+          new URL('/account/integrations/google-calendar?error=invalid_state', baseUrl)
         );
       }
 
@@ -90,13 +90,13 @@ export async function GET(req: Request) {
       if (Date.now() - stateData.timestamp > STATE_MAX_AGE_MS) {
         loggers.auth.warn('Google Calendar OAuth state expired', { userId: stateData.userId });
         return NextResponse.redirect(
-          new URL('/settings/integrations/google-calendar?error=state_expired', baseUrl)
+          new URL('/account/integrations/google-calendar?error=state_expired', baseUrl)
         );
       }
     } catch {
       loggers.auth.warn('Failed to parse Google Calendar OAuth state');
       return NextResponse.redirect(
-        new URL('/settings/integrations/google-calendar?error=invalid_state', baseUrl)
+        new URL('/account/integrations/google-calendar?error=invalid_state', baseUrl)
       );
     }
 
@@ -120,7 +120,7 @@ export async function GET(req: Request) {
         hasRefreshToken: !!tokens.refresh_token,
       });
       return NextResponse.redirect(
-        new URL('/settings/integrations/google-calendar?error=missing_tokens', baseUrl)
+        new URL('/account/integrations/google-calendar?error=missing_tokens', baseUrl)
       );
     }
 
@@ -135,7 +135,7 @@ export async function GET(req: Request) {
         status: userInfoResponse.status,
       });
       return NextResponse.redirect(
-        new URL('/settings/integrations/google-calendar?error=user_info_failed', baseUrl)
+        new URL('/account/integrations/google-calendar?error=user_info_failed', baseUrl)
       );
     }
 
@@ -147,14 +147,14 @@ export async function GET(req: Request) {
     if (!googleEmail || !googleAccountId) {
       loggers.auth.error('Missing email or ID from Google user info');
       return NextResponse.redirect(
-        new URL('/settings/integrations/google-calendar?error=user_info_incomplete', baseUrl)
+        new URL('/account/integrations/google-calendar?error=user_info_incomplete', baseUrl)
       );
     }
 
     if (!emailVerified) {
       loggers.auth.warn('Google account email is not verified', { googleEmail: maskEmail(googleEmail) });
       return NextResponse.redirect(
-        new URL('/settings/integrations/google-calendar?error=email_not_verified', baseUrl)
+        new URL('/account/integrations/google-calendar?error=email_not_verified', baseUrl)
       );
     }
 
@@ -219,7 +219,7 @@ export async function GET(req: Request) {
   } catch (error) {
     loggers.auth.error('Google Calendar OAuth callback error', error as Error);
     return NextResponse.redirect(
-      new URL('/settings/integrations/google-calendar?error=unexpected', baseUrl)
+      new URL('/account/integrations/google-calendar?error=unexpected', baseUrl)
     );
   }
 }

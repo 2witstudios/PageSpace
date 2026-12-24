@@ -1,0 +1,1 @@
+- **The website's home page shows the real app.** The demo window uses PageSpace's own sizes and Imago's own orb, with less in it and easier to read, and the iPhone beside it is shown whole, next to its App Store link.

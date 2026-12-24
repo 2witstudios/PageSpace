@@ -5,8 +5,10 @@ import { eq, and } from '@pagespace/db/operators'
 import { calendarEvents, eventAttendees } from '@pagespace/db/schema/calendar';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
-import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, isPrincipalDriveOwnerOrAdmin, isScopedMCPAuth, type AuthResult } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, isPrincipalDriveOwnerOrAdmin, getPrincipalDriveIds, isScopedMCPAuth, type AuthResult } from '@/lib/auth';
 import { isUserMemberOfAnyEventDrive, getAllDriveIdsForEvent } from '@pagespace/lib/services/calendar-event-drive-service';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
+import { hideEventLinks } from '@/lib/calendar/hide-event-links';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import { pushEventUpdateToGoogle, pushEventDeleteToGoogle } from '@/lib/integrations/google-calendar/push-service';
 import { parseDatetimeInTimezone } from '@/lib/ai/core/timestamp-utils';
@@ -17,6 +19,7 @@ import {
   upsertCalendarTriggerWorkflowInTx,
   validateCalendarAgentTrigger,
 } from '@/lib/workflows/calendar-trigger-helpers';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { OrgLapsedError, checkCalendarVisibilityMayLoosen, isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
 import { orgLapsedResponse } from '@/lib/orgs/org-lapsed-response';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
@@ -176,7 +179,13 @@ export async function GET(
       return deniedResponse(actorFromAuth(auth), event.driveId, NextResponse.json({ error: 'Access denied' }, { status: 403 }));
     }
 
-    return NextResponse.json(event);
+    const [shownEvent] = await hideEventLinks(
+      [event],
+      viewableByPrincipal(auth),
+      await getPrincipalDriveIds(auth, { includeUnlisted: true }),
+    );
+
+    return NextResponse.json(shownEvent);
   } catch (error) {
     loggers.api.error('Error fetching calendar event:', error as Error);
     return NextResponse.json(
@@ -292,8 +301,8 @@ export async function PATCH(
           agentTrigger: data.agentTrigger,
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Invalid agent trigger';
-        return NextResponse.json({ error: message }, { status: 400 });
+        if (!(err instanceof AgentTriggerInputError)) throw err;
+        return NextResponse.json({ error: err.message }, { status: 400 });
       }
     }
 
@@ -414,7 +423,9 @@ export async function PATCH(
       );
     });
 
-    return NextResponse.json(completeEvent);
+    const [shownEvent] = completeEvent ? await hideEventLinks([completeEvent], viewableByPrincipal(auth)) : [];
+
+    return NextResponse.json(shownEvent);
   } catch (error) {
     if (isOrgLapsedError(error)) return orgLapsedResponse();
     loggers.api.error('Error updating calendar event:', error as Error);

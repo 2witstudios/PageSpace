@@ -99,7 +99,7 @@ describe('agent browser door — real Postgres', () => {
     expect(created).not.toHaveProperty('claimToken');
     createdUserIds.push(created.agentId);
     expect(created.secret).toMatch(/^ps_agent_[a-z0-9]{32}$/);
-    expect(created.redirectUrl).toBe('/dashboard');
+    expect(created.redirectUrl).toBe('/d');
     const signupCookies = cookieHeader(signup);
     expect(signupCookies).not.toBe('');
 

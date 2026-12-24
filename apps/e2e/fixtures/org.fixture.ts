@@ -7,6 +7,7 @@ import { db } from '@pagespace/db/db';
 import { organizations, orgInvitations, orgMembers, type OrgRole } from '@pagespace/db/schema/organizations';
 import type { OrgDriveVisibility } from '@pagespace/db/schema/core';
 import { wallets } from '@pagespace/db/schema/wallets';
+import { hydrated, imagoPath } from './imago.fixture';
 import { NORTHWIND_ORG } from './northwind';
 
 /**
@@ -143,13 +144,41 @@ export function inviteeEmail(local = 'lena'): string {
  */
 export const DESKTOP_VIEWPORT = { width: 1600, height: 1000 };
 
+/** Go to `path` and wait until React has hydrated it, so that the first click is the app's. */
+export async function visit(page: Page, path: string): Promise<void> {
+  await page.goto(path);
+  await hydrated(page);
+}
+
 /**
- * Open the drive picker from the left sidebar's drive switcher (the one list of drives; the
- * header crumb opens the same dialog). Returns the dialog.
+ * Open `driveId` with `agentTitle` chosen in Imago's column, and return the column. Imago's own
+ * agent lives in the person's Home drive and spends from there, so what an org drive pays for is
+ * seen by choosing one of the org drive's agents.
  */
+export async function openDriveAgent(page: Page, driveId: string, agentTitle: string): Promise<Locator> {
+  await visit(page, imagoPath(driveId, 'files'));
+  const column = page.getByRole('complementary', { name: 'Imago', exact: true });
+  const picker = column.getByLabel(/^Choose agent: /);
+  await expect(picker).toBeVisible();
+  if ((await picker.getAttribute('aria-label')) !== `Choose agent: ${agentTitle}`) {
+    await picker.click();
+    await column.getByRole('radiogroup', { name: 'Agent', exact: true }).getByRole('radio', { name: new RegExp(`^${agentTitle}`) }).click();
+  }
+  await expect(column.getByLabel(`Message ${agentTitle}`, { exact: true })).toBeVisible();
+  return column;
+}
+
+/** Type into `column`'s composer and send with Enter, once sending is on (it waits for the payer). */
+export async function sendToDriveAgent(column: Locator, agentTitle: string, text: string): Promise<void> {
+  const input = column.getByLabel(`Message ${agentTitle}`, { exact: true });
+  await input.fill(text);
+  await expect(column.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
+  await input.press('Enter');
+}
+
+/** Open the drive switcher from the open drive's tile and return the dialog. */
 export async function openDrivePicker(page: Page, currentDriveName: string): Promise<Locator> {
-  const trigger = page.locator('aside').getByRole('button', { name: currentDriveName });
-  await trigger.click();
+  await page.getByRole('button', { name: `Switch drive: ${currentDriveName}`, exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByPlaceholder('Search drives…')).toBeVisible();
   return dialog;

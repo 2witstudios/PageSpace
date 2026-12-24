@@ -91,7 +91,7 @@ describe('MagicLinkRedeem', () => {
     mockIsCapacitorApp.mockReturnValue(true);
     fetchSpy.mockResolvedValue(
       okResponse({
-        redirectTo: '/dashboard/d1?auth=success',
+        redirectTo: '/d/d1?auth=success',
         isNewUser: false,
         user,
         sessionToken: 'ps_sess_1',
@@ -100,13 +100,13 @@ describe('MagicLinkRedeem', () => {
       }),
     );
 
-    render(<MagicLinkRedeem token="ps_magic_abc" next="/dashboard/d1" />);
+    render(<MagicLinkRedeem token="ps_magic_abc" next="/d/d1" />);
 
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/dashboard/d1?auth=success'));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/d/d1?auth=success'));
     const { init, body } = sentBody();
     expect(init.method).toBe('POST');
     expect(init.credentials).toBe('include');
-    expect(body).toEqual({ token: 'ps_magic_abc', next: '/dashboard/d1', deviceId: 'dev_iphone' });
+    expect(body).toEqual({ token: 'ps_magic_abc', next: '/d/d1', deviceId: 'dev_iphone' });
     expect(mockStoreSession).toHaveBeenCalledWith({
       sessionToken: 'ps_sess_1',
       csrfToken: 'csrf_1',
@@ -121,11 +121,11 @@ describe('MagicLinkRedeem', () => {
 
   it('in the app, when the server withholds tokens, clears the stale entry and lands on the cookie session', async () => {
     mockIsCapacitorApp.mockReturnValue(true);
-    fetchSpy.mockResolvedValue(okResponse({ redirectTo: '/dashboard?auth=success', isNewUser: false, user: null }));
+    fetchSpy.mockResolvedValue(okResponse({ redirectTo: '/d?auth=success', isNewUser: false, user: null }));
 
     render(<MagicLinkRedeem token="ps_magic_abc" />);
 
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/dashboard?auth=success'));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/d?auth=success'));
     expect(mockStoreSession).not.toHaveBeenCalled();
     expect(mockSetUser).not.toHaveBeenCalled();
     expect(mockClearSession).toHaveBeenCalled();
@@ -133,11 +133,11 @@ describe('MagicLinkRedeem', () => {
 
   it('in a browser, presents no device and never touches the secure store', async () => {
     mockIsCapacitorApp.mockReturnValue(false);
-    fetchSpy.mockResolvedValue(okResponse({ redirectTo: '/dashboard?auth=success', isNewUser: true, user }));
+    fetchSpy.mockResolvedValue(okResponse({ redirectTo: '/d?auth=success', isNewUser: true, user }));
 
     render(<MagicLinkRedeem token="ps_magic_abc" />);
 
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/dashboard?auth=success'));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/d?auth=success'));
     expect(sentBody().body).toEqual({ token: 'ps_magic_abc' });
     expect(mockGetDeviceId).not.toHaveBeenCalled();
     expect(mockStoreSession).not.toHaveBeenCalled();
@@ -175,7 +175,7 @@ describe('MagicLinkRedeem', () => {
     mockStoreSession.mockRejectedValue(new Error('keychain locked'));
     fetchSpy.mockResolvedValue(
       okResponse({
-        redirectTo: '/dashboard?auth=success',
+        redirectTo: '/d?auth=success',
         isNewUser: false,
         user,
         sessionToken: 'ps_sess_1',
@@ -186,7 +186,7 @@ describe('MagicLinkRedeem', () => {
 
     render(<MagicLinkRedeem token="ps_magic_abc" />);
 
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/dashboard?auth=success'));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/d?auth=success'));
     expect(screen.queryByText('Sign-in failed')).not.toBeInTheDocument();
     // The old entry must not survive: the server already revoked this device's
     // sessions and rotated its token, and auth-fetch would prefer that stale
@@ -200,11 +200,11 @@ describe('MagicLinkRedeem', () => {
     // and auth-fetch would prefer it over the cookie we just received.
     mockIsCapacitorApp.mockReturnValue(true);
     mockGetDeviceId.mockRejectedValue(new Error('preferences unavailable'));
-    fetchSpy.mockResolvedValue(okResponse({ redirectTo: '/dashboard?auth=success', isNewUser: false, user: null }));
+    fetchSpy.mockResolvedValue(okResponse({ redirectTo: '/d?auth=success', isNewUser: false, user: null }));
 
     render(<MagicLinkRedeem token="ps_magic_abc" />);
 
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/dashboard?auth=success'));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/d?auth=success'));
     expect(sentBody().body).toEqual({ token: 'ps_magic_abc' });
     expect(mockStoreSession).not.toHaveBeenCalled();
     expect(mockClearSession).toHaveBeenCalled();
@@ -215,7 +215,7 @@ describe('MagicLinkRedeem', () => {
     // it this test passes with the `started` guard deleted — which is exactly
     // the guard that keeps a single-use token from being spent twice.
     mockIsCapacitorApp.mockReturnValue(false);
-    fetchSpy.mockResolvedValue(okResponse({ redirectTo: '/dashboard?auth=success', isNewUser: false, user: null }));
+    fetchSpy.mockResolvedValue(okResponse({ redirectTo: '/d?auth=success', isNewUser: false, user: null }));
 
     render(
       <StrictMode>
@@ -234,7 +234,7 @@ describe('MagicLinkRedeem', () => {
     mockIsCapacitorApp.mockReturnValue(false);
     fetchSpy.mockRejectedValueOnce(new Error('Failed to fetch'));
     fetchSpy.mockResolvedValueOnce(
-      okResponse({ redirectTo: '/dashboard?auth=success', isNewUser: false, user: null }),
+      okResponse({ redirectTo: '/d?auth=success', isNewUser: false, user: null }),
     );
 
     render(<MagicLinkRedeem token="ps_magic_abc" />);
@@ -242,7 +242,7 @@ describe('MagicLinkRedeem', () => {
     const retry = await screen.findByRole('button', { name: /try again/i });
     await userEvent.click(retry);
 
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/dashboard?auth=success'));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/d?auth=success'));
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
@@ -284,7 +284,7 @@ describe('MagicLinkRedeem', () => {
     });
     fetchSpy.mockResolvedValue(
       okResponse({
-        redirectTo: '/dashboard/d1?auth=success',
+        redirectTo: '/d/d1?auth=success',
         isNewUser: false,
         user,
         sessionToken: 'ps_sess_1',
@@ -295,7 +295,7 @@ describe('MagicLinkRedeem', () => {
 
     render(<MagicLinkRedeem token="ps_magic_abc" />);
 
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/dashboard/d1?auth=success'));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/d/d1?auth=success'));
     expect(screen.queryByText('Sign-in failed')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
   });
@@ -306,7 +306,7 @@ describe('MagicLinkRedeem', () => {
 
     render(<MagicLinkRedeem token="ps_magic_abc" />);
 
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/dashboard'));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/d'));
     expect(screen.queryByText('Sign-in failed')).not.toBeInTheDocument();
   });
 });

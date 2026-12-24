@@ -227,7 +227,7 @@ describe('computeLeftOffSignal', () => {
       { userId: USER, viewedAt: NOW, id: 'p-chan', driveId: 'd-team', title: 'Debate', isTrashed: false },
     ]);
     const result = await computeLeftOffSignal(USER, ['p-chan'], NOW);
-    expect(result.action.href).toBe('/dashboard/d-team/p-chan');
+    expect(result.action.href).toBe('/d/d-team/files/p-chan');
   });
 
   it('falls back past a trashed most-recent view (control row)', async () => {

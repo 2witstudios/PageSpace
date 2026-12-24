@@ -99,7 +99,7 @@ const LOCAL_BIND_REFUSAL_STATUS = {
  */
 const NO_SERVER_OPS_MESSAGE =
   'This computer\'s owner has not given it an access level yet, so a session on it could do nothing. '
-  + 'Only the owner can change that, under Drive settings → Environments (/dashboard/{driveId}/settings/environments): choose Files only, Ask me or Full access for the machine.';
+  + 'Only the owner can change that, under Drive settings → Environments (/d/{driveId}/settings/environments): choose Files only, Ask me or Full access for the machine.';
 
 /**
  * The `canPrincipalViewPage` gate every agent-permission check in this route

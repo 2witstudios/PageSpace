@@ -97,6 +97,13 @@ describe('rewriteInterPageLinks', () => {
     );
   });
 
+  it.each(['/d/drive-1/files/page-1', 'https://pagespace.ai/d/drive-1/files/page-1', '/imago/drive-1/files/page-1'])('given a published sibling at %s, should rewrite it too', (href) => {
+    expect(extractInterPageLinks(`<a href="${href}">go</a>`)).toEqual([{ driveId: 'drive-1', pageId: 'page-1' }]);
+    expect(rewriteInterPageLinks(`<a href="${href}">go</a>`, new Map([['page-1', 'about']]), SUB)).toBe(
+      '<a href="https://acme.pagespace.site/about">go</a>',
+    );
+  });
+
   it('given a link to the home page (empty path), should rewrite to the site root', () => {
     const html = '<a href="/dashboard/drive-1/home-page">home</a>';
     const map = new Map([['home-page', '']]);

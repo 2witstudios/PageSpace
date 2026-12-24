@@ -55,7 +55,7 @@ describe('/api/auth/verify-email', () => {
 
       // Assert
       expect(response.status).toBe(303);
-      expect(response.headers.get('Location')).toContain('/dashboard?auth=success');
+      expect(response.headers.get('Location')).toContain('/d?auth=success');
     });
 
     it('verifies token with correct type', async () => {

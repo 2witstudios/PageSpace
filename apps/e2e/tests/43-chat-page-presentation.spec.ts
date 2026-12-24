@@ -8,6 +8,7 @@ import { conversations } from '@pagespace/db/schema/conversations';
 import { factories } from '@pagespace/db/test/factories';
 import { DEFAULT_AI_MODEL, DEFAULT_AI_PROVIDER } from '@pagespace/lib/ai/model-defaults';
 import { authedContext, gotoChatPage, sendChatMessage } from '../fixtures/chat.fixture';
+import { CLASSIC_ORIGIN } from '../support/origins';
 import { deleteUsers, freshBrowser, hydrated, imagoPath, imagoUser, signIn } from '../fixtures/imago.fixture';
 import { browserGet } from '../fixtures/browser-api.fixture';
 import { createAgentPage, createGlobalConversation, seedChatConversation, seedUser } from '../support/db';
@@ -31,15 +32,15 @@ async function destination(userId: string) {
   return { driveId: drive.id, pageId: page.id };
 }
 
-test('Classic chat shows an authorized cross-drive preview to both viewers and opens the tab for the sender once', async ({ browser, baseURL, request }) => {
+test('Classic chat shows an authorized cross-drive preview to both viewers and opens the tab for the sender once', async ({ browser, request }) => {
   await resetMock(request);
   const user = await seedUser();
   const target = await destination(user.userId);
   const agentId = await createAgentPage(user.driveId, user.userId);
   await db.update(pages).set({ userScopedAccess: true }).where(eq(pages.id, agentId));
   await seedChatConversation(agentId, user.userId);
-  const sender = await authedContext(browser, user.sessionToken, baseURL!);
-  const observer = await authedContext(browser, user.sessionToken, baseURL!);
+  const sender = await authedContext(browser, user.sessionToken, CLASSIC_ORIGIN);
+  const observer = await authedContext(browser, user.sessionToken, CLASSIC_ORIGIN);
   try {
     const page = await sender.newPage();
     const other = await observer.newPage();
@@ -47,7 +48,8 @@ test('Classic chat shows an authorized cross-drive preview to both viewers and o
     await gotoChatPage(other, user.driveId, agentId);
     const messages = page.getByTestId('session-chat');
     const excerpt = (tab: typeof page) => tab.getByTestId('session-chat').getByText('A visible page excerpt.');
-    const dest = `/dashboard/${target.driveId}/${target.pageId}`;
+    // Classic's chat hands out the page's one address, which Imago answers.
+    const dest = imagoPath(target.driveId, `files/${target.pageId}`);
     const openCount = (tab: typeof page) => tab.evaluate((path) => {
       const state = JSON.parse(localStorage.getItem('tabs-storage') ?? '{}');
       return (state.state?.tabs ?? []).filter((entry: { path: string }) => entry.path === path).length;
@@ -136,7 +138,7 @@ test('Imago keeps an All drives tab across phone, reload and browser history', a
   }
 });
 
-test('a shared transcript and the preview API reflect a second viewer’s grant and revocation', async ({ browser, baseURL, request }) => {
+test('a shared transcript and the preview API reflect a second viewer’s grant and revocation', async ({ browser, request }) => {
   await resetMock(request);
   const owner = await seedUser();
   const viewer = await seedUser();
@@ -146,8 +148,8 @@ test('a shared transcript and the preview API reflect a second viewer’s grant 
   const conversationId = await seedChatConversation(agentId, owner.userId);
   await db.update(conversations).set({ isShared: true }).where(eq(conversations.id, conversationId));
   await factories.createDriveMember(owner.driveId, viewer.userId, { role: 'MEMBER' });
-  const context = await authedContext(browser, viewer.sessionToken, baseURL!);
-  const sender = await authedContext(browser, owner.sessionToken, baseURL!);
+  const context = await authedContext(browser, viewer.sessionToken, CLASSIC_ORIGIN);
+  const sender = await authedContext(browser, owner.sessionToken, CLASSIC_ORIGIN);
   try {
     const origin = await sender.newPage();
     await gotoChatPage(origin, owner.driveId, agentId);
@@ -234,11 +236,11 @@ async function expectPlacedDocument(page: Page, grid: Locator, workspaceId: stri
   await expect(documentPane.locator('[contenteditable="true"]').getByText('A visible page excerpt.', { exact: true })).toBeVisible();
 }
 
-test('Classic’s main assistant, phone sidebar and assistant grid use their own presentation capabilities', async ({ browser, baseURL, request }) => {
+test('Classic’s main assistant, phone sidebar and assistant grid use their own presentation capabilities', async ({ browser, request }) => {
   await resetMock(request);
   const user = await seedUser({ provider: DEFAULT_AI_PROVIDER, model: DEFAULT_AI_MODEL });
   const target = await destination(user.userId);
-  const context = await authedContext(browser, user.sessionToken, baseURL!);
+  const context = await authedContext(browser, user.sessionToken, CLASSIC_ORIGIN);
   try {
     const page = await context.newPage();
     await page.setViewportSize({ width: 1450, height: 900 });
@@ -259,9 +261,10 @@ test('Classic’s main assistant, phone sidebar and assistant grid use their own
     await nextTool(request, 'open_page_in_tab', target.pageId, 'Open these notes from the sidebar');
     expect((await sendTurn(page, sidebar, sidebar.getByTestId('chat-textarea'), 'Open these notes from the sidebar')).body).toMatchObject({ presentation: {} });
     const link = sidebar.getByRole('link', { name: 'Open Presentation notes', exact: true });
-    await expect(link).toHaveAttribute('href', `/dashboard/${target.driveId}/${target.pageId}`, { timeout: TURN });
+    const opens = imagoPath(target.driveId, `files/${target.pageId}`);
+    await expect(link).toHaveAttribute('href', opens, { timeout: TURN });
     await link.click();
-    await expect(page).toHaveURL(new RegExp(`/dashboard/${target.driveId}/${target.pageId}$`));
+    await expect(page).toHaveURL(new RegExp(`${opens}$`));
 
     await page.setViewportSize({ width: 1450, height: 900 });
     const workspaceId = await bindConversation(page, user.driveId, conversationId, { envId: null });
@@ -325,7 +328,7 @@ for (const shell of ['Classic', 'Imago'] as const) {
     const imago = classic ? null : await imagoUser('Grid presentation', { currentAiProvider: DEFAULT_AI_PROVIDER, currentAiModel: DEFAULT_AI_MODEL });
     const userId = classic?.userId ?? imago!.id;
     const driveId = classic?.driveId ?? imago!.homeDriveId;
-    const context = classic ? await authedContext(browser, classic.sessionToken, baseURL!) : null;
+    const context = classic ? await authedContext(browser, classic.sessionToken, CLASSIC_ORIGIN) : null;
     const browserPage = context ? { context, page: await context.newPage() } : await freshBrowser(browser, baseURL!);
     const { page } = browserPage;
     try {

@@ -14,6 +14,7 @@
  *
  * PURE: no IO, no clock (the caller passes `now`, read in UTC like every wallet period).
  */
+import type { DeniedReason } from './automation-run-record';
 import { formatCreditCount } from './money-model';
 import type { CapWindow, RefusalReason, SkipReason, SpendSourceKind } from './wallet-core';
 
@@ -151,36 +152,49 @@ export function refusedCapWindow(cap: { dailyRemainingCents: number | null; mont
 // ---------------------------------------------------------------------------
 
 export interface SkipCopyInput {
-  /** The skip (or refusal) reason a run recorded. */
+  /** The skip, refusal or denial reason a run recorded (runRefusedReason). */
   reason: string;
   walletLabel: string | null;
   /** The person the automation runs as: its creator (D-OW-34). */
   creatorName: string | null;
+  /** A person pressed Run: the gate judged them, not the creator, and the run doesn't record who, so nobody is named. */
+  pressedByHand?: boolean;
   orgName: string | null;
 }
 
 const wallet = (input: SkipCopyInput): string => input.walletLabel ?? 'the drive wallet';
-const creator = (input: SkipCopyInput): string => input.creatorName ?? 'its creator';
+const runner = (input: SkipCopyInput): string => input.pressedByHand ? 'whoever pressed Run' : input.creatorName ?? 'its creator';
 
 const SKIP_COPY: Record<SkipReason, (input: SkipCopyInput) => string> = {
   drive_wallet_empty: (i) => `${wallet(i)} was empty.`,
   drive_wallet_paused: (i) => `${wallet(i)} is paused.`,
   no_drive_wallet: () => 'this drive has no wallet to run automations from.',
-  creator_departed: (i) => `${creator(i)} is no longer in ${i.orgName ?? 'this drive'}, so nothing runs as them.`,
-  guest_drive_wallet_off: (i) => `${creator(i)} is a guest and can't spend from ${wallet(i)}.`,
-  source_cap_reached: (i) => `${creator(i)} reached their cap on ${wallet(i)}.`,
+  creator_departed: (i) => `${runner(i)} is no longer in ${i.orgName ?? 'this drive'}, so nothing runs as them.`,
+  guest_drive_wallet_off: (i) => `${runner(i)} is a guest and can't spend from ${wallet(i)}.`,
+  source_cap_reached: (i) => `${runner(i)} reached their cap on ${wallet(i)}.`,
 };
 
-/** A run refused at its creator's leg reads as the creator's (D-OW-34: it spends as them). */
+/** A scheduled run refused at its creator's leg reads as the creator's (D-OW-34: it spends as them). */
 const RUN_REFUSAL_COPY: Record<RefusalReason, (input: SkipCopyInput) => string> = {
   no_source_chosen: () => 'no source could pay for this run.',
   source_empty: (i) => `${wallet(i)} was empty.`,
   source_paused: (i) => `${wallet(i)} is paused.`,
   source_unavailable: (i) => `${wallet(i)} couldn't be used.`,
-  guest_drive_wallet_off: (i) => `${creator(i)} is a guest and can't spend from ${wallet(i)}.`,
-  source_cap_reached: (i) => `${creator(i)} reached their cap on ${wallet(i)}.`,
+  guest_drive_wallet_off: (i) => `${runner(i)} is a guest and can't spend from ${wallet(i)}.`,
+  source_cap_reached: (i) => `${runner(i)} reached their cap on ${wallet(i)}.`,
   chosen_wallet_unavailable: () => 'no source could pay for this run.',
 };
+
+/** Refused without a named source. It may be the pool behind the drive wallet that fell short, and the run doesn't record which, so no wallet is named. */
+const DENIED_COPY: Record<DeniedReason, string> = {
+  out_of_credits: "there weren't enough credits left to pay for it.",
+  requires_funding: "there weren't enough credits left to pay for it.",
+  daily_cap_exceeded: 'the daily AI usage limit was reached.',
+  too_many_in_flight: 'too many AI runs were already in progress.',
+  needs_init: "the credits that pay for it weren't set up yet.",
+};
+
+const isDeniedCopy = (reason: string): reason is DeniedReason => Object.prototype.hasOwnProperty.call(DENIED_COPY, reason);
 
 const isSkipReason = (reason: string): reason is SkipReason => Object.prototype.hasOwnProperty.call(SKIP_COPY, reason);
 
@@ -190,6 +204,8 @@ export function automationSkipCopy(input: SkipCopyInput): string {
     ? SKIP_COPY[input.reason](input)
     : isRefusalReason(input.reason)
       ? RUN_REFUSAL_COPY[input.reason](input)
-      : 'no source could pay for this run.';
+      : isDeniedCopy(input.reason)
+        ? DENIED_COPY[input.reason]
+        : 'no source could pay for this run.';
   return `Skipped: ${why}`;
 }

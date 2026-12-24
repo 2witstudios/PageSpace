@@ -32,6 +32,7 @@ const agentHue = "var(--imw-type-agent)";
 function TreeMock() {
   return (
     <ImagoPagesList
+      drive="Acme"
       rows={[
         { type: "folder", title: "Product Launch", open: true },
         { type: "doc", title: "Requirements", depth: 1 },
@@ -71,13 +72,13 @@ function ChatMock() {
           {
             said: "Draft the launch plan from the spec.",
             calls: [
-              { tool: "Read Page", target: "Requirements" },
-              { tool: "Create Page", target: "Launch Plan" },
+              { tool: "read", target: "Requirements" },
+              { tool: "create", target: "Launch Plan" },
             ],
             reply: "The plan is in Product Launch, next to the spec. I left the launch date open because the spec gives two.",
           },
         ]}
-        placeholder="Ask Product AI anything…"
+        placeholder="Ask Product AI…"
       />
     </div>
   );

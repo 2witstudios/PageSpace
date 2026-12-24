@@ -27,6 +27,7 @@ import { conversationPageId } from '@pagespace/lib/conversations/conversation-pa
 // both history listings import — see that file's header for the drift that
 // motivated it.
 import {
+  recencyAt,
   recencyExpr,
   sortKeyExpr,
   newestFirst,
@@ -139,7 +140,8 @@ function membershipNodeRelation() {
  * the page adjacent to the cursor).
  */
 export async function listAllConversationsPaginated(
-  filter: { ownerId: string; driveId?: string },
+  /** `includeAssistant` adds the owner's Global Assistant threads, which belong to no drive, to a drive's listing. */
+  filter: { ownerId: string; driveId?: string; includeAssistant?: boolean },
   options: ListAllConversationsPaginatedInput = {},
 ): Promise<PaginatedPastConversationsResult> {
   const { limit = 20, cursor } = options;
@@ -159,12 +161,13 @@ export async function listAllConversationsPaginated(
 
   if (filter.driveId) {
     const driveId = filter.driveId;
-    // A driveless global-assistant conversation is never shown in drive-scoped
-    // mode — there is no drive for it to belong to.
+    // A driveless global-assistant conversation is shown in drive-scoped mode
+    // only when asked for — there is no drive for it to belong to.
     conditions.push(sql`(
       (${conversations.type} = 'page' AND ${pages.driveId} = ${driveId})
       OR (${isNotNull(membershipNode.rootId)} AND ${agentWorkspaces.driveId} = ${driveId})
       OR (${conversations.type} = 'client' AND ${conversations.contextId} = ${driveId})
+      ${filter.includeAssistant ? sql`OR ${conversations.type} = 'global'` : sql``}
     )`);
   }
 
@@ -218,7 +221,7 @@ export async function listAllConversationsPaginated(
       type: row.type,
       agentPageId: conversationPageId(row),
       pageTitle: row.pageTitle,
-      lastMessageAt: row.lastMessageAt,
+      lastMessageAt: recencyAt(row.lastMessageAt),
       createdAt: row.createdAt,
       workspaceId: row.workspaceId,
       sessionName: row.sessionName,

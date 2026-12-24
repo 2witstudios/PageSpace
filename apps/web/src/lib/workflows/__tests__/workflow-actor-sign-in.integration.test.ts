@@ -20,6 +20,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { channelMessages } from '@pagespace/db/schema/chat';
 import { users } from '@pagespace/db/schema/auth';
 import { workflows, type WorkflowStep } from '@pagespace/db/schema/workflows';
+import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { pageWebhooks } from '@pagespace/db/schema/page-webhooks';
 import { webhookTriggers } from '@pagespace/db/schema/webhook-triggers';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
@@ -108,7 +109,10 @@ describe('SEC-2 (partial) a manual workflow Run acts as the caller\'s credential
     const weak = await pressRun(workflow.id, await session(person.id, { authenticatedAtMs: Date.now(), assurance: 'single_factor' }));
     expect(weak.status).toBe(200);
     expect(weak.body.success).toBe(false);
-    expect(weak.body.error).toContain('Insufficient permissions');
+    // The person who pressed Run is told which step failed; why is kept on the run's row.
+    expect(weak.body.error).toBe("Step 1 of this workflow didn't finish.");
+    const [run] = await db.select({ error: workflowRuns.error }).from(workflowRuns).where(eq(workflowRuns.workflowId, workflow.id));
+    expect(run.error).toContain('Insufficient permissions');
     expect(await contentOf(orgPage.id)).not.toContain(MARK);
 
     const strong = await pressRun(workflow.id, await session(person.id, { authenticatedAtMs: Date.now(), assurance: 'user_verified_passkey' }));

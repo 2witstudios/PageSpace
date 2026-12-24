@@ -40,7 +40,7 @@ export interface PageEventPayload {
   pageId: string;
   parentId?: string | null;
   operation: PageOperation;
-  title?: string;
+  title?: string; // Not sent: broadcastPageEvent drops it
   type?: string;
   isPrivate?: boolean;
   socketId?: string; // Socket ID of the user who triggered this event (to prevent self-refetch)
@@ -169,11 +169,14 @@ export async function broadcastPageEvent(payload: PageEventPayload): Promise<voi
     return;
   }
 
+  // The drive's room can hold people who cannot open the page, and clients refetch what they show
+  const { title: _title, ...untitled } = payload;
+
   try {
     const requestBody = JSON.stringify({
       channelId: `drive:${payload.driveId}`,
       event: `page:${payload.operation}`,
-      payload,
+      payload: untitled,
     });
 
     await fetch(`${realtimeUrl}/api/broadcast`, {

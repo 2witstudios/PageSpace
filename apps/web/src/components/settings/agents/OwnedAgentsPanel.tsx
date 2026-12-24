@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
 import { toast } from 'sonner';
 import { Bot, Copy } from 'lucide-react';
@@ -105,7 +104,6 @@ type Revealed = { title: string; label: string; value: string; note: string };
  * code an agent gave you to the /claim consent screen.
  */
 export function OwnedAgentsPanel() {
-  const router = useRouter();
   const { data, error, isLoading, mutate } = useSWR(AGENTS_URL, fetcher, { revalidateOnFocus: false });
   const [pending, setPending] = useState<Pending | null>(null);
   const [revealed, setRevealed] = useState<Revealed | null>(null);
@@ -161,7 +159,8 @@ export function OwnedAgentsPanel() {
           onSubmit={(event) => {
             event.preventDefault();
             if (normalizedClaimCode.length === 0) return;
-            router.push(`/claim?user_code=${encodeURIComponent(normalizedClaimCode)}`);
+            // A full page load: /claim is an edge page, outside the app this panel sits in.
+            window.location.assign(`/claim?user_code=${encodeURIComponent(normalizedClaimCode)}`);
           }}
         >
           <div className="flex-1 space-y-1">

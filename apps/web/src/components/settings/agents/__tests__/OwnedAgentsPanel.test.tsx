@@ -14,8 +14,6 @@ const fetchMock = vi.fn();
 vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: (...args: unknown[]) => fetchMock(...args),
 }));
-const pushMock = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: pushMock }) }));
 const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { success: toastSuccess, error: vi.fn() } }));
 
@@ -91,10 +89,13 @@ describe('OwnedAgentsPanel', () => {
   });
 
   it('sends a typed claim code to /claim', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
     wrap(<OwnedAgentsPanel />);
     await userEvent.type(screen.getByLabelText(/agent code/i), 'abcd-efgh');
     await userEvent.click(screen.getByRole('button', { name: /claim an agent/i }));
-    expect(pushMock).toHaveBeenCalledWith('/claim?user_code=ABCD-EFGH');
+    expect(assign).toHaveBeenCalledWith('/claim?user_code=ABCD-EFGH');
+    vi.unstubAllGlobals();
   });
 
   it('shows an empty state when the human owns no agents', async () => {

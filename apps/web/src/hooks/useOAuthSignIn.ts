@@ -4,6 +4,8 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { isDesktopPlatform } from '@/lib/desktop-auth';
+import { landSignedIn } from '@/lib/imago/land-signed-in';
+import { withInviteError } from '@/lib/auth/invite-error';
 import { currentDesktopShell, type DesktopShell } from '@/lib/auth/desktop-shell';
 
 const EXTERNAL_AUTH_TIMEOUT_MS = 5 * 60 * 1000;
@@ -43,6 +45,8 @@ export const buildOAuthSigninBody = ({
 export interface PostNativeAuthRedirectInput {
   isNewUser?: boolean;
   invitedDriveId?: string | null;
+  /** Why the invite could not be used; the landing screen says so. */
+  inviteError?: string;
   returnUrl?: string;
 }
 
@@ -56,12 +60,11 @@ export interface PostNativeAuthRedirectInput {
 export const buildPostNativeAuthRedirect = ({
   isNewUser,
   invitedDriveId,
+  inviteError,
   returnUrl,
 }: PostNativeAuthRedirectInput): string => {
-  if (invitedDriveId) return `/dashboard/${invitedDriveId}?invited=1`;
-  if (returnUrl) return returnUrl;
-  if (isNewUser) return '/dashboard?welcome=true';
-  return '/dashboard';
+  if (invitedDriveId) return `/d/${invitedDriveId}?invited=1`;
+  return withInviteError(returnUrl || (isNewUser ? '/d?welcome=true' : '/d'), inviteError);
 };
 
 interface UseOAuthSignInOptions {
@@ -106,6 +109,7 @@ export function useOAuthSignIn({ onStart, onError, inviteToken, returnUrl }: Use
   const handleNativeSuccess = async (result: {
     isNewUser?: boolean;
     invitedDriveId?: string | null;
+    inviteError?: string;
     returnUrl?: string;
     user?: { id: string; name: string | null; email: string | null; image?: string | null };
   }) => {
@@ -114,11 +118,12 @@ export function useOAuthSignIn({ onStart, onError, inviteToken, returnUrl }: Use
     if (result.user) {
       useAuthStore.getState().setUser(result.user);
     }
-    router.replace(buildPostNativeAuthRedirect({
+    landSignedIn(buildPostNativeAuthRedirect({
       isNewUser: result.isNewUser,
       invitedDriveId: result.invitedDriveId,
+      inviteError: result.inviteError,
       returnUrl: result.returnUrl,
-    }));
+    }), { router });
   };
 
   const getDeviceInfo = async () => {

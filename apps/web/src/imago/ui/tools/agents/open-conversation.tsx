@@ -1,0 +1,81 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useSWRConfig } from 'swr';
+import { claimPastConversation } from '@/imago/retained/components/agents/claim-past-conversation';
+import { openWithoutSession } from '@/imago/retained/components/agents/open-without-session';
+import { isAgentWorkspacesKey } from '@/components/agents/panes/workspace-conversations';
+import { imagoHref } from '@/imago/retained-adapters/navigation';
+import type { ConversationAgent } from '@/imago/lib/own-conversation';
+import { useRouter } from '@/imago/routing/navigation';
+import { renderButton } from '../../components/button/button.render';
+import { withAllDrives } from '../../frame/drives/section-scope';
+import { renderEmptyState, renderLoadingState } from '../../frame/edge-state/edge-state.render';
+
+/**
+ * Opens one of the viewer's conversations in the Console: in the session it already has, or in
+ * a new one. Home's Console with All drives, since a session can live in any drive or in none.
+ * With no session to be had it opens as the Console's own list would open it then.
+ */
+export function OpenConversation({ homeDriveId, conversationId, agent, otherwise }: {
+  readonly homeDriveId: string;
+  readonly conversationId: string;
+  readonly agent: ConversationAgent | null;
+  /** Where to go when the conversation is no longer there. */
+  readonly otherwise: string;
+}): ReactNode {
+  const router = useRouter();
+  const { mutate } = useSWRConfig();
+  const [defaultDown, setDefaultDown] = useState(false);
+  // A claim can take seconds. A viewer who has gone elsewhere meanwhile stays there.
+  const mounted = useRef(false);
+
+  const open = useCallback(async (useHomeForSession = false) => {
+    setDefaultDown(false);
+    const outcome = await claimPastConversation({ conversationId, useHomeForSession });
+    // Opened from inside Imago, the sessions list is cached without this one.
+    if (outcome.kind === 'opened') void mutate(isAgentWorkspacesKey);
+    if (!mounted.current) return;
+    switch (outcome.kind) {
+      case 'opened': {
+        const query = new URLSearchParams({ workspace: outcome.sessionId, c: conversationId });
+        if (agent !== null) query.set('agent', agent.pageId);
+        return router.replace(withAllDrives(`/${encodeURIComponent(homeDriveId)}/agents?${query}`, true));
+      }
+      case 'gone':
+        return router.replace(otherwise);
+      case 'default-unavailable':
+        return setDefaultDown(true);
+      case 'refused': {
+        const href = openWithoutSession(
+          agent === null ? { kind: 'global', conversationId, driveId: null } : { kind: 'page', conversationId, ...agent },
+          outcome.refusal,
+        );
+        return router.replace(href === null ? otherwise : imagoHref(href));
+      }
+    }
+  }, [agent, conversationId, homeDriveId, mutate, otherwise, router]);
+
+  // Once per visit: a second claim would race the first for the same conversation.
+  const asked = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    if (!asked.current) {
+      asked.current = true;
+      void open();
+    }
+    return () => { mounted.current = false; };
+  }, [open]);
+
+  if (!defaultDown) return renderLoadingState('Opening conversation…');
+  return renderEmptyState({
+    title: 'Your default environment is unavailable',
+    detail: 'Try again, or open the conversation in Home.',
+    action: (
+      <div className="flex flex-wrap justify-center gap-2">
+        {renderButton({ onClick: () => void open(), children: 'Try again' })}
+        {renderButton({ variant: 'secondary', onClick: () => void open(true), children: 'Use Home for this session' })}
+      </div>
+    ),
+  });
+}

@@ -1,4 +1,4 @@
-const DEFAULT_RETURN_PATH = '/settings/integrations/google-calendar';
+const DEFAULT_RETURN_PATH = '/account/integrations/google-calendar';
 
 /**
  * Normalize and validate a user-provided return path.

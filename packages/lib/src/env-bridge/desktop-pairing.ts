@@ -29,10 +29,20 @@ export const desktopPairingBrowserHandoff = z.object({
   userCode: desktopPairingUserCode, url: z.string().url(), opened: z.boolean(),
 });
 export type DesktopPairingBrowserHandoff = z.infer<typeof desktopPairingBrowserHandoff>;
+/** The pairing page's address, per surface. */
 export const desktopPairingSurfaces = {
   classic: '/settings/local-envs/connect',
-  imago: '/imago/account/local-envs/connect',
+  imago: '/account/local-envs/connect',
 } as const;
+/**
+ * What the desktop app opens for it. The app updates itself while a self-hosted server may not,
+ * so it uses the addresses servers from before the move to the root answer too; later ones
+ * redirect them.
+ */
+export const desktopPairingLinks = {
+  classic: '/settings/local-envs/connect',
+  imago: '/imago/account/local-envs/connect',
+} as const satisfies Record<keyof typeof desktopPairingSurfaces, string>;
 export type DesktopPairingSurface = keyof typeof desktopPairingSurfaces;
 
 /**

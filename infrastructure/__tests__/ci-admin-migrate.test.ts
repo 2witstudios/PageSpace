@@ -131,19 +131,6 @@ describe('migration evidence and diagnostics guards', () => {
   });
 });
 
-describe('Imago release deployment', () => {
-  it('deploys the built Imago release after web and before marketing without changing runtime flags', () => {
-    const steps = loadWorkflow().jobs['deploy-fly'].steps ?? [];
-    const imagoIndex = steps.findIndex(step => step.name === 'Deploy imago');
-    expect(imagoIndex).toBeGreaterThan(steps.findIndex(step => step.name === 'Deploy web'));
-    expect(imagoIndex).toBeLessThan(steps.findIndex(step => step.name === 'Deploy marketing'));
-    const run = steps[imagoIndex]?.run ?? '';
-    expect(run).toContain('pagespace-imago:$RELEASE_IMAGE_TAG');
-    expect(run).toContain('flyctl deploy --app pagespace-imago --image "registry.fly.io/pagespace-imago:$RELEASE_IMAGE_TAG" --yes');
-    expect(run).not.toContain('IMAGO_ENABLED');
-  });
-});
-
 describe('migration polling behavior', () => {
   // Runs the real scripts/deploy/run-fly-migration.sh end-to-end (the script both
   // staging and prod migrations use), with docker/flyctl/curl/sleep/timeout stubbed

@@ -28,7 +28,7 @@ interface PageInfoResponse {
 
 interface AgentConfigResponse {
   systemPrompt?: string;
-  enabledTools?: string[];
+  enabledTools?: string[] | null;
   aiProvider?: string;
   aiModel?: string;
 }
@@ -82,7 +82,7 @@ export function useResolvedAgent(agentId: string | null | undefined): UseResolve
       systemPrompt: config?.systemPrompt,
       aiProvider: config?.aiProvider,
       aiModel: config?.aiModel,
-      enabledTools: config?.enabledTools,
+      enabledTools: config?.enabledTools ?? undefined,
     };
   }, [agentId, pageInfo, config, drives]);
 

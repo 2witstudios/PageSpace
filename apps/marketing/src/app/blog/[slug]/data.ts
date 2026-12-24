@@ -47,9 +47,9 @@ Your drives, pages, permissions, channels, DMs, tasks and agents are exactly whe
 
 If you are looking for something specific, [Where did X go?](/docs/where-did-it-go) maps every place in the old interface to its new home: the dashboard, the sidebars, drive settings, account settings, and the rest.
 
-## If you miss the old one
+## If something is missing
 
-For a while the old interface stays one click away: click your avatar, then **Classic PageSpace**. It will go away once the new one covers everything people still reach for it to do, so if you find yourself going back, [tell us what for](/contact). That is the list we are working from.
+The old interface is gone, so there is one PageSpace to learn and one to keep getting better. If you used to do something there and can't find it here, [tell us what](/contact).
     `,
     author: "Jono",
     date: "2026-12-21",

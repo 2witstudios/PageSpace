@@ -2,9 +2,8 @@
  * The origin allowlist realtime enforces, tested on the real module that
  * index.ts wires into Socket.IO's CORS check and its connection middleware.
  *
- * Imago (apps/imago) runs on its own dev origin, http://localhost:3006, so
- * realtime only accepts it once ADDITIONAL_ALLOWED_ORIGINS lists it
- * (apps/realtime/.env.example). The last block proves that end to end: a real
+ * A browser app on an origin other than web's is accepted only once
+ * ADDITIONAL_ALLOWED_ORIGINS lists it (apps/realtime/.env.example). The last block proves that end to end: a real
  * Socket.IO server on a real port, handshaken over HTTP long-polling with the
  * browser's Origin header.
  */
@@ -28,7 +27,7 @@ import {
   validateAndLogWebSocketOrigin,
 } from '../origin-allowlist';
 
-const IMAGO_DEV_ORIGIN = 'http://localhost:3006';
+const SECOND_ORIGIN = 'http://localhost:3005';
 const WEB_DEV_ORIGIN = 'http://localhost:3000';
 const ENV_KEYS = ['CORS_ORIGIN', 'WEB_APP_URL', 'ADDITIONAL_ALLOWED_ORIGINS', 'NODE_ENV'] as const;
 
@@ -60,7 +59,7 @@ const askCors = (origin: string | undefined): { error: Error | null; allow: bool
 
 describe('normalizeOrigin', () => {
   it('given a URL with a path, should return scheme, host and port only', () => {
-    expect(normalizeOrigin('http://localhost:3006/imago/x')).toBe(IMAGO_DEV_ORIGIN);
+    expect(normalizeOrigin('http://localhost:3005/some/path')).toBe(SECOND_ORIGIN);
   });
 
   it('given something that is not a URL, should return an empty string', () => {
@@ -74,10 +73,10 @@ describe('getAllowedOrigins', () => {
     expect(getAllowedOrigins()).toEqual([WEB_DEV_ORIGIN]);
   });
 
-  it('given the imago dev origin in ADDITIONAL_ALLOWED_ORIGINS, should allow it beside the web origin', () => {
+  it('given a second origin in ADDITIONAL_ALLOWED_ORIGINS, should allow it beside the web origin', () => {
     process.env.CORS_ORIGIN = WEB_DEV_ORIGIN;
-    process.env.ADDITIONAL_ALLOWED_ORIGINS = ` ${IMAGO_DEV_ORIGIN} , https://admin.example.com,not a url`;
-    expect(getAllowedOrigins()).toEqual([WEB_DEV_ORIGIN, IMAGO_DEV_ORIGIN, 'https://admin.example.com']);
+    process.env.ADDITIONAL_ALLOWED_ORIGINS = ` ${SECOND_ORIGIN} , https://admin.example.com,not a url`;
+    expect(getAllowedOrigins()).toEqual([WEB_DEV_ORIGIN, SECOND_ORIGIN, 'https://admin.example.com']);
   });
 
   it('given WEB_APP_URL and no CORS_ORIGIN, should use WEB_APP_URL', () => {
@@ -106,28 +105,28 @@ describe('getAllowedOrigins', () => {
 
 describe('isOriginAllowed', () => {
   it('given an exact origin match, should allow it', () => {
-    expect(isOriginAllowed(IMAGO_DEV_ORIGIN, [WEB_DEV_ORIGIN, IMAGO_DEV_ORIGIN])).toBe(true);
+    expect(isOriginAllowed(SECOND_ORIGIN, [WEB_DEV_ORIGIN, SECOND_ORIGIN])).toBe(true);
   });
 
   it('given another port on the same host, should refuse it', () => {
-    expect(isOriginAllowed('http://localhost:3007', [WEB_DEV_ORIGIN, IMAGO_DEV_ORIGIN])).toBe(false);
+    expect(isOriginAllowed('http://localhost:3007', [WEB_DEV_ORIGIN, SECOND_ORIGIN])).toBe(false);
   });
 
   it('given a malformed origin, should refuse it', () => {
-    expect(isOriginAllowed('garbage', [IMAGO_DEV_ORIGIN])).toBe(false);
+    expect(isOriginAllowed('garbage', [SECOND_ORIGIN])).toBe(false);
   });
 });
 
 describe('corsOrigin', () => {
-  it('given the imago dev origin listed in ADDITIONAL_ALLOWED_ORIGINS, should allow it', () => {
+  it('given a second origin listed in ADDITIONAL_ALLOWED_ORIGINS, should allow it', () => {
     process.env.CORS_ORIGIN = WEB_DEV_ORIGIN;
-    process.env.ADDITIONAL_ALLOWED_ORIGINS = IMAGO_DEV_ORIGIN;
-    expect(askCors(IMAGO_DEV_ORIGIN)).toEqual({ error: null, allow: true });
+    process.env.ADDITIONAL_ALLOWED_ORIGINS = SECOND_ORIGIN;
+    expect(askCors(SECOND_ORIGIN)).toEqual({ error: null, allow: true });
   });
 
-  it('given the imago dev origin not listed, should reject it', () => {
+  it('given a second origin not listed, should reject it', () => {
     process.env.CORS_ORIGIN = WEB_DEV_ORIGIN;
-    const { error, allow } = askCors(IMAGO_DEV_ORIGIN);
+    const { error, allow } = askCors(SECOND_ORIGIN);
     expect(error?.message).toBe('Origin not allowed');
     expect(allow).toBeUndefined();
   });
@@ -143,15 +142,15 @@ describe('corsOrigin', () => {
 });
 
 describe('validateAndLogWebSocketOrigin', () => {
-  it('given the imago dev origin listed in ADDITIONAL_ALLOWED_ORIGINS, should accept the connection', () => {
+  it('given a second origin listed in ADDITIONAL_ALLOWED_ORIGINS, should accept the connection', () => {
     process.env.CORS_ORIGIN = WEB_DEV_ORIGIN;
-    process.env.ADDITIONAL_ALLOWED_ORIGINS = IMAGO_DEV_ORIGIN;
-    expect(validateAndLogWebSocketOrigin(IMAGO_DEV_ORIGIN, meta)).toBe(true);
+    process.env.ADDITIONAL_ALLOWED_ORIGINS = SECOND_ORIGIN;
+    expect(validateAndLogWebSocketOrigin(SECOND_ORIGIN, meta)).toBe(true);
   });
 
-  it('given the imago dev origin not listed, should reject the connection', () => {
+  it('given a second origin not listed, should reject the connection', () => {
     process.env.CORS_ORIGIN = WEB_DEV_ORIGIN;
-    expect(validateAndLogWebSocketOrigin(IMAGO_DEV_ORIGIN, meta)).toBe(false);
+    expect(validateAndLogWebSocketOrigin(SECOND_ORIGIN, meta)).toBe(false);
   });
 
   it('given no Origin header, should accept the connection', () => {
@@ -161,12 +160,12 @@ describe('validateAndLogWebSocketOrigin', () => {
 
   it('given nothing configured outside production, should accept the connection', () => {
     process.env.NODE_ENV = 'development';
-    expect(validateAndLogWebSocketOrigin(IMAGO_DEV_ORIGIN, meta)).toBe(true);
+    expect(validateAndLogWebSocketOrigin(SECOND_ORIGIN, meta)).toBe(true);
   });
 
   it('given nothing configured in production, should reject the connection', () => {
     process.env.NODE_ENV = 'production';
-    expect(validateAndLogWebSocketOrigin(IMAGO_DEV_ORIGIN, meta)).toBe(false);
+    expect(validateAndLogWebSocketOrigin(SECOND_ORIGIN, meta)).toBe(false);
   });
 });
 
@@ -215,17 +214,17 @@ describe('a real Socket.IO server with the realtime origin checks', () => {
     return { status: open.status, allowOrigin, connectReply: await reply.text() };
   };
 
-  it('given ADDITIONAL_ALLOWED_ORIGINS with the imago dev origin, should complete the handshake from it', async () => {
-    process.env.ADDITIONAL_ALLOWED_ORIGINS = IMAGO_DEV_ORIGIN;
-    const { status, allowOrigin, connectReply } = await handshake(IMAGO_DEV_ORIGIN);
+  it('given ADDITIONAL_ALLOWED_ORIGINS with a second origin, should complete the handshake from it', async () => {
+    process.env.ADDITIONAL_ALLOWED_ORIGINS = SECOND_ORIGIN;
+    const { status, allowOrigin, connectReply } = await handshake(SECOND_ORIGIN);
     expect(status).toBe(200);
-    expect(allowOrigin).toBe(IMAGO_DEV_ORIGIN);
+    expect(allowOrigin).toBe(SECOND_ORIGIN);
     expect(connectReply).toMatch(/^40\{"sid":"[^"]+"\}$/);
   });
 
-  it('given ADDITIONAL_ALLOWED_ORIGINS without it, should refuse the imago dev origin at the handshake', async () => {
+  it('given ADDITIONAL_ALLOWED_ORIGINS without it, should refuse a second origin at the handshake', async () => {
     process.env.ADDITIONAL_ALLOWED_ORIGINS = 'https://admin.example.com';
-    const { status, allowOrigin, connectReply } = await handshake(IMAGO_DEV_ORIGIN);
+    const { status, allowOrigin, connectReply } = await handshake(SECOND_ORIGIN);
     expect(status).toBe(400);
     expect(allowOrigin).toBeNull();
     expect(connectReply).toBeNull();
@@ -236,7 +235,7 @@ describe('a real Socket.IO server with the realtime origin checks', () => {
     // middleware then fails closed.
     delete process.env.CORS_ORIGIN;
     process.env.NODE_ENV = 'production';
-    const { status, connectReply } = await handshake(IMAGO_DEV_ORIGIN);
+    const { status, connectReply } = await handshake(SECOND_ORIGIN);
     expect(status).toBe(200);
     expect(connectReply).toBe('44{"message":"Origin not allowed"}');
   });

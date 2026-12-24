@@ -6,10 +6,16 @@ Prompt: https://pagespace.ai/dashboard/omziyxp4skckh7ixi2sxzhuk/ovvk8mlw8kex4uz9
 Delivery log: https://pagespace.ai/dashboard/omziyxp4skckh7ixi2sxzhuk/jhc9sinhlno4l9b99re1ijk4
 
 Classic paths below are relative to `apps/web/src`. The retained copy is under
-`apps/imago/src/retained` at the same relative path. The machine-readable closure,
+`apps/web/src/imago/retained` at the same relative path. The machine-readable closure,
 including roots and source commit, is `reuse-source-manifest.json`. The copy script
 preserves maintained adapter edits and inventories imports; it does not mount the
 classic dashboard. Current master remains the PR target.
+
+Copies are being folded back into their originals (IMX-3). A copy that matched its original, and
+whose imports all did too, is gone: Imago imports the original through `@/`. The table below still
+names each feature's classic path, whether or not a copy of it remains. `bun run styles:retained`
+follows Imago's imports and scans every original it reaches, so a folded component keeps its
+classes in the scoped stylesheet.
 
 | Feature | Existing source reused | Native Imago entry / boundary |
 | --- | --- | --- |
@@ -29,10 +35,10 @@ classic dashboard. Current master remains the PR target.
 | Rich chat input, attachments, queue and recovery | `components/agents/chat/SessionChat`, `components/ai/chat/input`, `lib/ai/shared`, streaming stores | Single `ChatPane` content host; shared draft and streaming bridge; original parts/transport |
 | Rich results, questions and approvals | `components/ai/shared/chat/MessageRenderer`, `tool-calls`, `ask-user` | Original result registry and interactive answer/approval handlers inside the single host |
 | Page presentation and cross-drive references | `hooks/usePageNavigation`, `lib/ai/shared/presentation-actions` | Preview cards read under the viewer’s access. App tabs use the target’s drive. Only Console grid turns can place and focus a pane. |
-| Agent page configuration | `components/ai/page-agents/PageAgentSettingsTab` | AI_CHAT object configuration + Chat action; save only after editable permission |
-| Agent sessions/environments/terminals | `components/agents/AgentsSurface` | `/:drive/agents` (on Home, every drive's sessions); source PaneChat becomes a selector for the one shell chat |
+| Agent page configuration | `components/ai/page-agents/PageAgentSettingsTab` | AI_CHAT object configuration + Chat action; save only after editable permission. The Skills section (`AgentSkillsCard`, IMX-3.17) is a new copy, recorded here as an exception to "no new retained copies": it differs from the original only in its icon, since lint bans sparkles in Imago, and folds back with this form in phase 3 |
+| Agent sessions/environments/terminals | `components/agents/AgentsSurface` | `/:drive/agents` (on Home, every drive's sessions); source PaneChat becomes a selector for the one shell chat. **Imago's copy is ahead of the original (IMX-4.6):** `AgentsPastConversationsList` is rewritten for the Console's pane, with `claim-past-conversation` and `open-without-session` split out; `AgentsListHeader` and `EmptyState` are gone. Phase 3's fold-back keeps Imago's version |
 | Account and integrations | `app/settings`, `app/dashboard/connections`, `components/settings` | `/account/*`; original on-prem/billing/native gates preserved; Storage redirects to unified Usage |
-| Drive configuration and roster | `app/dashboard/[driveId]/settings`, `members`, `components/settings/RoleEditor` | `/:drive/settings/*`, `/:drive/members/*` |
+| Drive configuration and roster | `app/dashboard/[driveId]/settings`, `members`, `components/settings/RoleEditor` | `/:drive/settings/*`, `/:drive/members/*`. Join requests (`components/members/DriveJoinRequests`, IMX-3.18) are ahead of the original on purpose: it opens only where Imago is not served (`IMAGO_ENABLED=false`) and stays as it is until phase 4 deletes classic. Keep Imago's copy when phase 3 folds the copies back |
 | Calendar, activity and trash | Original drive/user routes and corresponding components | Native rail overflow, Home's every-drive Calendar and Activity, and `/account/trash` |
 
 ## Maintained adapters
@@ -58,15 +64,15 @@ classic dashboard. Current master remains the PR target.
 ## Approval card parity (LEN-40)
 
 The local-environment approval card (`components/ai/shared/chat/env-approval/EnvApprovalCard.tsx`)
-stays a retained copy, deliberately: it is built on each app's own Button, Badge, auth fetch and
-ask-user context, and sharing it would mean rewriting it against injected I/O. Its wire contract is
+stays a retained copy for now. Both cards use the same Button, Badge and auth fetch; what still
+differs is the ask-user context and the tools module, of which Imago has its own copies. Its wire contract is
 not copied. The tool name, schemas, scopes, output bounds, click response and route messages live
 once in `@pagespace/lib/env-bridge/approval-wire`. Both apps' `lib/ai/tools/env-approval-tools.ts`
 re-export it, and the retained one is a pure re-export, a maintained adapter with no `tool()`
 binding, because Imago runs no model.
 
 `env-approval/retained-parity.test.ts` fails when the retained card differs from classic's in
-anything but what `scripts/port-classic.py` rewrites (the `@/` → `@/retained/` prefix and the
+anything but how a copy imports (`@/imago/retained/` for modules that still have a copy, and the
 `next/navigation`, `next/link` and `next-themes` adapters), or when either `env-approval-tools.ts` declares a
 schema of its own. Change both cards together (or the shared module, for a schema). The two
 `EnvApprovalCard.test.tsx` files are not copies: classic's tests the card, and the retained one
@@ -75,6 +81,14 @@ tests it inside the retained chat session.
 Owner: the Imago epic (IMG). End condition: delete the copy and its guard when Imago replaces
 classic's chat, or when the card moves to a shared, injected-I/O component like
 `@pagespace/lib/env-bridge/access-level-row`.
+
+Drive **Environments** and account **Claimed agents** (IMX-4.5) add retained copies, an exception to
+ADR 0013 §8: they were the only two classic pages with no Imago screen, and classic is no longer
+reachable. The copies left are `components/settings/{EnvironmentsManager,EnvironmentEditor}`,
+`components/settings/agents/OwnedAgentsPanel`,
+`components/agent-auth/{AgentIdentityCard,RotateAgentSecretDialog}` and
+`components/account/AppStoreSubscriptionDeletionNotice`. End condition:
+they fold back into their originals with the rest (IMX-3.4 to 3.9).
 
 ## Static inventory checks
 

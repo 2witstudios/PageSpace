@@ -1,4 +1,4 @@
-const DEFAULT_RETURN_PATH = '/settings/integrations/zoom';
+const DEFAULT_RETURN_PATH = '/account/integrations';
 
 export function normalizeZoomReturnPath(returnUrl?: string | null): string {
   if (!returnUrl || typeof returnUrl !== 'string') {

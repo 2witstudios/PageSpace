@@ -25,7 +25,7 @@ type FetchInput = Parameters<typeof fetch>[0];
 const urlOf = (input: FetchInput) => (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
 
 /** What the person is told, per refusal. None of it names an account id or anything an agent could use. */
-const REFUSAL_COPY: Record<InferenceRefusal['reason'], { readonly status: number; readonly message: string }> = {
+export const BYOK_REFUSALS: Record<InferenceRefusal['reason'], { readonly status: number; readonly message: string }> = {
   no_model_key: { status: 403, message: 'Your OpenRouter key is not available any more (it was removed or revoked). Add it again in Settings → AI.' },
   request_refused: { status: 400, message: 'This request could not be sent with your OpenRouter key.' },
   limits_exceeded: { status: 429, message: 'Your OpenRouter key reached its PageSpace limit for this hour. Try again shortly.' },
@@ -39,8 +39,28 @@ const REFUSAL_COPY: Record<InferenceRefusal['reason'], { readonly status: number
 };
 
 export function byokErrorResponse(reason: InferenceRefusal['reason'] | 'byok_unavailable'): Response {
-  const copy = reason === 'byok_unavailable' ? { status: 503, message: BYOK_UNAVAILABLE_MESSAGE } : REFUSAL_COPY[reason];
+  const copy = reason === 'byok_unavailable' ? { status: 503, message: BYOK_UNAVAILABLE_MESSAGE } : BYOK_REFUSALS[reason];
   return new Response(JSON.stringify({ error: { message: copy.message, code: copy.status, metadata: { byok: reason } } }), { status: copy.status, headers: { 'content-type': 'application/json' } });
+}
+
+const isRefusal = (reason: string): reason is InferenceRefusal['reason'] => Object.prototype.hasOwnProperty.call(BYOK_REFUSALS, reason);
+
+/**
+ * What we answered when the call that decided this error was refused on the person's key; null for any other
+ * error. A retried call keeps every attempt's error, and only the last one is why it failed.
+ */
+export function byokRefusalMessage(error: unknown): string | null {
+  const { lastError, responseBody } = (error ?? {}) as { lastError?: unknown; responseBody?: unknown };
+  if (lastError !== undefined) return byokRefusalMessage(lastError);
+  if (typeof responseBody !== 'string') return null;
+  try {
+    const reason: unknown = JSON.parse(responseBody)?.error?.metadata?.byok;
+    if (reason === 'byok_unavailable') return BYOK_UNAVAILABLE_MESSAGE;
+    return typeof reason === 'string' && isRefusal(reason) ? BYOK_REFUSALS[reason].message : null;
+  } catch {
+    // Not ours: byokErrorResponse always answers JSON.
+    return null;
+  }
 }
 
 async function bodyText(input: FetchInput, init: RequestInit | undefined): Promise<string | null> {

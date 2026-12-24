@@ -116,6 +116,27 @@ describe('resolveSigninNext', () => {
     });
   });
 
+  // Imago reads this same list (IMX-3.30), so its expired sessions come back to these two as well.
+  describe('claim and re-authentication return paths', () => {
+    it.each(['/claim?code=ABCD-1234', '/auth/reauthenticate?token=t1'])('returns the user to %s', (path) => {
+      expect(resolveSigninNext({ paramNext: path, browserPath: null })).toBe(path);
+      expect(buildSigninRoute(path)).toBe(`/auth/signin?next=${encodeURIComponent(path)}`);
+    });
+
+    it.each([
+      ['a longer first segment', '/claimed/x'],
+      ['a longer last segment', '/auth/reauthenticate-now'],
+      ['the rest of /auth', '/auth/signup'],
+      ['climbing out of the prefix', '/claim/../settings/billing'],
+      ['climbing out, encoded', '/auth/reauthenticate/%2e%2e/signin'],
+      ['a backslash host', '/\\evil.example/claim'],
+      ['another origin', 'https://evil.example/claim'],
+    ])('drops %s', (_label, path) => {
+      expect(resolveSigninNext({ paramNext: path, browserPath: null })).toBeUndefined();
+      expect(buildSigninRoute(path)).toBe('/auth/signin');
+    });
+  });
+
   describe('open-redirect safety', () => {
     it.each([
       ['absolute off-origin URL', 'https://evil.example/x'],

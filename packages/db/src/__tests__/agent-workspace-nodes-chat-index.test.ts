@@ -31,6 +31,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { Client } from 'pg';
 
 const WS = 'wsnodeidx';
+const DRIVE = 'drivenodeidx';
 const OWNER = 'usernodeidx';
 
 /** The upsert `writeWorkspaceNodes` issues, verbatim in shape. */
@@ -83,9 +84,13 @@ describe('agent_workspace_nodes chat-target index — moving a conversation betw
       [OWNER],
     );
     await client.query(
-      `INSERT INTO agent_workspaces (id, "ownerId", name, "createdAt", "updatedAt")
-       VALUES ($1, $2, 'node index', now(), now())`,
-      [WS, OWNER],
+      `INSERT INTO drives (id, name, slug, "ownerId", "updatedAt") VALUES ($1, 'Node Index', $1, $2, now())`,
+      [DRIVE, OWNER],
+    );
+    await client.query(
+      `INSERT INTO agent_workspaces (id, "driveId", "ownerId", name, "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, 'node index', now(), now())`,
+      [WS, DRIVE, OWNER],
     );
     await client.query(
       `INSERT INTO agent_workspace_nodes

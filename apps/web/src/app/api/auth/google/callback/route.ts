@@ -32,6 +32,7 @@ import {
 } from '@/lib/auth/native-invite-acceptance';
 import { autoJoinVerifiedDomainAfterSignIn } from '@/lib/orgs/domain-auto-join';
 import { ceremonyAuthentication } from '@pagespace/lib/auth/authentication-evidence';
+import { withInviteError } from '@/lib/auth/invite-error';
 
 const client = new OAuth2Client(
   process.env.GOOGLE_OAUTH_CLIENT_ID,
@@ -83,8 +84,8 @@ export async function GET(req: Request) {
     // Past this point: code present + HMAC-verified state
     const authCode = code;
     let returnUrl = isSafeReturnUrl(verifiedState.returnUrl)
-      ? (verifiedState.returnUrl || '/dashboard')
-      : '/dashboard';
+      ? (verifiedState.returnUrl || '/d')
+      : '/d';
     const platform = verifiedState.platform || 'web';
     const deviceId = verifiedState.deviceId;
     const deviceName = verifiedState.deviceName;
@@ -235,7 +236,7 @@ export async function GET(req: Request) {
       if (provisionedDrive.created) {
         isNewlyProvisioned = true;
         if (!returnUrl.startsWith('/s/')) {
-          returnUrl = `/dashboard/${provisionedDrive.driveId}`;
+          returnUrl = `/d/${provisionedDrive.driveId}`;
         }
       }
     } catch (error) {
@@ -503,14 +504,13 @@ export async function GET(req: Request) {
       // ORG-3: the org hub once joined; the invite page (which says why) when refused.
       returnUrl = oauthInviteResult.orgLandingPath;
     } else if (oauthInviteResult.kind === 'page' && oauthInviteResult.invitedDriveId && oauthInviteResult.invitedPageId) {
-      returnUrl = `/dashboard/${oauthInviteResult.invitedDriveId}/pages/${oauthInviteResult.invitedPageId}?invited=1`;
+      returnUrl = `/d/${oauthInviteResult.invitedDriveId}/files/${oauthInviteResult.invitedPageId}?invited=1`;
     } else if (oauthInviteResult.kind === 'connection') {
-      returnUrl = `/dashboard/connections?connection_requested=1`;
+      returnUrl = `/account/connections?connection_requested=1`;
     } else if (oauthInviteResult.invitedDriveId) {
-      returnUrl = `/dashboard/${oauthInviteResult.invitedDriveId}?invited=1`;
+      returnUrl = `/d/${oauthInviteResult.invitedDriveId}?invited=1`;
     } else if (oauthInviteResult.inviteError) {
-      const sep = returnUrl.includes('?') ? '&' : '?';
-      returnUrl = `${returnUrl}${sep}inviteError=${oauthInviteResult.inviteError}`;
+      returnUrl = withInviteError(returnUrl, oauthInviteResult.inviteError);
     }
 
     const redirectUrl = new URL(returnUrl, baseUrl);

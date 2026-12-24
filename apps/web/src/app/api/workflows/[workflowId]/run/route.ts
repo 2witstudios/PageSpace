@@ -5,6 +5,7 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { db } from '@pagespace/db/db'
 import { eq } from '@pagespace/db/operators'
 import { workflows } from '@pagespace/db/schema/workflows';
+import { OWNER_LEFT_TEXT, runErrorText } from '@/lib/workflows/run-error-text';
 import { executeWorkflow, type WorkflowExecutionInput } from '@/lib/workflows/workflow-executor';
 import { getNextRunDate } from '@/lib/workflows/cron-utils';
 import { creditAdmission } from '@/lib/workflows/workflow-credit-gate';
@@ -48,7 +49,7 @@ export async function POST(
   // [D-OW-36] A workflow whose creator left runs as nobody, a Run included: an Owner or Admin reassigns or deletes it first.
   const owner = automationRunOwner(workflow);
   if (!owner.runs) {
-    return NextResponse.json({ error: owner.error, code: owner.reason }, { status: 409 });
+    return NextResponse.json({ error: OWNER_LEFT_TEXT, code: owner.reason }, { status: 409 });
   }
 
   const executionInput: WorkflowExecutionInput = {
@@ -109,7 +110,7 @@ export async function POST(
     responseText: result.responseText,
     toolCallCount: result.toolCallCount,
     durationMs: result.durationMs,
-    error: result.error,
-    finalizeError: result.finalizeError,
+    error: runErrorText(result.skipped ? 'cancelled' : 'error', result.error) ?? undefined,
+    ...(result.finalizeError ? { finalizeError: 'The result of this run could not be saved.' } : {}),
   });
 }

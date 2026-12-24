@@ -280,6 +280,7 @@ describe('PATCH /api/workflows/[workflowId]', () => {
     expect(response!.status).toBe(409);
     const body = await response!.json();
     expect(body).toMatchObject({ code: 'owner_left' });
+    expect(body.error).toBe('Its creator is no longer here. An Owner or Admin must reassign or delete it before it can run again.');
     // UI-7: a registered org API error code (review #2831 P2-N1).
     expect(isOrgApiErrorCode(body.code)).toBe(true);
     expect(mockUpdate).not.toHaveBeenCalled();

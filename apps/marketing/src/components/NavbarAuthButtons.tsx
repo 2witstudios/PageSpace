@@ -8,7 +8,7 @@ export function NavbarAuthButtons() {
   if (useLoggedIn()) {
     return (
       <Button size="sm" asChild>
-        <a href={`${APP_URL}/dashboard`}>Open app</a>
+        <a href={`${APP_URL}/d`}>Open app</a>
       </Button>
     );
   }

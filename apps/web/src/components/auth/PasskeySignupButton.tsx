@@ -153,17 +153,19 @@ export function PasskeySignupButton({
       persistCsrfToken();
       useAuthStore.getState().setAuthFailedPermanently(false);
 
-      if (await handleDesktopAuthResponse(verifyData, '/dashboard?welcome=true')) {
+      if (await handleDesktopAuthResponse(verifyData, '/d?welcome=true')) {
         toast.success('Account created successfully!');
         return;
       }
 
       toast.success('Account created successfully!');
 
+      // With an invite, the server's address says where it led, or why it failed (as PasskeyLoginButton).
+      const targetUrl = inviteToken ? verifyData.redirectUrl : (nextPath ?? verifyData.redirectUrl);
       if (onSuccess) {
-        onSuccess(nextPath ?? verifyData.redirectUrl);
+        onSuccess(targetUrl);
       } else {
-        window.location.href = nextPath ?? verifyData.redirectUrl;
+        window.location.href = targetUrl;
       }
     } catch (err) {
       if (err instanceof Error) {
@@ -213,7 +215,7 @@ export function PasskeySignupButton({
               className={cn('w-full', authPrimaryClass())}
             >
               <Fingerprint className="mr-2 h-4 w-4" />
-              Create with Passkey
+              {isV3AuthEnabled() ? 'Create with passkey' : 'Create with Passkey'}
             </Button>
           </motion.div>
         ) : (
