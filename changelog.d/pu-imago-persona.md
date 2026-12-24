@@ -1,0 +1,1 @@
+- When you chat with your assistant outside its own page in Home, it now knows itself as Imago instead of "the Global Assistant".

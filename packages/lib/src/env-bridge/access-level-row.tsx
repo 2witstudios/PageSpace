@@ -362,7 +362,7 @@ export function AgentExceptionsControl({ id, agentExceptions: storedExceptions, 
         aria-label="Add an exception for an assistant"
         data-testid={`${id}-exception-add`}
         // "Your assistant" is the global exception: the built-in Imago and the Classic assistant alike (ADR 0007).
-        title="Your assistant means Imago and the Classic assistant. An agent page is one agent of this computer's drive."
+        title="Your assistant means Imago. An agent page is one agent of this computer's drive."
         // Agent pages are loaded the moment the control is focused or pointed at, so its options are there when it opens.
         onFocus={ensureAgents}
         onClick={ensureAgents}
@@ -375,7 +375,7 @@ export function AgentExceptionsControl({ id, agentExceptions: storedExceptions, 
         }}
       >
         <option value="">Add an exception…</option>
-        {!excepted.has('global') ? <option value="global" title="Imago and the Classic assistant">Your assistant</option> : null}
+        {!excepted.has('global') ? <option value="global" title="Imago">Your assistant</option> : null}
         {addable.map((agent) => (
           <option key={agent.id} value={`page:${agent.id}`}>{agent.title}</option>
         ))}

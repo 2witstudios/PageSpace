@@ -471,10 +471,11 @@ const eslintConfig = [
               // dev-preview-env (process.env reads only; no logger, no db) —
               // and imago/imago-routes (Imago's addresses and where the
               // old ones moved; no imports at all),
-              // and security/storage-csp-sources (string functions only).
+              // and security/storage-csp-sources and observability/trim-addresses
+              // (string functions only, no imports).
               // Anything new added here must stay import-free of Node APIs;
               // next.config.ts's edgeNodeOnlyGuard is the build-time backstop.
-              regex: "^@pagespace/lib(?!/api-contract-version$)(?!/services/sandbox/preview/preview-host$)(?!/services/sandbox/preview/dev-preview-env$)(?!/imago/imago-routes$)(?!/security/storage-csp-sources$)(/.*)?$",
+              regex: "^@pagespace/lib(?!/api-contract-version$)(?!/services/sandbox/preview/preview-host$)(?!/services/sandbox/preview/dev-preview-env$)(?!/imago/imago-routes$)(?!/security/storage-csp-sources$)(?!/observability/trim-addresses$)(/.*)?$",
               message:
                 "Edge-runtime middleware graph: @pagespace/lib is Node-only (logger uses os/process.on; many leaves import the db). Use edge-safe leaf modules under apps/web/src, e.g. @/lib/logging/edge-logger.",
             },

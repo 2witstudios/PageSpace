@@ -48,6 +48,8 @@ export interface UseAnswerAskUserOptions {
  */
 
 export interface UseAnswerAskUserResult {
+  /** The conversation these answers belong to: a server-recorded change is looked up in it. */
+  conversationId: string | null;
   /** toolCallIds of pausing-tool parts (ask_user, request_env_approval) currently answerable on THIS surface. */
   answerableToolCallIds: ReadonlySet<string>;
   /** Submit a client result for a pausing tool; `tool` defaults to ask_user (the original caller). */
@@ -154,5 +156,5 @@ export function useAnswerAskUser(options: UseAnswerAskUserOptions): UseAnswerAsk
     ],
   );
 
-  return { answerableToolCallIds, submitAnswers };
+  return { conversationId, answerableToolCallIds, submitAnswers };
 }

@@ -2,7 +2,7 @@ import { SANDBOX_TIMEOUT_MS, SANDBOX_MAX_OUTPUT_BYTES } from './execution-policy
 import { truncateToBytes } from './output-limit';
 import { SANDBOX_ROOT, resolveSandboxPath } from './sandbox-paths';
 import type { SandboxActorContext, SandboxRunDeps, BashToolResult } from './tool-runners';
-import { DENIAL_MESSAGES, openSession, withMachineBilling } from './tool-runners';
+import { DENIAL_MESSAGES, openSession, reportOperationFailure, withMachineBilling } from './tool-runners';
 
 export interface GitSandboxRunDeps extends SandboxRunDeps {
   /** Fetches the user's GitHub OAuth access token from their integration connection. */
@@ -163,10 +163,12 @@ export async function runGitInSandbox({
           timeoutMs: SANDBOX_TIMEOUT_MS,
           maxBytes: SANDBOX_MAX_OUTPUT_BYTES,
         });
-      } catch {
+      } catch (error) {
         const durationMs = deps.now().getTime() - startedAt.getTime();
         await safeAudit(deps, ctx, { cmd: `${cmd} ${args.join(' ')}`, exitCode: null, durationMs });
-        return { success: false, error: 'Command execution failed or timed out.', reason: 'execution_failed' };
+        // The same mapping as bash: git runs on any environment the call names, a person's own
+        // computer included, and that computer's approval challenge must reach the agent.
+        return reportOperationFailure(error, ctx, deps, session);
       }
 
       const durationMs = deps.now().getTime() - startedAt.getTime();

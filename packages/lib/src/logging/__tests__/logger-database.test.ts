@@ -603,3 +603,27 @@ describe('writeError', () => {
     consoleSpy.mockRestore();
   });
 });
+
+describe('addresses in the monitoring tables', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockInsert.mockReturnValue({ values: mockValues });
+    mockValues.mockResolvedValue(undefined);
+  });
+  const inserted = () => mockValues.mock.calls[0][0] as Record<string, unknown>;
+
+  it('should be shortened in request metrics', async () => {
+    await writeApiMetrics({ endpoint: '/api/share/abc123', method: 'GET', statusCode: 500, duration: 1, error: 'GET /s/abc123 failed' });
+    expect(inserted()).toMatchObject({ endpoint: '/api/share/[token]', error: 'GET /s/[token] failed' });
+  });
+
+  it('should be shortened in activity, page views included', async () => {
+    await writeUserActivity({ userId: 'u', action: 'page_view', metadata: { path: '/invite/abc123', label: 'https://example.com/s/abc123?note=abc' } });
+    expect(inserted().metadata).toEqual({ path: '/invite/[token]', label: 'https://example.com/s/[token]' });
+  });
+
+  it('should be shortened in errors', async () => {
+    await writeError({ name: 'Error', message: 'at /s/abc123', stack: 'Error: at /s/abc123', endpoint: '/s/abc123', metadata: { url: '/s/abc123' } });
+    expect(inserted()).toMatchObject({ message: 'at /s/[token]', stack: 'Error: at /s/[token]', endpoint: '/s/[token]', metadata: { url: '/s/[token]' } });
+  });
+});

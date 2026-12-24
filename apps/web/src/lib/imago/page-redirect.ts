@@ -15,8 +15,6 @@ export type PageRequest = {
    * address may only move once they are signed in.
    */
   readonly signsInHere: boolean;
-  /** Classic's own pages are served (servesClassicPages: only the end-to-end tests, until IMX-4.3). */
-  readonly servesClassic: boolean;
 };
 
 export type PageRedirect = {
@@ -26,21 +24,12 @@ export type PageRedirect = {
   readonly permanent: boolean;
 };
 
-const CLASSIC_PAGES = /^\/(?:dashboard|settings)(?:\/|$)/;
-
-/** The end-to-end tests of classic's own pages need them served (IMX-4.3 deletes both). Never set in a deployment. */
-export function servesClassicPages(env: { readonly E2E_SERVE_CLASSIC?: string | undefined }): boolean {
-  return env.E2E_SERVE_CLASSIC === 'true';
-}
-
 /**
  * Where a page request belongs, or null to serve it where it is (IMX-4.1, IMX-4.5). Pure: the
  * middleware gathers the inputs and applies the answer.
  *
  * Any GET counts, not just a page load, because a soft navigation arrives as a plain fetch
  * (Next strips the RSC header before middleware sees it) and the router follows the redirect.
- * Prefetches skip middleware (its matcher), so ClassicGate holds the same line in classic's
- * layouts.
  */
 export function pageRedirect(req: PageRequest): PageRedirect | null {
   if (req.method !== 'GET' && req.method !== 'HEAD') return null;
@@ -52,7 +41,6 @@ export function pageRedirect(req: PageRequest): PageRedirect | null {
   if (req.pathname === '/dashboard' && new URLSearchParams(req.search).get('reauthenticate') === '1') {
     return { location: REAUTHENTICATE_PATH, permanent: false };
   }
-  if (req.servesClassic && CLASSIC_PAGES.test(req.pathname)) return null;
   const location = movedAddress(req.pathname, req.search);
   return location === null ? null : { location, permanent: true };
 }

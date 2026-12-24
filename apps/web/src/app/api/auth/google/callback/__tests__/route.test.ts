@@ -187,6 +187,7 @@ import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive
 import { getClientIP, isSafeReturnUrl } from '@/lib/auth';
 import { appendSessionCookie } from '@/lib/auth/cookie-config';
 import { resolveGoogleAvatarImage } from '@/lib/auth/google-avatar';
+import { deriveOidcNonce } from '@/lib/auth/oauth-login-nonce';
 import {
   consumeAnyInviteIfPresent,
   consumeAllInvitesForEmail,
@@ -294,6 +295,9 @@ describe('GET /api/auth/google/callback', () => {
         name: 'Test User',
         picture: 'https://example.com/avatar.png',
         email_verified: true,
+        // The token nonce Google echoed: the hash of the state's login nonce, so
+        // the return-binding check passes by default on web/android.
+        nonce: deriveOidcNonce(TEST_LOGIN_NONCE),
       }),
     });
 
@@ -620,6 +624,7 @@ describe('GET /api/auth/google/callback', () => {
         getPayload: () => ({
           sub: 'google-id-123',
           name: 'Test User',
+          nonce: deriveOidcNonce(TEST_LOGIN_NONCE),
         }),
       });
 
@@ -648,6 +653,7 @@ describe('GET /api/auth/google/callback', () => {
           name: null,
           picture: null,
           email_verified: true,
+          nonce: deriveOidcNonce(TEST_LOGIN_NONCE),
         }),
       });
 
@@ -955,18 +961,19 @@ describe('GET /api/auth/google/callback', () => {
       expect(body).toContain('pagespace://auth-exchange');
     });
 
-    it('does not require a nonce for the iOS branch — it still hands off via the app link', async () => {
+    it('refuses the iOS branch — it is not completed here', async () => {
       const response = await GET(
         requestWithoutNonceCookie(
           createSignedState({ returnUrl: '/d', platform: 'ios', deviceId: 'i1', deviceName: 'iPhone' }),
         ),
       );
 
-      // iOS sets no web session (so the nonce is irrelevant) but still completes
-      // its own flow: the response hands the app its exchange code via the deep link.
+      // iOS signs in natively; this web callback refuses it and bounces back to
+      // the app with an error, setting no web session and handing off nothing.
       expect(appendSessionCookie).not.toHaveBeenCalled();
       const location = response.headers.get('Location')!;
-      expect(location).toContain('pagespace://auth-exchange');
+      expect(location).toContain('pagespace://auth-error?error=oauth_error');
+      expect(location).not.toContain('auth-exchange');
     });
 
     // The check runs first; only then does the account work run. For a sign-in
@@ -1192,141 +1199,111 @@ describe('GET /api/auth/google/callback', () => {
     });
   });
 
-  describe('iOS platform redirect', () => {
-    it('redirects to deep link with exchange code', async () => {
-      const state = createSignedState({
-        returnUrl: '/d',
-        platform: 'ios',
-        deviceId: 'ios-dev-123',
-      });
+  describe('iOS platform is refused', () => {
+    const iosState = () =>
+      createSignedState({ returnUrl: '/d', platform: 'ios', deviceId: 'ios-dev' });
 
-      const request = createCallbackRequest({ code: 'valid-code', state });
-      const response = await GET(request);
+    it('bounces back to the app with an error and completes no sign-in', async () => {
+      const response = await GET(createCallbackRequest({ code: 'valid-code', state: iosState() }));
 
-      expect(response.status).toBe(307);
       const location = response.headers.get('Location')!;
-      expect(location).toContain('pagespace://auth-exchange');
-      expect(location).toContain('provider=google');
+      expect(location).toContain('pagespace://auth-error?error=oauth_error');
+      expect(location).not.toContain('auth-exchange');
+      expect(createExchangeCode).not.toHaveBeenCalled();
+      expect(validateOrCreateDeviceToken).not.toHaveBeenCalled();
+      expect(sessionService.createSession).not.toHaveBeenCalled();
+      expect(authRepository.createUser).not.toHaveBeenCalled();
+      expect(appendSessionCookie).not.toHaveBeenCalled();
     });
 
-    it('generates deviceId when not provided for iOS', async () => {
-      const state = createSignedState({
-        returnUrl: '/d',
-        platform: 'ios',
-      });
+    it('records the refusal and never a success', async () => {
+      await GET(createCallbackRequest({ code: 'valid-code', state: iosState() }));
 
-      const request = createCallbackRequest({ code: 'valid-code', state });
-      await GET(request);
-
-      expect(validateOrCreateDeviceToken).toHaveBeenCalledWith(
+      expect(auditRequest).toHaveBeenCalledWith(
+        expect.any(Request),
         expect.objectContaining({
-          authentication: { authenticatedAtMs: expect.any(Number), assurance: 'single_factor' },
-          deviceId: 'mock-cuid',
-          platform: 'ios',
-        })
+          eventType: 'auth.login.failure',
+          details: expect.objectContaining({ reason: 'google_oauth_rejected' }),
+        }),
       );
+      expect(trackAuthEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  // The returned token must echo the nonce this sign-in sent (web/android). The
+  // PKCE verifier is null throughout these tests, so these also cover the case
+  // where nothing else bound the exchange: a non-matching return is still refused.
+  describe('return binding', () => {
+    const webState = () => createSignedState({ returnUrl: '/d', platform: 'web' });
+    const payloadWithNonce = (nonce: string) => ({
+      getPayload: () => ({
+        sub: 'google-id-123',
+        email: 'test@example.com',
+        name: 'Test User',
+        email_verified: true,
+        nonce,
+      }),
     });
 
-    it('includes isNewUser flag for newly provisioned iOS users', async () => {
-      vi.mocked(provisionHomeDriveIfNeeded).mockResolvedValue({
-        driveId: 'new-drive',
-        created: true,
-      });
+    it('completes a web return whose token nonce matches', async () => {
+      const response = await GET(createCallbackRequest({ code: 'valid-code', state: webState() }));
 
-      const state = createSignedState({
-        returnUrl: '/d',
-        platform: 'ios',
-        deviceId: 'ios-dev',
-      });
-
-      const request = createCallbackRequest({ code: 'valid-code', state });
-      const response = await GET(request);
-      const location = response.headers.get('Location')!;
-
-      expect(location).toContain('isNewUser=true');
+      expect(sessionService.createSession).toHaveBeenCalled();
+      expect(response.headers.get('Location')).toContain('auth=success');
     });
 
-    it('uses iOS App as default device name', async () => {
-      const state = createSignedState({
-        returnUrl: '/d',
-        platform: 'ios',
-        deviceId: 'ios-dev',
-      });
+    it('starts again and does no account work when the token nonce does not match', async () => {
+      mockVerifyIdToken.mockResolvedValueOnce(payloadWithNonce(deriveOidcNonce('a-different-login-nonce')));
 
-      // Create request without user-agent
-      const url = new URL('http://localhost/api/auth/google/callback');
-      url.searchParams.set('code', 'valid-code');
-      url.searchParams.set('state', state);
-      const request = new Request(url.toString(), { method: 'GET' });
-      await GET(request);
+      const response = await GET(createCallbackRequest({ code: 'valid-code', state: webState() }));
 
-      expect(validateOrCreateDeviceToken).toHaveBeenCalledWith(
-        expect.objectContaining({
-          authentication: { authenticatedAtMs: expect.any(Number), assurance: 'single_factor' },
-          deviceName: 'iOS App',
-        })
-      );
+      expect(response.headers.get('Location')).toContain('/auth/signin?error=login_retry');
+      expect(sessionService.createSession).not.toHaveBeenCalled();
+      expect(authRepository.createUser).not.toHaveBeenCalled();
+      expect(appendSessionCookie).not.toHaveBeenCalled();
     });
 
-    it('logs warning when iOS rate limit reset fails', async () => {
-      const state = createSignedState({
-        returnUrl: '/d',
-        platform: 'ios',
-        deviceId: 'ios-dev',
+    it('starts again when the token carries no nonce (a sign-in begun before this shipped)', async () => {
+      mockVerifyIdToken.mockResolvedValueOnce({
+        getPayload: () => ({
+          sub: 'google-id-123',
+          email: 'test@example.com',
+          name: 'Test User',
+          email_verified: true,
+        }),
       });
 
-      vi.mocked(resetDistributedRateLimit)
-        .mockResolvedValueOnce(undefined) // main flow reset
-        .mockRejectedValueOnce(new Error('Redis err')); // iOS flow reset
+      const response = await GET(createCallbackRequest({ code: 'valid-code', state: webState() }));
 
-      const request = createCallbackRequest({ code: 'valid-code', state });
-      await GET(request);
-
-      expect(loggers.auth.warn).toHaveBeenCalledWith(
-        'Rate limit reset failed',
-        expect.objectContaining({ error: 'Redis err' })
-      );
+      expect(response.headers.get('Location')).toContain('/auth/signin?error=login_retry');
+      expect(sessionService.createSession).not.toHaveBeenCalled();
     });
 
-    it('tracks iOS auth events', async () => {
-      const state = createSignedState({
-        returnUrl: '/d',
-        platform: 'ios',
-        deviceId: 'ios-dev',
-      });
+    it('refuses a non-matching return even though no PKCE verifier bound the exchange', async () => {
+      // consumePKCEVerifier resolves null by default here, so getToken ran with
+      // no verifier; the nonce alone refuses the mismatched return.
+      mockVerifyIdToken.mockResolvedValueOnce(payloadWithNonce(deriveOidcNonce('a-different-login-nonce')));
 
-      const request = createCallbackRequest({ code: 'valid-code', state });
-      await GET(request);
+      const response = await GET(createCallbackRequest({ code: 'valid-code', state: webState() }));
 
-      expect(trackAuthEvent).toHaveBeenCalledWith(
-        mockNewUser.id,
-        'login',
-        expect.objectContaining({
-          provider: 'google-oauth',
-          platform: 'ios',
-        })
-      );
+      expect(response.headers.get('Location')).toContain('/auth/signin?error=login_retry');
+      expect(sessionService.createSession).not.toHaveBeenCalled();
     });
 
-    it('creates exchange code with correct parameters for iOS', async () => {
-      const state = createSignedState({
-        returnUrl: '/d',
-        platform: 'ios',
-        deviceId: 'ios-dev',
-      });
+    it('leaves desktop unchanged — it completes without a token-nonce check', async () => {
+      // Desktop carries no login nonce, so a non-matching token nonce does not gate it.
+      mockVerifyIdToken.mockResolvedValueOnce(payloadWithNonce(deriveOidcNonce('irrelevant')));
 
-      const request = createCallbackRequest({ code: 'valid-code', state });
-      await GET(request);
-
-      expect(createExchangeCode).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sessionToken: 'ps_sess_mock_session_token',
-          csrfToken: 'mock-csrf-token',
-          deviceToken: 'mock-device-token',
-          provider: 'google',
-          userId: mockNewUser.id,
-        })
+      const response = await GET(
+        createCallbackRequest({
+          code: 'valid-code',
+          state: createSignedState({ returnUrl: '/d', platform: 'desktop', deviceId: 'd1', deviceName: 'Mac' }),
+        }),
       );
+
+      expect(response.status).toBe(200);
+      const body = await response.text();
+      expect(body).toContain('pagespace://auth-exchange');
     });
   });
 
@@ -1644,31 +1621,6 @@ describe('GET /api/auth/google/callback', () => {
       expect(response.status).toBe(200);
       const body = await response.text();
       expect(body).toContain('invitedDriveId=drive-desktop-1');
-    });
-
-    it('attaches invitedDriveId to iOS deep link when invite is consumed', async () => {
-      vi.mocked(consumeAnyInviteIfPresent).mockResolvedValueOnce({
-        kind: 'drive',
-        invitedDriveId: 'drive-ios-1',
-        invitedPageId: null,
-        connectionId: null, invitedOrgId: null, orgLandingPath: null,
-      });
-
-      const state = createSignedState({
-        returnUrl: '/d',
-        platform: 'ios',
-        deviceId: 'ios-dev-123',
-        deviceName: 'iPhone',
-        inviteToken: 'ps_invite_abc123def456',
-      });
-
-      const request = createCallbackRequest({ code: 'valid-code', state });
-      const response = await GET(request);
-
-      expect(response.status).toBe(307);
-      const location = response.headers.get('Location')!;
-      expect(location).toContain('pagespace://auth-exchange');
-      expect(location).toContain('invitedDriveId=drive-ios-1');
     });
   });
 

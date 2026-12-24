@@ -480,6 +480,25 @@ describe('buildSystemPrompt — sandbox guidance', () => {
     expect(result).toContain('read a file back');
   });
 
+  it('tells API-only gh tools (repo, no cwd) from the two that need a clone', () => {
+    const apiOnly = buildSystemPrompt(false, undefined, true, ['read_page', 'gh_search', 'gh_issue_create']);
+    expect(apiOnly).toContain('need no sandbox');
+    expect(apiOnly).toContain('repo');
+    expect(apiOnly).not.toContain('take cwd');
+
+    const both = buildSystemPrompt(false, undefined, true, ['read_page', 'gh_pr_create', 'gh_pr_view']);
+    expect(both).toContain('gh_pr_create take cwd');
+    expect(both).toContain('need no sandbox');
+
+    const createOnly = buildSystemPrompt(false, undefined, true, ['read_page', 'gh_pr_create']);
+    expect(createOnly).not.toContain('need no sandbox');
+  });
+
+  it('says git tools can be pointed at another environment, as bash can', () => {
+    expect(buildSystemPrompt(false, undefined, true, ['read_page', 'git_status'])).toMatch(/git_\* tools use this conversation's machine when environmentId is omitted/);
+    expect(buildSystemPrompt(false, undefined, true, ['read_page', 'gh_search'])).not.toContain('environmentId');
+  });
+
   it('given the sandbox guidance, should cover the auth boundary, cwd, editFile, persistence, and key tools', () => {
     const result = buildSystemPrompt(false, undefined, true);
     // Auth boundary → dedicated tools
@@ -500,6 +519,12 @@ describe('buildSystemPrompt — sandbox guidance', () => {
     expect(result).toMatch(/copy_content copies an uploaded FILE page[^\n]*REAL FILE/);
     expect(result).toContain('not its extracted text');
     expect(result).toContain('new_file_page');
+  });
+
+  it('given copy_content, should say a file side can name another machine only beside list_environments', () => {
+    const line = 'put its environmentId on the file side';
+    expect(buildSystemPrompt(false, undefined, true, ['bash', 'copy_content', 'list_environments'])).toContain(line);
+    expect(buildSystemPrompt(false, undefined, true, ['bash', 'copy_content'])).not.toContain(line);
   });
 
   it('given sandbox tools WITHOUT copy_content, should not name it', () => {

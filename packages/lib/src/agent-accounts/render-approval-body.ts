@@ -18,8 +18,11 @@ import { isUtf8Charset, scrubCredentialShapes } from './filter-response';
 /** Kept short because the agent's next turns read the result it sits in. */
 export const APPROVAL_BODY_MAX_CHARS = 5_000;
 
+/** Text as the card shows it: cut, with keys hidden and unseen characters written out. */
+export type CutText = { readonly text: string; readonly shownChars: number; readonly totalChars: number; readonly redacted: boolean };
+
 export type ApprovalBody =
-  | { readonly kind: 'text'; readonly type: string | null; readonly text: string; readonly shownChars: number; readonly totalChars: number; readonly redacted: boolean }
+  | ({ readonly kind: 'text'; readonly type: string | null } & CutText)
   | { readonly kind: 'binary'; readonly type: string | null; readonly bytes: number }
   /** A script's request: its body is not written into the chat. */
   | { readonly kind: 'from_script'; readonly type: string | null };
@@ -32,7 +35,19 @@ const written = (character: string): string => {
   return code.length > 4 ? `\\u{${code}}` : `\\u${code.padStart(4, '0')}`;
 };
 
+/** Text on an approval card: characters that draw nothing, or turn the text around them, are written out. */
+export const writeOutUnseen = (text: string): string => text.replace(DECEPTIVE, written);
+
 const PLAIN_TYPE = /^[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,63}$/i;
+
+export function cutReadable(given: string, max: number): CutText {
+  const scrubbed = scrubCredentialShapes(given);
+  const readable = writeOutUnseen(scrubbed.text);
+  // Never end on half a character.
+  const end = /[\ud800-\udbff]/.test(readable[max - 1] ?? '') && readable.length > max ? max - 1 : max;
+  const text = readable.slice(0, end);
+  return { text, shownChars: text.length, totalChars: readable.length, redacted: scrubbed.redacted };
+}
 
 export function renderApprovalBody({ body, headers }: { readonly body: Uint8Array; readonly headers: Readonly<Record<string, string>> }): ApprovalBody | undefined {
   if (body.byteLength === 0) return undefined;
@@ -47,10 +62,5 @@ export function renderApprovalBody({ body, headers }: { readonly body: Uint8Arra
     return { kind: 'binary', type, bytes: body.byteLength };
   }
   if (decoded.includes('\u0000')) return { kind: 'binary', type, bytes: body.byteLength };
-  const scrubbed = scrubCredentialShapes(decoded);
-  const readable = scrubbed.text.replace(DECEPTIVE, written);
-  // Never end on half a character.
-  const end = /[\ud800-\udbff]/.test(readable[APPROVAL_BODY_MAX_CHARS - 1] ?? '') && readable.length > APPROVAL_BODY_MAX_CHARS ? APPROVAL_BODY_MAX_CHARS - 1 : APPROVAL_BODY_MAX_CHARS;
-  const text = readable.slice(0, end);
-  return { kind: 'text', type, text, shownChars: text.length, totalChars: readable.length, redacted: scrubbed.redacted };
+  return { kind: 'text', type, ...cutReadable(decoded, APPROVAL_BODY_MAX_CHARS) };
 }

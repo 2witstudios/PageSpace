@@ -162,7 +162,7 @@ describe('notify_user', () => {
 
     expect(result.status).toBe('delivered');
     const [row] = await db.select().from(notifications).where(eq(notifications.userId, user.id));
-    expect(row).toMatchObject({ pageId: null, metadata: { agentPageId: null, agentName: 'Global Assistant' } });
+    expect(row).toMatchObject({ pageId: null, metadata: { agentPageId: null, agentName: 'Imago' } });
   });
 
   it('given a run with no conversation or reply to open, should refuse without notifying', async () => {

@@ -8,7 +8,7 @@ import { createSignedState } from '@pagespace/lib/integrations/oauth/oauth-state
 import { getClientIP, isSafeReturnUrl } from '@/lib/auth';
 import { INVITE_TOKEN_MAX_LENGTH } from '@/lib/auth/oauth-state';
 import { DESKTOP_SHELLS } from '@/lib/auth/desktop-shell';
-import { createLoginNonce, appendLoginNonceCookie, usesWebSessionNonce } from '@/lib/auth/oauth-login-nonce';
+import { createLoginNonce, appendLoginNonceCookie, usesWebSessionNonce, deriveOidcNonce } from '@/lib/auth/oauth-login-nonce';
 
 // Length bounds must match verifyOAuthState's oauthStateDataSchema — otherwise
 // the server can mint a signed state it will later reject at the callback,
@@ -120,13 +120,17 @@ export async function POST(req: Request) {
     );
 
     // Generate Apple OAuth URL
-    // Note: Apple uses response_mode=form_post which POSTs the authorization response
+    // Note: Apple uses response_mode=form_post which POSTs the authorization response.
+    // `nonce` is a hash of this sign-in's login nonce; Apple echoes it in the ID
+    // token, and the callback requires it to match before completing — so a token
+    // minted for a different sign-in can't finish this one.
     const params = new URLSearchParams({
       client_id: process.env.APPLE_SERVICE_ID!,
       redirect_uri: process.env.APPLE_REDIRECT_URI!,
       response_type: 'code id_token',
       scope: 'name email',
       response_mode: 'form_post',
+      nonce: deriveOidcNonce(loginNonce),
       state: stateParam,
     });
 

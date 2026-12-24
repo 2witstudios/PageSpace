@@ -267,7 +267,7 @@ const SidebarChatTab: React.FC = () => {
   // ============================================
   const currentConversationId = selectedAgent ? agentConversationId : globalConversationId;
   const isInitialized = selectedAgent ? agentIsInitialized : globalIsInitialized;
-  const assistantName = selectedAgent ? selectedAgent.title : 'Global Assistant';
+  const assistantName = selectedAgent ? selectedAgent.title : 'Imago';
 
   // ============================================
   // Remote Streams (multiplayer rendering)

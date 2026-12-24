@@ -5,6 +5,7 @@
 import { logger, LogContext } from './logger';
 import type { LogInput, HttpMethod } from './logger-types';
 import { getClientIP } from '../security/client-ip';
+import { trimAddress, trimQuery } from '../observability/trim-addresses';
 
 interface NextLikeRequest {
   nextUrl: { pathname: string; searchParams: URLSearchParams };
@@ -37,6 +38,12 @@ export const loggers = {
   processor: logger.child({ category: 'processor' })
 };
 
+/** The query parameters a log line may hold, or undefined for none. */
+const keptQuery = (query: URLSearchParams): Record<string, string> | undefined => {
+  const kept = trimQuery(query.toString());
+  return kept === '' ? undefined : Object.fromEntries(new URLSearchParams(kept));
+};
+
 /**
  * Extract context from HTTP request
  * Accepts Express Request or Next.js NextRequest
@@ -46,28 +53,25 @@ export function extractRequestContext(req: LoggableRequest): LogContext {
 
   // Handle Next.js request
   if ('nextUrl' in req) {
-    context.endpoint = req.nextUrl.pathname;
+    context.endpoint = trimAddress(req.nextUrl.pathname);
     context.method = req.method;
     context.ip = getClientIP(req);
     context.userAgent = req.headers.get('user-agent') || undefined;
     
     // Extract query params
-    const searchParams = req.nextUrl.searchParams;
-    if (searchParams.toString()) {
-      context.query = Object.fromEntries(searchParams.entries());
-    }
+    const query = keptQuery(req.nextUrl.searchParams);
+    if (query) context.query = query;
   } 
   // Handle Express request
   else {
-    context.endpoint = req.path || req.url;
+    context.endpoint = trimAddress(req.path || req.url || '');
     context.method = req.method;
     context.ip = req.ip || req.socket?.remoteAddress;
     const ua = req.headers['user-agent'];
     context.userAgent = Array.isArray(ua) ? ua[0] : ua;
     
-    if (req.query && Object.keys(req.query).length > 0) {
-      context.query = req.query;
-    }
+    const query = keptQuery(new URLSearchParams(req.query));
+    if (query) context.query = query;
   }
 
   return context;

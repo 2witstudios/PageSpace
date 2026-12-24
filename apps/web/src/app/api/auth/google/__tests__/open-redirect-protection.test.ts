@@ -67,6 +67,10 @@ vi.mock('google-auth-library', () => ({
         name: 'Test User',
         picture: 'https://example.com/avatar.png',
         email_verified: true,
+        // The nonce the completed web flow requires: deriveOidcNonce(TEST_LOGIN_NONCE).
+        // Hoisted mock factory can't reference the helper; a guard test keeps this
+        // literal in step with it.
+        nonce: '5nZ8bFg4XYtLmvKItpnNZZaBBR1FGkv1E2cvCr2974k',
       }),
     }),
   })),
@@ -204,8 +208,13 @@ const createSignedState = (data: Record<string, unknown>) => {
 };
 
 import { checkDistributedRateLimit } from '@pagespace/lib/security/distributed-rate-limit';
+import { deriveOidcNonce } from '@/lib/auth/oauth-login-nonce';
 
 describe('Open Redirect Protection', () => {
+  it('the fake Google nonce matches the helper (guards the hard-coded literal above)', () => {
+    expect(deriveOidcNonce(TEST_LOGIN_NONCE)).toBe('5nZ8bFg4XYtLmvKItpnNZZaBBR1FGkv1E2cvCr2974k');
+  });
+
   const originalEnv = { ...process.env };
 
   beforeEach(() => {

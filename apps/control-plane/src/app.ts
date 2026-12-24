@@ -1,6 +1,7 @@
 import Fastify from 'fastify'
 import * as Sentry from '@sentry/node'
 import { healthRoute, tenantRoutes, stripeWebhookRoute, billingRoutes } from './routes'
+import { trimReport } from '@pagespace/lib/observability/trim-addresses'
 import { apiKeyAuth } from './middleware/api-key-auth'
 import type { TenantRouteDeps } from './routes/tenants'
 import type { StripeWebhookDeps } from './routes/stripe-webhooks'
@@ -37,11 +38,16 @@ export type AppDeps = {
   alertOperators?: AlertOperators
 }
 
+/** Every log line, on its way out, with the addresses in it shortened the way error reports do it. */
+const SHORT_ADDRESSES = {
+  stream: { write: (line: string): void => { process.stdout.write(`${JSON.stringify(trimReport(JSON.parse(line)))}\n`) } },
+}
+
 export function createApp({
   logger = false, repo, provisioningEngine, lifecycle, stripe, priceMap,
   alertOperators = alertThroughSentry,
 }: AppDeps = {}) {
-  const app = Fastify({ logger })
+  const app = Fastify({ logger: logger && SHORT_ADDRESSES })
   Sentry.setupFastifyErrorHandler(app)
 
   app.register(apiKeyAuth)

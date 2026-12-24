@@ -43,7 +43,7 @@ interface RequestContext {
  */
 function extractRequestContext(request: NextRequest): RequestContext {
   return {
-    endpoint: request.nextUrl.pathname,
+    endpoint: sanitizeEndpoint(request.nextUrl.pathname),
     method: request.method,
     ip: getClientIP(request),
     userAgent: request.headers.get('user-agent') || undefined,

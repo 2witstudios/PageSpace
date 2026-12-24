@@ -8,6 +8,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { users } from '@pagespace/db/schema/auth';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
 import { driveEnvLocal } from '@pagespace/db/schema/drive-env-local';
+import { decryptField } from '@pagespace/lib/encryption/field-crypto';
 import { loadServerSigningKey } from '@pagespace/lib/auth/env-bridge-signing-key';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
 import { generateUserCode, normalizeUserCode } from '@pagespace/lib/auth/oauth/user-code';
@@ -173,6 +174,7 @@ export async function POST(request: Request) {
       const envId = createId();
       // The trust snapshot the two ends pin: the machine proves its key against
       // it at finalize. Nothing about the owner's passkeys (LEN-2, ADR 0010).
+      // `account` stays as stored (ciphertext): the handoff row holds no readable email, and `inspect` decrypts it.
       const payload = desktopPairingDetails.parse({
         ownerId: auth.userId, account: owner.email, driveId: issueDriveId, driveName: drive.name, origin,
         envId, enrollmentId: `dsk_${envId}`, serverKeyId: signingKey.keyId,
@@ -217,7 +219,11 @@ export async function POST(request: Request) {
       if (local.revokedAt) return fail('This computer was revoked.', 410);
       // The level PageSpace holds for this computer (LEN-7): `null` for one paired before levels existed.
       // Desktop reads it before asking its owner to choose, so an owner who already chose on the web is not asked twice.
-      return Response.json({ enrolled: true, accessLevel: local.accessLevel ?? null }, { headers });
+      if (local.accessLevel) return Response.json({ enrolled: true, accessLevel: local.accessLevel }, { headers });
+      // Desktop is about to show its consent dialog for a pairing saved earlier, whose own copy of the
+      // account can be the stored ciphertext: send the readable one with the answer.
+      const [owner] = await db.select({ email: users.email }).from(users).where(eq(users.id, auth.userId)).limit(1);
+      return Response.json({ enrolled: true, accessLevel: null, ...(owner && { account: await decryptField(owner.email) }) }, { headers });
     }
 
     if (body.action !== 'inspect' && body.action !== 'finalize') return fail('This pairing code is unavailable.', 410);
@@ -238,7 +244,7 @@ export async function POST(request: Request) {
     if (!drive || !await isPrincipalDriveOwnerOrAdmin(auth, pairing.driveId)) {
       return fail('You no longer have permission to connect a computer to this drive.', 403);
     }
-    if (body.action === 'inspect') return Response.json(pairing, { headers });
+    if (body.action === 'inspect') return Response.json({ ...pairing, account: await decryptField(pairing.account) }, { headers });
 
     const fingerprint = proveDevice(body, pairing);
     if (!fingerprint) return fail('Desktop could not prove possession of its device key.', 403);

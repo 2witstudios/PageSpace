@@ -6,6 +6,7 @@
 import { writeUserActivity } from '../logging/logger-database';
 import { loggers } from '../logging/logger-config';
 import type { LogInput } from '../logging/logger-types';
+import { trimAddresses } from '../observability/trim-addresses';
 import { sessionService } from '../auth/session-service';
 
 /**
@@ -122,7 +123,7 @@ export function trackError(
     resource: 'error',
     metadata: {
       type: errorType,
-      message: errorMessage.substring(0, 200), // Limit message length
+      message: trimAddresses(errorMessage).substring(0, 200), // Limit message length
       context
     }
   });

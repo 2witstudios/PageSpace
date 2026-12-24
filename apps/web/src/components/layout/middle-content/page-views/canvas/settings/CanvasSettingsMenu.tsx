@@ -16,8 +16,7 @@ interface CanvasSettingsMenuProps {
 
 /**
  * Entry view for the canvas Settings tab — a list of category rows a user
- * clicks into, visually modeled on the Drive/User settings row list
- * (`@/app/(classic)/settings/SettingsRow.tsx`). Not real routes (canvas pages don't
+ * clicks into. Not real routes (canvas pages don't
  * render through file-based sub-routes), so rows are `onClick`-driven rather
  * than `Link`s — the parent panel reflects the selection in the URL instead.
  */

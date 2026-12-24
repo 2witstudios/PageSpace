@@ -112,6 +112,8 @@ export interface SandboxToolGateInput {
   tier: SubscriptionTier;
   /** The Home env this run is in (`SandboxActorContext.homeEnvId`); `canRunCode` re-reads its row. */
   homeEnvId?: string;
+  /** The call runs on no machine (`CanRunCodeInput.machineless`): authorized the same way, and it takes no run slot, so there is no concurrency to check. */
+  machineless?: boolean;
   deps?: SandboxToolGateDeps;
 }
 
@@ -124,6 +126,7 @@ export async function gateSandboxToolCall({
   agentPageId,
   tier,
   homeEnvId,
+  machineless,
   deps = defaultDeps,
 }: SandboxToolGateInput): Promise<SandboxToolGateResult> {
   try {
@@ -131,12 +134,14 @@ export async function gateSandboxToolCall({
     // before any DB round-trip in authz or quota.
     if (!deps.isEnabled()) return deny('kill_switch_off');
 
-    const authorization = await deps.authorize({ actor, driveId, envId: homeEnvId, ownerId, requestOrigin, agentPageId });
+    const authorization = await deps.authorize({ actor, driveId, envId: homeEnvId, ownerId, requestOrigin, agentPageId, ...(machineless && { machineless }) });
     if (!authorization.ok) {
       // canRunCode's reasons are a subset of the gate's; map the kill-switch
       // value through to the gate reason and pass the authz reasons straight.
       return deny(authorization.reason);
     }
+
+    if (machineless) return { ok: true };
 
     const quota = await deps.checkQuota({ userId: actor.userId, driveId, tenantId, tier, homeEnv: homeEnvId !== undefined });
     if (!quota.allowed) return deny(quota.reason);

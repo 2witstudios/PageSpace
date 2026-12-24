@@ -1,3 +1,5 @@
+import { trimAddress, trimAddresses, trimReport } from '@pagespace/lib/observability/trim-addresses';
+
 const MAX_ENDPOINT_LENGTH = 256;
 const MAX_ERROR_LENGTH = 1024;
 const MAX_STACK_LENGTH = 4096;
@@ -55,7 +57,7 @@ export function redactUrlQueryParams(url: string): string {
 
 export function sanitizeEndpoint(endpoint: string): string {
   if (!endpoint) return '';
-  let clean = redactUrlQueryParams(endpoint);
+  let clean = redactUrlQueryParams(trimAddress(endpoint));
   // Normalize double slashes (but preserve leading slash)
   clean = clean.replace(/\/\/+/g, '/');
   if (clean.length > MAX_ENDPOINT_LENGTH) {
@@ -79,9 +81,11 @@ export function sanitizeIngestPayload(payload: IngestPayload): IngestPayload {
     ...payload,
     endpoint: sanitizeEndpoint(payload.endpoint),
     duration: clampNumber(payload.duration, 0, MAX_DURATION_MS),
-    error: truncateString(payload.error, MAX_ERROR_LENGTH),
-    errorStack: truncateString(payload.errorStack, MAX_STACK_LENGTH),
+    error: truncateString(payload.error && trimAddresses(payload.error), MAX_ERROR_LENGTH),
+    errorStack: truncateString(payload.errorStack && trimAddresses(payload.errorStack), MAX_STACK_LENGTH),
     userAgent: truncateString(payload.userAgent, MAX_USER_AGENT_LENGTH),
     query: undefined,
+    ...(payload.message && { message: trimAddresses(payload.message) }),
+    ...(payload.metadata && { metadata: trimReport(payload.metadata) }),
   };
 }

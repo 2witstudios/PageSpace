@@ -973,7 +973,7 @@ describe('ensureGlobalSandboxSession — auto-provisioning the default Global As
     // and the first sandbox tool call in a global chat both reach it — and it
     // used to write `name = null`, which the sidebar renders as the bare
     // fallback "Session" with nothing able to change it.
-    expect(result.session.name).toBe('Global Assistant');
+    expect(result.session.name).toBe('Imago');
   });
 
   it('given a caller-supplied label, names the minted workspace after it', async () => {
@@ -1002,7 +1002,7 @@ describe('ensureGlobalSandboxSession — auto-provisioning the default Global As
     const owner = await factories.createUser();
     await db
       .insert(agentWorkspaces)
-      .values({ id: createId(), driveId: (await factories.createDrive(owner.id)).id, ownerId: owner.id, name: 'Global Assistant' });
+      .values({ id: createId(), driveId: (await factories.createDrive(owner.id)).id, ownerId: owner.id, name: 'Imago' });
 
     const conversationId = createId();
     await db.insert(conversations).values({
@@ -1019,7 +1019,7 @@ describe('ensureGlobalSandboxSession — auto-provisioning the default Global As
     if (!result.ok) return;
     // Cosmetic, not structural — names carry no uniqueness constraint — but a
     // sidebar of identical rows is unreadable.
-    expect(result.session.name).toBe('Global Assistant 2');
+    expect(result.session.name).toBe('Imago 2');
   });
 
   it('given a conversation that already has a home, resolves to THAT workspace rather than failing', async () => {

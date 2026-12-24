@@ -1,0 +1,1 @@
+- **Less context in error reports.** Error reports no longer include console lines, and of a click or key press they keep only the kind of element.

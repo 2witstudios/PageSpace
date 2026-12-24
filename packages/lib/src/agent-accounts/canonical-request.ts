@@ -13,6 +13,7 @@
  * nothing outside the declared fields ever projected.
  */
 import type { ApprovalBody } from './render-approval-body';
+import type { ApprovalMail } from './render-approval-mail';
 import type { ExecutorChannel, OperationRef, RequestDigest, HashBytes } from './grant';
 
 export type HttpMethod = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -259,6 +260,8 @@ export type ApprovalSubject = {
   readonly bodyBytes: number;
   /** An HTTP request's body as the card shows it, rendered from the bytes `bodySha256` covers. */
   readonly body?: ApprovalBody;
+  /** The email inside a Gmail send or draft request, decoded from the same bytes. */
+  readonly mail?: ApprovalMail;
   /** An SSH command, shown verbatim so the person approves exactly what will run (slice 5). */
   readonly command?: string;
   /** Its standard input, verbatim — the digest covers it, so the person must see it too ('' = none). */

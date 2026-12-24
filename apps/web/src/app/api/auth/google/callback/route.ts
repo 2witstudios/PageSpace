@@ -20,7 +20,8 @@ import { desktopDeepLink } from '@/lib/auth/desktop-shell';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { getClientIP, isSafeReturnUrl } from '@/lib/auth';
 import { verifyOAuthState } from '@/lib/auth/oauth-state';
-import { appendWebSessionIfNonceValid, hasValidLoginNonce, usesWebSessionNonce } from '@/lib/auth/oauth-login-nonce';
+import { appendWebSessionIfNonceValid, hasValidLoginNonce, usesWebSessionNonce, deriveOidcNonce } from '@/lib/auth/oauth-login-nonce';
+import { secureCompare } from '@pagespace/lib/auth/secure-compare';
 import { isDesktopShellRequest, openInBrowserResponse } from '@/lib/auth/browser-only-signin';
 import { resolveGoogleAvatarImage } from '@/lib/auth/google-avatar';
 import { consumePKCEVerifier } from '@pagespace/lib/auth/pkce';
@@ -114,6 +115,20 @@ export async function GET(req: Request) {
     const deviceId = verifiedState.deviceId;
     const deviceName = verifiedState.deviceName;
 
+    // The iOS app signs in natively; nothing shipped reaches this web callback
+    // with 'ios'. Refuse it before any account work and bounce it back to the
+    // app with an error, rather than carry it further. (Desktop still completes
+    // here via the exchange-code handoff below.)
+    if (platform === 'ios') {
+      loggers.auth.warn('Google callback received a native-platform return (not completed here)', { platform });
+      auditRequest(req, {
+        eventType: 'auth.login.failure',
+        riskScore: 0.1,
+        details: { reason: 'google_oauth_rejected' },
+      });
+      return NextResponse.redirect('pagespace://auth-error?error=oauth_error');
+    }
+
     // A web sign-in sets a session only when it finishes in the browser it
     // started in (the state's nonce matches the browser's cookie). Check that
     // here, before the account work, so a sign-in that won't finish does none of
@@ -171,6 +186,29 @@ export async function GET(req: Request) {
     if (!payload) {
       loggers.auth.error('Invalid Google ID token payload');
       return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl));
+    }
+
+    // Tie the returned token to the sign-in that started it: browser sign-ins
+    // (web, android) sent Google a nonce — the hash of this sign-in's login
+    // nonce — and the ID token must echo it. Checked before any account work.
+    // Desktop carries no login nonce and is left as it is for now.
+    if (usesWebSessionNonce(platform)) {
+      const expectedOidcNonce = typeof verifiedState.nonce === 'string' && verifiedState.nonce.length > 0
+        ? deriveOidcNonce(verifiedState.nonce)
+        : null;
+      if (
+        !expectedOidcNonce ||
+        typeof payload.nonce !== 'string' ||
+        !secureCompare(payload.nonce, expectedOidcNonce)
+      ) {
+        loggers.auth.warn('Google sign-in return did not match the sign-in that started it', { provider: 'google' });
+        auditRequest(req, {
+          eventType: 'auth.login.failure',
+          riskScore: 0.1,
+          details: { reason: 'login_retry', provider: 'google' },
+        });
+        return NextResponse.redirect(signinRetryUrl(baseUrl, verifiedState));
+      }
     }
 
     const { sub: googleId, email, name, picture, email_verified } = payload;
@@ -428,101 +466,6 @@ export async function GET(req: Request) {
       });
 
       return buildHandoffBridgeResponse(deepLinkUrl.toString(), "You're signed in");
-    }
-
-    // iOS PLATFORM: Same as desktop - use secure exchange code flow
-    // Deliberately iOS only, though the state schema now accepts 'android'.
-    //
-    // Android's web OAuth does NOT stay in the Capacitor WebView:
-    // `apps/android/capacitor.config.ts` allowlists only `pagespace.ai`, so a
-    // provider host is handed to `Bridge.launchIntent()` and opens externally —
-    // where a successful sign-in drops the session cookie in the wrong jar and
-    // the app stays logged out. This deep link is exactly the fix for that, and
-    // Phase C shipped the Android intent filter in anticipation of it.
-    //
-    // Two things must land before it may be emitted for Android, and the first is
-    // a security precondition, not a plumbing one:
-    //
-    //  1. The handoff must be bound to the app that started the flow. Custom
-    //     schemes are NOT exclusive on Android — any installed app may also
-    //     register `pagespace://` and be offered in the chooser or set as the
-    //     default handler — so an unbound one-time exchange code sent over this
-    //     scheme is a code another app can claim. `apps/android/README.md`
-    //     ("Deep links: what ships, and what is deliberately deferred") states
-    //     this as a precondition in as many words.
-    //  2. Something has to consume it. Nothing listens for the `@capacitor/app`
-    //     `appUrlOpen` event on EITHER platform, so a captured code is silently
-    //     dropped today (same file, "Prerequisite 2 — link routing in the web
-    //     app").
-    //
-    // Widening the state enum removes the blocker Phase C named. Emitting the
-    // link before (1) would trade a wrong-cookie-jar failure for a credential
-    // that can be intercepted — strictly worse — and before (2) it would not
-    // work at all.
-    if (platform === 'ios') {
-      // Generate deviceId if not provided
-      const iosDeviceId = deviceId || createId();
-
-      // Generate device token
-      const { deviceToken: deviceTokenValue } = await validateOrCreateDeviceToken({
-        authentication,
-        providedDeviceToken: undefined,
-        userId: user.id,
-        deviceId: iosDeviceId,
-        platform: 'ios',
-        tokenVersion: user.tokenVersion,
-        deviceName: deviceName || req.headers.get('user-agent') || 'iOS App',
-        userAgent: req.headers.get('user-agent') || undefined,
-        ipAddress: clientIP !== 'unknown' ? clientIP : undefined,
-      });
-
-      await resetDistributedRateLimit(`oauth:callback:ip:${clientIP}`).catch(err => {
-        loggers.auth.warn('Rate limit reset failed', {
-          error: err instanceof Error ? err.message : String(err),
-          ip: clientIP,
-        });
-      });
-
-      trackAuthEvent(user.id, 'login', {
-        email: maskEmail(email),
-        ip: clientIP,
-        provider: 'google-oauth',
-        platform: 'ios',
-        userAgent: req.headers.get('user-agent'),
-      });
-
-      // SECURE TOKEN HANDOFF: Generate one-time exchange code
-      // Tokens are stored server-side in Postgres (auth_handoff_tokens); only the opaque code appears in URL
-      const exchangeCode = await createExchangeCode({
-        sessionToken,
-        csrfToken,
-        deviceToken: deviceTokenValue,
-        provider: 'google',
-        userId: user.id,
-        createdAt: Date.now(),
-      });
-
-      // Build deep link URL with only the opaque exchange code
-      // iOS is a separate Capacitor app that registers `pagespace://`
-      // itself; the desktop shell variant does not apply here.
-      const deepLinkUrl = new URL('pagespace://auth-exchange');
-      deepLinkUrl.searchParams.set('code', exchangeCode);
-      deepLinkUrl.searchParams.set('provider', 'google');
-      if (isNewlyProvisioned) {
-        deepLinkUrl.searchParams.set('isNewUser', 'true');
-      }
-      if (oauthInviteResult.invitedDriveId) {
-        deepLinkUrl.searchParams.set('invitedDriveId', oauthInviteResult.invitedDriveId);
-      }
-
-      loggers.auth.info('iOS OAuth deep link redirect', {
-        userId: user.id,
-        provider: 'google',
-        hasNewUserFlag: isNewlyProvisioned,
-        invitedDriveId: oauthInviteResult.invitedDriveId ?? null,
-      });
-
-      return NextResponse.redirect(deepLinkUrl.toString());
     }
 
     let webDeviceTokenValue: string | undefined;

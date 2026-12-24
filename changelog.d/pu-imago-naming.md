@@ -1,0 +1,1 @@
+- The Console now calls your assistant Imago instead of "Global Assistant": in the new session list, pane picker, agent menu, sidebar and past conversations. Settings, channels and notifications do too. Each list offers Imago once. Sessions already named "Global Assistant" keep their name.

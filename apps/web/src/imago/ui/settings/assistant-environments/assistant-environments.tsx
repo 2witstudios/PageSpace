@@ -177,7 +177,7 @@ function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm, showAc
                       const visibleToGlobalAssistant = event.target.checked;
                       void run(() => patch(path, { visibleToGlobalAssistant }));
                     }} />
-                  Allow Imago and Classic Assistant to request operations on this machine
+                  Allow Imago to request operations on this machine
                 </label>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" disabled={busy || !env.enrolled}
@@ -287,7 +287,7 @@ export function AssistantEnvironments({ localOnly = false, focusEnvId }: {
       <div className="mx-auto flex w-full max-w-settings flex-col gap-6">
         <SettingsSection title={localOnly ? 'Your machines' : 'Environments'} description={localOnly
           ? 'Manage the computers paired to your PageSpace account.'
-          : 'The default applies to future Imago and Classic Assistant sessions. Existing sessions keep their assigned environment.'}>
+          : 'The default applies to future Imago sessions. Existing sessions keep their assigned environment.'}>
           {isLoading && !data && <p role="status" className="text-sm text-ink-muted">Loading environments…</p>}
           {error && (
             <div className="flex flex-wrap items-center gap-2">

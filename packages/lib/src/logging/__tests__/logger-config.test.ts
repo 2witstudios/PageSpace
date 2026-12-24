@@ -206,11 +206,17 @@ describe('extractRequestContext', () => {
       expect(ctx.userAgent).toBeUndefined();
     });
 
-    it('extracts query params when present', () => {
-      const params = new URLSearchParams({ page: '1', size: '10' });
+    it('keeps only the query params on the shared list', () => {
+      const params = new URLSearchParams({ page: '1', note: 'abc' });
       const req = makeNextRequest({ searchParams: params });
       const ctx = extractRequestContext(req);
-      expect(ctx.query).toEqual({ page: '1', size: '10' });
+      expect(ctx.query).toEqual({ page: '1' });
+    });
+
+    it('shortens the endpoint the way error reports do, and leaves the request alone', () => {
+      const req = makeNextRequest({ pathname: '/api/share/abc123/accept' });
+      expect(extractRequestContext(req).endpoint).toBe('/api/share/[token]/accept');
+      expect(req.nextUrl.pathname).toBe('/api/share/abc123/accept');
     });
 
     it('omits query when searchParams is empty', () => {
@@ -264,10 +270,10 @@ describe('extractRequestContext', () => {
       expect(ctx.userAgent).toBe('agent-one');
     });
 
-    it('extracts query when present and non-empty', () => {
-      const req = makeExpressRequest({ query: { filter: 'active' } });
+    it('keeps only the query params on the shared list', () => {
+      const req = makeExpressRequest({ query: { tab: 'active', note: 'abc' } });
       const ctx = extractRequestContext(req);
-      expect(ctx.query).toEqual({ filter: 'active' });
+      expect(ctx.query).toEqual({ tab: 'active' });
     });
 
     it('omits query when req.query is absent', () => {
