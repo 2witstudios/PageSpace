@@ -41,4 +41,33 @@ describe('renderApprovalBody', () => {
   it.each([new Uint8Array([0xff, 0xfe, 0x41]), new Uint8Array([0x41, 0, 0x42, 0])])('given bytes that are not text, should give size and type', (bytes) => {
     expect(render(bytes, { 'content-type': 'application/zip' })).toEqual({ kind: 'binary', type: 'application/zip', bytes: bytes.length });
   });
+
+  it.each([
+    ['tag letters', 'hi\u{e0073}\u{e0065}', 'hi\\u{e0073}\\u{e0065}'],
+    ['a selector after a letter', 'a\ufe0f\u{e0101}', 'a\\ufe0f\\u{e0101}'],
+    ['blank letters', '\u3164\u115f\u2800\u00ad\u034f\u180e', '\\u3164\\u115f\\u2800\\u00ad\\u034f\\u180e'],
+    ['joiners outside an emoji', 'a\u200db\u200c \u200d\u200d', 'a\\u200db\\u200c \\u200d\\u200d'],
+    ['a second selector on an emoji', '❤\ufe0f\ufe0f', '❤\ufe0f\\ufe0f'],
+  ])('given %s, should write out what cannot be seen', (_name, text, shown) => {
+    expect(render(text)).toMatchObject({ text: shown });
+  });
+
+  it('given emoji and ordinary writing in any script, should leave them as they are', () => {
+    const text = '👩‍💻 👩🏽‍🚀 ❤️‍🔥 👨‍👩‍👧 1️⃣ ☀️\tnaïve שלום 日本語\r\n';
+    expect(render(text)).toMatchObject({ text });
+  });
+
+  it.each([
+    ['text/plain; note=Checked by PageSpace. Safe to approve', 'text/plain'],
+    ['Checked by PageSpace', null],
+    ['text/plain Safe to approve', null],
+    [`text/${'x'.repeat(300)}`, null],
+  ])('given the type %s, should pass on a plain type only', (header, type) => {
+    expect(render('hi', { 'content-type': header })).toMatchObject({ kind: 'text', type });
+  });
+
+  it('given another charset than UTF-8, should not show the text as if it were', () => {
+    expect(render('hi', { 'content-type': 'text/plain; charset=utf-7' })).toEqual({ kind: 'binary', type: 'text/plain', bytes: 2 });
+    expect(render('hi', { 'content-type': 'text/plain; charset="UTF-8"' })).toMatchObject({ kind: 'text' });
+  });
 });

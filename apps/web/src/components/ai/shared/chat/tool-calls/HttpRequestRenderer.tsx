@@ -59,13 +59,13 @@ function ApprovalBodyView({ body, bytes }: { readonly body: ApprovalBody | undef
     if (body?.kind === 'from_script') {
       return <div className="text-xs">This request came from a script. PageSpace can’t show its contents ({count(bytes)} bytes{type && `, ${type}`}). Approve only if you know what the script sends.</div>;
     }
-    const why = body?.kind === 'binary' ? 'It is not text, so it can’t be shown.' : 'It is not shown here.';
+    const why = body?.kind === 'binary' ? 'It is not plain text, so it can’t be shown.' : 'It is not shown here.';
     return <div className="text-xs">Body: {count(bytes)} bytes{type && ` (${type})`}. {why}</div>;
   }
   const cut = body.shownChars < body.totalChars;
   return (
     <div className="space-y-1">
-      <div className="text-xs font-medium">Body{body.type === null ? '' : ` (${body.type})`}:</div>
+      <div className="text-xs font-medium">Body ({body.type === null ? '' : `${body.type}, `}{count(bytes)} bytes):</div>
       <pre tabIndex={0} aria-label="Request body" className="text-xs font-mono whitespace-pre-wrap break-all rounded bg-background/60 border p-2 max-h-60 overflow-auto">{body.text}</pre>
       {cut && <div className="text-xs font-medium">Showing the first {count(body.shownChars)} of {count(body.totalChars)} characters. The rest is sent too.</div>}
       {body.redacted && <div className="text-xs font-medium">Some values that look like keys or passwords are hidden here. They are sent as written.</div>}
@@ -100,7 +100,7 @@ export function AccountApprovalCard({ approval }: { readonly approval: NonNullab
       setState('approved');
     } catch (error) {
       // 404: the server's one answer for an account that is gone and one this person may not use.
-      if (error instanceof ApiRequestError && error.status === 404) return fail('Not approved: you can’t use this account, or it no longer exists.');
+      if (error instanceof ApiRequestError && error.status === 404) return fail('This attempt was not approved: you can’t use this account, or it no longer exists.');
       // Only a refusal (or a server with no account service) says for certain that nothing was recorded; a lost or broken answer does not.
       if (error instanceof ApiRequestError && (error.message === 'not_configured' || (error.status >= 400 && error.status < 500))) return fail('This attempt was refused and approved nothing new.');
       setUnconfirmed(true);
@@ -111,10 +111,10 @@ export function AccountApprovalCard({ approval }: { readonly approval: NonNullab
     return (
       <div className="flex items-center gap-2 rounded-lg border bg-card p-3 my-2 text-xs text-muted-foreground">
         <div role="status" className="min-w-0 flex-1 space-y-1">
-          <div>{unconfirmed ? 'Closed. Your approval could not be confirmed; it may have been recorded.' : 'Closed without approving. Nothing was sent, and the agent has not been told.'}</div>
+          <div>{unconfirmed ? 'Closed. Your approval could not be confirmed; it may have been recorded.' : 'Card closed. Closing sends nothing: the agent has not been told, and an earlier approval is not cancelled.'}</div>
           <div className={cn('truncate', subject.command !== undefined && 'font-mono')}>{subject.command ?? subject.headline}</div>
         </div>
-        <Button size="sm" variant="ghost" onClick={() => setState('idle')}>
+        <Button size="sm" variant="ghost" onClick={() => setState(problem === '' ? 'idle' : 'failed')}>
           Show again
         </Button>
       </div>

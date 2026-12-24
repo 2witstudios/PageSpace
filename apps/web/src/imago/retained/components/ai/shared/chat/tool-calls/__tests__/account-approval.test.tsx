@@ -68,12 +68,16 @@ describe('approving an agent account request in the chat', () => {
     close();
     expect(screen.getByRole('status')).toHaveTextContent('it may have been recorded');
     expect(screen.queryByText(/Nothing was/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show again' }));
+    expect(screen.getByText(/^Could not confirm the approval/)).toBeInTheDocument();
   });
 
   it.each(['http_request', 'ssh_exec', 'browser_login'])('given %s is closed without approving, should send nothing, say so, and let the person open it again', (toolName) => {
     show(toolName, waiting(true));
     close();
-    expect(screen.getByRole('status')).toHaveTextContent('Closed without approving. Nothing was sent, and the agent has not been told.');
+    expect(screen.getByRole('status')).toHaveTextContent('Card closed. Closing sends nothing: the agent has not been told, and an earlier approval is not cancelled.');
+    // After a reload the card cannot know whether this was approved before.
+    expect(screen.queryByText(/Nothing was sent/)).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent('Send an email');
     expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull();
     expect(post).not.toHaveBeenCalled();
@@ -117,6 +121,7 @@ describe('approving an agent account request in the chat', () => {
     it('given text, should show it as plain text and nothing about a cut', () => {
       show('http_request', withBody({ kind: 'text', type: 'application/json', text: '{"to":"<b>a</b>"}', shownChars: 17, totalChars: 17, redacted: false }));
       expect(screen.getByLabelText('Request body')).toHaveTextContent('{"to":"<b>a</b>"}');
+      expect(screen.getByText('Body (application/json, 12,345 bytes):')).toBeInTheDocument();
       expect(screen.queryByText(/Showing the first/)).toBeNull();
       expect(screen.queryByText(/are hidden here/)).toBeNull();
     });
@@ -128,7 +133,7 @@ describe('approving an agent account request in the chat', () => {
     });
 
     it.each([
-      [{ kind: 'binary', type: 'image/png', bytes: 12345 }, 'Body: 12,345 bytes (image/png). It is not text, so it can’t be shown.'],
+      [{ kind: 'binary', type: 'image/png', bytes: 12345 }, 'Body: 12,345 bytes (image/png). It is not plain text, so it can’t be shown.'],
       [{ kind: 'from_script', type: 'application/json' }, 'This request came from a script. PageSpace can’t show its contents (12,345 bytes, application/json). Approve only if you know what the script sends.'],
       [{ kind: 'from_script', type: null }, 'This request came from a script. PageSpace can’t show its contents (12,345 bytes). Approve only if you know what the script sends.'],
       [undefined, 'Body: 12,345 bytes. It is not shown here.'],
