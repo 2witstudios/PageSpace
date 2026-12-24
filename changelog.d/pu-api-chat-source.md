@@ -1,0 +1,1 @@
+- **Chats created through the API show who really pays.** When you open one of your own on its agent's page, the composer now names the source its messages are charged to; before, it always showed your own credits. You can also switch it to the drive's wallet or your seat, as in any other chat. What is charged has not changed.
