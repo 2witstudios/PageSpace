@@ -20,6 +20,7 @@ vi.mock('@/stores/useEditingStore', () => ({
 import { toast } from 'sonner';
 import { LAST_USER_KEY } from '@/lib/auth/clear-user-stores';
 import { SOMEONE_ELSE_SIGNED_IN } from '@/lib/documents/conflict-resolution';
+import { dropKeptText } from '@/lib/documents/kept-text';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 const mockFetch = fetchWithAuth as ReturnType<typeof vi.fn>;
@@ -253,6 +254,7 @@ describe('usePageContent, once another tab has signed someone else in', () => {
       return { ok: true, json: async () => ({ content: stored }) };
     });
     act(() => useAuthStore.getState().setUser({ id: 'ada', name: 'Ada', email: null }));
+    dropKeptText('page-1');
   });
 
   it('sends nothing, from a pause or a blur, and keeps the text for when its writer is back', async () => {
@@ -326,6 +328,63 @@ describe('usePageContent, once another tab has signed someone else in', () => {
     await pause();
     expect(last.result.current.content).toBe('stored');
     expect(patches()).toEqual(['newer, from Ada']);
+  });
+
+  /** A save that is answered only when told to. */
+  const heldSave = () => {
+    let answer = () => {};
+    mockFetch.mockImplementationOnce((_url: string, init: RequestInit) => new Promise((resolve) => {
+      answer = () => {
+        stored = JSON.parse(String(init.body)).content;
+        resolve({ ok: true, json: async () => ({ content: stored }) });
+      };
+    }));
+    return () => act(async () => answer());
+  };
+
+  it('keeps newer text when an older save is answered after the editor closed', async () => {
+    const answer = heldSave();
+    const first = open();
+    act(() => first.result.current.save('older'));
+    await pause();
+    act(() => first.result.current.save('older, and newer'));
+    localStorage.setItem(LAST_USER_KEY, 'ben');
+    first.unmount();
+    localStorage.setItem(LAST_USER_KEY, 'ada');
+    await answer();
+
+    const again = open();
+    await waitFor(() => expect(again.result.current.content).toBe('older'));
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(patches()).toEqual(['older']);
+  });
+
+  it('does not offer text that its own save, answered after the editor closed, did store', async () => {
+    const answer = heldSave();
+    const first = open();
+    act(() => first.result.current.save('from Ada'));
+    await pause();
+    localStorage.setItem(LAST_USER_KEY, 'ben');
+    first.unmount();
+    localStorage.setItem(LAST_USER_KEY, 'ada');
+    await answer();
+
+    open();
+    await pause();
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(patches()).toEqual(['from Ada']);
+  });
+
+  it('says so when the text cannot be copied, as where the browser has no clipboard', async () => {
+    vi.stubGlobal('navigator', { ...navigator, clipboard: undefined });
+    writeAndLeave();
+    stored = 'from Cleo';
+    open();
+    await waitFor(() => expect(toast.warning).toHaveBeenCalled());
+    const [, options] = vi.mocked(toast.warning).mock.calls[0];
+    (options?.action as unknown as { onClick: () => void }).onClick();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not copy your text.', expect.anything()));
+    vi.unstubAllGlobals();
   });
 
   it('is kept until the page can be read', async () => {

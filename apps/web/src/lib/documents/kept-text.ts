@@ -15,6 +15,17 @@ onPagePersonChange(() => kept.clear());
 export const keepText = (pageId: string, text: KeptText): void => void kept.set(pageId, text);
 /** For an editor that saved newer text there: what was kept is not to come back over it. */
 export const dropKeptText = (pageId: string): void => void kept.delete(pageId);
+/**
+ * Asked as a save sets out; call the answer with what was saved. Text kept while it was out is newer than it and stays,
+ * unless it is the very text that was saved.
+ */
+export const keptTextBefore = (pageId: string): ((saved: string) => void) => {
+  const before = kept.get(pageId);
+  return (saved) => {
+    const now = kept.get(pageId);
+    if (now === before || now?.text === saved) kept.delete(pageId);
+  };
+};
 /** Whether the page still holds what the text was written over, so that saving it replaces nothing newer. */
 export const isWrittenOver = (text: KeptText, stored: string | null): boolean => (text.base ?? '') === (stored ?? '');
 /** Only while the page is its writer's: an editor can close, and keep its text, after someone else was named here. */

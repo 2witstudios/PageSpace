@@ -4,7 +4,7 @@ import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 import { useWriterGuard } from '@/lib/auth/writer';
 import { SOMEONE_ELSE_SIGNED_IN } from '@/lib/documents/conflict-resolution';
-import { dropKeptText, isWrittenOver, keepText, peekKeptText, takeKeptText } from '@/lib/documents/kept-text';
+import { isWrittenOver, keepText, keptTextBefore, peekKeptText, takeKeptText } from '@/lib/documents/kept-text';
 import { offerKeptText } from '@/lib/documents/offer-kept-text';
 import { useEditingStore } from '@/stores/useEditingStore';
 
@@ -54,6 +54,7 @@ export const usePageContent = ({
         toast.error(SOMEONE_ELSE_SIGNED_IN, { id: `not-saved-${pageId}` });
         return;
       }
+      const dropKeptText = keptTextBefore(pageId);
       setIsSaving(true);
       useEditingStore.getState().startEditing(sessionId, 'document', { pageId });
       try {
@@ -64,7 +65,7 @@ export const usePageContent = ({
         });
         if (response.ok) {
           if (storedRef.current.pageId === pageId) storedRef.current = { pageId, content: contentToSave };
-          dropKeptText(pageId);
+          dropKeptText(contentToSave);
         }
         // Only clear pending if no newer content arrived while this save was in-flight.
         if (pendingContentRef.current === contentToSave) {
@@ -142,6 +143,7 @@ export const usePageContent = ({
           toast.error(SOMEONE_ELSE_SIGNED_IN, { id: `not-saved-${pageId}` });
           return;
         }
+        const dropKeptText = keptTextBefore(pageId);
         useEditingStore.getState().startEditing(sessionId, 'document', { pageId });
         fetchWithAuth(`/api/pages/${pageId}`, {
           method: 'PATCH',
@@ -149,7 +151,7 @@ export const usePageContent = ({
           body: JSON.stringify({ content: pending }),
         })
           .then((response) => {
-            if (response.ok) dropKeptText(pageId);
+            if (response.ok) dropKeptText(pending);
           })
           .catch(() => {})
           .finally(() => {
