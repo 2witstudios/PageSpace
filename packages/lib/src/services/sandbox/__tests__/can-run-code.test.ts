@@ -552,13 +552,13 @@ describe('a call that runs on no machine (an API-only GitHub tool)', () => {
     expect(await call()).toEqual({ ok: false, reason: 'tier_ineligible' });
   });
 
-  it.each([
+  it.each<[string, Partial<CanRunCodeDeps>, Partial<Parameters<typeof canRunCode>[0]>, string]>([
     ['the kill switch off', { isCodeExecutionEnabled: () => false }, {}, 'kill_switch_off'],
     ['no access to the drive', { getUserDrivePermissions: async () => null }, {}, 'no_drive_access'],
     ['a viewer', { getUserDrivePermissions: async () => viewerPerms }, {}, 'insufficient_role'],
     ['a view-only agent', { getAgentAccessLevel: async () => agentViewOnlyPerms }, { requestOrigin: 'agent', agentPageId: 'agent-1' }, 'no_agent_access'],
     ['a lapsed organization', { lookupDriveBillingFacts: async () => ({ ownerId: 'lead-1', orgId: 'org-1' }), isOrgLapsed: async () => true }, {}, 'org_lapsed'],
-  ] as const)('given %s, should deny exactly as a run would', async (_who, deps, input, reason) => {
+  ])('given %s, should deny exactly as a run would', async (_who, deps, input, reason) => {
     expect(await call(deps, input)).toEqual({ ok: false, reason });
   });
 });

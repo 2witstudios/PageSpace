@@ -1,7 +1,7 @@
 import { describe, test } from 'vitest';
 import { z } from 'zod';
 import { assert } from '@/test/riteway';
-import { defineRow, type GitToolRow } from '../../tools/types';
+import { defineApiRow, defineRow, type GitToolRow } from '../../tools/types';
 import { generateSandboxGitTools, deriveToolNames, type GeneratorSeams } from '../../generate-tools';
 import { SANDBOX_GIT_TOOL_ROWS } from '../../tools/registry';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -19,6 +19,7 @@ interface Captured {
 
 function makeSeams() {
   const calls: Captured[] = [];
+  const apiCalls: { key: string; input: unknown }[] = [];
   const ctx = { userId: 'u1' } as never;
   const seams: GeneratorSeams = {
     open: async () => ({ ok: true, userId: 'u1', ctx, actor: credentialActor('u1', null) }),
@@ -26,13 +27,17 @@ function makeSeams() {
       calls.push({ cmd, args, cwd });
       return { success: true };
     },
-    withToken: async (_options, run) => run(ctx, 'ghp_test'),
+    withToken: async (_environmentId, _options, run) => run(ctx, 'ghp_test'),
+    api: async (row, input) => {
+      apiCalls.push({ key: row.key, input });
+      return { success: true };
+    },
     gitR: async (cmd, args, _ctx, token, cwd) => {
       calls.push({ cmd, args, cwd, token });
       return { success: true };
     },
   };
-  return { seams, calls };
+  return { seams, calls, apiCalls };
 }
 
 const localRow: GitToolRow = defineRow({
@@ -110,6 +115,28 @@ describe('generateSandboxGitTools — token exec seam', () => {
   });
 });
 
+const apiRow: GitToolRow = defineApiRow({
+  key: 'demo_api',
+  group: 'issues',
+  description: 'demo',
+  schema: z.object({ bad: z.boolean().optional() }).strict(),
+  validate: (input) => (input.bad ? { ok: false, error: 'nope' } : { ok: true }),
+  run: async () => ({ stdout: '' }),
+});
+
+describe('generateSandboxGitTools — API seam', () => {
+  test('an API row goes through api alone', async () => {
+    const { seams, calls, apiCalls } = makeSeams();
+    await generateSandboxGitTools([apiRow], seams).demo_api.execute!({}, {} as never);
+    assert({ given: 'an API row', should: 'call api and no machine seam', actual: { apiCalls, machine: calls.length }, expected: { apiCalls: [{ key: 'demo_api', input: {} }], machine: 0 } });
+  });
+  test('a failing validator denies before the API is called', async () => {
+    const { seams, apiCalls } = makeSeams();
+    await generateSandboxGitTools([apiRow], seams).demo_api.execute!({ bad: true }, {} as never);
+    assert({ given: 'a failing validator', should: 'not call api', actual: apiCalls.length, expected: 0 });
+  });
+});
+
 describe('generateSandboxGitTools — validation seam', () => {
   test('a failing validator denies before any effect (no seam call)', async () => {
     const { seams, calls } = makeSeams();
@@ -166,17 +193,11 @@ describe('deriveToolNames', () => {
 });
 
 describe('real rows honor the exec contract', () => {
-  test('every row cmd is a literal git or gh', () => {
-    assert({ given: 'all rows', should: 'use only git/gh', actual: SANDBOX_GIT_TOOL_ROWS.every((r) => r.cmd === 'git' || r.cmd === 'gh'), expected: true });
+  const machineRows = SANDBOX_GIT_TOOL_ROWS.filter((row) => row.exec !== 'api');
+  test('every working-tree row cmd is a literal git or gh', () => {
+    assert({ given: 'the working-tree rows', should: 'use only git/gh', actual: machineRows.every((r) => r.cmd === 'git' || r.cmd === 'gh'), expected: true });
   });
-  test('every row exec is local or token', () => {
-    assert({ given: 'all rows', should: 'use only local/token', actual: SANDBOX_GIT_TOOL_ROWS.every((r) => r.exec === 'local' || r.exec === 'token'), expected: true });
-  });
-  test('gh_search keeps its "--" separator immediately before the query', () => {
-    const row = SANDBOX_GIT_TOOL_ROWS.find((r) => r.key === 'gh_search')!;
-    const built = row.buildArgs({ type: 'code', query: '-1 x' });
-    const args = 'args' in built ? built.args : [];
-    const dd = args.indexOf('--');
-    assert({ given: 'a leading-hyphen query', should: 'place it right after "--"', actual: dd > -1 && args[dd + 1] === '-1 x' && dd === args.length - 2, expected: true });
+  test('every row exec is local, token or api', () => {
+    assert({ given: 'all rows', should: 'use only local/token/api', actual: SANDBOX_GIT_TOOL_ROWS.every((r) => ['local', 'token', 'api'].includes(r.exec)), expected: true });
   });
 });

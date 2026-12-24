@@ -297,6 +297,9 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     const blocked = { success: false, reason: 'assistant_default_unavailable', recovery: callerRecovery };
     const copy = { from: { kind: 'file', path: 'report.md' }, to: { kind: 'file', path: 'copy.md' } };
     expect(await buildGitSandboxTools().git_status.execute?.({}, options)).toMatchObject(blocked);
+    // #3320: an API-only GitHub tool is not stopped by the machine. It gets past the gate, to the account check.
+    expect(await buildGitSandboxTools().gh_search.execute?.({ type: 'repos', query: 'x' }, options))
+      .toMatchObject({ success: false, error: expect.stringContaining('No GitHub connection found') });
     expect(await copyContentTools.copy_content.execute?.(copy, options)).toMatchObject(blocked);
     expect(await workers.spawn_session.execute?.({ name: 'Worker', prompt: 'Check the report' }, options)).toMatchObject(blocked);
     const freshRecovery = {
