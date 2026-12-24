@@ -1,22 +1,157 @@
-import { describe, it, expect } from 'vitest';
-import { clientReplaySampling } from '../client-replay';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-describe('clientReplaySampling', () => {
+const { isCapacitorApp } = vi.hoisted(() => ({ isCapacitorApp: vi.fn(() => false) }));
+vi.mock('@/lib/capacitor-bridge', () => ({ isCapacitorApp }));
+
+import { useConsentStore } from '@/stores/useConsentStore';
+import { createReplayGate, followConsent, mayRecordReplay, REPLAY_PRIVACY, withReplayGate } from '../client-replay';
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+const fakeReplay = () => {
+  let finishStop = () => {};
+  return {
+    start: vi.fn(),
+    startBuffering: vi.fn(),
+    stop: vi.fn(() => new Promise<void>((resolve) => { finishStop = resolve; })),
+    finishStop: async () => { finishStop(); await settled(); },
+  };
+};
+
+const setUp = (sample = 0.5) => {
+  const choice = { allowed: false };
+  const replay = fakeReplay();
+  const create = vi.fn(() => replay);
+  const gate = createReplayGate({ allowed: () => choice.allowed, create, sample: () => sample });
+  const choose = (allowed: boolean) => { choice.allowed = allowed; gate.sync(); };
+  return { choice, replay, create, gate, choose };
+};
+
+describe('mayRecordReplay', () => {
+  beforeEach(() => {
+    document.cookie = 'ps_consent=; Max-Age=0; Path=/';
+    isCapacitorApp.mockReturnValue(false);
+    useConsentStore.getState().hydrate();
+  });
+  afterEach(() => { delete document.documentElement.dataset.deploymentMode; });
+
+  it('given no choice yet, should be no', () => {
+    expect(mayRecordReplay()).toBe(false);
+  });
+
+  it('given analytics allowed, then withdrawn, should follow the choice', () => {
+    useConsentStore.getState().acceptAll();
+    expect(mayRecordReplay()).toBe(true);
+    useConsentStore.getState().rejectNonEssential();
+    expect(mayRecordReplay()).toBe(false);
+  });
+
+  it('given only preferences allowed, should be no', () => {
+    useConsentStore.getState().saveCustom({ preferences: true });
+    expect(mayRecordReplay()).toBe(false);
+  });
+
   // The native app shows no consent prompt and App Review is told it does not
   // record or analyse usage (5.1.2(i), 2.5.14).
-  it('given the native app, should record no session replays at all', () => {
-    expect(clientReplaySampling({ isNative: true })).toEqual({
-      enabled: false,
-      replaysSessionSampleRate: 0,
-      replaysOnErrorSampleRate: 0,
-    });
+  it('given the native app, should be no whatever is stored', () => {
+    useConsentStore.getState().acceptAll();
+    isCapacitorApp.mockReturnValue(true);
+    expect(mayRecordReplay()).toBe(false);
   });
 
-  it('given the web, should keep the existing replay sampling', () => {
-    expect(clientReplaySampling({ isNative: false })).toEqual({
-      enabled: true,
-      replaysSessionSampleRate: 0.1,
-      replaysOnErrorSampleRate: 1.0,
-    });
+  it('given an on-premises server, should be no', () => {
+    useConsentStore.getState().acceptAll();
+    document.documentElement.dataset.deploymentMode = 'onprem';
+    expect(mayRecordReplay()).toBe(false);
   });
+});
+
+describe('createReplayGate', () => {
+  it('given no permission, should not even create replay', () => {
+    const { gate, create } = setUp();
+    gate.sync();
+    expect(create).not.toHaveBeenCalled();
+    expect(gate.maySend()).toBe(false);
+  });
+
+  it('given permission, should create it once and let recordings out', () => {
+    const { gate, create, choose } = setUp();
+    choose(true);
+    gate.sync();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(gate.maySend()).toBe(true);
+  });
+
+  it('given a withdrawal, should stop at once and send nothing it still holds', () => {
+    const { gate, replay, choose } = setUp();
+    choose(true);
+    choose(false);
+    expect(replay.stop).toHaveBeenCalledTimes(1);
+    expect(gate.maySend()).toBe(false);
+  });
+
+  it('given a withdrawal this tab was not told about, should stop on the next attempt to send', () => {
+    const { gate, replay, choose, choice } = setUp();
+    choose(true);
+    choice.allowed = false;
+    expect(gate.maySend()).toBe(false);
+    expect(replay.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('given permission again before it has stopped, should drop the old recording first, then start', async () => {
+    const { gate, replay, choose } = setUp();
+    choose(true);
+    choose(false);
+    choose(true);
+    expect(gate.maySend()).toBe(false);
+    expect(replay.startBuffering).not.toHaveBeenCalled();
+    await replay.finishStop();
+    expect(replay.startBuffering).toHaveBeenCalledTimes(1);
+    expect(gate.maySend()).toBe(true);
+  });
+
+  it.each([[0.05, 'start'], [0.5, 'startBuffering']] as const)('given permission again and a draw of %s, should %s', async (draw, method) => {
+    const { replay, choose } = setUp(draw);
+    choose(true);
+    choose(false);
+    await replay.finishStop();
+    choose(true);
+    expect(replay.start.mock.calls.length + replay.startBuffering.mock.calls.length).toBe(1);
+    expect(replay[method]).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('withReplayGate', () => {
+  const sent = async (type: string, maySend: boolean) => {
+    const send = vi.fn(async () => ({ statusCode: 200 }));
+    const transport = withReplayGate(() => ({ send, flush: async () => true }), () => maySend)({ url: 'https://sentry.test', recordDroppedEvent: () => {} });
+    await transport.send([{}, [[{ type }, {}]]] as unknown as Parameters<typeof transport.send>[0]);
+    return send.mock.calls.length === 1;
+  };
+
+  it.each([
+    ['replay_event', false, false],
+    ['replay_recording', false, false],
+    ['replay_recording', true, true],
+    ['event', false, true],
+    ['transaction', false, true],
+  ])('given a %s with permission %s, should send it: %s', async (type, maySend, expected) => {
+    expect(await sent(type, maySend)).toBe(expected);
+  });
+});
+
+describe('followConsent', () => {
+  it('should look at the choice at the start, when it changes, and on return to the tab', () => {
+    const sync = vi.fn();
+    followConsent({ sync, maySend: () => false });
+    expect(sync).toHaveBeenCalledTimes(1);
+    useConsentStore.getState().acceptAll();
+    expect(sync).toHaveBeenCalledTimes(2);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(sync).toHaveBeenCalledTimes(3);
+  });
+});
+
+it('hides text, form fields and media explicitly', () => {
+  expect(REPLAY_PRIVACY).toEqual({ maskAllText: true, maskAllInputs: true, blockAllMedia: true });
 });

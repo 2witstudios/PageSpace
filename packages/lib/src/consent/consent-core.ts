@@ -58,6 +58,10 @@ function isConsentCategoryRecord(value: unknown): value is Record<ConsentCategor
  * Parse a raw consent cookie value. Returns the default (necessary-only, no-decision)
  * state for anything missing, malformed, or from an older schema version — which makes
  * the banner re-show and keeps non-essential categories off (fail closed).
+ *
+ * Analytics includes session replay, which the consent text did not say at first. A yes to that
+ * text (`coversReplay` missing) is not a yes to being recorded, so it counts as no answer yet: the
+ * banner asks again and nothing runs until then. A no still stands, and so do the preferences.
  */
 export function parseConsentCookie(raw: string | undefined | null): ConsentState {
   if (typeof raw !== 'string' || raw.trim() === '') return defaultConsentState();
@@ -76,13 +80,15 @@ export function parseConsentCookie(raw: string | undefined | null): ConsentState
   if (!isConsentCategoryRecord(obj.categories)) return defaultConsentState();
   if (obj.decidedAt !== null && typeof obj.decidedAt !== 'string') return defaultConsentState();
 
+  const askAgain = obj.categories.analytics && obj.coversReplay !== true;
+
   return {
     version: CONSENT_VERSION,
-    decidedAt: (obj.decidedAt as string | null) ?? null,
+    decidedAt: askAgain ? null : (obj.decidedAt as string | null) ?? null,
     // Necessary is always granted regardless of what was stored.
     categories: {
       necessary: true,
-      analytics: obj.categories.analytics === true,
+      analytics: obj.categories.analytics && !askAgain,
       preferences: obj.categories.preferences === true,
     },
   };
@@ -92,6 +98,7 @@ export function parseConsentCookie(raw: string | undefined | null): ConsentState
 export function serializeConsentState(state: ConsentState): string {
   return JSON.stringify({
     version: CONSENT_VERSION,
+    coversReplay: true,
     decidedAt: state.decidedAt,
     categories: {
       necessary: true,
@@ -113,7 +120,7 @@ export function shouldShowConsentBanner(state: ConsentState): boolean {
 }
 
 /**
- * Analytics fires only on cloud/tenant AND with analytics consent granted.
+ * Analytics (usage events and session replay) runs only on cloud/tenant AND with analytics consent granted.
  * Onprem suppresses the tracker entirely (the consent surface is otherwise mode-agnostic).
  */
 export function shouldFireAnalytics(state: ConsentState, mode: DeploymentMode): boolean {

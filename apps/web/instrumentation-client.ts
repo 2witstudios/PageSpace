@@ -1,10 +1,24 @@
 import * as Sentry from "@sentry/nextjs";
 import { getSentryOptions } from "@pagespace/lib/observability/sentry-env";
-import { isCapacitorApp } from "@/lib/capacitor-bridge";
-import { clientReplaySampling } from "@/lib/observability/client-replay";
+import {
+  createReplayGate,
+  followConsent,
+  mayRecordReplay,
+  REPLAY_PRIVACY,
+  REPLAY_SAMPLE_RATES,
+  withReplayGate,
+} from "@/lib/observability/client-replay";
 
-// Capacitor injects its bridge at document start, so native detection is ready here.
-const replay = clientReplaySampling({ isNative: isCapacitorApp() });
+// Error reports need no consent. Session replay does, so it is not among the integrations here:
+// the gate adds it once the person allows analytics.
+const replay = createReplayGate({
+  allowed: mayRecordReplay,
+  create: () => {
+    const integration = Sentry.replayIntegration(REPLAY_PRIVACY);
+    Sentry.addIntegration(integration);
+    return integration;
+  },
+});
 
 Sentry.init({
   ...getSentryOptions({
@@ -12,9 +26,10 @@ Sentry.init({
     dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
     sendDefaultPii: process.env.NEXT_PUBLIC_SENTRY_SEND_DEFAULT_PII === 'true',
   }),
-  integrations: replay.enabled ? [Sentry.replayIntegration()] : [],
-  replaysSessionSampleRate: replay.replaysSessionSampleRate,
-  replaysOnErrorSampleRate: replay.replaysOnErrorSampleRate,
+  ...REPLAY_SAMPLE_RATES,
+  transport: withReplayGate(Sentry.makeFetchTransport, replay.maySend),
 });
+
+followConsent(replay);
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
