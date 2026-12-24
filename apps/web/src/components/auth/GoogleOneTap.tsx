@@ -63,9 +63,10 @@ export function GoogleOneTap({
   // null = still checking, true = logged in, false = not logged in
   const [sessionChecked, setSessionChecked] = useState<boolean | null>(null);
   // Shown only after a tap the server refuses (binding nonce missing/expired, or
-  // a credential Google rejects): a short notice pointing at the normal sign-in
-  // options below — never a toast, never a dead end. If the nonce simply can't be
-  // issued we stay silent: the person did nothing and the options are on screen.
+  // a credential Google rejects): a short notice pointing at the other sign-in
+  // options (One Tap may render above or below them) — never a toast, never a
+  // dead end. If the nonce simply can't be issued we stay silent: the person did
+  // nothing and the options are on screen.
   const [showSignInNotice, setShowSignInNotice] = useState(false);
 
   // ePrivacy Art 5(3): the Google Identity Services script must not load before consent.
@@ -230,6 +231,9 @@ export function GoogleOneTap({
     let cancelled = false;
 
     const initializeGoogleOneTap = async () => {
+      // Already torn down (e.g. the script finished loading after the user left
+      // the form): don't even request a nonce.
+      if (cancelled) return;
       if (!window.google?.accounts?.id) {
         console.warn('Google Identity Services not loaded');
         return;

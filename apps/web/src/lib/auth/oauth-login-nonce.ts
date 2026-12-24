@@ -9,7 +9,8 @@
  * - SameSite: Lax for Google (top-level GET callback), None+Secure for Apple
  *   (cross-site form_post). On http localhost the Apple cookie can't bind.
  * - each cookie holds a ring of up to MAX_RING recent nonces (concurrent tabs);
- *   each nonce is single-use and lives NONCE_TTL_MS.
+ *   a matched nonce is dropped from the ring (best-effort, client-side — see
+ *   {@link consumeOidcNonceIfValid}) and every nonce lives at most NONCE_TTL_MS.
  */
 import { serialize, parse } from 'cookie';
 import { randomBytes, createHash } from 'crypto';
