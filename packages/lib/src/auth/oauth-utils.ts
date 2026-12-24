@@ -90,16 +90,20 @@ export async function verifyGoogleIdToken(idToken: string): Promise<OAuthVerific
  * Verify Apple ID token and extract user information
  * Uses Apple's public keys to verify the JWT signature
  */
-export async function verifyAppleIdToken(idToken: string): Promise<OAuthVerificationResult> {
+export async function verifyAppleIdToken(
+  idToken: string,
+  options?: { audiences?: readonly string[] },
+): Promise<OAuthVerificationResult> {
   try {
-    // Build array of valid client IDs (iOS app + web service ID)
-    const validClientIds: string[] = [];
-    if (process.env.APPLE_CLIENT_ID) {
-      validClientIds.push(process.env.APPLE_CLIENT_ID);
-    }
-    if (process.env.APPLE_SERVICE_ID) {
-      validClientIds.push(process.env.APPLE_SERVICE_ID);
-    }
+    // Accepted audiences. By default both clients (iOS app + web service ID), so
+    // the native route keeps working. A caller may pass an explicit list to pin
+    // the token to a single client — the web callback pins it to the web service
+    // ID, so an id_token minted for the native client is not accepted there.
+    const validClientIds: string[] = options?.audiences
+      ? options.audiences.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : [process.env.APPLE_CLIENT_ID, process.env.APPLE_SERVICE_ID].filter(
+          (id): id is string => typeof id === 'string' && id.length > 0,
+        );
 
     if (validClientIds.length === 0) {
       return {
@@ -145,6 +149,9 @@ export async function verifyAppleIdToken(idToken: string): Promise<OAuthVerifica
       // is one of validClientIds. Apple's /auth/token and /auth/revoke must be
       // called with this same client.
       audience: typeof payload.aud === 'string' ? payload.aud : undefined,
+      // The `nonce` Apple echoed back, when the sign-in sent one. The web
+      // callback ties this to the sign-in that started it.
+      nonce: typeof payload.nonce === 'string' ? payload.nonce : undefined,
     };
   } catch (error) {
     // SECURITY: Never log token values - only log error type

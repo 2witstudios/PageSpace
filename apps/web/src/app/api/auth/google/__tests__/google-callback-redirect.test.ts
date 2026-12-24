@@ -23,6 +23,10 @@ vi.mock('google-auth-library', () => ({
         name: 'Test User',
         picture: 'https://example.com/avatar.png',
         email_verified: true,
+        // The nonce the completed web flow requires: deriveOidcNonce(TEST_LOGIN_NONCE).
+        // Hoisted mock factory can't reference the helper; a guard test keeps this
+        // literal in step with it.
+        nonce: '5nZ8bFg4XYtLmvKItpnNZZaBBR1FGkv1E2cvCr2974k',
       }),
     }),
   })),
@@ -156,6 +160,7 @@ vi.mock('crypto', async () => {
   };
 });
 
+import { deriveOidcNonce } from '@/lib/auth/oauth-login-nonce';
 import { authRepository } from '@/lib/repositories/auth-repository';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { appendSessionCookie } from '@/lib/auth/cookie-config';
@@ -206,6 +211,10 @@ const createSignedState = (data: Record<string, unknown>) => {
 
 describe('GET /api/auth/google/callback', () => {
   const originalEnv = { ...process.env };
+
+  it('the fake Google nonce matches the helper (guards the hard-coded literal above)', () => {
+    expect(deriveOidcNonce(TEST_LOGIN_NONCE)).toBe('5nZ8bFg4XYtLmvKItpnNZZaBBR1FGkv1E2cvCr2974k');
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();

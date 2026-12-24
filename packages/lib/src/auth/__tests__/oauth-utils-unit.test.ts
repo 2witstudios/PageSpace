@@ -200,6 +200,38 @@ describe('oauth-utils', () => {
       await verifyAppleIdToken('token');
       expect(verifyAppleJwt).toHaveBeenCalledWith('token', { audience: ['apple-client-id', 'apple-service-id'] });
     });
+
+    it('given explicit audiences, pins verification to only those clients', async () => {
+      process.env.APPLE_CLIENT_ID = 'apple-client-id';
+      process.env.APPLE_SERVICE_ID = 'apple-service-id';
+      vi.mocked(verifyAppleJwt).mockResolvedValue({
+        ok: true,
+        claims: { sub: '1', email: 'u@a.com', email_verified: true },
+      });
+
+      await verifyAppleIdToken('token', { audiences: ['apple-service-id'] });
+      expect(verifyAppleJwt).toHaveBeenCalledWith('token', { audience: ['apple-service-id'] });
+    });
+
+    it('returns the token nonce claim when present', async () => {
+      vi.mocked(verifyAppleJwt).mockResolvedValue({
+        ok: true,
+        claims: { sub: '1', email: 'u@a.com', email_verified: true, nonce: 'hashed-nonce' },
+      });
+
+      const result = await verifyAppleIdToken('token');
+      expect(result.nonce).toBe('hashed-nonce');
+    });
+
+    it('leaves the nonce undefined when the token carries none', async () => {
+      vi.mocked(verifyAppleJwt).mockResolvedValue({
+        ok: true,
+        claims: { sub: '1', email: 'u@a.com', email_verified: true },
+      });
+
+      const result = await verifyAppleIdToken('token');
+      expect(result.nonce).toBeUndefined();
+    });
   });
 
   describe('verifyOAuthIdToken', () => {

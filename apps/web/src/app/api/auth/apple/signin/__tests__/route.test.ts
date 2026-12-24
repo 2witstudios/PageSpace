@@ -44,6 +44,7 @@ vi.mock('@/lib/auth', () => ({
 import { POST, GET } from '../route';
 import { checkDistributedRateLimit } from '@pagespace/lib/security/distributed-rate-limit';
 import { getClientIP, isSafeReturnUrl } from '@/lib/auth';
+import { deriveOidcNonce } from '@/lib/auth/oauth-login-nonce';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 
 const createPostRequest = (
@@ -449,6 +450,25 @@ describe('POST /api/auth/apple/signin', () => {
       const stateParam = new URL(body.url).searchParams.get('state')!;
       const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
       expect(decoded.data.nonce).toBe(ring[0].n);
+    });
+
+    it('sends Apple a hash of the login nonce as the OIDC nonce, not the login nonce itself', async () => {
+      const response = await POST(createPostRequest({ returnUrl: '/d', platform: 'web' }));
+      const body = await response.json();
+
+      const nonceCookie = response.headers
+        .getSetCookie()
+        .find((c) => c.startsWith('oauth_login_nonce_apple='));
+      const eq = nonceCookie!.indexOf('=');
+      const semi = nonceCookie!.indexOf(';');
+      const ring = JSON.parse(
+        decodeURIComponent(nonceCookie!.slice(eq + 1, semi)),
+      ) as Array<{ n: string }>;
+      const loginNonce = ring[0].n;
+
+      const oidcNonce = new URL(body.url).searchParams.get('nonce');
+      expect(oidcNonce).toBe(deriveOidcNonce(loginNonce));
+      expect(oidcNonce).not.toBe(loginNonce);
     });
   });
 
