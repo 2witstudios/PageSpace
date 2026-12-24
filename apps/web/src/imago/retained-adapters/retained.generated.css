@@ -1097,6 +1097,9 @@
     .left-\[50\%\] {
       left: 50%;
     }
+    .isolate {
+      isolation: isolate;
+    }
     .z-0 {
       z-index: 0;
     }
@@ -8197,6 +8200,16 @@
         &:is(.dark *) {
           border-color: var(--color-gray-600);
         }
+      }
+    }
+    .\[\&_button\]\:scroll-mt-10 {
+      & button {
+        scroll-margin-top: calc(var(--spacing) * 10);
+      }
+    }
+    .\[\&_button\]\:scroll-mt-40 {
+      & button {
+        scroll-margin-top: calc(var(--spacing) * 40);
       }
     }
     .\[\&_code\]\:rounded {

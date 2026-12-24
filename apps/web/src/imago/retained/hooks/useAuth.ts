@@ -5,6 +5,7 @@ import { useRouter } from '@/imago/retained-adapters/navigation';
 import { useAuthStore, authStoreHelpers } from '@/stores/useAuthStore';
 import { useTokenRefresh } from './useTokenRefresh';
 import { purgePendingSetups } from '@/lib/orgs/pending-setup';
+import { leaveWithoutReturn } from '@/lib/auth/resolve-signin-next';
 import { forgetOpenTabs } from '@/lib/auth/session-end';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 import { post, clearSessionCache } from '@/lib/auth/auth-fetch';
@@ -70,6 +71,8 @@ export function useAuth(): {
 
   // Logout function
   const logout = useCallback(async () => {
+    // First: from here on the session can end on screen at any moment.
+    leaveWithoutReturn();
     try {
       // SECURITY (M9): send the device context so the server can revoke the
       // long-lived (90-day) device token, not just the session. Otherwise

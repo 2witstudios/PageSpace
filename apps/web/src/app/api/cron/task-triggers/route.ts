@@ -8,6 +8,7 @@ import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
 import { executeWorkflow, type WorkflowExecutionInput, type WorkflowExecutionResult } from '@/lib/workflows/workflow-executor';
 import { creditAdmission } from '@/lib/workflows/workflow-credit-gate';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { audit } from '@pagespace/lib/audit/audit-log';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 
@@ -224,8 +225,8 @@ export async function POST(req: Request) {
           }
         } else {
           const trigger = claimed[j];
-          const errorMsg = settled.reason instanceof Error ? settled.reason.message : String(settled.reason);
-          logger.error('Task trigger execution rejected', { triggerId: trigger.id, error: errorMsg });
+          const errorMsg = errorLogFields(settled.reason).error;
+          logger.error('Task trigger execution rejected', { triggerId: trigger.id, ...errorLogFields(settled.reason) });
           errors.push(`task-trigger-${trigger.id}: ${errorMsg}`);
 
           await db.update(taskTriggers).set({

@@ -10,7 +10,7 @@ interface DriveState {
   currentDriveId: string | null;
   isLoading: boolean;
   lastFetched: number;
-  /** Whether the list was last asked for with its trashed drives, so a refresh asks for the same one. */
+  /** Whether a screen wants the trashed drives too. While it does, every read asks for them. */
   withTrash: boolean;
   fetchDrives: (includeTrash?: boolean, forceRefresh?: boolean) => Promise<void>;
   /**
@@ -18,6 +18,8 @@ interface DriveState {
    * a skeleton, losing whatever was typed in them. Does nothing before a first load.
    */
   refreshDrives: () => Promise<void>;
+  /** For a screen that is left: takes the trashed drives out of the list and stops asking for them. */
+  dropTrash: () => void;
   addDrive: (drive: Drive) => void;
   removeDrive: (driveId: string) => void;
   updateDrive: (driveId: string, updates: Partial<Drive>) => void;
@@ -34,6 +36,9 @@ async function readDrives(includeTrash: boolean): Promise<Drive[]> {
   }
   return response.json();
 }
+
+/** An answer can arrive after the screen that wanted its trashed drives was left. */
+const wanted = (drives: Drive[], withTrash: boolean): Drive[] => (withTrash ? drives : drives.filter((drive) => !drive.isTrashed));
 
 /** Reads can answer out of order: an answer older than the one shown is dropped. */
 let reads = 0;
@@ -63,9 +68,10 @@ export const useDriveStore = create<DriveState>()(
         
         const read = ++reads;
         const sameSession = sessionGuard();
-        set({ isLoading: true, withTrash: includeTrash });
+        const withTrash = includeTrash || state.withTrash;
+        set({ isLoading: true, withTrash });
         try {
-          const drives = await readDrives(includeTrash);
+          const drives = wanted(await readDrives(withTrash), get().withTrash);
           if (!sameSession()) return;
           set(isNewest(read) ? { drives, isLoading: false, lastFetched: now } : { isLoading: false });
         } catch (error) {
@@ -81,12 +87,13 @@ export const useDriveStore = create<DriveState>()(
         const read = ++reads;
         const sameSession = sessionGuard();
         try {
-          const drives = await readDrives(withTrash);
+          const drives = wanted(await readDrives(withTrash), get().withTrash);
           if (sameSession() && isNewest(read)) set({ drives, lastFetched: now });
         } catch (error) {
           console.error(error);
         }
       },
+      dropTrash: () => set((state) => ({ withTrash: false, drives: wanted(state.drives, false) })),
       addDrive: (drive: Drive) => set((state) => ({
         drives: [...state.drives, drive],
         lastFetched: Date.now()

@@ -38,6 +38,7 @@ import { workflowRunSteps } from '@pagespace/db/schema/workflow-run-steps'
 import type { WorkflowStep, WorkflowToolStep } from '@pagespace/db/schema/workflows'
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { redactDbError } from '@pagespace/lib/logging/db-error-redaction';
 import { MAX_WORKFLOW_STEPS, hasAiStep, resolveSteps } from './core/step-plan';
 import { resolveStepArgs } from './core/resolve-step-args';
@@ -281,7 +282,7 @@ export async function executeWorkflow(
         const failed: WorkflowExecutionResult = {
           success: false,
           durationMs: Date.now() - startTime,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLogFields(error).error,
         };
         if (shouldRetryRefusal({ kind: 'transient', source: input.source, now: new Date() })) {
           return await abandonClaim(runId, failed);
@@ -329,7 +330,7 @@ export async function executeWorkflow(
       }
     }
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = errorLogFields(error).error;
     result = {
       success: false,
       durationMs: Date.now() - startTime,
@@ -612,13 +613,13 @@ async function runToolStep(
     if (failed) {
       const message =
         'error' in (result as Record<string, unknown>)
-          ? String((result as Record<string, unknown>).error)
+          ? errorLogFields((result as Record<string, unknown>).error).error
           : 'tool reported failure';
       return { ok: false, error: message };
     }
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    return { ok: false, error: errorLogFields(error).error };
   }
 }
 
@@ -930,7 +931,7 @@ async function runExecution(
           loggers.api.warn('Workflow executor: session conversation bind failed — running without session-backed tools', {
             workflowId: input.workflowId,
             workspaceId: spawned.session.id,
-            error: error instanceof Error ? error.message : String(error),
+            ...errorLogFields(error),
           });
         }
       } else {
@@ -1150,7 +1151,7 @@ async function runExecution(
   } catch (error) {
     const durationMs = Date.now() - startTime;
     const refusal = byokRefusalMessage(error);
-    const errorMessage = refusal ? `AI provider error: ${refusal}` : error instanceof Error ? error.message : String(error);
+    const errorMessage = refusal ? `AI provider error: ${refusal}` : errorLogFields(error).error;
 
     loggers.api.error('Workflow execution failed', {
       workflowId: input.workflowId,

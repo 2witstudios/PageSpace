@@ -48,8 +48,10 @@ vi.mock('@/lib/auth/platform-storage', () => ({
 }));
 
 let authFailedPermanently = false;
+const endSession = vi.fn();
+const rehydrate = vi.fn();
 vi.mock('@/stores/useAuthStore', () => ({
-  useAuthStore: { getState: () => ({ authFailedPermanently }) },
+  useAuthStore: { getState: () => ({ authFailedPermanently, endSession }), persist: { rehydrate: () => rehydrate() } },
 }));
 
 // check-me result via fetchWithAuth('/api/auth/me').
@@ -71,6 +73,8 @@ beforeEach(() => {
   fetchWithAuth.mockReset();
   refreshAuthSession.mockReset();
   getStoredSession.mockReset();
+  endSession.mockReset();
+  rehydrate.mockReset();
   getStoredSession.mockResolvedValue(null); // default: no device token
   storagePlatform = 'web';
   authFailedPermanently = false;
@@ -315,6 +319,7 @@ describe('useSigninRecovery', () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/d/deep'));
     // Stays in the recovering state through the navigation so the form never flashes.
     expect(result.current.recovering).toBe(true);
+    expect(endSession).not.toHaveBeenCalled();
   });
 
   it('defaults to /d when no next path is resolved', async () => {
@@ -345,6 +350,7 @@ describe('useSigninRecovery', () => {
 
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/d'));
     expect(refreshAuthSession).toHaveBeenCalledTimes(1);
+    expect(endSession).not.toHaveBeenCalled();
   });
 
   it('renders the form (no redirect) when the cookie is expired and there is no device token', async () => {
@@ -356,6 +362,8 @@ describe('useSigninRecovery', () => {
     await waitFor(() => expect(result.current.recovering).toBe(false));
     expect(replace).not.toHaveBeenCalled();
     expect(refreshAuthSession).not.toHaveBeenCalled();
+    // The client is reset with the session.
+    expect(endSession).toHaveBeenCalledTimes(1);
   });
 
   it('renders the form when the device-token refresh fails, without looping', async () => {
@@ -368,6 +376,7 @@ describe('useSigninRecovery', () => {
     await waitFor(() => expect(result.current.recovering).toBe(false));
     expect(replace).not.toHaveBeenCalled();
     expect(refreshAuthSession).toHaveBeenCalledTimes(1);
+    expect(endSession).toHaveBeenCalledTimes(1);
   });
 
   it('renders the form immediately when auth has permanently failed (no check-me, no loop)', async () => {
@@ -379,6 +388,7 @@ describe('useSigninRecovery', () => {
     await waitFor(() => expect(result.current.recovering).toBe(false));
     expect(fetchWithAuth).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
+    expect(endSession).toHaveBeenCalledTimes(1);
   });
 
   // ── D1 acceptance: native shells now run the SAME recovery machine ───────────────────────
@@ -518,6 +528,23 @@ describe('useSigninRecovery', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it('shows the form when the reset fails, as it does when storage is full', async () => {
+    mockMe(false);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    endSession.mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    const { result } = renderHook(() => useSigninRecovery('/d', true));
+    await waitFor(() => expect(result.current.recovering).toBe(false));
+  });
+
+  it('goes by what another browser tab stored since: a sign-in there ends a permanent failure here', async () => {
+    authFailedPermanently = true;
+    rehydrate.mockImplementation(() => { authFailedPermanently = false; });
+    mockMe(true);
+    renderHook(() => useSigninRecovery('/d', true));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/d'));
+    expect(endSession).not.toHaveBeenCalled();
+  });
+
   it('runs recovery only once even if the component re-renders while ready stays true', async () => {
     mockMe(false);
 
@@ -555,6 +582,7 @@ describe('useSigninRecovery', () => {
     } finally {
       vi.useRealTimers();
     }
+    expect(endSession).toHaveBeenCalledTimes(1);
   });
 
   it('completes recovery under React StrictMode (does not get stuck on loading)', async () => {

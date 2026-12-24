@@ -1,5 +1,6 @@
 import type { ZoomConnection } from '@pagespace/db/schema/zoom';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import {
   findMatchingWebhookTriggers,
   claimTriggerFired,
@@ -44,7 +45,7 @@ export async function fireZoomWebhookTriggers(
           await setTriggerError(trigger.id, result.error ?? 'Workflow execution failed');
         }
       } catch (e) {
-        await setTriggerError(trigger.id, e instanceof Error ? e.message : String(e));
+        await setTriggerError(trigger.id, errorLogFields(e).error);
       }
     }),
   );

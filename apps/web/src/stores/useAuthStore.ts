@@ -1,10 +1,10 @@
 'use client';
 
 import { create } from 'zustand';
-import { noticePerson, runSessionEnd, sessionGuard } from '@/lib/auth/session-end';
+import { noticePerson, rememberPerson, runSessionEnd, sessionGuard } from '@/lib/auth/session-end';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { navigateInApp } from '@/lib/navigation/app-navigator';
-import { buildSigninRoute } from '@/lib/auth/resolve-signin-next';
+import { signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
 import type { SubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 
 interface User {
@@ -177,19 +177,29 @@ export const useAuthStore = create<AuthState>()(
           });
         }
 
-        set({
-          user: null,
-          isAuthenticated: false,
-          sessionStartTime: null,
-          lastActivity: null,
-          refreshTimeoutId: null,
-          isRefreshing: false,
-          csrfToken: null,
-          // A session load still under way answers for the session that just ended; the next sign-in needs its own.
-          isLoading: false,
-          _authPromise: null,
-        });
-        runSessionEnd();
+        try {
+          set({
+            user: null,
+            isAuthenticated: false,
+            sessionStartTime: null,
+            lastActivity: null,
+            refreshTimeoutId: null,
+            isRefreshing: false,
+            csrfToken: null,
+            // A session load still under way answers for the session that just ended; the next sign-in needs its own.
+            isLoading: false,
+            _authPromise: null,
+          });
+        } catch (error) {
+          // Storage can be full or blocked. The state itself is set by then, and the rest of the reset must still run.
+          console.error('Failed to store the ended session', error);
+          try {
+            window.localStorage.removeItem('auth-storage');
+          } catch {
+            // Blocked storage kept nothing either.
+          }
+        }
+        runSessionEnd(state.user?.id ?? null);
       },
 
       recordFailedAuth: () => {
@@ -279,7 +289,7 @@ export const useAuthStore = create<AuthState>()(
         );
         if (recentAttempts.length >= AUTH_LOOP_THRESHOLD) {
           console.error('[AUTH_STORE] Auth loop detected! 5+ auth attempts in 10 seconds - breaking loop');
-          runSessionEnd();
+          runSessionEnd(get().user?.id ?? null);
           set({
             user: null,
             isAuthenticated: false,
@@ -309,6 +319,7 @@ export const useAuthStore = create<AuthState>()(
 
           // Web: Clear user state to force re-login (web has more stable connectivity)
           console.log('[AUTH_STORE] Circuit breaker active - clearing user state');
+          rememberPerson(get().user?.id ?? null);
           set({
             user: null,
             isAuthenticated: false,
@@ -357,7 +368,7 @@ export const useAuthStore = create<AuthState>()(
                     // Device token invalid or refresh failed
                     if (refreshResult.shouldLogout) {
                       console.log('[AUTH_STORE] Device token invalid - user must login');
-                      runSessionEnd();
+                      runSessionEnd(get().user?.id ?? null);
                       set({
                         user: null,
                         isAuthenticated: false,
@@ -367,6 +378,7 @@ export const useAuthStore = create<AuthState>()(
                     } else {
                       // Transient failure - don't logout, just report not authenticated
                       console.log('[AUTH_STORE] Device refresh failed (transient) - will retry later');
+                      rememberPerson(get().user?.id ?? null);
                       set({
                         user: null,
                         isAuthenticated: false,
@@ -389,7 +401,7 @@ export const useAuthStore = create<AuthState>()(
                 } else {
                   // No device token either - not logged in
                   console.log('[AUTH_STORE] No session or device token - user not logged in');
-                  runSessionEnd();
+                  runSessionEnd(get().user?.id ?? null);
                   set({
                     user: null,
                     isAuthenticated: false,
@@ -512,7 +524,7 @@ export const useAuthStore = create<AuthState>()(
                 }
 
                 console.log('[AUTH_STORE] Authentication token invalid, user must re-authenticate');
-                runSessionEnd();
+                runSessionEnd(get().user?.id ?? null);
                 // Set permanent failure flag to break rehydration loop
                 set({
                   user: null,
@@ -550,7 +562,7 @@ export const useAuthStore = create<AuthState>()(
                   // Definitive failure - matches desktop behavior (line 434-441)
                   // CRITICAL: authFailedPermanently survives page reload and breaks the loop
                   console.log('[AUTH_STORE] Web auth recovery failed - user must login');
-                  runSessionEnd();
+                  runSessionEnd(get().user?.id ?? null);
                   set({
                     user: null,
                     isAuthenticated: false,
@@ -571,7 +583,7 @@ export const useAuthStore = create<AuthState>()(
               }
 
               // Unauthorized - clear user and record failure
-              runSessionEnd();
+              runSessionEnd(get().user?.id ?? null);
               set({
                 user: null,
                 isAuthenticated: false,
@@ -843,7 +855,7 @@ export const authStoreHelpers = {
       // Deliberately NOT window.location: a hard navigation to /auth/signin is cancelled
       // and punted to Safari by the iOS shell's navigation policy, blanking the WebView on
       // session expiry (see lib/navigation/app-navigator.ts).
-      navigateInApp(buildSigninRoute(`${window.location.pathname}${window.location.search}`));
+      navigateInApp(signinRouteFromHere());
     };
 
     const handleAuthCleared = () => {

@@ -29,7 +29,7 @@ export default function MembersPage() {
   
   const drive = drives.find(d => d.id === driveId);
 
-  if (isLoading) {
+  if (isLoading && !drive) {
     return (
       <div className="h-full overflow-auto">
         <div className="max-w-6xl mx-auto p-6">

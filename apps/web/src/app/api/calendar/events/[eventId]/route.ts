@@ -19,6 +19,7 @@ import {
   upsertCalendarTriggerWorkflowInTx,
   validateCalendarAgentTrigger,
 } from '@/lib/workflows/calendar-trigger-helpers';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { OrgLapsedError, checkCalendarVisibilityMayLoosen, isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
 import { orgLapsedResponse } from '@/lib/orgs/org-lapsed-response';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
@@ -300,8 +301,8 @@ export async function PATCH(
           agentTrigger: data.agentTrigger,
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Invalid agent trigger';
-        return NextResponse.json({ error: message }, { status: 400 });
+        if (!(err instanceof AgentTriggerInputError)) throw err;
+        return NextResponse.json({ error: err.message }, { status: 400 });
       }
     }
 
