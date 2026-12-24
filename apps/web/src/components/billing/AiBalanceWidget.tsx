@@ -59,7 +59,7 @@ export function AiBalanceWidget() {
   }
 
   const spend = conversationSpend;
-  const chip = spend ? spendChipModel({ options: spend.options, resolved: spend.resolved }) : null;
+  const chip = spend ? spendChipModel({ options: spend.options, resolved: spend.resolved, canChoose }) : null;
   if (!spend && target?.driveId) return null;
   if (!spend || !chip) return <CreditBalance />;
 

@@ -17,6 +17,8 @@ export const spendStripClass = 'mx-2 flex min-h-spend-strip flex-none items-cent
  * (b) a refused source, with its refusal copy (and Choose when there is another), or a permitted
  *     fallback with its note, both even mid-thread;
  * (c) a drive context whose source is still resolving or failed to resolve (JOURNEYS-2).
+ * (d) in someone else's shared conversation, the source this person's messages spend, throughout:
+ *     they never chose it, and cannot change it here.
  * Paying from your own credits with nothing to choose shows nothing: the balance lives in the
  * account menu, and running out is OutOfCreditsAlert's to say.
  */
@@ -31,6 +33,7 @@ export function SpendStrip({ conversationId = null, driveId = null, isGlobal = f
 } = {}): ReactNode {
   const { spend: conversation, error: conversationError, canChoose, choose, refresh: refreshConversation } = useConversationSpend(conversationId, { driveId, isGlobal });
   const { spend: drive, error: driveError, refresh: refreshDrive } = useDriveSpend(conversationId ? null : driveId);
+  const mayChoose = !conversationId || canChoose;
   const scoped = conversationId !== null || driveId !== null;
   const [open, setOpen] = useState(false);
   const spend = conversationId ? conversation : drive;
@@ -39,12 +42,12 @@ export function SpendStrip({ conversationId = null, driveId = null, isGlobal = f
     ? spend?.options.find(option => option.walletId === resolved.walletId) ?? null
     : null;
   const refusedChoice = resolved?.kind === 'refuse' ? spend?.options.find(option => option.source === resolved.source) ?? null : null;
-  const refusedCopy = resolved?.kind === 'refuse' ? spendRefusalCopy({ reason: resolved.reason, source: refusedChoice, hasOptions: (!conversationId || canChoose) && resolved.options.length > 0, now: new Date() }) : null;
+  const refusedCopy = resolved?.kind === 'refuse' ? spendRefusalCopy({ reason: resolved.reason, source: refusedChoice, hasOptions: mayChoose && resolved.options.length > 0, canChoose: mayChoose, now: new Date() }) : null;
   // A fallback is a problem, not a choice: its note ("X cannot cover this") shows even mid-thread.
   // The same test composerStripModel uses to write the note: applied, and moved off a named source.
   const fallback = resolved?.kind === 'spend' && resolved.fallbackApplied && resolved.fallbackFrom !== null;
   const strip = spend
-    ? composerStripModel({ ...spend, hasMessages: hasMessages && !fallback, canChoose: !conversationId || canChoose }) ?? (refusedCopy ? { label: refusedChoice?.label ?? null, detail: refusedCopy.body, tone: 'refused' as const } : null)
+    ? composerStripModel({ ...spend, hasMessages: hasMessages && !fallback, canChoose: mayChoose }) ?? (refusedCopy ? { label: refusedChoice?.label ?? null, detail: refusedCopy.body, tone: 'refused' as const } : null)
     : null;
   // JOURNEYS-2: in a drive (multi-source) context an UNRESOLVED source is state the sender
   // must see, not silence — sending pauses (the composer's readiness gate reads the same

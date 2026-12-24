@@ -305,7 +305,7 @@ describe('SPEND-3 (partial) someone else\'s shared conversation: the sender\'s o
 
   it('the strip and the notice under a reply name the source without offering a change', () => {
     spendState.spend = shared(spends(product));
-    inShared(<><ComposerSpendStrip conversationId="c1" driveId="d-product" isGlobal={false} hasMessages={false} /><SpendFallbackNotice data={{ from: 'drive_wallet', to: 'own_credits' }} /></>);
+    inShared(<><ComposerSpendStrip conversationId="c1" driveId="d-product" isGlobal={false} hasMessages /><SpendFallbackNotice data={{ from: 'drive_wallet', to: 'own_credits' }} /></>);
     expect(screen.getByTestId('composer-spend-strip').textContent).toBe('Spending from Product wallet · 192 credits left');
     expect(screen.getByText(/^Used your own credits/)).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
@@ -319,12 +319,21 @@ describe('SPEND-3 (partial) someone else\'s shared conversation: the sender\'s o
     expect(screen.queryByText(/another source/)).toBeNull();
   });
 
+  it('with no usable default, neither the card nor the chip asks for a choice that cannot be made', () => {
+    useSpendContextStore.getState().register('focused', { conversationId: 'c1', driveId: 'd-product', isGlobal: false });
+    spendState.spend = shared({ kind: 'refuse', source: null, reason: 'no_source_chosen', options: [] });
+    inShared(<><SpendRefusalCard refusal={{ source: null, reason: 'no_source_chosen', options: ['drive_wallet', 'own_credits'] }} /><AiBalanceWidget /></>);
+    expect(screen.getByText('No source is set for your messages here')).toBeTruthy();
+    expect(screen.getByTestId('spend-source-chip').textContent).toBe('Not set');
+    expect(screen.queryByText(/Choose what to spend from/)).toBeNull();
+  });
+
   it('the header\'s sources are read only, and say why', () => {
     useSpendContextStore.getState().register('focused', { conversationId: 'c1', driveId: 'd-product', isGlobal: false });
     spendState.spend = shared(spends(product));
     render(<AiBalanceWidget />);
     fireEvent.click(screen.getByTestId('spend-source-chip'));
-    expect(screen.getByText(/shared conversation spend from your default source/)).toBeTruthy();
+    expect(screen.getByText(/messages in this shared conversation spend from/)).toBeTruthy();
     for (const row of screen.getAllByRole('radio')) expect(row.hasAttribute('disabled')).toBe(true);
   });
 });

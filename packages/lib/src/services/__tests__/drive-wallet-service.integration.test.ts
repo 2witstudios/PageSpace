@@ -579,6 +579,20 @@ describe('drive-wallet service (real Postgres)', () => {
     expect((await db.select().from(conversations).where(eq(conversations.id, conv.id)))[0].chosenWalletId).toBe(lenaWallet.id);
   });
 
+  it('SPEND-2 (partial) a shared API client thread, sent in on its agent\'s page, reads the source of that page\'s drive', async () => {
+    if (!world) return;
+    const page = await factories.createPage(world.productId, { title: 'Agent', type: 'AI_CHAT' });
+    const thread = { userId: world.ids.lena, type: 'client', contextId: world.productId, updatedAt: new Date() };
+    const [open, unshared, noAgent] = await db.insert(conversations).values([
+      { ...thread, agentPageId: page.id, isShared: true },
+      { ...thread, agentPageId: page.id, isShared: false },
+      { ...thread, isShared: true },
+    ]).returning();
+    expect(await getConversationSpend(accountActor(world.ids.marcus), open.id)).toMatchObject({ ok: true, driveId: world.productId, canChoose: false, resolved: { kind: 'spend', walletId: world.productWalletId } });
+    expect(await getConversationSpend(accountActor(world.ids.outsider), open.id)).toMatchObject({ ok: false, status: 404 });
+    for (const row of [unshared, noAgent]) expect(await getConversationSpend(accountActor(world.ids.marcus), row.id)).toMatchObject({ ok: false, status: 404 });
+  });
+
   it('SPEND-3 (partial) a conversation not shared, deleted, not on a page, or on a page the person cannot open stays 404', async () => {
     if (!world) return;
     const page = await factories.createPage(world.productId, { title: 'Agent', type: 'AI_CHAT' });

@@ -41,6 +41,7 @@ export function SpendRefusalCardView({ refusal, choices, canChoose = true, myCap
     source: refused ? { source: refused.source, label: refused.label, orgName: refused.orgName } : null,
     cap: refusal.reason === 'source_cap_reached' ? { window: refusedCapWindow(myCap), capCents: null } : undefined,
     hasOptions: offered.length > 0,
+    canChoose,
     now,
   });
   const Icon = refusal.reason === 'source_cap_reached' ? Gauge : AlertTriangle;

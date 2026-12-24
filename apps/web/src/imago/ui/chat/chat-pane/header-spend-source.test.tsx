@@ -107,6 +107,6 @@ it('shows a member of a shared conversation their own source, read only', () => 
   useSpendContextStore.getState().register('focused', { conversationId: 'c-shared', driveId: 'd-product', isGlobal: false });
   render(<HeaderSpendSource agentId="agent-route" conversationId="c-shared" />);
   fireEvent.click(screen.getByTestId('spend-source-chip'));
-  expect(screen.getByText(/shared conversation spend from your default source/)).toBeTruthy();
+  expect(screen.getByText(/messages in this shared conversation spend from/)).toBeTruthy();
   for (const row of screen.getAllByRole('radio')) expect(row.hasAttribute('disabled')).toBe(true);
 });

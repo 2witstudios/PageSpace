@@ -106,7 +106,7 @@ export function SpendSourceOptionsPanel({ options, selectedWalletId, driveName, 
           {onChoose
             ? <>Your AI usage{driveName ? ` in ${driveName}` : ''} for this conversation. Applies to chat, agents you talk to here, and pages you ask AI to edit.</>
             : isShared
-              ? <>Your messages in this shared conversation spend from your default source{driveName ? ` in ${driveName}` : ''}.</>
+              ? <>What your messages in this shared conversation spend from: the default source{driveName ? ` in ${driveName}` : ''}, or your own default where the drive sets none.</>
               : <>What a new conversation{driveName ? ` in ${driveName}` : ''} spends from. Open a conversation to switch its source.</>}
         </p>
       </div>

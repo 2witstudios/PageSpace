@@ -66,7 +66,7 @@ const REFUSED_CHIP_TEXT: Readonly<Record<string, string>> = {
  * It names what the gate will actually spend, so a fallback the drive rule applies shows the
  * new source (SPEND-4).
  */
-export function spendChipModel(input: { options: readonly SurfaceChoice[]; resolved: SurfaceDecision }): SpendChipModel | null {
+export function spendChipModel(input: { options: readonly SurfaceChoice[]; resolved: SurfaceDecision; canChoose?: boolean }): SpendChipModel | null {
   if (!surfacesShow(input.options)) return null;
   const { resolved } = input;
   const choice = choiceFor(resolved, input.options);
@@ -77,6 +77,11 @@ export function spendChipModel(input: { options: readonly SurfaceChoice[]; resol
   if (resolved.kind === 'refuse' && choice && Object.prototype.hasOwnProperty.call(REFUSED_CHIP_TEXT, resolved.reason)) {
     const text = REFUSED_CHIP_TEXT[resolved.reason];
     return { source: choice.source, text, tone: resolved.reason === 'source_paused' ? 'paused' : 'refused', ariaLabel: `Spending from ${choice.label}: ${text}` };
+  }
+  if (input.canChoose === false) {
+    return resolved.kind === 'refuse' && resolved.reason === 'no_source_chosen'
+      ? { source: null, text: 'Not set', tone: 'refused', ariaLabel: 'No source is set for your messages here' }
+      : { source: null, text: 'Unavailable', tone: 'refused', ariaLabel: 'Your sources cannot pay for this conversation right now' };
   }
   return { source: null, text: 'Choose', tone: 'refused', ariaLabel: 'Choose what to spend from' };
 }
@@ -113,16 +118,22 @@ export function composerStripModel(input: {
   options: readonly SurfaceChoice[];
   resolved: SurfaceDecision;
   hasMessages: boolean;
-  /** False in someone else's shared conversation: this person can store no choice, so none is asked for. */
+  /**
+   * False in someone else's shared conversation: this person can store no choice, so none is asked for, and the
+   * strip stays once there are messages, since they never chose the source it names.
+   */
   canChoose?: boolean;
 }): ComposerStripModel | null {
-  if (input.hasMessages || !surfacesShow(input.options)) return null;
   const { resolved, canChoose = true } = input;
+  if ((input.hasMessages && canChoose) || !surfacesShow(input.options)) return null;
   const choice = choiceFor(resolved, input.options);
   if (resolved.kind === 'refuse' && choice && Object.prototype.hasOwnProperty.call(REFUSED_STRIP_TEXT, resolved.reason)) {
     return { label: choice.label, detail: `${REFUSED_STRIP_TEXT[resolved.reason]}${canChoose ? ' · choose another source' : ''}`, tone: 'refused' };
   }
   if (resolved.kind !== 'spend' || !choice) {
+    if (!canChoose && resolved.kind === 'refuse' && resolved.reason === 'no_source_chosen') {
+      return { label: null, detail: 'No source is set for your messages here · set your default in your wallet settings', tone: 'refused' };
+    }
     return { label: null, detail: canChoose ? 'Choose what this conversation spends from' : 'Your sources cannot pay for this conversation right now', tone: 'refused' };
   }
   // "left", not "left this month": the amount is also bounded by the person's own daily cap.

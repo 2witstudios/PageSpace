@@ -1482,8 +1482,11 @@ async function readableConversation(actor: AccessActor, conversationId: string, 
   const row = await conversationRow(conversationId);
   if (!row) return null;
   if (row.userId === actor.userId) return { ...(await withSessionDrive(row, globalDriveId)), canChoose: true };
-  if (!row.isActive || !(await canAccessConversation(actor, row))) return null;
-  return { ...(await withSessionDrive(row, null)), chosenWalletId: null, canChoose: false };
+  if (!row.isActive) return null;
+  // An API client thread is opened, and sent in, on its agent's page: the turn spends in that page's drive.
+  const onPage = row.type === 'client' && row.agentPageId ? { ...row, type: 'page', contextId: row.agentPageId } : row;
+  if (!(await canAccessConversation(actor, onPage))) return null;
+  return { ...(await withSessionDrive(onPage, null)), chosenWalletId: null, canChoose: false };
 }
 
 async function conversationRow(conversationId: string) {
@@ -1496,6 +1499,7 @@ async function conversationRow(conversationId: string) {
       chosenWalletId: conversations.chosenWalletId,
       type: conversations.type,
       contextId: conversations.contextId,
+      agentPageId: conversations.agentPageId,
     })
     .from(conversations)
     .where(eq(conversations.id, conversationId))

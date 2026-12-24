@@ -32,7 +32,7 @@ export function HeaderSpendSource({ agentId, conversationId }: { agentId: string
   const selected = resolved?.kind === 'spend' ? spend?.options.find(option => option.walletId === resolved.walletId) ?? null : null;
   // Only several sources earn the head a chip; one source says nothing here, healthy or refused
   // (the strip shows a refusal, and the balance lives in the account menu).
-  const chip = spend ? spendChipModel(spend) : null;
+  const chip = spend ? spendChipModel({ ...spend, canChoose: preview || canChoose }) : null;
   const pinnedStillMounted = pinned === null || entries.some(entry => entry.conversationId === pinned.conversationId) || fallback?.conversationId === pinned.conversationId;
   useEffect(() => { if (!pinnedStillMounted) { setOpen(false); setPinned(null); } }, [pinnedStillMounted]);
   if (!spend || !chip) return null;

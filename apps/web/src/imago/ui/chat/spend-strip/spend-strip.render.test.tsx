@@ -100,10 +100,16 @@ describe('nothing to choose and nothing wrong', () => {
 });
 
 describe('someone else\'s shared conversation: the sender\'s own source, with no choice to store', () => {
-  test('names the source and offers no change', () => {
+  // A conversation has messages before it can be shared, so mid-thread is the usual case here.
+  test.each([true, false])('names the source and offers no change (has messages: %s)', hasMessages => {
     state.spend = { ...spending('drive_wallet'), chosenWalletId: null, canChoose: false };
-    expect(markup()).toContain('Design wallet');
-    expect(markup()).not.toContain('Change');
+    expect(markup(hasMessages)).toContain('Design wallet');
+    expect(markup(hasMessages)).not.toContain('Change');
+  });
+  test('with no usable default it does not ask for a choice', () => {
+    state.spend = { conversationId: 'c1', driveId: 'd1', chosenWalletId: null, canChoose: false, options, resolved: { kind: 'refuse', source: null, reason: 'no_source_chosen', options: [] } };
+    expect(markup(true)).toContain('No source is set for your messages here');
+    expect(markup(true)).not.toContain('Choose');
   });
   test('a refused source is named without asking for another', () => {
     state.spend = { ...refusedDrive(), chosenWalletId: null, canChoose: false };
