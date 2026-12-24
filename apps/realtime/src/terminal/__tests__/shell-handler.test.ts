@@ -18,6 +18,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { realtime: mo
 import { SANDBOX_NO_CREDITS_MESSAGE } from '@pagespace/lib/billing/sandbox-eligibility';
 import { buildShellHandlers, regateResumedWindow, resumeBillingClock, settleAccruedWindow, MAX_INPUT_BYTES, SETTLE_HEARTBEAT_MS, resolveShellCommand, planConnect, ensureShellSession, connectFailureMessage, armIdleReap, closeShellSession, planColdTailPersist, latestActivityAt } from '../shell-handler';
 import { createTerminalSessionMap, DETACHED_IDLE_MS } from '../terminal-session-map';
+import { handleShellSendRequest } from '../shell-io';
 import type { ShellCheckAuthFn, OpenShellFn, SocketLike } from '../shell-handler';
 import type { TerminalSession } from '../terminal-session-map';
 import type { PtyShell, OpenPtyShellArgs } from '../sprites-shell';
@@ -3902,13 +3903,14 @@ describe('ensureShellSession — a LOCAL environment terminal (M2)', () => {
     expect(sessionMap.getByKey('shell:shl-local')).toBeUndefined();
   });
 
-  it('should record who opened a local terminal when it opens, and again with its final output', async () => {
+  it('should record who opened a local terminal from its start, when it opens, and with its final output', async () => {
     const cases = [
-      { byAssistant: undefined, approved: true, before: 'owner', after: 'owner' },
-      { byAssistant: true, approved: false, before: 'none', after: 'assistant' },
-      { byAssistant: true, approved: true, before: 'none', after: 'assistant_approved' },
+      { byAssistant: undefined, requireApproval: undefined, approved: true, before: 'owner', after: 'owner' },
+      { byAssistant: true, requireApproval: undefined, approved: false, before: 'assistant', after: 'assistant' },
+      { byAssistant: true, requireApproval: undefined, approved: true, before: 'assistant', after: 'assistant_approved' },
+      { byAssistant: true, requireApproval: true, approved: true, before: 'none', after: 'assistant_approved' },
     ];
-    for (const { byAssistant, approved, before, after } of cases) {
+    for (const { byAssistant, requireApproval, approved, before, after } of cases) {
       const map = createTerminalSessionMap();
       const persistOpened = vi.fn().mockResolvedValue(undefined);
       const persistColdTail = vi.fn().mockResolvedValue(undefined);
@@ -3916,18 +3918,36 @@ describe('ensureShellSession — a LOCAL environment terminal (M2)', () => {
       const openLocalShell = vi.fn((args) => { captured = args; return makeShell(); });
       await ensureShellSession(
         { sessionMap: map, openShell, openLocalShell, checkAuth: vi.fn() as unknown as ShellCheckAuthFn, persistSpriteExecId, persistOpened, persistColdTail },
-        { access: makeLocalAuth(), target: { shellId: 'shl-local' }, actor: credentialActor('user1', null), byAssistant, requireApproval: byAssistant, cols: 80, rows: 24, abandoned: () => false } as unknown as Parameters<typeof ensureShellSession>[1],
+        { access: makeLocalAuth(), target: { shellId: 'shl-local' }, actor: credentialActor('user1', null), byAssistant, requireApproval, cols: 80, rows: 24, abandoned: () => false } as unknown as Parameters<typeof ensureShellSession>[1],
       );
       const session = map.getByKey('shell:shl-local');
       expect(session?.openedBy).toBe(before);
-      expect(persistOpened).not.toHaveBeenCalled();
-      expect(captured?.requireApproval).toBe(byAssistant);
+      // 'none' is what the row already says; any other opener is known before the machine answers.
+      expect(persistOpened.mock.calls.map(([call]) => call.openedBy)).toEqual(before === 'none' ? [] : [before]);
+      expect(captured?.requireApproval).toBe(requireApproval);
+      persistOpened.mockClear();
       captured?.onOpened?.({ approved });
       expect(session?.openedBy).toBe(after);
       expect(persistOpened).toHaveBeenCalledWith({ shellId: 'shell-row-1', openedBy: after, openedAt: expect.any(Date) });
       captured?.onExit(0);
       expect(persistColdTail).toHaveBeenCalledWith(expect.objectContaining({ shellId: 'shell-row-1', openedBy: after }));
     }
+  });
+
+  it('given a terminal still opening for an assistant that does not wait for approval, should hold no input from one that does', async () => {
+    const written: string[] = [];
+    const map = createTerminalSessionMap();
+    const openLocalShell = vi.fn(() => ({ ...makeShell(), write: (data: string) => void written.push(data) }));
+    const request = (requireApproval: boolean | undefined) => ({ access: makeLocalAuth(), target: { shellId: 'shl-local' }, actor: credentialActor('user1', null), byAssistant: true, requireApproval, cols: 80, rows: 24, abandoned: () => false }) as unknown as Parameters<typeof ensureShellSession>[1];
+    await ensureShellSession({ sessionMap: map, openShell, openLocalShell, checkAuth: vi.fn() as unknown as ShellCheckAuthFn, persistSpriteExecId }, request(undefined));
+
+    const { body } = await handleShellSendRequest(
+      { sessionMap: map, sessionKeyFor: (shellId) => `shell:${shellId}`, reauthorizeViewer: async () => true },
+      JSON.stringify({ shellId: 'shl-local', input: 'echo hi\n', userId: 'user1', assistantOpenedOnly: true }),
+    );
+
+    expect(body).toMatchObject({ success: true, delivered: false, reason: 'not_assistant_opened' });
+    expect(written).toEqual([]);
   });
 
   it('given no local opener configured, should fail to open rather than fall back to a Sprite', async () => {

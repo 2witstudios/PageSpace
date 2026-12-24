@@ -1433,7 +1433,9 @@ export async function ensureShellSession(
       // sitting at a confirmation. The asymmetry decides it.
       resumedAtCreate: resumed,
       scrollbackBytes: 0,
-      ...(local !== null && { openedBy: request.byAssistant ? ('none' as const) : ('owner' as const) }),
+      // 'none' promises that opening asks the owner, so only a start that ends
+      // an unapproved open may say it: input is held until the terminal opens.
+      ...(local !== null && { openedBy: !request.byAssistant ? ('owner' as const) : request.requireApproval ? ('none' as const) : ('assistant' as const) }),
       reAuthInterval: undefined,
       idleTimer: undefined,
     };
@@ -1446,6 +1448,12 @@ export async function ensureShellSession(
       args: sandbox.args,
       commandOverride: sandbox.commandOverride,
     });
+
+    const recordOpener = (openedShellId: string, openedBy: TerminalOpener): void => {
+      void persistOpened?.({ shellId: openedShellId, openedBy, openedAt: new Date() }).catch((error) => {
+        loggers.realtime.error('Failed to record who opened a terminal', error instanceof Error ? error : new Error(String(error)), { sessionKey });
+      });
+    };
 
     /** The local terminal (M2): the same output/exit plumbing as a Sprite shell, plus the owner's approval state. */
     const openLocal = (target: Extract<ShellSandboxResult, { backend: 'local' }>): PtyShell => {
@@ -1476,9 +1484,7 @@ export async function ensureShellSession(
         onOpened: ({ approved }) => {
           const openedBy: TerminalOpener = !request.byAssistant ? 'owner' : approved ? 'assistant_approved' : 'assistant';
           session.openedBy = openedBy;
-          void persistOpened?.({ shellId: target.shellId, openedBy, openedAt: new Date() }).catch((error) => {
-            loggers.realtime.error('Failed to record who opened a terminal', error instanceof Error ? error : new Error(String(error)), { sessionKey });
-          });
+          recordOpener(target.shellId, openedBy);
         },
       });
     };
@@ -1571,6 +1577,9 @@ export async function ensureShellSession(
 
     session.command = shell;
     sessionMap.setNew(sessionKey, viewer?.key, session);
+    // Recorded from the start, not only once the machine opens it, so a listing
+    // does not offer a terminal still waiting for its owner. Opening records it again.
+    if (session.openedBy !== undefined && session.openedBy !== 'none') recordOpener(sandbox.shellId, session.openedBy);
 
     // Nobody is watching this PTY — a HEADLESS start. The reap that collects a
     // viewer-less session (releasing its slot and settling its billing) is
