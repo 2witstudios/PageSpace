@@ -14,6 +14,7 @@ import {
 } from '@pagespace/lib/consent';
 import { removeSessionShell, seedSessionShell, seedUser, type SeededUser } from '../support/db';
 import { sessionDelete, sessionGet, sessionPost } from '../support/http';
+import { imagoPath } from '../fixtures/imago.fixture';
 
 /**
  * # Pane LIFECYCLE — what a shell's pane does when the shell goes, and where a
@@ -139,7 +140,7 @@ async function openGridWindow(
   openContexts.push(context);
   const page = await context.newPage();
   const conversation = seedConversation ? `&c=${session.conversationId}` : '';
-  await page.goto(`/dashboard/${user.driveId}/agents?workspace=${session.sessionId}${conversation}`);
+  await page.goto(`${imagoPath(user.driveId, 'agents')}?workspace=${session.sessionId}${conversation}`);
   await page.getByTestId(SESSION_PANES).waitFor({ state: 'visible', timeout: 60_000 });
   await expect(page.getByTestId(PANE_BAR)).toHaveCount(expectedPanes, { timeout: 60_000 });
   return page;

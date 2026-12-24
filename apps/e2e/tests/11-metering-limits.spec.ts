@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { seedUser, createAgentPage, createMcpToken, seedHolds, getLedger } from '../support/db';
-import { mcpPost, resetMock, mockCallCount } from '../support/http';
+import { mcpPost, resetMock, mockCallCount, userTurn } from '../support/http';
 
 /**
  * The two enforcement limits, exercised against real routes:
@@ -9,7 +9,8 @@ import { mcpPost, resetMock, mockCallCount } from '../support/http';
  * In both cases the model must not be reached and nothing may be billed.
  */
 
-test.use({ storageState: { cookies: [], origins: [] } });
+// The chat routes refuse a call that names no browser session.
+test.use({ storageState: { cookies: [], origins: [] }, extraHTTPHeaders: { 'X-Browser-Session-Id': 'e2e-metering-limits' } });
 
 test('402 out_of_credits when spendable is at the reserve floor', async ({ request }) => {
   // 20¢ spendable, 25¢ floor + a per-call hold estimate → denied before any call.
@@ -24,7 +25,7 @@ test('402 out_of_credits when spendable is at the reserve floor', async ({ reque
   await resetMock(request);
 
   const res = await mcpPost(request, '/api/ai/chat', mcp, {
-    messages: [{ role: 'user', content: 'ping' }],
+    messages: [userTurn('ping')],
     chatId,
   });
 
@@ -47,7 +48,7 @@ test('429 too_many_in_flight when a free user is at the concurrency cap', async 
   await resetMock(request);
 
   const res = await mcpPost(request, '/api/ai/chat', mcp, {
-    messages: [{ role: 'user', content: 'ping' }],
+    messages: [userTurn('ping')],
     chatId,
   });
 

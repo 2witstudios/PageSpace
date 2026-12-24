@@ -4,6 +4,7 @@ import { sessionPost, sessionDelete, sessionGet } from '../support/http';
 import { closePane as closePaneCommand } from '@pagespace/lib/agent-workspaces/workspace-node-commands';
 import type { WorkspaceNode } from '@pagespace/lib/agent-workspaces/workspace-node';
 import { authedContext } from '../fixtures/chat.fixture';
+import { imagoPath } from '../fixtures/imago.fixture';
 
 /**
  * # A server-created conversation reaches the SIDEBAR, off the directory plane, not off a poll
@@ -367,7 +368,7 @@ async function openConsole(
   const socketConnected = page.waitForEvent('websocket', { timeout: 60_000 });
 
   await page.goto(
-    `/dashboard/${user.driveId}/agents?workspace=${displayed.sessionId}&c=${displayed.conversationId}`,
+    `${imagoPath(user.driveId, 'agents')}?workspace=${displayed.sessionId}&c=${displayed.conversationId}`,
   );
   await page.getByTestId(SESSION_PANES).waitFor({ state: 'visible', timeout: 60_000 });
   await expect(page.getByTestId(PANE_BAR)).toHaveCount(1, { timeout: 60_000 });

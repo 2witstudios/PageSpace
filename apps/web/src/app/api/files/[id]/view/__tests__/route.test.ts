@@ -37,11 +37,6 @@ vi.mock('@pagespace/lib/permissions/file-access', () => ({
     canUserAccessFile: vi.fn().mockResolvedValue(true),
 }));
 
-vi.mock('@pagespace/lib/utils/file-security', () => ({
-  isDangerousMimeType: vi.fn().mockReturnValue(false),
-  sanitizeFilenameForHeader: vi.fn((s: string) => s),
-}));
-
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
     loggers: {
     api: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
@@ -222,6 +217,33 @@ describe('GET /api/files/[id]/view', () => {
     const response = await GET(request as never, { params: Promise.resolve({ id: mockFileId }) });
 
     expect(response.status).toBe(404);
+  });
+
+  // An SVG or HTML file runs its scripts when a browser opens it, so storage must send it as a download.
+  describe.each([
+    ['image/svg+xml', /^attachment; filename="/],
+    ['text/html', /^attachment; filename="/],
+    ['image/png', undefined],
+  ])('a file of type %s', (mimeType, disposition) => {
+    const expected = disposition === undefined ? undefined : expect.stringMatching(disposition);
+
+    it('is signed with the right disposition as a file page', async () => {
+      vi.mocked(db.query.pages.findFirst).mockResolvedValue({
+        id: mockFileId, title: 'drawing', type: 'FILE', filePath: VALID_HASH, mimeType, originalFileName: 'drawing', fileSize: 10,
+      } as never);
+      await GET(new Request('http://localhost/api/files/file-1/view') as never, { params: Promise.resolve({ id: mockFileId }) });
+      expect(mockGeneratePresignedUrl).toHaveBeenCalledWith(VALID_HASH, 'original', expect.any(Number), expected, mimeType);
+    });
+
+    it('is signed with the right disposition as a channel or DM attachment', async () => {
+      vi.mocked(db.query.pages.findFirst).mockResolvedValue(null as never);
+      vi.mocked(db.query.files.findFirst).mockResolvedValue({
+        id: mockFileId, driveId: null, storagePath: VALID_HASH, mimeType, sizeBytes: 10,
+      } as never);
+      vi.mocked(canUserAccessFile).mockResolvedValue(true);
+      await GET(new Request('http://localhost/api/files/file-1/view') as never, { params: Promise.resolve({ id: mockFileId }) });
+      expect(mockGeneratePresignedUrl).toHaveBeenCalledWith(VALID_HASH, 'original', expect.any(Number), expected, mimeType);
+    });
   });
 
   describe('content that was taken down', () => {
