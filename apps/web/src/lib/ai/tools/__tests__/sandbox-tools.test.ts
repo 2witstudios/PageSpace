@@ -87,7 +87,7 @@ describe('createSandboxTools', () => {
   ])('bash in a voice call: given a command that %s, should not run it, and tell the agent so', async (_label, answer, told) => {
     const runDeps = fakeRunDeps();
     const connected = runDeps.reconnect;
-    runDeps.reconnect = async (args) => ({ ...(await connected(args))!, runCommand: async () => { throw new LocalEnvGrantDeniedError('env-1', answer); } });
+    runDeps.reconnect = async (...args) => ({ ...(await connected(...args))!, runCommand: async () => { throw new LocalEnvGrantDeniedError('env-1', answer); } });
     const { bash } = createSandboxTools({ gateDiscovery: okGate, resolveEnvironment: ownSandbox, listEnvironments: noEnvironments, runDeps: () => runDeps, resolveContext: okResolve, gate: okGate });
     const outcome = await dispatchRealtimeToolCall(
       { tools: { bash }, isOwnerImago: true, logger: { warn: () => {}, error: () => {} } },
