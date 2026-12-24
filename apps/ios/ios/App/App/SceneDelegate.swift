@@ -44,7 +44,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
     }
 
-    // Warm start: universal links (https://pagespace.ai/invite/*, /auth/magic-link/*).
+    // Warm start: universal links (https://pagespace.ai/…, the paths the AASA claims).
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
         continueUserActivity(userActivity)
     }

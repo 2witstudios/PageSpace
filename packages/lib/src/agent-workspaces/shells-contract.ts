@@ -190,6 +190,22 @@ export const MAX_SHELL_INPUT_BYTES = 4096;
  */
 export const MAX_SCROLLBACK_TAIL_LINES = 10_000;
 
+/** Who opened a terminal on a connected computer (`agent_workspace_shells.openedBy`). */
+export type TerminalOpener = 'none' | 'owner' | 'assistant' | 'assistant_approved';
+
+/**
+ * May an assistant use this terminal on a computer where its commands wait for
+ * the owner's approval? One it opened with that approval, or one nobody has
+ * opened: opening it asks. Anything else, an unrecorded opener included, is the
+ * owner's.
+ */
+export function terminalOpenToAssistants(openedBy: string | null | undefined): boolean {
+  return openedBy === 'none' || openedBy === 'assistant_approved';
+}
+
+/** The bridge's reason for refusing an assistant a terminal `terminalOpenToAssistants` rules out. */
+export const NOT_ASSISTANT_OPENED = 'not_assistant_opened';
+
 /**
  * Opting IN to starting a never-run PTY.
  *
@@ -204,6 +220,8 @@ export const MAX_SCROLLBACK_TAIL_LINES = 10_000;
  */
 export const shellStartRequestSchema = z.object({
   start: z.boolean().optional(),
+  /** Use this shell only if an assistant opened it with the owner's approval (see `terminalOpenToAssistants`). */
+  assistantOpenedOnly: z.boolean().optional(),
   assistantConversationId: z.string().min(1).optional(),
   userId: z.string().min(1).optional(),
   /**

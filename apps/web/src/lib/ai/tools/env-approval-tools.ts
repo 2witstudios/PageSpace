@@ -1,4 +1,5 @@
 import { tool } from 'ai';
+import { toModelOutputForEnvApproval } from '../core/sandbox-file-output';
 import { REQUEST_ENV_APPROVAL_TOOL_NAME, requestEnvApprovalInputSchema } from '@pagespace/lib/env-bridge/approval-wire';
 
 /**
@@ -55,8 +56,10 @@ export const envApprovalTools = {
       'command the machine froze and clicks Allow or Deny in the chat; the machine then runs exactly that request, or nothing. ' +
       'After calling this tool, STOP — do not call finish or any other tool; your turn ends and resumes when the owner answers. ' +
       'The result reports the outcome (allowed | denied | expired | mismatch | unknown | not_owner | failed) and, when it ran, ' +
-      'the command\'s exit code and output or the file read result. A completed read includes whether the file was found and any returned base64 bytes. ' +
+      'the command\'s exit code and output or the file read result. A completed read includes whether the file was found and its text, or the image itself, or what kind of file it is. ' +
       'Do not retry or rephrase the original command while an approval is pending.',
     inputSchema: requestEnvApprovalInputSchema,
+    // guardToolResultMedia replaces this for a model that can't be shown images.
+    toModelOutput: ({ output }) => toModelOutputForEnvApproval(output, true),
   }),
 };

@@ -20,9 +20,9 @@ type DeepLinkStorage = {
  * recorded from its path alone, or the whole URL for one handed to the browser.
  */
 export function deepLinkKey(
-  target: { readonly kind: 'route'; readonly path: string } | { readonly kind: 'external'; readonly url: string },
+  target: { readonly kind: 'route' | 'screen'; readonly path: string } | { readonly kind: 'external'; readonly url: string },
 ): string {
-  return target.kind === 'route' ? target.path.split('?')[0] : target.url;
+  return target.kind === 'external' ? target.url : target.path.split('?')[0];
 }
 
 /** FNV-1a. A magic link's path is a credential, so its fingerprint is stored, never the link. */

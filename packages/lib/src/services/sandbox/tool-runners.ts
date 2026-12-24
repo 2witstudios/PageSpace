@@ -39,6 +39,7 @@ import {
 import { evaluateCommandPolicy } from './command-policy';
 import { truncateToBytes, selectLineWindow, LINE_ELISION_MARKER } from './output-limit';
 import { resolveSandboxPath, SANDBOX_ROOT } from './sandbox-paths';
+import { classifySandboxFile, formatFileSize, imageLimitRefusal, type ModelImageMediaType, type TextEncoding } from './file-content';
 import { applyEdit } from './edit-file';
 import { buildSandboxEnv } from './sandbox-env';
 import {
@@ -634,6 +635,9 @@ export type SandboxToolFailure = {
   envId?: string;
   /** A relayed run (ADR 0012) that failed still reports the account requests it made. */
   accounts?: RelayRunSummary;
+  /** A `readFile` refused as binary: what the bytes are, and how many. */
+  fileType?: string;
+  sizeBytes?: number;
 };
 
 /** The account relay for one `bash` run (ADR 0012): the declared accounts and the authority the requests go to. */
@@ -651,9 +655,31 @@ export type WriteFileToolResult =
   | { success: true; path: string; bytesWritten: number }
   | SandboxToolFailure;
 
+/**
+ * An image `readFile` found by its bytes. `imageBase64` is there only when the
+ * caller's model can be shown it and it is within the limits; the tool layer
+ * sends it as an image part, never as text. Otherwise `message` says why not.
+ */
+export type SandboxImageResult = {
+  success: true;
+  type: 'sandbox_image';
+  path: string;
+  mediaType: ModelImageMediaType;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  message: string;
+} & ({ imageBase64: string; imageOmitted?: never } | { imageOmitted: true; imageBase64?: never });
+
+/** Whether the caller's model can be shown an image. Its reason is told to the model. */
+export type ImageDelivery = { show: true } | { show: false; why: string };
+
 export type ReadFileToolResult =
+  | SandboxImageResult
   | {
       success: true;
+      /** Text has no `type`; an image is `sandbox_image`. */
+      type?: undefined;
       path: string;
       content: string;
       /**
@@ -672,6 +698,9 @@ export type ReadFileToolResult =
       originalBytes: number;
       /** Present iff `truncated`: says what is missing and how to get it. */
       notice?: string;
+      /** Present when the file was decoded from UTF-16; absent for UTF-8. */
+      encoding?: Exclude<TextEncoding, 'utf-8'>;
+      encodingNote?: string;
     }
   | SandboxToolFailure;
 
@@ -1700,10 +1729,14 @@ export function buildReadTruncationNotice({
   );
 }
 
+const UTF16_NOTE =
+  'This file is UTF-16 and was decoded for you. editFile works on UTF-8 only: convert the file to UTF-8 first (for example with iconv).';
+
 export async function readSandboxFile({
   path,
   offset,
   limit,
+  images = { show: false, why: 'Images cannot be shown here.' },
   ctx,
   deps,
 }: {
@@ -1712,6 +1745,8 @@ export async function readSandboxFile({
   offset?: number;
   /** How many lines to return. Omit for DEFAULT_READ_LINES. */
   limit?: number;
+  /** Whether the caller's model can be shown an image file. Omit for no. */
+  images?: ImageDelivery;
   ctx: SandboxActorContext;
   deps: SandboxRunDeps;
 }): Promise<ReadFileToolResult> {
@@ -1764,10 +1799,32 @@ export async function readSandboxFile({
       });
       return fail('not_found');
     }
+    const file = classifySandboxFile(buffer);
+    const sizeBytes = buffer.byteLength;
+    if (file.kind === 'binary') {
+      await safeAudit(deps, ctx, { code: `readFile ${path} (binary)`, exitCode: 1, durationMs });
+      return {
+        success: false,
+        reason: 'binary_content',
+        error: `${path} is not text: ${file.fileType}, ${formatFileSize(sizeBytes)}. Its content was not returned. ${file.advice}`,
+        fileType: file.fileType,
+        sizeBytes,
+      };
+    }
+    if (file.kind === 'image') {
+      await safeAudit(deps, ctx, { code: `readFile ${path} (image)`, exitCode: 0, durationMs });
+      const refusal = imageLimitRefusal(file, sizeBytes) ?? (images.show ? null : images.why);
+      const what = `${path} is an image (${file.mediaType}, ${file.width}x${file.height} px, ${formatFileSize(sizeBytes)}).`;
+      const image = {
+        success: true, type: 'sandbox_image', path, mediaType: file.mediaType, width: file.width, height: file.height, sizeBytes,
+      } as const;
+      return refusal === null
+        ? { ...image, message: what, imageBase64: buffer.toString('base64') }
+        : { ...image, message: `${what} It was not shown: ${refusal}`, imageOmitted: true };
+    }
     // Injection seam (fail-open): screen untrusted file content before truncation.
-    const rawContent = buffer.toString('utf8');
-    const screenedContent = deps.screenOutput ? await deps.screenOutput(rawContent) : rawContent;
-    const originalBytes = Buffer.byteLength(screenedContent, 'utf8');
+    const screenedContent = deps.screenOutput ? await deps.screenOutput(file.text) : file.text;
+    const originalBytes = file.encoding === 'utf-8' ? Buffer.byteLength(screenedContent, 'utf8') : sizeBytes;
 
     // Both caps are applied INSIDE the windowing, so `window.lastLine` always
     // describes the line the returned content actually ends on. Capping the
@@ -1807,6 +1864,7 @@ export async function readSandboxFile({
       ...(truncated
         ? { notice: buildReadTruncationNotice({ path, window }) }
         : {}),
+      ...(file.encoding !== 'utf-8' ? { encoding: file.encoding, encodingNote: UTF16_NOTE } : {}),
     };
   } finally {
     session.release();

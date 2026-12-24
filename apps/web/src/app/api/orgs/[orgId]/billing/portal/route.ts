@@ -6,10 +6,10 @@ import { createOrgBillingPortalSession, OrgBillingError } from '@/lib/org-billin
 
 type Context = { params: Promise<{ orgId: string }> };
 
-/** Where Stripe sends the Owner or Admin back to: the org settings hub (UI-1). */
-function orgSettingsUrl(orgId: string): string {
+/** Where Stripe sends the Owner or Admin back to: the org's billing page, which the iOS app leaves to the browser. */
+function orgBillingUrl(orgId: string): string {
   const base = (process.env.WEB_APP_URL ?? '').replace(/\/+$/, '');
-  return `${base}/orgs/${encodeURIComponent(orgId)}/settings`;
+  return `${base}/orgs/${encodeURIComponent(orgId)}/settings/billing`;
 }
 
 /**
@@ -23,7 +23,7 @@ export async function POST(request: Request, context: Context) {
   const gate = await authorizeOrgBillingRequest(request, orgId, 'ADMIN', ORG_MONEY_WRITE_AUTH);
   if (!gate.ok) return gate.response;
   try {
-    const session = await createOrgBillingPortalSession(orgId, orgSettingsUrl(orgId));
+    const session = await createOrgBillingPortalSession(orgId, orgBillingUrl(orgId));
     auditRequest(request, {
       eventType: 'data.read',
       userId: gate.userId,

@@ -8,6 +8,7 @@ import {
   formatUnknownToolError,
 } from './tool-error-schema';
 import { createHash } from 'node:crypto';
+import { toModelOutputForSandboxFile } from '../core/sandbox-file-output';
 import { normalizeExecuteToolInput, registerServerExecuteTool } from './execute-tool-envelope';
 
 export { MISSING_TOOL_NAME_ERROR } from './execute-tool-envelope';
@@ -213,6 +214,8 @@ export function createExecuteTool(allowedTools: ToolSet, options: ExecuteToolOpt
       const result = await (t.execute as (args: unknown, opts: unknown) => unknown)(parsed.data, executeOptions);
       return withNote(result, notes);
     },
+    // readFile's image has to reach the model as an image here too, not as base64 JSON.
+    toModelOutput: ({ output }) => toModelOutputForSandboxFile(output),
   };
   registerServerExecuteTool(tool);
   return tool;

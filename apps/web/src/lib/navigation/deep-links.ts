@@ -1,3 +1,5 @@
+import { imagoPathAt, movedAddress } from '@pagespace/lib/imago/imago-routes';
+
 /**
  * Resolving a universal link the shell handed us into an in-app route.
  *
@@ -10,7 +12,13 @@
  * Deliberately an allowlist, not a general "navigate to whatever path arrived".
  * The URL is external input, and a universal link can name any path on the
  * host.
+ *
+ * The one resolver for both handlers: classic's (components/DeepLinkHandler) and
+ * Imago's (imago/lib/native/deep-links). deep-links.test.ts holds the AASA to it.
  */
+
+/** How long the launch link and its `appUrlOpen` event count as one tap. */
+export const DUPLICATE_LINK_MS = 2000;
 
 /** The one host the entitlement claims (`applinks:pagespace.ai`). */
 const CLAIMED_HOST = 'pagespace.ai';
@@ -30,9 +38,14 @@ const INVITE_PATH = /^\/invite\/([^/]+)\/?$/;
  */
 const MAGIC_LINK_PATH = /^\/auth\/magic-link\/([^/]+)\/?$/;
 
+/** A share link: `apps/web/src/app/(classic)/s/[token]/page.tsx`. One opaque segment, as above. */
+const SHARE_PATH = /^\/s\/([^/]+)\/?$/;
+
 export type DeepLinkTarget =
-  /** An in-app route. Navigate with the router — never `window.location`. */
+  /** A page outside Imago that answers signed-out visitors: invite, magic link, share link. */
   | { kind: 'route'; path: string }
+  /** One of Imago's screens, by its browser address. Signed out, it redirects to sign-in and back. */
+  | { kind: 'screen'; path: string }
   /** Claimed but not routable here. Hand back to the browser so it completes. */
   | { kind: 'external'; url: string };
 
@@ -79,6 +92,22 @@ export function resolveDeepLink(rawUrl: string): DeepLinkTarget | null {
     } catch {
       return { kind: 'external', url: url.toString() };
     }
+  }
+
+  const share = SHARE_PATH.exec(url.pathname);
+  if (share) {
+    try {
+      return { kind: 'route', path: `/s/${encodeURIComponent(decodeURIComponent(share[1]))}` };
+    } catch {
+      return { kind: 'external', url: url.toString() };
+    }
+  }
+
+  // An address Imago has moved (/dashboard, /settings, /imago) goes straight to where it is now.
+  const moved = movedAddress(url.pathname, url.search);
+  if (moved !== null) return { kind: 'screen', path: `${moved}${url.hash}` };
+  if (imagoPathAt(url.pathname) !== null) {
+    return { kind: 'screen', path: `${url.pathname}${url.search}${url.hash}` };
   }
 
   // On the claimed host but not a route we know. Never swallow it — a link the

@@ -347,6 +347,16 @@ export const agentWorkspaceShells = pgTable('agent_workspace_shells', {
   coldTailAt: timestamp('coldTailAt', { mode: 'date' }),
   coldTailHasOutput: boolean('coldTailHasOutput').notNull().default(false),
 
+  /**
+   * Who opened the terminal this row last held, on a connected computer:
+   * `none` (no terminal has opened yet), `owner`, `assistant`, or
+   * `assistant_approved` (an assistant's, opened with the owner's approval).
+   * NULL is a row older than the column and reads as `owner`. Written with the
+   * cold tail, so a stored tail always names who opened the terminal it came from.
+   * Never written for a cloud terminal.
+   */
+  openedBy: text('openedBy'),
+
   createdAt: timestamp('createdAt', { mode: 'date' }).defaultNow().notNull(),
   updatedAt: timestamp('updatedAt', { mode: 'date' }).notNull().$onUpdate(() => new Date()),
 }, (table) => ({

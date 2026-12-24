@@ -8,6 +8,7 @@
  */
 import { isToolUIPart } from 'ai';
 import type { Tool, UIMessage, FileUIPart } from 'ai';
+import { sandboxImageBytes } from '../core/sandbox-file-output';
 import { canReceiveToolResultImages, type ToolMediaCapabilities } from '../core/vision-models';
 
 type ToolModelOutputFn = NonNullable<Tool['toModelOutput']>;
@@ -241,7 +242,7 @@ function isStrictBase64(value: string): boolean {
  * the bytes, and a crafted type (`image/png;charset=utf-8`) must not stop the
  * screen from decoding them. `undecodable` is true when any `imageBase64` is
  * not strict base64. Multi-part results (`visual_parts_delivered`) contribute every
- * part.
+ * part. An image read from a sandbox is screened the same way.
  */
 export function visualToolResultScreenParts(
   messages: readonly UIMessage[],
@@ -259,7 +260,7 @@ export function visualToolResultScreenParts(
         ? [output.imageBase64]
         : isVisualPartsDelivered(output)
           ? output.parts.map((p) => (p as Partial<DeliveredVisualPart> | null)?.data)
-          : [];
+          : [sandboxImageBytes(output) ?? ''];
       for (const base64 of payloads) {
         if (base64 === '') continue;
         if (typeof base64 !== 'string' || !isStrictBase64(base64)) {

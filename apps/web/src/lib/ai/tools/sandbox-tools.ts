@@ -49,6 +49,7 @@ import {
   readSandboxFile,
   editSandboxFile,
   MAX_WRITE_BYTES,
+  type ImageDelivery,
   type SandboxActorContext,
   type SandboxToolDenialReason,
   type SandboxRunDeps,
@@ -61,7 +62,9 @@ import {
 } from '@pagespace/lib/services/sandbox/environment-directory';
 import { DEFAULT_READ_LINES } from '@pagespace/lib/services/sandbox/execution-policy';
 import type { SandboxToolGateResult } from '@pagespace/lib/services/sandbox/tool-gate';
+import { MAX_MODEL_IMAGE_SIDE } from '@pagespace/lib/services/sandbox/file-content';
 import type { ToolExecutionContext } from '../core/types';
+import { toModelOutputForSandboxFile } from '../core/sandbox-file-output';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { RELAY_ADMISSION_MESSAGES, RELAY_MAX_DECLARED_ACCOUNTS } from '@pagespace/lib/agent-accounts/script-relay/decide-relay-admission';
 import { RELAY_ACCOUNTS_URL_ENV } from '@pagespace/lib/agent-accounts/script-relay/guest-stub';
@@ -70,6 +73,13 @@ import type { ResolveAccountRelay } from '@/lib/agent-accounts/account-relay';
 import { toolActor } from './tool-actor';
 
 export const MAX_PATH_LENGTH = 1024;
+
+/** Whether this run's model can be shown an image. Unknown (a workflow, a voice call) counts as no. */
+function imageDelivery(capabilities: ToolExecutionContext['modelCapabilities']): ImageDelivery {
+  if (!capabilities?.hasVision) return { show: false, why: 'This model cannot see images. Switch to a model that can, or read text from it with an OCR tool in that environment.' };
+  if (!capabilities.hasToolResultMedia) return { show: false, why: "This model's provider cannot receive images in tool results." };
+  return { show: true };
+}
 
 const ENVIRONMENT_ADDRESS =
   "Omit environmentId to use this conversation's current machine. An explicit id must be copied EXACTLY from the output of list_environments, never constructed, guessed or described. ";
@@ -483,14 +493,17 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
         ENVIRONMENT_ADDRESS +
         `Read a file from the named environment. A relative path resolves from that environment's root and cannot escape it. ` +
         `Returns at most ${DEFAULT_READ_LINES} lines per call (override with limit); when a file is longer the result reports totalLines and a notice naming the offset that returns the next page, so page through rather than assuming the file ended. ` +
+        `An image file (PNG, JPEG, GIF or WebP, up to ${MAX_MODEL_IMAGE_SIDE} px per side) is shown to you as an image if you can see images; any other binary file is refused with what it is and what to do instead. ` +
         `Very long individual lines are shown clipped and marked, so do not build an editFile anchor from a clipped line. ` +
         `Note editFile matches against the whole file, including lines outside the window you read.`,
       inputSchema: readFileInputSchema,
       execute: async ({ environmentId, path, offset, limit }, options) => {
         const opened = await openAt(environmentId, options);
         if (!opened.ok) return opened.error;
-        return named(opened.ctx, await readSandboxFile({ path, offset, limit, ctx: opened.ctx, deps: runDeps(opened.actor) }));
+        const images = imageDelivery(readContext(options)?.modelCapabilities);
+        return named(opened.ctx, await readSandboxFile({ path, offset, limit, images, ctx: opened.ctx, deps: runDeps(opened.actor) }));
       },
+      toModelOutput: ({ output }) => toModelOutputForSandboxFile(output),
     }),
 
     editFile: tool({

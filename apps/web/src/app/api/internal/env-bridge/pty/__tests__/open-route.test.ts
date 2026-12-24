@@ -129,7 +129,7 @@ describe('POST /api/internal/env-bridge/pty/open', () => {
 
   it('given an allowed open, should stream opened → data → exit under the grant principal (session, shell) and close', async () => {
     registry.open.mockImplementation(async ({ listener }: { listener: PtyChannelListener }) => {
-      listener.onOpened('pty_1');
+      listener.onOpened('pty_1', true);
       listener.onData(Buffer.from('hi'));
       listener.onExit(0, 'exited');
       return { kind: 'opened', sessionId: 'pty_1' };
@@ -137,7 +137,7 @@ describe('POST /api/internal/env-bridge/pty/open', () => {
     const response = await post();
     expect(response.headers.get('content-type')).toBe('text/event-stream');
     expect(await readEvents(response)).toEqual([
-      { type: 'opened', sessionId: 'pty_1' },
+      { type: 'opened', sessionId: 'pty_1', approved: true },
       { type: 'data', dataB64: Buffer.from('hi').toString('base64') },
       { type: 'exit', code: 0, reason: 'exited' },
     ]);
@@ -171,7 +171,7 @@ describe('POST /api/internal/env-bridge/pty/open', () => {
     let heard: PtyChannelListener | null = null;
     registry.open.mockImplementation(async ({ listener }: { listener: PtyChannelListener }) => {
       heard = listener;
-      listener.onOpened('pty_1');
+      listener.onOpened('pty_1', true);
       const chunk = Buffer.alloc(1024 * 1024, 0x79);
       for (let i = 0; i < 12; i += 1) listener.onData(chunk);
       return { kind: 'opened', sessionId: 'pty_1' };
@@ -191,7 +191,7 @@ describe('POST /api/internal/env-bridge/pty/open', () => {
       let heard: PtyChannelListener | null = null;
       registry.open.mockImplementation(async ({ listener }: { listener: PtyChannelListener }) => {
         heard = listener;
-        listener.onOpened('pty_1');
+        listener.onOpened('pty_1', true);
         // More than the high-water mark, well under the stall budget: the reader is behind, not idle.
         listener.onData(Buffer.alloc(512 * 1024, 0x61));
         return { kind: 'opened', sessionId: 'pty_1' };

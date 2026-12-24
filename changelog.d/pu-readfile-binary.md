@@ -1,0 +1,1 @@
+- **Agents can look at image files in a sandbox or on a connected computer.** Reading a PNG, JPEG, GIF or WebP file now shows the picture to a model that can see images, instead of filling the chat with garbled characters. Other binary files are refused with what they are and what to do instead, and UTF-16 text files are now readable.

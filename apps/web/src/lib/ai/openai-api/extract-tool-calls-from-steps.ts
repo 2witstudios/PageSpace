@@ -1,5 +1,4 @@
-import { capToolOutput } from '@pagespace/lib/ai/tool-output-cap';
-import { PERSISTED_TOOL_OUTPUT_MAX_CHARS } from '@/lib/ai/core/persisted-tool-output';
+import { toStoredToolOutput } from '@/lib/ai/core/persisted-tool-output';
 
 interface ExtractedToolCall {
   toolCallId: string;
@@ -58,7 +57,7 @@ export function extractToolCallsFromSteps(steps: ReadonlyArray<unknown>): Extrac
         toolCallId: tr.toolCallId,
         toolName: tr.toolName,
         // The v1 route persists these: bounded like every other stored output.
-        output: capToolOutput(tr.output, PERSISTED_TOOL_OUTPUT_MAX_CHARS),
+        output: toStoredToolOutput(tr.output),
         state: 'output-available',
       });
     }

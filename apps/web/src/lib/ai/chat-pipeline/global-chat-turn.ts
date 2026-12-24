@@ -1013,11 +1013,6 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
 
     let finalTools: ToolSet = toolSelection.tools;
 
-    // Guard against stale tool-result media (read_page images/PDFs, browser
-    // screenshots from an earlier turn) being re-embedded when history is
-    // re-converted for a model or provider that cannot take them.
-    finalTools = guardToolResultMedia(finalTools, getToolMediaCapabilities(currentModel, currentProvider));
-
     loggers.api.debug('Global Assistant Chat API: Tool modes', {
       isReadOnly: readOnlyMode,
       webSearchEnabled: webSearchMode,
@@ -1134,6 +1129,11 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     const envApproval = await withEnvApprovalTool(finalTools, conversation.id, { actor: driver, toolCatalog: filteredAllTools });
     finalTools = envApproval.tools as ToolSet;
     const { pauseToolNames } = envApproval;
+
+    // Guard against stale tool-result media (read_page images/PDFs, browser
+    // screenshots, sandbox images from an earlier turn) being re-embedded when history is
+    // re-converted for a model or provider that cannot take them. After the approval tool above, whose result can be an image.
+    finalTools = guardToolResultMedia(finalTools, getToolMediaCapabilities(currentModel, currentProvider));
 
     // Sanitize, compact, and elide via the unified seam.
     // finalSystemPrompt + finalTools are now known — pass for accurate token budgeting.

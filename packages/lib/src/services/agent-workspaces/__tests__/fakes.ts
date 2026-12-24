@@ -482,6 +482,7 @@ export function makeShellRecord(over: Partial<SessionShellRecord> = {}): Session
     coldTail: null,
     coldTailAt: null,
     coldTailHasOutput: false,
+    openedBy: 'none',
     createdAt: NOW,
     updatedAt: NOW,
     ...over,
@@ -532,11 +533,16 @@ export function makeSessionShellStore(seed: SessionShellRecord[] = []): FakeSess
       if (!row) return;
       rows.set(id, { ...row, spriteExecId, updatedAt: now });
     },
-    async recordColdTail({ id, tail, hasOutput, endedAt }) {
+    async recordOpened({ id, openedBy, openedAt }) {
+      const row = rows.get(id);
+      if (!row || (row.coldTailAt !== null && row.coldTailAt >= openedAt)) return;
+      rows.set(id, { ...row, openedBy, coldTail: null, coldTailAt: openedAt, coldTailHasOutput: false });
+    },
+    async recordColdTail({ id, tail, hasOutput, endedAt, openedBy }) {
       const row = rows.get(id);
       if (!row) return;
       if (row.coldTailAt !== null && row.coldTailAt >= endedAt) return;
-      rows.set(id, { ...row, coldTail: tail, coldTailAt: endedAt, coldTailHasOutput: hasOutput });
+      rows.set(id, { ...row, coldTail: tail, coldTailAt: endedAt, coldTailHasOutput: hasOutput, ...(openedBy !== undefined && { openedBy }) });
     },
     async remove(id) {
       rows.delete(id);

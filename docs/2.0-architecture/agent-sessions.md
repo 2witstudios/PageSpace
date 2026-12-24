@@ -388,6 +388,13 @@ or not yet confirmed by the machine) no shell outside the conversation's own wor
 can be opened, listed, read, typed into or closed (`assistantIsAskedFirst`). The
 assistant is told to use `bash`, which asks.
 
+Inside the computer's own workspace, an assistant whose commands wait for approval works
+in terminals an assistant opened with that approval (`terminalOpenToAssistants`). Realtime
+records who opened a terminal on the live session and in `agent_workspace_shells.openedBy`,
+together with its final output, and both tiers ask. `list_sessions` marks the others
+`unavailable`. Web relies on realtime for this: deploy realtime first, and do not roll
+realtime back alone below this version.
+
 ## 3. The source-of-truth contract
 
 > **Status: target state.** This section is being landed by the Agent-Session Single
