@@ -67,7 +67,7 @@ describe('first run (Postgres)', () => {
     const before = await titles(driveId);
     expect(before).toContain('Getting Started');
     const conversationId = createId();
-    await db.insert(conversations).values({ id: conversationId, userId, type: 'page', isActive: true });
+    await db.insert(conversations).values({ id: conversationId, userId, type: 'global', isActive: true });
     await db.update(users).set({ onboardingCompletedAt: new Date(), onboardingConversationId: conversationId }).where(eq(users.id, userId));
 
     expect(await restartOnboarding(userId)).toBe(true);
@@ -83,19 +83,22 @@ describe('first run (Postgres)', () => {
     expect(await restartOnboarding(createId())).toBe(false);
   });
 
-  it('should name who added someone to a drive, and nobody for their own, an unaccepted, a page-only (guest) or an unknown one', async () => {
+  it('should name who added someone to a drive, and nobody for their own, an unaccepted, an org-made, a page-only (guest) or an unknown one', async () => {
     if (!dbAvailable) return;
     const dana = await newUser('Dana');
     const sam = await newUser();
     const drive = await factories.createDrive(dana);
     const pending = await factories.createDrive(dana);
     const pageOnly = await factories.createDrive(dana);
+    const orgMade = await factories.createDrive(dana);
     const own = await factories.createDrive(sam);
     await db.insert(driveMembers).values([
       { driveId: drive.id, userId: sam, role: 'MEMBER', invitedBy: dana, acceptedAt: new Date() },
       { driveId: pending.id, userId: sam, role: 'MEMBER', invitedBy: dana },
       { driveId: pageOnly.id, userId: sam, role: 'GUEST', invitedBy: dana, acceptedAt: new Date() },
+      { driveId: orgMade.id, userId: sam, role: 'MEMBER', source: 'org', invitedBy: dana, acceptedAt: new Date() },
     ]);
+    expect(await getDriveInvitation(sam, orgMade.id)).toBeNull();
     expect(await getDriveInvitation(sam, drive.id)).toEqual({ invitedBy: 'Dana' });
     expect(await getDriveInvitation(sam, pending.id)).toBeNull();
     expect(await getDriveInvitation(sam, pageOnly.id)).toBeNull();
