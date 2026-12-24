@@ -111,7 +111,7 @@ function buildPreviewAccessDeps(): PreviewAccessDeps {
       const payer = await resolveDriveEnvPayer(driveId);
       return payer ? { payerId: payer.payerId } : null;
     },
-    canRunCode: ({ actor, driveId, ownerId, envId }) => canRunCode({ actor, driveId: driveId ?? undefined, ownerId, envId, requestOrigin: 'user' }),
+    canRunCode: ({ actor, driveId, ownerId, envId }) => canRunCode({ actor, driveId: driveId ?? undefined, ownerId, envId, startsMachine: true, requestOrigin: 'user' }),
     loadSessionActor: ({ sessionId, userId }) => sessionService.loadUsableSessionActor(sessionId, userId),
     attach: async (sandboxId) => {
       const host = await createRequestScopedSandboxHost();

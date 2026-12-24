@@ -15,6 +15,7 @@ const mockRealtimeLogger = vi.hoisted(() => ({
 }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { realtime: mockRealtimeLogger } }));
 
+import { SANDBOX_NO_CREDITS_MESSAGE } from '@pagespace/lib/billing/sandbox-eligibility';
 import { buildShellHandlers, regateResumedWindow, resumeBillingClock, settleAccruedWindow, MAX_INPUT_BYTES, SETTLE_HEARTBEAT_MS, resolveShellCommand, planConnect, ensureShellSession, connectFailureMessage, armIdleReap, closeShellSession, planColdTailPersist, latestActivityAt } from '../shell-handler';
 import { createTerminalSessionMap, DETACHED_IDLE_MS } from '../terminal-session-map';
 import type { ShellCheckAuthFn, OpenShellFn, SocketLike } from '../shell-handler';
@@ -3633,6 +3634,15 @@ describe('connectFailureMessage', () => {
         'name the limit in the UI\'s words — "access denied" sends them hunting a sharing bug they do not have, and "session" is the backend\'s word for what this reader sees labelled a sandbox',
       actual: connectFailureMessage({ kind: 'failed', reason: 'denied', message: 'session_limit_reached' }),
       expected: "Your plan's limit for running sandboxes is already in use — stop one before starting another.",
+    });
+  });
+
+  it('given a Free account out of credits, should name credits rather than access', () => {
+    assert({
+      given: 'a Home machine refused before it starts',
+      should: 'say the account is out of credits',
+      actual: connectFailureMessage({ kind: 'failed', reason: 'denied', message: 'no_credits' }),
+      expected: SANDBOX_NO_CREDITS_MESSAGE,
     });
   });
 

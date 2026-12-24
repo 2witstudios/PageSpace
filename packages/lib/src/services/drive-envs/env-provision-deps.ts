@@ -128,6 +128,7 @@ export function buildEnvProvisionDeps({
         driveId: row.driveId,
         envId: row.id,
         ownerId: payer.payerId,
+        startsMachine: true,
         requestOrigin: 'user',
       });
       return result.ok ? { ok: true } : { ok: false, reason: result.reason };

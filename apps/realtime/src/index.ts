@@ -351,7 +351,8 @@ async function ensureShellSessionSandbox({ workspaceId, actor }: { workspaceId: 
       now: () => new Date(),
     },
   });
-  if (!result.ok) return { ok: false, reason: result.denial ?? result.reason };
+  // Out of credits is the one refusal the person can fix from here, so the pane names it.
+  if (!result.ok) return { ok: false, reason: result.detail === 'no_credits' ? 'no_credits' : result.denial ?? result.reason };
 
   // Opportunistic measurement for a RESUMED session. The create-arm hook above
   // only ever sees an empty disk; this is the moment a shell-only session — one

@@ -31,13 +31,14 @@ import {
   type CanRunCodeResult,
 } from './can-run-code';
 import { checkCodeExecutionQuota, type CodeExecutionQuotaDecision } from './quota';
-import { SANDBOX_TIER_INELIGIBLE_MESSAGE } from '../../billing/sandbox-eligibility';
+import { SANDBOX_NO_CREDITS_MESSAGE, SANDBOX_TIER_INELIGIBLE_MESSAGE } from '../../billing/sandbox-eligibility';
 import { ORG_LAPSED_MESSAGE } from '../../organizations/status-core';
 import type { AccessActor } from '../../permissions/access-actor';
 
 export type SandboxToolGateDenialReason =
   | 'kill_switch_off'
   | 'tier_ineligible'
+  | 'no_credits'
   /** SEAT-9: the paying org is lapsed. */
   | 'org_lapsed'
   | 'no_drive_access'
@@ -55,6 +56,7 @@ export type SandboxToolGateResult =
 const DENIAL_MESSAGES: Record<SandboxToolGateDenialReason, string> = {
   kill_switch_off: 'Code execution is disabled.',
   tier_ineligible: SANDBOX_TIER_INELIGIBLE_MESSAGE,
+  no_credits: SANDBOX_NO_CREDITS_MESSAGE,
   org_lapsed: ORG_LAPSED_MESSAGE,
   no_drive_access: 'You do not have access to run code in this drive.',
   insufficient_role: 'Running code requires edit access to this drive.',

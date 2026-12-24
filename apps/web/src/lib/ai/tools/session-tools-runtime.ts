@@ -1249,7 +1249,7 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
 
     describeWorkerComputeShortfall: async ({ workspaceId, actor, granted }) => {
       // Lazily, for the same cycle reason `describeAgentToolSurface` explains.
-      const { SANDBOX_COMPUTE_TOOL_NAMES } = await import('../core/tool-filtering');
+      const { SANDBOX_COMPUTE_TOOL_NAMES, BROWSER_TOOL_NAME_SET } = await import('../core/tool-filtering');
       // `null` granted = unrestricted (no allowlist, or a global worker): the
       // whole registry, so compute is certainly in play.
       const computeNames =
@@ -1263,13 +1263,17 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
       // asked of the workspace it actually landed in and answered with the same
       // inputs, so this predicts rather than guesses.
       const { workspaceOwnerId, workspaceDriveId, workspaceEnvId } = await describeWorkspace(workspaceId);
-      const eligible = await canRunCodeForSession({
-        actor,
-        driveId: workspaceDriveId,
-        ownerId: workspaceOwnerId ?? actor.userId,
-        envId: workspaceEnvId,
-      });
-      if (eligible) return null;
+      const payer = { actor, driveId: workspaceDriveId, ownerId: workspaceOwnerId ?? actor.userId };
+      if (await canRunCodeForSession({ ...payer, envId: workspaceEnvId })) {
+        // A Free payer's Home runs code but not the browser (`filterToolsForSandboxTier`'s
+        // `'home'`), so an allowlist that names browser tools is still cut short there.
+        const browserNames = granted?.filter((name) => BROWSER_TOOL_NAME_SET.has(name)) ?? [];
+        if (browserNames.length === 0 || (await canRunCodeForSession(payer))) return null;
+        return (
+          `This worker can run code in this workspace but will NOT be granted its browser tools (${browserNames.join(', ')}): ` +
+          "the workspace owner's plan covers only their Home environment."
+        );
+      }
 
       // The OUTCOME, not a diagnosis. `canRunCode` folds together the deployment
       // kill switch, the payer's tier and the requester's own role in that

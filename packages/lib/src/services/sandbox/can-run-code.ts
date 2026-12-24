@@ -51,6 +51,8 @@ import type { AccessActor } from '../../permissions/access-actor';
 export type CodeExecutionDenialReason =
   | 'kill_switch_off'
   | 'tier_ineligible'
+  /** A Free payer with nothing left to spend asked to start or wake their Home machine. */
+  | 'no_credits'
   /** SEAT-9: the paying org is lapsed — it starts no sandbox until it reactivates (named apart from a plan that lacks sandboxes). */
   | 'org_lapsed'
   | 'no_drive_access'
@@ -85,6 +87,8 @@ export interface CanRunCodeDeps {
   isOrgLapsed?: (orgId: string) => Promise<boolean>;
   /** Is this env the drive's Home env? Asked only of a payer whose plan covers nothing else. Absent: no. */
   isHomeEnv?: (ref: HomeEnvRef) => Promise<boolean>;
+  /** Can this Free account still spend? Asked only under `startsMachine`, in Home. Absent: no. */
+  hasFreeCredits?: (userId: string) => Promise<boolean>;
 }
 
 export interface CanRunCodeInput {
@@ -100,6 +104,12 @@ export interface CanRunCodeInput {
    *  when a call site hasn't threaded it yet (denies more strictly, never
    *  grants incorrectly). */
   ownerId?: string;
+  /**
+   * This call may start or wake the machine, before any metered window holds credits for it. A
+   * Free payer must then have credits. Leave it off to reach files on a machine: someone with
+   * no credits can still open and delete what is theirs.
+   */
+  startsMachine?: boolean;
   requestOrigin?: 'user' | 'agent';
   agentPageId?: string;
   deps?: CanRunCodeDeps;
@@ -149,6 +159,11 @@ const defaultDeps: CanRunCodeDeps = {
     ),
   isCodeExecutionEnabled,
   isHomeEnv: (ref) => import('../drive-envs/home-env').then((m) => m.isHomeEnvOfDrive(ref)),
+  hasFreeCredits: async (userId) => {
+    const { isBillingEnabled } = await import('../../deployment-mode');
+    if (!isBillingEnabled()) return true;
+    return (await import('../../billing/credit-balance').then((m) => m.readSpendableCents(userId, 'free'))) > 0;
+  },
   getDriveOrgPolicies: (driveId) =>
     import('../../organizations/policy-reader').then(async (m) => (await m.getDrivePolicies(driveId))?.policies ?? null),
 };
@@ -194,6 +209,7 @@ async function authorizeSandboxTierEligibility(
   driveId: string | undefined,
   ownerId: string | undefined,
   envId: string | null | undefined,
+  startsMachine: boolean,
   deps: CanRunCodeDeps,
 ): Promise<CanRunCodeResult> {
   // SEAT-9 (review #2761): a lapsed paying org is refused AS lapsed — not as a plan without sandboxes.
@@ -219,7 +235,11 @@ async function authorizeSandboxTierEligibility(
   // pool can pay is the charge site's hold, not eligibility.
   if (isSandboxAvailable(payerTier)) return { ok: true };
   const homeEnv = Boolean(envId && driveId && deps.isHomeEnv && (await deps.isHomeEnv({ envId, driveId })));
-  return isSandboxAvailable(payerTier, { homeEnv }) ? { ok: true } : deny('tier_ineligible');
+  if (!homeEnv || !isSandboxAvailable(payerTier, { homeEnv })) return deny('tier_ineligible');
+  if (!startsMachine) return { ok: true };
+  // A Home drive is never an org's, so its owner is the payer.
+  const payerId = driveId ? (await deps.lookupDriveBillingFacts(driveId))?.ownerId : undefined;
+  return payerId && (await deps.hasFreeCredits?.(payerId)) ? { ok: true } : deny('no_credits');
 }
 
 export async function canRunCode({
@@ -227,6 +247,7 @@ export async function canRunCode({
   driveId,
   envId,
   ownerId,
+  startsMachine = false,
   requestOrigin = 'user',
   agentPageId,
   deps = defaultDeps,
@@ -234,7 +255,7 @@ export async function canRunCode({
   try {
     if (!deps.isCodeExecutionEnabled()) return deny('kill_switch_off');
 
-    const tierResult = await authorizeSandboxTierEligibility(actor.userId, driveId, ownerId, envId, deps);
+    const tierResult = await authorizeSandboxTierEligibility(actor.userId, driveId, ownerId, envId, startsMachine, deps);
     if (!tierResult.ok) return tierResult;
 
     // Drive-scoped checks are intentionally skipped when no driveId is present

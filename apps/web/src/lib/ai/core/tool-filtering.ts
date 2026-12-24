@@ -304,7 +304,7 @@ export function hasSandboxComputeTools(toolNames: readonly string[]): boolean {
 /** What the payer's plan covers here: every compute tool, only those that run in their Home env, or none. */
 export type SandboxToolEligibility = boolean | 'home';
 
-const BROWSER_TOOL_NAME_SET: ReadonlySet<string> = new Set(BROWSER_TOOL_NAMES);
+export const BROWSER_TOOL_NAME_SET: ReadonlySet<string> = new Set(BROWSER_TOOL_NAMES);
 
 /**
  * Apply the PAYER-tier gate: an ineligible (free-tier) payer loses the

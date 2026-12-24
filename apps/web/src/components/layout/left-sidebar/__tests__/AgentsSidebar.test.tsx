@@ -1696,6 +1696,25 @@ describe('AgentsSidebar', () => {
         );
       });
 
+      test('given a plan that covers only Home, only Home can be picked', async () => {
+        mockUsePageAgents.mockImplementation((driveId, options) => {
+          const base = defaultPageAgents(driveId, options);
+          return { ...base, agentsByDrive: base.agentsByDrive.map((group) => ({ ...group, sandboxHomeOnly: true })) };
+        });
+        respondWithSessions([], [{ id: 'env-1', name: 'scratch', status: 'none' }, HOME_ENV]);
+        const user = userEvent.setup();
+        renderSidebar();
+
+        await screen.findByText('Global Assistant');
+        await user.click(within(groupContainer('Global Assistant')).getByRole('button', { name: /^New session/i }));
+        const option = async (text: string) => (await screen.findByText(text)).closest('[role="option"]')!;
+        expect((await option('in Home')).getAttribute('aria-disabled')).toBe('false');
+        for (const refused of [await option('New sandbox'), await option('in scratch')]) {
+          expect(refused.getAttribute('aria-disabled')).toBe('true');
+          expect(refused.textContent).toContain('Pro');
+        }
+      });
+
       test('a Home drive with no envs yet skips the question and OMITS envId, so the server mints and uses Home', async () => {
         mockPost.mockResolvedValue(spawned);
         respondWithSessions([], []);

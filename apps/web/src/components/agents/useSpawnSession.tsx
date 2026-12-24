@@ -345,7 +345,8 @@ export function useSpawnSession(
   }, [targetDriveAgents, imagoPageId, paletteEnvs, spawnTarget, userId]);
 
   const canRunSandbox = targetDriveAgents?.sandboxEligible ?? true;
-  const sandboxHomeOnly = targetDriveAgents?.sandboxHomeOnly ?? false;
+  // By the drive whose environments are offered: an Assistant spawn names no drive and offers Home's.
+  const sandboxHomeOnly = agentsByDrive.find((entry) => entry.driveId === envsDriveId)?.sandboxHomeOnly ?? false;
   const targetDrive = useDriveStore((state) => state.drives.find((entry) => entry.id === spawnTarget?.driveId));
   // The directory normally supplies the permission alongside the agent rows.
   // A newly created drive, or a failed directory request, can use the drive
@@ -737,6 +738,8 @@ function SpawnSessionPalette({
   // offers first — with "New sandbox" still right below it.
   const agentDefaultEnv = pickedImago ? null : envs.find((env) => env.id === pickedAgent?.defaultEnvId) ?? null;
   const defaultEnv = agentDefaultEnv ?? envs.find((env) => env.isHome) ?? null;
+  /** Free covers Home alone; an environment kept from a paid plan is listed but refused. */
+  const needsPro = (env: DriveEnvDTO) => sandboxHomeOnly && !env.isHome;
   const otherEnvs = defaultEnv ? envs.filter((env) => env.id !== defaultEnv.id) : envs;
 
   return (
@@ -854,12 +857,14 @@ function SpawnSessionPalette({
                 <CommandItem
                   key={defaultEnv.id}
                   value={`${defaultEnv.id}-in ${defaultEnv.name}`}
-                  disabled={spawning}
+                  disabled={spawning || needsPro(defaultEnv)}
                   onSelect={() => onPickEnv(defaultEnv.id)}
                 >
                   <Boxes className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <span className="truncate">in {defaultEnv.name}</span>
-                  {!pickedAssistant && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Default</span>}
+                  {needsPro(defaultEnv)
+                    ? <span className="ml-auto shrink-0 text-xs text-muted-foreground">Pro</span>
+                    : !pickedAssistant && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Default</span>}
                 </CommandItem>
               )}
               <CommandItem
@@ -875,7 +880,7 @@ function SpawnSessionPalette({
                 <CommandItem
                   key={env.id}
                   value={`${env.id}-in ${env.name}`}
-                  disabled={spawning}
+                  disabled={spawning || needsPro(env)}
                   onSelect={() => onPickEnv(env.id)}
                 >
                   {/* A LOCAL env is somebody's computer, and says so. */}
@@ -888,6 +893,7 @@ function SpawnSessionPalette({
                   {env.substrate === 'local' && env.label !== env.name && (
                     <span className="ml-auto shrink-0 truncate text-xs text-muted-foreground">on {env.label}</span>
                   )}
+                  {needsPro(env) && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Pro</span>}
                 </CommandItem>
               ))}
             </CommandGroup>

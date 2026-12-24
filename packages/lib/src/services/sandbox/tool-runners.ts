@@ -25,7 +25,7 @@
  */
 
 import { envInt, type EnvSource } from '../../billing/env-parse';
-import { SANDBOX_TIER_INELIGIBLE_MESSAGE } from '../../billing/sandbox-eligibility';
+import { SANDBOX_NO_CREDITS_MESSAGE, SANDBOX_TIER_INELIGIBLE_MESSAGE } from '../../billing/sandbox-eligibility';
 import type { SubscriptionTier } from '../subscription-utils';
 import type { CodeExecutionSlotRequest } from './quota';
 import type { SessionEnvironment } from './environment-directory';
@@ -473,7 +473,7 @@ export function safeLogWarn(
 // error-level line for every free-tier user hitting their own plan ceiling is
 // noise that trains the on-call to ignore this logger.
 const AUTHZ_DENY_REASONS = new Set([
-  'no_drive_access', 'insufficient_role', 'no_agent_access', 'org_policy', 'tier_ineligible', 'org_wallet_unavailable', 'org_wallet_paused', 'org_wallet_empty', 'org_lapsed', 'org_member_cap_reached', 'kill_switch_off', 'no_machine',
+  'no_drive_access', 'insufficient_role', 'no_agent_access', 'org_policy', 'tier_ineligible', 'no_credits', 'org_wallet_unavailable', 'org_wallet_paused', 'org_wallet_empty', 'org_lapsed', 'org_member_cap_reached', 'kill_switch_off', 'no_machine',
   'session_runtime_exceeded', 'session_limit_reached',
   // A legacy conversation that predates sessions has no working context to run
   // in — an expected refusal (not an infra fault), so it belongs here rather
@@ -497,6 +497,8 @@ export interface SandboxReconnectPrincipal {
 export type SandboxToolDenialReason =
   | 'kill_switch_off'
   | 'tier_ineligible'
+  /** A Free payer out of credits: their Home machine is not started. */
+  | 'no_credits'
   /** WAL-9: the drive's org pays, and its pool wallet is missing, paused, or cannot cover the run. Nothing started. */
   | 'org_wallet_unavailable'
   | 'org_wallet_paused'
@@ -689,6 +691,7 @@ export type EditFileToolResult =
 export const DENIAL_MESSAGES: Record<SandboxToolDenialReason, string> = {
   kill_switch_off: 'Code execution is disabled.',
   tier_ineligible: SANDBOX_TIER_INELIGIBLE_MESSAGE,
+  no_credits: SANDBOX_NO_CREDITS_MESSAGE,
   org_wallet_unavailable: ORG_COMPUTE_REFUSAL_MESSAGES.org_wallet_unavailable,
   org_wallet_paused: ORG_COMPUTE_REFUSAL_MESSAGES.org_wallet_paused,
   org_wallet_empty: ORG_COMPUTE_REFUSAL_MESSAGES.org_wallet_empty,

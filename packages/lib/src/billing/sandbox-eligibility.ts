@@ -80,6 +80,10 @@ export function isSandboxAvailable(tier: SubscriptionTier, { homeEnv = false }: 
 export const SANDBOX_TIER_INELIGIBLE_MESSAGE =
   "This workspace is on the Free plan, which runs code only in its owner's Home environment. Running it here requires a Pro plan or above.";
 
+/** What a `no_credits` refusal says, everywhere it is said. */
+export const SANDBOX_NO_CREDITS_MESSAGE =
+  "This account is out of credits, so its Home environment can't start. Its files are kept. Add credits to run code again.";
+
 export interface ResolveSandboxPayerTierInput {
   /** The session's own drive; null for a user-scoped global-assistant session. */
   driveId: string | null;

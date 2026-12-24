@@ -438,6 +438,35 @@ describe("the Free plan's one machine: the payer's Home env", () => {
     }
   });
 
+  describe('starting or waking the machine', () => {
+    const start = (overrides: Partial<CanRunCodeDeps>) => canRunCode({
+      actor: credentialActor('u1', null), ownerId: 'u1', ...HOME, startsMachine: true,
+      deps: makeDeps({
+        getUserSubscriptionTier: async () => 'free', isHomeEnv,
+        lookupDriveBillingFacts: async () => ({ ownerId: 'payer-1', orgId: null }), ...overrides,
+      }),
+    });
+
+    it("should ask whether the drive's payer has credits, and refuse when they do not", async () => {
+      const hasFreeCredits = vi.fn(async (_userId: string) => false);
+      expect(await start({ hasFreeCredits })).toEqual({ ok: false, reason: 'no_credits' });
+      expect(hasFreeCredits).toHaveBeenCalledWith('payer-1');
+      expect(await start({ hasFreeCredits: async () => true })).toEqual({ ok: true });
+    });
+
+    it('should refuse when the balance cannot be read', async () => {
+      expect(await start({ hasFreeCredits: undefined })).toEqual({ ok: false, reason: 'no_credits' });
+      expect(await start({ hasFreeCredits: async () => { throw new Error('db down'); } })).toEqual({ ok: false, reason: 'error' });
+    });
+
+    it('should leave paid payers, and calls that start nothing, unasked', async () => {
+      const hasFreeCredits = vi.fn(async (_userId: string) => false);
+      expect(await start({ hasFreeCredits, getUserSubscriptionTier: async () => 'pro' })).toEqual({ ok: true });
+      expect(await run(HOME, { hasFreeCredits })).toEqual({ ok: true });
+      expect(hasFreeCredits).not.toHaveBeenCalled();
+    });
+  });
+
   it('should fail closed when the env row cannot be read', async () => {
     expect(await run(HOME, { isHomeEnv: async () => { throw new Error('db down'); } })).toEqual({ ok: false, reason: 'error' });
   });

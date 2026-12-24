@@ -528,6 +528,6 @@ describe('the Free plan includes the Home env', () => {
 
   it('names the env to canRunCode, which decides Home off its row', async () => {
     await build(true).authorize();
-    expect(canRunCode).toHaveBeenCalledWith(expect.objectContaining({ envId: ENV_ID, driveId: DRIVE_ID }));
+    expect(canRunCode).toHaveBeenCalledWith(expect.objectContaining({ envId: ENV_ID, driveId: DRIVE_ID, startsMachine: true }));
   });
 });

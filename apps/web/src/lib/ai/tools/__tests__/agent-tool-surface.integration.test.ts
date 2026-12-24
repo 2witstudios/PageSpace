@@ -45,6 +45,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { ensureGlobalSandboxSession, spawnSession } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
+import { BROWSER_TOOL_NAME_SET } from '@/lib/ai/core/tool-filtering';
 import { buildSessionToolsDeps } from '@/lib/ai/tools/session-tools-runtime';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -323,6 +324,19 @@ describe('describeAgentToolSurface against a real agent row (issue #2460)', () =
         actor: credentialActor(owner.id, null),
         granted: ['read_page', 'bash'],
       })).toBeNull();
+    });
+
+    it("given a worker granted browser tools in a free owner's Home env, should name only those as withheld", async () => {
+      if (!dbAvailable) return;
+      const owner = await factories.createUser();
+      const [browserTool] = BROWSER_TOOL_NAME_SET;
+      const shortfall = await buildSessionToolsDeps().describeWorkerComputeShortfall({
+        workspaceId: await workspaceFor(owner.id),
+        actor: credentialActor(owner.id, null),
+        granted: ['bash', browserTool],
+      });
+      expect(shortfall).toContain(browserTool);
+      expect(shortfall).not.toContain('bash');
     });
 
     it('given `granted: null` (unrestricted or a global worker), should treat compute as in play', async () => {
