@@ -20,9 +20,11 @@ export const domainStatusLabel = (status: DomainStatus): string => {
   }
 };
 
-/** Whether a domain row still needs its DNS records (so the record table opens by default). */
-export const needsDnsRecords = (status: DomainStatus): boolean =>
-  status === 'pending' || status === 'failed' || status === 'dns_failed';
+/**
+ * Whether the record table opens by default: until the domain is live. A certificate being issued or
+ * refused can wait on a record too (Fly's ownership TXT), not only a domain whose DNS is not found.
+ */
+export const needsDnsRecords = (status: DomainStatus): boolean => status !== 'active';
 
 /** "2 of 3 on your plan", shown only when billing is enabled and the plan has a limit. */
 export const domainCountLabel = (count: number, limit: number): string => `${count} of ${limit} on your plan`;

@@ -23,12 +23,12 @@ describe('domainStatusLabel', () => {
 });
 
 describe('needsDnsRecords', () => {
-  test('a pending or failed domain opens its DNS record table by default', () => {
+  test('a domain that is not live yet opens its DNS record table by default', () => {
     assert({
-      given: 'pending, failed and dns_failed domains, and an active one',
-      should: 'open the records for the first three and not for the active one',
-      actual: [needsDnsRecords('pending'), needsDnsRecords('failed'), needsDnsRecords('dns_failed'), needsDnsRecords('active')],
-      expected: [true, true, true, false],
+      given: 'domains waiting on DNS, on their certificate, and an active one',
+      should: 'open the records for all but the active one',
+      actual: [needsDnsRecords('pending'), needsDnsRecords('failed'), needsDnsRecords('dns_failed'), needsDnsRecords('verified'), needsDnsRecords('provisioning'), needsDnsRecords('cert_failed'), needsDnsRecords('active')],
+      expected: [true, true, true, true, true, true, false],
     });
   });
 });
